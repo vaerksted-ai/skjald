@@ -65,6 +65,9 @@
                         "notification:allow-is-permission-granted",
                         "updater:default",
                         "process:default",
+                        "global-shortcut:allow-register",
+                        "global-shortcut:allow-unregister",
+                        "global-shortcut:allow-unregister-all",
                         {
                             "identifier": "fs:scope",
                             "allow": [
@@ -73,6 +76,16 @@
                                 }
                             ]
                         }
+                    ]
+                },
+                {
+                    "identifier": "dictation-hud",
+                    "description": "Dictation HUD overlay window capability",
+                    "windows": [
+                        "dictation-hud"
+                    ],
+                    "permissions": [
+                        "core:event:default"
                     ]
                 }
             ]

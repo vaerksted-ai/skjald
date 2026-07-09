@@ -1,0 +1,91 @@
+use std::path::PathBuf;
+
+use log::{info, warn};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
+
+pub const HUD_LABEL: &str = "dictation-hud";
+
+/// Create the (hidden) HUD overlay window once at startup. Visibility is toggled
+/// per dictation session rather than recreating the window each time.
+pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
+    if app.get_webview_window(HUD_LABEL).is_some() {
+        return;
+    }
+
+    let builder = WebviewWindowBuilder::new(
+        app,
+        HUD_LABEL,
+        WebviewUrl::App(PathBuf::from("dictation-hud")),
+    )
+    .title("Skjald Dictation")
+    .inner_size(220.0, 64.0)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .focused(false);
+
+    match builder.build() {
+        Ok(window) => {
+            apply_non_activating_style(&window);
+            info!("Dictation: HUD window created");
+        }
+        Err(e) => {
+            warn!("Dictation: failed to create HUD window: {}", e);
+        }
+    }
+}
+
+/// Windows: Tauri's `focused(false)`/`focusable(false)` builder options are documented
+/// as unreliable on Windows, so apply WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW to the raw HWND
+/// directly, which reliably prevents the overlay from stealing focus/keyboard input.
+#[cfg(target_os = "windows")]
+fn apply_non_activating_style<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+
+    let hwnd = match window.hwnd() {
+        Ok(hwnd) => hwnd,
+        Err(e) => {
+            warn!("Dictation: failed to get HUD window handle: {}", e);
+            return;
+        }
+    };
+
+    unsafe {
+        let current = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let updated = current | (WS_EX_NOACTIVATE.0 as isize) | (WS_EX_TOOLWINDOW.0 as isize);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, updated);
+    }
+}
+
+/// macOS/Linux: no non-activating-panel treatment yet. On macOS, true non-activating
+/// behavior would require converting the window to an NSPanel (e.g. via the
+/// community `tauri-nspanel` crate) with an explicit NSWindowStyleMaskNonactivatingPanel
+/// style mask - not yet integrated. The builder's `focused(false)`/`always_on_top(true)`
+/// options above are a best-effort fallback until that's added.
+#[cfg(not(target_os = "windows"))]
+fn apply_non_activating_style<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
+
+pub fn show_listening<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.emit("dictation-hud-state", "listening");
+        let _ = window.show();
+    }
+}
+
+pub fn show_transcribing<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.emit("dictation-hud-state", "transcribing");
+    }
+}
+
+pub fn hide<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.hide();
+    }
+}
