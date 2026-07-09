@@ -41,6 +41,7 @@ pub mod audio;
 pub mod config;
 pub mod console_utils;
 pub mod database;
+pub mod dictation;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;
@@ -411,6 +412,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -509,6 +511,9 @@ pub fn run() {
                 log::warn!("Failed to resolve resource directory for templates");
             }
 
+            // Create the dictation HUD window and register the push-to-talk shortcut
+            dictation::init(&_app.handle());
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -527,6 +532,8 @@ pub fn run() {
             start_recording,
             stop_recording,
             is_recording,
+            dictation::commands::get_dictation_shortcut,
+            dictation::commands::set_dictation_shortcut,
             get_transcription_status,
             read_audio_file,
             save_transcript,
