@@ -77,3 +77,6 @@ experiments/
 target/
 
 frontend/src-tauri/binaries/
+
+# tokensave MCP local cache
+.tokensave/
