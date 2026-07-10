@@ -1,3 +1,4 @@
+use log::debug;
 use similar::{DiffOp, TextDiff};
 
 /// Common English words that are capitalized by convention (sentence starts, "I", days,
@@ -33,12 +34,14 @@ pub fn detect_corrections(before: &str, after: &str, inserted_text: &str) -> Vec
     if before == after {
         return Vec::new();
     }
+    debug!("correction: before={:?} after={:?}", before, after);
 
     let before_words = tokenize(before);
     let after_words = tokenize(after);
     let inserted_words = tokenize(inserted_text);
 
     let Some((insert_start, insert_end)) = find_word_span(&before_words, &inserted_words) else {
+        debug!("correction: inserted_text {:?} not found in before-text, skipping", inserted_text);
         return Vec::new();
     };
 
@@ -57,21 +60,35 @@ pub fn detect_corrections(before: &str, after: &str, inserted_text: &str) -> Vec
         };
 
         let old_range = old_index..old_index + old_len;
+        let old_words = &before_words[old_range.clone()];
         // No overlap with the span we know we pasted - ignore, this is an unrelated edit
         // made elsewhere in the document.
         if old_range.start >= insert_end || old_range.end <= insert_start {
+            debug!(
+                "correction: hunk {:?} outside insert span ({}..{}), ignoring",
+                old_words, insert_start, insert_end
+            );
             continue;
         }
 
         if old_len == 0 || new_len == 0 || old_len > MAX_HUNK_WORDS || new_len > MAX_HUNK_WORDS {
+            debug!(
+                "correction: hunk {:?} rejected, old_len={} new_len={} (max {})",
+                old_words, old_len, new_len, MAX_HUNK_WORDS
+            );
             continue;
         }
 
         let new_words = &after_words[new_index..new_index + new_len];
         if !looks_like_correction(new_words) {
+            debug!(
+                "correction: replacement {:?} (for {:?}) failed proper-noun filter",
+                new_words, old_words
+            );
             continue;
         }
 
+        debug!("correction: accepted {:?} -> {:?}", old_words, new_words);
         corrections.push(Correction {
             misheard: before_words[old_range].join(" "),
             corrected: new_words.join(" "),
