@@ -157,10 +157,6 @@ impl DictationSession {
 
         let trimmed = text.trim().to_string();
 
-        if let Some(pool) = &pool {
-            dictionary::contribute_terms(pool, &trimmed, "dictation").await;
-        }
-
         Ok(trimmed)
     }
 }

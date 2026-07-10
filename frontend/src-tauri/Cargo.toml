@@ -90,6 +90,9 @@ which = "6.0.1"
 # Bytes
 bytemuck = "1.16.1"
 
+# Word-level diffing for post-dictation correction detection (dictionary::correction)
+similar = "2"
+
 # EBU R128 loudness normalization (professional broadcast standard)
 ebur128 = "0.1"
 
@@ -196,7 +199,11 @@ futures-channel = "0.3.31"
 # since Tauri's focused(false)/focusable(false) builder options are unreliable on Windows.
 # Uses the `windows` crate (not windows-sys) to match the HWND type returned by
 # tauri::WebviewWindow::hwnd(), which is windows::Win32::Foundation::HWND.
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+# Post-dictation correction detection: reads/diffs the focused external-app text field via
+# Windows UI Automation. Windows-only (see dictation/uia_windows.rs).
+uiautomation = "0.25"
 
 # Linux-specific dependencies
 # Default: CPU-only build (no BLAS)

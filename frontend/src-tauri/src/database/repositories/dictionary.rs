@@ -5,41 +5,35 @@ use uuid::Uuid;
 pub struct DictionaryRepository;
 
 impl DictionaryRepository {
-    /// Upserts a batch of terms in a single transaction. Each term either creates a new
-    /// row or bumps the frequency/last_seen/source of the existing one (matched
-    /// case-insensitively via the `term` column's `COLLATE NOCASE` constraint) - this is
-    /// the merge point between meeting- and dictation-contributed vocabulary.
-    pub async fn upsert_terms(
+    /// Records a single detected correction (misheard -> corrected): creates a new row or
+    /// bumps the frequency/last_seen/source/misheard of the existing one (matched
+    /// case-insensitively via the `term` column's `COLLATE NOCASE` constraint).
+    pub async fn record_correction(
         pool: &SqlitePool,
-        terms: &[String],
+        corrected: &str,
+        misheard: &str,
         source: &str,
     ) -> Result<(), sqlx::Error> {
-        if terms.is_empty() {
-            return Ok(());
-        }
-
-        let mut transaction = pool.begin().await?;
         let now = Utc::now();
 
-        for term in terms {
-            sqlx::query(
-                "INSERT INTO dictionary (id, term, source, frequency, first_seen, last_seen)
-                 VALUES (?, ?, ?, 1, ?, ?)
-                 ON CONFLICT(term) DO UPDATE SET
-                     frequency = frequency + 1,
-                     last_seen = excluded.last_seen,
-                     source = excluded.source",
-            )
-            .bind(format!("dict-{}", Uuid::new_v4()))
-            .bind(term)
-            .bind(source)
-            .bind(now)
-            .bind(now)
-            .execute(&mut *transaction)
-            .await?;
-        }
+        sqlx::query(
+            "INSERT INTO dictionary (id, term, source, frequency, first_seen, last_seen, misheard)
+             VALUES (?, ?, ?, 1, ?, ?, ?)
+             ON CONFLICT(term) DO UPDATE SET
+                 frequency = frequency + 1,
+                 last_seen = excluded.last_seen,
+                 source = excluded.source,
+                 misheard = excluded.misheard",
+        )
+        .bind(format!("dict-{}", Uuid::new_v4()))
+        .bind(corrected)
+        .bind(source)
+        .bind(now)
+        .bind(now)
+        .bind(misheard)
+        .execute(pool)
+        .await?;
 
-        transaction.commit().await?;
         Ok(())
     }
 
