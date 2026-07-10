@@ -42,6 +42,7 @@ pub mod config;
 pub mod console_utils;
 pub mod database;
 pub mod dictation;
+pub mod dictionary;
 pub mod notifications;
 pub mod ollama;
 pub mod onboarding;

@@ -385,7 +385,10 @@ pub async fn whisper_validate_model_ready_with_config<R: tauri::Runtime>(
 }
 
 #[command]
-pub async fn whisper_transcribe_audio(audio_data: Vec<f32>) -> Result<String, String> {
+pub async fn whisper_transcribe_audio(
+    audio_data: Vec<f32>,
+    initial_prompt: Option<String>,
+) -> Result<String, String> {
     let engine = {
         let guard = WHISPER_ENGINE.lock().unwrap();
         guard.as_ref().cloned()
@@ -395,7 +398,7 @@ pub async fn whisper_transcribe_audio(audio_data: Vec<f32>) -> Result<String, St
         // Get language preference
         let language = crate::get_language_preference_internal();
         engine
-            .transcribe_audio(audio_data, language)
+            .transcribe_audio(audio_data, language, initial_prompt)
             .await
             .map_err(|e| format!("Transcription failed: {}", e))
     } else {

@@ -89,6 +89,18 @@ pub async fn api_save_meeting_summary<R: Runtime>(
     match SummaryProcessesRepository::update_meeting_summary(pool, &meeting_id, &summary).await {
         Ok(true) => {
             log_info!("Summary saved successfully for meeting_id: {}", meeting_id);
+
+            // Shared-dictionary write side: fire-and-forget so a slow/failed vocabulary
+            // extraction never affects the user-facing save. `state` isn't 'static, so the
+            // pool must be cloned before moving into tokio::spawn regardless.
+            if let Some(markdown) = summary.get("markdown").and_then(|v| v.as_str()) {
+                let pool_clone = pool.clone();
+                let markdown = markdown.to_string();
+                tokio::spawn(async move {
+                    crate::dictionary::contribute_terms(&pool_clone, &markdown, "meeting").await;
+                });
+            }
+
             Ok(serde_json::json!({
                 "message": "Meeting summary saved successfully"
             }))
