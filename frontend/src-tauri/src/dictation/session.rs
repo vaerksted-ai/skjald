@@ -1,8 +1,9 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use log::{info, warn};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -29,6 +30,34 @@ const DICTATION_SAMPLE_RATE: u32 = 48000;
 /// How often the periodic chunk task pulls newly-arrived audio through VAD and
 /// transcribes whatever speech falls out, while the hotkey is still held.
 const CHUNK_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Minimum time between `dictation-audio-level` emissions, so the HUD's waveform gets a
+/// steady ~10fps of updates instead of one event per (much more frequent) audio callback.
+const AUDIO_LEVEL_EMIT_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Payload for the `dictation-audio-level` event, consumed by the HUD's live waveform
+/// (`frontend/src/app/dictation-hud/page.tsx`) while the session is listening.
+#[derive(Debug, Serialize, Clone)]
+struct DictationAudioLevel {
+    rms: f32,
+    peak: f32,
+}
+
+/// RMS and peak absolute amplitude of a chunk of f32 mic samples, each in `[0.0, 1.0]`
+/// (assuming well-formed, normalized input samples in `[-1.0, 1.0]`).
+fn compute_audio_level(samples: &[f32]) -> DictationAudioLevel {
+    let mut sum_sq = 0.0f32;
+    let mut peak = 0.0f32;
+    for &sample in samples {
+        sum_sq += sample * sample;
+        let abs = sample.abs();
+        if abs > peak {
+            peak = abs;
+        }
+    }
+    let rms = (sum_sq / samples.len() as f32).sqrt();
+    DictationAudioLevel { rms, peak }
+}
 
 /// A single push-to-talk dictation capture, from hotkey-down to hotkey-up.
 ///
@@ -102,8 +131,19 @@ impl DictationSession {
         let buffer = Arc::new(std::sync::Mutex::new(Vec::new()));
 
         let buffer_clone = buffer.clone();
+        let app_for_levels = app.clone();
         let drain_handle = tokio::spawn(async move {
+            // Far enough in the past that the very first chunk always emits immediately.
+            let mut last_level_emit = Instant::now()
+                .checked_sub(AUDIO_LEVEL_EMIT_INTERVAL)
+                .unwrap_or_else(Instant::now);
             while let Some(chunk) = rx.recv().await {
+                if !chunk.data.is_empty() && last_level_emit.elapsed() >= AUDIO_LEVEL_EMIT_INTERVAL {
+                    let level = compute_audio_level(&chunk.data);
+                    let _ = app_for_levels.emit("dictation-audio-level", level);
+                    last_level_emit = Instant::now();
+                }
+
                 if let Ok(mut buf) = buffer_clone.lock() {
                     buf.extend_from_slice(&chunk.data);
                 }
