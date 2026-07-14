@@ -145,7 +145,15 @@ impl DictationSession {
                     .transcribe_audio(speech, language, initial_prompt)
                     .await?
             }
-            TranscriptionEngine::Parakeet(engine) => engine.transcribe_audio(speech).await?,
+            TranscriptionEngine::Parakeet(engine) => {
+                if initial_prompt.as_ref().is_some_and(|p| !p.is_empty()) {
+                    warn!(
+                        "Dictation: Parakeet engine has no initial_prompt/hotword support - \
+                         shared dictionary vocabulary will not influence this transcription"
+                    );
+                }
+                engine.transcribe_audio(speech).await?
+            }
             TranscriptionEngine::Provider(provider) => {
                 provider
                     .transcribe(speech, language)
