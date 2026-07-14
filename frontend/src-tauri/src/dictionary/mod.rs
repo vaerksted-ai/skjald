@@ -1,3 +1,4 @@
+pub mod commands;
 pub mod correction;
 
 use log::{info, warn};

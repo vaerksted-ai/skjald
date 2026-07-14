@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
@@ -98,6 +99,7 @@ function eventToAccelerator(e: KeyboardEvent): string | null {
 }
 
 export function DictationSettings() {
+  const router = useRouter();
   const isLinux = useIsLinux();
   const platform = usePlatform();
   const isMacOS = platform === 'macos';
@@ -475,6 +477,21 @@ export function DictationSettings() {
           Dictation reuses whichever Whisper model is currently selected under the
           Transcription tab - no separate model to configure here.
         </div>
+      </div>
+
+      <div className="p-4 border rounded-lg flex items-center justify-between">
+        <div>
+          <div className="font-medium">Learned words</div>
+          <div className="text-sm text-gray-600">
+            Skjald remembers vocabulary from corrections you make after dictating.
+          </div>
+        </div>
+        <button
+          onClick={() => router.push('/dictionary')}
+          className="text-sm font-medium text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap"
+        >
+          Manage learned words →
+        </button>
       </div>
     </div>
   );
