@@ -2,9 +2,11 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use log::{debug, error, info};
+use chrono::Utc;
+use log::{debug, error, info, warn};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_global_shortcut::Shortcut;
+use uuid::Uuid;
 
 use super::native_hotkey::{self, BackendStatus, CaptureTarget};
 use super::preferences::{self, KeyChord};
@@ -12,6 +14,8 @@ use super::session::DictationSession;
 use super::uia;
 use super::{hud, register_shortcut};
 use crate::app_preferences;
+use crate::database::models::DictationEntry;
+use crate::database::repositories::dictation::DictationRepository;
 use crate::dictionary;
 use crate::state::AppState;
 
@@ -77,14 +81,18 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
     hud::show_transcribing(&app);
     let _ = app.emit("dictation-transcribing-changed", true);
 
+    let elapsed_ms = session.elapsed_ms();
     match session.stop(&app).await {
         Ok(text) if !text.is_empty() => {
             info!("Dictation: transcribed {} chars", text.chars().count());
             let text_for_snapshot = text.clone();
+            let text_for_history = text.clone();
             match tokio::task::spawn_blocking(move || super::text_insert::insert_text_at_cursor(&text))
                 .await
             {
                 Ok(Ok(())) => {
+                    save_dictation_history(&app, text_for_history, elapsed_ms).await;
+
                     if let Some(snapshot) =
                         tokio::task::spawn_blocking(uia::snapshot_focused_element)
                             .await
@@ -142,6 +150,26 @@ pub async fn start_dictation_from_hud<R: Runtime>(app: AppHandle<R>) {
 #[tauri::command]
 pub async fn stop_dictation_from_hud<R: Runtime>(app: AppHandle<R>) {
     on_hotkey_released(app).await;
+}
+
+/// Persists a finished dictation's transcribed text into the `dictations` table, for the
+/// unified transcripts page. Best-effort: errors are logged and swallowed rather than
+/// propagated, since this runs after the text has already been pasted and must never affect
+/// that (already-completed) user-visible outcome.
+async fn save_dictation_history<R: Runtime>(app: &AppHandle<R>, text: String, elapsed_ms: u128) {
+    let Some(pool) = app.try_state::<AppState>().map(|s| s.db_manager.pool().clone()) else {
+        debug!("Dictation: no db pool available, skipping dictation history save");
+        return;
+    };
+
+    let id = format!("dictation-{}", Uuid::new_v4());
+    let created_at = Utc::now().to_rfc3339();
+    let duration_ms = i64::try_from(elapsed_ms).unwrap_or(i64::MAX);
+
+    if let Err(e) = DictationRepository::insert(&pool, &id, &text, &created_at, Some(duration_ms)).await
+    {
+        warn!("Dictation: failed to save dictation history: {}", e);
+    }
 }
 
 /// Checks whether the field from the previous dictation's paste was subsequently corrected
@@ -309,4 +337,27 @@ pub fn get_dictation_backend_status() -> BackendStatus {
 #[tauri::command]
 pub fn retry_native_dictation_backend<R: Runtime>(app: AppHandle<R>) -> BackendStatus {
     native_hotkey::retry(&app)
+}
+
+/// Lists every persisted dictation, newest first, for the unified transcripts page.
+#[tauri::command]
+pub async fn list_dictations<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<DictationEntry>, String> {
+    DictationRepository::list_all(state.db_manager.pool())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Deletes a single dictation by id from the unified transcripts page.
+#[tauri::command]
+pub async fn delete_dictation<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
+    DictationRepository::delete(state.db_manager.pool(), &id)
+        .await
+        .map_err(|e| e.to_string())
 }
