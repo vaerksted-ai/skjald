@@ -10,7 +10,9 @@ const MAX_PROMPT_TERMS: i64 = 50;
 
 /// Builds a whisper.cpp initial_prompt from the shared dictionary's most frequent/recent
 /// terms, or `None` if the dictionary is empty. Read by both the meeting transcription
-/// path and the dictation path.
+/// path and the dictation path, but only the Whisper engine actually applies it - Parakeet
+/// has no prompt/hotword mechanism, so it's a no-op there (a warning is logged instead of
+/// silently dropping it).
 pub async fn build_initial_prompt(pool: &SqlitePool) -> Option<String> {
     match DictionaryRepository::top_terms(pool, MAX_PROMPT_TERMS).await {
         Ok(terms) if !terms.is_empty() => {

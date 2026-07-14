@@ -10,11 +10,16 @@ use crate::state::AppState;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 // Sequence counter for transcript updates
 static SEQUENCE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+// Parakeet has no initial_prompt/hotword mechanism, so shared-dictionary vocabulary is
+// silently unused for it. Warn once per process so this isn't a silent no-op, without
+// spamming the log on every chunk.
+static PARAKEET_PROMPT_UNSUPPORTED_WARNED: Once = Once::new();
 
 // Speech detection flag - reset per recording session
 static SPEECH_DETECTED_EMITTED: AtomicBool = AtomicBool::new(false);
@@ -517,6 +522,15 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             }
         }
         TranscriptionEngine::Parakeet(parakeet_engine) => {
+            if initial_prompt.as_ref().is_some_and(|p| !p.is_empty()) {
+                PARAKEET_PROMPT_UNSUPPORTED_WARNED.call_once(|| {
+                    warn!(
+                        "Parakeet transcription engine has no initial_prompt/hotword support - \
+                         shared dictionary vocabulary will not influence Parakeet transcriptions"
+                    );
+                });
+            }
+
             match parakeet_engine.transcribe_audio(speech_samples).await {
                 Ok(text) => {
                     let cleaned_text = text.trim().to_string();

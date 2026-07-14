@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use log::{debug, error, info};
@@ -11,6 +12,12 @@ use crate::dictionary;
 use crate::state::AppState;
 
 static DICTATION_SESSION: Mutex<Option<DictationSession>> = Mutex::new(None);
+
+/// Claimed for the entire duration of `on_hotkey_pressed`, from before its first `.await`
+/// until the session is either stored or the attempt fails - closes the TOCTOU window that
+/// `DICTATION_SESSION.is_some()` alone leaves open across `check_pending_correction().await`
+/// and `DictationSession::start().await`, which a rapid double-press could otherwise land in.
+static STARTING_SESSION: AtomicBool = AtomicBool::new(false);
 
 /// A snapshot of the field Skjald pasted dictated text into, taken right after the paste,
 /// so a later hotkey press can re-read the same field and detect whether the user corrected
@@ -26,11 +33,14 @@ static PENDING_SNAPSHOT: Mutex<Option<PendingSnapshot>> = Mutex::new(None);
 /// Push-to-talk hotkey pressed: start a new dictation capture, unless one is already
 /// in progress (ignore repeat-press events fired by OS key-repeat).
 pub async fn on_hotkey_pressed<R: Runtime>(app: AppHandle<R>) {
-    {
-        let guard = DICTATION_SESSION.lock().unwrap();
-        if guard.is_some() {
-            return;
-        }
+    if DICTATION_SESSION.lock().unwrap().is_some() {
+        return;
+    }
+    // Claim the "starting a session" slot before any `.await` point, so a second hotkey
+    // press arriving while this one is still mid-start (e.g. during check_pending_correction
+    // or DictationSession::start) sees the claim and bails instead of racing to also start.
+    if STARTING_SESSION.swap(true, Ordering::SeqCst) {
+        return;
     }
 
     check_pending_correction(&app).await;
@@ -38,11 +48,13 @@ pub async fn on_hotkey_pressed<R: Runtime>(app: AppHandle<R>) {
     match DictationSession::start(&app).await {
         Ok(session) => {
             *DICTATION_SESSION.lock().unwrap() = Some(session);
+            STARTING_SESSION.store(false, Ordering::SeqCst);
             info!("Dictation: hotkey pressed, recording started");
             hud::show_listening(&app);
             let _ = app.emit("dictation-listening-changed", true);
         }
         Err(e) => {
+            STARTING_SESSION.store(false, Ordering::SeqCst);
             error!("Dictation: failed to start session: {}", e);
             let _ = app.emit("dictation-error", e.to_string());
         }
