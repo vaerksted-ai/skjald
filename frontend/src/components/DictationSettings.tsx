@@ -106,6 +106,7 @@ export function DictationSettings() {
 
   const [fallbackCapturing, setFallbackCapturing] = useState(false);
   const [fallbackSaving, setFallbackSaving] = useState(false);
+  const [fallbackHint, setFallbackHint] = useState<string | null>(null);
   const fallbackCaptureRef = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -123,16 +124,16 @@ export function DictationSettings() {
       .finally(() => setLoading(false));
   }, [refresh]);
 
-  const cancelCapture = useCallback(() => {
+  const cancelCapture = useCallback((reason: string) => {
     if (!capturingRef.current) return;
     capturingRef.current = null;
     setCapturingTarget(null);
     setLiveKeys([]);
-    invoke('cancel_shortcut_capture').catch(() => {});
+    invoke('cancel_shortcut_capture', { reason }).catch(() => {});
   }, []);
 
   // Cancel any in-progress native capture if the settings screen is left mid-capture.
-  useEffect(() => cancelCapture, [cancelCapture]);
+  useEffect(() => () => cancelCapture('unmount'), [cancelCapture]);
 
   const startCapture = useCallback(async (target: CaptureTarget) => {
     if (capturingRef.current) return;
@@ -176,7 +177,7 @@ export function DictationSettings() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        cancelCapture();
+        cancelCapture('escape');
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
@@ -215,14 +216,27 @@ export function DictationSettings() {
 
       if (e.code === 'Escape') {
         setFallbackCapturing(false);
+        setFallbackHint(null);
         return;
       }
 
       const accelerator = eventToAccelerator(e);
-      if (!accelerator) return; // still waiting for a non-modifier key
+      if (!accelerator) {
+        // Give visible feedback instead of silently ignoring the keypress - this is a
+        // browser-level accelerator capture, so Win/Cmd can never work as its trigger key
+        // (it never resolves to a KeyboardEvent.code the way it does for the natively
+        // captured hold/hands-free chords above).
+        setFallbackHint(
+          e.key === 'Meta'
+            ? "The Windows key can't be used here - hold Ctrl, Alt, or Shift and press another key"
+            : 'Hold a modifier (Ctrl, Alt, or Shift) and press another key'
+        );
+        return;
+      }
 
       fallbackCaptureRef.current = false;
       setFallbackCapturing(false);
+      setFallbackHint(null);
       saveFallbackShortcut(accelerator);
     };
 
@@ -341,11 +355,12 @@ export function DictationSettings() {
           label="Hold to dictate"
           description={
             capturingTarget === 'hold'
-              ? `Hold the keys… (Esc to cancel)${liveKeys.length ? ' — ' + formatChord(liveKeys) : ''}`
+              ? 'Hold the keys, then release them to save (Esc to cancel)'
               : 'Hold this combination anywhere to dictate'
           }
           value={formatChord(prefs.hold_shortcut)}
           capturing={capturingTarget === 'hold'}
+          liveLabel={capturingTarget === 'hold' ? (liveKeys.length ? formatChord(liveKeys) : 'Press keys…') : null}
           disabled={capturingTarget !== null && capturingTarget !== 'hold'}
           onChange={() => startCapture('hold')}
         />
@@ -353,11 +368,14 @@ export function DictationSettings() {
           label="Hands-free"
           description={
             capturingTarget === 'handsfree'
-              ? `Hold the hold-shortcut + Space… (Esc to cancel)${liveKeys.length ? ' — ' + formatChord(liveKeys) : ''}`
+              ? 'Hold the hold-shortcut + Space, then release to save (Esc to cancel)'
               : 'While holding the shortcut above, press Space to latch hands-free listening on'
           }
           value={formatChord(prefs.handsfree_shortcut)}
           capturing={capturingTarget === 'handsfree'}
+          liveLabel={
+            capturingTarget === 'handsfree' ? (liveKeys.length ? formatChord(liveKeys) : 'Press keys…') : null
+          }
           disabled={capturingTarget !== null && capturingTarget !== 'handsfree'}
           onChange={() => startCapture('handsfree')}
         />
@@ -368,13 +386,18 @@ export function DictationSettings() {
           <div className="flex-1">
             <div className="font-medium">Fallback shortcut</div>
             <div className="text-sm text-gray-600">
-              {isFallback
-                ? 'Used now, since the shortcuts above are unavailable'
-                : "Used only if the shortcuts above can't run"}
+              {fallbackCapturing
+                ? (fallbackHint ?? 'Press a modifier (Ctrl, Alt, or Shift) plus another key…')
+                : isFallback
+                  ? 'Used now, since the shortcuts above are unavailable'
+                  : "Used only if the shortcuts above can't run"}
             </div>
           </div>
           <button
-            onClick={() => setFallbackCapturing(true)}
+            onClick={() => {
+              setFallbackHint(null);
+              setFallbackCapturing(true);
+            }}
             disabled={fallbackSaving || fallbackCapturing}
             className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50"
           >
@@ -398,6 +421,7 @@ function ShortcutRow({
   description,
   value,
   capturing,
+  liveLabel,
   disabled,
   onChange,
 }: {
@@ -405,6 +429,7 @@ function ShortcutRow({
   description: string;
   value: string;
   capturing: boolean;
+  liveLabel?: string | null;
   disabled: boolean;
   onChange: () => void;
 }) {
@@ -419,7 +444,7 @@ function ShortcutRow({
         disabled={disabled}
         className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50"
       >
-        {capturing ? 'Listening...' : value}
+        {capturing ? (liveLabel ?? 'Listening...') : value}
       </button>
     </div>
   );

@@ -77,6 +77,7 @@ pub fn spawn_listener() -> Result<mpsc::UnboundedReceiver<RawKeyEvent>, String> 
                                 let _ = tx.send(RawKeyEvent {
                                     token: MODIFIER_FLAG_TOKENS[i].to_string(),
                                     pressed: now[i],
+                                    sent_at: std::time::Instant::now(),
                                 });
                             }
                         }
@@ -88,6 +89,7 @@ pub fn spawn_listener() -> Result<mpsc::UnboundedReceiver<RawKeyEvent>, String> 
                             let _ = tx.send(RawKeyEvent {
                                 token: "Space".to_string(),
                                 pressed: matches!(event_type, CGEventType::KeyDown),
+                                sent_at: std::time::Instant::now(),
                             });
                         }
                     }

@@ -51,6 +51,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                         let _ = sender.send(RawKeyEvent {
                             token: token.to_string(),
                             pressed,
+                            sent_at: std::time::Instant::now(),
                         });
                     }
                 }

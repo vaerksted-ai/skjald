@@ -46,6 +46,10 @@ pub const EXTRA_TOKEN: &str = "Space";
 pub struct RawKeyEvent {
     pub token: String,
     pub pressed: bool,
+    /// When the platform listener observed this event (`std::time::Instant::now()` at the
+    /// OS callback), so the dispatcher can log how long the event sat in the channel before
+    /// being processed - distinguishes OS/hook delivery delay from dispatcher scheduling delay.
+    pub sent_at: std::time::Instant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -241,7 +245,8 @@ async fn run_dispatcher<R: Runtime>(
                         hold_chord = as_set(&hold);
                         handsfree_chord = as_set(&handsfree);
                     }
-                    Some(ControlMsg::StartCapture(_target, ack)) => {
+                    Some(ControlMsg::StartCapture(target, ack)) => {
+                        info!("Dictation: capture started for {:?}", target);
                         capture = Some(CaptureState {
                             held: HashSet::new(),
                             peak: HashSet::new(),
@@ -258,6 +263,7 @@ async fn run_dispatcher<R: Runtime>(
                         } else {
                             None
                         };
+                        info!("Dictation: capture finished, commit={} result={:?}", commit, result);
                         capture = None;
                         held.clear();
                         let _ = reply.send(result.map(|set| as_chord(&set)));
@@ -268,6 +274,12 @@ async fn run_dispatcher<R: Runtime>(
 
             maybe_event = key_rx.recv() => {
                 let Some(event) = maybe_event else { break };
+                info!(
+                    "Dictation: raw key event token={} pressed={} delay_ms={}",
+                    event.token,
+                    event.pressed,
+                    event.sent_at.elapsed().as_millis()
+                );
 
                 if event.pressed {
                     held.insert(event.token.clone());

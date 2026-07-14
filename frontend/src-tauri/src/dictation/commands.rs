@@ -265,7 +265,8 @@ pub async fn commit_shortcut_capture<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn cancel_shortcut_capture() -> Result<(), String> {
+pub async fn cancel_shortcut_capture(reason: Option<String>) -> Result<(), String> {
+    info!("Dictation: cancel_shortcut_capture invoked, reason={:?}", reason);
     native_hotkey::finish_capture(false).await?;
     Ok(())
 }
