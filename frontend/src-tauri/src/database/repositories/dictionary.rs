@@ -2,6 +2,8 @@ use chrono::Utc;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
+use crate::database::models::DictionaryEntry;
+
 pub struct DictionaryRepository;
 
 impl DictionaryRepository {
@@ -48,5 +50,36 @@ impl DictionaryRepository {
         .await?;
 
         Ok(rows.into_iter().map(|(term,)| term).collect())
+    }
+
+    /// Returns every learned term, most frequent (then most recent) first - for the
+    /// dictionary management page.
+    pub async fn list_all(pool: &SqlitePool) -> Result<Vec<DictionaryEntry>, sqlx::Error> {
+        sqlx::query_as::<_, DictionaryEntry>(
+            "SELECT * FROM dictionary ORDER BY frequency DESC, last_seen DESC",
+        )
+        .fetch_all(pool)
+        .await
+    }
+
+    /// Renames a learned term (e.g. the user fixing a bad auto-detected correction).
+    pub async fn update_term(pool: &SqlitePool, id: &str, new_term: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("UPDATE dictionary SET term = ? WHERE id = ?")
+            .bind(new_term)
+            .bind(id)
+            .execute(pool)
+            .await?;
+
+        Ok(())
+    }
+
+    /// Deletes a learned term outright.
+    pub async fn delete(pool: &SqlitePool, id: &str) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM dictionary WHERE id = ?")
+            .bind(id)
+            .execute(pool)
+            .await?;
+
+        Ok(())
     }
 }
