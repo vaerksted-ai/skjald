@@ -77,6 +77,15 @@ fn apply_non_activating_style<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 #[cfg(not(target_os = "windows"))]
 fn apply_non_activating_style<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
 
+/// Shows the HUD in its neutral "idle" state - used when the "always show HUD" preference
+/// is enabled, so the overlay stays visible outside of active dictation sessions too.
+pub fn show_idle<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.emit("dictation-hud-state", "idle");
+        let _ = window.show();
+    }
+}
+
 pub fn show_listening<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
         let _ = window.emit("dictation-hud-state", "listening");

@@ -4,7 +4,15 @@ import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Switch } from '@/components/ui/switch';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
+
+interface AppPreferences {
+  launch_at_startup: boolean;
+  always_show_hud: boolean;
+  show_in_dock: boolean;
+  auto_add_to_dictionary: boolean;
+}
 
 type CaptureTarget = 'hold' | 'handsfree';
 
@@ -109,6 +117,8 @@ export function DictationSettings() {
   const [fallbackHint, setFallbackHint] = useState<string | null>(null);
   const fallbackCaptureRef = useRef(false);
 
+  const [appPrefs, setAppPrefs] = useState<AppPreferences | null>(null);
+
   const refresh = useCallback(async () => {
     const [nextPrefs, nextStatus] = await Promise.all([
       invoke<DictationPreferences>('get_dictation_preferences'),
@@ -123,6 +133,28 @@ export function DictationSettings() {
       .catch((error) => console.error('Failed to load dictation preferences:', error))
       .finally(() => setLoading(false));
   }, [refresh]);
+
+  useEffect(() => {
+    invoke<AppPreferences>('get_app_preferences')
+      .then(setAppPrefs)
+      .catch((error) => console.error('Failed to load app preferences:', error));
+  }, []);
+
+  const updateAppPreference = useCallback(
+    async (patch: Partial<AppPreferences>) => {
+      if (!appPrefs) return;
+      const previous = appPrefs;
+      const next = { ...appPrefs, ...patch };
+      setAppPrefs(next);
+      try {
+        await invoke('set_app_preferences', { preferences: next });
+      } catch (error) {
+        console.error('Failed to update app preferences:', error);
+        setAppPrefs(previous);
+      }
+    },
+    [appPrefs]
+  );
 
   const cancelCapture = useCallback((reason: string) => {
     if (!capturingRef.current) return;
@@ -403,6 +435,38 @@ export function DictationSettings() {
           >
             {fallbackCapturing ? 'Listening...' : prefs.fallback_shortcut.split('+').join(' + ')}
           </button>
+        </div>
+      </div>
+
+      <div className="p-4 border rounded-lg">
+        <div className="flex items-center justify-between">
+          <div className="flex-1">
+            <div className="font-medium">Always show the dictation bar</div>
+            <div className="text-sm text-gray-600">
+              Keep the dictation status bar visible even when you&apos;re not actively dictating
+            </div>
+          </div>
+          <Switch
+            checked={appPrefs?.always_show_hud ?? false}
+            onCheckedChange={(checked) => updateAppPreference({ always_show_hud: checked })}
+            disabled={!appPrefs}
+          />
+        </div>
+      </div>
+
+      <div className="p-4 border rounded-lg">
+        <div className="flex items-center justify-between">
+          <div className="flex-1">
+            <div className="font-medium">Automatically learn corrected words</div>
+            <div className="text-sm text-gray-600">
+              When you correct a dictated word, remember it to improve future transcriptions
+            </div>
+          </div>
+          <Switch
+            checked={appPrefs?.auto_add_to_dictionary ?? true}
+            onCheckedChange={(checked) => updateAppPreference({ auto_add_to_dictionary: checked })}
+            disabled={!appPrefs}
+          />
         </div>
       </div>
 

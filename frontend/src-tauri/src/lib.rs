@@ -37,6 +37,7 @@ pub(crate) use perf_trace;
 // Declare audio module
 pub mod analytics;
 pub mod api;
+pub mod app_preferences;
 pub mod audio;
 pub mod config;
 pub mod console_utils;
@@ -412,6 +413,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -513,6 +518,15 @@ pub fn run() {
             // Create the dictation HUD window and register the push-to-talk shortcut
             dictation::init(&_app.handle());
 
+            // Apply startup-time effects for general app preferences (HUD idle visibility,
+            // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
+            // the autostart plugin's JS API instead, since that's where the real OS state lives.
+            let app_prefs = app_preferences::load_app_preferences(&_app.handle());
+            if app_prefs.always_show_hud {
+                dictation::hud::show_idle(&_app.handle());
+            }
+            app_preferences::apply_show_in_dock(&_app.handle(), app_prefs.show_in_dock);
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -538,6 +552,10 @@ pub fn run() {
             dictation::commands::cancel_shortcut_capture,
             dictation::commands::get_dictation_backend_status,
             dictation::commands::retry_native_dictation_backend,
+            // App preferences commands (autostart, always-show-HUD, show-in-dock, auto-add-to-dictionary)
+            app_preferences::get_app_preferences,
+            app_preferences::set_app_preferences,
+            app_preferences::set_show_in_dock,
             get_transcription_status,
             read_audio_file,
             save_transcript,

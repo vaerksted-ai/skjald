@@ -11,6 +11,7 @@ use super::preferences::{self, KeyChord};
 use super::session::DictationSession;
 use super::uia;
 use super::{hud, register_shortcut};
+use crate::app_preferences;
 use crate::dictionary;
 use crate::state::AppState;
 
@@ -115,7 +116,13 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
         }
     }
 
-    hud::hide(&app);
+    // When "always show HUD" is enabled, keep the overlay visible in its idle state instead
+    // of hiding it - otherwise fall back to the normal hide-after-transcribing behavior.
+    if app_preferences::load_app_preferences(&app).always_show_hud {
+        hud::show_idle(&app);
+    } else {
+        hud::hide(&app);
+    }
     let _ = app.emit("dictation-transcribing-changed", false);
 }
 
@@ -125,6 +132,11 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
 /// never at how the text was transcribed, so it applies equally whether Whisper, Parakeet,
 /// or any other provider produced the original text.
 async fn check_pending_correction<R: Runtime>(app: &AppHandle<R>) {
+    if !app_preferences::load_app_preferences(app).auto_add_to_dictionary {
+        debug!("Dictation: auto-add-to-dictionary is disabled, skipping correction check");
+        return;
+    }
+
     let Some(pending) = PENDING_SNAPSHOT.lock().unwrap().take() else {
         debug!("Dictation: no pending snapshot to check for corrections");
         return;
