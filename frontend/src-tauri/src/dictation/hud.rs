@@ -84,6 +84,15 @@ pub fn show_listening<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Switches an already-shown HUD into the hands-free hint state (latched listening -
+/// keeps running with hands off the keyboard until the hold/hands-free chord is
+/// pressed again). Doesn't re-show/focus the window since `show_listening` already did.
+pub fn show_listening_handsfree<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.emit("dictation-hud-state", "listening-handsfree");
+    }
+}
+
 pub fn show_transcribing<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
         let _ = window.emit("dictation-hud-state", "transcribing");

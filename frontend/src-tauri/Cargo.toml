@@ -177,6 +177,7 @@ anyhow = "1.0"
 time = { version = "0.3", features = ["formatting"] }
 reqwest = { version = "0.11", features = ["multipart", "json"] }
 core-graphics = "0.23"
+core-foundation = "0.9"
 cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
 dasp = "0.11.0"
 futures-channel = "0.3.31"
@@ -199,7 +200,7 @@ futures-channel = "0.3.31"
 # since Tauri's focused(false)/focusable(false) builder options are unreliable on Windows.
 # Uses the `windows` crate (not windows-sys) to match the HWND type returned by
 # tauri::WebviewWindow::hwnd(), which is windows::Win32::Foundation::HWND.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
 
 # Post-dictation correction detection: reads/diffs the focused external-app text field via
 # Windows UI Automation. Windows-only (see dictation/uia_windows.rs).

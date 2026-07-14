@@ -1,10 +1,13 @@
+use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use log::{debug, error, info};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_global_shortcut::Shortcut;
 
-use super::preferences::{self, DictationPreferences};
+use super::native_hotkey::{self, BackendStatus, CaptureTarget};
+use super::preferences::{self, KeyChord};
 use super::session::DictationSession;
 use super::uia;
 use super::{hud, register_shortcut};
@@ -163,19 +166,116 @@ async fn check_pending_correction<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[tauri::command]
-pub async fn get_dictation_shortcut<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
-    Ok(preferences::load_dictation_preferences(&app).shortcut)
+pub async fn get_dictation_preferences<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<preferences::DictationPreferences, String> {
+    Ok(preferences::load_dictation_preferences(&app))
 }
 
 #[tauri::command]
-pub async fn set_dictation_shortcut<R: Runtime>(
+pub async fn set_dictation_fallback_shortcut<R: Runtime>(
     app: AppHandle<R>,
     shortcut: String,
 ) -> Result<(), String> {
-    register_shortcut(&app, &shortcut).map_err(|e| e.to_string())?;
-    let prefs = DictationPreferences {
-        shortcut: shortcut.clone(),
-    };
+    Shortcut::from_str(&shortcut).map_err(|e| format!("Invalid shortcut '{}': {}", shortcut, e))?;
+
+    let mut prefs = preferences::load_dictation_preferences(&app);
+    prefs.fallback_shortcut = shortcut.clone();
     preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+
+    // Only swap the live OS-registered accelerator if it's actually the active backend -
+    // registering it while the native listener is running would double-fire dictation.
+    if native_hotkey::status().backend == native_hotkey::Backend::Fallback {
+        register_shortcut(&app, &shortcut).map_err(|e| e.to_string())?;
+    }
     Ok(())
+}
+
+fn parse_capture_target(target: &str) -> Result<CaptureTarget, String> {
+    match target {
+        "hold" => Ok(CaptureTarget::Hold),
+        "handsfree" => Ok(CaptureTarget::HandsFree),
+        other => Err(format!("Unknown shortcut capture target '{}'", other)),
+    }
+}
+
+fn validate_captured_chord(
+    target: CaptureTarget,
+    chord: &KeyChord,
+    current_hold: &KeyChord,
+) -> Result<(), String> {
+    match target {
+        CaptureTarget::Hold => {
+            if chord.keys.is_empty()
+                || chord.keys.iter().any(|k| k == native_hotkey::EXTRA_TOKEN)
+            {
+                return Err("Hold shortcut must be one or more modifier keys (no Space)".to_string());
+            }
+            Ok(())
+        }
+        CaptureTarget::HandsFree => {
+            let has_space = chord
+                .keys
+                .iter()
+                .any(|k| k == native_hotkey::EXTRA_TOKEN);
+            let mut without_space: Vec<String> = chord
+                .keys
+                .iter()
+                .filter(|k| *k != native_hotkey::EXTRA_TOKEN)
+                .cloned()
+                .collect();
+            without_space.sort();
+            if !has_space || without_space != current_hold.keys {
+                return Err(format!(
+                    "Hands-free shortcut must be your hold shortcut ({}) plus Space",
+                    current_hold.keys.join(" + ")
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn start_shortcut_capture(target: String) -> Result<(), String> {
+    let target = parse_capture_target(&target)?;
+    native_hotkey::start_capture(target).await
+}
+
+#[tauri::command]
+pub async fn commit_shortcut_capture<R: Runtime>(
+    app: AppHandle<R>,
+    target: String,
+) -> Result<KeyChord, String> {
+    let target = parse_capture_target(&target)?;
+    let chord = native_hotkey::finish_capture(true)
+        .await?
+        .ok_or_else(|| "No keys were captured".to_string())?;
+
+    let mut prefs = preferences::load_dictation_preferences(&app);
+    validate_captured_chord(target, &chord, &prefs.hold_shortcut)?;
+
+    match target {
+        CaptureTarget::Hold => prefs.hold_shortcut = chord.clone(),
+        CaptureTarget::HandsFree => prefs.handsfree_shortcut = chord.clone(),
+    }
+    preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    native_hotkey::update_chords(prefs.hold_shortcut, prefs.handsfree_shortcut);
+    Ok(chord)
+}
+
+#[tauri::command]
+pub async fn cancel_shortcut_capture() -> Result<(), String> {
+    native_hotkey::finish_capture(false).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_dictation_backend_status() -> BackendStatus {
+    native_hotkey::status()
+}
+
+#[tauri::command]
+pub fn retry_native_dictation_backend<R: Runtime>(app: AppHandle<R>) -> BackendStatus {
+    native_hotkey::retry(&app)
 }

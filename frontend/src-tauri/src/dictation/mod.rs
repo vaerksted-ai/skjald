@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod hud;
+pub mod native_hotkey;
 pub mod preferences;
 pub mod session;
 pub mod text_insert;
@@ -14,7 +15,7 @@ mod uia;
 use std::str::FromStr;
 
 use anyhow::{anyhow, Result};
-use log::{error, info};
+use log::info;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -50,13 +51,10 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut_str: &str) -> 
     Ok(())
 }
 
-/// Called once during app setup: loads the persisted shortcut (or default) and registers it,
-/// and creates the (hidden) HUD overlay window.
+/// Called once during app setup: creates the (hidden) HUD overlay window and installs the
+/// dictation trigger - the native modifier-only listener when available, falling back to
+/// the legacy accelerator-based shortcut otherwise.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     hud::create_hud_window(app);
-
-    let prefs = preferences::load_dictation_preferences(app);
-    if let Err(e) = register_shortcut(app, &prefs.shortcut) {
-        error!("Dictation: failed to register initial shortcut: {}", e);
-    }
+    native_hotkey::install(app);
 }
