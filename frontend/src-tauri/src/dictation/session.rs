@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
 use log::{info, warn};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -13,6 +13,8 @@ use crate::audio::transcription::{
 };
 use crate::audio::vad::ContinuousVadProcessor;
 use crate::audio::{default_input_device, AudioChunk, RecordingDeviceType, RecordingState};
+use crate::dictionary;
+use crate::state::AppState;
 
 /// A single push-to-talk dictation capture, from hotkey-down to hotkey-up.
 ///
@@ -123,14 +125,35 @@ impl DictationSession {
             .map_err(|e| anyhow!("model readiness check panicked: {}", e))?
             .map_err(|e| anyhow!(e))?;
 
+        let pool = app
+            .try_state::<AppState>()
+            .map(|s| s.db_manager.pool().clone());
+
+        let initial_prompt = match &pool {
+            Some(pool) => dictionary::build_initial_prompt(pool).await,
+            None => None,
+        };
+
         let engine = get_or_init_transcription_engine(app)
             .await
             .map_err(|e| anyhow!(e))?;
 
         let language = crate::get_language_preference_internal();
         let text = match engine {
-            TranscriptionEngine::Whisper(engine) => engine.transcribe_audio(speech, language).await?,
-            TranscriptionEngine::Parakeet(engine) => engine.transcribe_audio(speech).await?,
+            TranscriptionEngine::Whisper(engine) => {
+                engine
+                    .transcribe_audio(speech, language, initial_prompt)
+                    .await?
+            }
+            TranscriptionEngine::Parakeet(engine) => {
+                if initial_prompt.as_ref().is_some_and(|p| !p.is_empty()) {
+                    warn!(
+                        "Dictation: Parakeet engine has no initial_prompt/hotword support - \
+                         shared dictionary vocabulary will not influence this transcription"
+                    );
+                }
+                engine.transcribe_audio(speech).await?
+            }
             TranscriptionEngine::Provider(provider) => {
                 provider
                     .transcribe(speech, language)
@@ -140,6 +163,8 @@ impl DictationSession {
             }
         };
 
-        Ok(text.trim().to_string())
+        let trimmed = text.trim().to_string();
+
+        Ok(trimmed)
     }
 }

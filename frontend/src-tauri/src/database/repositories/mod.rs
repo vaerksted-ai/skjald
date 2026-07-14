@@ -1,3 +1,4 @@
+pub mod dictionary;
 pub mod meeting;
 pub mod setting;
 pub mod summary;

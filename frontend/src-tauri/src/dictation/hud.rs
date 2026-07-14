@@ -48,8 +48,14 @@ fn apply_non_activating_style<R: Runtime>(window: &tauri::WebviewWindow<R>) {
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
 
+    // tauri's `hwnd()` returns an HWND from whichever `windows` crate version
+    // tauri-runtime-wry pins internally (currently 0.61.x), which is a different,
+    // nominally-incompatible type from the `windows` 0.62.x crate we depend on
+    // directly for `uiautomation` compatibility. Both versions define HWND
+    // identically as a newtype over `*mut c_void`, so convert through that raw
+    // pointer field rather than requiring the two crate versions to match.
     let hwnd = match window.hwnd() {
-        Ok(hwnd) => hwnd,
+        Ok(hwnd) => windows::Win32::Foundation::HWND(hwnd.0),
         Err(e) => {
             warn!("Dictation: failed to get HUD window handle: {}", e);
             return;

@@ -4,6 +4,13 @@ pub mod preferences;
 pub mod session;
 pub mod text_insert;
 
+#[cfg(target_os = "windows")]
+#[path = "uia_windows.rs"]
+mod uia;
+#[cfg(not(target_os = "windows"))]
+#[path = "uia_stub.rs"]
+mod uia;
+
 use std::str::FromStr;
 
 use anyhow::{anyhow, Result};

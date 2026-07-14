@@ -5,14 +5,21 @@
 use super::engine::TranscriptionEngine;
 use super::provider::TranscriptionError;
 use crate::audio::AudioChunk;
+use crate::dictionary;
+use crate::state::AppState;
 use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Runtime};
+use std::sync::{Arc, Once};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 // Sequence counter for transcript updates
 static SEQUENCE_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+// Parakeet has no initial_prompt/hotword mechanism, so shared-dictionary vocabulary is
+// silently unused for it. Warn once per process so this isn't a silent no-op, without
+// spamming the log on every chunk.
+static PARAKEET_PROMPT_UNSUPPORTED_WARNED: Once = Once::new();
 
 // Speech detection flag - reset per recording session
 static SPEECH_DETECTED_EMITTED: AtomicBool = AtomicBool::new(false);
@@ -73,6 +80,31 @@ pub fn start_transcription_task<R: Runtime>(
         let chunks_completed = Arc::new(AtomicU64::new(0));
         let input_finished = Arc::new(AtomicBool::new(false));
 
+        // Shared-dictionary prompt: refreshed periodically (rather than once at task start)
+        // so a dictation session run mid-meeting can still improve this meeting's remaining
+        // transcription. Read side of the shared vocabulary store.
+        let dictionary_pool = app
+            .try_state::<AppState>()
+            .map(|s| s.db_manager.pool().clone());
+        let initial_prompt: Arc<tokio::sync::RwLock<Option<String>>> =
+            Arc::new(tokio::sync::RwLock::new(None));
+
+        if let Some(pool) = dictionary_pool {
+            let initial_prompt_clone = initial_prompt.clone();
+            let input_finished_clone = input_finished.clone();
+            tokio::spawn(async move {
+                loop {
+                    let prompt = dictionary::build_initial_prompt(&pool).await;
+                    *initial_prompt_clone.write().await = prompt;
+
+                    if input_finished_clone.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    tokio::time::sleep(tokio::time::Duration::from_secs(90)).await;
+                }
+            });
+        }
+
         info!("📊 Starting {} transcription worker{} (serial mode for ordered emission)", NUM_WORKERS, if NUM_WORKERS == 1 { "" } else { "s" });
 
         // Spawn worker tasks
@@ -88,6 +120,7 @@ pub fn start_transcription_task<R: Runtime>(
             let chunks_completed_clone = chunks_completed.clone();
             let input_finished_clone = input_finished.clone();
             let chunks_queued_clone = chunks_queued.clone();
+            let initial_prompt_clone = initial_prompt.clone();
 
             let worker_handle = tokio::spawn(async move {
                 info!("👷 Worker {} started", worker_id);
@@ -144,10 +177,12 @@ pub fn start_transcription_task<R: Runtime>(
                             let chunk_duration = chunk.data.len() as f64 / chunk.sample_rate as f64;
 
                             // Transcribe with provider-agnostic approach
+                            let prompt_snapshot = initial_prompt_clone.read().await.clone();
                             match transcribe_chunk_with_provider(
                                 &engine_clone,
                                 chunk,
                                 &app_clone,
+                                prompt_snapshot,
                             )
                             .await
                             {
@@ -409,6 +444,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     engine: &TranscriptionEngine,
     chunk: AudioChunk,
     app: &AppHandle<R>,
+    initial_prompt: Option<String>,
 ) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
     // Convert to 16kHz mono for transcription
     let transcription_data = if chunk.sample_rate != 16000 {
@@ -449,7 +485,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             let language = crate::get_language_preference_internal();
 
             match whisper_engine
-                .transcribe_audio_with_confidence(speech_samples, language)
+                .transcribe_audio_with_confidence(speech_samples, language, initial_prompt)
                 .await
             {
                 Ok((text, confidence, is_partial)) => {
@@ -486,6 +522,15 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             }
         }
         TranscriptionEngine::Parakeet(parakeet_engine) => {
+            if initial_prompt.as_ref().is_some_and(|p| !p.is_empty()) {
+                PARAKEET_PROMPT_UNSUPPORTED_WARNED.call_once(|| {
+                    warn!(
+                        "Parakeet transcription engine has no initial_prompt/hotword support - \
+                         shared dictionary vocabulary will not influence Parakeet transcriptions"
+                    );
+                });
+            }
+
             match parakeet_engine.transcribe_audio(speech_samples).await {
                 Ok(text) => {
                     let cleaned_text = text.trim().to_string();
