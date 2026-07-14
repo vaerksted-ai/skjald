@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 
-type HudState = 'listening' | 'transcribing'
+type HudState = 'listening' | 'listening-handsfree' | 'transcribing'
 
 export default function DictationHudPage() {
   const [state, setState] = useState<HudState>('listening')
@@ -28,6 +28,14 @@ export default function DictationHudPage() {
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
             </span>
             <span className="text-sm font-medium">Listening…</span>
+          </>
+        ) : state === 'listening-handsfree' ? (
+          <>
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+            </span>
+            <span className="text-sm font-medium">Hands-free — press shortcut again to stop</span>
           </>
         ) : (
           <>
