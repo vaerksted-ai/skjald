@@ -116,14 +116,32 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
         }
     }
 
-    // When "always show HUD" is enabled, keep the overlay visible in its idle state instead
-    // of hiding it - otherwise fall back to the normal hide-after-transcribing behavior.
+    // When "always show HUD" is enabled, keep the overlay visible in its idle (clickable
+    // mic) state instead of hiding it - otherwise fall back to the normal hide-after-
+    // transcribing behavior, same as before the HUD gained click-to-start.
     if app_preferences::load_app_preferences(&app).always_show_hud {
         hud::show_idle(&app);
     } else {
         hud::hide(&app);
     }
     let _ = app.emit("dictation-transcribing-changed", false);
+}
+
+/// Thin wrapper so the HUD's mic icon can start a dictation session with a click,
+/// in addition to the existing global hotkey. Delegates straight to `on_hotkey_pressed`,
+/// so it shares the same `DICTATION_SESSION`/`STARTING_SESSION` guards - a click that
+/// races with a hotkey press (or another click) is rejected the same way a repeat
+/// hotkey press would be.
+#[tauri::command]
+pub async fn start_dictation_from_hud<R: Runtime>(app: AppHandle<R>) {
+    on_hotkey_pressed(app).await;
+}
+
+/// Thin wrapper so the HUD's pill/X button can stop-and-finish a dictation session
+/// (transcribe + paste) with a click. Delegates straight to `on_hotkey_released`.
+#[tauri::command]
+pub async fn stop_dictation_from_hud<R: Runtime>(app: AppHandle<R>) {
+    on_hotkey_released(app).await;
 }
 
 /// Checks whether the field from the previous dictation's paste was subsequently corrected

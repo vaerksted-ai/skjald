@@ -2,11 +2,29 @@
 
 import { useEffect, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
+import { invoke } from '@tauri-apps/api/core'
+import { Mic, X } from 'lucide-react'
 
 type HudState = 'idle' | 'listening' | 'listening-handsfree' | 'transcribing'
 
+interface DictationAudioLevel {
+  rms: number
+  peak: number
+}
+
+// Rolling window of recent amplitude samples rendered as the HUD's live waveform.
+// `dictation-audio-level` is throttled to ~10/s on the Rust side, so this covers ~2-3s.
+const WAVEFORM_BARS = 24
+
+function emptyLevels(): number[] {
+  return Array(WAVEFORM_BARS).fill(0)
+}
+
 export default function DictationHudPage() {
   const [state, setState] = useState<HudState>('idle')
+  const [levels, setLevels] = useState<number[]>(emptyLevels)
+
+  const isListening = state === 'listening' || state === 'listening-handsfree'
 
   useEffect(() => {
     const unlisten = listen<HudState>('dictation-hud-state', (event) => {
@@ -18,37 +36,84 @@ export default function DictationHudPage() {
     }
   }, [])
 
+  // Only listen for audio levels while actually listening, and reset the waveform
+  // whenever we leave that state so it doesn't show stale bars during transcribing/idle.
+  useEffect(() => {
+    if (!isListening) {
+      setLevels(emptyLevels())
+      return
+    }
+
+    const unlisten = listen<DictationAudioLevel>('dictation-audio-level', (event) => {
+      const amplitude = Math.min(1, Math.max(event.payload.peak, event.payload.rms * 1.6))
+      setLevels((prev) => [...prev.slice(1), amplitude])
+    })
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [isListening])
+
+  const handleStart = () => {
+    if (state !== 'idle') return
+    void invoke('start_dictation_from_hud')
+  }
+
+  const handleStop = (event: React.MouseEvent) => {
+    event.stopPropagation()
+    void invoke('stop_dictation_from_hud')
+  }
+
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-transparent">
-      <div className="flex items-center gap-2 rounded-full bg-black/80 px-4 py-2 text-white shadow-lg">
-        {state === 'idle' ? (
-          <>
-            <span className="h-2.5 w-2.5 rounded-full bg-gray-400" />
-            <span className="text-sm font-medium">Ready to dictate</span>
-          </>
-        ) : state === 'listening' ? (
-          <>
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-            </span>
-            <span className="text-sm font-medium">Listening…</span>
-          </>
-        ) : state === 'listening-handsfree' ? (
-          <>
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
-            </span>
-            <span className="text-sm font-medium">Hands-free — press shortcut again to stop</span>
-          </>
-        ) : (
-          <>
-            <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400" />
-            <span className="text-sm font-medium">Transcribing…</span>
-          </>
-        )}
-      </div>
+      {state === 'idle' ? (
+        <button
+          type="button"
+          onClick={handleStart}
+          aria-label="Start dictation"
+          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/80 text-white shadow-lg transition-transform duration-150 ease-out hover:scale-110"
+        >
+          <Mic className="h-5 w-5" />
+        </button>
+      ) : (
+        <div
+          onClick={isListening ? handleStop : undefined}
+          className={`flex items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
+            isListening ? 'cursor-pointer hover:bg-black/90' : ''
+          }`}
+        >
+          {state === 'transcribing' ? (
+            <>
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400" />
+              <span className="whitespace-nowrap text-sm font-medium">Transcribing…</span>
+            </>
+          ) : (
+            <>
+              <Mic className="h-4 w-4 shrink-0 text-red-400" />
+              <div className="flex h-5 items-end gap-0.5">
+                {levels.map((level, i) => (
+                  <span
+                    key={i}
+                    className="w-0.5 rounded-full bg-red-400 transition-[height] duration-75 ease-out"
+                    style={{ height: `${Math.max(2, Math.round(level * 20))}px` }}
+                  />
+                ))}
+              </div>
+              <span className="whitespace-nowrap text-sm font-medium">
+                {state === 'listening-handsfree' ? 'Hands-free' : 'Listening…'}
+              </span>
+              <button
+                type="button"
+                onClick={handleStop}
+                aria-label="Stop dictation"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/20 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

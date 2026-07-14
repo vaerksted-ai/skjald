@@ -5,8 +5,18 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuild
 
 pub const HUD_LABEL: &str = "dictation-hud";
 
-/// Create the (hidden) HUD overlay window once at startup. Visibility is toggled
-/// per dictation session rather than recreating the window each time.
+/// Create the HUD overlay window once at startup, hidden. Visibility is toggled per
+/// dictation session (see `show_listening`/`hide` below) - unless the "always show HUD"
+/// preference is on, in which case startup applies `show_idle` right after this to keep
+/// the overlay visible in its idle (clickable mic) state between sessions too. In that
+/// idle state the HUD renders a small clickable mic affordance (see
+/// `frontend/src/app/dictation-hud/page.tsx`) so dictation can be started with a click,
+/// not just the global hotkey.
+///
+/// Sized to fit the largest ("grown") visual state - mic icon, waveform, label, and a
+/// small stop button - even though most of that space renders nothing (and is invisible,
+/// since the window is `transparent(true)`) while idle. All grow/shrink animation between
+/// states happens in CSS in `page.tsx`; this is a fixed, non-resizable OS window.
 pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     if app.get_webview_window(HUD_LABEL).is_some() {
         return;
@@ -18,7 +28,7 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
         WebviewUrl::App(PathBuf::from("dictation-hud")),
     )
     .title("Skjald Dictation")
-    .inner_size(220.0, 64.0)
+    .inner_size(340.0, 88.0)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -108,6 +118,8 @@ pub fn show_transcribing<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Hides the HUD entirely - used when a dictation session finishes and the "always show
+/// HUD" preference is off, so the overlay only appears during an active session.
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
         let _ = window.hide();

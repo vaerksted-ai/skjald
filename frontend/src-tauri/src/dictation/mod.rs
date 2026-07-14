@@ -51,9 +51,9 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut_str: &str) -> 
     Ok(())
 }
 
-/// Called once during app setup: creates the (hidden) HUD overlay window and installs the
-/// dictation trigger - the native modifier-only listener when available, falling back to
-/// the legacy accelerator-based shortcut otherwise.
+/// Called once during app setup: creates the (initially hidden) HUD overlay window and
+/// installs the dictation trigger - the native modifier-only listener when available,
+/// falling back to the legacy accelerator-based shortcut otherwise.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     hud::create_hud_window(app);
     native_hotkey::install(app);
