@@ -34,3 +34,46 @@ pub const WHISPER_MODEL_CATALOG: &[(&str, &str, u32, &str, &str, &str)] = &[
     ("large-v3-turbo-q5_0", "ggml-large-v3-turbo-q5_0.bin", 547, "High", "Medium", "Quantized large model, best balance"),
     ("large-v3-q5_0", "ggml-large-v3-q5_0.bin", 1031, "High", "Slow", "Quantized large model, high accuracy"),
 ];
+
+/// Recommends a transcript engine (provider, model) for a system with the given GPU
+/// acceleration availability. Whisper large-v3-turbo needs a GPU to run at an acceptable
+/// speed, so it's only recommended on GPU-accelerated builds; everyone else gets Parakeet,
+/// which stays fast on CPU-only hardware.
+pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'static str) {
+    if gpu_accelerated {
+        ("localWhisper", DEFAULT_WHISPER_MODEL)
+    } else {
+        ("parakeet", DEFAULT_PARAKEET_MODEL)
+    }
+}
+
+/// Recommends a transcript engine (provider, model) for the system this binary is running on,
+/// using `WhisperCompiledBackend` (the same compiled-backend signal the Whisper engine itself
+/// uses to decide `use_gpu`) so the recommendation matches whichever GPU backend
+/// (Metal/CUDA/Vulkan/HipBlas) this build actually shipped with, not just CUDA.
+pub fn recommend_transcript_engine_for_current_system() -> (&'static str, &'static str) {
+    use crate::whisper_engine::WhisperCompiledBackend;
+    let gpu_accelerated = WhisperCompiledBackend::current() != WhisperCompiledBackend::Cpu;
+    recommend_transcript_engine(gpu_accelerated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recommends_whisper_when_gpu_accelerated() {
+        assert_eq!(
+            recommend_transcript_engine(true),
+            ("localWhisper", DEFAULT_WHISPER_MODEL)
+        );
+    }
+
+    #[test]
+    fn recommends_parakeet_without_gpu() {
+        assert_eq!(
+            recommend_transcript_engine(false),
+            ("parakeet", DEFAULT_PARAKEET_MODEL)
+        );
+    }
+}

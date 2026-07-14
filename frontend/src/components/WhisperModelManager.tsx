@@ -34,6 +34,17 @@ export function ModelManager({
   const [initialized, setInitialized] = useState(false);
   const [downloadingModels, setDownloadingModels] = useState<Set<string>>(new Set());
   const [hasUserSelection, setHasUserSelection] = useState(false);
+  const [recommendedModelName, setRecommendedModelName] = useState<string | null>(null);
+
+  // Only recommend a Whisper model when Whisper itself is the recommended engine for this
+  // system (macOS / CUDA-Windows) - otherwise large-v3-turbo is too slow without a GPU.
+  useEffect(() => {
+    invoke<{ provider: string; model: string }>('api_get_recommended_transcript_engine')
+      .then((recommendation) => {
+        setRecommendedModelName(recommendation.provider === 'localWhisper' ? recommendation.model : null);
+      })
+      .catch((err) => console.error('Failed to fetch recommended transcript engine:', err));
+  }, []);
 
   // Refs for stable callbacks
   const onModelSelectRef = useRef(onModelSelect);
@@ -420,7 +431,7 @@ export function ModelManager({
       {/* Basic Models */}
       <div className="space-y-3">
         {basicModels.map((model) => {
-          const isRecommended = model.name === 'base';
+          const isRecommended = recommendedModelName !== null && model.name === recommendedModelName;
           return (
             <ModelCard
               key={model.name}

@@ -204,11 +204,15 @@ pub async fn initialize_fresh_database(app: AppHandle) -> Result<(), String> {
         error!("Failed to set default summary model config: {}", e);
     }
 
-    // Default Transcription Model: Parakeet
+    // Default Transcription Model: recommended engine for this system (Whisper large-v3-turbo
+    // on macOS/CUDA-Windows, Parakeet otherwise). The onboarding flow may later overwrite this
+    // with the user's explicit choice via `complete_onboarding`.
+    let (default_transcript_provider, default_transcript_model) =
+        crate::config::recommend_transcript_engine_for_current_system();
     if let Err(e) = crate::database::repositories::setting::SettingsRepository::save_transcript_config(
         pool,
-        "parakeet",
-        crate::config::DEFAULT_PARAKEET_MODEL,
+        default_transcript_provider,
+        default_transcript_model,
     ).await {
         error!("Failed to set default transcription model config: {}", e);
     }

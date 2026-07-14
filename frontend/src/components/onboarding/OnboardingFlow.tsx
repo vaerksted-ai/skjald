@@ -5,6 +5,7 @@ import {
   PermissionsStep,
   DownloadProgressStep,
   SetupOverviewStep,
+  TranscriptionEngineStep,
 } from './steps';
 
 interface OnboardingFlowProps {
@@ -31,18 +32,20 @@ export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
     checkPlatform();
   }, []);
 
-  // 4-Step Onboarding Flow (System-Recommended Models):
+  // 5-Step Onboarding Flow (System-Recommended Models):
   // Step 1: Welcome - Introduce Skjald features
   // Step 2: Setup Overview - Database initialization + show recommended downloads
-  // Step 3: Download Progress - Download Parakeet + Summary Model (auto-selected based on platform/RAM)
-  // Step 4: Permissions - Request mic + system audio (macOS only)
+  // Step 3: Transcription Engine - Choose Parakeet or Local Whisper (auto-selected based on platform/GPU)
+  // Step 4: Download Progress - Download the selected transcription engine + Summary Model
+  // Step 5: Permissions - Request mic + system audio (macOS only)
 
   return (
     <div className="onboarding-flow">
       {currentStep === 1 && <WelcomeStep />}
       {currentStep === 2 && <SetupOverviewStep />}
-      {currentStep === 3 && <DownloadProgressStep />}
-      {currentStep === 4 && isMac && <PermissionsStep />}
+      {currentStep === 3 && <TranscriptionEngineStep />}
+      {currentStep === 4 && <DownloadProgressStep />}
+      {currentStep === 5 && isMac && <PermissionsStep />}
     </div>
   );
 }

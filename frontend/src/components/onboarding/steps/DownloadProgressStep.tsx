@@ -9,8 +9,6 @@ import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
-
 type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'error';
 
 interface DownloadState {
@@ -22,26 +20,37 @@ interface DownloadState {
   error?: string;
 }
 
+function getTranscriptModelSizeMb(provider: string): number {
+  return provider === 'localWhisper' ? 1600 : 670;
+}
+
+function getTranscriptModelSizeLabel(provider: string): string {
+  return provider === 'localWhisper' ? '~1.6 GB' : '~670 MB';
+}
+
 export function DownloadProgressStep() {
   const {
     goNext,
     selectedSummaryModel,
     recommendedSummaryModel,
-    parakeetDownloaded,
-    setParakeetDownloaded,
+    selectedTranscriptProvider,
+    selectedTranscriptModel,
+    transcriptEngineDownloaded,
+    setTranscriptEngineDownloaded,
     summaryModelDownloaded,
     setSummaryModelDownloaded,
     startBackgroundDownloads,
+    retryTranscriptEngineDownload,
     completeOnboarding,
   } = useOnboarding();
 
   const [isMac, setIsMac] = useState(false);
 
-  const [parakeetState, setParakeetState] = useState<DownloadState>({
-    status: parakeetDownloaded ? 'completed' : 'waiting',
-    progress: parakeetDownloaded ? 100 : 0,
+  const [transcriptState, setTranscriptState] = useState<DownloadState>({
+    status: transcriptEngineDownloaded ? 'completed' : 'waiting',
+    progress: transcriptEngineDownloaded ? 100 : 0,
     downloadedMb: 0,
-    totalMb: 670,
+    totalMb: getTranscriptModelSizeMb(selectedTranscriptProvider),
     speedMbps: 0,
   });
 
@@ -54,7 +63,7 @@ export function DownloadProgressStep() {
   });
 
   const [isCompleting, setIsCompleting] = useState(false);
-  const parakeetDownloadStartedRef = useRef(false);
+  const transcriptDownloadStartedRef = useRef(false);
   const summaryDownloadStartedRef = useRef(false);
   const retryingRef = useRef(false);
   const retryingSummaryRef = useRef(false);
@@ -67,11 +76,11 @@ export function DownloadProgressStep() {
       return;
     }
 
-    console.log('[DownloadProgressStep] Retrying Parakeet download');
+    console.log('[DownloadProgressStep] Retrying transcription engine download');
     retryingRef.current = true;
 
     // Reset error state
-    setParakeetState((prev) => ({
+    setTranscriptState((prev) => ({
       ...prev,
       status: 'waiting',
       error: undefined,
@@ -81,11 +90,11 @@ export function DownloadProgressStep() {
     }));
 
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+      await retryTranscriptEngineDownload();
       // Progress events will update state
     } catch (error) {
       console.error('[DownloadProgressStep] Retry failed:', error);
-      setParakeetState((prev) => ({
+      setTranscriptState((prev) => ({
         ...prev,
         status: 'error',
         error: error instanceof Error ? error.message : 'Retry failed',
@@ -165,24 +174,32 @@ export function DownloadProgressStep() {
   }, []);
 
   // Start the required transcription model immediately; summary readiness must not block it.
+  // Waits for selectedTranscriptProvider/Model since those are set by the preceding
+  // TranscriptionEngineStep (or the system recommendation, if the user skipped ahead).
   useEffect(() => {
-    if (parakeetDownloadStartedRef.current) return;
-    parakeetDownloadStartedRef.current = true;
+    if (transcriptDownloadStartedRef.current) return;
+    if (!selectedTranscriptProvider || !selectedTranscriptModel) return;
+    transcriptDownloadStartedRef.current = true;
 
-    if (!parakeetDownloaded) {
-      setParakeetState((prev) => ({ ...prev, status: 'downloading' }));
-    }
+    setTranscriptState((prev) => ({
+      ...prev,
+      totalMb: getTranscriptModelSizeMb(selectedTranscriptProvider),
+      status: transcriptEngineDownloaded ? 'completed' : 'downloading',
+      progress: transcriptEngineDownloaded ? 100 : prev.progress,
+    }));
+
+    if (transcriptEngineDownloaded) return;
 
     startBackgroundDownloads({
-      includeParakeet: true,
+      includeTranscriptEngine: true,
+      transcriptProvider: selectedTranscriptProvider,
+      transcriptModel: selectedTranscriptModel,
       includeSummary: false,
     }).catch((error) => {
-      console.error('Failed to start Parakeet download:', error);
-      if (!parakeetDownloaded) {
-        setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
-      }
+      console.error('Failed to start transcription engine download:', error);
+      setTranscriptState((prev) => ({ ...prev, status: 'error', error: String(error) }));
     });
-  }, []);
+  }, [selectedTranscriptProvider, selectedTranscriptModel]);
 
   // Start the selected summary model only after the backend recommendation is known.
   useEffect(() => {
@@ -195,6 +212,8 @@ export function DownloadProgressStep() {
 
   // Listen to Parakeet download progress
   useEffect(() => {
+    if (selectedTranscriptProvider !== 'parakeet') return;
+
     const unlistenProgress = listen<{
       modelName: string;
       progress: number;
@@ -204,8 +223,8 @@ export function DownloadProgressStep() {
       status?: string;
     }>('parakeet-model-download-progress', (event) => {
       const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
-      if (modelName === PARAKEET_MODEL) {
-        setParakeetState((prev) => ({
+      if (modelName === selectedTranscriptModel) {
+        setTranscriptState((prev) => ({
           ...prev,
           status: status === 'completed' ? 'completed' : 'downloading',
           progress,
@@ -215,7 +234,7 @@ export function DownloadProgressStep() {
         }));
 
         if (status === 'completed' || progress >= 100) {
-          setParakeetDownloaded(true);
+          setTranscriptEngineDownloaded(true);
         }
       }
     });
@@ -223,9 +242,9 @@ export function DownloadProgressStep() {
     const unlistenComplete = listen<{ modelName: string }>(
       'parakeet-model-download-complete',
       (event) => {
-        if (event.payload.modelName === PARAKEET_MODEL) {
-          setParakeetState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
-          setParakeetDownloaded(true);
+        if (event.payload.modelName === selectedTranscriptModel) {
+          setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
+          setTranscriptEngineDownloaded(true);
         }
       }
     );
@@ -233,8 +252,8 @@ export function DownloadProgressStep() {
     const unlistenError = listen<{ modelName: string; error: string }>(
       'parakeet-model-download-error',
       (event) => {
-        if (event.payload.modelName === PARAKEET_MODEL) {
-          setParakeetState((prev) => ({
+        if (event.payload.modelName === selectedTranscriptModel) {
+          setTranscriptState((prev) => ({
             ...prev,
             status: 'error',
             error: event.payload.error,
@@ -248,7 +267,59 @@ export function DownloadProgressStep() {
       unlistenComplete.then((fn) => fn());
       unlistenError.then((fn) => fn());
     };
-  }, []);
+  }, [selectedTranscriptProvider, selectedTranscriptModel]);
+
+  // Listen to Whisper download progress
+  useEffect(() => {
+    if (selectedTranscriptProvider !== 'localWhisper') return;
+
+    const unlistenProgress = listen<{ modelName: string; progress: number }>(
+      'model-download-progress',
+      (event) => {
+        const { modelName, progress } = event.payload;
+        if (modelName === selectedTranscriptModel) {
+          setTranscriptState((prev) => ({
+            ...prev,
+            status: progress >= 100 ? 'completed' : 'downloading',
+            progress,
+          }));
+
+          if (progress >= 100) {
+            setTranscriptEngineDownloaded(true);
+          }
+        }
+      }
+    );
+
+    const unlistenComplete = listen<{ modelName: string }>(
+      'model-download-complete',
+      (event) => {
+        if (event.payload.modelName === selectedTranscriptModel) {
+          setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
+          setTranscriptEngineDownloaded(true);
+        }
+      }
+    );
+
+    const unlistenError = listen<{ modelName: string; error: string }>(
+      'model-download-error',
+      (event) => {
+        if (event.payload.modelName === selectedTranscriptModel) {
+          setTranscriptState((prev) => ({
+            ...prev,
+            status: 'error',
+            error: event.payload.error,
+          }));
+        }
+      }
+    );
+
+    return () => {
+      unlistenProgress.then((fn) => fn());
+      unlistenComplete.then((fn) => fn());
+      unlistenError.then((fn) => fn());
+    };
+  }, [selectedTranscriptProvider, selectedTranscriptModel]);
 
   // Listen to Summary Model download progress (always downloading for builtin-ai)
   useEffect(() => {
@@ -317,7 +388,7 @@ export function DownloadProgressStep() {
           totalMb: getSummaryModelSizeMb(selectedSummaryModel),
         }));
         await startBackgroundDownloads({
-          includeParakeet: false,
+          includeTranscriptEngine: false,
           includeSummary: true,
           summaryModel: selectedSummaryModel,
         });
@@ -331,29 +402,43 @@ export function DownloadProgressStep() {
   const handleContinue = async () => {
     // Verify actual model availability (catches state drift)
     try {
-      await invoke('parakeet_init');
-      const actuallyAvailable = await invoke<boolean>('parakeet_has_available_models');
+      if (selectedTranscriptProvider === 'localWhisper') {
+        await invoke('whisper_init');
+        const models = await invoke<any[]>('whisper_get_available_models');
+        const match = models.find((m) => m.name === selectedTranscriptModel);
+        const actuallyAvailable = match?.status === 'Available';
 
-      if (actuallyAvailable && !parakeetDownloaded) {
-        console.log('[DownloadProgressStep] Model available but state not updated');
-        setParakeetDownloaded(true);
-        setParakeetState((prev) => ({
-          ...prev,
-          status: 'completed',
-          progress: 100,
-        }));
-      } else if (!actuallyAvailable && parakeetState.status === 'error') {
-        toast.error('Transcription engine required', {
-          description: 'Please retry the download before continuing.',
-        });
-        return;
+        if (actuallyAvailable && !transcriptEngineDownloaded) {
+          console.log('[DownloadProgressStep] Model available but state not updated');
+          setTranscriptEngineDownloaded(true);
+          setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
+        } else if (!actuallyAvailable && transcriptState.status === 'error') {
+          toast.error('Transcription engine required', {
+            description: 'Please retry the download before continuing.',
+          });
+          return;
+        }
+      } else {
+        await invoke('parakeet_init');
+        const actuallyAvailable = await invoke<boolean>('parakeet_has_available_models');
+
+        if (actuallyAvailable && !transcriptEngineDownloaded) {
+          console.log('[DownloadProgressStep] Model available but state not updated');
+          setTranscriptEngineDownloaded(true);
+          setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
+        } else if (!actuallyAvailable && transcriptState.status === 'error') {
+          toast.error('Transcription engine required', {
+            description: 'Please retry the download before continuing.',
+          });
+          return;
+        }
       }
     } catch (error) {
       console.warn('[DownloadProgressStep] Failed to verify model:', error);
     }
 
     // Check if downloads are complete for toast notification
-    const downloadsComplete = parakeetState.status === 'completed' &&
+    const downloadsComplete = transcriptState.status === 'completed' &&
       summaryState.status === 'completed';
 
     // Show toast if downloads still in progress
@@ -475,8 +560,8 @@ export function DownloadProgressStep() {
     <OnboardingContainer
       title="Getting things ready"
       description="You can start using Skjald after downloading the Transcription Engine."
-      step={3}
-      totalSteps={isMac ? 4 : 3}
+      step={4}
+      totalSteps={isMac ? 5 : 4}
     >
       <div className="flex flex-col items-center space-y-6">
         {/* Download Cards */}
@@ -484,8 +569,8 @@ export function DownloadProgressStep() {
           {renderDownloadCard(
             'Transcription Engine',
             <Mic className="w-5 h-5 text-gray-600" />,
-            parakeetState,
-            '~670 MB'
+            transcriptState,
+            getTranscriptModelSizeLabel(selectedTranscriptProvider)
           )}
 
           {renderDownloadCard(
@@ -497,9 +582,9 @@ export function DownloadProgressStep() {
           )}
         </div>
 
-        {/* Info Message - Only show when Parakeet is downloaded */}
+        {/* Info Message - Only show when the transcription engine is downloaded */}
         <AnimatePresence>
-          {parakeetDownloaded && !summaryModelDownloaded && (
+          {transcriptEngineDownloaded && !summaryModelDownloaded && (
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -524,10 +609,10 @@ export function DownloadProgressStep() {
         <div className="w-full max-w-xs">
           <Button
             onClick={handleContinue}
-            disabled={!parakeetDownloaded || isCompleting}
+            disabled={!transcriptEngineDownloaded || isCompleting}
             className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {(isCompleting || !parakeetDownloaded) ? (
+            {(isCompleting || !transcriptEngineDownloaded) ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             ) : (
               'Continue'

@@ -5,8 +5,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
+import { DEFAULT_PARAKEET_MODEL as PARAKEET_MODEL, DEFAULT_WHISPER_MODEL as WHISPER_MODEL } from '@/constants/modelDefaults';
 
-const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
+type TranscriptProvider = 'parakeet' | 'localWhisper';
 
 interface OnboardingStatus {
   version: string;
@@ -16,6 +17,8 @@ interface OnboardingStatus {
     parakeet: string;
     summary: string;
     selected_summary_model?: string;
+    selected_transcript_provider?: string;
+    selected_transcript_model?: string;
   };
   last_updated: string;
 }
@@ -27,7 +30,7 @@ interface SummaryModelProgressInfo {
   speedMbps: number;
 }
 
-interface ParakeetProgressInfo {
+interface TranscriptEngineProgressInfo {
   percent: number;
   downloadedMb: number;
   totalMb: number;
@@ -36,9 +39,13 @@ interface ParakeetProgressInfo {
 
 interface OnboardingContextType {
   currentStep: number;
-  parakeetDownloaded: boolean;
-  parakeetProgress: number;
-  parakeetProgressInfo: ParakeetProgressInfo;
+  transcriptEngineDownloaded: boolean;
+  transcriptEngineProgress: number;
+  transcriptEngineProgressInfo: TranscriptEngineProgressInfo;
+  recommendedTranscriptProvider: TranscriptProvider | '';
+  recommendedTranscriptModel: string;
+  selectedTranscriptProvider: TranscriptProvider | '';
+  selectedTranscriptModel: string;
   summaryModelDownloaded: boolean;
   summaryModelProgress: number;
   summaryModelProgressInfo: SummaryModelProgressInfo;
@@ -54,19 +61,23 @@ interface OnboardingContextType {
   goNext: () => void;
   goPrevious: () => void;
   // Setters
-  setParakeetDownloaded: (value: boolean) => void;
+  setTranscriptEngineDownloaded: (value: boolean) => void;
+  setSelectedTranscriptProvider: (provider: TranscriptProvider) => void;
   setSummaryModelDownloaded: (value: boolean) => void;
   setSelectedSummaryModel: (value: string) => void;
   setDatabaseExists: (value: boolean) => void;
   setPermissionStatus: (permission: keyof OnboardingPermissions, status: PermissionStatus) => void;
-  setPermissionsSkipped: (skipped: boolean) => void;
+  setPermissionsSkipped: (value: boolean) => void;
   completeOnboarding: () => Promise<void>;
+  initializeDatabase: () => Promise<void>;
   startBackgroundDownloads: (options: StartBackgroundDownloadsOptions) => Promise<void>;
-  retryParakeetDownload: () => Promise<void>;
+  retryTranscriptEngineDownload: () => Promise<void>;
 }
 
 interface StartBackgroundDownloadsOptions {
-  includeParakeet: boolean;
+  includeTranscriptEngine: boolean;
+  transcriptProvider?: TranscriptProvider;
+  transcriptModel?: string;
   includeSummary: boolean;
   summaryModel?: string;
 }
@@ -76,14 +87,20 @@ const OnboardingContext = createContext<OnboardingContextType | undefined>(undef
 export function OnboardingProvider({ children }: { children: React.ReactNode }) {
   const [currentStep, setCurrentStep] = useState(1);
   const [completed, setCompleted] = useState(false);
-  const [parakeetDownloaded, setParakeetDownloaded] = useState(false);
-  const [parakeetProgress, setParakeetProgress] = useState(0);
-  const [parakeetProgressInfo, setParakeetProgressInfo] = useState<ParakeetProgressInfo>({
+
+  const [transcriptEngineDownloaded, setTranscriptEngineDownloaded] = useState(false);
+  const [transcriptEngineProgress, setTranscriptEngineProgress] = useState(0);
+  const [transcriptEngineProgressInfo, setTranscriptEngineProgressInfo] = useState<TranscriptEngineProgressInfo>({
     percent: 0,
     downloadedMb: 0,
     totalMb: 0,
     speedMbps: 0,
   });
+  const [recommendedTranscriptProvider, setRecommendedTranscriptProvider] = useState<TranscriptProvider | ''>('');
+  const [recommendedTranscriptModel, setRecommendedTranscriptModel] = useState<string>('');
+  const [selectedTranscriptProvider, setSelectedTranscriptProviderState] = useState<TranscriptProvider | ''>('');
+  const [selectedTranscriptModel, setSelectedTranscriptModel] = useState<string>('');
+
   const [summaryModelDownloaded, setSummaryModelDownloaded] = useState(false);
   const [summaryModelProgress, setSummaryModelProgress] = useState(0);
   const [summaryModelProgressInfo, setSummaryModelProgressInfo] = useState<SummaryModelProgressInfo>({
@@ -106,6 +123,61 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const [permissionsSkipped, setPermissionsSkipped] = useState(false);
 
   const saveTimeoutRef = useRef<NodeJS.Timeout>();
+
+  // Picks a default model for a given provider (only one variant of each is offered during
+  // onboarding - Parakeet's default, or Whisper large-v3-turbo).
+  const defaultModelForProvider = (provider: TranscriptProvider) =>
+    provider === 'parakeet' ? PARAKEET_MODEL : WHISPER_MODEL;
+
+  const setSelectedTranscriptProvider = useCallback((provider: TranscriptProvider) => {
+    setSelectedTranscriptProviderState(provider);
+    setSelectedTranscriptModel(defaultModelForProvider(provider));
+  }, []);
+
+  const checkTranscriptEngineDownloaded = async (provider: TranscriptProvider, model: string) => {
+    try {
+      if (provider === 'parakeet') {
+        await invoke('parakeet_init');
+        return await invoke<boolean>('parakeet_has_available_models');
+      }
+
+      await invoke('whisper_init');
+      const models = await invoke<any[]>('whisper_get_available_models');
+      const match = models.find((m) => m.name === model);
+      return match?.status === 'Available';
+    } catch (error) {
+      console.warn('[OnboardingContext] Failed to check transcript engine status:', error);
+      return false;
+    }
+  };
+
+  const initializeTranscriptEngineSelection = async (
+    preferredProvider: TranscriptProvider | '' = selectedTranscriptProvider,
+    preferredModel = selectedTranscriptModel
+  ) => {
+    try {
+      const recommendation = await invoke<{ provider: string; model: string }>(
+        'api_get_recommended_transcript_engine'
+      );
+      const recProvider: TranscriptProvider = recommendation.provider === 'localWhisper' ? 'localWhisper' : 'parakeet';
+      setRecommendedTranscriptProvider(recProvider);
+      setRecommendedTranscriptModel(recommendation.model);
+
+      const providerToUse = preferredProvider || recProvider;
+      const modelToUse = preferredModel || (providerToUse === recProvider ? recommendation.model : defaultModelForProvider(providerToUse));
+      setSelectedTranscriptProviderState(providerToUse);
+      setSelectedTranscriptModel(modelToUse);
+
+      const downloaded = await checkTranscriptEngineDownloaded(providerToUse, modelToUse);
+      setTranscriptEngineDownloaded(downloaded);
+
+      console.log('[OnboardingContext] Set recommended transcript engine:', recProvider, '-> selected:', providerToUse);
+      return { provider: providerToUse, model: modelToUse, downloaded };
+    } catch (error) {
+      console.error('[OnboardingContext] Failed to initialize transcript engine selection:', error);
+      return null;
+    }
+  };
 
   const initializeSummaryModelSelection = async (preferredModel = selectedSummaryModel) => {
     try {
@@ -130,7 +202,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
       return resolved;
     } catch (error) {
-      console.error('[OnboardingContext] Failed to initialize summary model:', error);
+      console.error('[OnboardingContext] Failed initialize summary model:', error);
       return null;
     }
   };
@@ -142,75 +214,58 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         if (String(err).includes('Download already in progress')) {
           return;
         }
-        console.error('[OnboardingContext] Summary Model download failed:', err);
+        console.error('[OnboardingContext] Failed to start Summary Model download:', err);
       });
   };
 
-  // Load status on mount and initialize database
-  useEffect(() => {
-    loadOnboardingStatus();
-    checkDatabaseStatus();
-    initializeDatabaseInBackground();
-  }, []);
+  const initializeDatabase = async () => {
+    console.log('[OnboardingContext] Initializing database');
 
-  // Initialize database silently in background (moved from SetupOverviewStep)
-  const initializeDatabaseInBackground = async () => {
     try {
-      console.log('[OnboardingContext] Starting background database initialization');
-      const isFirstLaunch = await invoke<boolean>('check_first_launch');
+      // Check for a legacy Homebrew database first (macOS only)
+      const isMac = typeof navigator !== 'undefined' &&
+        navigator.userAgent?.toLowerCase().includes('mac');
 
-      if (!isFirstLaunch) {
-        console.log('[OnboardingContext] Database exists, skipping initialization');
-        setDatabaseExists(true);
-        return;
+      if (isMac) {
+        const homebrewDbPath = '/usr/local/var/meetily/meeting_minutes.db';
+        try {
+          const homebrewCheck = await invoke<{ exists: boolean; size: number } | null>(
+            'check_homebrew_database',
+            { path: homebrewDbPath }
+          );
+
+          if (homebrewCheck?.exists) {
+            console.log('[OnboardingContext] Found Homebrew database, importing');
+            await invoke('import_and_initialize_database', { legacyDbPath: homebrewDbPath });
+            setDatabaseExists(true);
+            return;
+          }
+        } catch (e) {
+          console.log('[OnboardingContext] Homebrew check failed, continuing:', e);
+        }
       }
 
-      // First launch - attempt auto-detection and import
-      await performAutoDetection();
-    } catch (error) {
-      console.error('[OnboardingContext] Database initialization failed:', error);
-      // Don't throw - database init failure shouldn't block onboarding
-    }
-  };
-
-  const performAutoDetection = async () => {
-    // Check Homebrew (macOS only)
-    if (typeof navigator !== 'undefined' && navigator.platform?.toLowerCase().includes('mac')) {
-      const homebrewDbPath = '/usr/local/var/meetily/meeting_minutes.db';
+      // Check default legacy database location
       try {
-        const homebrewCheck = await invoke<{ exists: boolean; size: number } | null>(
-          'check_homebrew_database',
-          { path: homebrewDbPath }
-        );
-
-        if (homebrewCheck?.exists) {
-          console.log('[OnboardingContext] Found Homebrew database, importing');
-          await invoke('import_and_initialize_database', { legacyDbPath: homebrewDbPath });
+        const legacyPath = await invoke<string | null>('check_default_legacy_database');
+        if (legacyPath) {
+          console.log('[OnboardingContext] Found legacy database, importing');
+          await invoke('import_and_initialize_database', { legacyDbPath: legacyPath });
           setDatabaseExists(true);
           return;
         }
       } catch (e) {
-        console.log('[OnboardingContext] Homebrew check failed, continuing:', e);
+        console.log('[OnboardingContext] Legacy check failed, continuing:', e);
       }
-    }
 
-    // Check default legacy database location
-    try {
-      const legacyPath = await invoke<string | null>('check_default_legacy_database');
-      if (legacyPath) {
-        console.log('[OnboardingContext] Found legacy database, importing');
-        await invoke('import_and_initialize_database', { legacyDbPath: legacyPath });
-        setDatabaseExists(true);
-        return;
-      }
-    } catch (e) {
-      console.log('[OnboardingContext] Legacy check failed, continuing:', e);
+      // No legacy database found - initialize fresh
+      console.log('[OnboardingContext] No legacy database found, initializing fresh');
+      await invoke('initialize_fresh_database');
+      setDatabaseExists(true);
+    } catch (error) {
+      console.error('[OnboardingContext] Database initialization failed:', error);
+      // Don't throw - database init failure shouldn't block onboarding
     }
-
-    // No legacy database found - initialize fresh
-    console.log('[OnboardingContext] No legacy database found, initializing fresh');
-    await invoke('initialize_fresh_database');
-    setDatabaseExists(true);
   };
 
   const isCompletingRef = useRef(false);
@@ -230,11 +285,19 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     return () => {
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     };
-  }, [currentStep, parakeetDownloaded, summaryModelDownloaded, completed]);
+  }, [currentStep, transcriptEngineDownloaded, summaryModelDownloaded, selectedSummaryModel,
+      selectedTranscriptProvider, selectedTranscriptModel, completed]);
+
+  // Load status on mount and initialize database
+  useEffect(() => {
+    loadOnboardingStatus();
+    checkDatabaseStatus();
+    initializeDatabase();
+  }, []);
 
   // Listen to Parakeet download progress
   useEffect(() => {
-    const unlisten = listen<{
+    const unlistenProgress = listen<{
       modelName: string;
       progress: number;
       downloaded_mb?: number;
@@ -245,16 +308,17 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       'parakeet-model-download-progress',
       (event) => {
         const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
-        if (modelName === PARAKEET_MODEL) {
-          setParakeetProgress(progress);
-          setParakeetProgressInfo({
+        if (selectedTranscriptProvider === 'parakeet' && modelName === selectedTranscriptModel) {
+          setTranscriptEngineProgress(progress);
+          setTranscriptEngineProgressInfo({
             percent: progress,
             downloadedMb: downloaded_mb ?? 0,
             totalMb: total_mb ?? 0,
             speedMbps: speed_mbps ?? 0,
           });
+
           if (status === 'completed' || progress >= 100) {
-            setParakeetDownloaded(true);
+            setTranscriptEngineDownloaded(true);
           }
         }
       }
@@ -264,9 +328,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       'parakeet-model-download-complete',
       (event) => {
         const { modelName } = event.payload;
-        if (modelName === PARAKEET_MODEL) {
-          setParakeetDownloaded(true);
-          setParakeetProgress(100);
+        if (selectedTranscriptProvider === 'parakeet' && modelName === selectedTranscriptModel) {
+          setTranscriptEngineDownloaded(true);
+          setTranscriptEngineProgress(100);
         }
       }
     );
@@ -275,20 +339,63 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       'parakeet-model-download-error',
       (event) => {
         const { modelName } = event.payload;
-        if (modelName === PARAKEET_MODEL) {
+        if (selectedTranscriptProvider === 'parakeet' && modelName === selectedTranscriptModel) {
           console.error('Parakeet download error:', event.payload.error);
         }
       }
     );
 
     return () => {
-      unlisten.then(fn => fn());
+      unlistenProgress.then(fn => fn());
       unlistenComplete.then(fn => fn());
       unlistenError.then(fn => fn());
     };
-  }, []);
+  }, [selectedTranscriptProvider, selectedTranscriptModel]);
 
-  // Listen to summary model (Built-in AI) download progress
+  // Listen to Whisper download progress
+  useEffect(() => {
+    const unlistenProgress = listen<{ modelName: string; progress: number }>(
+      'model-download-progress',
+      (event) => {
+        const { modelName, progress } = event.payload;
+        if (selectedTranscriptProvider === 'localWhisper' && modelName === selectedTranscriptModel) {
+          setTranscriptEngineProgress(progress);
+          setTranscriptEngineProgressInfo({ percent: progress, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+
+          if (progress >= 100) {
+            setTranscriptEngineDownloaded(true);
+          }
+        }
+      }
+    );
+
+    const unlistenComplete = listen<{ modelName: string }>(
+      'model-download-complete',
+      (event) => {
+        if (selectedTranscriptProvider === 'localWhisper' && event.payload.modelName === selectedTranscriptModel) {
+          setTranscriptEngineDownloaded(true);
+          setTranscriptEngineProgress(100);
+        }
+      }
+    );
+
+    const unlistenError = listen<{ modelName: string; error: string }>(
+      'model-download-error',
+      (event) => {
+        if (selectedTranscriptProvider === 'localWhisper' && event.payload.modelName === selectedTranscriptModel) {
+          console.error('Whisper download error:', event.payload.error);
+        }
+      }
+    );
+
+    return () => {
+      unlistenProgress.then(fn => fn());
+      unlistenComplete.then(fn => fn());
+      unlistenError.then(fn => fn());
+    };
+  }, [selectedTranscriptProvider, selectedTranscriptModel]);
+
+  // Listen summary model (Built-in AI) download progress
   useEffect(() => {
     const unlisten = listen<{
       model: string;
@@ -328,68 +435,90 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       console.log('[OnboardingContext] Database exists:', !isFirstLaunch);
     } catch (error) {
       console.error('[OnboardingContext] Failed to check database status:', error);
-      setDatabaseExists(false);
     }
   };
 
   const loadOnboardingStatus = async () => {
     try {
       const status = await invoke<OnboardingStatus | null>('get_onboarding_status');
-      if (status) {
-        console.log('[OnboardingContext] Loaded saved status:', status);
+      console.log('[OnboardingContext] Loaded status:', status);
 
-        if (status.completed) {
-          setCurrentStep(status.current_step);
-          setCompleted(true);
-          setParakeetDownloaded(status.model_status.parakeet === 'downloaded');
-          setSummaryModelDownloaded(status.model_status.summary === 'downloaded');
-          if (status.model_status.selected_summary_model) {
-            setSelectedSummaryModel(status.model_status.selected_summary_model);
-          }
-          console.log('[OnboardingContext] Restored completed onboarding status without model verification');
-          return;
-        }
-
-        // Don't trust saved status - verify actual model status on disk
-        const verifiedStatus = await verifyModelStatus(status);
-
-        setCurrentStep(verifiedStatus.currentStep);
-        setCompleted(verifiedStatus.completed);
-        setParakeetDownloaded(verifiedStatus.parakeetDownloaded);
-        setSummaryModelDownloaded(verifiedStatus.summaryModelDownloaded);
-        if (verifiedStatus.selectedSummaryModel) {
-          setSelectedSummaryModel(verifiedStatus.selectedSummaryModel);
-        }
-
-        console.log('[OnboardingContext] Verified status:', verifiedStatus);
-
-        // Check if any downloads are active to restore isBackgroundDownloading state
-        await checkActiveDownloads();
-      } else {
+      if (!status) {
         await initializeSummaryModelSelection();
+        await initializeTranscriptEngineSelection();
+        return;
       }
+
+      if (status.completed) {
+        setCompleted(true);
+        setCurrentStep(status.current_step);
+
+        setTranscriptEngineDownloaded(status.model_status.parakeet === 'downloaded');
+        setSummaryModelDownloaded(status.model_status.summary === 'downloaded');
+        if (status.model_status.selected_summary_model) {
+          setSelectedSummaryModel(status.model_status.selected_summary_model);
+        }
+        if (status.model_status.selected_transcript_provider) {
+          setSelectedTranscriptProviderState(status.model_status.selected_transcript_provider as TranscriptProvider);
+        }
+        if (status.model_status.selected_transcript_model) {
+          setSelectedTranscriptModel(status.model_status.selected_transcript_model);
+        }
+
+        console.log('[OnboardingContext] Onboarding already completed');
+        return;
+      }
+
+      // Onboarding was started but not finished - verify actual model state before resuming
+      const verifiedStatus = await verifyModelStatus(status);
+
+      setCurrentStep(verifiedStatus.currentStep);
+      setCompleted(verifiedStatus.completed);
+      setTranscriptEngineDownloaded(verifiedStatus.transcriptEngineDownloaded);
+      setSummaryModelDownloaded(verifiedStatus.summaryModelDownloaded);
+      setSelectedTranscriptProviderState(verifiedStatus.transcriptProvider);
+      setSelectedTranscriptModel(verifiedStatus.transcriptModel);
+      if (verifiedStatus.selectedSummaryModel) {
+        setSelectedSummaryModel(verifiedStatus.selectedSummaryModel);
+      }
+
+      console.log('[OnboardingContext] Verified status:', verifiedStatus);
+
+      // Check if any downloads are active to restore isBackgroundDownloading state
+      await checkActiveDownloads();
     } catch (error) {
       console.error('[OnboardingContext] Failed to load onboarding status:', error);
     }
   };
 
-  // Verify that models actually exist on disk, not just trust saved JSON
+  // Verify models actually exist on disk, not just trust saved JSON
   const verifyModelStatus = async (savedStatus: OnboardingStatus) => {
-    let parakeetDownloaded = false;
     let summaryModelDownloaded = false;
     let selectedSummaryModel = '';
 
-    // Verify Parakeet model exists on disk
+    // Verify selected/recommended transcript engine exists on disk.
+    let transcriptProvider: TranscriptProvider = 'parakeet';
+    let transcriptModel = PARAKEET_MODEL;
+    let transcriptEngineDownloaded = false;
     try {
-      await invoke('parakeet_init');
-      parakeetDownloaded = await invoke<boolean>('parakeet_has_available_models');
-      console.log('[OnboardingContext] Parakeet verified on disk:', parakeetDownloaded);
+      const recommendation = await invoke<{ provider: string; model: string }>(
+        'api_get_recommended_transcript_engine'
+      );
+      const recProvider: TranscriptProvider = recommendation.provider === 'localWhisper' ? 'localWhisper' : 'parakeet';
+      setRecommendedTranscriptProvider(recProvider);
+      setRecommendedTranscriptModel(recommendation.model);
+
+      transcriptProvider = (savedStatus.model_status.selected_transcript_provider as TranscriptProvider) || recProvider;
+      transcriptModel = savedStatus.model_status.selected_transcript_model ||
+        (transcriptProvider === recProvider ? recommendation.model : defaultModelForProvider(transcriptProvider));
+
+      transcriptEngineDownloaded = await checkTranscriptEngineDownloaded(transcriptProvider, transcriptModel);
+      console.log('[OnboardingContext] Transcript engine verified on disk:', transcriptEngineDownloaded, transcriptProvider, transcriptModel);
     } catch (error) {
-      console.warn('[OnboardingContext] Failed to verify Parakeet:', error);
-      parakeetDownloaded = false;
+      console.warn('[OnboardingContext] Failed to verify transcript engine:', error);
     }
 
-    // Verify the selected/recommended Summary model exists on disk.
+    // Verify selected/recommended Summary model exists on disk.
     try {
       const recommendedModel = await invoke<string>('builtin_ai_get_recommended_model');
       setRecommendedSummaryModel(recommendedModel);
@@ -406,35 +535,32 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       });
       selectedSummaryModel = resolved.selectedSummaryModel;
       summaryModelDownloaded = resolved.summaryModelDownloaded;
-      console.log('[OnboardingContext] Summary model verified on disk:', summaryModelDownloaded, 'model:', selectedSummaryModel);
+      console.log('[OnboardingContext] Summary model verified on disk:', summaryModelDownloaded);
     } catch (error) {
-      console.warn('[OnboardingContext] Failed to verify Summary model:', error);
-      summaryModelDownloaded = false;
+      console.warn('[OnboardingContext] Failed to verify summary model:', error);
     }
 
-    // Determine the correct step based on verified status
-    // New simplified flow: Step 1: Welcome, Step 2: Setup Overview, Step 3: Download Progress, Step 4: Permissions (macOS)
+    // Steps: 1: Welcome, 2: Setup Overview, 3: Transcription Engine, 4: Download Progress, 5: Permissions (macOS)
     let currentStep = savedStatus.current_step;
-    let completed = savedStatus.completed;
+    const completed = savedStatus.completed;
 
-    // Clamp step to new max (4)
-    if (currentStep > 4) {
-      currentStep = 3; // Go to download progress step
+    if (currentStep > 5) {
+      currentStep = 4; // Go to download progress step
     }
 
-    // Trust the completed status - don't revert based on model downloads
-    // Downloads continue in background; user stays in main app regardless
     return {
       currentStep,
       completed,
-      parakeetDownloaded,
+      transcriptProvider,
+      transcriptModel,
+      transcriptEngineDownloaded,
       summaryModelDownloaded,
       selectedSummaryModel,
     };
   };
 
   const saveOnboardingStatus = async () => {
-    // Safety check: if we are in the process of completing, DO NOT save
+    // Safety check: if we are in process of completing, DO NOT save.
     // This prevents a race condition where a download completion event triggers a save
     // that overwrites the "completed" status set by completeOnboarding
     if (isCompletingRef.current) {
@@ -449,9 +575,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
           completed: completed,
           current_step: currentStep,
           model_status: {
-            parakeet: parakeetDownloaded ? 'downloaded' : 'not_downloaded',
+            parakeet: transcriptEngineDownloaded ? 'downloaded' : 'not_downloaded',
             summary: summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
             selected_summary_model: selectedSummaryModel || undefined,
+            selected_transcript_provider: selectedTranscriptProvider || undefined,
+            selected_transcript_model: selectedTranscriptModel || undefined,
           },
           last_updated: new Date().toISOString(),
         },
@@ -487,39 +615,51 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         requestSummaryModelDownload(modelToSave);
       }
 
-      // Onboarding always uses builtin-ai with selected model
+      let transcriptProviderToSave = selectedTranscriptProvider;
+      let transcriptModelToSave = selectedTranscriptModel;
+      if (!transcriptProviderToSave || !transcriptModelToSave) {
+        const initialized = await initializeTranscriptEngineSelection();
+        transcriptProviderToSave = initialized?.provider || 'parakeet';
+        transcriptModelToSave = initialized?.model || PARAKEET_MODEL;
+      }
+
+      // Onboarding uses builtin-ai for summaries and the user's chosen transcript engine
       await invoke('complete_onboarding', {
         model: modelToSave,
+        transcriptProvider: transcriptProviderToSave,
+        transcriptModel: transcriptModelToSave,
       });
-      setCompleted(true);
-      console.log('[OnboardingContext] Onboarding completed with model:', modelToSave);
 
-      // Reset the flag so subsequent state updates can be saved
-      isCompletingRef.current = false;
+      setCompleted(true);
+      console.log('[OnboardingContext] Onboarding completed successfully');
     } catch (error) {
+      isCompletingRef.current = false;
       console.error('[OnboardingContext] Failed to complete onboarding:', error);
-      isCompletingRef.current = false; // Reset flag on error
-      throw error; // Re-throw so PermissionsStep can handle it
+      throw error; // Re-throw so PermissionsStep/DownloadProgressStep can handle it
     }
   };
 
-  // Start background downloads for models.
   const startBackgroundDownloads = async ({
-    includeParakeet,
+    includeTranscriptEngine,
+    transcriptProvider,
+    transcriptModel,
     includeSummary,
     summaryModel,
   }: StartBackgroundDownloadsOptions) => {
-    console.log('[OnboardingContext] Starting background downloads:', {
-      includeParakeet,
+    console.log('[OnboardingContext] startBackgroundDownloads:', {
+      includeTranscriptEngine,
+      transcriptProvider,
+      transcriptModel,
       includeSummary,
       summaryModel,
     });
 
     try {
-      const shouldStartParakeet = includeParakeet && !parakeetDownloaded;
+      const shouldStartTranscriptEngine =
+        includeTranscriptEngine && !transcriptEngineDownloaded && !!transcriptProvider && !!transcriptModel;
       const shouldStartSummary = includeSummary && !summaryModelDownloaded && !!summaryModel;
 
-      if (!shouldStartParakeet && !shouldStartSummary) {
+      if (!shouldStartTranscriptEngine && !shouldStartSummary) {
         if (includeSummary && !summaryModelDownloaded && !summaryModel) {
           console.warn('[OnboardingContext] Summary Model download skipped until recommendation is loaded');
         }
@@ -528,11 +668,18 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
       setIsBackgroundDownloading(true);
 
-      // Start Parakeet download first (speech recognition - always required)
-      if (shouldStartParakeet) {
-        console.log('[OnboardingContext] Starting Parakeet download');
-        invoke('parakeet_download_model', { modelName: PARAKEET_MODEL })
-          .catch(err => console.error('[OnboardingContext] Parakeet download failed:', err));
+      // Start the transcription engine download first (speech recognition - always required)
+      if (shouldStartTranscriptEngine) {
+        if (transcriptProvider === 'parakeet') {
+          console.log('[OnboardingContext] Starting Parakeet download');
+          invoke('parakeet_download_model', { modelName: transcriptModel })
+            .catch(err => console.error('[OnboardingContext] Parakeet download failed:', err));
+        } else {
+          console.log('[OnboardingContext] Starting Whisper download');
+          invoke('whisper_init')
+            .then(() => invoke('whisper_download_model', { modelName: transcriptModel }))
+            .catch(err => console.error('[OnboardingContext] Whisper download failed:', err));
+        }
       }
 
       // Start selected Summary Model download immediately so completion cannot race the request.
@@ -551,23 +698,27 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     try {
       const models = await invoke<any[]>('parakeet_get_available_models');
       const isDownloading = models.some(m => m.status && (typeof m.status === 'object' ? 'Downloading' in m.status : m.status === 'Downloading'));
-      
+
       if (isDownloading) {
         console.log('[OnboardingContext] Detected active background downloads on mount');
         setIsBackgroundDownloading(true);
       }
-      
-      // Also check for Built-in AI downloads if possible (though less critical as Parakeet is the main blocker)
-      
     } catch (error) {
       console.warn('[OnboardingContext] Failed to check active downloads:', error);
     }
   };
 
-  const retryParakeetDownload = async () => {
-    console.log('[OnboardingContext] Retrying Parakeet download');
+  const retryTranscriptEngineDownload = async () => {
+    console.log('[OnboardingContext] Retrying transcript engine download');
+    const provider = selectedTranscriptProvider || 'parakeet';
+    const model = selectedTranscriptModel || defaultModelForProvider(provider);
     try {
-      await invoke('parakeet_retry_download', { modelName: PARAKEET_MODEL });
+      if (provider === 'parakeet') {
+        await invoke('parakeet_retry_download', { modelName: model });
+      } else {
+        await invoke('whisper_init');
+        await invoke('whisper_download_model', { modelName: model });
+      }
     } catch (error) {
       console.error('[OnboardingContext] Retry failed:', error);
       throw error;
@@ -582,14 +733,14 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const goToStep = useCallback((step: number) => {
-    setCurrentStep(Math.max(1, Math.min(step, 4)));
+    setCurrentStep(Math.max(1, Math.min(step, 5)));
   }, []);
 
   const goNext = useCallback(() => {
     setCurrentStep((prev: number) => {
       const next = prev + 1;
-      // Don't go past step 4
-      return Math.min(next, 4);
+      // Don't go past step 5
+      return Math.min(next, 5);
     });
   }, []);
 
@@ -605,9 +756,13 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     <OnboardingContext.Provider
       value={{
         currentStep,
-        parakeetDownloaded,
-        parakeetProgress,
-        parakeetProgressInfo,
+        transcriptEngineDownloaded,
+        transcriptEngineProgress,
+        transcriptEngineProgressInfo,
+        recommendedTranscriptProvider,
+        recommendedTranscriptModel,
+        selectedTranscriptProvider,
+        selectedTranscriptModel,
         summaryModelDownloaded,
         summaryModelProgress,
         summaryModelProgressInfo,
@@ -620,15 +775,17 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         goToStep,
         goNext,
         goPrevious,
-        setParakeetDownloaded,
+        setTranscriptEngineDownloaded,
+        setSelectedTranscriptProvider,
         setSummaryModelDownloaded,
         setSelectedSummaryModel,
         setDatabaseExists,
         setPermissionStatus,
         setPermissionsSkipped,
         completeOnboarding,
+        initializeDatabase,
         startBackgroundDownloads,
-        retryParakeetDownload,
+        retryTranscriptEngineDownload,
       }}
     >
       {children}
