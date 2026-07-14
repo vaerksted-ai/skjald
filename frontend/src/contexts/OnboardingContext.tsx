@@ -221,46 +221,51 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const initializeDatabase = async () => {
     console.log('[OnboardingContext] Initializing database');
 
-    // Check for a legacy Homebrew database first (macOS only)
-    const isMac = typeof navigator !== 'undefined' &&
-      navigator.userAgent?.toLowerCase().includes('mac');
+    try {
+      // Check for a legacy Homebrew database first (macOS only)
+      const isMac = typeof navigator !== 'undefined' &&
+        navigator.userAgent?.toLowerCase().includes('mac');
 
-    if (isMac) {
-      const homebrewDbPath = '/usr/local/var/meetily/meeting_minutes.db';
+      if (isMac) {
+        const homebrewDbPath = '/usr/local/var/meetily/meeting_minutes.db';
+        try {
+          const homebrewCheck = await invoke<{ exists: boolean; size: number } | null>(
+            'check_homebrew_database',
+            { path: homebrewDbPath }
+          );
+
+          if (homebrewCheck?.exists) {
+            console.log('[OnboardingContext] Found Homebrew database, importing');
+            await invoke('import_and_initialize_database', { legacyDbPath: homebrewDbPath });
+            setDatabaseExists(true);
+            return;
+          }
+        } catch (e) {
+          console.log('[OnboardingContext] Homebrew check failed, continuing:', e);
+        }
+      }
+
+      // Check default legacy database location
       try {
-        const homebrewCheck = await invoke<{ exists: boolean; size: number } | null>(
-          'check_homebrew_database',
-          { path: homebrewDbPath }
-        );
-
-        if (homebrewCheck?.exists) {
-          console.log('[OnboardingContext] Found Homebrew database, importing');
-          await invoke('import_and_initialize_database', { legacyDbPath: homebrewDbPath });
+        const legacyPath = await invoke<string | null>('check_default_legacy_database');
+        if (legacyPath) {
+          console.log('[OnboardingContext] Found legacy database, importing');
+          await invoke('import_and_initialize_database', { legacyDbPath: legacyPath });
           setDatabaseExists(true);
           return;
         }
       } catch (e) {
-        console.log('[OnboardingContext] Homebrew check failed, continuing:', e);
+        console.log('[OnboardingContext] Legacy check failed, continuing:', e);
       }
-    }
 
-    // Check default legacy database location
-    try {
-      const legacyPath = await invoke<string | null>('check_default_legacy_database');
-      if (legacyPath) {
-        console.log('[OnboardingContext] Found legacy database, importing');
-        await invoke('import_and_initialize_database', { legacyDbPath: legacyPath });
-        setDatabaseExists(true);
-        return;
-      }
-    } catch (e) {
-      console.log('[OnboardingContext] Legacy check failed, continuing:', e);
+      // No legacy database found - initialize fresh
+      console.log('[OnboardingContext] No legacy database found, initializing fresh');
+      await invoke('initialize_fresh_database');
+      setDatabaseExists(true);
+    } catch (error) {
+      console.error('[OnboardingContext] Database initialization failed:', error);
+      // Don't throw - database init failure shouldn't block onboarding
     }
-
-    // No legacy database found - initialize fresh
-    console.log('[OnboardingContext] No legacy database found, initializing fresh');
-    await invoke('initialize_fresh_database');
-    setDatabaseExists(true);
   };
 
   const isCompletingRef = useRef(false);
@@ -283,10 +288,11 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   }, [currentStep, transcriptEngineDownloaded, summaryModelDownloaded, selectedSummaryModel,
       selectedTranscriptProvider, selectedTranscriptModel, completed]);
 
-  // Load onboarding status on mount
+  // Load status on mount and initialize database
   useEffect(() => {
     loadOnboardingStatus();
     checkDatabaseStatus();
+    initializeDatabase();
   }, []);
 
   // Listen to Parakeet download progress
