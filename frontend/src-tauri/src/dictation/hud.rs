@@ -5,6 +5,24 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuild
 
 pub const HUD_LABEL: &str = "dictation-hud";
 
+/// Logical size of the HUD window - fixed to fit the largest ("grown") visual state (mic
+/// icon, waveform, label, and a small stop button), even though most of that space renders
+/// nothing (and is invisible, since the window is `transparent(true)`) while idle and
+/// un-hovered, when `page.tsx` collapses its content down to a slim bar. All grow/shrink
+/// animation between states happens in CSS in `page.tsx`; this is a fixed, non-resizable
+/// OS window - only its on-screen position is computed here.
+const HUD_WIDTH: f64 = 195.0;
+const HUD_HEIGHT: f64 = 100.0;
+
+/// Gap between the HUD and the top of the taskbar (Windows, via `taskbar_top_physical`
+/// below) so it sits flush just above it rather than overlapping.
+const HUD_TASKBAR_GAP: f64 = 6.0;
+
+/// Fallback gap from the bottom of the monitor when the taskbar's exact bounds can't be
+/// queried (macOS/Linux, or if the Windows lookup fails) - an estimate of a typical
+/// taskbar/dock height plus `HUD_TASKBAR_GAP`.
+const HUD_FALLBACK_BOTTOM_MARGIN: f64 = 54.0;
+
 /// Create the HUD overlay window once at startup, hidden. Visibility is toggled per
 /// dictation session (see `show_listening`/`hide` below) - unless the "always show HUD"
 /// preference is on, in which case startup applies `show_idle` right after this to keep
@@ -12,23 +30,18 @@ pub const HUD_LABEL: &str = "dictation-hud";
 /// idle state the HUD renders a small clickable mic affordance (see
 /// `frontend/src/app/dictation-hud/page.tsx`) so dictation can be started with a click,
 /// not just the global hotkey.
-///
-/// Sized to fit the largest ("grown") visual state - mic icon, waveform, label, and a
-/// small stop button - even though most of that space renders nothing (and is invisible,
-/// since the window is `transparent(true)`) while idle. All grow/shrink animation between
-/// states happens in CSS in `page.tsx`; this is a fixed, non-resizable OS window.
 pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     if app.get_webview_window(HUD_LABEL).is_some() {
         return;
     }
 
-    let builder = WebviewWindowBuilder::new(
+    let mut builder = WebviewWindowBuilder::new(
         app,
         HUD_LABEL,
         WebviewUrl::App(PathBuf::from("dictation-hud")),
     )
     .title("Skjald Dictation")
-    .inner_size(340.0, 88.0)
+    .inner_size(HUD_WIDTH, HUD_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -37,6 +50,12 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     .skip_taskbar(true)
     .visible(false)
     .focused(false);
+
+    if let Some((x, y)) = bottom_center_position(app) {
+        builder = builder.position(x, y);
+    } else {
+        builder = builder.center();
+    }
 
     match builder.build() {
         Ok(window) => {
@@ -47,6 +66,50 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
             warn!("Dictation: failed to create HUD window: {}", e);
         }
     }
+}
+
+/// Computes the logical top-left position that centers the HUD horizontally and anchors
+/// it just above the taskbar/dock, so it reads as a slim bar sitting flush above it
+/// rather than the OS-default top-left placement.
+fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+    let monitor = app.primary_monitor().ok().flatten()?;
+    let scale = monitor.scale_factor();
+    let origin_x = monitor.position().x as f64 / scale;
+    let width = monitor.size().width as f64 / scale;
+    let x = origin_x + (width - HUD_WIDTH) / 2.0;
+
+    let y = match taskbar_top_physical() {
+        Some(taskbar_top) => taskbar_top / scale - HUD_HEIGHT - HUD_TASKBAR_GAP,
+        None => {
+            let origin_y = monitor.position().y as f64 / scale;
+            let height = monitor.size().height as f64 / scale;
+            origin_y + height - HUD_HEIGHT - HUD_FALLBACK_BOTTOM_MARGIN
+        }
+    };
+
+    Some((x, y))
+}
+
+/// Windows: the exact on-screen top edge of the taskbar, queried via its well-known
+/// window class, so the HUD can sit flush just above it instead of guessing a fixed
+/// margin that only holds for the default taskbar size/DPI/position.
+#[cfg(target_os = "windows")]
+fn taskbar_top_physical() -> Option<f64> {
+    use windows::core::w;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+
+    unsafe {
+        let hwnd = FindWindowW(w!("Shell_TrayWnd"), None).ok()?;
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).ok()?;
+        Some(rect.top as f64)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn taskbar_top_physical() -> Option<f64> {
+    None
 }
 
 /// Windows: Tauri's `focused(false)`/`focusable(false)` builder options are documented

@@ -13,8 +13,8 @@ interface DictationAudioLevel {
 }
 
 // Rolling window of recent amplitude samples rendered as the HUD's live waveform.
-// `dictation-audio-level` is throttled to ~10/s on the Rust side, so this covers ~2-3s.
-const WAVEFORM_BARS = 24
+// `dictation-audio-level` is throttled to ~10/s on the Rust side, so this covers ~0.8s.
+const WAVEFORM_BARS = 8
 
 function emptyLevels(): number[] {
   return Array(WAVEFORM_BARS).fill(0)
@@ -23,6 +23,7 @@ function emptyLevels(): number[] {
 export default function DictationHudPage() {
   const [state, setState] = useState<HudState>('idle')
   const [levels, setLevels] = useState<number[]>(emptyLevels)
+  const [hovered, setHovered] = useState(false)
 
   const isListening = state === 'listening' || state === 'listening-handsfree'
 
@@ -65,20 +66,35 @@ export default function DictationHudPage() {
   }
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-transparent">
+    <div className="flex h-screen w-screen items-end justify-center bg-transparent">
       {state === 'idle' ? (
-        <button
-          type="button"
-          onClick={handleStart}
-          aria-label="Start dictation"
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-black/80 text-white shadow-lg transition-transform duration-150 ease-out hover:scale-110"
+        // A small padded wrapper (not the whole window) carries the hover handlers, so
+        // only the area right around the visible bar/button is hoverable - not the full,
+        // much larger transparent window behind it.
+        <div
+          className="inline-flex items-center justify-center p-1.5"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
         >
-          <Mic className="h-5 w-5" />
-        </button>
+          <button
+            type="button"
+            onClick={handleStart}
+            aria-label="Start dictation"
+            className={`flex items-center justify-center rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
+              hovered ? 'h-7 w-7 bg-black/80' : 'h-1.5 w-8 bg-black/40'
+            }`}
+          >
+            <Mic
+              className={`h-4 w-4 transition-opacity duration-150 ease-out ${
+                hovered ? 'opacity-100 delay-100' : 'opacity-0'
+              }`}
+            />
+          </button>
+        </div>
       ) : (
         <div
           onClick={isListening ? handleStop : undefined}
-          className={`flex items-center gap-3 rounded-full bg-black/80 px-4 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
+          className={`flex items-center gap-1.5 rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
             isListening ? 'cursor-pointer hover:bg-black/90' : ''
           }`}
         >
