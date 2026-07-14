@@ -649,6 +649,7 @@ pub fn run() {
             api::api_get_transcript_config,
             api::api_save_transcript_config,
             api::api_get_transcript_api_key,
+            api::api_get_recommended_transcript_engine,
             api::api_delete_meeting,
             api::api_get_meeting,
             api::api_get_meeting_metadata,

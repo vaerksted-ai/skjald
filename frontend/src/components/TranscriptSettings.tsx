@@ -27,11 +27,24 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     const [isApiKeyLocked, setIsApiKeyLocked] = useState<boolean>(true);
     const [isLockButtonVibrating, setIsLockButtonVibrating] = useState<boolean>(false);
     const [uiProvider, setUiProvider] = useState<TranscriptModelProps['provider']>(transcriptModelConfig.provider);
+    const [recommendedProvider, setRecommendedProvider] = useState<'localWhisper' | 'parakeet' | null>(null);
 
     // Sync uiProvider when backend config changes (e.g., after model selection or initial load)
     useEffect(() => {
         setUiProvider(transcriptModelConfig.provider);
     }, [transcriptModelConfig.provider]);
+
+    // Fetch which local engine (Parakeet vs Whisper) is recommended for this system, so the
+    // dropdown can label the right option instead of always assuming Parakeet.
+    useEffect(() => {
+        invoke<{ provider: string; model: string }>('api_get_recommended_transcript_engine')
+            .then((recommendation) => {
+                if (recommendation.provider === 'localWhisper' || recommendation.provider === 'parakeet') {
+                    setRecommendedProvider(recommendation.provider);
+                }
+            })
+            .catch((err) => console.error('Error fetching recommended transcript engine:', err));
+    }, []);
 
     useEffect(() => {
         if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet') {
@@ -121,8 +134,12 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     <SelectValue placeholder="Select provider" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
-                                    <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
+                                    <SelectItem value="parakeet">
+                                        ⚡ Parakeet (Real-time{recommendedProvider === 'parakeet' ? ' - Recommended' : ''})
+                                    </SelectItem>
+                                    <SelectItem value="localWhisper">
+                                        🏠 Local Whisper (High Accuracy{recommendedProvider === 'localWhisper' ? ' - Recommended' : ''})
+                                    </SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
                                     <SelectItem value="elevenLabs">☁️ ElevenLabs</SelectItem>
                                     <SelectItem value="groq">☁️ Groq</SelectItem>

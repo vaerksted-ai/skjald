@@ -112,6 +112,12 @@ pub struct SaveTranscriptConfigRequest {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct RecommendedTranscriptEngine {
+    pub provider: String,
+    pub model: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct DeleteMeetingRequest {
     pub meeting_id: String,
 }
@@ -594,6 +600,15 @@ pub async fn api_get_api_key<R: Runtime>(
             Err(e.to_string())
         }
     }
+}
+
+#[tauri::command]
+pub async fn api_get_recommended_transcript_engine() -> Result<RecommendedTranscriptEngine, String> {
+    let (provider, model) = crate::config::recommend_transcript_engine_for_current_system();
+    Ok(RecommendedTranscriptEngine {
+        provider: provider.to_string(),
+        model: model.to_string(),
+    })
 }
 
 #[tauri::command]
