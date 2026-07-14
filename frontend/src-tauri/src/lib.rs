@@ -559,6 +559,8 @@ pub fn run() {
             dictionary::commands::list_dictionary_terms,
             dictionary::commands::update_dictionary_term,
             dictionary::commands::delete_dictionary_term,
+            dictation::commands::list_dictations,
+            dictation::commands::delete_dictation,
             get_transcription_status,
             read_audio_file,
             save_transcript,

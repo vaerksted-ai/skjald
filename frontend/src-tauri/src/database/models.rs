@@ -142,3 +142,13 @@ pub struct DictionaryEntry {
     pub last_seen: chrono::DateTime<chrono::Utc>,
     pub misheard: Option<String>,
 }
+
+/// A single persisted dictation (push-to-talk transcription pasted at the cursor),
+/// shown alongside meetings on the unified transcripts page.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct DictationEntry {
+    pub id: String,
+    pub text: String,
+    pub created_at: String,
+    pub duration_ms: Option<i64>,
+}

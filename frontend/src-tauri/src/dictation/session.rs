@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use log::{info, warn};
@@ -67,10 +67,12 @@ pub struct DictationSession {
     /// Shared dictionary vocabulary hint, built at most once (lazily, on first use)
     /// rather than re-queried for every chunk.
     initial_prompt: Arc<tokio::sync::OnceCell<Option<String>>>,
+    started_at: Instant,
 }
 
 impl DictationSession {
     pub async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<Self> {
+        let started_at = Instant::now();
         let mic_device = Arc::new(default_input_device()?);
         info!("Dictation: starting session on microphone '{}'", mic_device.name);
 
@@ -172,7 +174,14 @@ impl DictationSession {
             chunk_stop_tx,
             model_ready,
             initial_prompt,
+            started_at,
         })
+    }
+
+    /// Milliseconds elapsed since this session was started (hotkey-down), for persisting
+    /// alongside the transcribed text once the session finishes.
+    pub fn elapsed_ms(&self) -> u128 {
+        self.started_at.elapsed().as_millis()
     }
 
     /// Stop capture, flush any trailing speech through VAD, and join all the chunk
