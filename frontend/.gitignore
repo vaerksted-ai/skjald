@@ -15,6 +15,9 @@ package-lock.json
 *.mp4
 
 transcripts/
+# Exception: the Next.js route directory of the same name (unified transcripts page),
+# not the legacy runtime transcript-export directory this pattern targets.
+!/src/app/transcripts/
 chroma/
 models/
 whisper.cpp/

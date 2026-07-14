@@ -1,3 +1,4 @@
+pub mod dictation;
 pub mod dictionary;
 pub mod meeting;
 pub mod setting;

@@ -128,3 +128,27 @@ pub struct TranscriptSetting {
     #[serde(rename = "openaiApiKey")]
     pub openai_api_key: Option<String>,
 }
+
+/// A single learned vocabulary term in the shared dictionary (see
+/// `database/repositories/dictionary.rs`), surfaced to the frontend for the
+/// dictionary management page (list/rename/delete).
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct DictionaryEntry {
+    pub id: String,
+    pub term: String,
+    pub source: String,
+    pub frequency: i64,
+    pub first_seen: chrono::DateTime<chrono::Utc>,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
+    pub misheard: Option<String>,
+}
+
+/// A single persisted dictation (push-to-talk transcription pasted at the cursor),
+/// shown alongside meetings on the unified transcripts page.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct DictationEntry {
+    pub id: String,
+    pub text: String,
+    pub created_at: String,
+    pub duration_ms: Option<i64>,
+}

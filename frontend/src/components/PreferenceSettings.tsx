@@ -4,9 +4,18 @@ import { useEffect, useState, useRef } from "react"
 import { Switch } from "./ui/switch"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
+import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart"
 import Analytics from "@/lib/analytics"
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
+import { usePlatform } from "@/hooks/usePlatform"
+
+interface AppPreferences {
+  launch_at_startup: boolean
+  always_show_hud: boolean
+  show_in_dock: boolean
+  auto_add_to_dictionary: boolean
+}
 
 export function PreferenceSettings() {
   const {
@@ -21,6 +30,11 @@ export function PreferenceSettings() {
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [previousNotificationsEnabled, setPreviousNotificationsEnabled] = useState<boolean | null>(null);
   const hasTrackedViewRef = useRef(false);
+
+  const platform = usePlatform();
+  const isMacOS = platform === 'macos';
+  const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
+  const [launchAtStartup, setLaunchAtStartup] = useState<boolean | null>(null);
 
   // Lazy load preferences on mount (only loads if not already cached)
   useEffect(() => {
@@ -110,6 +124,72 @@ export function PreferenceSettings() {
     handleUpdateNotificationSettings();
   }, [notificationsEnabled, notificationSettings, isInitialLoad, previousNotificationsEnabled, updateNotificationSettings])
 
+  // Load app preferences, and sync the "launch at startup" toggle with the real OS state
+  // (rather than just trusting the stored preference) since the user could have changed it
+  // outside the app, e.g. via OS-level startup/login item settings.
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const [prefs, autostartEnabled] = await Promise.all([
+          invoke<AppPreferences>('get_app_preferences'),
+          isAutostartEnabled(),
+        ]);
+        if (cancelled) return;
+
+        setAppPreferences(prefs);
+        setLaunchAtStartup(autostartEnabled);
+
+        if (prefs.launch_at_startup !== autostartEnabled) {
+          const reconciled = { ...prefs, launch_at_startup: autostartEnabled };
+          await invoke('set_app_preferences', { preferences: reconciled });
+          if (!cancelled) setAppPreferences(reconciled);
+        }
+      } catch (error) {
+        console.error('Failed to load app preferences:', error);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLaunchAtStartupChange = async (checked: boolean) => {
+    const previous = launchAtStartup;
+    setLaunchAtStartup(checked);
+    try {
+      if (checked) {
+        await enableAutostart();
+      } else {
+        await disableAutostart();
+      }
+      if (appPreferences) {
+        const next = { ...appPreferences, launch_at_startup: checked };
+        setAppPreferences(next);
+        await invoke('set_app_preferences', { preferences: next });
+      }
+      await Analytics.trackSettingsChanged('launch_at_startup', checked.toString());
+    } catch (error) {
+      console.error('Failed to update launch at startup setting:', error);
+      setLaunchAtStartup(previous);
+    }
+  };
+
+  const handleShowInDockChange = async (checked: boolean) => {
+    if (!appPreferences) return;
+    const previous = appPreferences;
+    setAppPreferences({ ...appPreferences, show_in_dock: checked });
+    try {
+      await invoke('set_show_in_dock', { show: checked });
+      await Analytics.trackSettingsChanged('show_in_dock', checked.toString());
+    } catch (error) {
+      console.error('Failed to update show in dock setting:', error);
+      setAppPreferences(previous);
+    }
+  };
+
   const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings') => {
     try {
       switch (folderType) {
@@ -156,6 +236,42 @@ export function PreferenceSettings() {
             <p className="text-sm text-gray-600">Enable or disable notifications of start and end of meeting</p>
           </div>
           <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
+        </div>
+      </div>
+
+      {/* Launch at Startup Section */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Launch Skjald at startup</h3>
+            <p className="text-sm text-gray-600">Automatically start Skjald when you log in</p>
+          </div>
+          <Switch
+            checked={launchAtStartup ?? false}
+            onCheckedChange={handleLaunchAtStartupChange}
+            disabled={launchAtStartup === null}
+          />
+        </div>
+      </div>
+
+      {/* Show in Dock / Taskbar Section */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              {isMacOS ? 'Show in Dock' : 'Show in Taskbar'}
+            </h3>
+            <p className="text-sm text-gray-600">
+              {isMacOS
+                ? 'Show the Skjald icon in the Dock and app switcher'
+                : 'Show the Skjald icon in the taskbar'}
+            </p>
+          </div>
+          <Switch
+            checked={appPreferences?.show_in_dock ?? true}
+            onCheckedChange={handleShowInDockChange}
+            disabled={!appPreferences}
+          />
         </div>
       </div>
 
