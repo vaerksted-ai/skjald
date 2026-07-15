@@ -2,13 +2,11 @@ use crate::meeting_detector::types::{MeetingPlatform, RawWindowInfo};
 
 /// How a signature recognizes a meeting window from raw OS data.
 enum MatchRule {
-    /// Native desktop app: match on the owning process/app name alone. Only safe for apps
-    /// whose window title reliably distinguishes "in a call" from "just open" - otherwise
-    /// prefer `OwnerAndTitleContains`, since the app's persistent main/home window (open
-    /// whenever the app is running, not just during a meeting) would also match.
-    OwnerContains(&'static [&'static str]),
     /// Native desktop app: owner must match AND the title must look like the dedicated
-    /// in-call window, not just the app's persistent main/home window.
+    /// in-call window, not just the app's persistent main/home window. Every native app
+    /// signature so far has needed this - a persistent main/home window that stays open
+    /// whenever the app is running (not just during a meeting) turned out to be the norm,
+    /// not the exception, for Zoom, Teams, and (via `BrowserTabTitleContains`) Google Meet.
     OwnerAndTitleContains(&'static [&'static str], &'static [&'static str]),
     /// Browser-tab-hosted meeting: the owner must be a known browser AND the window
     /// title must contain one of these substrings.
@@ -36,14 +34,15 @@ const SIGNATURES: &[Signature] = &[
     },
     Signature {
         // Covers both the classic Teams.exe and the new ms-teams.exe client, plus macOS's
-        // "Microsoft Teams" app/owner name.
-        //
-        // NOTE: unlike Zoom/Meet below, this is owner-only and will likely over-fire the
-        // same way Zoom did (Teams' main window also stays open outside of calls) - left
-        // as-is pending confirmation of Teams' actual in-call window title, since guessing
-        // wrong risks breaking detection entirely rather than just over-firing.
+        // "Microsoft Teams" app/owner name. Owner alone isn't enough - the main app window
+        // stays open (titled bare "Microsoft Teams") whenever the app is running, whether or
+        // not a call is active. Joining a call opens a separate, distinctly-titled window
+        // ("<context> | Microsoft Teams" - the prefix is localized, e.g. Danish "Møde", but
+        // the " | Microsoft Teams" suffix itself is not), confirmed via a live debug-log
+        // capture, so requiring that suffix is what distinguishes "in a call" (or any other
+        // popped-out window, e.g. a detached chat) from "app is open."
         platform: MeetingPlatform::MicrosoftTeams,
-        rule: MatchRule::OwnerContains(&["teams"]),
+        rule: MatchRule::OwnerAndTitleContains(&["teams"], &["| microsoft teams"]),
     },
     Signature {
         // "meet - " is the reliable in-call tab-title prefix (Chrome/Edge/etc. show
@@ -70,7 +69,7 @@ pub fn owner_matches(window: &RawWindowInfo, platform: MeetingPlatform) -> bool 
         .iter()
         .filter(|s| s.platform == platform)
         .any(|s| match s.rule {
-            MatchRule::OwnerContains(substrings) | MatchRule::OwnerAndTitleContains(substrings, _) => {
+            MatchRule::OwnerAndTitleContains(substrings, _) => {
                 substrings.iter().any(|needle| contains_ci(owner, needle))
             }
             MatchRule::BrowserTabTitleContains(_) => KNOWN_BROWSERS.iter().any(|b| contains_ci(owner, b)),
@@ -85,11 +84,6 @@ pub fn match_window(window: &RawWindowInfo) -> Option<MeetingPlatform> {
 
     for signature in SIGNATURES {
         match signature.rule {
-            MatchRule::OwnerContains(substrings) => {
-                if substrings.iter().any(|s| contains_ci(owner, s)) {
-                    return Some(signature.platform);
-                }
-            }
             MatchRule::OwnerAndTitleContains(owner_substrings, title_substrings) => {
                 if !owner_substrings.iter().any(|s| contains_ci(owner, s)) {
                     continue;
@@ -148,7 +142,8 @@ fn strip_known_suffix(title: &str, platform: MeetingPlatform) -> &str {
             " - Safari",
             " - Arc",
         ],
-        MeetingPlatform::Zoom | MeetingPlatform::MicrosoftTeams => &[],
+        MeetingPlatform::MicrosoftTeams => &[" | Microsoft Teams"],
+        MeetingPlatform::Zoom => &[],
     };
 
     for suffix in suffixes {

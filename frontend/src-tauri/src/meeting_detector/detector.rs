@@ -171,30 +171,11 @@ async fn monitor_loop<R: Runtime>(
         if !warned_degraded_titles && signatures::degraded_title_access(&windows) {
             warn!(
                 "Meeting detector: window titles are unavailable (likely missing Screen \
-                 Recording permission) - Google Meet detection is disabled this session; \
-                 Zoom/Teams will still be detected by app name"
+                 Recording permission) - meeting detection is disabled this session for all \
+                 platforms (Zoom/Teams/Google Meet all require a title match to tell \
+                 \"in a call\" apart from \"app is open\")"
             );
             warned_degraded_titles = true;
-        }
-
-        // Temporary diagnostic (RUST_LOG=debug) for tuning Teams' signature: Teams currently
-        // matches on owner name alone (see signatures.rs), so - like Zoom before it - it likely
-        // over-fires outside an actual call. Logging every Teams-owned window's title on every
-        // poll captures the idle-vs-in-call title difference needed to tighten the rule, without
-        // guessing at unverified Teams client internals.
-        let teams_titles: Vec<Option<&str>> = windows
-            .iter()
-            .filter(|w| {
-                w.process_or_owner_name
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains("teams")
-            })
-            .map(|w| w.title.as_deref())
-            .collect();
-        if !teams_titles.is_empty() {
-            debug!("Meeting detector: Teams-owned window titles this cycle: {:?}", teams_titles);
         }
 
         let matched = windows
