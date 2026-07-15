@@ -158,6 +158,21 @@ export function DictationSettings() {
     [appPrefs]
   );
 
+  const handleAlwaysShowHudChange = useCallback(
+    async (checked: boolean) => {
+      if (!appPrefs) return;
+      const previous = appPrefs;
+      setAppPrefs({ ...appPrefs, always_show_hud: checked });
+      try {
+        await invoke('set_always_show_hud', { alwaysShow: checked });
+      } catch (error) {
+        console.error('Failed to update always-show-hud setting:', error);
+        setAppPrefs(previous);
+      }
+    },
+    [appPrefs]
+  );
+
   const cancelCapture = useCallback((reason: string) => {
     if (!capturingRef.current) return;
     capturingRef.current = null;
@@ -450,7 +465,7 @@ export function DictationSettings() {
           </div>
           <Switch
             checked={appPrefs?.always_show_hud ?? false}
-            onCheckedChange={(checked) => updateAppPreference({ always_show_hud: checked })}
+            onCheckedChange={handleAlwaysShowHudChange}
             disabled={!appPrefs}
           />
         </div>

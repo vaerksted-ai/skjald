@@ -118,3 +118,22 @@ pub async fn set_show_in_dock<R: Runtime>(app: AppHandle<R>, show: bool) -> Resu
     apply_show_in_dock(&app, show);
     Ok(())
 }
+
+/// Applies the "always show dictation bar" preference immediately (in addition to
+/// persisting it), so toggling it in Settings shows/hides the HUD right away instead of
+/// only taking effect the next time the app starts.
+#[tauri::command]
+pub async fn set_always_show_hud<R: Runtime>(
+    app: AppHandle<R>,
+    always_show: bool,
+) -> Result<(), String> {
+    let mut prefs = load_app_preferences(&app);
+    prefs.always_show_hud = always_show;
+    save_app_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    if always_show {
+        crate::dictation::hud::show_idle(&app);
+    } else {
+        crate::dictation::hud::hide(&app);
+    }
+    Ok(())
+}

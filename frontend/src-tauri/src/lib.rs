@@ -556,6 +556,7 @@ pub fn run() {
             app_preferences::get_app_preferences,
             app_preferences::set_app_preferences,
             app_preferences::set_show_in_dock,
+            app_preferences::set_always_show_hud,
             dictionary::commands::list_dictionary_terms,
             dictionary::commands::update_dictionary_term,
             dictionary::commands::delete_dictionary_term,
