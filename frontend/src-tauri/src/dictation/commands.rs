@@ -21,6 +21,13 @@ use crate::state::AppState;
 
 static DICTATION_SESSION: Mutex<Option<DictationSession>> = Mutex::new(None);
 
+/// Whether a dictation session is currently in progress - used by the meeting-recording
+/// shutdown path to avoid unloading the shared transcription engine out from under an
+/// active dictation session (see `audio::recording_commands::stop_recording`).
+pub fn is_dictation_active() -> bool {
+    DICTATION_SESSION.lock().unwrap().is_some()
+}
+
 /// Claimed for the entire duration of `on_hotkey_pressed`, from before its first `.await`
 /// until the session is either stored or the attempt fails - closes the TOCTOU window that
 /// `DICTATION_SESSION.is_some()` alone leaves open across `check_pending_correction().await`
