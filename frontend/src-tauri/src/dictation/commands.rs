@@ -298,8 +298,13 @@ pub async fn set_dictation_default_language<R: Runtime>(
     language: String,
 ) -> Result<(), String> {
     let mut prefs = preferences::load_dictation_preferences(&app);
-    prefs.default_language = language;
-    preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())
+    prefs.default_language = language.clone();
+    preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    // Same live-update need as quick-select languages: the HUD's picker list includes the
+    // default language so a user can switch back to it, and the HUD never remounts to pick
+    // up this Settings change on its own.
+    let _ = app.emit("dictation-default-language-changed", language);
+    Ok(())
 }
 
 #[tauri::command]
@@ -308,8 +313,12 @@ pub async fn set_dictation_quick_select_languages<R: Runtime>(
     languages: Vec<String>,
 ) -> Result<(), String> {
     let mut prefs = preferences::load_dictation_preferences(&app);
-    prefs.quick_select_languages = languages;
-    preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())
+    prefs.quick_select_languages = languages.clone();
+    preferences::save_dictation_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    // The HUD window is created once at startup and only shown/hidden thereafter, so its
+    // page.tsx never remounts to pick up a Settings change - push the new list live instead.
+    let _ = app.emit("dictation-quick-select-languages-changed", languages);
+    Ok(())
 }
 
 fn parse_capture_target(target: &str) -> Result<CaptureTarget, String> {

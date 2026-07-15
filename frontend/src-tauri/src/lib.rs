@@ -551,7 +551,6 @@ pub fn run() {
             dictation::commands::set_dictation_quick_select_languages,
             dictation::commands::set_dictation_language,
             dictation::commands::get_dictation_language,
-            dictation::hud::set_dictation_hud_picker_open,
             dictation::commands::start_shortcut_capture,
             dictation::commands::commit_shortcut_capture,
             dictation::commands::cancel_shortcut_capture,

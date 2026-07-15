@@ -38,12 +38,18 @@ export default function DictationHudPage() {
   const [hovered, setHovered] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [dictationLanguage, setDictationLanguage] = useState('en')
+  const [defaultLanguage, setDefaultLanguage] = useState('')
   const [quickSelectLanguages, setQuickSelectLanguages] = useState<string[]>([])
 
   const isListening = state === 'listening' || state === 'listening-handsfree'
+  // The default language is always offered alongside the quick-select list (deduplicated)
+  // so a user who picks something else can still switch back to it from the HUD.
+  const extraLanguageCodes = [defaultLanguage, ...quickSelectLanguages].filter(
+    (code, index, all) => code && all.indexOf(code) === index
+  )
   const pickerOptions = [
     { code: 'auto', name: 'Auto-detect' },
-    ...quickSelectLanguages.map((code) => ({ code, name: languageName(code) })),
+    ...extraLanguageCodes.map((code) => ({ code, name: languageName(code) })),
   ]
 
   useEffect(() => {
@@ -84,6 +90,7 @@ export default function DictationHudPage() {
       try {
         const prefs = await invoke<DictationPreferences>('get_dictation_preferences')
         if (cancelled) return
+        setDefaultLanguage(prefs.default_language)
         setQuickSelectLanguages(prefs.quick_select_languages)
 
         const stored = window.localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)
@@ -110,14 +117,28 @@ export default function DictationHudPage() {
     }
   }, [])
 
-  // Grows/shrinks the OS window to make room for the picker - see
-  // `set_dictation_hud_picker_open` in hud.rs for the anchored-upward resize logic.
+  // The HUD window is created once at startup and only shown/hidden thereafter (see
+  // hud.rs), so it never remounts to pick up quick-select changes made later in
+  // Settings - listen for the live push from `set_dictation_quick_select_languages`.
   useEffect(() => {
-    void invoke('set_dictation_hud_picker_open', {
-      open: pickerOpen,
-      languageCount: pickerOptions.length,
+    const unlisten = listen<string[]>('dictation-quick-select-languages-changed', (event) => {
+      setQuickSelectLanguages(event.payload)
     })
-  }, [pickerOpen, pickerOptions.length])
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [])
+
+  useEffect(() => {
+    const unlisten = listen<string>('dictation-default-language-changed', (event) => {
+      setDefaultLanguage(event.payload)
+    })
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [])
 
   const handleStart = () => {
     if (state !== 'idle') return
@@ -137,7 +158,11 @@ export default function DictationHudPage() {
   }
 
   return (
-    <div className="flex h-screen w-screen items-end justify-center bg-transparent">
+    // The window is now sized to fit the fully-expanded picker (see `HUD_MAX_HEIGHT` in
+    // hud.rs) so it never needs a native resize - `pointer-events-none` here keeps the
+    // large transparent remainder of that window from swallowing clicks meant for
+    // whatever's on-screen behind it; only the actual visible content re-enables it below.
+    <div className="pointer-events-none flex h-screen w-screen items-end justify-center bg-transparent">
       {state === 'idle' ? (
         // A small padded wrapper (not the whole window) carries the hover handlers, so
         // only the area right around the visible bar/button - and, once hovered, the
@@ -146,46 +171,64 @@ export default function DictationHudPage() {
         // child stacked above the bar so the wrapper's own bounding box grows to
         // include it; that keeps hover continuous between the bar and the picker
         // and lets the bottom-anchored `items-end` on the outer container carry the
-        // "grows upward" effect, matching the window resize in `set_dictation_hud_picker_open`.
+        // "grows upward" effect, purely via CSS.
         <div
-          className="inline-flex flex-col items-center gap-1.5 p-1.5"
+          className="pointer-events-auto inline-flex flex-col items-center gap-1.5 p-1.5"
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => {
             setHovered(false)
             setPickerOpen(false)
           }}
         >
-          {pickerOpen && (
-            <div className="flex flex-col items-stretch gap-1.5">
-              {pickerOptions.map((option) => (
-                <button
-                  key={option.code}
-                  type="button"
-                  onClick={() => handleSelectLanguage(option.code)}
-                  className="flex items-center justify-between gap-3 whitespace-nowrap rounded-full bg-black/80 px-3 py-1.5 text-xs font-medium text-white shadow-lg transition-colors hover:bg-black/90"
-                >
-                  <span>{option.name}</span>
-                  {dictationLanguage === option.code && <Check className="h-3 w-3 shrink-0" />}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5">
-            {hovered && (
+          {/* Always mounted (rather than conditionally rendered) so opening/closing animates via
+              CSS transition instead of an abrupt mount/unmount "blink". Scrolls internally past
+              `HUD_PICKER_MAX_VISIBLE_CHIPS` (6) chips - 6 * 36px chips + 5 * 6px gaps - instead of
+              growing further, matching the window's fixed max height in hud.rs. */}
+          <div
+            className={`flex flex-col items-stretch gap-1.5 overflow-y-auto transition-all duration-200 ease-out ${
+              pickerOpen ? 'max-h-[246px] opacity-100' : 'max-h-0 opacity-0'
+            }`}
+          >
+            {pickerOptions.map((option) => (
               <button
+                key={option.code}
                 type="button"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  setPickerOpen((open) => !open)
-                }}
-                aria-label="Change dictation language"
-                aria-expanded={pickerOpen}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/80 text-white shadow-lg transition-colors hover:bg-black/90"
+                onClick={() => handleSelectLanguage(option.code)}
+                className="flex items-center justify-between gap-3 whitespace-nowrap rounded-full bg-black/80 px-3 py-1.5 text-xs font-medium text-white shadow-lg transition-colors hover:bg-black/90"
               >
-                <Globe className="h-4 w-4" />
+                <span>{option.name}</span>
+                {dictationLanguage === option.code && <Check className="h-3 w-3 shrink-0" />}
               </button>
-            )}
+            ))}
+          </div>
+
+          <div className={`flex items-center transition-all duration-200 ease-out ${hovered ? 'gap-1.5' : 'gap-0'}`}>
+            {/* Always mounted, same class-toggling + transition-all pattern as the Mic button
+                below, so it grows/shrinks smoothly instead of popping in/out on hover. */}
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                setPickerOpen((open) => !open)
+              }}
+              aria-label="Change dictation language"
+              aria-expanded={pickerOpen}
+              className={`flex items-center justify-center overflow-hidden rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
+                hovered ? 'h-7 w-7 bg-black/80' : 'h-0 w-0 bg-black/0'
+              }`}
+            >
+              <span
+                className={`flex items-center justify-center transition-opacity duration-150 ease-out ${
+                  hovered ? 'opacity-100 delay-100' : 'opacity-0'
+                }`}
+              >
+                {dictationLanguage === 'auto' ? (
+                  <Globe className="h-4 w-4" />
+                ) : (
+                  <span className="text-[11px] font-bold">{dictationLanguage}</span>
+                )}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -206,7 +249,7 @@ export default function DictationHudPage() {
       ) : (
         <div
           onClick={isListening ? handleStop : undefined}
-          className={`flex items-center gap-1.5 rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
             isListening ? 'cursor-pointer hover:bg-black/90' : ''
           }`}
         >
