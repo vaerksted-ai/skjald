@@ -177,6 +177,26 @@ async fn monitor_loop<R: Runtime>(
             warned_degraded_titles = true;
         }
 
+        // Temporary diagnostic (RUST_LOG=debug) for tuning Teams' signature: Teams currently
+        // matches on owner name alone (see signatures.rs), so - like Zoom before it - it likely
+        // over-fires outside an actual call. Logging every Teams-owned window's title on every
+        // poll captures the idle-vs-in-call title difference needed to tighten the rule, without
+        // guessing at unverified Teams client internals.
+        let teams_titles: Vec<Option<&str>> = windows
+            .iter()
+            .filter(|w| {
+                w.process_or_owner_name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains("teams")
+            })
+            .map(|w| w.title.as_deref())
+            .collect();
+        if !teams_titles.is_empty() {
+            debug!("Meeting detector: Teams-owned window titles this cycle: {:?}", teams_titles);
+        }
+
         let matched = windows
             .iter()
             .find_map(|window| signatures::match_window(window).map(|platform| (window, platform)));
