@@ -5,14 +5,42 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuild
 
 pub const HUD_LABEL: &str = "dictation-hud";
 
-/// Logical size of the HUD window - fixed to fit the largest ("grown") visual state (mic
-/// icon, waveform, label, and a small stop button), even though most of that space renders
-/// nothing (and is invisible, since the window is `transparent(true)`) while idle and
-/// un-hovered, when `page.tsx` collapses its content down to a slim bar. All grow/shrink
-/// animation between states happens in CSS in `page.tsx`; this is a fixed, non-resizable
-/// OS window - only its on-screen position is computed here.
+/// Logical size of the HUD window - fixed to fit the largest possible visual state: the
+/// grown mic/globe row *and* the language picker fully expanded to `HUD_PICKER_MAX_VISIBLE_CHIPS`
+/// chips. Most of that space renders nothing (and is invisible, since the window is
+/// `transparent(true)`) most of the time, when `page.tsx` collapses its content down to a
+/// slim bar or a closed picker. All grow/shrink animation between states happens purely in
+/// CSS in `page.tsx`; this window is created once at this fixed size and never resized
+/// again - a native `set_size` call is a single, unanimated OS repaint, so resizing the
+/// real window to match an open/closed picker would always read as a jump no matter how
+/// the CSS inside it is animated. Only its on-screen position is computed here.
 const HUD_WIDTH: f64 = 195.0;
 const HUD_HEIGHT: f64 = 100.0;
+
+/// Height of a single language chip in the HUD's upward-opening language picker
+/// (`page.tsx` renders "Auto-detect" plus each quick-select language as its own
+/// separate rounded chip, matching the size of the grown Mic/Globe circles).
+const HUD_PICKER_CHIP_HEIGHT: f64 = 36.0;
+
+/// Vertical gap between stacked picker chips - mirrors `page.tsx`'s `gap-1.5` (6px).
+const HUD_PICKER_CHIP_GAP: f64 = 6.0;
+
+/// Breathing room between the bar and the picker's topmost chip, plus a small margin
+/// above it, so the picker doesn't clip flush against the window's own top edge.
+const HUD_PICKER_MARGIN: f64 = 16.0;
+
+/// Caps how tall the picker can grow regardless of quick-select list length - beyond
+/// this, `page.tsx` makes the chip stack internally scrollable instead of growing
+/// indefinitely.
+const HUD_PICKER_MAX_VISIBLE_CHIPS: usize = 6;
+
+/// Total window height: the base bar plus room for the picker fully expanded to
+/// `HUD_PICKER_MAX_VISIBLE_CHIPS` chips. See `HUD_WIDTH`/`HUD_HEIGHT` doc comment for why
+/// the window is sized to this once, up front, instead of resized at runtime.
+const HUD_MAX_HEIGHT: f64 = HUD_HEIGHT
+    + HUD_PICKER_MARGIN
+    + HUD_PICKER_MAX_VISIBLE_CHIPS as f64 * HUD_PICKER_CHIP_HEIGHT
+    + (HUD_PICKER_MAX_VISIBLE_CHIPS - 1) as f64 * HUD_PICKER_CHIP_GAP;
 
 /// Gap between the HUD and the top of the taskbar (Windows, via `taskbar_top_physical`
 /// below) so it sits flush just above it rather than overlapping.
@@ -41,7 +69,7 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
         WebviewUrl::App(PathBuf::from("dictation-hud")),
     )
     .title("Skjald Dictation")
-    .inner_size(HUD_WIDTH, HUD_HEIGHT)
+    .inner_size(HUD_WIDTH, HUD_MAX_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -70,7 +98,10 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
 
 /// Computes the logical top-left position that centers the HUD horizontally and anchors
 /// it just above the taskbar/dock, so it reads as a slim bar sitting flush above it
-/// rather than the OS-default top-left placement.
+/// rather than the OS-default top-left placement. The window is always sized to
+/// `HUD_MAX_HEIGHT` (see its doc comment), so this position is computed once at window
+/// creation and never needs to move again - `page.tsx` grows/shrinks its visible content
+/// within the window via CSS instead.
 fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
     let monitor = app.primary_monitor().ok().flatten()?;
     let scale = monitor.scale_factor();
@@ -79,11 +110,11 @@ fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> 
     let x = origin_x + (width - HUD_WIDTH) / 2.0;
 
     let y = match taskbar_top_physical() {
-        Some(taskbar_top) => taskbar_top / scale - HUD_HEIGHT - HUD_TASKBAR_GAP,
+        Some(taskbar_top) => taskbar_top / scale - HUD_MAX_HEIGHT - HUD_TASKBAR_GAP,
         None => {
             let origin_y = monitor.position().y as f64 / scale;
-            let height = monitor.size().height as f64 / scale;
-            origin_y + height - HUD_HEIGHT - HUD_FALLBACK_BOTTOM_MARGIN
+            let monitor_height = monitor.size().height as f64 / scale;
+            origin_y + monitor_height - HUD_MAX_HEIGHT - HUD_FALLBACK_BOTTOM_MARGIN
         }
     };
 

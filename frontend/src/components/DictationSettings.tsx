@@ -6,7 +6,9 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
+import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 
 interface AppPreferences {
   launch_at_startup: boolean;
@@ -26,6 +28,8 @@ interface DictationPreferences {
   handsfree_shortcut: KeyChord;
   fallback_shortcut: string;
   migrated_from_legacy: string | null;
+  default_language: string;
+  quick_select_languages: string[];
 }
 
 type Backend = 'native' | 'fallback';
@@ -44,6 +48,21 @@ interface CaptureUpdatePayload {
 function formatChord(chord: KeyChord | string[]): string {
   const keys = Array.isArray(chord) ? chord : chord.keys;
   return keys.length ? keys.join(' + ') : '—';
+}
+
+// English and Danish are pinned to the top of the dictation language dropdowns (ahead of
+// alphabetical order) since they're this app's most common languages.
+const PRIORITY_LANGUAGE_CODES = ['en', 'da'];
+
+function sortLanguagesAlphabetically<T extends { code: string; name: string }>(languages: T[]): T[] {
+  return [...languages].sort((a, b) => {
+    const aIndex = PRIORITY_LANGUAGE_CODES.indexOf(a.code);
+    const bIndex = PRIORITY_LANGUAGE_CODES.indexOf(b.code);
+    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
+    if (aIndex !== -1) return -1;
+    if (bIndex !== -1) return 1;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 // ---- Legacy accelerator capture, kept only for the degraded-mode fallback shortcut. ----
@@ -120,6 +139,7 @@ export function DictationSettings() {
   const fallbackCaptureRef = useRef(false);
 
   const [appPrefs, setAppPrefs] = useState<AppPreferences | null>(null);
+  const [addLanguageValue, setAddLanguageValue] = useState('');
 
   const refresh = useCallback(async () => {
     const [nextPrefs, nextStatus] = await Promise.all([
@@ -171,6 +191,26 @@ export function DictationSettings() {
       }
     },
     [appPrefs]
+  );
+
+  const updateDictationLanguages = useCallback(
+    async (patch: Partial<Pick<DictationPreferences, 'default_language' | 'quick_select_languages'>>) => {
+      if (!prefs) return;
+      const previous = prefs;
+      setPrefs({ ...prefs, ...patch });
+      try {
+        if (patch.default_language !== undefined) {
+          await invoke('set_dictation_default_language', { language: patch.default_language });
+        }
+        if (patch.quick_select_languages !== undefined) {
+          await invoke('set_dictation_quick_select_languages', { languages: patch.quick_select_languages });
+        }
+      } catch (error) {
+        console.error('Failed to update dictation language preferences:', error);
+        setPrefs(previous);
+      }
+    },
+    [prefs]
   );
 
   const cancelCapture = useCallback((reason: string) => {
@@ -331,6 +371,15 @@ export function DictationSettings() {
 
   const isFallback = status.backend === 'fallback';
 
+  const selectableLanguages = sortLanguagesAlphabetically(
+    WHISPER_LANGUAGES.filter((lang) => lang.code !== 'auto' && lang.code !== 'auto-translate')
+  );
+  const addableLanguages = selectableLanguages.filter(
+    (lang) => lang.code !== prefs.default_language && !prefs.quick_select_languages.includes(lang.code)
+  );
+  const languageName = (code: string) =>
+    selectableLanguages.find((lang) => lang.code === code)?.name || code;
+
   return (
     <div className="space-y-6">
       <div>
@@ -341,6 +390,101 @@ export function DictationSettings() {
           shortcut again to stop. Speak, then stop - the transcribed text is pasted at your
           cursor in whichever app is focused.
         </p>
+      </div>
+
+      <div className="p-4 border rounded-lg">
+        <div className="font-medium mb-1">Dictation language</div>
+        <p className="text-sm text-gray-600 mb-4">
+          The language dictation starts with, plus any quick-select languages you can
+          switch to from the dictation bar&apos;s globe icon. Auto-detect is always
+          available there regardless of this list.
+        </p>
+
+        <div className="mb-4">
+          <label
+            htmlFor="dictation-default-language"
+            className="block text-xs font-medium text-gray-500 mb-1"
+          >
+            Default language
+          </label>
+          <Select
+            value={prefs.default_language}
+            onValueChange={(value) => updateDictationLanguages({ default_language: value })}
+          >
+            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="max-h-64 overflow-y-auto">
+              {selectableLanguages.map((lang) => (
+                <SelectItem key={lang.code} value={lang.code}>
+                  {lang.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div>
+          <div className="text-xs font-medium text-gray-500 mb-1">Quick-select languages</div>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            {prefs.quick_select_languages.length === 0 && (
+              <span className="text-sm text-gray-400">None added yet</span>
+            )}
+            {prefs.quick_select_languages.map((code) => (
+              <span
+                key={code}
+                className="inline-flex items-center rounded-full border bg-gray-100 border-gray-200 text-gray-800 text-sm overflow-hidden"
+              >
+                <span className="pl-3 pr-1 py-1">{languageName(code)}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${languageName(code)}`}
+                  onClick={() =>
+                    updateDictationLanguages({
+                      quick_select_languages: prefs.quick_select_languages.filter((c) => c !== code),
+                    })
+                  }
+                  className="pr-2.5 pl-0.5 py-1 leading-none text-gray-400 hover:text-gray-700"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Select
+              value={addLanguageValue || undefined}
+              onValueChange={(value) => setAddLanguageValue(value)}
+              disabled={addableLanguages.length === 0}
+            >
+              <SelectTrigger className="w-48">
+                <SelectValue placeholder="Add a language…" />
+              </SelectTrigger>
+              <SelectContent className="max-h-64 overflow-y-auto">
+                {addableLanguages.map((lang) => (
+                  <SelectItem key={lang.code} value={lang.code}>
+                    {lang.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <button
+              type="button"
+              disabled={!addLanguageValue}
+              onClick={() => {
+                if (!addLanguageValue) return;
+                updateDictationLanguages({
+                  quick_select_languages: [...prefs.quick_select_languages, addLanguageValue],
+                });
+                setAddLanguageValue('');
+              }}
+              className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50"
+            >
+              Add
+            </button>
+          </div>
+        </div>
       </div>
 
       {!migrationDismissed && prefs.migrated_from_legacy && (

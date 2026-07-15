@@ -469,7 +469,7 @@ async fn transcribe_speech<R: Runtime>(
         .await
         .map_err(|e| anyhow!(e))?;
 
-    let language = crate::get_language_preference_internal();
+    let language = super::commands::get_dictation_language_internal();
     let text = match engine {
         TranscriptionEngine::Whisper(engine) => {
             engine
