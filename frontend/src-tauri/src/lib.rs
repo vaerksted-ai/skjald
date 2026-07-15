@@ -564,6 +564,7 @@ pub fn run() {
             dictation::commands::cancel_shortcut_capture,
             dictation::commands::get_dictation_backend_status,
             dictation::commands::retry_native_dictation_backend,
+            dictation::hud::set_meeting_hud_active,
             // App preferences commands (autostart, always-show-HUD, show-in-dock, auto-add-to-dictionary)
             app_preferences::get_app_preferences,
             app_preferences::set_app_preferences,
