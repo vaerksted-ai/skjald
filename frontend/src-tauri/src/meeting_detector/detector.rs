@@ -114,10 +114,15 @@ async fn monitor_loop<R: Runtime>(
                 }
             };
 
-            let still_in_meeting = windows.iter().any(|window| {
-                signatures::match_window(window) == Some(active.platform)
-                    && signatures::extract_meeting_name(window, active.platform) == active.meeting_name
-            });
+            // Platform-only match, not exact meeting name: Teams (confirmed via a live
+            // debug-log capture) redraws its in-call window's title through several
+            // transient values - a generic placeholder, then the resolved meeting subject -
+            // for what is still the same ongoing call. Requiring the exact name captured at
+            // notification time would misread that as "the meeting ended" and auto-stop a
+            // still-active recording.
+            let still_in_meeting = windows
+                .iter()
+                .any(|window| signatures::match_window(window) == Some(active.platform));
 
             if still_in_meeting {
                 stop_misses = 0;
@@ -198,7 +203,11 @@ async fn monitor_loop<R: Runtime>(
             "Meeting detector: match this cycle - identity={:?}, last_notified={:?}",
             identity, last_notified
         );
-        if last_notified.as_ref() == Some(&identity) {
+        // Compare platform only, not the exact name: the same title-flicker behavior that
+        // affects the stop-check above also means a still-ongoing call can briefly re-match
+        // under a different extracted name, and re-firing a notification on every text
+        // change would spam the user for what is still one real meeting.
+        if last_notified.as_ref().map(|(platform, _)| *platform) == Some(matched_platform) {
             continue;
         }
         last_notified = Some(identity);

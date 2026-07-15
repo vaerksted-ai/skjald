@@ -91,9 +91,20 @@ pub fn match_window(window: &RawWindowInfo) -> Option<MeetingPlatform> {
                 let Some(title) = window.title.as_deref() else {
                     continue;
                 };
-                if title_substrings.iter().any(|s| contains_ci(title, s)) {
-                    return Some(signature.platform);
+                if !title_substrings.iter().any(|s| contains_ci(title, s)) {
+                    continue;
                 }
+                // Teams pops out several non-meeting window types (chat, calls, files...)
+                // with the same "| Microsoft Teams" suffix, distinguished only by an extra
+                // "<Type> | " segment prepended to the content - e.g. a chat window titled
+                // "Chat | Hilse på (Magnus/Martin) | Microsoft Teams" vs. a real meeting
+                // window's "Møde | Microsoft Teams" or "Meeting with X | Microsoft Teams"
+                // (single segment). Confirmed via a live debug-log capture showing a chat
+                // popout otherwise matching the same rule as the actual meeting window.
+                if signature.platform == MeetingPlatform::MicrosoftTeams && title.matches('|').count() > 1 {
+                    continue;
+                }
+                return Some(signature.platform);
             }
             MatchRule::BrowserTabTitleContains(substrings) => {
                 let is_known_browser = KNOWN_BROWSERS.iter().any(|b| contains_ci(owner, b));
