@@ -15,6 +15,7 @@ interface AppPreferences {
   always_show_hud: boolean
   show_in_dock: boolean
   auto_add_to_dictionary: boolean
+  auto_detect_meetings: boolean
 }
 
 export function PreferenceSettings() {
@@ -190,6 +191,19 @@ export function PreferenceSettings() {
     }
   };
 
+  const handleAutoDetectMeetingsChange = async (checked: boolean) => {
+    if (!appPreferences) return;
+    const previous = appPreferences;
+    setAppPreferences({ ...appPreferences, auto_detect_meetings: checked });
+    try {
+      await invoke('set_auto_detect_meetings', { enabled: checked });
+      await Analytics.trackSettingsChanged('auto_detect_meetings', checked.toString());
+    } catch (error) {
+      console.error('Failed to update auto-detect meetings setting:', error);
+      setAppPreferences(previous);
+    }
+  };
+
   const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings') => {
     try {
       switch (folderType) {
@@ -270,6 +284,23 @@ export function PreferenceSettings() {
           <Switch
             checked={appPreferences?.show_in_dock ?? true}
             onCheckedChange={handleShowInDockChange}
+            disabled={!appPreferences}
+          />
+        </div>
+      </div>
+
+      {/* Auto-detect Meetings Section */}
+      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">Auto-detect meetings</h3>
+            <p className="text-sm text-gray-600">
+              Get a notification with a one-click Record button when you join Zoom, Google Meet, or Microsoft Teams
+            </p>
+          </div>
+          <Switch
+            checked={appPreferences?.auto_detect_meetings ?? false}
+            onCheckedChange={handleAutoDetectMeetingsChange}
             disabled={!appPreferences}
           />
         </div>

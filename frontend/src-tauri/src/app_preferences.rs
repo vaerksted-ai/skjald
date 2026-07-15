@@ -16,6 +16,7 @@ pub struct AppPreferences {
     pub always_show_hud: bool,
     pub show_in_dock: bool,
     pub auto_add_to_dictionary: bool,
+    pub auto_detect_meetings: bool,
 }
 
 impl Default for AppPreferences {
@@ -25,6 +26,9 @@ impl Default for AppPreferences {
             always_show_hud: false,
             show_in_dock: true,
             auto_add_to_dictionary: true,
+            // Background window-polling is privacy-adjacent, so this stays opt-in rather
+            // than silently on.
+            auto_detect_meetings: false,
         }
     }
 }
@@ -134,6 +138,25 @@ pub async fn set_always_show_hud<R: Runtime>(
         crate::dictation::hud::show_idle(&app);
     } else {
         crate::dictation::hud::hide(&app);
+    }
+    Ok(())
+}
+
+/// Applies the "auto-detect meetings" preference immediately (in addition to persisting
+/// it), starting/stopping the background window-polling detector right away instead of
+/// only taking effect the next time the app starts.
+#[tauri::command]
+pub async fn set_auto_detect_meetings<R: Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut prefs = load_app_preferences(&app);
+    prefs.auto_detect_meetings = enabled;
+    save_app_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    if enabled {
+        crate::meeting_detector::start(&app).await;
+    } else {
+        crate::meeting_detector::stop(&app).await;
     }
     Ok(())
 }

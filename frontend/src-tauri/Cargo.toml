@@ -183,6 +183,9 @@ cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["a
 dasp = "0.11.0"
 futures-channel = "0.3.31"
 
+# Meeting detection: native macOS notification with Record/Ignore action buttons
+mac-notification-sys = "0.6"
+
 # PERFORMANCE: Enable Metal GPU + CoreML acceleration automatically on macOS
 # CoreML provides additional acceleration for Apple Silicon chips
 whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
@@ -201,11 +204,14 @@ futures-channel = "0.3.31"
 # since Tauri's focused(false)/focusable(false) builder options are unreliable on Windows.
 # Uses the `windows` crate (not windows-sys) to match the HWND type returned by
 # tauri::WebviewWindow::hwnd(), which is windows::Win32::Foundation::HWND.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading"] }
 
 # Post-dictation correction detection: reads/diffs the focused external-app text field via
 # Windows UI Automation. Windows-only (see dictation/uia_windows.rs).
 uiautomation = "0.25"
+
+# Meeting detection: native Windows toast notification with Record/Ignore action buttons
+tauri-winrt-notification = "0.7"
 
 # Linux-specific dependencies
 # Default: CPU-only build (no BLAS)
