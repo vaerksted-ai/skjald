@@ -12,12 +12,13 @@ interface DictationAudioLevel {
   peak: number
 }
 
-// Rolling window of recent amplitude samples rendered as the HUD's live waveform.
-// `dictation-audio-level` is throttled to ~10/s on the Rust side, so this covers ~0.8s.
-const WAVEFORM_BARS = 8
+// Fixed per-bar weights give the live level meter an equalizer-like shape
+// (taller in the middle) instead of a flat block, while every bar still
+// reflects the *current* amplitude rather than a scrolling history.
+const BAR_WEIGHTS = [0.4, 0.6, 0.8, 1, 1, 0.8, 0.6, 0.4]
 
 function emptyLevels(): number[] {
-  return Array(WAVEFORM_BARS).fill(0)
+  return Array(BAR_WEIGHTS.length).fill(0)
 }
 
 export default function DictationHudPage() {
@@ -47,7 +48,7 @@ export default function DictationHudPage() {
 
     const unlisten = listen<DictationAudioLevel>('dictation-audio-level', (event) => {
       const amplitude = Math.min(1, Math.max(event.payload.peak, event.payload.rms * 1.6))
-      setLevels((prev) => [...prev.slice(1), amplitude])
+      setLevels(BAR_WEIGHTS.map((weight) => amplitude * weight))
     })
 
     return () => {
@@ -115,9 +116,9 @@ export default function DictationHudPage() {
                   />
                 ))}
               </div>
-              <span className="whitespace-nowrap text-sm font-medium">
-                {state === 'listening-handsfree' ? 'Hands-free' : 'Listening…'}
-              </span>
+              {state === 'listening-handsfree' && (
+                <span className="whitespace-nowrap text-sm font-medium">Hands-free</span>
+              )}
               <button
                 type="button"
                 onClick={handleStop}
