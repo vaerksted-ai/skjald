@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { Check, Globe, Mic, X } from 'lucide-react'
@@ -23,7 +23,7 @@ const DICTATION_LANGUAGE_STORAGE_KEY = 'dictationLanguage'
 // Fixed per-bar weights give the live level meter an equalizer-like shape
 // (taller in the middle) instead of a flat block, while every bar still
 // reflects the *current* amplitude rather than a scrolling history.
-const BAR_WEIGHTS = [0.4, 0.6, 0.8, 1, 1, 0.8, 0.6, 0.4]
+const BAR_WEIGHTS = [0.6, 1, 1, 0.6]
 
 function emptyLevels(): number[] {
   return Array(BAR_WEIGHTS.length).fill(0)
@@ -41,6 +41,9 @@ export default function DictationHudPage() {
   const [dictationLanguage, setDictationLanguage] = useState('en')
   const [defaultLanguage, setDefaultLanguage] = useState('')
   const [quickSelectLanguages, setQuickSelectLanguages] = useState<string[]>([])
+  // Tracks the displayed amplitude across `dictation-audio-level` events (~10/s) so the
+  // meter can rise instantly but fall gradually instead of chasing every dip 1:1.
+  const displayedAmplitudeRef = useRef(0)
 
   const isListening = state === 'listening' || state === 'listening-handsfree'
   // The default language is always offered alongside the quick-select list (deduplicated)
@@ -67,12 +70,24 @@ export default function DictationHudPage() {
   // whenever we leave that state so it doesn't show stale bars during transcribing/idle.
   useEffect(() => {
     if (!isListening) {
+      displayedAmplitudeRef.current = 0
       setLevels(emptyLevels())
       return
     }
 
     const unlisten = listen<DictationAudioLevel>('dictation-audio-level', (event) => {
-      const amplitude = Math.min(1, Math.max(event.payload.peak, event.payload.rms * 1.6))
+      // sqrt curve boosts quiet speech (which sits low in the 0-1 range) far more than
+      // loud speech, so the meter visibly reacts to normal talking volume, not just shouting.
+      const rawAmplitude = Math.min(1, Math.max(event.payload.peak, event.payload.rms * 1.6))
+      const target = Math.sqrt(rawAmplitude)
+      // Fast attack, slow release: jump straight up to a louder level, but only ease
+      // partway toward a quieter one each ~100ms tick, so bars don't flicker down
+      // between syllables.
+      const amplitude =
+        target >= displayedAmplitudeRef.current
+          ? target
+          : displayedAmplitudeRef.current + (target - displayedAmplitudeRef.current) * 0.35
+      displayedAmplitudeRef.current = amplitude
       setLevels(BAR_WEIGHTS.map((weight) => amplitude * weight))
     })
 
@@ -261,12 +276,12 @@ export default function DictationHudPage() {
             </>
           ) : (
             <>
-              <Mic className="h-4 w-4 shrink-0 text-red-400" />
-              <div className="flex h-5 items-end gap-0.5">
+              <Mic className="h-4 w-4 shrink-0 text-gray-200" />
+              <div className="flex h-5 items-end gap-1">
                 {levels.map((level, i) => (
                   <span
                     key={i}
-                    className="w-0.5 rounded-full bg-red-400 transition-[height] duration-75 ease-out"
+                    className="w-1 rounded-full bg-gray-200 transition-[height] duration-75 ease-out"
                     style={{ height: `${Math.max(2, Math.round(level * 20))}px` }}
                   />
                 ))}
