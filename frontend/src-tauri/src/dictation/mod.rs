@@ -57,4 +57,5 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut_str: &str) -> 
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     hud::create_hud_window(app);
     native_hotkey::install(app);
+    commands::seed_dictation_language(preferences::load_dictation_preferences(app).default_language);
 }

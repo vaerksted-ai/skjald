@@ -8,6 +8,16 @@ use tauri_plugin_store::StoreExt;
 /// (e.g. macOS Input Monitoring not yet granted, or the Windows hook failed to install).
 pub const DEFAULT_FALLBACK_SHORTCUT: &str = "Alt+Space";
 
+/// Seeds the dictation-scoped runtime language at app startup (see
+/// `dictation::commands::seed_dictation_language`); also the value shown as "Default
+/// language" in Settings. Distinct from `crate::LANGUAGE_PREFERENCE`, which drives
+/// meeting transcription.
+pub const DEFAULT_DICTATION_LANGUAGE: &str = "en";
+
+fn default_dictation_language() -> String {
+    DEFAULT_DICTATION_LANGUAGE.to_string()
+}
+
 /// A set of simultaneously-held key tokens (e.g. `["Control", "Super"]`). Order doesn't
 /// matter for matching - `normalize()` keeps the vector sorted so two chords with the
 /// same keys always compare equal regardless of press order.
@@ -57,6 +67,17 @@ pub struct DictationPreferences {
     /// the value the user had previously customized. Lets the settings UI explain why
     /// `fallback_shortcut` isn't the default the first time it's seen.
     pub migrated_from_legacy: Option<String>,
+    /// Default dictation language, seeded into the runtime language preference at
+    /// startup. `#[serde(default...)]` so existing stores (saved before this field
+    /// existed) still deserialize on the first `from_value` attempt in
+    /// `load_dictation_preferences`, instead of falling through to the legacy-migration
+    /// path and losing the user's saved shortcuts.
+    #[serde(default = "default_dictation_language")]
+    pub default_language: String,
+    /// Language codes offered as quick-switch chips in the HUD's globe picker, in
+    /// addition to the always-present "auto" (Auto-detect) entry.
+    #[serde(default)]
+    pub quick_select_languages: Vec<String>,
 }
 
 impl Default for DictationPreferences {
@@ -66,6 +87,8 @@ impl Default for DictationPreferences {
             handsfree_shortcut: default_handsfree_shortcut(),
             fallback_shortcut: DEFAULT_FALLBACK_SHORTCUT.to_string(),
             migrated_from_legacy: None,
+            default_language: default_dictation_language(),
+            quick_select_languages: Vec::new(),
         }
     }
 }
