@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
 
-use crate::meeting_detector::types::{RawWindowInfo, WindowId};
+use crate::meeting_detector::types::RawWindowInfo;
 
 /// Enumerates top-level visible windows via `EnumWindows`, resolving each window's title
 /// and owning process name. Best-effort: a window that fails to yield either a title or a
@@ -43,7 +43,6 @@ unsafe extern "system" fn enum_windows_callback(hwnd: HWND, lparam: LPARAM) -> B
 
     let windows = &mut *(lparam.0 as *mut Vec<RawWindowInfo>);
     windows.push(RawWindowInfo {
-        window_id: WindowId::Windows(hwnd.0 as isize),
         process_or_owner_name: process_name,
         title,
     });

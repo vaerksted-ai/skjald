@@ -31,7 +31,6 @@ pub async fn show_meeting_notification<R: Runtime>(
 
     let meeting_name = meeting.meeting_name.clone();
     let title = format!("{} meeting detected", meeting.platform.label());
-    let window_id = meeting.window_id;
     let platform = meeting.platform;
 
     Toast::new(Toast::POWERSHELL_APP_ID)
@@ -45,10 +44,13 @@ pub async fn show_meeting_notification<R: Runtime>(
                 let meeting_name = meeting_name.clone();
                 let tracked_recording = tracked_recording.clone();
                 tauri::async_runtime::spawn(async move {
+                    let meeting_name_for_tracking = meeting_name.clone();
                     match start_recording_with_meeting_name(app, Some(meeting_name)).await {
                         Ok(()) => {
-                            *tracked_recording.lock().await =
-                                Some(TrackedRecording { window_id, platform });
+                            *tracked_recording.lock().await = Some(TrackedRecording {
+                                platform,
+                                meeting_name: meeting_name_for_tracking,
+                            });
                         }
                         Err(e) => {
                             warn!(

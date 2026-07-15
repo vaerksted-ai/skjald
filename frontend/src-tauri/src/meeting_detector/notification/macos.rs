@@ -37,7 +37,6 @@ pub async fn show_meeting_notification<R: Runtime>(
 
     let title = format!("{} meeting detected", meeting.platform.label());
     let body = meeting.meeting_name.clone();
-    let window_id = meeting.window_id;
     let platform = meeting.platform;
 
     let response = tokio::task::spawn_blocking(move || {
@@ -59,7 +58,10 @@ pub async fn show_meeting_notification<R: Runtime>(
     if clicked_record {
         match start_recording_with_meeting_name(app, Some(meeting.meeting_name)).await {
             Ok(()) => {
-                *tracked_recording.lock().await = Some(TrackedRecording { window_id, platform });
+                *tracked_recording.lock().await = Some(TrackedRecording {
+                    platform,
+                    meeting_name: body,
+                });
             }
             Err(e) => {
                 warn!(

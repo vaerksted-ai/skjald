@@ -13,7 +13,7 @@ use core_foundation::dictionary::CFDictionary;
 use core_foundation::number::CFNumber;
 use core_foundation::string::CFString;
 
-use crate::meeting_detector::types::{RawWindowInfo, WindowId};
+use crate::meeting_detector::types::RawWindowInfo;
 
 type CGWindowListOption = u32;
 type CGWindowId = u32;
@@ -47,9 +47,11 @@ pub fn enumerate_windows() -> Result<Vec<RawWindowInfo>> {
             continue;
         };
 
-        let Some(window_number) = dict_number(&dict, "kCGWindowNumber") else {
+        // A window entry lacking a window number is anomalous - use its presence as a
+        // validity gate even though the number itself is otherwise unused.
+        if dict_number(&dict, "kCGWindowNumber").is_none() {
             continue;
-        };
+        }
 
         let owner_name = dict_string(&dict, "kCGWindowOwnerName");
         let title = dict_string(&dict, "kCGWindowName");
@@ -59,7 +61,6 @@ pub fn enumerate_windows() -> Result<Vec<RawWindowInfo>> {
         }
 
         windows.push(RawWindowInfo {
-            window_id: WindowId::MacOs(window_number as u32),
             process_or_owner_name: owner_name,
             title,
         });

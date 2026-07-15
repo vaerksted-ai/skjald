@@ -10,7 +10,7 @@ use crate::audio::recording_commands;
 use crate::meeting_detector::notification;
 use crate::meeting_detector::platform;
 use crate::meeting_detector::signatures;
-use crate::meeting_detector::types::{DetectedMeeting, TrackedRecordingState, WindowId};
+use crate::meeting_detector::types::{DetectedMeeting, MeetingPlatform, TrackedRecordingState};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -80,7 +80,7 @@ async fn monitor_loop<R: Runtime>(
     stop_signal: Arc<Notify>,
     tracked_recording: TrackedRecordingState,
 ) {
-    let mut last_notified: Option<WindowId> = None;
+    let mut last_notified: Option<(MeetingPlatform, String)> = None;
     let mut consecutive_misses: u32 = 0;
     let mut stop_misses: u32 = 0;
     let mut warned_degraded_titles = false;
@@ -115,8 +115,8 @@ async fn monitor_loop<R: Runtime>(
             };
 
             let still_in_meeting = windows.iter().any(|window| {
-                window.window_id == active.window_id
-                    && signatures::match_window(window) == Some(active.platform)
+                signatures::match_window(window) == Some(active.platform)
+                    && signatures::extract_meeting_name(window, active.platform) == active.meeting_name
             });
 
             if still_in_meeting {
@@ -175,15 +175,16 @@ async fn monitor_loop<R: Runtime>(
 
         consecutive_misses = 0;
 
-        if last_notified == Some(window.window_id) {
+        let meeting_name = signatures::extract_meeting_name(window, matched_platform);
+        let identity = (matched_platform, meeting_name.clone());
+        if last_notified.as_ref() == Some(&identity) {
             continue;
         }
-        last_notified = Some(window.window_id);
+        last_notified = Some(identity);
 
         let detected = DetectedMeeting {
-            window_id: window.window_id,
             platform: matched_platform,
-            meeting_name: signatures::extract_meeting_name(window, matched_platform),
+            meeting_name,
         };
 
         info!(
