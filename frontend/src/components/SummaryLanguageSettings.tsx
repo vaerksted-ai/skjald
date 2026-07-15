@@ -6,6 +6,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
 import { labelForCode } from '@/lib/summary-languages';
+import { SettingsGroup } from '@/components/settings/SettingsGroup';
 
 export function SummaryLanguageSettings() {
   const { recents, pinned, addRecent, removeRecent, setPinned } = useRecentLanguages();
@@ -16,16 +17,17 @@ export function SummaryLanguageSettings() {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm relative">
-      <div className="flex items-center gap-2 mb-2">
-        <Globe size={18} className="text-gray-500" />
-        <h3 className="text-lg font-semibold text-gray-900">Summary Language</h3>
-      </div>
-      <p className="text-sm text-gray-600 mb-4">
-        Pin one language as the default for new meetings. Unpinned languages remain as
-        quick-switch options in the summary generator. Auto uses the dominant transcript language.
-      </p>
-
+    <SettingsGroup
+      title={
+        <span className="flex items-center gap-2">
+          <Globe size={16} className="text-gray-500" />
+          Summary language
+        </span>
+      }
+      description="Pin one language as the default for new meetings. Unpinned languages remain as quick-switch options in the summary generator. Auto uses the dominant transcript language."
+      className="relative"
+    >
+      <div className="p-5">
       <div className="flex flex-wrap items-center gap-2">
         {recents.map((code) => {
           const isPinned = pinned === code;
@@ -96,6 +98,7 @@ export function SummaryLanguageSettings() {
           ? `Default: ${labelForCode(pinned)} - click it again to unset. Max 5 quick-switch options.`
           : 'Click any language to set it as your default. Max 5 quick-switch options.'}
       </p>
-    </div>
+      </div>
+    </SettingsGroup>
   );
 }

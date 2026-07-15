@@ -7,6 +7,7 @@ import { load } from '@tauri-apps/plugin-store';
 import { invoke } from '@tauri-apps/api/core';
 import { Analytics } from '@/lib/analytics';
 import AnalyticsDataModal from './AnalyticsDataModal';
+import { SettingsGroup, SettingsRow } from './settings/SettingsGroup';
 
 const ANALYTICS_DEFAULT_OFF_MIGRATION_KEY = 'analyticsDefaultOffMigrationV1';
 
@@ -155,84 +156,71 @@ export default function AnalyticsConsentSwitch() {
 
   return (
     <>
-      <div className="space-y-4">
-        <div>
-          <h3 className="text-base font-semibold text-gray-800 mb-2">Usage Analytics</h3>
-          <p className="text-sm text-gray-600 mb-4">
-            Usage analytics is off by default. You can turn it on to share anonymous product and performance data; no personal content is collected.
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-200">
-          <div>
-            <h4 className="font-semibold text-gray-800">Enable Analytics</h4>
-            <p className="text-sm text-gray-600">
-              {isProcessing ? 'Updating...' : 'Off unless you choose to enable it'}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 ml-4">
-            {isProcessing && (
-              <Loader2 className="w-4 h-4 animate-spin text-gray-500" />
-            )}
-            <Switch
-              checked={isAnalyticsOptedIn}
-              onCheckedChange={handleToggle}
-              disabled={isProcessing}
-            />
-          </div>
-        </div>
-
-        {/* User ID Display */}
-        {isAnalyticsOptedIn && userId && (
-          <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1 min-w-0">
-                <div className="font-medium text-gray-800 mb-1">Your User ID</div>
-                <p className="text-xs text-gray-600 mb-2">
-                  Share this ID when reporting issues to help us investigate your issue logs
-                </p>
-                <div className="flex items-center gap-2">
-                  <code className="text-xs text-gray-700 bg-white px-2 py-1 rounded border border-gray-300 font-mono flex-1 truncate">
-                    {userId}
-                  </code>
-                  <Button
-                    onClick={handleCopyUserId}
-                    variant="outline"
-                    size="sm"
-                    className="flex-shrink-0"
-                    title="Copy User ID"
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-green-600" />
-                        <span className="text-green-600">Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
+      <SettingsGroup
+        title="Privacy"
+        description="Usage analytics is off by default. Turn it on to share anonymous product and performance data; no personal content is collected."
+      >
+        <SettingsRow
+          title="Enable analytics"
+          description={isProcessing ? 'Updating...' : 'Off unless you choose to enable it'}
+          control={
+            <div className="flex items-center gap-2">
+              {isProcessing && <Loader2 className="w-4 h-4 animate-spin text-gray-500" />}
+              <Switch
+                checked={isAnalyticsOptedIn}
+                onCheckedChange={handleToggle}
+                disabled={isProcessing}
+              />
             </div>
-          </div>
-        )}
+          }
+        />
 
-        <div className="flex items-start gap-2 p-2 bg-blue-50 rounded border border-blue-200">
-          <Info className="w-4 h-4 text-blue-600 mt-0.5 flex-shrink-0" />
-          <div className="text-xs text-blue-700">
-            <p className="mb-1">
-              Your meetings, transcripts, and recordings remain completely private and local.
-            </p>
-            <button
-              onClick={handlePrivacyPolicyClick}
-              className="text-blue-600 hover:text-blue-800 underline hover:no-underline"
-            >
-              View Privacy Policy
-            </button>
-          </div>
+        {isAnalyticsOptedIn && userId && (
+          <SettingsRow
+            title="Your user ID"
+            description="Share this ID when reporting issues to help us investigate your issue logs"
+            align="start"
+          >
+            <div className="flex items-center gap-2">
+              <code className="text-xs text-gray-700 bg-white px-2 py-1 rounded border border-gray-300 font-mono flex-1 truncate">
+                {userId}
+              </code>
+              <Button
+                onClick={handleCopyUserId}
+                variant="outline"
+                size="sm"
+                className="flex-shrink-0"
+                title="Copy User ID"
+              >
+                {isCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-green-600" />
+                    <span className="text-green-600">Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </Button>
+            </div>
+          </SettingsRow>
+        )}
+      </SettingsGroup>
+
+      <div className="flex items-start gap-2 mt-3">
+        <Info className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
+        <div className="text-xs text-gray-500">
+          <p className="mb-1">
+            Your meetings, transcripts, and recordings remain completely private and local.
+          </p>
+          <button
+            onClick={handlePrivacyPolicyClick}
+            className="text-gray-600 hover:text-gray-800 underline hover:no-underline"
+          >
+            View Privacy Policy
+          </button>
         </div>
       </div>
 

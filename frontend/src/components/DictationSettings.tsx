@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
+import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 
 interface AppPreferences {
   launch_at_startup: boolean;
@@ -381,10 +382,10 @@ export function DictationSettings() {
     selectableLanguages.find((lang) => lang.code === code)?.name || code;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div>
-        <h3 className="text-lg font-semibold mb-4">Dictation</h3>
-        <p className="text-sm text-gray-600 mb-6">
+        <h3 className="text-lg font-semibold mb-2">Dictation</h3>
+        <p className="text-sm text-gray-600">
           Hold the shortcut below to dictate. While holding it, press Space to switch to
           hands-free listening so you can take your hands off the keyboard - press the
           shortcut again to stop. Speak, then stop - the transcribed text is pasted at your
@@ -392,26 +393,16 @@ export function DictationSettings() {
         </p>
       </div>
 
-      <div className="p-4 border rounded-lg">
-        <div className="font-medium mb-1">Dictation language</div>
-        <p className="text-sm text-gray-600 mb-4">
-          The language dictation starts with, plus any quick-select languages you can
-          switch to from the dictation bar&apos;s globe icon. Auto-detect is always
-          available there regardless of this list.
-        </p>
-
-        <div className="mb-4">
-          <label
-            htmlFor="dictation-default-language"
-            className="block text-xs font-medium text-gray-500 mb-1"
-          >
-            Default language
-          </label>
+      <SettingsGroup
+        title="Dictation language"
+        description="The language dictation starts with, plus any quick-select languages you can switch to from the dictation bar's globe icon. Auto-detect is always available there regardless of this list."
+      >
+        <SettingsRow title="Default language" align="start">
           <Select
             value={prefs.default_language}
             onValueChange={(value) => updateDictationLanguages({ default_language: value })}
           >
-            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs">
+            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs bg-white">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="max-h-64 overflow-y-auto">
@@ -422,10 +413,9 @@ export function DictationSettings() {
               ))}
             </SelectContent>
           </Select>
-        </div>
+        </SettingsRow>
 
-        <div>
-          <div className="text-xs font-medium text-gray-500 mb-1">Quick-select languages</div>
+        <SettingsRow title="Quick-select languages" align="start">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             {prefs.quick_select_languages.length === 0 && (
               <span className="text-sm text-gray-400">None added yet</span>
@@ -433,7 +423,7 @@ export function DictationSettings() {
             {prefs.quick_select_languages.map((code) => (
               <span
                 key={code}
-                className="inline-flex items-center rounded-full border bg-gray-100 border-gray-200 text-gray-800 text-sm overflow-hidden"
+                className="inline-flex items-center rounded-full border bg-white border-gray-200 text-gray-800 text-sm overflow-hidden"
               >
                 <span className="pl-3 pr-1 py-1">{languageName(code)}</span>
                 <button
@@ -458,7 +448,7 @@ export function DictationSettings() {
               onValueChange={(value) => setAddLanguageValue(value)}
               disabled={addableLanguages.length === 0}
             >
-              <SelectTrigger className="w-48">
+              <SelectTrigger className="w-48 bg-white">
                 <SelectValue placeholder="Add a language…" />
               </SelectTrigger>
               <SelectContent className="max-h-64 overflow-y-auto">
@@ -479,13 +469,13 @@ export function DictationSettings() {
                 });
                 setAddLanguageValue('');
               }}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors disabled:opacity-50"
+              className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50 bg-white"
             >
               Add
             </button>
           </div>
-        </div>
-      </div>
+        </SettingsRow>
+      </SettingsGroup>
 
       {!migrationDismissed && prefs.migrated_from_legacy && (
         <Alert className="border-blue-200 bg-blue-50">
@@ -543,8 +533,9 @@ export function DictationSettings() {
         </Alert>
       )}
 
-      <div className={isFallback ? 'opacity-50 pointer-events-none' : ''}>
+      <SettingsGroup title="Shortcuts">
         <ShortcutRow
+          className={isFallback ? 'opacity-50 pointer-events-none' : ''}
           label="Hold to dictate"
           description={
             capturingTarget === 'hold'
@@ -558,6 +549,7 @@ export function DictationSettings() {
           onChange={() => startCapture('hold')}
         />
         <ShortcutRow
+          className={isFallback ? 'opacity-50 pointer-events-none' : ''}
           label="Hands-free"
           description={
             capturingTarget === 'handsfree'
@@ -572,86 +564,67 @@ export function DictationSettings() {
           disabled={capturingTarget !== null && capturingTarget !== 'handsfree'}
           onChange={() => startCapture('handsfree')}
         />
-      </div>
+        <ShortcutRow
+          label="Fallback shortcut"
+          description={
+            fallbackCapturing
+              ? (fallbackHint ?? 'Press a modifier (Ctrl, Alt, or Shift) plus another key…')
+              : isFallback
+                ? 'Used now, since the shortcuts above are unavailable'
+                : "Used only if the shortcuts above can't run"
+          }
+          value={prefs.fallback_shortcut.split('+').join(' + ')}
+          capturing={fallbackCapturing}
+          liveLabel="Listening..."
+          disabled={fallbackSaving || fallbackCapturing}
+          onChange={() => {
+            setFallbackHint(null);
+            setFallbackCapturing(true);
+          }}
+        />
+      </SettingsGroup>
 
-      <div className="p-4 border rounded-lg">
-        <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <div className="font-medium">Fallback shortcut</div>
-            <div className="text-sm text-gray-600">
-              {fallbackCapturing
-                ? (fallbackHint ?? 'Press a modifier (Ctrl, Alt, or Shift) plus another key…')
-                : isFallback
-                  ? 'Used now, since the shortcuts above are unavailable'
-                  : "Used only if the shortcuts above can't run"}
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              setFallbackHint(null);
-              setFallbackCapturing(true);
-            }}
-            disabled={fallbackSaving || fallbackCapturing}
-            className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50"
-          >
-            {fallbackCapturing ? 'Listening...' : prefs.fallback_shortcut.split('+').join(' + ')}
-          </button>
-        </div>
-      </div>
+      <SettingsGroup title="Preferences">
+        <SettingsRow
+          title="Always show the dictation bar"
+          description="Keep the dictation status bar visible even when you're not actively dictating"
+          control={
+            <Switch
+              checked={appPrefs?.always_show_hud ?? false}
+              onCheckedChange={handleAlwaysShowHudChange}
+              disabled={!appPrefs}
+            />
+          }
+        />
+        <SettingsRow
+          title="Automatically learn corrected words"
+          description="When you correct a dictated word, remember it to improve future transcriptions"
+          control={
+            <Switch
+              checked={appPrefs?.auto_add_to_dictionary ?? true}
+              onCheckedChange={(checked) => updateAppPreference({ auto_add_to_dictionary: checked })}
+              disabled={!appPrefs}
+            />
+          }
+        />
+        <SettingsRow
+          title="Learned words"
+          description="Skjald remembers vocabulary from corrections you make after dictating."
+          control={
+            <button
+              onClick={() => router.push('/dictionary')}
+              className="text-sm font-medium text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap"
+            >
+              Manage learned words →
+            </button>
+          }
+        />
+      </SettingsGroup>
 
-      <div className="p-4 border rounded-lg">
-        <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <div className="font-medium">Always show the dictation bar</div>
-            <div className="text-sm text-gray-600">
-              Keep the dictation status bar visible even when you&apos;re not actively dictating
-            </div>
-          </div>
-          <Switch
-            checked={appPrefs?.always_show_hud ?? false}
-            onCheckedChange={handleAlwaysShowHudChange}
-            disabled={!appPrefs}
-          />
-        </div>
-      </div>
-
-      <div className="p-4 border rounded-lg">
-        <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <div className="font-medium">Automatically learn corrected words</div>
-            <div className="text-sm text-gray-600">
-              When you correct a dictated word, remember it to improve future transcriptions
-            </div>
-          </div>
-          <Switch
-            checked={appPrefs?.auto_add_to_dictionary ?? true}
-            onCheckedChange={(checked) => updateAppPreference({ auto_add_to_dictionary: checked })}
-            disabled={!appPrefs}
-          />
-        </div>
-      </div>
-
-      <div className="p-4 border rounded-lg bg-blue-50">
-        <div className="text-sm text-blue-800">
-          Dictation reuses whichever Whisper model is currently selected under the
-          Transcription tab - no separate model to configure here.
-        </div>
-      </div>
-
-      <div className="p-4 border rounded-lg flex items-center justify-between">
-        <div>
-          <div className="font-medium">Learned words</div>
-          <div className="text-sm text-gray-600">
-            Skjald remembers vocabulary from corrections you make after dictating.
-          </div>
-        </div>
-        <button
-          onClick={() => router.push('/dictionary')}
-          className="text-sm font-medium text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap"
-        >
-          Manage learned words →
-        </button>
-      </div>
+      <p className="text-xs text-gray-400">
+        Dictation reuses whichever Whisper model is currently selected under the
+        Transcription tab - no separate model to configure here.
+      </p>
     </div>
   );
 }
@@ -664,6 +637,7 @@ function ShortcutRow({
   liveLabel,
   disabled,
   onChange,
+  className,
 }: {
   label: string;
   description: string;
@@ -672,20 +646,22 @@ function ShortcutRow({
   liveLabel?: string | null;
   disabled: boolean;
   onChange: () => void;
+  className?: string;
 }) {
   return (
-    <div className="flex items-center justify-between p-4 border rounded-lg mb-3 last:mb-0">
-      <div className="flex-1">
-        <div className="font-medium">{label}</div>
-        <div className="text-sm text-gray-600">{description}</div>
-      </div>
-      <button
-        onClick={onChange}
-        disabled={disabled}
-        className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50"
-      >
-        {capturing ? (liveLabel ?? 'Listening...') : value}
-      </button>
-    </div>
+    <SettingsRow
+      title={label}
+      description={description}
+      className={className}
+      control={
+        <button
+          onClick={onChange}
+          disabled={disabled}
+          className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50 bg-white"
+        >
+          {capturing ? (liveLabel ?? 'Listening...') : value}
+        </button>
+      }
+    />
   );
 }

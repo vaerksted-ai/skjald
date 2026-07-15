@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { DeviceSelection, SelectedDevices } from '@/components/DeviceSelection';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
+import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 
 export interface RecordingPreferences {
   save_folder: string;
@@ -153,100 +154,73 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-lg font-semibold mb-4">Recording Settings</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          Configure how your audio recordings are saved during meetings.
-        </p>
-      </div>
-
-      {/* Auto Save Toggle */}
-      <div className="flex items-center justify-between p-4 border rounded-lg">
-        <div className="flex-1">
-          <div className="font-medium">Save Audio Recordings</div>
-          <div className="text-sm text-gray-600">
-            Automatically save audio files when recording stops
-          </div>
-        </div>
-        <Switch
-          checked={preferences.auto_save}
-          onCheckedChange={handleAutoSaveToggle}
-          disabled={saving}
+    <div className="space-y-8">
+      <SettingsGroup title="Recordings" description="Configure how your audio recordings are saved during meetings.">
+        <SettingsRow
+          title="Save audio recordings"
+          description="Automatically save audio files when recording stops"
+          control={
+            <Switch
+              checked={preferences.auto_save}
+              onCheckedChange={handleAutoSaveToggle}
+              disabled={saving}
+            />
+          }
         />
-      </div>
 
-      {/* Folder Location - Only shown when auto_save is enabled */}
-      {preferences.auto_save && (
-        <div className="space-y-4">
-          <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="font-medium mb-2">Save Location</div>
-            <div className="text-sm text-gray-600 mb-3 break-all">
+        {preferences.auto_save && (
+          <SettingsRow title="Save location" align="start">
+            <div className="text-xs text-gray-500 break-all mb-3">
               {preferences.save_folder || 'Default folder'}
             </div>
             <button
               onClick={handleOpenFolder}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors bg-white"
             >
               <FolderOpen className="w-4 h-4" />
               Open Folder
             </button>
-          </div>
-
-          <div className="p-4 border rounded-lg bg-blue-50">
-            <div className="text-sm text-blue-800">
-              <strong>File Format:</strong> {preferences.file_format.toUpperCase()} files
+            <div className="text-xs text-gray-400 mt-3">
+              Saved as {preferences.file_format.toUpperCase()} files, timestamped
+              recording_YYYYMMDD_HHMMSS.{preferences.file_format}
             </div>
-            <div className="text-xs text-blue-600 mt-1">
-              Recordings are saved with timestamp: recording_YYYYMMDD_HHMMSS.{preferences.file_format}
-            </div>
-          </div>
-        </div>
-      )}
+          </SettingsRow>
+        )}
 
-      {/* Info when auto_save is disabled */}
-      {!preferences.auto_save && (
-        <div className="p-4 border rounded-lg bg-yellow-50">
-          <div className="text-sm text-yellow-800">
-            Audio recording is disabled. Enable "Save Audio Recordings" to automatically save your meeting audio.
-          </div>
-        </div>
-      )}
+        {!preferences.auto_save && (
+          <SettingsRow
+            title="Audio recording disabled"
+            description={'Enable "Save audio recordings" above to automatically save your meeting audio'}
+          />
+        )}
 
-      {/* Recording Notification Toggle */}
-      <div className="flex items-center justify-between p-4 border rounded-lg">
-        <div className="flex-1">
-          <div className="font-medium">Recording Start Notification</div>
-          <div className="text-sm text-gray-600">
-            Show reminder to inform participants when recording starts
-          </div>
-        </div>
-        <Switch
-          checked={showRecordingNotification}
-          onCheckedChange={handleNotificationToggle}
-        />
-      </div>
-
-      {/* Device Preferences */}
-      <div className="space-y-4">
-        <div className="border-t pt-6">
-          <h4 className="text-base font-medium text-gray-900 mb-4">Default Audio Devices</h4>
-          <p className="text-sm text-gray-600 mb-4">
-            Set your preferred microphone and system audio devices for recording. These will be automatically selected when starting new recordings.
-          </p>
-
-          <div className="border rounded-lg p-4 bg-gray-50">
-            <DeviceSelection
-              selectedDevices={{
-                micDevice: preferences.preferred_mic_device,
-                systemDevice: preferences.preferred_system_device
-              }}
-              onDeviceChange={handleDeviceChange}
-              disabled={saving}
+        <SettingsRow
+          title="Recording start notification"
+          description="Show a reminder to inform participants when recording starts"
+          control={
+            <Switch
+              checked={showRecordingNotification}
+              onCheckedChange={handleNotificationToggle}
             />
-          </div>
-        </div>
-      </div>
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        title="Default audio devices"
+        description="Set your preferred microphone and system audio devices for recording. These will be automatically selected when starting new recordings."
+      >
+        <SettingsRow title="Devices" align="start">
+          <DeviceSelection
+            selectedDevices={{
+              micDevice: preferences.preferred_mic_device,
+              systemDevice: preferences.preferred_system_device
+            }}
+            onDeviceChange={handleDeviceChange}
+            disabled={saving}
+          />
+        </SettingsRow>
+      </SettingsGroup>
     </div>
   );
 }
