@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { Check, Globe, Mic, X } from 'lucide-react'
+import { Check, CheckCircle2, Globe, Loader2, Mic, Video, X } from 'lucide-react'
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection'
 
 type HudState = 'idle' | 'listening' | 'listening-handsfree' | 'transcribing'
@@ -18,7 +18,15 @@ interface DictationPreferences {
   quick_select_languages: string[]
 }
 
+type MeetingState = 'recording' | 'finalizing' | 'complete' | null
+
 const DICTATION_LANGUAGE_STORAGE_KEY = 'dictationLanguage'
+
+// How long a meeting-state badge flashes on its own transition before collapsing to
+// hover-only reveal (unless nothing else is keeping the HUD on screen - see `meetingPinned`).
+const MEETING_BADGE_FLASH_MS = 4000
+// How long the "complete" checkmark stays up before the badge clears entirely.
+const MEETING_BADGE_COMPLETE_MS = 3000
 
 // Fixed per-bar weights give the live level meter an equalizer-like shape
 // (taller in the middle) instead of a flat block, while every bar still
@@ -41,6 +49,9 @@ export default function DictationHudPage() {
   const [dictationLanguage, setDictationLanguage] = useState('en')
   const [defaultLanguage, setDefaultLanguage] = useState('')
   const [quickSelectLanguages, setQuickSelectLanguages] = useState<string[]>([])
+  const [meetingState, setMeetingState] = useState<MeetingState>(null)
+  const [meetingFlashing, setMeetingFlashing] = useState(false)
+  const [alwaysShowHud, setAlwaysShowHud] = useState(false)
   // Tracks the displayed amplitude across `dictation-audio-level` events (~10/s) so the
   // meter can rise instantly but fall gradually instead of chasing every dip 1:1.
   const displayedAmplitudeRef = useRef(0)
@@ -156,6 +167,119 @@ export default function DictationHudPage() {
     }
   }, [])
 
+  // `always_show_hud` lives in the separate `AppPreferences` struct (not the
+  // `DictationPreferences` fetched above), and this window is never remounted, so fetch it
+  // once at startup and then listen for live pushes (see `app_preferences::set_always_show_hud`)
+  // in case it's toggled mid-meeting - it directly feeds `meetingPinned` below.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const prefs = await invoke<{ always_show_hud: boolean }>('get_app_preferences')
+        if (!cancelled) setAlwaysShowHud(prefs.always_show_hud)
+      } catch (error) {
+        console.error('Failed to load app preferences:', error)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const unlisten = listen<boolean>('always-show-hud-changed', (event) => {
+      setAlwaysShowHud(event.payload)
+    })
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [])
+
+  // Meeting recording is a separate, independent pipeline from dictation - these events are
+  // global Tauri broadcasts already reaching every window, so no new backend plumbing is
+  // needed to learn about meeting state here. Window *visibility* is a separate concern,
+  // handled via `set_meeting_hud_active` (see hud.rs's `MEETING_WANTS_HUD`).
+  useEffect(() => {
+    const unlistenStarted = listen('recording-started', () => {
+      setMeetingState('recording')
+      void invoke('set_meeting_hud_active', { active: true })
+    })
+    // Fires at the start of the whole shutdown sequence (and again for later stages, which
+    // we deliberately ignore here) - treat any progress event as "finalizing".
+    const unlistenProgress = listen('recording-shutdown-progress', () => {
+      setMeetingState('finalizing')
+    })
+    const unlistenStopped = listen('recording-stopped', () => {
+      setMeetingState('complete')
+    })
+
+    return () => {
+      unlistenStarted.then((fn) => fn())
+      unlistenProgress.then((fn) => fn())
+      unlistenStopped.then((fn) => fn())
+    }
+  }, [])
+
+  // Every meeting-state transition flashes the badge briefly regardless of hover, then
+  // collapses to hover-only reveal (see `meetingBadgeVisible` below). Keying this off
+  // `meetingState` means a rapid stop->start cleanly cancels any stale timers via cleanup.
+  useEffect(() => {
+    if (meetingState === null) return
+
+    setMeetingFlashing(true)
+    const flashTimer = setTimeout(() => setMeetingFlashing(false), MEETING_BADGE_FLASH_MS)
+
+    let completeTimer: ReturnType<typeof setTimeout> | undefined
+    if (meetingState === 'complete') {
+      completeTimer = setTimeout(() => {
+        setMeetingState(null)
+        void invoke('set_meeting_hud_active', { active: false })
+      }, MEETING_BADGE_COMPLETE_MS)
+    }
+
+    return () => {
+      clearTimeout(flashTimer)
+      if (completeTimer) clearTimeout(completeTimer)
+    }
+  }, [meetingState])
+
+  // "If the HUD is not there, show the icon always": when dictation is idle and "Always
+  // show HUD" is off, nothing else keeps this window on screen, so hover-to-reveal is
+  // impossible - pin the badge visible for the whole phase instead.
+  const meetingPinned = meetingState !== null && state === 'idle' && !alwaysShowHud
+  const meetingBadgeVisible = meetingState !== null && (meetingFlashing || meetingPinned || hovered)
+
+  const meetingBadgeColor =
+    meetingState === 'recording' ? 'bg-red-500' : meetingState === 'complete' ? 'bg-green-500' : 'bg-black/80'
+
+  const meetingBadgeLabel =
+    meetingState === 'recording'
+      ? 'Meeting recording'
+      : meetingState === 'complete'
+        ? 'Meeting transcript ready'
+        : 'Finalizing meeting transcript'
+
+  const meetingBadge = meetingState && (
+    <div
+      aria-label={meetingBadgeLabel}
+      className={`flex items-center justify-center overflow-hidden rounded-full shadow-lg transition-all duration-200 ease-out ${
+        meetingBadgeVisible ? `h-7 w-7 ${meetingBadgeColor}` : 'h-0 w-0 bg-black/0'
+      }`}
+    >
+      <span
+        className={`flex items-center justify-center text-white transition-opacity duration-150 ease-out ${
+          meetingBadgeVisible ? 'opacity-100 delay-100' : 'opacity-0'
+        }`}
+      >
+        {meetingState === 'recording' && <Video className="h-4 w-4" />}
+        {meetingState === 'finalizing' && <Loader2 className="h-4 w-4 animate-spin" />}
+        {meetingState === 'complete' && <CheckCircle2 className="h-4 w-4" />}
+      </span>
+    </div>
+  )
+
   const handleStart = () => {
     if (state !== 'idle') return
     void invoke('start_dictation_from_hud')
@@ -218,87 +342,104 @@ export default function DictationHudPage() {
             ))}
           </div>
 
-          <div className={`flex items-center transition-all duration-200 ease-out ${hovered ? 'gap-1.5' : 'gap-0'}`}>
-            {/* Always mounted, same class-toggling + transition-all pattern as the Mic button
-                below, so it grows/shrinks smoothly instead of popping in/out on hover. */}
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation()
-                setPickerOpen((open) => !open)
-              }}
-              aria-label="Change dictation language"
-              aria-expanded={pickerOpen}
-              className={`flex items-center justify-center overflow-hidden rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
-                hovered ? 'h-7 w-7 bg-black/80' : 'h-0 w-0 bg-black/0'
-              }`}
-            >
-              <span
-                className={`flex items-center justify-center transition-opacity duration-150 ease-out ${
-                  hovered ? 'opacity-100 delay-100' : 'opacity-0'
+          <div
+            className={`flex items-center transition-all duration-200 ease-out ${
+              hovered || meetingBadgeVisible ? 'gap-1.5' : 'gap-0'
+            }`}
+          >
+            {/* Inner wrapper keeps the language/mic buttons' own spacing tied purely to
+                `hovered`, so the meeting badge appearing/disappearing (which only affects the
+                outer gap, below) never shifts their position. */}
+            <div className={`flex items-center transition-all duration-200 ease-out ${hovered ? 'gap-1.5' : 'gap-0'}`}>
+              {/* Always mounted, same class-toggling + transition-all pattern as the Mic button
+                  below, so it grows/shrinks smoothly instead of popping in/out on hover. */}
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setPickerOpen((open) => !open)
+                }}
+                aria-label="Change dictation language"
+                aria-expanded={pickerOpen}
+                className={`flex items-center justify-center overflow-hidden rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
+                  hovered ? 'h-7 w-7 bg-black/80' : 'h-0 w-0 bg-black/0'
                 }`}
               >
-                {dictationLanguage === 'auto' ? (
-                  <Globe className="h-4 w-4" />
-                ) : (
-                  <span className="text-[11px] font-bold">{dictationLanguage}</span>
-                )}
-              </span>
-            </button>
+                <span
+                  className={`flex items-center justify-center transition-opacity duration-150 ease-out ${
+                    hovered ? 'opacity-100 delay-100' : 'opacity-0'
+                  }`}
+                >
+                  {dictationLanguage === 'auto' ? (
+                    <Globe className="h-4 w-4" />
+                  ) : (
+                    <span className="text-[11px] font-bold">{dictationLanguage}</span>
+                  )}
+                </span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleStart}
-              aria-label="Start dictation"
-              className={`flex items-center justify-center rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
-                hovered ? 'h-7 w-7 bg-black/80' : 'h-1.5 w-8 bg-black/40'
-              }`}
-            >
-              <Mic
-                className={`h-4 w-4 transition-opacity duration-150 ease-out ${
-                  hovered ? 'opacity-100 delay-100' : 'opacity-0'
+              <button
+                type="button"
+                onClick={handleStart}
+                aria-label="Start dictation"
+                className={`flex items-center justify-center rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
+                  hovered ? 'h-7 w-7 bg-black/80' : 'h-1.5 w-8 bg-black/40'
                 }`}
-              />
-            </button>
+              >
+                <Mic
+                  className={`h-4 w-4 transition-opacity duration-150 ease-out ${
+                    hovered ? 'opacity-100 delay-100' : 'opacity-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {meetingBadge}
           </div>
         </div>
       ) : (
         <div
           onClick={isListening ? handleStop : undefined}
-          className={`pointer-events-auto flex items-center gap-1.5 rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          className={`pointer-events-auto flex items-center rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
             isListening ? 'cursor-pointer hover:bg-black/90' : ''
-          }`}
+          } ${meetingBadgeVisible ? 'gap-1.5' : 'gap-0'}`}
         >
-          {state === 'transcribing' ? (
-            <>
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400" />
-              <span className="whitespace-nowrap text-sm font-medium">Transcribing…</span>
-            </>
-          ) : (
-            <>
-              <Mic className="h-4 w-4 shrink-0 text-gray-200" />
-              <div className="flex h-5 items-end gap-1">
-                {levels.map((level, i) => (
-                  <span
-                    key={i}
-                    className="w-1 rounded-full bg-gray-200 transition-[height] duration-75 ease-out"
-                    style={{ height: `${Math.max(2, Math.round(level * 20))}px` }}
-                  />
-                ))}
-              </div>
-              {state === 'listening-handsfree' && (
-                <span className="whitespace-nowrap text-sm font-medium">Hands-free</span>
-              )}
-              <button
-                type="button"
-                onClick={handleStop}
-                aria-label="Stop dictation"
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/20 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </>
-          )}
+          <div className="flex items-center gap-1.5">
+            {state === 'transcribing' ? (
+              <>
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400" />
+                <span className="whitespace-nowrap text-sm font-medium">Transcribing…</span>
+              </>
+            ) : (
+              <>
+                <Mic className="h-4 w-4 shrink-0 text-gray-200" />
+                <div className="flex h-5 items-end gap-1">
+                  {levels.map((level, i) => (
+                    <span
+                      key={i}
+                      className="w-1 rounded-full bg-gray-200 transition-[height] duration-75 ease-out"
+                      style={{ height: `${Math.max(2, Math.round(level * 20))}px` }}
+                    />
+                  ))}
+                </div>
+                {state === 'listening-handsfree' && (
+                  <span className="whitespace-nowrap text-sm font-medium">Hands-free</span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  aria-label="Stop dictation"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/20 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {meetingBadge}
         </div>
       )}
     </div>
