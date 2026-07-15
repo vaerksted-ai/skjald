@@ -8,7 +8,7 @@ use mac_notification_sys::{send_notification, MainButton, Notification, Notifica
 use tauri::{AppHandle, Runtime};
 
 use crate::audio::recording_commands::start_recording_with_meeting_name;
-use crate::meeting_detector::types::DetectedMeeting;
+use crate::meeting_detector::types::{DetectedMeeting, TrackedRecording, TrackedRecordingState};
 
 const RECORD_LABEL: &str = "Record";
 const IGNORE_LABEL: &str = "Ignore";
@@ -27,6 +27,7 @@ const IGNORE_LABEL: &str = "Ignore";
 pub async fn show_meeting_notification<R: Runtime>(
     app: AppHandle<R>,
     meeting: DetectedMeeting,
+    tracked_recording: TrackedRecordingState,
 ) -> Result<()> {
     info!(
         "Meeting detector (macOS): showing notification for {} meeting \"{}\"",
@@ -36,6 +37,8 @@ pub async fn show_meeting_notification<R: Runtime>(
 
     let title = format!("{} meeting detected", meeting.platform.label());
     let body = meeting.meeting_name.clone();
+    let window_id = meeting.window_id;
+    let platform = meeting.platform;
 
     let response = tokio::task::spawn_blocking(move || {
         let mut notification = Notification::new();
@@ -54,11 +57,16 @@ pub async fn show_meeting_notification<R: Runtime>(
     );
 
     if clicked_record {
-        if let Err(e) = start_recording_with_meeting_name(app, Some(meeting.meeting_name)).await {
-            warn!(
-                "Meeting detector: failed to start recording from notification: {}",
-                e
-            );
+        match start_recording_with_meeting_name(app, Some(meeting.meeting_name)).await {
+            Ok(()) => {
+                *tracked_recording.lock().await = Some(TrackedRecording { window_id, platform });
+            }
+            Err(e) => {
+                warn!(
+                    "Meeting detector: failed to start recording from notification: {}",
+                    e
+                );
+            }
         }
     }
 

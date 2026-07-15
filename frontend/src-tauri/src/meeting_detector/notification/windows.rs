@@ -4,7 +4,7 @@ use tauri::{AppHandle, Runtime};
 use tauri_winrt_notification::Toast;
 
 use crate::audio::recording_commands::start_recording_with_meeting_name;
-use crate::meeting_detector::types::DetectedMeeting;
+use crate::meeting_detector::types::{DetectedMeeting, TrackedRecording, TrackedRecordingState};
 
 const ACTION_RECORD: &str = "record";
 const ACTION_IGNORE: &str = "ignore";
@@ -21,6 +21,7 @@ const ACTION_IGNORE: &str = "ignore";
 pub async fn show_meeting_notification<R: Runtime>(
     app: AppHandle<R>,
     meeting: DetectedMeeting,
+    tracked_recording: TrackedRecordingState,
 ) -> Result<()> {
     info!(
         "Meeting detector (Windows): showing notification for {} meeting \"{}\"",
@@ -30,6 +31,8 @@ pub async fn show_meeting_notification<R: Runtime>(
 
     let meeting_name = meeting.meeting_name.clone();
     let title = format!("{} meeting detected", meeting.platform.label());
+    let window_id = meeting.window_id;
+    let platform = meeting.platform;
 
     Toast::new(Toast::POWERSHELL_APP_ID)
         .title(&title)
@@ -40,14 +43,19 @@ pub async fn show_meeting_notification<R: Runtime>(
             if action.as_deref() == Some(ACTION_RECORD) {
                 let app = app.clone();
                 let meeting_name = meeting_name.clone();
+                let tracked_recording = tracked_recording.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) =
-                        start_recording_with_meeting_name(app, Some(meeting_name)).await
-                    {
-                        warn!(
-                            "Meeting detector: failed to start recording from notification: {}",
-                            e
-                        );
+                    match start_recording_with_meeting_name(app, Some(meeting_name)).await {
+                        Ok(()) => {
+                            *tracked_recording.lock().await =
+                                Some(TrackedRecording { window_id, platform });
+                        }
+                        Err(e) => {
+                            warn!(
+                                "Meeting detector: failed to start recording from notification: {}",
+                                e
+                            );
+                        }
                     }
                 });
             }

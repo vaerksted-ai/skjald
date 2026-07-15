@@ -2,8 +2,14 @@ use crate::meeting_detector::types::{MeetingPlatform, RawWindowInfo};
 
 /// How a signature recognizes a meeting window from raw OS data.
 enum MatchRule {
-    /// Native desktop app: match on the owning process/app name alone.
+    /// Native desktop app: match on the owning process/app name alone. Only safe for apps
+    /// whose window title reliably distinguishes "in a call" from "just open" - otherwise
+    /// prefer `OwnerAndTitleContains`, since the app's persistent main/home window (open
+    /// whenever the app is running, not just during a meeting) would also match.
     OwnerContains(&'static [&'static str]),
+    /// Native desktop app: owner must match AND the title must look like the dedicated
+    /// in-call window, not just the app's persistent main/home window.
+    OwnerAndTitleContains(&'static [&'static str], &'static [&'static str]),
     /// Browser-tab-hosted meeting: the owner must be a known browser AND the window
     /// title must contain one of these substrings.
     BrowserTabTitleContains(&'static [&'static str]),
@@ -20,18 +26,33 @@ const KNOWN_BROWSERS: &[&str] = &["chrome", "msedge", "edge", "safari", "arc", "
 /// Order matters: first match wins when multiple signatures could apply to the same window.
 const SIGNATURES: &[Signature] = &[
     Signature {
+        // Owner alone isn't enough - Zoom's main/home window ("Zoom Workplace") stays open
+        // whenever the app is running, whether or not a call is active. "Zoom Meeting" /
+        // "Zoom Webinar" is the literal, version-stable title Zoom gives the dedicated
+        // in-call window (it never embeds the meeting topic there), so requiring it is what
+        // actually distinguishes "in a call" from "app is open."
         platform: MeetingPlatform::Zoom,
-        rule: MatchRule::OwnerContains(&["zoom"]),
+        rule: MatchRule::OwnerAndTitleContains(&["zoom"], &["zoom meeting", "zoom webinar"]),
     },
     Signature {
         // Covers both the classic Teams.exe and the new ms-teams.exe client, plus macOS's
         // "Microsoft Teams" app/owner name.
+        //
+        // NOTE: unlike Zoom/Meet below, this is owner-only and will likely over-fire the
+        // same way Zoom did (Teams' main window also stays open outside of calls) - left
+        // as-is pending confirmation of Teams' actual in-call window title, since guessing
+        // wrong risks breaking detection entirely rather than just over-firing.
         platform: MeetingPlatform::MicrosoftTeams,
         rule: MatchRule::OwnerContains(&["teams"]),
     },
     Signature {
+        // "meet - " is the reliable in-call tab-title prefix (Chrome/Edge/etc. show
+        // "Meet - <call name/code>" only while actually in a call; the idle homepage tab is
+        // just "Meet"/"Google Meet"). Bare "google meet" was dropped - it also matched the
+        // idle homepage tab, causing both false-positive notifications and, worse, making
+        // end-of-call detection impossible since the tab kept matching after leaving.
         platform: MeetingPlatform::GoogleMeet,
-        rule: MatchRule::BrowserTabTitleContains(&["google meet", "meet - "]),
+        rule: MatchRule::BrowserTabTitleContains(&["meet - "]),
     },
 ];
 
@@ -49,6 +70,17 @@ pub fn match_window(window: &RawWindowInfo) -> Option<MeetingPlatform> {
         match signature.rule {
             MatchRule::OwnerContains(substrings) => {
                 if substrings.iter().any(|s| contains_ci(owner, s)) {
+                    return Some(signature.platform);
+                }
+            }
+            MatchRule::OwnerAndTitleContains(owner_substrings, title_substrings) => {
+                if !owner_substrings.iter().any(|s| contains_ci(owner, s)) {
+                    continue;
+                }
+                let Some(title) = window.title.as_deref() else {
+                    continue;
+                };
+                if title_substrings.iter().any(|s| contains_ci(title, s)) {
                     return Some(signature.platform);
                 }
             }

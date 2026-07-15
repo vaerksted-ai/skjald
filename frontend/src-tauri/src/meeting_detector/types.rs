@@ -47,3 +47,17 @@ pub struct DetectedMeeting {
     pub platform: MeetingPlatform,
     pub meeting_name: String,
 }
+
+/// The meeting window a currently-active, auto-started recording is watching, so the
+/// detector can notice when it disappears (or stops matching) and stop the recording.
+/// `None` means "recording is active but wasn't started from an auto-detect notification" -
+/// the detector must never touch a manually-started recording.
+#[derive(Debug, Clone, Copy)]
+pub struct TrackedRecording {
+    pub window_id: WindowId,
+    pub platform: MeetingPlatform,
+}
+
+/// Shared handle to the currently-tracked auto-started recording: set by the notification
+/// module when "Record" is clicked, read/cleared by `detector::monitor_loop`.
+pub type TrackedRecordingState = std::sync::Arc<tokio::sync::Mutex<Option<TrackedRecording>>>;

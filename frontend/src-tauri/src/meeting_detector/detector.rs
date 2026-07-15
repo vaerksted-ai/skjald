@@ -2,15 +2,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use log::{debug, info, warn};
-use tauri::{AppHandle, Runtime};
-use tokio::sync::Notify;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tokio::sync::{Mutex, Notify};
 use tokio::task::JoinHandle;
 
 use crate::audio::recording_commands;
 use crate::meeting_detector::notification;
 use crate::meeting_detector::platform;
 use crate::meeting_detector::signatures;
-use crate::meeting_detector::types::{DetectedMeeting, WindowId};
+use crate::meeting_detector::types::{DetectedMeeting, TrackedRecordingState, WindowId};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -19,6 +19,12 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// against one flaky enumeration cycle causing a spurious duplicate notification.
 const MISS_THRESHOLD: u32 = 2;
 
+/// Consecutive poll cycles where a tracked auto-started recording's meeting window no
+/// longer matches before the recording is auto-stopped. Higher than `MISS_THRESHOLD` -
+/// cutting a call short is far more consequential than re-showing a notification, so it's
+/// worth extra hysteresis against one flaky enumeration cycle or a momentary tab switch.
+const STOP_MISS_THRESHOLD: u32 = 3;
+
 /// Background poller that watches for known meeting-app windows and fires a notification
 /// the first time one appears. Mirrors `audio::device_monitor::AudioDeviceMonitor`'s
 /// stoppable-poller shape: a `JoinHandle` for the running loop plus an `Arc<Notify>` used
@@ -26,6 +32,7 @@ const MISS_THRESHOLD: u32 = 2;
 pub struct MeetingDetector {
     monitor_handle: Option<JoinHandle<()>>,
     stop_signal: Arc<Notify>,
+    tracked_recording: TrackedRecordingState,
 }
 
 impl MeetingDetector {
@@ -33,6 +40,7 @@ impl MeetingDetector {
         Self {
             monitor_handle: None,
             stop_signal: Arc::new(Notify::new()),
+            tracked_recording: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -43,8 +51,9 @@ impl MeetingDetector {
         }
 
         let stop_signal = self.stop_signal.clone();
+        let tracked_recording = self.tracked_recording.clone();
         self.monitor_handle = Some(tokio::spawn(async move {
-            monitor_loop(app, stop_signal).await;
+            monitor_loop(app, stop_signal, tracked_recording).await;
         }));
         info!("✅ Meeting detector started");
     }
@@ -55,6 +64,7 @@ impl MeetingDetector {
         };
         self.stop_signal.notify_one();
         let _ = handle.await;
+        *self.tracked_recording.lock().await = None;
         info!("Meeting detector stopped");
     }
 }
@@ -65,9 +75,14 @@ impl Default for MeetingDetector {
     }
 }
 
-async fn monitor_loop<R: Runtime>(app: AppHandle<R>, stop_signal: Arc<Notify>) {
+async fn monitor_loop<R: Runtime>(
+    app: AppHandle<R>,
+    stop_signal: Arc<Notify>,
+    tracked_recording: TrackedRecordingState,
+) {
     let mut last_notified: Option<WindowId> = None;
     let mut consecutive_misses: u32 = 0;
+    let mut stop_misses: u32 = 0;
     let mut warned_degraded_titles = false;
 
     loop {
@@ -79,11 +94,55 @@ async fn monitor_loop<R: Runtime>(app: AppHandle<R>, stop_signal: Arc<Notify>) {
             _ = tokio::time::sleep(POLL_INTERVAL) => {}
         }
 
-        // Never notify while already recording - the user is already in a recording
-        // session, prompting them again would just be noise.
         if recording_commands::is_recording().await {
+            let active = tracked_recording.lock().await.clone();
+            let Some(active) = active else {
+                // Recording is active but wasn't started from an auto-detect notification -
+                // never touch a manually/tray-started recording.
+                continue;
+            };
+
+            let windows = match platform::enumerate_windows() {
+                Ok(windows) => windows,
+                Err(e) => {
+                    warn!(
+                        "Meeting detector: failed to enumerate windows while watching for \
+                         meeting end: {}",
+                        e
+                    );
+                    continue;
+                }
+            };
+
+            let still_in_meeting = windows.iter().any(|window| {
+                window.window_id == active.window_id
+                    && signatures::match_window(window) == Some(active.platform)
+            });
+
+            if still_in_meeting {
+                stop_misses = 0;
+                continue;
+            }
+
+            stop_misses += 1;
+            if stop_misses < STOP_MISS_THRESHOLD {
+                continue;
+            }
+
+            info!(
+                "Meeting detector: {} meeting window closed - auto-stopping recording",
+                active.platform.label()
+            );
+            stop_misses = 0;
+            *tracked_recording.lock().await = None;
+            stop_active_recording(&app).await;
             continue;
         }
+
+        // Not recording - drop any stale tracked-recording state (e.g. the user stopped it
+        // manually via the UI/tray) so the next auto-started recording starts clean.
+        *tracked_recording.lock().await = None;
+        stop_misses = 0;
 
         let windows = match platform::enumerate_windows() {
             Ok(windows) => windows,
@@ -136,12 +195,60 @@ async fn monitor_loop<R: Runtime>(app: AppHandle<R>, stop_signal: Arc<Notify>) {
         // Never await the (possibly blocking, on macOS) notification call inline - a slow
         // notification must not stall the poll loop.
         let app_for_notification = app.clone();
+        let tracked_recording_for_notification = tracked_recording.clone();
         tokio::spawn(async move {
-            if let Err(e) =
-                notification::show_meeting_notification(app_for_notification, detected).await
+            if let Err(e) = notification::show_meeting_notification(
+                app_for_notification,
+                detected,
+                tracked_recording_for_notification,
+            )
+            .await
             {
                 warn!("Meeting detector: failed to show notification: {}", e);
             }
         });
+    }
+}
+
+/// Stops the current recording the same way the tray's stop button does (see
+/// `tray::stop_recording_handler`): generate a timestamped save path, call through to
+/// `recording_commands::stop_recording`, then emit `recording-stop-complete` so the
+/// frontend runs its normal post-processing (DB save, summary generation, navigation)
+/// exactly as it would for a manually-stopped recording.
+async fn stop_active_recording<R: Runtime>(app: &AppHandle<R>) {
+    let data_dir = match app.path().app_data_dir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            warn!(
+                "Meeting detector: failed to resolve app data dir for auto-stop: {}",
+                e
+            );
+            return;
+        }
+    };
+    let timestamp = chrono::Local::now().format("%Y-%m-%dT%H-%M-%S").to_string();
+    let save_path = data_dir.join(format!("recording-{}.wav", timestamp));
+
+    let result = recording_commands::stop_recording(
+        app.clone(),
+        recording_commands::RecordingArgs {
+            save_path: save_path.to_string_lossy().to_string(),
+        },
+    )
+    .await;
+
+    match result {
+        Ok(()) => {
+            info!("Meeting detector: recording auto-stopped successfully");
+            if let Err(e) = app.emit("recording-stop-complete", true) {
+                warn!(
+                    "Meeting detector: failed to emit recording-stop-complete: {}",
+                    e
+                );
+            }
+        }
+        Err(e) => {
+            warn!("Meeting detector: failed to auto-stop recording: {}", e);
+        }
     }
 }
