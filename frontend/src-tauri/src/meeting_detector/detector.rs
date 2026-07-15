@@ -125,6 +125,22 @@ async fn monitor_loop<R: Runtime>(
             }
 
             stop_misses += 1;
+            // Diagnostic only (RUST_LOG=debug): shows every window belonging to the same
+            // owner as the tracked meeting, even ones that didn't match, so a title/owner
+            // change can be told apart from the window truly disappearing.
+            let same_owner_windows: Vec<(Option<&str>, Option<&str>)> = windows
+                .iter()
+                .filter(|w| signatures::owner_matches(w, active.platform))
+                .map(|w| (w.process_or_owner_name.as_deref(), w.title.as_deref()))
+                .collect();
+            debug!(
+                "Meeting detector: stop-check miss {}/{} for {} \"{}\" - same-owner windows: {:?}",
+                stop_misses,
+                STOP_MISS_THRESHOLD,
+                active.platform.label(),
+                active.meeting_name,
+                same_owner_windows
+            );
             if stop_misses < STOP_MISS_THRESHOLD {
                 continue;
             }
@@ -177,6 +193,10 @@ async fn monitor_loop<R: Runtime>(
 
         let meeting_name = signatures::extract_meeting_name(window, matched_platform);
         let identity = (matched_platform, meeting_name.clone());
+        debug!(
+            "Meeting detector: match this cycle - identity={:?}, last_notified={:?}",
+            identity, last_notified
+        );
         if last_notified.as_ref() == Some(&identity) {
             continue;
         }

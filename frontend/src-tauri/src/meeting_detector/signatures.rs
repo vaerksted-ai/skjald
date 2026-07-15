@@ -60,6 +60,23 @@ fn contains_ci(haystack: &str, needle: &str) -> bool {
     haystack.to_lowercase().contains(&needle.to_lowercase())
 }
 
+/// True if `window`'s owner/process name matches the given platform's signature, ignoring
+/// title entirely. Used only for diagnostic logging around the stop-tracking check, to tell
+/// apart "the owning app's window disappeared" from "it's still there but the title/visibility
+/// changed" - never used for actual detection/stop decisions.
+pub fn owner_matches(window: &RawWindowInfo, platform: MeetingPlatform) -> bool {
+    let owner = window.process_or_owner_name.as_deref().unwrap_or("");
+    SIGNATURES
+        .iter()
+        .filter(|s| s.platform == platform)
+        .any(|s| match s.rule {
+            MatchRule::OwnerContains(substrings) | MatchRule::OwnerAndTitleContains(substrings, _) => {
+                substrings.iter().any(|needle| contains_ci(owner, needle))
+            }
+            MatchRule::BrowserTabTitleContains(_) => KNOWN_BROWSERS.iter().any(|b| contains_ci(owner, b)),
+        })
+}
+
 /// Matches a single raw window against the known signature table. Pure/unit-testable -
 /// no OS calls happen here, only string matching over data `platform::enumerate_windows()`
 /// already collected.
