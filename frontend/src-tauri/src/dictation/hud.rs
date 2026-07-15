@@ -14,6 +14,23 @@ pub const HUD_LABEL: &str = "dictation-hud";
 const HUD_WIDTH: f64 = 195.0;
 const HUD_HEIGHT: f64 = 100.0;
 
+/// Height of a single language chip in the HUD's upward-growing language picker
+/// (`page.tsx` renders "Auto-detect" plus each quick-select language as its own
+/// separate rounded chip, matching the size of the grown Mic/Globe circles).
+const HUD_PICKER_CHIP_HEIGHT: f64 = 36.0;
+
+/// Vertical gap between stacked picker chips - mirrors `page.tsx`'s `gap-1.5` (6px).
+const HUD_PICKER_CHIP_GAP: f64 = 6.0;
+
+/// Breathing room between the bar and the picker's topmost chip, plus a small margin
+/// above it, so the growing window doesn't clip the stack flush against its own edge.
+const HUD_PICKER_MARGIN: f64 = 16.0;
+
+/// Caps how tall the picker can grow regardless of quick-select list length - beyond
+/// this, `page.tsx` makes the chip stack internally scrollable instead of growing the
+/// OS window indefinitely.
+const HUD_PICKER_MAX_VISIBLE_CHIPS: usize = 6;
+
 /// Gap between the HUD and the top of the taskbar (Windows, via `taskbar_top_physical`
 /// below) so it sits flush just above it rather than overlapping.
 const HUD_TASKBAR_GAP: f64 = 6.0;
@@ -68,10 +85,55 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Grows or shrinks the HUD to make room for the upward-opening language picker
+/// (`page.tsx`'s Globe chip), keeping the bottom edge and horizontal center anchored so
+/// growth reads as the bar extending upward rather than jumping around the screen.
+/// `language_count` is "Auto-detect" plus the user's quick-select languages; the picker
+/// is capped at `HUD_PICKER_MAX_VISIBLE_CHIPS` and scrolls internally beyond that.
+#[tauri::command]
+pub fn set_dictation_hud_picker_open<R: Runtime>(
+    app: AppHandle<R>,
+    open: bool,
+    language_count: usize,
+) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(HUD_LABEL) else {
+        return Ok(());
+    };
+
+    let target_height = if open {
+        let visible = language_count.clamp(1, HUD_PICKER_MAX_VISIBLE_CHIPS) as f64;
+        HUD_HEIGHT
+            + HUD_PICKER_MARGIN
+            + visible * HUD_PICKER_CHIP_HEIGHT
+            + (visible - 1.0).max(0.0) * HUD_PICKER_CHIP_GAP
+    } else {
+        HUD_HEIGHT
+    };
+
+    window
+        .set_size(tauri::LogicalSize::new(HUD_WIDTH, target_height))
+        .map_err(|e| format!("Failed to resize dictation HUD: {}", e))?;
+
+    if let Some((x, y)) = bottom_center_position_for(&app, target_height) {
+        window
+            .set_position(tauri::LogicalPosition::new(x, y))
+            .map_err(|e| format!("Failed to reposition dictation HUD: {}", e))?;
+    }
+
+    Ok(())
+}
+
 /// Computes the logical top-left position that centers the HUD horizontally and anchors
 /// it just above the taskbar/dock, so it reads as a slim bar sitting flush above it
 /// rather than the OS-default top-left placement.
 fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> {
+    bottom_center_position_for(app, HUD_HEIGHT)
+}
+
+/// Same as `bottom_center_position`, but parameterized on window height so the language
+/// picker (`set_dictation_hud_picker_open`) can grow the HUD upward while keeping its
+/// bottom edge and horizontal center anchored in place.
+fn bottom_center_position_for<R: Runtime>(app: &AppHandle<R>, height: f64) -> Option<(f64, f64)> {
     let monitor = app.primary_monitor().ok().flatten()?;
     let scale = monitor.scale_factor();
     let origin_x = monitor.position().x as f64 / scale;
@@ -79,11 +141,11 @@ fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> 
     let x = origin_x + (width - HUD_WIDTH) / 2.0;
 
     let y = match taskbar_top_physical() {
-        Some(taskbar_top) => taskbar_top / scale - HUD_HEIGHT - HUD_TASKBAR_GAP,
+        Some(taskbar_top) => taskbar_top / scale - height - HUD_TASKBAR_GAP,
         None => {
             let origin_y = monitor.position().y as f64 / scale;
-            let height = monitor.size().height as f64 / scale;
-            origin_y + height - HUD_HEIGHT - HUD_FALLBACK_BOTTOM_MARGIN
+            let monitor_height = monitor.size().height as f64 / scale;
+            origin_y + monitor_height - height - HUD_FALLBACK_BOTTOM_MARGIN
         }
     };
 
