@@ -21,6 +21,13 @@ struct Signature {
 /// Owner/process-name substrings for browsers that can host a Google Meet tab.
 const KNOWN_BROWSERS: &[&str] = &["chrome", "msedge", "edge", "safari", "arc", "firefox", "brave"];
 
+/// Bare Teams tab labels - the content left over after stripping the "| Microsoft Teams"
+/// suffix from the app's "Meet" tab landing page (the page a user lands on by default when
+/// opening Teams, confirmed by direct user report), as opposed to a real meeting subject or
+/// the default ad-hoc-meeting name. Known gap: only Danish and English are covered here;
+/// other locales' equivalent word isn't without further data.
+const TEAMS_NON_MEETING_LABELS: &[&str] = &["møde", "meet", "meeting", "meetings"];
+
 /// Order matters: first match wins when multiple signatures could apply to the same window.
 const SIGNATURES: &[Signature] = &[
     Signature {
@@ -94,15 +101,24 @@ pub fn match_window(window: &RawWindowInfo) -> Option<MeetingPlatform> {
                 if !title_substrings.iter().any(|s| contains_ci(title, s)) {
                     continue;
                 }
-                // Teams pops out several non-meeting window types (chat, calls, files...)
-                // with the same "| Microsoft Teams" suffix, distinguished only by an extra
-                // "<Type> | " segment prepended to the content - e.g. a chat window titled
-                // "Chat | Hilse på (Magnus/Martin) | Microsoft Teams" vs. a real meeting
-                // window's "Møde | Microsoft Teams" or "Meeting with X | Microsoft Teams"
-                // (single segment). Confirmed via a live debug-log capture showing a chat
-                // popout otherwise matching the same rule as the actual meeting window.
-                if signature.platform == MeetingPlatform::MicrosoftTeams && title.matches('|').count() > 1 {
-                    continue;
+                if signature.platform == MeetingPlatform::MicrosoftTeams {
+                    // Teams pops out several non-meeting window types (chat, calls,
+                    // files...) with the same "| Microsoft Teams" suffix, distinguished
+                    // only by an extra "<Type> | " segment prepended to the content - e.g.
+                    // a chat window titled "Chat | Hilse på (Magnus/Martin) | Microsoft
+                    // Teams" vs. a real meeting window's "Møde | Microsoft Teams" or
+                    // "Meeting with X | Microsoft Teams" (single segment). Confirmed via a
+                    // live debug-log capture showing a chat popout otherwise matching the
+                    // same rule as the actual meeting window.
+                    if title.matches('|').count() > 1 {
+                        continue;
+                    }
+                    // The "Meet" tab's own landing page carries this exact single-segment
+                    // shape too, with no real subject - just the bare tab label. Exclude it.
+                    let content = strip_known_suffix(title, signature.platform).trim().to_lowercase();
+                    if TEAMS_NON_MEETING_LABELS.contains(&content.as_str()) {
+                        continue;
+                    }
                 }
                 return Some(signature.platform);
             }
