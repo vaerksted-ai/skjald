@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Keyboard } from 'lucide-react';
+import { Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Keyboard, Webhook } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { motion } from 'framer-motion';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
@@ -10,6 +10,8 @@ import { PreferenceSettings } from '@/components/PreferenceSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { BetaSettings } from '@/components/BetaSettings';
 import { DictationSettings } from '@/components/DictationSettings';
+import { WebhookSettings } from '@/components/WebhookSettings';
+import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -20,6 +22,7 @@ const TABS = [
   { value: 'Transcriptionmodels', label: 'Transcription', icon: DatabaseIcon },
   { value: 'summaryModels', label: 'Summary', icon: SparkleIcon },
   { value: 'dictation', label: 'Dictation', icon: Keyboard },
+  { value: 'integrations', label: 'Integrations', icon: Webhook },
   { value: 'beta', label: 'Beta', icon: FlaskConical }
 ] as const;
 
@@ -63,7 +66,7 @@ export default function SettingsPage() {
   }, [activeTab]);
 
   return (
-    <div className="h-screen bg-white flex flex-col">
+    <div className="h-screen bg-white flex flex-col overflow-x-hidden">
       {/* Fixed Header */}
       <div className="sticky top-0 z-10 bg-white border-b border-gray-200">
         <div className="max-w-3xl mx-auto px-6 py-5">
@@ -74,33 +77,35 @@ export default function SettingsPage() {
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto p-6 pt-6">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+        <div className="max-w-3xl mx-auto p-6 pt-6 min-w-0">
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
-            <TabsList className="bg-transparent relative rounded-none border-b border-gray-200 p-0 h-auto">
-              {TABS.map((tab, index) => {
-                const Icon = tab.icon;
-                return (
-                  <TabsTrigger
-                    key={tab.value}
-                    value={tab.value}
-                    ref={el => { tabRefs.current[index] = el }}
-                    className="flex items-center gap-2 px-6 py-4 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-gray-600 hover:text-gray-900 relative z-10"
-                  >
-                    <Icon className="w-4 h-4" />
-                    {tab.label}
-                  </TabsTrigger>
-                );
-              })}
+            <div className="overflow-x-auto">
+              <TabsList className="bg-transparent relative rounded-none border-b border-gray-200 p-0 h-auto w-max min-w-full">
+                {TABS.map((tab, index) => {
+                  const Icon = tab.icon;
+                  return (
+                    <TabsTrigger
+                      key={tab.value}
+                      value={tab.value}
+                      ref={el => { tabRefs.current[index] = el }}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-gray-600 hover:text-gray-900 relative z-10 whitespace-nowrap text-xs"
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {tab.label}
+                    </TabsTrigger>
+                  );
+                })}
 
-              <motion.div
-                className="absolute bottom-0 z-20 h-0.5 bg-blue-600"
-                layoutId="underline"
-                style={{ left: underlineStyle.left, width: underlineStyle.width }}
-                transition={{ type: 'spring', stiffness: 400, damping: 40 }}
-              />
-            </TabsList>
+                <motion.div
+                  className="absolute bottom-0 z-20 h-0.5 bg-blue-600"
+                  layoutId="underline"
+                  style={{ left: underlineStyle.left, width: underlineStyle.width }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 40 }}
+                />
+              </TabsList>
+            </div>
 
             <TabsContent value="general">
               <PreferenceSettings />
@@ -119,6 +124,16 @@ export default function SettingsPage() {
             </TabsContent>
             <TabsContent value="dictation">
               <DictationSettings />
+            </TabsContent>
+            <TabsContent value="integrations" className="mt-6 space-y-8">
+              <div>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Webhooks</h3>
+                <WebhookSettings />
+              </div>
+              <div>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
+                <LocalApiSettings />
+              </div>
             </TabsContent>
             <TabsContent value="beta" className="mt-6">
               <BetaSettings />
