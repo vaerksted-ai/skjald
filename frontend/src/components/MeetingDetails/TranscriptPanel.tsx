@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Save, Loader2 } from 'lucide-react';
+import { Save, Loader2, X } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { TranscriptEditorView, TranscriptEditorViewRef } from './TranscriptEditorView';
 import { useTranscriptEditing } from '@/hooks/meeting-details/useTranscriptEditing';
@@ -11,9 +11,10 @@ import { useTranscriptEditing } from '@/hooks/meeting-details/useTranscriptEditi
 interface TranscriptPanelProps {
   meetingId: string;
   onRefetchTranscripts?: () => Promise<void>;
+  onClose: () => void;
 }
 
-export function TranscriptPanel({ meetingId, onRefetchTranscripts }: TranscriptPanelProps) {
+export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: TranscriptPanelProps) {
   const { transcripts, isLoading, isSaving, handleSaveSegments } = useTranscriptEditing({
     meetingId,
     onRefetchTranscripts,
@@ -31,23 +32,40 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts }: TranscriptP
       <TooltipProvider>
         <div className="p-4 border-b border-gray-200 flex items-center justify-between">
           <span className="text-sm font-medium text-gray-700">Transcript</span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                className={isDirty ? 'bg-green-200' : ''}
-                aria-label={isSaving ? 'Saving' : 'Save Transcript'}
-                onClick={handleSaveClick}
-                disabled={isSaving || !isDirty}
-              >
-                {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>{isSaving ? 'Saving...' : 'Save Transcript'}</p>
-            </TooltipContent>
-          </Tooltip>
+          <div className="flex items-center gap-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={isDirty ? 'bg-green-200' : ''}
+                  aria-label={isSaving ? 'Saving' : 'Save Transcript'}
+                  onClick={handleSaveClick}
+                  disabled={isSaving || !isDirty}
+                >
+                  {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{isSaving ? 'Saving...' : 'Save Transcript'}</p>
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close Transcript"
+                  onClick={onClose}
+                >
+                  <X />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Close Transcript</p>
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </TooltipProvider>
 

@@ -7,13 +7,17 @@ import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
-import { TranscriptOptionsMenu } from '@/components/MeetingDetails/TranscriptOptionsMenu';
+import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { ModelConfig } from '@/components/ModelSettingsModal';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
+import { Save, Loader2 } from 'lucide-react';
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
 import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGeneration';
+import { useSummaryLanguage } from '@/hooks/meeting-details/useSummaryLanguage';
 import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
@@ -131,6 +135,12 @@ export default function PageContent({
     meeting,
   });
 
+  const summaryLanguage = useSummaryLanguage({ meetingId: meeting.id });
+
+  const isSummaryLoading = summaryGeneration.summaryStatus === 'processing'
+    || summaryGeneration.summaryStatus === 'summarizing'
+    || summaryGeneration.summaryStatus === 'regenerating';
+
   // Track page view
   useEffect(() => {
     Analytics.trackPageView('meeting_details');
@@ -169,8 +179,32 @@ export default function PageContent({
     >
       <div className="flex flex-1 overflow-hidden">
         <div className="relative flex-1 min-w-0 flex flex-col">
-          <div className="absolute top-4 right-4 z-20">
-            <TranscriptOptionsMenu
+          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+            {meetingData.aiSummary && !isSummaryLoading && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={(meetingData.isTitleDirty || (meetingData.blockNoteSummaryRef.current?.isDirty || false)) ? 'bg-green-200' : ''}
+                      aria-label={meetingData.isSaving ? 'Saving' : 'Save Changes'}
+                      onClick={() => {
+                        Analytics.trackButtonClick('save_changes', 'meeting_details');
+                        meetingData.saveAllChanges();
+                      }}
+                      disabled={meetingData.isSaving}
+                    >
+                      {meetingData.isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>{meetingData.isSaving ? 'Saving...' : 'Save Changes'}</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+            <MeetingOptionsMenu
               transcriptCount={totalCount ?? segments?.length ?? 0}
               onCopyTranscript={copyOperations.handleCopyTranscript}
               onOpenMeetingFolder={meetingOperations.handleOpenMeetingFolder}
@@ -179,6 +213,23 @@ export default function PageContent({
               onRefetchTranscripts={onRefetchTranscripts}
               showTranscript={showTranscript}
               onToggleTranscript={() => setShowTranscript(v => !v)}
+              showSummaryActions={!!meetingData.aiSummary && !isSummaryLoading}
+              modelConfig={modelConfig}
+              setModelConfig={setModelConfig}
+              onSaveModelConfig={handleSaveModelConfig}
+              onGenerateSummary={summaryGeneration.handleGenerateSummary}
+              customPrompt={customPrompt}
+              availableTemplates={templates.availableTemplates}
+              selectedTemplate={templates.selectedTemplate}
+              onTemplateSelect={templates.handleTemplateSelection}
+              isModelConfigLoading={false}
+              onOpenModelSettings={handleRegisterModalOpen}
+              onCopySummary={copyOperations.handleCopySummary}
+              hasSummary={!!meetingData.aiSummary}
+              languageValue={summaryLanguage.summaryLang}
+              languageLabel={summaryLanguage.effectiveLangLabel}
+              onLanguageChange={summaryLanguage.handleLangChange}
+              languageAutoSubtitle={summaryLanguage.autoSubtitle}
             />
           </div>
           <SummaryPanel
@@ -188,12 +239,7 @@ export default function PageContent({
             isEditingTitle={meetingData.isEditingTitle}
             onStartEditTitle={() => meetingData.setIsEditingTitle(true)}
             onFinishEditTitle={() => meetingData.setIsEditingTitle(false)}
-            isTitleDirty={meetingData.isTitleDirty}
             summaryRef={meetingData.blockNoteSummaryRef}
-            isSaving={meetingData.isSaving}
-            onSaveAll={meetingData.saveAllChanges}
-            onCopySummary={copyOperations.handleCopySummary}
-            onOpenFolder={meetingOperations.handleOpenMeetingFolder}
             aiSummary={meetingData.aiSummary}
             summaryStatus={summaryGeneration.summaryStatus}
             transcripts={meetingData.transcripts}
@@ -215,12 +261,17 @@ export default function PageContent({
             onTemplateSelect={templates.handleTemplateSelection}
             isModelConfigLoading={false}
             onOpenModelSettings={handleRegisterModalOpen}
+            summaryLang={summaryLanguage.summaryLang}
+            effectiveLangLabel={summaryLanguage.effectiveLangLabel}
+            autoSubtitle={summaryLanguage.autoSubtitle}
+            onLanguageChange={summaryLanguage.handleLangChange}
           />
         </div>
         {showTranscript && (
           <TranscriptPanel
             meetingId={meeting.id}
             onRefetchTranscripts={onRefetchTranscripts}
+            onClose={() => setShowTranscript(false)}
           />
         )}
       </div>

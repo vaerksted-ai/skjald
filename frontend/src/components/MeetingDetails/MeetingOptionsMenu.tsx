@@ -1,0 +1,303 @@
+"use client";
+
+import { useCallback, useState } from 'react';
+import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { VisuallyHidden } from '@/components/ui/visually-hidden';
+import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+} from '@/components/ui/dropdown-menu';
+import {
+  MoreVertical,
+  Copy,
+  FolderOpen,
+  RefreshCw,
+  FileText,
+  EyeOff,
+  Sparkles,
+  Settings,
+  Loader2,
+  Check,
+  Languages,
+} from 'lucide-react';
+import Analytics from '@/lib/analytics';
+import { RetranscribeDialog } from './RetranscribeDialog';
+import { useConfig } from '@/contexts/ConfigContext';
+import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
+import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
+
+interface MeetingOptionsMenuProps {
+  // Transcript
+  transcriptCount: number;
+  onCopyTranscript: () => void;
+  onOpenMeetingFolder: () => Promise<void>;
+  meetingId?: string;
+  meetingFolderPath?: string | null;
+  onRefetchTranscripts?: () => Promise<void>;
+  showTranscript: boolean;
+  onToggleTranscript: () => void;
+
+  // Summary (only shown when a summary exists and isn't currently generating)
+  showSummaryActions: boolean;
+  modelConfig: ModelConfig;
+  setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
+  onSaveModelConfig: (config?: ModelConfig) => Promise<void>;
+  onGenerateSummary: (customPrompt: string) => Promise<void>;
+  customPrompt: string;
+  availableTemplates: Array<{ id: string, name: string, description: string }>;
+  selectedTemplate: string;
+  onTemplateSelect: (templateId: string, templateName: string) => void;
+  isModelConfigLoading?: boolean;
+  onOpenModelSettings?: (openFn: () => void) => void;
+  onCopySummary: () => Promise<void>;
+  hasSummary: boolean;
+  languageValue: string | null;
+  languageLabel: string;
+  onLanguageChange: (code: string | null) => void;
+  languageAutoSubtitle?: string;
+}
+
+export function MeetingOptionsMenu({
+  transcriptCount,
+  onCopyTranscript,
+  onOpenMeetingFolder,
+  meetingId,
+  meetingFolderPath,
+  onRefetchTranscripts,
+  showTranscript,
+  onToggleTranscript,
+  showSummaryActions,
+  modelConfig,
+  setModelConfig,
+  onSaveModelConfig,
+  onGenerateSummary,
+  customPrompt,
+  availableTemplates,
+  selectedTemplate,
+  onTemplateSelect,
+  isModelConfigLoading = false,
+  onOpenModelSettings,
+  onCopySummary,
+  hasSummary,
+  languageValue,
+  languageLabel,
+  onLanguageChange,
+  languageAutoSubtitle,
+}: MeetingOptionsMenuProps) {
+  const { betaFeatures } = useConfig();
+  const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
+  const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
+    useSummaryGenerationTrigger({ modelConfig, onGenerateSummary, customPrompt, onOpenModelSettings });
+
+  const handleRetranscribeComplete = useCallback(async () => {
+    if (onRefetchTranscripts) {
+      await onRefetchTranscripts();
+    }
+  }, [onRefetchTranscripts]);
+
+  return (
+    <TooltipProvider>
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Meeting options"
+              >
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>Meeting options</p>
+          </TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end">
+          {showSummaryActions && (
+            <>
+              <DropdownMenuLabel>Summary</DropdownMenuLabel>
+
+              <DropdownMenuItem
+                onClick={() => {
+                  Analytics.trackButtonClick('generate_summary', 'meeting_details');
+                  generate();
+                }}
+                disabled={isCheckingModels || isModelConfigLoading}
+              >
+                {isCheckingModels || isModelConfigLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Sparkles className="h-4 w-4" />
+                )}
+                Regenerate AI Summary
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                onClick={() => {
+                  Analytics.trackButtonClick('copy_summary', 'meeting_details');
+                  onCopySummary();
+                }}
+                disabled={!hasSummary}
+              >
+                <Copy className="h-4 w-4" />
+                Copy Summary
+              </DropdownMenuItem>
+
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <Languages className="h-4 w-4" />
+                  Summary Language ({languageLabel})
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                  <DropdownMenuItem
+                    onClick={() => onLanguageChange(null)}
+                    title={languageAutoSubtitle}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span>Auto</span>
+                    {languageValue === null && (
+                      <Check className="h-4 w-4 text-green-600" />
+                    )}
+                  </DropdownMenuItem>
+                  {LANGUAGE_OPTIONS.map((option) => (
+                    <DropdownMenuItem
+                      key={option.code}
+                      onClick={() => onLanguageChange(option.code)}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span>{option.label}</span>
+                      {languageValue === option.code && (
+                        <Check className="h-4 w-4 text-green-600" />
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+
+              <DropdownMenuItem
+                onClick={() => setSettingsDialogOpen(true)}
+              >
+                <Settings className="h-4 w-4" />
+                Summary Settings
+              </DropdownMenuItem>
+
+              {availableTemplates.length > 0 && (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <FileText className="h-4 w-4" />
+                    Summary Template
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    {availableTemplates.map((template) => (
+                      <DropdownMenuItem
+                        key={template.id}
+                        onClick={() => onTemplateSelect(template.id, template.name)}
+                        title={template.description}
+                        className="flex items-center justify-between gap-2"
+                      >
+                        <span>{template.name}</span>
+                        {selectedTemplate === template.id && (
+                          <Check className="h-4 w-4 text-green-600" />
+                        )}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              )}
+
+              <DropdownMenuSeparator />
+            </>
+          )}
+
+          <DropdownMenuLabel>Transcript</DropdownMenuLabel>
+          <DropdownMenuItem
+            onClick={() => {
+              Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
+              onOpenMeetingFolder();
+            }}
+          >
+            <FolderOpen className="h-4 w-4" />
+            Open Recording Folder
+          </DropdownMenuItem>
+
+          {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+            <DropdownMenuItem
+              onClick={() => {
+                Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+                setShowRetranscribeDialog(true);
+              }}
+            >
+              <RefreshCw className="h-4 w-4" />
+              Retranscribe
+            </DropdownMenuItem>
+          )}
+
+          <DropdownMenuItem
+            onClick={() => {
+              Analytics.trackButtonClick('copy_transcript', 'meeting_details');
+              onCopyTranscript();
+            }}
+            disabled={transcriptCount === 0}
+          >
+            <Copy className="h-4 w-4" />
+            Copy Transcript
+          </DropdownMenuItem>
+
+          <DropdownMenuItem
+            onClick={() => {
+              Analytics.trackButtonClick(showTranscript ? 'hide_transcript' : 'view_transcript', 'meeting_details');
+              onToggleTranscript();
+            }}
+          >
+            {showTranscript ? <EyeOff className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+            {showTranscript ? 'Hide Transcript' : 'View Transcript'}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+        <RetranscribeDialog
+          open={showRetranscribeDialog}
+          onOpenChange={setShowRetranscribeDialog}
+          meetingId={meetingId}
+          meetingFolderPath={meetingFolderPath}
+          onComplete={handleRetranscribeComplete}
+        />
+      )}
+
+      <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
+        <DialogContent aria-describedby={undefined}>
+          <VisuallyHidden>
+            <DialogTitle>Model Settings</DialogTitle>
+          </VisuallyHidden>
+          <ModelSettingsModal
+            onSave={async (config) => {
+              await onSaveModelConfig(config);
+              setSettingsDialogOpen(false);
+            }}
+            modelConfig={modelConfig}
+            setModelConfig={setModelConfig}
+            skipInitialFetch={true}
+            layout="dialog"
+          />
+        </DialogContent>
+      </Dialog>
+    </TooltipProvider>
+  );
+}
