@@ -1,18 +1,20 @@
 "use client";
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Summary, SummaryResponse } from '@/types';
-import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { Summary } from '@/types';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
 import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
+import { SummaryGeneratorButtonGroup } from '@/components/MeetingDetails/SummaryGeneratorButtonGroup';
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Save, Loader2 } from 'lucide-react';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
+import { Save, Loader2, Languages, ChevronDown } from 'lucide-react';
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -55,15 +57,11 @@ export default function PageContent({
   });
 
   // State
-  const [customPrompt] = useState<string>('');
-  const [summaryResponse] = useState<SummaryResponse | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
+  const [langPickerOpen, setLangPickerOpen] = useState(false);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
-
-  // Sidebar context
-  const { serverAddress } = useSidebar();
 
   // Get model config from ConfigContext
   const { modelConfig, setModelConfig } = useConfig();
@@ -123,6 +121,15 @@ export default function PageContent({
     onOpenModelSettings: handleOpenModelSettings,
   });
 
+  // Resolve the user's live draft notes as AI context, then generate.
+  const handleGenerateFromNotes = useCallback(async (_customPrompt: string, mode?: 'merge' | 'insert-below') => {
+    const notesMarkdown = (await meetingData.blockNoteSummaryRef.current?.getMarkdown()) ?? '';
+    await summaryGeneration.handleGenerateSummary(notesMarkdown, {
+      mode,
+      getCurrentNotesMarkdown: () => meetingData.blockNoteSummaryRef.current?.getMarkdown() ?? Promise.resolve(''),
+    });
+  }, [meetingData.blockNoteSummaryRef, summaryGeneration.handleGenerateSummary]);
+
   const copyOperations = useCopyOperations({
     meeting,
     transcripts: meetingData.transcripts,
@@ -170,6 +177,37 @@ export default function PageContent({
     };
   }, [shouldAutoGenerate, meeting.id]); // Re-run if meeting changes
 
+  const languageSlot = (
+    <Popover open={langPickerOpen} onOpenChange={setLangPickerOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          title={`Summary language: ${summaryLanguage.effectiveLangLabel}`}
+          aria-label="Set summary language"
+        >
+          <Languages size={18} />
+          <span className="hidden lg:inline">{summaryLanguage.effectiveLangLabel}</span>
+          <ChevronDown size={14} className="text-gray-400" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        className="w-auto p-0 border-0 shadow-none bg-transparent"
+      >
+        <LanguagePickerPopover
+          value={summaryLanguage.summaryLang}
+          onChange={(code) => {
+            summaryLanguage.handleLangChange(code);
+            setLangPickerOpen(false);
+          }}
+          onClose={() => setLangPickerOpen(false)}
+          autoSubtitle={summaryLanguage.autoSubtitle}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -180,7 +218,25 @@ export default function PageContent({
       <div className="flex flex-1 overflow-hidden">
         <div className="relative flex-1 min-w-0 flex flex-col">
           <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-            {meetingData.aiSummary && !isSummaryLoading && (
+            {!meetingData.aiSummary && (
+              <SummaryGeneratorButtonGroup
+                modelConfig={modelConfig}
+                setModelConfig={setModelConfig}
+                onSaveModelConfig={handleSaveModelConfig}
+                onGenerateSummary={handleGenerateFromNotes}
+                onStopGeneration={summaryGeneration.handleStopGeneration}
+                customPrompt={''}
+                summaryStatus={summaryGeneration.summaryStatus}
+                availableTemplates={templates.availableTemplates}
+                selectedTemplate={templates.selectedTemplate}
+                onTemplateSelect={templates.handleTemplateSelection}
+                hasTranscripts={meetingData.transcripts.length > 0}
+                isModelConfigLoading={false}
+                onOpenModelSettings={handleRegisterModalOpen}
+                languageSlot={meetingData.transcripts.length > 0 ? languageSlot : undefined}
+              />
+            )}
+            {!isSummaryLoading && (
               <TooltipProvider>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -218,7 +274,7 @@ export default function PageContent({
               setModelConfig={setModelConfig}
               onSaveModelConfig={handleSaveModelConfig}
               onGenerateSummary={summaryGeneration.handleGenerateSummary}
-              customPrompt={customPrompt}
+              customPrompt={''}
               availableTemplates={templates.availableTemplates}
               selectedTemplate={templates.selectedTemplate}
               onTemplateSelect={templates.handleTemplateSelection}
@@ -242,29 +298,12 @@ export default function PageContent({
             summaryRef={meetingData.blockNoteSummaryRef}
             aiSummary={meetingData.aiSummary}
             summaryStatus={summaryGeneration.summaryStatus}
-            transcripts={meetingData.transcripts}
-            modelConfig={modelConfig}
-            setModelConfig={setModelConfig}
-            onSaveModelConfig={handleSaveModelConfig}
-            onGenerateSummary={summaryGeneration.handleGenerateSummary}
-            onStopGeneration={summaryGeneration.handleStopGeneration}
-            customPrompt={customPrompt}
-            summaryResponse={summaryResponse}
             onSaveSummary={meetingData.handleSaveSummary}
             onSummaryChange={meetingData.handleSummaryChange}
             onDirtyChange={meetingData.setIsSummaryDirty}
             summaryError={summaryGeneration.summaryError}
             onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
             getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
-            availableTemplates={templates.availableTemplates}
-            selectedTemplate={templates.selectedTemplate}
-            onTemplateSelect={templates.handleTemplateSelection}
-            isModelConfigLoading={false}
-            onOpenModelSettings={handleRegisterModalOpen}
-            summaryLang={summaryLanguage.summaryLang}
-            effectiveLangLabel={summaryLanguage.effectiveLangLabel}
-            autoSubtitle={summaryLanguage.autoSubtitle}
-            onLanguageChange={summaryLanguage.handleLangChange}
           />
         </div>
         {showTranscript && (

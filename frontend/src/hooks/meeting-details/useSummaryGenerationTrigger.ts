@@ -7,7 +7,7 @@ import { BuiltInModelInfo } from '@/lib/builtin-ai';
 
 interface UseSummaryGenerationTriggerParams {
   modelConfig: ModelConfig;
-  onGenerateSummary: (customPrompt: string) => Promise<void>;
+  onGenerateSummary: (customPrompt: string, mode?: 'merge' | 'insert-below') => Promise<void>;
   customPrompt: string;
   onOpenModelSettings?: (openFn: () => void) => void;
 }
@@ -29,7 +29,7 @@ export function useSummaryGenerationTrigger({
     }
   }, [onOpenModelSettings]);
 
-  const checkBuiltInAIModelsAndGenerate = async () => {
+  const checkBuiltInAIModelsAndGenerate = async (mode?: 'merge' | 'insert-below') => {
     setIsCheckingModels(true);
     try {
       const selectedModel = modelConfig.model;
@@ -49,7 +49,7 @@ export function useSummaryGenerationTrigger({
       });
 
       if (isReady) {
-        onGenerateSummary(customPrompt);
+        onGenerateSummary(customPrompt, mode);
         return;
       }
 
@@ -120,14 +120,14 @@ export function useSummaryGenerationTrigger({
     }
   };
 
-  const checkOllamaModelsAndGenerate = async () => {
+  const checkOllamaModelsAndGenerate = async (mode?: 'merge' | 'insert-below') => {
     if (modelConfig.provider === 'builtin-ai') {
-      await checkBuiltInAIModelsAndGenerate();
+      await checkBuiltInAIModelsAndGenerate(mode);
       return;
     }
 
     if (modelConfig.provider !== 'ollama') {
-      onGenerateSummary(customPrompt);
+      onGenerateSummary(customPrompt, mode);
       return;
     }
 
@@ -145,7 +145,7 @@ export function useSummaryGenerationTrigger({
         return;
       }
 
-      onGenerateSummary(customPrompt);
+      onGenerateSummary(customPrompt, mode);
     } catch (error) {
       console.error('Error checking Ollama models:', error);
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -178,6 +178,6 @@ export function useSummaryGenerationTrigger({
     isCheckingModels,
     settingsDialogOpen,
     setSettingsDialogOpen,
-    generate: checkOllamaModelsAndGenerate,
+    generate: (mode?: 'merge' | 'insert-below') => checkOllamaModelsAndGenerate(mode),
   };
 }

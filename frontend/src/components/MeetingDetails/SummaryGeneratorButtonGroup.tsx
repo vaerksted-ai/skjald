@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Sparkles, Settings, Loader2, FileText, Check, Square } from 'lucide-react';
+import { Sparkles, Settings, Loader2, FileText, Check, Square, ChevronDown, GitMerge, ArrowDownToLine } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { ReactNode } from 'react';
 import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
@@ -27,7 +27,7 @@ interface SummaryGeneratorButtonGroupProps {
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
   onSaveModelConfig: (config?: ModelConfig) => Promise<void>;
-  onGenerateSummary: (customPrompt: string) => Promise<void>;
+  onGenerateSummary: (customPrompt: string, mode?: 'merge' | 'insert-below') => Promise<void>;
   onStopGeneration: () => void;
   customPrompt: string;
   summaryStatus: 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
@@ -35,7 +35,6 @@ interface SummaryGeneratorButtonGroupProps {
   selectedTemplate: string;
   onTemplateSelect: (templateId: string, templateName: string) => void;
   hasTranscripts?: boolean;
-  hasSummary?: boolean;
   isModelConfigLoading?: boolean;
   onOpenModelSettings?: (openFn: () => void) => void;
 }
@@ -52,7 +51,6 @@ export function SummaryGeneratorButtonGroup({
   selectedTemplate,
   onTemplateSelect,
   hasTranscripts = true,
-  hasSummary = false,
   isModelConfigLoading = false,
   onOpenModelSettings,
   languageSlot
@@ -69,7 +67,7 @@ export function SummaryGeneratorButtonGroup({
   return (
     <TooltipProvider>
       <ButtonGroup>
-        {/* Generate Summary or Stop button */}
+        {/* Generate Summary dropdown or Stop button */}
         {isGenerating ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -91,36 +89,59 @@ export function SummaryGeneratorButtonGroup({
             </TooltipContent>
           </Tooltip>
         ) : (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100"
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 gap-1.5"
+                    disabled={isCheckingModels || isModelConfigLoading}
+                    aria-label="Generate AI Summary"
+                  >
+                    {isCheckingModels || isModelConfigLoading ? (
+                      <Loader2 className="animate-spin" size={18} />
+                    ) : (
+                      <Sparkles size={18} />
+                    )}
+                    <span>Generate Summary</span>
+                    <ChevronDown size={14} className="text-gray-400" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>
+                  {isModelConfigLoading
+                    ? 'Loading model configuration...'
+                    : isCheckingModels
+                      ? 'Checking models...'
+                      : 'Generate AI Summary'}
+                </p>
+              </TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
                 onClick={() => {
-                  Analytics.trackButtonClick('generate_summary', 'meeting_details');
-                  generate();
+                  Analytics.trackButtonClick('generate_summary_merge', 'meeting_details');
+                  generate('merge');
                 }}
-                disabled={isCheckingModels || isModelConfigLoading}
-                aria-label={hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'}
+                title="AI incorporates your notes and replaces them with a unified summary"
               >
-                {isCheckingModels || isModelConfigLoading ? (
-                  <Loader2 className="animate-spin" size={18} />
-                ) : (
-                  <Sparkles size={18} />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>
-                {isModelConfigLoading
-                  ? 'Loading model configuration...'
-                  : isCheckingModels
-                    ? 'Checking models...'
-                    : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'}
-              </p>
-            </TooltipContent>
-          </Tooltip>
+                <GitMerge className="h-4 w-4" />
+                Merge Summary
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  Analytics.trackButtonClick('generate_summary_insert_below', 'meeting_details');
+                  generate('insert-below');
+                }}
+                title="Keeps your notes and adds the AI summary below them"
+              >
+                <ArrowDownToLine className="h-4 w-4" />
+                Insert Summary Below
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
 
         {languageSlot}
