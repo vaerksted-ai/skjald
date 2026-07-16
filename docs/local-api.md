@@ -62,10 +62,14 @@ time, to mitigate replay of captured requests.
 
 ### Retries
 
-If your endpoint doesn't respond with a 2xx status, Skjald retries up to 4 more times (5
-attempts total) at increasing delays: +1 minute, +5 minutes, +30 minutes, +2 hours. After the
-final attempt fails, the delivery is marked `failed` and can be retried manually from the
-delivery history view in Settings.
+If your endpoint is unreachable, times out, or responds with a 5xx or `429 Too Many Requests`
+status, Skjald retries up to 4 more times (5 attempts total) at increasing delays: +1 minute,
++5 minutes, +30 minutes, +2 hours. After the final attempt fails, the delivery is marked
+`failed` and can be retried manually from the delivery history view in Settings.
+
+Any other 4xx response (e.g. `400`, `401`, `404`) is treated as a permanent rejection rather
+than a transient failure — the delivery is marked `failed` immediately, without retrying, since
+resending the same request to a misconfigured or rejecting endpoint won't change the outcome.
 
 Delivery history (status, attempt count, response code, last error) is visible per-webhook in
 the app and persists across restarts — pending deliveries resume automatically if the app is

@@ -76,7 +76,10 @@ pub async fn api_enable_local_api(
         .await
         .map_err(|e| format!("Failed to enable local API: {}", e))?;
 
-    runtime.start(pool.clone(), settings.port as u16).await;
+    runtime
+        .start(pool.clone(), settings.port as u16)
+        .await
+        .map_err(|e| format!("Local API is enabled but failed to start listening: {}", e))?;
 
     Ok(new_key)
 }
@@ -121,7 +124,10 @@ pub async fn api_set_local_api_port(
         .map_err(|e| format!("Failed to set local API port: {}", e))?;
 
     if settings.enabled {
-        runtime.start(pool.clone(), port as u16).await;
+        runtime
+            .start(pool.clone(), port as u16)
+            .await
+            .map_err(|e| format!("Port updated but failed to restart server: {}", e))?;
     }
 
     Ok(())
@@ -163,6 +169,8 @@ pub async fn maybe_autostart<R: Runtime>(app: &AppHandle<R>) {
     };
 
     if settings.enabled {
-        runtime.start(pool.clone(), settings.port as u16).await;
+        if let Err(e) = runtime.start(pool.clone(), settings.port as u16).await {
+            log::error!("Failed to autostart local API on startup: {}", e);
+        }
     }
 }

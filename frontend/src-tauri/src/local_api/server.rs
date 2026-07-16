@@ -40,25 +40,33 @@ fn build_router(pool: SqlitePool) -> Router {
         .with_state(pool)
 }
 
-/// Binds and serves the loopback-only local API in a background task, returning
-/// a `CancellationToken` the caller uses to stop it (see `state.rs`).
-pub fn spawn(pool: SqlitePool, port: u16) -> CancellationToken {
+/// Binds the loopback-only local API server, then serves it in a background
+/// task. Binding happens *before* returning so callers (and
+/// `LocalApiRuntimeState`) only ever consider the server "running" once the
+/// port is actually held — e.g. a port already in use by another process
+/// surfaces as an `Err` here instead of the caller finding out only when a
+/// request later fails to connect.
+///
+/// Returns the `CancellationToken` used to stop the server and the task's
+/// `JoinHandle`, which the caller should await after cancelling to know the
+/// port has actually been released before rebinding it.
+pub async fn spawn(
+    pool: SqlitePool,
+    port: u16,
+) -> std::io::Result<(CancellationToken, tauri::async_runtime::JoinHandle<()>)> {
     let cancel = CancellationToken::new();
     let cancel_for_task = cancel.clone();
     let router = build_router(pool);
 
-    tauri::async_runtime::spawn(async move {
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
-        let listener = match tokio::net::TcpListener::bind(addr).await {
-            Ok(listener) => listener,
-            Err(e) => {
-                log::error!("Failed to bind local API server to {}: {}", addr, e);
-                return;
-            }
-        };
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let listener = tokio::net::TcpListener::bind(addr).await.map_err(|e| {
+        log::error!("Failed to bind local API server to {}: {}", addr, e);
+        e
+    })?;
 
-        log::info!("Local API server listening on {}", addr);
+    log::info!("Local API server listening on {}", addr);
 
+    let handle = tauri::async_runtime::spawn(async move {
         let result = axum::serve(listener, router)
             .with_graceful_shutdown(async move {
                 cancel_for_task.cancelled().await;
@@ -72,5 +80,5 @@ pub fn spawn(pool: SqlitePool, port: u16) -> CancellationToken {
         log::info!("Local API server stopped");
     });
 
-    cancel
+    Ok((cancel, handle))
 }

@@ -10,7 +10,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 use tracing::info;
-use uuid::Uuid;
 
 /// Delay before each retry, indexed by `attempt_count - 1` at the moment a retry
 /// is scheduled: +1m, +5m, +30m, +2h. Combined with the default `max_attempts`
@@ -49,13 +48,12 @@ fn attempt_delivery<'a>(
         let attempt_count = delivery.attempt_count + 1;
         let timestamp = Utc::now().timestamp();
         let signature = sign_payload(&webhook.secret, timestamp, &delivery.payload);
-        let delivery_id_header = Uuid::new_v4().to_string();
 
         let result = HTTP_CLIENT
             .post(&webhook.url)
             .header("Content-Type", "application/json")
             .header("X-Skjald-Event", delivery.event_type.as_str())
-            .header("X-Skjald-Delivery-Id", delivery_id_header)
+            .header("X-Skjald-Delivery-Id", delivery.id.as_str())
             .header("X-Skjald-Timestamp", timestamp.to_string())
             .header("X-Skjald-Signature", signature)
             .body(delivery.payload.clone())
@@ -104,6 +102,7 @@ fn attempt_delivery<'a>(
                         Some(status_code),
                         Some(&body_snippet),
                         &error_msg,
+                        is_retryable_status(status.as_u16()),
                     )
                     .await;
                 }
@@ -114,11 +113,23 @@ fn attempt_delivery<'a>(
                     "Webhook delivery {} to {} errored: {}",
                     delivery.id, webhook.url, error_msg
                 );
-                schedule_retry_or_fail(pool, webhook, delivery, attempt_count, None, None, &error_msg)
-                    .await;
+                // Network-level errors (timeout, DNS, connection refused) are always
+                // transient — there is no status code to classify.
+                schedule_retry_or_fail(
+                    pool, webhook, delivery, attempt_count, None, None, &error_msg, true,
+                )
+                .await;
             }
         }
     })
+}
+
+/// 5xx and 429 (rate limited) are treated as transient and retried. Any other
+/// 4xx (bad URL, revoked auth, malformed request, gone, etc.) is a terminal
+/// client error — the request is well-formed and delivered, but the receiver
+/// has rejected it in a way retrying an unchanged payload won't fix.
+fn is_retryable_status(status_code: u16) -> bool {
+    status_code == 429 || status_code >= 500
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,10 +141,11 @@ async fn schedule_retry_or_fail(
     status_code: Option<i64>,
     body_snippet: Option<&str>,
     error_msg: &str,
+    retryable: bool,
 ) {
     let retry_index = (attempt_count - 1) as usize;
 
-    if attempt_count < delivery.max_attempts && retry_index < RETRY_SCHEDULE_SECS.len() {
+    if retryable && attempt_count < delivery.max_attempts && retry_index < RETRY_SCHEDULE_SECS.len() {
         let delay_secs = RETRY_SCHEDULE_SECS[retry_index];
         let next_retry_at = Utc::now() + ChronoDuration::seconds(delay_secs);
 
@@ -157,10 +169,17 @@ async fn schedule_retry_or_fail(
             attempt_delivery(&pool, &webhook, delivery).await;
         });
     } else {
-        error!(
-            "Webhook delivery {} to {} permanently failed after {} attempts: {}",
-            delivery.id, webhook.url, attempt_count, error_msg
-        );
+        if retryable {
+            error!(
+                "Webhook delivery {} to {} permanently failed after {} attempts: {}",
+                delivery.id, webhook.url, attempt_count, error_msg
+            );
+        } else {
+            error!(
+                "Webhook delivery {} to {} failed with a non-retryable response, giving up after {} attempt(s): {}",
+                delivery.id, webhook.url, attempt_count, error_msg
+            );
+        }
         let _ = WebhookDeliveriesRepository::record_attempt(
             pool,
             &delivery.id,

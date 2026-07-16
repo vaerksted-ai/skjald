@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 struct RunningServer {
     port: u16,
     cancel: CancellationToken,
+    handle: tauri::async_runtime::JoinHandle<()>,
 }
 
 /// Tracks the currently-running local API server, if any, so it can be
@@ -27,16 +28,30 @@ impl LocalApiRuntimeState {
         self.inner.read().await.as_ref().map(|running| running.port)
     }
 
+    /// Cancels the running server, if any, and waits for its task to exit so
+    /// the port is actually released before this returns — otherwise an
+    /// immediate `start()` on the same port (port change, disable+enable)
+    /// could spuriously fail to bind while the old listener is still closing.
     pub async fn stop(&self) {
         if let Some(running) = self.inner.write().await.take() {
             running.cancel.cancel();
+            let _ = running.handle.await;
         }
     }
 
-    /// Stops any previously running instance, then binds a fresh server on `port`.
-    pub async fn start(&self, pool: SqlitePool, port: u16) {
+    /// Stops any previously running instance, then binds a fresh server on
+    /// `port`. Only records the server as running if the bind actually
+    /// succeeds — on failure (e.g. port already in use) the error is
+    /// propagated so callers don't report the API as enabled/running when
+    /// nothing is actually listening.
+    pub async fn start(&self, pool: SqlitePool, port: u16) -> std::io::Result<()> {
         self.stop().await;
-        let cancel = crate::local_api::server::spawn(pool, port);
-        *self.inner.write().await = Some(RunningServer { port, cancel });
+        let (cancel, handle) = crate::local_api::server::spawn(pool, port).await?;
+        *self.inner.write().await = Some(RunningServer {
+            port,
+            cancel,
+            handle,
+        });
+        Ok(())
     }
 }
