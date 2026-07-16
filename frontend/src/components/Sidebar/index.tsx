@@ -63,6 +63,7 @@ const Sidebar: React.FC = () => {
   const { betaFeatures } = useConfig();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [modelConfig, setModelConfig] = useState<ModelConfig>({
     provider: 'ollama',
@@ -570,7 +571,7 @@ const Sidebar: React.FC = () => {
           <div className="flex-1">
             {!isCollapsed ? (
               <div className="p-3">
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between">
                   <Logo isCollapsed={isCollapsed} className="mb-0" />
                   <button
                     onClick={toggleCollapse}
@@ -580,30 +581,6 @@ const Sidebar: React.FC = () => {
                   >
                     <ChevronLeft className="w-5 h-5 text-gray-600" />
                   </button>
-                </div>
-
-                <div className="relative mb-1">
-                  <InputGroup className="h-7">
-                    <InputGroupInput
-                      placeholder='Search meetings...'
-                      value={searchQuery}
-                      onChange={(e) => handleSearchChange(e.target.value)}
-                      className="text-xs placeholder:text-xs"
-                    />
-                    <InputGroupAddon className="py-1 pl-2">
-                      <SearchIcon className="w-3.5 h-3.5" />
-                    </InputGroupAddon>
-                    {searchQuery &&
-                      <InputGroupAddon align={'inline-end'} className="py-1 pr-2">
-                        <InputGroupButton
-                          size="icon-xs"
-                          onClick={() => handleSearchChange('')}
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </InputGroupButton>
-                      </InputGroupAddon>
-                    }
-                  </InputGroup>
                 </div>
               </div>
             ) : (
@@ -691,22 +668,66 @@ const Sidebar: React.FC = () => {
                 {filteredSidebarItems.filter(item => item.type === 'folder').map(item => (
                   <div key={item.id}>
                     <div
-                      onClick={() => toggleFolder(item.id)}
-                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-0.5 rounded-lg cursor-pointer"
+                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-gray-700 mx-3 mt-0.5 rounded-lg"
                     >
                       <NotebookPen className="w-4 h-4 mr-2 text-gray-600" />
                       <span>{item.title}</span>
-                      {searchQuery && item.id === 'meetings' && isSearching && (
-                        <span className="ml-2 text-xs text-blue-500 animate-pulse">Searching...</span>
-                      )}
-                      <div className="ml-auto">
-                        {expandedFolders.has(item.id) ? (
-                          <ChevronDown className="w-4 h-4 text-gray-500" />
-                        ) : (
-                          <ChevronRight className="w-4 h-4 text-gray-500" />
-                        )}
+                      <div className="ml-auto flex items-center gap-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setIsSearchOpen(prev => {
+                              const next = !prev;
+                              if (!next && searchQuery) {
+                                handleSearchChange('');
+                              }
+                              return next;
+                            });
+                          }}
+                          className="p-1 rounded-md hover:bg-gray-200 text-gray-500"
+                          aria-label={isSearchOpen ? 'Close search' : 'Search meetings'}
+                        >
+                          <SearchIcon className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => toggleFolder(item.id)}
+                          className="p-1 rounded-md hover:bg-gray-200 text-gray-500"
+                          aria-label={expandedFolders.has(item.id) ? 'Collapse Meeting Notes' : 'Expand Meeting Notes'}
+                        >
+                          {expandedFolders.has(item.id) ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </button>
                       </div>
                     </div>
+                    {isSearchOpen && (
+                      <div className="mx-3 mt-1">
+                        <InputGroup className="h-7 border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+                          <InputGroupInput
+                            placeholder='Search meetings...'
+                            value={searchQuery}
+                            onChange={(e) => handleSearchChange(e.target.value)}
+                            className="text-xs placeholder:text-xs"
+                            autoFocus
+                          />
+                          <InputGroupAddon className="py-1 pl-2">
+                            <SearchIcon className="w-3.5 h-3.5" />
+                          </InputGroupAddon>
+                          {searchQuery &&
+                            <InputGroupAddon align={'inline-end'} className="py-1 pr-2">
+                              <InputGroupButton
+                                size="icon-xs"
+                                onClick={() => handleSearchChange('')}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </InputGroupButton>
+                            </InputGroupAddon>
+                          }
+                        </InputGroup>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
