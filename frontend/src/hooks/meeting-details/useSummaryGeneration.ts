@@ -102,11 +102,15 @@ export function useSummaryGeneration({
     transcriptTexts,
     customPrompt = '',
     isRegeneration = false,
+    mode,
+    getCurrentNotesMarkdown,
   }: {
     transcriptText: string;
     transcriptTexts?: string[];
     customPrompt?: string;
     isRegeneration?: boolean;
+    mode?: 'merge' | 'insert-below';
+    getCurrentNotesMarkdown?: () => Promise<string>;
   }) => {
     setSummaryStatus(isRegeneration ? 'regenerating' : 'processing');
     setSummaryError(null);
@@ -274,7 +278,16 @@ export function useSummaryGeneration({
           // Check if backend returned markdown format (new flow)
           if (pollingResult.data.markdown) {
             console.log('Received markdown format from backend');
-            setAiSummary({ markdown: pollingResult.data.markdown } as any);
+
+            if (mode === 'insert-below') {
+              const freshNotes = (await getCurrentNotesMarkdown?.()) ?? '';
+              const combined = freshNotes.trim()
+                ? `${freshNotes}\n\n${pollingResult.data.markdown}`
+                : pollingResult.data.markdown;
+              setAiSummary({ markdown: combined } as any);
+            } else {
+              setAiSummary({ markdown: pollingResult.data.markdown } as any);
+            }
             setSummaryStatus('completed');
 
             // Show success toast
@@ -453,7 +466,10 @@ export function useSummaryGeneration({
   }, []);
 
   // Public API: Generate summary from transcripts
-  const handleGenerateSummary = useCallback(async (customPrompt: string = '') => {
+  const handleGenerateSummary = useCallback(async (
+    customPrompt: string = '',
+    options?: { mode?: 'merge' | 'insert-below'; getCurrentNotesMarkdown?: () => Promise<string> }
+  ) => {
     // Check if model config is still loading
     if (isModelConfigLoading) {
       console.log('⏳ Model configuration is still loading, please wait...');
@@ -613,6 +629,7 @@ export function useSummaryGeneration({
     await processSummary({
       ...summaryPayload,
       customPrompt,
+      ...options,
     });
   }, [meeting.id, fetchAllTranscripts, buildSummaryTranscriptPayload, processSummary, modelConfig, isModelConfigLoading, selectedTemplate]);
 
