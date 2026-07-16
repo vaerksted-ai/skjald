@@ -9,6 +9,7 @@ import Analytics from "@/lib/analytics"
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { usePlatform } from "@/hooks/usePlatform"
+import { SettingsGroup, SettingsRow } from "./settings/SettingsGroup"
 
 interface AppPreferences {
   launch_at_startup: boolean
@@ -241,136 +242,76 @@ export function PreferenceSettings() {
   const notificationsEnabledValue = notificationsEnabled ?? false;
 
   return (
-    <div className="space-y-6">
-      {/* Notifications Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Notifications</h3>
-            <p className="text-sm text-gray-600">Enable or disable notifications of start and end of meeting</p>
-          </div>
-          <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
-        </div>
-      </div>
+    <div className="space-y-8">
+      <SettingsGroup title="Notifications">
+        <SettingsRow
+          title="Meeting notifications"
+          description="Notify when a meeting starts and stops recording"
+          control={<Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />}
+        />
+      </SettingsGroup>
 
-      {/* Launch at Startup Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Launch Skjald at startup</h3>
-            <p className="text-sm text-gray-600">Automatically start Skjald when you log in</p>
-          </div>
-          <Switch
-            checked={launchAtStartup ?? false}
-            onCheckedChange={handleLaunchAtStartupChange}
-            disabled={launchAtStartup === null}
-          />
-        </div>
-      </div>
+      <SettingsGroup title="System">
+        <SettingsRow
+          title="Launch Skjald at startup"
+          description="Automatically start Skjald when you log in"
+          control={
+            <Switch
+              checked={launchAtStartup ?? false}
+              onCheckedChange={handleLaunchAtStartupChange}
+              disabled={launchAtStartup === null}
+            />
+          }
+        />
+        <SettingsRow
+          title={isMacOS ? 'Show in Dock' : 'Show in Taskbar'}
+          description={
+            isMacOS
+              ? 'Show the Skjald icon in the Dock and app switcher'
+              : 'Show the Skjald icon in the taskbar'
+          }
+          control={
+            <Switch
+              checked={appPreferences?.show_in_dock ?? true}
+              onCheckedChange={handleShowInDockChange}
+              disabled={!appPreferences}
+            />
+          }
+        />
+        <SettingsRow
+          title="Auto-detect meetings"
+          description="Get a notification with a one-click Record button when you join Zoom, Google Meet, or Microsoft Teams"
+          control={
+            <Switch
+              checked={appPreferences?.auto_detect_meetings ?? false}
+              onCheckedChange={handleAutoDetectMeetingsChange}
+              disabled={!appPreferences}
+            />
+          }
+        />
+      </SettingsGroup>
 
-      {/* Show in Dock / Taskbar Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">
-              {isMacOS ? 'Show in Dock' : 'Show in Taskbar'}
-            </h3>
-            <p className="text-sm text-gray-600">
-              {isMacOS
-                ? 'Show the Skjald icon in the Dock and app switcher'
-                : 'Show the Skjald icon in the taskbar'}
-            </p>
-          </div>
-          <Switch
-            checked={appPreferences?.show_in_dock ?? true}
-            onCheckedChange={handleShowInDockChange}
-            disabled={!appPreferences}
-          />
-        </div>
-      </div>
-
-      {/* Auto-detect Meetings Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-2">Auto-detect meetings</h3>
-            <p className="text-sm text-gray-600">
-              Get a notification with a one-click Record button when you join Zoom, Google Meet, or Microsoft Teams
-            </p>
-          </div>
-          <Switch
-            checked={appPreferences?.auto_detect_meetings ?? false}
-            onCheckedChange={handleAutoDetectMeetingsChange}
-            disabled={!appPreferences}
-          />
-        </div>
-      </div>
-
-      {/* Data Storage Locations Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <h3 className="text-lg font-semibold text-gray-900 mb-4">Data Storage Locations</h3>
-        <p className="text-sm text-gray-600 mb-6">
-          View and access where Skjald stores your data
-        </p>
-
-        <div className="space-y-4">
-          {/* Database Location */}
-          {/* <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="font-medium mb-2">Database</div>
-            <div className="text-sm text-gray-600 mb-3 break-all font-mono text-xs">
-              {storageLocations?.database || 'Loading...'}
-            </div>
-            <button
-              onClick={() => handleOpenFolder('database')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Open Folder
-            </button>
-          </div> */}
-
-          {/* Models Location */}
-          {/* <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="font-medium mb-2">Whisper Models</div>
-            <div className="text-sm text-gray-600 mb-3 break-all font-mono text-xs">
-              {storageLocations?.models || 'Loading...'}
-            </div>
-            <button
-              onClick={() => handleOpenFolder('models')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Open Folder
-            </button>
-          </div> */}
-
-          {/* Recordings Location */}
-          <div className="p-4 border rounded-lg bg-gray-50">
-            <div className="font-medium mb-2">Meeting Recordings</div>
-            <div className="text-sm text-gray-600 mb-3 break-all font-mono text-xs">
+      <div className="space-y-3">
+        <SettingsGroup title="Data storage" description="View and access where Skjald stores your data">
+          <SettingsRow title="Meeting recordings" align="start">
+            <div className="text-xs text-gray-500 font-mono break-all mb-3">
               {storageLocations?.recordings || 'Loading...'}
             </div>
             <button
               onClick={() => handleOpenFolder('recordings')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors"
+              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors bg-white"
             >
               <FolderOpen className="w-4 h-4" />
               Open Folder
             </button>
-          </div>
-        </div>
-
-        <div className="mt-4 p-3 bg-blue-50 rounded-md">
-          <p className="text-xs text-blue-800">
-            <strong>Note:</strong> Database and models are stored together in your application data directory for unified management.
-          </p>
-        </div>
+          </SettingsRow>
+        </SettingsGroup>
+        <p className="text-xs text-gray-400">
+          Database and models are stored together in your application data directory for unified management.
+        </p>
       </div>
 
-      {/* Analytics Section */}
-      <div className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-        <AnalyticsConsentSwitch />
-      </div>
+      <AnalyticsConsentSwitch />
     </div>
   )
 }
