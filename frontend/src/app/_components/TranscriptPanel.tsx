@@ -2,7 +2,8 @@ import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptVie
 import { PermissionWarning } from '@/components/PermissionWarning';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Copy, GlobeIcon } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
+import { Copy, GlobeIcon, X } from 'lucide-react';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
@@ -14,8 +15,9 @@ import { useMemo } from 'react';
 /**
  * TranscriptPanel Component
  *
- * Displays transcript content with controls for copying and language settings.
- * Uses TranscriptContext, ConfigContext, and RecordingStateContext internally.
+ * Sidebar panel showing the live, streaming transcript with controls for
+ * copying and language settings. Uses TranscriptContext, ConfigContext,
+ * and RecordingStateContext internally.
  */
 
 interface TranscriptPanelProps {
@@ -23,12 +25,14 @@ interface TranscriptPanelProps {
   isProcessingStop: boolean;
   isStopping: boolean;
   showModal: (name: ModalType, message?: string) => void;
+  onClose: () => void;
 }
 
 export function TranscriptPanel({
   isProcessingStop,
   isStopping,
-  showModal
+  showModal,
+  onClose,
 }: TranscriptPanelProps) {
   // Contexts
   const { transcripts, transcriptContainerRef, copyTranscript } = useTranscripts();
@@ -50,48 +54,65 @@ export function TranscriptPanel({
   );
 
   return (
-    <div ref={transcriptContainerRef} className="w-full border-r border-gray-200 bg-white flex flex-col overflow-y-auto">
-      {/* Title area - Sticky header */}
-      <div className="sticky top-0 z-10 bg-white p-4 border-gray-200">
-        <div className="flex flex-col space-y-3">
-          <div className="flex  flex-col space-y-2">
-            <div className="flex justify-center  items-center space-x-2">
-              <ButtonGroup>
-                {transcripts?.length > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={copyTranscript}
-                    title="Copy Transcript"
-                  >
-                    <Copy />
-                    <span className='hidden md:inline'>
-                      Copy
-                    </span>
-                  </Button>
-                )}
-                {transcriptModelConfig.provider === "localWhisper" &&
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => showModal('languageSettings')}
-                    title="Language"
-                  >
-                    <GlobeIcon />
-                    <span className='hidden md:inline'>
-                      Language
-                    </span>
-                  </Button>
-                }
-              </ButtonGroup>
-            </div>
+    <div
+      ref={transcriptContainerRef}
+      className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-gray-200 bg-white flex-col relative shrink-0 overflow-y-auto"
+    >
+      <TooltipProvider>
+        {/* Title area - Sticky header */}
+        <div className="sticky top-0 z-10 bg-white p-4 border-b border-gray-200 flex items-center justify-between">
+          <span className="text-sm font-medium text-gray-700">Transcript</span>
+          <div className="flex items-center gap-2">
+            <ButtonGroup>
+              {transcripts?.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={copyTranscript}
+                  title="Copy Transcript"
+                >
+                  <Copy />
+                  <span className='hidden lg:inline'>
+                    Copy
+                  </span>
+                </Button>
+              )}
+              {transcriptModelConfig.provider === "localWhisper" &&
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => showModal('languageSettings')}
+                  title="Language"
+                >
+                  <GlobeIcon />
+                  <span className='hidden lg:inline'>
+                    Language
+                  </span>
+                </Button>
+              }
+            </ButtonGroup>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close Transcript"
+                  onClick={onClose}
+                >
+                  <X />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Close Transcript</p>
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
-      </div>
+      </TooltipProvider>
 
       {/* Permission Warning - Not needed on Linux */}
       {!isRecording && !isChecking && !isLinux && (
-        <div className="flex justify-center px-4 pt-4">
+        <div className="px-4 pt-4">
           <PermissionWarning
             hasMicrophone={hasMicrophone}
             hasSystemAudio={hasSystemAudio}
@@ -102,20 +123,16 @@ export function TranscriptPanel({
       )}
 
       {/* Transcript content */}
-      <div className="pb-20">
-        <div className="flex justify-center">
-          <div className="w-2/3 max-w-[750px]">
-            <VirtualizedTranscriptView
-              segments={segments}
-              isRecording={isRecording}
-              isPaused={isPaused}
-              isProcessing={isProcessingStop}
-              isStopping={isStopping}
-              enableStreaming={isRecording}
-              showConfidence={true}
-            />
-          </div>
-        </div>
+      <div className="flex-1 px-4 pb-20">
+        <VirtualizedTranscriptView
+          segments={segments}
+          isRecording={isRecording}
+          isPaused={isPaused}
+          isProcessing={isProcessingStop}
+          isStopping={isStopping}
+          enableStreaming={isRecording}
+          showConfidence={true}
+        />
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { listen } from '@tauri-apps/api/event';
+import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -22,6 +23,8 @@ interface UseRecordingStopReturn {
   isSavingTranscript: boolean;
   summaryStatus: SummaryStatus;
   setIsStopping: (value: boolean) => void;
+  savedMeetingId: string | null;
+  savedMeetingFolderPath: string | null;
 }
 
 /**
@@ -39,10 +42,13 @@ interface UseRecordingStopReturn {
  */
 export function useRecordingStop(
   setIsRecording: (value: boolean) => void,
-  setIsRecordingDisabled: (value: boolean) => void
+  setIsRecordingDisabled: (value: boolean) => void,
+  getDraftNotes?: () => Promise<{ markdown?: string; summary_json?: any[] } | null>
 ): UseRecordingStopReturn {
   // USE global state instead
   const recordingState = useRecordingState();
+  const [savedMeetingId, setSavedMeetingId] = useState<string | null>(null);
+  const [savedMeetingFolderPath, setSavedMeetingFolderPath] = useState<string | null>(null);
   const {
     status,
     setStatus,
@@ -265,6 +271,26 @@ export function useRecordingStop(
             throw new Error('No meeting ID received from save operation');
           }
 
+          setSavedMeetingId(meetingId);
+          if (folderPath) {
+            setSavedMeetingFolderPath(folderPath);
+          }
+
+          // Carry forward any notes typed into the draft editor during the
+          // recording — there was no persisted meeting row to save them to
+          // until now.
+          if (getDraftNotes) {
+            try {
+              const draft = await getDraftNotes();
+              if (draft && (draft.markdown?.trim() || (draft.summary_json && draft.summary_json.length > 0))) {
+                await invokeTauri('api_save_meeting_summary', { meetingId, summary: draft });
+                console.log('✅ Saved draft notes for meeting:', meetingId);
+              }
+            } catch (error) {
+              console.warn('Failed to save draft notes for meeting:', error);
+            }
+          }
+
           let shouldDetectSummaryLanguage = false;
           try {
             shouldDetectSummaryLanguage = !(await applyPinnedSummaryLanguageToMeeting(meetingId));
@@ -435,6 +461,7 @@ export function useRecordingStop(
     meetings,
     setIsMeetingActive,
     router,
+    getDraftNotes,
   ]);
 
   // Expose handleRecordingStop function to window for Rust callbacks
@@ -466,5 +493,7 @@ export function useRecordingStop(
     setIsStopping: (value: boolean) => {
       setStatus(value ? RecordingStatus.STOPPING : RecordingStatus.IDLE);
     },
+    savedMeetingId,
+    savedMeetingFolderPath,
   };
 }
