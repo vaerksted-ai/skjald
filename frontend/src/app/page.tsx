@@ -13,6 +13,7 @@ import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
+import { HomeIdleView } from './_components/HomeIdleView';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { ModelConfig } from '@/components/ModelSettingsModal';
@@ -202,6 +203,9 @@ export default function Home() {
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
   const isTranscriptionComplete = status === RecordingStatus.COMPLETED;
+  // Blank homepage with recent meetings until a recording is actually underway;
+  // ERROR is included so a failed start doesn't strand the user on an empty recording screen.
+  const showIdleHomepage = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
 
   // Synthesized meeting object for SummaryPanel/MeetingOptionsMenu - there's no
   // real SQLite row until the recording stops and saves.
@@ -267,61 +271,67 @@ export default function Home() {
         onLoadPreview={loadMeetingTranscripts}
       />
       <div className="flex flex-1 overflow-hidden">
-        <div className="relative flex-1 min-w-0 flex flex-col">
-          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
-            <MeetingOptionsMenu
-              transcriptCount={transcripts.length}
-              onCopyTranscript={copyTranscript}
-              onOpenMeetingFolder={handleOpenMeetingFolder}
-              meetingId={savedMeetingId ?? undefined}
-              meetingFolderPath={savedMeetingFolderPath}
-              showTranscript={showTranscript}
-              onToggleTranscript={() => setShowTranscript(v => !v)}
-              showTranscriptActions={isTranscriptionComplete}
-              showSummaryActions={false}
-              showSummaryGroup={isTranscriptionComplete}
-              modelConfig={modelConfig}
-              setModelConfig={setModelConfig}
-              onSaveModelConfig={handleSaveModelConfig}
-              onGenerateSummary={async () => { }}
-              customPrompt={''}
-              availableTemplates={templates.availableTemplates}
-              selectedTemplate={templates.selectedTemplate}
-              onTemplateSelect={templates.handleTemplateSelection}
-              isModelConfigLoading={false}
-              onCopySummary={async () => { }}
-              hasSummary={false}
-              languageValue={null}
-              languageLabel="Auto"
-              onLanguageChange={() => { }}
-            />
-          </div>
-          <SummaryPanel
-            meeting={meeting}
-            meetingTitle={meetingTitle}
-            onTitleChange={setMeetingTitle}
-            isEditingTitle={draftNotes.isEditingTitle}
-            onStartEditTitle={draftNotes.onStartEditTitle}
-            onFinishEditTitle={draftNotes.onFinishEditTitle}
-            summaryRef={draftNotes.blockNoteSummaryRef}
-            aiSummary={null}
-            summaryStatus="idle"
-            onSaveSummary={draftNotes.onSaveSummary}
-            onSummaryChange={draftNotes.onSummaryChange}
-            onDirtyChange={draftNotes.onDirtyChange}
-            summaryError={null}
-            onRegenerateSummary={draftNotes.onRegenerateSummary}
-            getSummaryStatusMessage={draftNotes.getSummaryStatusMessage}
-          />
-        </div>
+        {showIdleHomepage ? (
+          <HomeIdleView />
+        ) : (
+          <>
+            <div className="relative flex-1 min-w-0 flex flex-col">
+              <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+                <MeetingOptionsMenu
+                  transcriptCount={transcripts.length}
+                  onCopyTranscript={copyTranscript}
+                  onOpenMeetingFolder={handleOpenMeetingFolder}
+                  meetingId={savedMeetingId ?? undefined}
+                  meetingFolderPath={savedMeetingFolderPath}
+                  showTranscript={showTranscript}
+                  onToggleTranscript={() => setShowTranscript(v => !v)}
+                  showTranscriptActions={isTranscriptionComplete}
+                  showSummaryActions={false}
+                  showSummaryGroup={isTranscriptionComplete}
+                  modelConfig={modelConfig}
+                  setModelConfig={setModelConfig}
+                  onSaveModelConfig={handleSaveModelConfig}
+                  onGenerateSummary={async () => { }}
+                  customPrompt={''}
+                  availableTemplates={templates.availableTemplates}
+                  selectedTemplate={templates.selectedTemplate}
+                  onTemplateSelect={templates.handleTemplateSelection}
+                  isModelConfigLoading={false}
+                  onCopySummary={async () => { }}
+                  hasSummary={false}
+                  languageValue={null}
+                  languageLabel="Auto"
+                  onLanguageChange={() => { }}
+                />
+              </div>
+              <SummaryPanel
+                meeting={meeting}
+                meetingTitle={meetingTitle}
+                onTitleChange={setMeetingTitle}
+                isEditingTitle={draftNotes.isEditingTitle}
+                onStartEditTitle={draftNotes.onStartEditTitle}
+                onFinishEditTitle={draftNotes.onFinishEditTitle}
+                summaryRef={draftNotes.blockNoteSummaryRef}
+                aiSummary={null}
+                summaryStatus="idle"
+                onSaveSummary={draftNotes.onSaveSummary}
+                onSummaryChange={draftNotes.onSummaryChange}
+                onDirtyChange={draftNotes.onDirtyChange}
+                summaryError={null}
+                onRegenerateSummary={draftNotes.onRegenerateSummary}
+                getSummaryStatusMessage={draftNotes.getSummaryStatusMessage}
+              />
+            </div>
 
-        {showTranscript && (
-          <TranscriptPanel
-            isProcessingStop={isProcessingStop}
-            isStopping={isStopping}
-            showModal={showModal}
-            onClose={() => setShowTranscript(false)}
-          />
+            {showTranscript && (
+              <TranscriptPanel
+                isProcessingStop={isProcessingStop}
+                isStopping={isStopping}
+                showModal={showModal}
+                onClose={() => setShowTranscript(false)}
+              />
+            )}
+          </>
         )}
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
