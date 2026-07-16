@@ -180,6 +180,16 @@
     scrollbar-color: #d1d5db transparent;
   }
 
+  /* Hidden scrollbar, still scrollable */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
   /* BlockNote Editor - Override fixed dimensions for responsive layout */
   .bn-container {
     width: 100% !important;
