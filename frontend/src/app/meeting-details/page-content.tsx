@@ -12,9 +12,7 @@ import { SummaryGeneratorButtonGroup } from '@/components/MeetingDetails/Summary
 import { ModelConfig } from '@/components/ModelSettingsModal';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
-import { LanguagePickerPopover } from '@/components/LanguagePickerPopover';
-import { Save, Loader2, Languages, ChevronDown } from 'lucide-react';
+import { Save, Loader2 } from 'lucide-react';
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -58,7 +56,6 @@ export default function PageContent({
 
   // State
   const [showTranscript, setShowTranscript] = useState(false);
-  const [langPickerOpen, setLangPickerOpen] = useState(false);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
@@ -177,37 +174,6 @@ export default function PageContent({
     };
   }, [shouldAutoGenerate, meeting.id]); // Re-run if meeting changes
 
-  const languageSlot = (
-    <Popover open={langPickerOpen} onOpenChange={setLangPickerOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          title={`Summary language: ${summaryLanguage.effectiveLangLabel}`}
-          aria-label="Set summary language"
-        >
-          <Languages size={18} />
-          <span className="hidden lg:inline">{summaryLanguage.effectiveLangLabel}</span>
-          <ChevronDown size={14} className="text-gray-400" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-auto p-0 border-0 shadow-none bg-transparent"
-      >
-        <LanguagePickerPopover
-          value={summaryLanguage.summaryLang}
-          onChange={(code) => {
-            summaryLanguage.handleLangChange(code);
-            setLangPickerOpen(false);
-          }}
-          onClose={() => setLangPickerOpen(false)}
-          autoSubtitle={summaryLanguage.autoSubtitle}
-        />
-      </PopoverContent>
-    </Popover>
-  );
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -227,13 +193,9 @@ export default function PageContent({
                 onStopGeneration={summaryGeneration.handleStopGeneration}
                 customPrompt={''}
                 summaryStatus={summaryGeneration.summaryStatus}
-                availableTemplates={templates.availableTemplates}
-                selectedTemplate={templates.selectedTemplate}
-                onTemplateSelect={templates.handleTemplateSelection}
                 hasTranscripts={meetingData.transcripts.length > 0}
                 isModelConfigLoading={false}
                 onOpenModelSettings={handleRegisterModalOpen}
-                languageSlot={meetingData.transcripts.length > 0 ? languageSlot : undefined}
               />
             )}
             {!isSummaryLoading && (

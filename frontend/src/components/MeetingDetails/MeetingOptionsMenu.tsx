@@ -129,10 +129,10 @@ export function MeetingOptionsMenu({
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Summary</DropdownMenuLabel>
+
           {showSummaryActions && (
             <>
-              <DropdownMenuLabel>Summary</DropdownMenuLabel>
-
               <DropdownMenuItem
                 onClick={() => {
                   Analytics.trackButtonClick('generate_summary', 'meeting_details');
@@ -158,72 +158,72 @@ export function MeetingOptionsMenu({
                 <Copy className="h-4 w-4" />
                 Copy Summary
               </DropdownMenuItem>
+            </>
+          )}
 
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Languages className="h-4 w-4" />
-                  Summary Language ({languageLabel})
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Languages className="h-4 w-4" />
+              Summary Language ({languageLabel})
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+              <DropdownMenuItem
+                onClick={() => onLanguageChange(null)}
+                title={languageAutoSubtitle}
+                className="flex items-center justify-between gap-2"
+              >
+                <span>Auto</span>
+                {languageValue === null && (
+                  <Check className="h-4 w-4 text-green-600" />
+                )}
+              </DropdownMenuItem>
+              {LANGUAGE_OPTIONS.map((option) => (
+                <DropdownMenuItem
+                  key={option.code}
+                  onClick={() => onLanguageChange(option.code)}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>{option.label}</span>
+                  {languageValue === option.code && (
+                    <Check className="h-4 w-4 text-green-600" />
+                  )}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+
+          <DropdownMenuItem
+            onClick={() => setSettingsDialogOpen(true)}
+          >
+            <Settings className="h-4 w-4" />
+            Summary Settings
+          </DropdownMenuItem>
+
+          {availableTemplates.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <FileText className="h-4 w-4" />
+                Summary Template
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {availableTemplates.map((template) => (
                   <DropdownMenuItem
-                    onClick={() => onLanguageChange(null)}
-                    title={languageAutoSubtitle}
+                    key={template.id}
+                    onClick={() => onTemplateSelect(template.id, template.name)}
+                    title={template.description}
                     className="flex items-center justify-between gap-2"
                   >
-                    <span>Auto</span>
-                    {languageValue === null && (
+                    <span>{template.name}</span>
+                    {selectedTemplate === template.id && (
                       <Check className="h-4 w-4 text-green-600" />
                     )}
                   </DropdownMenuItem>
-                  {LANGUAGE_OPTIONS.map((option) => (
-                    <DropdownMenuItem
-                      key={option.code}
-                      onClick={() => onLanguageChange(option.code)}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span>{option.label}</span>
-                      {languageValue === option.code && (
-                        <Check className="h-4 w-4 text-green-600" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-
-              <DropdownMenuItem
-                onClick={() => setSettingsDialogOpen(true)}
-              >
-                <Settings className="h-4 w-4" />
-                Summary Settings
-              </DropdownMenuItem>
-
-              {availableTemplates.length > 0 && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <FileText className="h-4 w-4" />
-                    Summary Template
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {availableTemplates.map((template) => (
-                      <DropdownMenuItem
-                        key={template.id}
-                        onClick={() => onTemplateSelect(template.id, template.name)}
-                        title={template.description}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span>{template.name}</span>
-                        {selectedTemplate === template.id && (
-                          <Check className="h-4 w-4 text-green-600" />
-                        )}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
-
-              <DropdownMenuSeparator />
-            </>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
           )}
+
+          <DropdownMenuSeparator />
 
           <DropdownMenuLabel>Transcript</DropdownMenuLabel>
           <DropdownMenuItem
