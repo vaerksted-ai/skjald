@@ -82,6 +82,37 @@ impl TranscriptsRepository {
         Ok(meeting_id)
     }
 
+    /// Updates the text of existing transcript segments (e.g. user edits made in the
+    /// transcript editor). Runs all updates in a single transaction so a partial
+    /// failure doesn't leave some segments edited and others not.
+    pub async fn update_transcript_texts(
+        pool: &SqlitePool,
+        updates: &[(String, String)],
+    ) -> Result<(), SqlxError> {
+        let mut conn = pool.acquire().await?;
+        let mut transaction = conn.begin().await?;
+
+        for (id, text) in updates {
+            let result = sqlx::query("UPDATE transcripts SET transcript = ? WHERE id = ?")
+                .bind(text)
+                .bind(id)
+                .execute(&mut *transaction)
+                .await;
+
+            if let Err(e) = result {
+                error!("Failed to update transcript segment {}: {}", id, e);
+                transaction.rollback().await?;
+                return Err(e);
+            }
+        }
+
+        transaction.commit().await?;
+
+        info!("Successfully updated {} transcript segments", updates.len());
+
+        Ok(())
+    }
+
     /// Searches for a query string within the transcripts.
     /// It returns a list of matching transcripts with context.
     pub async fn search_transcripts(
