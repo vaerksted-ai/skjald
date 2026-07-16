@@ -123,8 +123,18 @@ export function SummaryPanel({
 
   return (
     <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
+      <div className="relative pl-[74px] pr-24 pt-6 pb-4 shrink-0">
+        <EditableTitle
+          title={meetingTitle}
+          isEditing={isEditingTitle}
+          onStartEditing={onStartEditTitle}
+          onFinishEditing={onFinishEditTitle}
+          onChange={onTitleChange}
+        />
+        <div className="pointer-events-none absolute left-0 right-0 top-full h-8 z-10 bg-gradient-to-b from-white to-transparent" />
+      </div>
       {isSummaryLoading ? (
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col flex-1 min-h-0">
           {/* Show button group during generation */}
           <div className="flex items-center justify-center pt-8 pb-4">
             <SummaryGeneratorButtonGroup
@@ -152,7 +162,7 @@ export function SummaryPanel({
           </div>
         </div>
       ) : !aiSummary ? (
-        <div className="flex flex-col h-full">
+        <div className="flex flex-col flex-1 min-h-0">
           {/* Centered Summary Generator Button Group when no summary */}
           <div className="flex items-center justify-center gap-2 pt-8 pb-4">
             <SummaryGeneratorButtonGroup
