@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 use log::warn;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_store::StoreExt;
 
 #[cfg(not(target_os = "macos"))]
@@ -139,6 +139,11 @@ pub async fn set_always_show_hud<R: Runtime>(
     } else {
         crate::dictation::hud::hide(&app);
     }
+    // The HUD window is created once at startup and never remounted, so it can't pick up
+    // this preference change on its own - push it live (mirrors
+    // `dictation-default-language-changed`) so the HUD's meeting-badge pin/hover logic
+    // reacts immediately if this is toggled mid-meeting.
+    let _ = app.emit("always-show-hud-changed", always_show);
     Ok(())
 }
 

@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use log::{info, warn};
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
@@ -181,20 +182,40 @@ fn apply_non_activating_style<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 #[cfg(not(target_os = "windows"))]
 fn apply_non_activating_style<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
 
-/// Shows the HUD in its neutral "idle" state - used when the "always show HUD" preference
-/// is enabled, so the overlay stays visible outside of active dictation sessions too.
-pub fn show_idle<R: Runtime>(app: &AppHandle<R>) {
+/// Tracks whether dictation and/or an active meeting recording currently need the HUD
+/// window visible - the two sources are independent (a meeting can be recording while
+/// dictation is idle, or vice versa), so neither can unconditionally show/hide the window
+/// without risking stomping on the other's reason to keep it on screen. `sync_visibility`
+/// below is the single place that reconciles both into one show/hide decision.
+static DICTATION_WANTS_HUD: AtomicBool = AtomicBool::new(false);
+static MEETING_WANTS_HUD: AtomicBool = AtomicBool::new(false);
+
+fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
-        let _ = window.emit("dictation-hud-state", "idle");
-        let _ = window.show();
+        if DICTATION_WANTS_HUD.load(Ordering::SeqCst) || MEETING_WANTS_HUD.load(Ordering::SeqCst) {
+            let _ = window.show();
+        } else {
+            let _ = window.hide();
+        }
     }
 }
 
+/// Shows the HUD in its neutral "idle" state - used when the "always show HUD" preference
+/// is enabled, so the overlay stays visible outside of active dictation sessions too.
+pub fn show_idle<R: Runtime>(app: &AppHandle<R>) {
+    DICTATION_WANTS_HUD.store(true, Ordering::SeqCst);
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.emit("dictation-hud-state", "idle");
+    }
+    sync_visibility(app);
+}
+
 pub fn show_listening<R: Runtime>(app: &AppHandle<R>) {
+    DICTATION_WANTS_HUD.store(true, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
         let _ = window.emit("dictation-hud-state", "listening");
-        let _ = window.show();
     }
+    sync_visibility(app);
 }
 
 /// Switches an already-shown HUD into the hands-free hint state (latched listening -
@@ -213,9 +234,26 @@ pub fn show_transcribing<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Hides the HUD entirely - used when a dictation session finishes and the "always show
-/// HUD" preference is off, so the overlay only appears during an active session.
+/// HUD" preference is off, so the overlay only appears during an active session (or while
+/// a meeting recording still wants it visible, via `sync_visibility` below).
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
+    DICTATION_WANTS_HUD.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
-        let _ = window.hide();
+        // Reset dictation's own state even if the window stays visible because a meeting
+        // is still active, so a stale "transcribing" pill doesn't linger next to the
+        // meeting badge after dictation itself has actually finished.
+        let _ = window.emit("dictation-hud-state", "idle");
     }
+    sync_visibility(app);
+}
+
+/// Tells the HUD whether an active meeting recording wants the window visible,
+/// independent of dictation's own visibility needs (see `DICTATION_WANTS_HUD`/
+/// `MEETING_WANTS_HUD` above). Icon selection, flash timing, and pin/hover behavior are
+/// entirely owned by the frontend (`page.tsx`) - this command's only job is visibility.
+#[tauri::command]
+pub async fn set_meeting_hud_active<R: Runtime>(app: AppHandle<R>, active: bool) -> Result<(), String> {
+    MEETING_WANTS_HUD.store(active, Ordering::SeqCst);
+    sync_visibility(&app);
+    Ok(())
 }
