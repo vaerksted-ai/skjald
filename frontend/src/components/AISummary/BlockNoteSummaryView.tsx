@@ -37,7 +37,7 @@ export interface BlockNoteSummaryViewRef {
 // Format detection helper
 function detectSummaryFormat(data: any): { format: SummaryFormat; data: any } {
   if (!data) {
-    return { format: 'legacy', data: null };
+    return { format: 'blocknote', data: {} };
   }
 
   // Priority 1: BlockNote format (has summary_json)
@@ -62,7 +62,9 @@ function detectSummaryFormat(data: any): { format: SummaryFormat; data: any } {
     return { format: 'legacy', data };
   }
 
-  return { format: 'legacy', data: null };
+  // No recognizable format yet — render an empty, editable BlockNote doc
+  // so the user can write their own notes before any summary exists.
+  return { format: 'blocknote', data: {} };
 }
 
 export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNoteSummaryViewProps>(({
@@ -108,9 +110,9 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     }
   }, [format, data?.markdown, editor]);
 
-  // Set content loaded flag for blocknote format
+  // Set content loaded flag for blocknote format (including a fresh empty draft)
   useEffect(() => {
-    if (format === 'blocknote' && data?.summary_json) {
+    if (format === 'blocknote') {
       // Delay to ensure editor has finished rendering
       setTimeout(() => {
         isContentLoaded.current = true;

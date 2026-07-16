@@ -1047,6 +1047,38 @@ pub async fn api_save_transcript<R: Runtime>(
     }
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TranscriptSegmentUpdate {
+    pub id: String,
+    pub text: String,
+}
+
+/// Persists user edits made to existing transcript segment text (e.g. from the
+/// transcript editor). Structural changes (added/removed/reordered segments) are
+/// not supported here -- only text corrections to segments that already exist.
+#[tauri::command]
+pub async fn api_update_transcript_segments<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    updates: Vec<TranscriptSegmentUpdate>,
+) -> Result<(), String> {
+    log_info!(
+        "api_update_transcript_segments called with {} update(s)",
+        updates.len()
+    );
+
+    let pool = state.db_manager.pool();
+
+    let updates: Vec<(String, String)> = updates.into_iter().map(|u| (u.id, u.text)).collect();
+
+    TranscriptsRepository::update_transcript_texts(pool, &updates)
+        .await
+        .map_err(|e| {
+            log_error!("Failed to update transcript segments: {}", e);
+            format!("Failed to update transcript segments: {}", e)
+        })
+}
+
 /// Opens the meeting's recording folder in the system file explorer
 #[tauri::command]
 pub async fn open_meeting_folder<R: Runtime>(

@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Mic, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, FileText, Mic, Search, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { ConfirmationModal } from '@/components/ConfirmationModel/confirmation-modal';
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
 
 interface MeetingSummary {
   id: string;
@@ -31,6 +32,12 @@ const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'meetings', label: 'Meetings' },
   { key: 'dictations', label: 'Dictations' },
 ];
+
+const SEARCH_PLACEHOLDERS: Record<FilterKey, string> = {
+  all: 'Search meetings and dictations...',
+  meetings: 'Search meetings...',
+  dictations: 'Search dictations...',
+};
 
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -59,6 +66,9 @@ export default function TranscriptsPage() {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const loadItems = useCallback(async () => {
     setIsLoading(true);
@@ -106,10 +116,19 @@ export default function TranscriptsPage() {
   }, [loadItems]);
 
   const filteredItems = useMemo(() => {
-    if (filter === 'meetings') return items.filter((item) => item.kind === 'meeting');
-    if (filter === 'dictations') return items.filter((item) => item.kind === 'dictation');
-    return items;
-  }, [items, filter]);
+    let result = items;
+    if (filter === 'meetings') result = result.filter((item) => item.kind === 'meeting');
+    if (filter === 'dictations') result = result.filter((item) => item.kind === 'dictation');
+
+    const query = searchQuery.trim().toLowerCase();
+    if (query) {
+      result = result.filter((item) =>
+        (item.kind === 'meeting' ? item.title : item.text).toLowerCase().includes(query)
+      );
+    }
+
+    return result;
+  }, [items, filter, searchQuery]);
 
   const toggleExpanded = (id: string) => {
     setExpandedIds((prev) => {
@@ -144,44 +163,83 @@ export default function TranscriptsPage() {
       {/* Fixed Header */}
       <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200">
         <div className="max-w-4xl mx-auto px-8 py-6">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => router.back()}
-              className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" />
-              <span>Back</span>
-            </button>
-            <h1 className="text-3xl font-bold">Transcripts</h1>
-          </div>
+          <h1 className="text-3xl font-bold">Transcripts</h1>
         </div>
       </div>
 
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-4xl mx-auto p-8 pt-6">
-          {/* Filter pills */}
-          <div className="flex items-center gap-2 mb-6">
-            {FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setFilter(f.key)}
-                className={`px-4 py-1.5 text-sm font-medium rounded-full transition-colors ${
-                  filter === f.key
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+          {/* Filter pills + search */}
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-2">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setFilter(f.key)}
+                  className={`px-4 py-1.5 text-sm font-medium rounded-full transition-colors ${
+                    filter === f.key
+                      ? 'bg-white shadow-sm text-gray-900'
+                      : 'text-gray-600 hover:bg-white hover:shadow-sm'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              className="flex items-center"
+              onMouseEnter={() => setSearchOpen(true)}
+              onMouseLeave={() => {
+                if (!searchQuery) setSearchOpen(false);
+              }}
+            >
+              <div
+                className={`overflow-hidden transition-all duration-200 ${
+                  searchOpen ? 'w-56 mr-1' : 'w-0 mr-0'
                 }`}
               >
-                {f.label}
+                <InputGroup className="h-7 w-56 border-0 shadow-none has-[[data-slot=input-group-control]:focus-visible]:ring-0">
+                  <InputGroupInput
+                    ref={searchInputRef}
+                    placeholder={SEARCH_PLACEHOLDERS[filter]}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onBlur={() => {
+                      if (!searchQuery) setSearchOpen(false);
+                    }}
+                    className="text-xs placeholder:text-xs"
+                  />
+                  {searchQuery && (
+                    <InputGroupAddon align="inline-end" className="py-1 pr-2">
+                      <InputGroupButton size="icon-xs" onClick={() => setSearchQuery('')}>
+                        <X className="w-3.5 h-3.5" />
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  )}
+                </InputGroup>
+              </div>
+              <button
+                onClick={() => {
+                  setSearchOpen(true);
+                  requestAnimationFrame(() => searchInputRef.current?.focus());
+                }}
+                aria-label="Search"
+                className="flex-shrink-0 p-1.5 rounded-md hover:bg-gray-200 text-gray-500 transition-colors"
+              >
+                <Search className="w-4 h-4" />
               </button>
-            ))}
+            </div>
           </div>
 
           {isLoading ? (
             <div className="text-center text-gray-500 py-12">Loading...</div>
           ) : filteredItems.length === 0 ? (
             <div className="text-center text-gray-500 py-12">
-              No {filter === 'all' ? 'transcripts' : filter} yet.
+              {searchQuery.trim()
+                ? 'No results match your search.'
+                : `No ${filter === 'all' ? 'transcripts' : filter} yet.`}
             </div>
           ) : (
             <div className="space-y-2">
@@ -191,13 +249,11 @@ export default function TranscriptsPage() {
                     <div
                       key={`meeting-${item.id}`}
                       onClick={() => router.push(`/meeting-details?id=${item.id}`)}
-                      className="flex items-center gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3 cursor-pointer hover:bg-gray-50 transition-colors"
+                      className="flex items-center gap-3 rounded-lg px-4 py-1 cursor-pointer hover:bg-white hover:shadow-sm transition-colors"
                     >
-                      <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-blue-100">
-                        <FileText className="w-4 h-4 text-blue-600" />
-                      </div>
+                      <FileText className="w-4 h-4 text-gray-500 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <p className="font-medium text-gray-900 truncate">{item.title}</p>
+                        <p className="text-sm font-medium text-gray-900 truncate">{item.title}</p>
                         <p className="text-xs text-gray-500">{formatTimestamp(item.timestamp)}</p>
                       </div>
                     </div>
@@ -211,14 +267,12 @@ export default function TranscriptsPage() {
                   <div
                     key={`dictation-${item.id}`}
                     onClick={() => toggleExpanded(item.id)}
-                    className="bg-white border border-gray-200 rounded-lg px-4 py-3 cursor-pointer hover:bg-gray-50 transition-colors"
+                    className="rounded-lg px-4 py-1 cursor-pointer hover:bg-white hover:shadow-sm transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-purple-100">
-                        <Mic className="w-4 h-4 text-purple-600" />
-                      </div>
+                      <Mic className="w-4 h-4 text-gray-500 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <p className={`text-gray-900 ${isExpanded ? 'whitespace-pre-wrap break-words' : 'truncate'}`}>
+                        <p className={`text-sm text-gray-900 ${isExpanded ? 'whitespace-pre-wrap break-words' : 'truncate'}`}>
                           {item.text}
                         </p>
                         <p className="text-xs text-gray-500">
