@@ -562,7 +562,7 @@ const Sidebar: React.FC = () => {
           }`}
       >
         {/*  Header with traffic light spacing */}
-        <div className="flex-shrink-0 h-22 flex items-center">
+        <div className="flex-shrink-0 pt-3 flex items-start">
 
           {/* Title container */}
 
@@ -570,7 +570,7 @@ const Sidebar: React.FC = () => {
 
           <div className="flex-1">
             {!isCollapsed ? (
-              <div className="p-3">
+              <div className="pl-6 pr-3">
                 <div className="flex items-center justify-between">
                   <Logo isCollapsed={isCollapsed} className="mb-0" />
                   <button
@@ -612,7 +612,7 @@ const Sidebar: React.FC = () => {
               <>
                 <div
                   onClick={() => router.push('/')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-2 rounded-lg cursor-pointer"
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-1 rounded-lg cursor-pointer"
                 >
                   <Home className="w-4 h-4 mr-2" />
                   <span>Home</span>
@@ -626,7 +626,7 @@ const Sidebar: React.FC = () => {
                 </div>
               </>
             ) : (
-              <div className="flex flex-col items-center space-y-2 mt-2">
+              <div className="flex flex-col items-center space-y-2 mt-1">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
