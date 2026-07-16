@@ -152,3 +152,57 @@ pub struct DictationEntry {
     pub created_at: String,
     pub duration_ms: Option<i64>,
 }
+
+/// A registered outbound webhook endpoint. `event_types` is a JSON array of
+/// event-type strings (e.g. `["transcription.completed"]`); the dispatcher
+/// fetches all enabled rows and filters in Rust rather than joining a
+/// separate event-type table.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct Webhook {
+    pub id: String,
+    pub url: String,
+    /// Never sent to the frontend after creation except via explicit reveal/regenerate flows.
+    pub secret: String,
+    pub description: Option<String>,
+    pub event_types: String,
+    pub enabled: bool,
+    pub payload_mode: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// A single delivery attempt log entry for a webhook event, including retry
+/// bookkeeping (`attempt_count`/`next_retry_at`) so a crashed app can resume
+/// pending deliveries on next startup.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct WebhookDelivery {
+    pub id: String,
+    pub webhook_id: String,
+    pub event_type: String,
+    pub payload: String,
+    pub payload_mode: String,
+    pub status: String,
+    pub attempt_count: i64,
+    pub max_attempts: i64,
+    pub next_retry_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_error: Option<String>,
+    pub response_status_code: Option<i64>,
+    pub response_body_snippet: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+    pub delivered_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Single-row settings for the inbound local REST API (loopback-only, API-key
+/// gated). Kept separate from the general `settings` table since this is a
+/// distinct, security-sensitive concern checked on every inbound request.
+/// `hashed_api_key` is a SHA-256 hash — the plaintext key is shown to the user
+/// exactly once at generation time and never persisted or returned again.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct LocalApiSettings {
+    pub id: String,
+    pub enabled: bool,
+    pub port: i64,
+    pub hashed_api_key: Option<String>,
+    pub key_created_at: Option<chrono::DateTime<chrono::Utc>>,
+}

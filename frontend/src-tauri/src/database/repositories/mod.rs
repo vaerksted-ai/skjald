@@ -1,7 +1,10 @@
 pub mod dictation;
 pub mod dictionary;
+pub mod local_api_settings;
 pub mod meeting;
 pub mod setting;
 pub mod summary;
 pub mod transcript;
 pub mod transcript_chunk;
+pub mod webhook;
+pub mod webhook_delivery;

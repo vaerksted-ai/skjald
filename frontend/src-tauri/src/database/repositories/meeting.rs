@@ -108,6 +108,28 @@ impl MeetingsRepository {
         }
     }
 
+    /// Paginated meetings listing (`get_meetings` above has no pagination),
+    /// used by the local API's `GET /api/v1/meetings` route.
+    pub async fn get_meetings_paginated(
+        pool: &SqlitePool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<(Vec<MeetingModel>, i64), SqlxError> {
+        let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meetings")
+            .fetch_one(pool)
+            .await?;
+
+        let meetings = sqlx::query_as::<_, MeetingModel>(
+            "SELECT id, title, created_at, updated_at, folder_path FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+        )
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(pool)
+        .await?;
+
+        Ok((meetings, total.0))
+    }
+
     /// Get meeting metadata without transcripts (for pagination)
     pub async fn get_meeting_metadata(
         pool: &SqlitePool,

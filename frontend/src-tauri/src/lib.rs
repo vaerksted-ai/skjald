@@ -52,11 +52,13 @@ pub mod openai;
 pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
+pub mod local_api;
 pub mod parakeet_engine;
 pub mod state;
 pub mod summary;
 pub mod tray;
 pub mod utils;
+pub mod webhooks;
 pub mod whisper_engine;
 
 use audio::{list_audio_devices, AudioDevice, trigger_audio_permission};
@@ -425,6 +427,7 @@ pub fn run() {
         .manage(audio::init_system_audio_state())
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .manage(meeting_detector::new_state())
+        .manage(local_api::state::LocalApiRuntimeState::default())
         .setup(|_app| {
             log::info!("Application setup complete");
 
@@ -506,6 +509,20 @@ pub fn run() {
                 database::setup::initialize_database_on_startup(&_app.handle()).await
             })
             .expect("Failed to initialize database");
+
+            // Resume any webhook deliveries left pending from a previous session
+            // (crash-safe retry resume). No-op on first launch, where AppState
+            // isn't managed yet until onboarding completes.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
+            }
+
+            // Resume the local API server if it was left enabled from a previous
+            // session. No-op on first launch, before AppState is managed.
+            let app_handle_for_local_api = _app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                local_api::commands::maybe_autostart(&app_handle_for_local_api).await;
+            });
 
             // Initialize bundled templates directory for dynamic template discovery
             log::info!("Initializing bundled templates directory...");
@@ -799,6 +816,22 @@ pub fn run() {
             audio::import::start_import_audio_command,
             audio::import::cancel_import_command,
             audio::import::is_import_in_progress_command,
+            // Webhook commands
+            webhooks::commands::api_create_webhook,
+            webhooks::commands::api_list_webhooks,
+            webhooks::commands::api_update_webhook,
+            webhooks::commands::api_delete_webhook,
+            webhooks::commands::api_toggle_webhook,
+            webhooks::commands::api_regenerate_webhook_secret,
+            webhooks::commands::api_send_test_webhook_ping,
+            webhooks::commands::api_list_webhook_deliveries,
+            webhooks::commands::api_retry_webhook_delivery,
+            // Local API commands
+            local_api::commands::api_get_local_api_status,
+            local_api::commands::api_enable_local_api,
+            local_api::commands::api_disable_local_api,
+            local_api::commands::api_set_local_api_port,
+            local_api::commands::api_regenerate_local_api_key,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
