@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
+import { invoke } from '@tauri-apps/api/core';
 import { RecordingControls } from '@/components/RecordingControls';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
@@ -12,11 +13,16 @@ import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
+import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
+import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
+import { ModelConfig } from '@/components/ModelSettingsModal';
 import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
+import { useDraftNotes } from '@/hooks/useDraftNotes';
+import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
@@ -27,10 +33,12 @@ export default function Home() {
   const [isRecording, setIsRecordingState] = useState(false);
   const [barHeights, setBarHeights] = useState(['58%', '76%', '58%']);
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(true);
+  const recordingStartRef = useRef<string>(new Date().toISOString());
 
   // Use contexts for state management
-  const { meetingTitle } = useTranscripts();
-  const { transcriptModelConfig, selectedDevices } = useConfig();
+  const { meetingTitle, setMeetingTitle, transcripts, copyTranscript } = useTranscripts();
+  const { transcriptModelConfig, selectedDevices, modelConfig, setModelConfig } = useConfig();
   const recordingState = useRecordingState();
 
   // Extract status from global state
@@ -43,10 +51,15 @@ export default function Home() {
   const { isRecordingDisabled, setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
   const { handleRecordingStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
 
+  // Draft notes editor (local-only state until the meeting is saved to SQLite)
+  const draftNotes = useDraftNotes();
+  const templates = useTemplates();
+
   // Get handleRecordingStop function and setIsStopping (state comes from global context)
-  const { handleRecordingStop, setIsStopping } = useRecordingStop(
+  const { handleRecordingStop, setIsStopping, savedMeetingId, savedMeetingFolderPath } = useRecordingStop(
     setIsRecordingState,
-    setIsRecordingDisabled
+    setIsRecordingDisabled,
+    draftNotes.getDraftNotes
   );
 
   // Recovery hook
@@ -188,6 +201,47 @@ export default function Home() {
 
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
+  const isTranscriptionComplete = status === RecordingStatus.COMPLETED;
+
+  // Synthesized meeting object for SummaryPanel/MeetingOptionsMenu - there's no
+  // real SQLite row until the recording stops and saves.
+  const meeting = {
+    id: savedMeetingId || 'draft',
+    title: meetingTitle,
+    created_at: recordingStartRef.current,
+  };
+
+  const handleOpenMeetingFolder = async () => {
+    if (!savedMeetingId) return;
+    try {
+      await invoke('open_meeting_folder', { meetingId: savedMeetingId });
+    } catch (error) {
+      console.error('Failed to open meeting folder:', error);
+      toast.error('Failed to open recording folder');
+    }
+  };
+
+  // Save model config to backend database and sync via event
+  const handleSaveModelConfig = async (config?: ModelConfig) => {
+    if (!config) return;
+    try {
+      await invoke('api_save_model_config', {
+        provider: config.provider,
+        model: config.model,
+        whisperModel: config.whisperModel,
+        apiKey: config.apiKey ?? null,
+        ollamaEndpoint: config.ollamaEndpoint ?? null,
+      });
+
+      const { emit } = await import('@tauri-apps/api/event');
+      await emit('model-config-updated', config);
+
+      toast.success('Model settings saved successfully');
+    } catch (error) {
+      console.error('Failed to save model config:', error);
+      toast.error('Failed to save model settings');
+    }
+  };
 
   return (
     <motion.div
@@ -213,11 +267,62 @@ export default function Home() {
         onLoadPreview={loadMeetingTranscripts}
       />
       <div className="flex flex-1 overflow-hidden">
-        <TranscriptPanel
-          isProcessingStop={isProcessingStop}
-          isStopping={isStopping}
-          showModal={showModal}
-        />
+        <div className="relative flex-1 min-w-0 flex flex-col">
+          <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+            <MeetingOptionsMenu
+              transcriptCount={transcripts.length}
+              onCopyTranscript={copyTranscript}
+              onOpenMeetingFolder={handleOpenMeetingFolder}
+              meetingId={savedMeetingId ?? undefined}
+              meetingFolderPath={savedMeetingFolderPath}
+              showTranscript={showTranscript}
+              onToggleTranscript={() => setShowTranscript(v => !v)}
+              showTranscriptActions={isTranscriptionComplete}
+              showSummaryActions={false}
+              showSummaryGroup={isTranscriptionComplete}
+              modelConfig={modelConfig}
+              setModelConfig={setModelConfig}
+              onSaveModelConfig={handleSaveModelConfig}
+              onGenerateSummary={async () => { }}
+              customPrompt={''}
+              availableTemplates={templates.availableTemplates}
+              selectedTemplate={templates.selectedTemplate}
+              onTemplateSelect={templates.handleTemplateSelection}
+              isModelConfigLoading={false}
+              onCopySummary={async () => { }}
+              hasSummary={false}
+              languageValue={null}
+              languageLabel="Auto"
+              onLanguageChange={() => { }}
+            />
+          </div>
+          <SummaryPanel
+            meeting={meeting}
+            meetingTitle={meetingTitle}
+            onTitleChange={setMeetingTitle}
+            isEditingTitle={draftNotes.isEditingTitle}
+            onStartEditTitle={draftNotes.onStartEditTitle}
+            onFinishEditTitle={draftNotes.onFinishEditTitle}
+            summaryRef={draftNotes.blockNoteSummaryRef}
+            aiSummary={null}
+            summaryStatus="idle"
+            onSaveSummary={draftNotes.onSaveSummary}
+            onSummaryChange={draftNotes.onSummaryChange}
+            onDirtyChange={draftNotes.onDirtyChange}
+            summaryError={null}
+            onRegenerateSummary={draftNotes.onRegenerateSummary}
+            getSummaryStatusMessage={draftNotes.getSummaryStatusMessage}
+          />
+        </div>
+
+        {showTranscript && (
+          <TranscriptPanel
+            isProcessingStop={isProcessingStop}
+            isStopping={isStopping}
+            showModal={showModal}
+            onClose={() => setShowTranscript(false)}
+          />
+        )}
 
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
         {(hasMicrophone || isRecording) &&
