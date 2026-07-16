@@ -14,10 +14,10 @@ const Info = React.forwardRef<HTMLButtonElement, InfoProps>(({ isCollapsed }, re
       <DialogTrigger asChild>
         <button
           ref={ref}
-          className={`flex items-center mb-2 cursor-pointer border-none transition-colors ${
+          className={`flex items-center mb-0.5 cursor-pointer border-none transition-colors ${
             isCollapsed
               ? "justify-center bg-transparent p-2 hover:bg-gray-100 rounded-lg"
-              : "w-full px-3 py-2 mt-1 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg"
+              : "w-full px-3 py-1.5 mt-0.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg"
           }`}
           title="About Skjald"
         >

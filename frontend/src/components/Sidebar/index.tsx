@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { ChevronDown, ChevronRight, Settings, ChevronLeftCircle, ChevronRightCircle, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, Settings, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -11,7 +11,7 @@ import { SettingTabs } from '../SettingTabs';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
@@ -84,15 +84,6 @@ const Sidebar: React.FC = () => {
     currentTitle: ''
   });
   const [editingTitle, setEditingTitle] = useState<string>('');
-
-  // Ensure 'meetings' folder is always expanded
-  useEffect(() => {
-    if (!expandedFolders.has('meetings')) {
-      const newExpanded = new Set(expandedFolders);
-      newExpanded.add('meetings');
-      setExpandedFolders(newExpanded);
-    }
-  }, [expandedFolders]);
 
   // useEffect(() => {
   //   if (settingsSaveSuccess !== null) {
@@ -444,107 +435,6 @@ const Sidebar: React.FC = () => {
     };
   }, []);
 
-  const renderCollapsedIcons = () => {
-    if (!isCollapsed) return null;
-
-    const isHomePage = pathname === '/';
-    const isMeetingPage = pathname?.includes('/meeting-details');
-    const isSettingsPage = pathname === '/settings';
-
-    return (
-      <TooltipProvider>
-        <div className="flex flex-col items-center space-y-4 mt-4">
-          <Logo isCollapsed={isCollapsed} />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => router.push('/')}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isHomePage ? 'bg-gray-100' : 'hover:bg-gray-100'
-                  }`}
-              >
-                <Home className="w-5 h-5 text-gray-600" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              <p>Home</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={handleRecordingToggle}
-                disabled={isRecording}
-                className={`p-2 ${isRecording ? 'bg-red-500 cursor-not-allowed' : 'bg-red-500 hover:bg-red-600'} rounded-full transition-colors duration-150 shadow-sm`}
-              >
-                {isRecording ? (
-                  <Square className="w-5 h-5 text-white" />
-                ) : (
-                  <Mic className="w-5 h-5 text-white" />
-                )}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              <p>{isRecording ? "Recording in progress..." : "Start Recording"}</p>
-            </TooltipContent>
-          </Tooltip>
-
-          {betaFeatures.importAndRetranscribe && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={() => openImportDialog()}
-                  className="p-2 rounded-lg transition-colors duration-150 hover:bg-blue-100 bg-blue-50"
-                >
-                  <Upload className="w-5 h-5 text-blue-600" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <p>Import Audio</p>
-              </TooltipContent>
-            </Tooltip>
-          )}
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => {
-                  if (isCollapsed) toggleCollapse();
-                  toggleFolder('meetings');
-                }}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isMeetingPage ? 'bg-gray-100' : 'hover:bg-gray-100'
-                  }`}
-              >
-                <NotebookPen className="w-5 h-5 text-gray-600" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              <p>Meeting Notes</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                onClick={() => router.push('/settings')}
-                className={`p-2 rounded-lg transition-colors duration-150 ${isSettingsPage ? 'bg-gray-100' : 'hover:bg-gray-100'
-                  }`}
-              >
-                <Settings className="w-5 h-5 text-gray-600" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              <p>Settings</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Info isCollapsed={isCollapsed} />
-        </div>
-      </TooltipProvider>
-    );
-  };
-
   // Find matching transcript snippet for a meeting item
   const findMatchingSnippet = (itemId: string) => {
     if (!searchQuery.trim() || !searchResults.length) return null;
@@ -553,7 +443,7 @@ const Sidebar: React.FC = () => {
 
   const renderItem = (item: SidebarItem, depth = 0) => {
     const isExpanded = expandedFolders.has(item.id);
-    const paddingLeft = `${depth * 12 + 12}px`;
+    const paddingLeft = `${depth * 12}px`;
     const isActive = item.type === 'file' && currentMeeting?.id === item.id;
     const isMeetingItem = item.id.includes('-') && !item.id.startsWith('intro-call');
 
@@ -568,7 +458,7 @@ const Sidebar: React.FC = () => {
         <div
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
-            : `px-3 py-1.5 my-0.5 rounded-md text-xs ${isActive ? 'bg-blue-100 text-blue-700 font-medium' :
+            : `px-2 py-1 my-px rounded-md text-xs ${isActive ? 'bg-blue-100 text-blue-700 font-medium' :
               hasTranscriptMatch ? 'bg-yellow-50' : 'hover:bg-gray-50'
             } cursor-pointer`
             }`}
@@ -607,8 +497,8 @@ const Sidebar: React.FC = () => {
             <div className="flex flex-col w-full">
               <div className="flex items-center w-full">
                 {!isMeetingItem && (
-                  <div className="flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-full mr-1.5 bg-blue-100">
-                    <Plus className="w-3 h-3 text-blue-600" />
+                  <div className="flex-shrink-0 flex items-center justify-center w-4 h-4 rounded-full mr-1 bg-blue-100">
+                    <Plus className="w-2.5 h-2.5 text-blue-600" />
                   </div>
                 )}
                 <div
@@ -621,7 +511,7 @@ const Sidebar: React.FC = () => {
                   {item.title}
                 </div>
                 {isMeetingItem && (
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                  <div className="flex items-center gap-1 w-0 group-hover:w-12 shrink-0 overflow-hidden opacity-0 group-hover:opacity-100 transition-all duration-150">
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -666,21 +556,8 @@ const Sidebar: React.FC = () => {
 
   return (
     <div className="fixed top-0 left-0 h-screen z-40">
-      {/* Floating collapse button */}
-      <button
-        onClick={toggleCollapse}
-        className="absolute -right-6 top-20 z-50 p-1 bg-white hover:bg-gray-100 rounded-full shadow-lg border"
-        style={{ transform: 'translateX(50%)' }}
-      >
-        {isCollapsed ? (
-          <ChevronRightCircle className="w-6 h-6" />
-        ) : (
-          <ChevronLeftCircle className="w-6 h-6" />
-        )}
-      </button>
-
       <div
-        className={`h-screen bg-white border-r shadow-sm flex flex-col transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'
+        className={`h-screen bg-white border-r shadow-sm flex flex-col overflow-x-hidden transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'
           }`}
       >
         {/*  Header with traffic light spacing */}
@@ -691,32 +568,60 @@ const Sidebar: React.FC = () => {
 
 
           <div className="flex-1">
-            {!isCollapsed && (
+            {!isCollapsed ? (
               <div className="p-3">
-                {/* <span className="text-lg text-center border rounded-full bg-blue-50 border-white font-semibold text-gray-700 mb-2 block items-center">
-                  <span>Skjald</span>
-                </span> */}
-                <Logo isCollapsed={isCollapsed} />
+                <div className="flex items-center justify-between mb-2">
+                  <Logo isCollapsed={isCollapsed} className="mb-0" />
+                  <button
+                    onClick={toggleCollapse}
+                    className="p-1 rounded-full hover:bg-gray-100 transition-colors flex-shrink-0"
+                    aria-label="Collapse sidebar"
+                    title="Collapse sidebar"
+                  >
+                    <ChevronLeft className="w-5 h-5 text-gray-600" />
+                  </button>
+                </div>
 
                 <div className="relative mb-1">
-                  <InputGroup >
-                    <InputGroupInput placeholder='Search meetings...' value={searchQuery}
+                  <InputGroup className="h-7">
+                    <InputGroupInput
+                      placeholder='Search meetings...'
+                      value={searchQuery}
                       onChange={(e) => handleSearchChange(e.target.value)}
+                      className="text-xs placeholder:text-xs"
                     />
-                    <InputGroupAddon>
-                      <SearchIcon />
+                    <InputGroupAddon className="py-1 pl-2">
+                      <SearchIcon className="w-3.5 h-3.5" />
                     </InputGroupAddon>
                     {searchQuery &&
-                      <InputGroupAddon align={'inline-end'}>
+                      <InputGroupAddon align={'inline-end'} className="py-1 pr-2">
                         <InputGroupButton
+                          size="icon-xs"
                           onClick={() => handleSearchChange('')}
                         >
-                          <X />
+                          <X className="w-3.5 h-3.5" />
                         </InputGroupButton>
                       </InputGroupAddon>
                     }
                   </InputGroup>
                 </div>
+              </div>
+            ) : (
+              <div className="flex justify-center">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={toggleCollapse}
+                      className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
+                      aria-label="Expand sidebar"
+                    >
+                      <ChevronRight className="w-5 h-5 text-gray-600" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>Expand sidebar</p>
+                  </TooltipContent>
+                </Tooltip>
               </div>
             )}
           </div>
@@ -726,42 +631,81 @@ const Sidebar: React.FC = () => {
         <div className="flex-1 flex flex-col min-h-0">
           {/* Fixed navigation items */}
           <div className="flex-shrink-0">
-            {!isCollapsed && (
-              <div
-                onClick={() => router.push('/')}
-                className="flex items-center px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-3 rounded-lg cursor-pointer"
-              >
-                <Home className="w-4 h-4 mr-2" />
-                <span>Home</span>
-              </div>
-            )}
-            {!isCollapsed && (
-              <div
-                onClick={() => router.push('/transcripts')}
-                className="flex items-center px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-1 rounded-lg cursor-pointer"
-              >
-                <FileText className="w-4 h-4 mr-2" />
-                <span>Transcripts</span>
+            {!isCollapsed ? (
+              <>
+                <div
+                  onClick={() => router.push('/')}
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-2 rounded-lg cursor-pointer"
+                >
+                  <Home className="w-4 h-4 mr-2" />
+                  <span>Home</span>
+                </div>
+                <div
+                  onClick={() => router.push('/transcripts')}
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-0.5 rounded-lg cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 mr-2" />
+                  <span>Transcripts</span>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-col items-center space-y-2 mt-2">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => router.push('/')}
+                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                        }`}
+                    >
+                      <Home className="w-4 h-4 text-gray-600" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>Home</p>
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => router.push('/transcripts')}
+                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/transcripts' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                        }`}
+                    >
+                      <FileText className="w-4 h-4 text-gray-600" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>Transcripts</p>
+                  </TooltipContent>
+                </Tooltip>
               </div>
             )}
           </div>
 
           {/* Content area */}
           <div className="flex-1 flex flex-col min-h-0">
-            {renderCollapsedIcons()}
             {/* Meeting Notes folder header - fixed */}
             {!isCollapsed && (
               <div className="flex-shrink-0">
                 {filteredSidebarItems.filter(item => item.type === 'folder').map(item => (
                   <div key={item.id}>
                     <div
-                      className="flex items-center transition-all duration-150 px-3 py-2 text-sm font-medium text-gray-700 mx-3 mt-3 rounded-lg"
+                      onClick={() => toggleFolder(item.id)}
+                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-0.5 rounded-lg cursor-pointer"
                     >
                       <NotebookPen className="w-4 h-4 mr-2 text-gray-600" />
                       <span>{item.title}</span>
                       {searchQuery && item.id === 'meetings' && isSearching && (
                         <span className="ml-2 text-xs text-blue-500 animate-pulse">Searching...</span>
                       )}
+                      <div className="ml-auto">
+                        {expandedFolders.has(item.id) ? (
+                          <ChevronDown className="w-4 h-4 text-gray-500" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 text-gray-500" />
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -784,13 +728,12 @@ const Sidebar: React.FC = () => {
         </div>
 
         {/* Footer */}
-        {!isCollapsed && (
-
-          <div className="flex-shrink-0 p-2 border-t border-gray-100">
+        {!isCollapsed ? (
+          <div className="flex-shrink-0 p-1.5 border-t border-gray-100">
             <button
               onClick={handleRecordingToggle}
               disabled={isRecording}
-              className={`w-full flex items-center px-3 py-2 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-gray-400 cursor-not-allowed' : 'text-gray-700 hover:bg-gray-100 cursor-pointer'}`}
+              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-gray-400 cursor-not-allowed' : 'text-gray-700 hover:bg-gray-100 cursor-pointer'}`}
             >
               {isRecording ? (
                 <>
@@ -808,7 +751,7 @@ const Sidebar: React.FC = () => {
             {betaFeatures.importAndRetranscribe && (
               <button
                 onClick={() => openImportDialog()}
-                className="w-full flex items-center px-3 py-2 mt-1 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
               >
                 <Upload className="w-4 h-4 mr-2" />
                 <span>Import Audio</span>
@@ -817,15 +760,69 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => router.push('/settings')}
-              className="w-full flex items-center px-3 py-2 mt-1 mb-1 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+              className="w-full flex items-center px-3 py-1.5 mt-0.5 mb-0.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4 mr-2" />
               <span>Settings</span>
             </button>
             <Info isCollapsed={isCollapsed} />
-            <div className="w-full flex items-center justify-center px-3 py-1 text-xs text-gray-400">
+            <div className="w-full flex items-center justify-center px-3 py-0.5 text-xs text-gray-400">
               v0.4.0
             </div>
+          </div>
+        ) : (
+          <div className="flex-shrink-0 py-2 border-t border-gray-100 flex flex-col items-center space-y-2">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={handleRecordingToggle}
+                  disabled={isRecording}
+                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-gray-400 cursor-not-allowed' : 'text-gray-600 hover:bg-gray-100 cursor-pointer'}`}
+                >
+                  {isRecording ? (
+                    <Square className="w-4 h-4" />
+                  ) : (
+                    <Mic className="w-4 h-4" />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <p>{isRecording ? "Recording in progress..." : "Start Recording"}</p>
+              </TooltipContent>
+            </Tooltip>
+
+            {betaFeatures.importAndRetranscribe && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => openImportDialog()}
+                    className="p-2 rounded-lg transition-colors duration-150 hover:bg-gray-100"
+                  >
+                    <Upload className="w-4 h-4 text-gray-600" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  <p>Import Audio</p>
+                </TooltipContent>
+              </Tooltip>
+            )}
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => router.push('/settings')}
+                  className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/settings' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                    }`}
+                >
+                  <Settings className="w-4 h-4 text-gray-600" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <p>Settings</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <Info isCollapsed={isCollapsed} />
           </div>
         )}
       </div>
