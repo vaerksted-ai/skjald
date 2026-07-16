@@ -590,7 +590,7 @@ export function DictationSettings() {
           description="Keep the dictation status bar visible even when you're not actively dictating"
           control={
             <Switch
-              checked={appPrefs?.always_show_hud ?? false}
+              checked={appPrefs?.always_show_hud ?? true}
               onCheckedChange={handleAlwaysShowHudChange}
               disabled={!appPrefs}
             />

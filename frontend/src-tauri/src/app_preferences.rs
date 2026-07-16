@@ -23,7 +23,7 @@ impl Default for AppPreferences {
     fn default() -> Self {
         Self {
             launch_at_startup: false,
-            always_show_hud: false,
+            always_show_hud: true,
             show_in_dock: true,
             auto_add_to_dictionary: true,
             // Background window-polling is privacy-adjacent, so this stays opt-in rather
