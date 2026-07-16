@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { Copy, Save, Loader2, Search, FolderOpen } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 
@@ -25,65 +26,76 @@ export function SummaryUpdaterButtonGroup({
   hasSummary
 }: SummaryUpdaterButtonGroupProps) {
   return (
-    <ButtonGroup>
-      {/* Save button */}
-      <Button
-        variant="outline"
-        size="sm"
-        className={`${isDirty ? 'bg-green-200' : ""}`}
-        title={isSaving ? "Saving" : "Save Changes"}
-        onClick={() => {
-          Analytics.trackButtonClick('save_changes', 'meeting_details');
-          onSave();
-        }}
-        disabled={isSaving}
-      >
-        {isSaving ? (
-          <>
-            <Loader2 className="animate-spin" />
-            <span className="hidden lg:inline">Saving...</span>
-          </>
-        ) : (
-          <>
-            <Save />
-            <span className="hidden lg:inline">Save</span>
-          </>
-        )}
-      </Button>
+    <TooltipProvider>
+      <ButtonGroup>
+        {/* Save button */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className={`${isDirty ? 'bg-green-200' : ""}`}
+              aria-label={isSaving ? "Saving" : "Save Changes"}
+              onClick={() => {
+                Analytics.trackButtonClick('save_changes', 'meeting_details');
+                onSave();
+              }}
+              disabled={isSaving}
+            >
+              {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>{isSaving ? "Saving..." : "Save Changes"}</p>
+          </TooltipContent>
+        </Tooltip>
 
-      {/* Copy button */}
-      <Button
-        variant="outline"
-        size="sm"
-        title="Copy Summary"
-        onClick={() => {
-          Analytics.trackButtonClick('copy_summary', 'meeting_details');
-          onCopy();
-        }}
-        disabled={!hasSummary}
-        className="cursor-pointer"
-      >
-        <Copy />
-        <span className="hidden lg:inline">Copy</span>
-      </Button>
+        {/* Copy button */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Copy Summary"
+              onClick={() => {
+                Analytics.trackButtonClick('copy_summary', 'meeting_details');
+                onCopy();
+              }}
+              disabled={!hasSummary}
+              className="cursor-pointer"
+            >
+              <Copy />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            <p>Copy Summary</p>
+          </TooltipContent>
+        </Tooltip>
 
-      {/* Find button */}
-      {/* {onFind && (
-        <Button
-          variant="outline"
-          size="sm"
-          title="Find in Summary"
-          onClick={() => {
-            Analytics.trackButtonClick('find_in_summary', 'meeting_details');
-            onFind();
-          }}
-          disabled={!hasSummary}
-          className="cursor-pointer"
-        >
-          <Search />
-          <span className="hidden lg:inline">Find</span>
-        </Button>
-      )} */}
-    </ButtonGroup>
+        {/* Find button */}
+        {/* {onFind && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Find in Summary"
+                onClick={() => {
+                  Analytics.trackButtonClick('find_in_summary', 'meeting_details');
+                  onFind();
+                }}
+                disabled={!hasSummary}
+                className="cursor-pointer"
+              >
+                <Search />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Find in Summary</p>
+            </TooltipContent>
+          </Tooltip>
+        )} */}
+      </ButtonGroup>
+    </TooltipProvider>
   );
 }

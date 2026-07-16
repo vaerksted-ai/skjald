@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { Copy, FolderOpen, RefreshCw } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { RetranscribeDialog } from './RetranscribeDialog';
@@ -38,62 +39,81 @@ export function TranscriptButtonGroup({
   }, [onRefetchTranscripts]);
 
   return (
-    <div className="flex items-center justify-center w-full gap-2">
-      <ButtonGroup>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            Analytics.trackButtonClick('copy_transcript', 'meeting_details');
-            onCopyTranscript();
-          }}
-          disabled={transcriptCount === 0}
-          title={transcriptCount === 0 ? 'No transcript available' : 'Copy Transcript'}
-        >
-          <Copy />
-          <span className="hidden lg:inline">Copy</span>
-        </Button>
+    <TooltipProvider>
+      <div className="flex items-center justify-center w-full gap-2">
+        <ButtonGroup>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={() => {
+                  Analytics.trackButtonClick('copy_transcript', 'meeting_details');
+                  onCopyTranscript();
+                }}
+                disabled={transcriptCount === 0}
+                aria-label="Copy Transcript"
+              >
+                <Copy />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>{transcriptCount === 0 ? 'No transcript available' : 'Copy Transcript'}</p>
+            </TooltipContent>
+          </Tooltip>
 
-        <Button
-          size="sm"
-          variant="outline"
-          className="xl:px-4"
-          onClick={() => {
-            Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
-            onOpenMeetingFolder();
-          }}
-          title="Open Recording Folder"
-        >
-          <FolderOpen className="xl:mr-2" size={18} />
-          <span className="hidden lg:inline">Recording</span>
-        </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                onClick={() => {
+                  Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
+                  onOpenMeetingFolder();
+                }}
+                aria-label="Open Recording Folder"
+              >
+                <FolderOpen size={18} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Open Recording Folder</p>
+            </TooltipContent>
+          </Tooltip>
+
+          {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  variant="outline"
+                  className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200"
+                  onClick={() => {
+                    Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+                    setShowRetranscribeDialog(true);
+                  }}
+                  aria-label="Enhance Transcript"
+                >
+                  <RefreshCw size={18} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Retranscribe to enhance your recorded audio</p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </ButtonGroup>
 
         {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 xl:px-4"
-            onClick={() => {
-              Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-              setShowRetranscribeDialog(true);
-            }}
-            title="Retranscribe to enhance your recorded audio"
-          >
-            <RefreshCw className="xl:mr-2" size={18} />
-            <span className="hidden lg:inline">Enhance</span>
-          </Button>
+          <RetranscribeDialog
+            open={showRetranscribeDialog}
+            onOpenChange={setShowRetranscribeDialog}
+            meetingId={meetingId}
+            meetingFolderPath={meetingFolderPath}
+            onComplete={handleRetranscribeComplete}
+          />
         )}
-      </ButtonGroup>
-
-      {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
-        <RetranscribeDialog
-          open={showRetranscribeDialog}
-          onOpenChange={setShowRetranscribeDialog}
-          meetingId={meetingId}
-          meetingFolderPath={meetingFolderPath}
-          onComplete={handleRetranscribeComplete}
-        />
-      )}
-    </div>
+      </div>
+    </TooltipProvider>
   );
 }

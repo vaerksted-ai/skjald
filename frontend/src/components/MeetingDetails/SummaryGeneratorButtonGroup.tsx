@@ -10,6 +10,7 @@ import {
 import { VisuallyHidden } from "@/components/ui/visually-hidden"
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -243,118 +244,139 @@ export function SummaryGeneratorButtonGroup({
   const isGenerating = summaryStatus === 'processing' || summaryStatus === 'summarizing' || summaryStatus === 'regenerating';
 
   return (
-    <ButtonGroup>
-      {/* Generate Summary or Stop button */}
-      {isGenerating ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100 border-red-200 xl:px-4"
-          onClick={() => {
-            Analytics.trackButtonClick('stop_summary_generation', 'meeting_details');
-            onStopGeneration();
-          }}
-          title="Stop summary generation"
-        >
-          <Square className="xl:mr-2" size={18} fill="currentColor" />
-          <span className="hidden lg:inline xl:inline">Stop</span>
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200 xl:px-4"
-          onClick={() => {
-            Analytics.trackButtonClick('generate_summary', 'meeting_details');
-            checkOllamaModelsAndGenerate();
-          }}
-          disabled={isCheckingModels || isModelConfigLoading}
-          title={
-            isModelConfigLoading
-              ? 'Loading model configuration...'
-              : isCheckingModels
-                ? 'Checking models...'
-                : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'
-          }
-        >
-          {isCheckingModels || isModelConfigLoading ? (
-            <>
-              <Loader2 className="animate-spin xl:mr-2" size={18} />
-              <span className="hidden xl:inline">Processing...</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="xl:mr-2" size={18} />
-              <span className="hidden lg:inline xl:inline">{hasSummary ? 'Regenerate Summary' : 'Generate Summary'}</span>
-            </>
-          )}
-        </Button>
-      )}
-
-      {languageSlot}
-
-      {/* Settings button */}
-      <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
-        <DialogTrigger asChild>
-          <Button
-            variant="outline"
-            size="sm"
-            title="Summary Settings"
-          >
-            <Settings />
-            <span className="hidden lg:inline">AI Model</span>
-          </Button>
-        </DialogTrigger>
-        <DialogContent
-          aria-describedby={undefined}
-        >
-          <VisuallyHidden>
-            <DialogTitle>Model Settings</DialogTitle>
-          </VisuallyHidden>
-          <ModelSettingsModal
-            onSave={async (config) => {
-              await onSaveModelConfig(config);
-              setSettingsDialogOpen(false);
-            }}
-            modelConfig={modelConfig}
-            setModelConfig={setModelConfig}
-            skipInitialFetch={true}
-            layout="dialog"
-          />
-        </DialogContent>
-      </Dialog>
-
-      {/* Template selector dropdown */}
-      {availableTemplates.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              title="Select summary template"
-            >
-              <FileText />
-              <span className="hidden lg:inline">Template</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {availableTemplates.map((template) => (
-              <DropdownMenuItem
-                key={template.id}
-                onClick={() => onTemplateSelect(template.id, template.name)}
-                title={template.description}
-                className="flex items-center justify-between gap-2"
+    <TooltipProvider>
+      <ButtonGroup>
+        {/* Generate Summary or Stop button */}
+        {isGenerating ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100 border-red-200"
+                onClick={() => {
+                  Analytics.trackButtonClick('stop_summary_generation', 'meeting_details');
+                  onStopGeneration();
+                }}
+                aria-label="Stop summary generation"
               >
-                <span>{template.name}</span>
-                {selectedTemplate === template.id && (
-                  <Check className="h-4 w-4 text-green-600" />
+                <Square size={18} fill="currentColor" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Stop summary generation</p>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon"
+                className="bg-gradient-to-r from-blue-50 to-purple-50 hover:from-blue-100 hover:to-purple-100 border-blue-200"
+                onClick={() => {
+                  Analytics.trackButtonClick('generate_summary', 'meeting_details');
+                  checkOllamaModelsAndGenerate();
+                }}
+                disabled={isCheckingModels || isModelConfigLoading}
+                aria-label={hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'}
+              >
+                {isCheckingModels || isModelConfigLoading ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <Sparkles size={18} />
                 )}
-              </DropdownMenuItem>
-            ))}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>
+                {isModelConfigLoading
+                  ? 'Loading model configuration...'
+                  : isCheckingModels
+                    ? 'Checking models...'
+                    : hasSummary ? 'Regenerate AI Summary' : 'Generate AI Summary'}
+              </p>
+            </TooltipContent>
+          </Tooltip>
+        )}
 
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </ButtonGroup>
+        {languageSlot}
+
+        {/* Settings button */}
+        <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Summary Settings"
+                >
+                  <Settings />
+                </Button>
+              </DialogTrigger>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Summary Settings</p>
+            </TooltipContent>
+          </Tooltip>
+          <DialogContent
+            aria-describedby={undefined}
+          >
+            <VisuallyHidden>
+              <DialogTitle>Model Settings</DialogTitle>
+            </VisuallyHidden>
+            <ModelSettingsModal
+              onSave={async (config) => {
+                await onSaveModelConfig(config);
+                setSettingsDialogOpen(false);
+              }}
+              modelConfig={modelConfig}
+              setModelConfig={setModelConfig}
+              skipInitialFetch={true}
+              layout="dialog"
+            />
+          </DialogContent>
+        </Dialog>
+
+        {/* Template selector dropdown */}
+        {availableTemplates.length > 0 && (
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    aria-label="Select summary template"
+                  >
+                    <FileText />
+                  </Button>
+                </DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Select summary template</p>
+              </TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end">
+              {availableTemplates.map((template) => (
+                <DropdownMenuItem
+                  key={template.id}
+                  onClick={() => onTemplateSelect(template.id, template.name)}
+                  title={template.description}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>{template.name}</span>
+                  {selectedTemplate === template.id && (
+                    <Check className="h-4 w-4 text-green-600" />
+                  )}
+                </DropdownMenuItem>
+              ))}
+
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </ButtonGroup>
+    </TooltipProvider>
   );
 }
