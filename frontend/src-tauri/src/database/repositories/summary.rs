@@ -48,12 +48,24 @@ impl SummaryProcessesRepository {
         }
         let now = Utc::now();
 
-        sqlx::query("UPDATE summary_processes SET result = ?, updated_at = ? WHERE meeting_id = ?")
-            .bind(&result_json.unwrap())
-            .bind(now)
-            .bind(meeting_id)
-            .execute(&mut *transaction)
-            .await?;
+        // Upsert: a meeting can have its summary hand-edited/drafted before any AI
+        // generation ever ran, in which case no summary_processes row exists yet.
+        // A plain UPDATE would silently match zero rows in that case.
+        sqlx::query(
+            r#"
+            INSERT INTO summary_processes (meeting_id, status, created_at, updated_at, result)
+            VALUES (?, 'completed', ?, ?, ?)
+            ON CONFLICT(meeting_id) DO UPDATE SET
+                result = excluded.result,
+                updated_at = excluded.updated_at
+            "#,
+        )
+        .bind(meeting_id)
+        .bind(now)
+        .bind(now)
+        .bind(&result_json.unwrap())
+        .execute(&mut *transaction)
+        .await?;
 
         sqlx::query("UPDATE meetings SET updated_at = ? WHERE id = ?")
             .bind(now)
@@ -74,8 +86,11 @@ impl SummaryProcessesRepository {
         pool: &SqlitePool,
         meeting_id: &str,
     ) -> Result<Option<SummaryProcess>, sqlx::Error> {
+        // No JOIN against transcript_chunks: a summary can exist (hand-written notes,
+        // or saved before any transcript was ever chunked) for a meeting that has no
+        // transcript_chunks row at all.
         sqlx::query_as::<_, SummaryProcess>(
-            "SELECT p.* FROM summary_processes p JOIN transcript_chunks t ON p.meeting_id = t.meeting_id WHERE p.meeting_id = ?",
+            "SELECT * FROM summary_processes WHERE meeting_id = ?",
         )
         .bind(meeting_id)
         .fetch_optional(pool)

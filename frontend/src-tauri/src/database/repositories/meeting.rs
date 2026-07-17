@@ -187,6 +187,21 @@ impl MeetingsRepository {
         Ok((transcripts, total.0))
     }
 
+    /// Get all transcripts for a meeting, ordered for chronological rendering
+    /// (e.g. the `meeting.md` export). Unlike `get_meeting`, this is not paginated
+    /// and does not also fetch meeting details.
+    pub async fn get_all_meeting_transcripts(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<Vec<Transcript>, SqlxError> {
+        sqlx::query_as::<_, Transcript>(
+            "SELECT * FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time ASC",
+        )
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+    }
+
     pub async fn update_meeting_title(
         pool: &SqlitePool,
         meeting_id: &str,
