@@ -29,20 +29,25 @@ struct ListMeetingsParams {
     offset: Option<i64>,
 }
 
-#[derive(Deserialize, schemars::JsonSchema)]
-struct MeetingIdParams {
-    /// The meeting id.
-    meeting_id: String,
+fn default_include() -> Vec<String> {
+    vec!["summary".to_string()]
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
-struct TranscriptParams {
+struct GetMeetingParams {
     /// The meeting id.
     meeting_id: String,
-    /// Maximum number of transcript segments to return. Defaults to 50.
+    /// Which extra parts to include beyond the meeting's metadata (which is always
+    /// returned): "summary", "transcript". Defaults to ["summary"]. Add "transcript" only
+    /// when you need the raw transcript text -- it can be long and is paginated via
+    /// `limit`/`offset` below.
+    #[serde(default = "default_include")]
+    include: Vec<String>,
+    /// Maximum number of transcript segments to return, if "transcript" is included.
+    /// Defaults to 50, capped at 200.
     #[serde(default)]
     limit: Option<i64>,
-    /// Number of transcript segments to skip. Defaults to 0.
+    /// Number of transcript segments to skip, if "transcript" is included. Defaults to 0.
     #[serde(default)]
     offset: Option<i64>,
 }
@@ -64,7 +69,7 @@ fn page_query(limit: Option<i64>, offset: Option<i64>) -> String {
 
 #[tool_router]
 impl Skjald {
-    async fn get(&self, path: &str) -> Result<String, String> {
+    async fn request(&self, path: &str) -> Result<(u16, String), String> {
         let url = format!("{}{}", self.base_url, path);
         let response = self
             .client
@@ -83,13 +88,17 @@ impl Skjald {
                 }
             })?;
 
-        let status = response.status();
+        let status = response.status().as_u16();
         let body = response
             .text()
             .await
             .map_err(|err| format!("Failed to read response body: {err}"))?;
+        Ok((status, body))
+    }
 
-        match status.as_u16() {
+    async fn get(&self, path: &str) -> Result<String, String> {
+        let (status, body) = self.request(path).await?;
+        match status {
             200..=299 => Ok(body),
             401 => Err(
                 "Unauthorized -- check that SKJALD_API_KEY is correct and not stale (regenerating the key in Settings invalidates the old one).".to_string(),
@@ -98,6 +107,27 @@ impl Skjald {
             429 => Err("Rate limited by the local API -- wait a moment and retry.".to_string()),
             code => Err(format!("Skjald local API returned {code}: {body}")),
         }
+    }
+
+    /// Like `get`, but a 404 resolves to `Ok(None)` instead of an error. Only appropriate
+    /// once the caller already knows the meeting itself exists (e.g. its metadata fetch
+    /// already succeeded), since a 404 here otherwise can't be told apart from "meeting not
+    /// found".
+    async fn get_optional(&self, path: &str) -> Result<Option<String>, String> {
+        let (status, body) = self.request(path).await?;
+        match status {
+            200..=299 => Ok(Some(body)),
+            404 => Ok(None),
+            401 => Err(
+                "Unauthorized -- check that SKJALD_API_KEY is correct and not stale (regenerating the key in Settings invalidates the old one).".to_string(),
+            ),
+            429 => Err("Rate limited by the local API -- wait a moment and retry.".to_string()),
+            code => Err(format!("Skjald local API returned {code}: {body}")),
+        }
+    }
+
+    fn parse(raw: &str, what: &str) -> Result<serde_json::Value, String> {
+        serde_json::from_str(raw).map_err(|err| format!("Failed to parse {what}: {err}"))
     }
 
     #[tool(description = "Check whether the Skjald local API is reachable.")]
@@ -114,36 +144,51 @@ impl Skjald {
             .await
     }
 
-    #[tool(description = "Get a single meeting's metadata by id.")]
+    #[tool(
+        description = "Get a meeting by id. Always returns metadata; pass `include` to also \
+            get its \"summary\" and/or \"transcript\" in the same call. `include` defaults to \
+            [\"summary\"]."
+    )]
     async fn get_meeting(
         &self,
-        Parameters(MeetingIdParams { meeting_id }): Parameters<MeetingIdParams>,
-    ) -> Result<String, String> {
-        self.get(&format!("/meetings/{meeting_id}")).await
-    }
-
-    #[tool(description = "Get the transcript segments for a meeting.")]
-    async fn get_meeting_transcript(
-        &self,
-        Parameters(TranscriptParams {
+        Parameters(GetMeetingParams {
             meeting_id,
+            include,
             limit,
             offset,
-        }): Parameters<TranscriptParams>,
+        }): Parameters<GetMeetingParams>,
     ) -> Result<String, String> {
-        self.get(&format!(
-            "/meetings/{meeting_id}/transcript{}",
-            page_query(limit, offset)
-        ))
-        .await
-    }
+        let meeting = Self::parse(
+            &self.get(&format!("/meetings/{meeting_id}")).await?,
+            "meeting metadata",
+        )?;
+        let mut out = serde_json::json!({ "meeting": meeting });
 
-    #[tool(description = "Get the generated summary for a meeting.")]
-    async fn get_meeting_summary(
-        &self,
-        Parameters(MeetingIdParams { meeting_id }): Parameters<MeetingIdParams>,
-    ) -> Result<String, String> {
-        self.get(&format!("/meetings/{meeting_id}/summary")).await
+        if include.iter().any(|part| part == "summary") {
+            let summary = self
+                .get_optional(&format!("/meetings/{meeting_id}/summary"))
+                .await?
+                .map(|raw| Self::parse(&raw, "meeting summary"))
+                .transpose()?
+                .unwrap_or(serde_json::Value::Null);
+            out["summary"] = summary;
+        }
+
+        if include.iter().any(|part| part == "transcript") {
+            let limit = Some(limit.unwrap_or(50).min(200));
+            let transcript = Self::parse(
+                &self
+                    .get(&format!(
+                        "/meetings/{meeting_id}/transcript{}",
+                        page_query(limit, offset)
+                    ))
+                    .await?,
+                "meeting transcript",
+            )?;
+            out["transcript"] = transcript;
+        }
+
+        serde_json::to_string(&out).map_err(|err| format!("Failed to serialize response: {err}"))
     }
 }
 

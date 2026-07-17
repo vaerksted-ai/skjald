@@ -213,9 +213,24 @@ the local API's port in Settings — it defaults to `http://127.0.0.1:4757/api/v
 |---|---|---|
 | `check_connection` | Liveness check for the local API | — |
 | `list_meetings` | Paginated list of meetings, newest first | `limit`, `offset` (both optional) |
-| `get_meeting` | A single meeting's metadata | `meeting_id` |
-| `get_meeting_transcript` | Paginated transcript segments for a meeting | `meeting_id`, `limit`, `offset` (limit/offset optional) |
-| `get_meeting_summary` | The generated summary for a meeting | `meeting_id` |
+| `get_meeting` | A meeting's metadata, plus summary and/or transcript on request | `meeting_id`, `include`, `limit`, `offset` |
 
-These map 1:1 to the REST endpoints above and return the same JSON. `meeting_id` values that
-don't exist return a "Meeting not found" tool error, matching the REST API's `404` behavior.
+`get_meeting` always returns metadata under a `meeting` key. `include` is an array of extra
+parts to add: `"summary"` and/or `"transcript"` (defaults to `["summary"]`). `limit`/`offset`
+only apply when `"transcript"` is included, paginating its segments the same way
+`GET /meetings/:id/transcript` does (default 50, capped at 200 per call regardless of what's
+requested).
+
+```json
+{
+  "meeting": { "id": "...", "title": "...", "created_at": "...", "updated_at": "...", "folder_path": "..." },
+  "summary": { "status": "completed", "result": "...", ... } | null,
+  "transcript": { "transcripts": [ ... ], "total": 42 }
+}
+```
+
+`summary`/`transcript` keys are only present if requested via `include`. A meeting that exists
+but has no summary generated yet returns `summary: null` rather than an error -- the REST
+endpoint's `404` in that case is only distinguishable from "meeting not found" once the
+meeting's own metadata has already been confirmed to exist, which `get_meeting` does for you.
+An unknown `meeting_id` still returns a "Meeting not found" tool error.
