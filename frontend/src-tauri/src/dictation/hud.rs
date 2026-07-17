@@ -89,6 +89,7 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     match builder.build() {
         Ok(window) => {
             apply_non_activating_style(&window);
+            enable_click_through(&window);
             info!("Dictation: HUD window created");
         }
         Err(e) => {
@@ -182,6 +183,94 @@ fn apply_non_activating_style<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 #[cfg(not(target_os = "windows"))]
 fn apply_non_activating_style<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
 
+/// Last hot-rect `page.tsx` reported via `set_dictation_hud_hot_rect`: the logical,
+/// window-relative bounding box of whatever's actually visible right now (the slim bar, the
+/// grown hover state, or the open picker) - the one region of the window that should still
+/// accept clicks. `None` until the frontend reports one after mount.
+#[cfg(target_os = "windows")]
+static HUD_HOT_RECT: std::sync::Mutex<Option<(f64, f64, f64, f64)>> = std::sync::Mutex::new(None);
+
+/// Mirrors the window's current `set_ignore_cursor_events` state, so
+/// `spawn_click_through_watcher` only pays for a `GetCursorPos` call while click-through is
+/// actually active, and `set_dictation_hud_passthrough` can flip back to click-through
+/// immediately on `mouseleave` instead of waiting for the next poll tick.
+#[cfg(target_os = "windows")]
+static HUD_PASSTHROUGH: AtomicBool = AtomicBool::new(true);
+
+/// Windows: without this, the HUD's full `HUD_WIDTH` x `HUD_MAX_HEIGHT` rectangle - almost
+/// entirely invisible padding around the small bar/picker `page.tsx` actually renders -
+/// swallows every click that lands on it in *any* application, for as long as it's shown.
+/// CSS `pointer-events: none` (see `page.tsx`) only affects hit-testing *within* the
+/// webview; it has no effect at the OS level. Flip the window to ignore cursor events by
+/// default instead (true native click-through) and re-enable hit-testing only while the
+/// cursor is actually over the currently-visible content, via `spawn_click_through_watcher`.
+#[cfg(target_os = "windows")]
+fn enable_click_through<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    let _ = window.set_ignore_cursor_events(true);
+    spawn_click_through_watcher(window.clone());
+}
+
+#[cfg(not(target_os = "windows"))]
+fn enable_click_through<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
+
+/// Polls the global cursor position to detect it entering the last-reported hot-rect. This
+/// only handles *entering*: a window that's ignoring cursor events never receives mouse
+/// events from the OS in the first place, so there's no "cursor moved over me" notification
+/// to react to instead - polling is the only option. Leaving is detected instantly rather
+/// than by polling, via the webview's own `mouseleave` once hit-testing is back on (see
+/// `set_dictation_hud_passthrough`).
+#[cfg(target_os = "windows")]
+fn spawn_click_through_watcher<R: Runtime>(window: tauri::WebviewWindow<R>) {
+    tauri::async_runtime::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_millis(30));
+        loop {
+            interval.tick().await;
+
+            if !HUD_PASSTHROUGH.load(Ordering::SeqCst) {
+                continue;
+            }
+            let Some((rx, ry, rw, rh)) = *HUD_HOT_RECT.lock().unwrap() else {
+                continue;
+            };
+            if rw <= 0.0 || rh <= 0.0 || !window.is_visible().unwrap_or(false) {
+                continue;
+            }
+            let Some((cursor_x, cursor_y)) = global_cursor_pos_physical() else {
+                continue;
+            };
+            let Ok(scale) = window.scale_factor() else {
+                continue;
+            };
+            let Ok(pos) = window.inner_position() else {
+                continue;
+            };
+
+            let hot_left = pos.x as f64 + rx * scale;
+            let hot_top = pos.y as f64 + ry * scale;
+            let (cursor_x, cursor_y) = (cursor_x as f64, cursor_y as f64);
+
+            if cursor_x >= hot_left
+                && cursor_x <= hot_left + rw * scale
+                && cursor_y >= hot_top
+                && cursor_y <= hot_top + rh * scale
+            {
+                let _ = window.set_ignore_cursor_events(false);
+                HUD_PASSTHROUGH.store(false, Ordering::SeqCst);
+            }
+        }
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn global_cursor_pos_physical() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point).ok()? };
+    Some((point.x, point.y))
+}
+
 /// Tracks whether dictation and/or an active meeting recording currently need the HUD
 /// window visible - the two sources are independent (a meeting can be recording while
 /// dictation is idle, or vice versa), so neither can unconditionally show/hide the window
@@ -257,3 +346,46 @@ pub async fn set_meeting_hud_active<R: Runtime>(app: AppHandle<R>, active: bool)
     sync_visibility(&app);
     Ok(())
 }
+
+/// Live bounding box (logical, window-relative) of whatever `page.tsx` currently has
+/// visible - called on mount and on every resize (hover growth, picker open/close, meeting
+/// badge, level meter) - see `spawn_click_through_watcher`'s use of it. A no-op on
+/// macOS/Linux, which don't get the click-through treatment yet (see `enable_click_through`).
+#[tauri::command]
+pub async fn set_dictation_hud_hot_rect(x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
+    update_hot_rect(x, y, width, height);
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn update_hot_rect(x: f64, y: f64, width: f64, height: f64) {
+    if let Ok(mut rect) = HUD_HOT_RECT.lock() {
+        *rect = Some((x, y, width, height));
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn update_hot_rect(_x: f64, _y: f64, _width: f64, _height: f64) {}
+
+/// Called from `page.tsx`'s `onMouseLeave` once the cursor truly leaves the visible
+/// content, so the window goes back to ignoring cursor events immediately instead of
+/// waiting on the next poll tick (which only ever looks for the cursor *entering* the hot
+/// rect - see `spawn_click_through_watcher`).
+#[tauri::command]
+pub async fn set_dictation_hud_passthrough<R: Runtime>(app: AppHandle<R>, passthrough: bool) -> Result<(), String> {
+    if passthrough {
+        restore_passthrough(&app);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn restore_passthrough<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(HUD_LABEL) {
+        let _ = window.set_ignore_cursor_events(true);
+    }
+    HUD_PASSTHROUGH.store(true, Ordering::SeqCst);
+}
+
+#[cfg(not(target_os = "windows"))]
+fn restore_passthrough<R: Runtime>(_app: &AppHandle<R>) {}

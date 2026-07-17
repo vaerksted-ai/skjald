@@ -57,6 +57,7 @@ export default function DictationHudPage() {
   const displayedAmplitudeRef = useRef(0)
 
   const isListening = state === 'listening' || state === 'listening-handsfree'
+  const isIdleBranch = state === 'idle'
   // The default language is always offered alongside the quick-select list (deduplicated)
   // so a user who picks something else can still switch back to it from the HUD.
   const extraLanguageCodes = [defaultLanguage, ...quickSelectLanguages].filter(
@@ -280,6 +281,40 @@ export default function DictationHudPage() {
     </div>
   )
 
+  // The native HUD window is click-through by default on Windows (see hud.rs's
+  // `enable_click_through`) - only the actual visible content here re-enables hit-testing,
+  // and only while the cursor is over it, since the rest of the window is invisible padding
+  // that would otherwise block clicks to whatever app is behind it. Report this element's
+  // live bounding box so the Rust-side cursor watcher knows what region that is; `state`
+  // idle vs. not swaps which DOM node is mounted (bar/picker vs. pill), so the effect
+  // reattaches its observer whenever that identity changes.
+  const hotRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const node = hotRef.current
+    if (!node) return
+
+    const reportRect = () => {
+      const rect = node.getBoundingClientRect()
+      void invoke('set_dictation_hud_hot_rect', {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      })
+    }
+
+    reportRect()
+    const observer = new ResizeObserver(reportRect)
+    observer.observe(node)
+
+    return () => observer.disconnect()
+  }, [isIdleBranch])
+
+  const handlePointerLeave = () => {
+    void invoke('set_dictation_hud_passthrough', { passthrough: true })
+  }
+
   const handleStart = () => {
     if (state !== 'idle') return
     void invoke('start_dictation_from_hud')
@@ -313,11 +348,13 @@ export default function DictationHudPage() {
         // and lets the bottom-anchored `items-end` on the outer container carry the
         // "grows upward" effect, purely via CSS.
         <div
+          ref={hotRef}
           className="pointer-events-auto inline-flex flex-col items-center gap-1.5 p-1.5"
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => {
             setHovered(false)
             setPickerOpen(false)
+            handlePointerLeave()
           }}
         >
           {/* Always mounted (rather than conditionally rendered) so opening/closing animates via
@@ -399,9 +436,13 @@ export default function DictationHudPage() {
         </div>
       ) : (
         <div
+          ref={hotRef}
           onClick={isListening ? handleStop : undefined}
           onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
+          onMouseLeave={() => {
+            setHovered(false)
+            handlePointerLeave()
+          }}
           className={`pointer-events-auto flex items-center rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
             isListening ? 'cursor-pointer hover:bg-black/90' : ''
           } ${meetingBadgeVisible ? 'gap-1.5' : 'gap-0'}`}
