@@ -9,7 +9,7 @@ use crate::{
         models::MeetingModel,
         repositories::{
             meeting::MeetingsRepository, setting::SettingsRepository,
-            transcript::TranscriptsRepository,
+            speaker::SpeakersRepository, transcript::TranscriptsRepository,
         },
     },
     state::AppState,
@@ -151,6 +151,10 @@ pub struct MeetingTranscript {
     pub audio_end_time: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_name: Option<String>,
 }
 
 /// Meeting metadata without transcripts (for pagination)
@@ -892,16 +896,43 @@ pub async fn api_get_meeting_transcripts<R: Runtime>(
                 total_count
             );
 
+            // Look up speaker display names for any diarized rows before converting.
+            let speaker_ids: Vec<String> = transcripts
+                .iter()
+                .filter_map(|t| t.speaker_id.clone())
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+            let speaker_names: std::collections::HashMap<String, String> =
+                match SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids).await {
+                    Ok(speakers) => speakers
+                        .into_iter()
+                        .map(|s| (s.id, s.display_name))
+                        .collect(),
+                    Err(e) => {
+                        log_error!("Failed to fetch speakers for meeting {}: {}", meeting_id, e);
+                        std::collections::HashMap::new()
+                    }
+                };
+
             // Convert Transcript to MeetingTranscript
             let meeting_transcripts = transcripts
                 .into_iter()
-                .map(|t| MeetingTranscript {
-                    id: t.id,
-                    text: t.transcript,
-                    timestamp: t.timestamp,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                    duration: t.duration,
+                .map(|t| {
+                    let speaker_name = t
+                        .speaker_id
+                        .as_ref()
+                        .and_then(|id| speaker_names.get(id).cloned());
+                    MeetingTranscript {
+                        id: t.id,
+                        text: t.transcript,
+                        timestamp: t.timestamp,
+                        audio_start_time: t.audio_start_time,
+                        audio_end_time: t.audio_end_time,
+                        duration: t.duration,
+                        speaker_id: t.speaker_id,
+                        speaker_name,
+                    }
                 })
                 .collect::<Vec<_>>();
 
@@ -1076,6 +1107,31 @@ pub async fn api_update_transcript_segments<R: Runtime>(
         .map_err(|e| {
             log_error!("Failed to update transcript segments: {}", e);
             format!("Failed to update transcript segments: {}", e)
+        })
+}
+
+/// Renames a diarized speaker; the new display name applies to every transcript
+/// row referencing that speaker_id.
+#[tauri::command]
+pub async fn api_rename_speaker<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    speaker_id: String,
+    display_name: String,
+) -> Result<bool, String> {
+    log_info!(
+        "api_rename_speaker called for speaker_id: {}, display_name: {}",
+        speaker_id,
+        display_name
+    );
+
+    let pool = state.db_manager.pool();
+
+    SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
+        .await
+        .map_err(|e| {
+            log_error!("Failed to rename speaker {}: {}", speaker_id, e);
+            format!("Failed to rename speaker: {}", e)
         })
 }
 

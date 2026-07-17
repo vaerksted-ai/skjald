@@ -276,6 +276,12 @@ export function useRecordingStop(
             setSavedMeetingFolderPath(folderPath);
           }
 
+          // Fire-and-forget: identify speakers in the background. Diarization
+          // failure must never affect "meeting saved" UX.
+          invokeTauri('start_diarization', { meetingId }).catch((err) => {
+            console.warn('Failed to start diarization (non-fatal):', err);
+          });
+
           // Carry forward any notes typed into the draft editor during the
           // recording — there was no persisted meeting row to save them to
           // until now.

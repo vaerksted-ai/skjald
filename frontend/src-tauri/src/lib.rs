@@ -723,6 +723,7 @@ pub fn run() {
             api::api_save_meeting_title,
             api::api_save_transcript,
             api::api_update_transcript_segments,
+            api::api_rename_speaker,
             api::open_meeting_folder,
             api::test_backend_connection,
             api::debug_backend_connection,
@@ -816,6 +817,8 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            // Speaker diarization command
+            audio::diarization::start_diarization,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,

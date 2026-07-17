@@ -32,11 +32,19 @@ function formatTimestamp(seconds: number | undefined, fallbackTimestamp: string)
   return `[${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}]`;
 }
 
+// The exact leading text rendered as non-editable bold prefix -- kept in sync with
+// segmentsToBlocks so handleSave can strip precisely this, even though BlockNote joins
+// all text spans (regardless of style) into one plain string on read-back.
+function segmentPrefix(t: Transcript): string {
+  return `${t.speaker_name ? `${t.speaker_name}: ` : ''}${formatTimestamp(t.audio_start_time, t.timestamp)} `;
+}
+
 function segmentsToBlocks(transcripts: Transcript[]): any[] {
   return transcripts.map(t => ({
     id: t.id,
     type: 'paragraph',
     content: [
+      ...(t.speaker_name ? [{ type: 'text', text: `${t.speaker_name}: `, styles: { bold: true } }] : []),
       { type: 'text', text: `${formatTimestamp(t.audio_start_time, t.timestamp)} `, styles: { bold: true } },
       { type: 'text', text: t.text, styles: {} },
     ],
@@ -64,12 +72,14 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
   const [isDirty, setIsDirty] = useState(false);
   const [currentBlocks, setCurrentBlocks] = useState<Block[]>([]);
   const originalTextById = useRef<Map<string, string>>(new Map());
+  const originalPrefixById = useRef<Map<string, string>>(new Map());
   const isContentLoaded = useRef(false);
 
   const initialContent = useMemo(() => segmentsToBlocks(transcripts), [transcripts]);
 
   useEffect(() => {
     originalTextById.current = new Map(transcripts.map(t => [t.id, t.text]));
+    originalPrefixById.current = new Map(transcripts.map(t => [t.id, segmentPrefix(t)]));
     isContentLoaded.current = false;
     setIsDirty(false);
 
@@ -96,7 +106,14 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
 
     const updates = currentBlocks
       .filter(b => originalTextById.current.has(b.id))
-      .map(b => ({ id: b.id, text: blockPlainText(b).replace(TIMESTAMP_PREFIX_RE, '') }))
+      .map(b => {
+        const prefix = originalPrefixById.current.get(b.id) ?? '';
+        const rawText = blockPlainText(b);
+        const text = prefix && rawText.startsWith(prefix)
+          ? rawText.slice(prefix.length)
+          : rawText.replace(TIMESTAMP_PREFIX_RE, '');
+        return { id: b.id, text };
+      })
       .filter(u => u.text !== originalTextById.current.get(u.id));
 
     if (updates.length > 0) {

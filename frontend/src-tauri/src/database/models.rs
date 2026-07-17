@@ -35,6 +35,20 @@ pub struct Transcript {
     pub audio_start_time: Option<f64>,
     pub audio_end_time: Option<f64>,
     pub duration: Option<f64>,
+    pub speaker_id: Option<String>,
+}
+
+/// A diarized speaker identity. Global (not scoped by meeting) so a later
+/// voice-enrollment feature can match a persisted `voiceprint` across meetings;
+/// Phase 1 diarization only ever creates fresh rows for the meeting it ran on.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct Speaker {
+    pub id: String,
+    pub display_name: String,
+    pub voiceprint: Option<Vec<u8>>,
+    pub embedding_model: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
