@@ -14,6 +14,10 @@ use crate::{
     },
     state::AppState,
     summary::CustomOpenAIConfig,
+    webhooks::{
+        dispatcher::spawn_dispatch,
+        events::{TranscriptionCompletedPayload, WebhookEvent},
+    },
 };
 
 // Hardcoded server URL
@@ -997,7 +1001,7 @@ pub async fn api_save_transcript<R: Runtime>(
         pool,
         &meeting_title,
         &transcripts_to_save,
-        folder_path,
+        folder_path.clone(),
     )
     .await
     {
@@ -1006,6 +1010,26 @@ pub async fn api_save_transcript<R: Runtime>(
                 "Successfully saved transcript and created meeting with id: {}",
                 meeting_id
             );
+
+            // Fire-and-forget: never lets a slow/unreachable webhook endpoint
+            // delay or fail this response.
+            let transcript_text = transcripts_to_save
+                .iter()
+                .map(|segment| segment.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            spawn_dispatch(
+                pool.clone(),
+                WebhookEvent::TranscriptionCompleted(TranscriptionCompletedPayload {
+                    meeting_id: meeting_id.clone(),
+                    meeting_title: meeting_title.clone(),
+                    segment_count: transcripts_to_save.len(),
+                    folder_path: folder_path.clone(),
+                    created_at: chrono::Utc::now(),
+                    transcript_text: Some(transcript_text),
+                }),
+            );
+
             Ok(serde_json::json!({
                 "status": "success",
                 "message": "Transcript saved successfully",

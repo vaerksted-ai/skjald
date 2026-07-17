@@ -341,154 +341,144 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col space-y-2">
-        <div className="flex items-center space-x-2 bg-white rounded-full shadow-lg px-4 py-2">
-          {isProcessing && !isParentProcessing ? (
-            <div className="flex items-center space-x-2">
-              <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-gray-900"></div>
-              <span className="text-sm text-gray-600">Processing recording...</span>
+      <div className="flex flex-col items-center space-y-2">
+        {isProcessing && !isParentProcessing ? (
+          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-4 py-2 shadow-md">
+            <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-gray-900" />
+            <span className="text-sm text-gray-600">Processing recording...</span>
+          </div>
+        ) : showPlayback ? (
+          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-4 py-2 shadow-md">
+            <button
+              onClick={handleStartRecording}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
+            >
+              <Mic size={16} />
+            </button>
+
+            <div className="mx-1 h-6 w-px bg-gray-200" />
+
+            <div className="mx-2 flex items-center space-x-1">
+              <div className="min-w-[40px] text-sm text-gray-600">
+                {formatTime(currentTime)}
+              </div>
+              <div className="relative h-1 w-24 rounded-full bg-gray-200">
+                <div
+                  className="absolute h-full rounded-full bg-blue-500"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <div className="min-w-[40px] text-sm text-gray-600">
+                {formatTime(duration)}
+              </div>
             </div>
-          ) : (
-            <>
-              {showPlayback ? (
-                <>
-                  <button
-                    onClick={handleStartRecording}
-                    className="w-10 h-10 flex items-center justify-center bg-red-500 rounded-full text-white hover:bg-red-600 transition-colors"
-                  >
-                    <Mic size={16} />
-                  </button>
 
-                  <div className="w-px h-6 bg-gray-200 mx-1" />
-
-                  <div className="flex items-center space-x-1 mx-2">
-                    <div className="text-sm text-gray-600 min-w-[40px]">
-                      {formatTime(currentTime)}
+            <button
+              className="flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full bg-gray-300 text-white"
+              disabled
+            >
+              <Play size={16} />
+            </button>
+          </div>
+        ) : !isRecording ? (
+          // Start recording button - a plain circular button, no pill chrome, to stay lightweight on the idle homepage
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => {
+                  Analytics.trackButtonClick('start_recording', 'recording_controls');
+                  handleStartRecording();
+                }}
+                disabled={isStarting || isProcessing || isRecordingDisabled || isValidatingModel}
+                className={`flex h-11 w-11 items-center justify-center rounded-full text-white shadow-md transition-all duration-200 ease-out ${isStarting || isProcessing || isValidatingModel
+                  ? 'bg-gray-400'
+                  : 'bg-red-500 hover:bg-red-600 hover:shadow-lg'
+                  }`}
+              >
+                {isValidatingModel ? (
+                  <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-white" />
+                ) : (
+                  <Mic size={18} />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Start recording</p>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          // Recording controls (pause/resume + stop) - compact pill, level bars only shown while actually recording
+          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-3 py-1.5 shadow-md">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => {
+                    if (isPaused) {
+                      Analytics.trackButtonClick('resume_recording', 'recording_controls');
+                      handleResumeRecording();
+                    } else {
+                      Analytics.trackButtonClick('pause_recording', 'recording_controls');
+                      handlePauseRecording();
+                    }
+                  }}
+                  disabled={isPausing || isResuming || isStopping}
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors duration-200 ${isPausing || isResuming || isStopping
+                    ? 'border-gray-200 bg-gray-100 text-gray-400'
+                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
+                    }`}
+                >
+                  {isPaused ? <Play size={14} /> : <Pause size={14} />}
+                  {(isPausing || isResuming) && (
+                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-gray-600">
+                      {isPausing ? 'Pausing...' : 'Resuming...'}
                     </div>
-                    <div
-                      className="relative w-24 h-1 bg-gray-200 rounded-full"
-                    >
-                      <div
-                        className="absolute h-full bg-blue-500 rounded-full"
-                        style={{ width: `${progress}%` }}
-                      />
-                    </div>
-                    <div className="text-sm text-gray-600 min-w-[40px]">
-                      {formatTime(duration)}
-                    </div>
-                  </div>
-
-                  <button
-                    className="w-10 h-10 flex items-center justify-center bg-gray-300 rounded-full text-white cursor-not-allowed"
-                    disabled
-                  >
-                    <Play size={16} />
-                  </button>
-                </>
-              ) : (
-                <>
-                  {!isRecording ? (
-                    // Start recording button
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          onClick={() => {
-                            Analytics.trackButtonClick('start_recording', 'recording_controls');
-                            handleStartRecording();
-                          }}
-                          disabled={isStarting || isProcessing || isRecordingDisabled || isValidatingModel}
-                          className={`w-12 h-12 flex items-center justify-center ${isStarting || isProcessing || isValidatingModel ? 'bg-gray-400' : 'bg-red-500 hover:bg-red-600'
-                            } rounded-full text-white transition-colors relative`}
-                        >
-                          {isValidatingModel ? (
-                            <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                          ) : (
-                            <Mic size={20} />
-                          )}
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>Start recording</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  ) : (
-                    // Recording controls (pause/resume + stop)
-                    <>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            onClick={() => {
-                              if (isPaused) {
-                                Analytics.trackButtonClick('resume_recording', 'recording_controls');
-                                handleResumeRecording();
-                              } else {
-                                Analytics.trackButtonClick('pause_recording', 'recording_controls');
-                                handlePauseRecording();
-                              }
-                            }}
-                            disabled={isPausing || isResuming || isStopping}
-                            className={`w-10 h-10 flex items-center justify-center ${isPausing || isResuming || isStopping
-                              ? 'bg-gray-200 border-2 border-gray-300 text-gray-400'
-                              : 'bg-white border-2 border-gray-300 text-gray-600 hover:border-gray-400 hover:bg-gray-50'
-                              } rounded-full transition-colors relative`}
-                          >
-                            {isPaused ? <Play size={16} /> : <Pause size={16} />}
-                            {(isPausing || isResuming) && (
-                              <div className="absolute -top-8 text-gray-600 font-medium text-xs">
-                                {isPausing ? 'Pausing...' : 'Resuming...'}
-                              </div>
-                            )}
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>{isPaused ? 'Resume recording' : 'Pause recording'}</p>
-                        </TooltipContent>
-                      </Tooltip>
-
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            onClick={() => {
-                              Analytics.trackButtonClick('stop_recording', 'recording_controls');
-                              handleStopRecording();
-                            }}
-                            disabled={isStopping || isPausing || isResuming}
-                            className={`w-10 h-10 flex items-center justify-center ${isStopping || isPausing || isResuming ? 'bg-gray-400' : 'bg-red-500 hover:bg-red-600'
-                              } rounded-full text-white transition-colors relative`}
-                          >
-                            <Square size={16} />
-                            {isStopping && (
-                              <div className="absolute -top-8 text-gray-600 font-medium text-xs">
-                                Stopping...
-                              </div>
-                            )}
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <p>Stop recording</p>
-                        </TooltipContent>
-                      </Tooltip>
-                    </>
                   )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>{isPaused ? 'Resume recording' : 'Pause recording'}</p>
+              </TooltipContent>
+            </Tooltip>
 
-                  <div className="flex items-center space-x-1 mx-4">
-                    {barHeights.map((height, index) => (
-                      <div
-                        key={index}
-                        className={`w-1 rounded-full transition-all duration-200 ${isPaused ? 'bg-orange-500' : 'bg-red-500'
-                          }`}
-                        style={{
-                          height: isRecording && !isPaused ? height : '4px',
-                          opacity: isPaused ? 0.6 : 1,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-            </>
-          )}
-        </div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => {
+                    Analytics.trackButtonClick('stop_recording', 'recording_controls');
+                    handleStopRecording();
+                  }}
+                  disabled={isStopping || isPausing || isResuming}
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors duration-200 ${isStopping || isPausing || isResuming ? 'bg-gray-400' : 'bg-red-500 hover:bg-red-600'
+                    }`}
+                >
+                  <Square size={14} />
+                  {isStopping && (
+                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-gray-600">
+                      Stopping...
+                    </div>
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>
+                <p>Stop recording</p>
+              </TooltipContent>
+            </Tooltip>
+
+            <div className="mx-1 flex h-5 items-end gap-1">
+              {barHeights.map((height, index) => (
+                <div
+                  key={index}
+                  className={`w-1 rounded-full transition-all duration-200 ${isPaused ? 'bg-orange-500' : 'bg-red-500'
+                    }`}
+                  style={{
+                    height: isPaused ? '4px' : height,
+                    opacity: isPaused ? 0.6 : 1,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Show validation status only */}
         {isValidatingModel && (

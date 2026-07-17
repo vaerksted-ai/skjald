@@ -149,6 +149,16 @@ ffmpeg-sidecar = { git = "https://github.com/nathanbabcock/ffmpeg-sidecar", bran
 
 sqlx = { version = "0.8", features = [ "runtime-tokio", "sqlite", "chrono"] }
 
+# Webhook delivery: HMAC-SHA256 request signing
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+
+# Inbound local REST API: loopback HTTP server + constant-time API key comparison
+axum = "0.7"
+tower-http = { version = "0.5", features = ["trace", "cors", "timeout"] }
+subtle = "2.5"
+
 # Common Tauri configuration
 tauri = { version = "2.6.2", features = [ "macos-private-api", "protocol-asset", "tray-icon"] }
 tauri-plugin-fs = "2.4.0"

@@ -53,15 +53,15 @@ export function SettingsRow({
   return (
     <div
       className={cn(
-        'flex gap-6 px-5 py-4',
+        'flex gap-6 px-4 py-3',
         align === 'center' ? 'items-center justify-between' : 'items-start justify-between',
         className
       )}
     >
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-gray-900">{title}</div>
-        {description && <div className="text-sm text-gray-500 mt-0.5">{description}</div>}
-        {children && <div className="mt-3">{children}</div>}
+        {description && <div className="text-xs text-gray-500 mt-0.5">{description}</div>}
+        {children && <div className="mt-2 text-xs">{children}</div>}
       </div>
       {control && <div className="flex-shrink-0">{control}</div>}
     </div>
