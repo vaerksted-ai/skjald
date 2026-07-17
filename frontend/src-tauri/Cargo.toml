@@ -7,12 +7,17 @@ license = "MIT"
 repository = "https://github.com/vaerksted-ai/skjald"
 edition = "2021"
 rust-version = "1.77"
+default-run = "skjald"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
 name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "skjald-mcp"
+path = "src/bin/mcp_server.rs"
 
 
 # Hardware acceleration features for whisper-rs
@@ -173,6 +178,7 @@ tauri-plugin-autostart = "2"
 # Dictation: clipboard save/restore + simulated paste keystroke
 arboard = "3.4"
 enigo = "0.6"
+rmcp = { version = "2.2.0", features = ["server", "macros", "transport-io"] }
 
 # Desktop-only single instance guard
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
