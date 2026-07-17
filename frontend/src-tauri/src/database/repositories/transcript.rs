@@ -1,6 +1,6 @@
 use crate::api::{TranscriptSearchResult, TranscriptSegment};
 use chrono::Utc;
-use sqlx::{Connection, Error as SqlxError, SqlitePool};
+use sqlx::{Connection, Error as SqlxError, Row, SqlitePool};
 use tracing::{error, info};
 use uuid::Uuid;
 
@@ -84,23 +84,35 @@ impl TranscriptsRepository {
 
     /// Updates the text of existing transcript segments (e.g. user edits made in the
     /// transcript editor). Runs all updates in a single transaction so a partial
-    /// failure doesn't leave some segments edited and others not.
+    /// failure doesn't leave some segments edited and others not. Returns the
+    /// distinct meeting_ids touched, so callers can e.g. regenerate a per-meeting
+    /// markdown export without a separate lookup.
     pub async fn update_transcript_texts(
         pool: &SqlitePool,
         updates: &[(String, String)],
-    ) -> Result<(), SqlxError> {
+    ) -> Result<Vec<String>, SqlxError> {
         let mut conn = pool.acquire().await?;
         let mut transaction = conn.begin().await?;
 
+        let mut meeting_ids: Vec<String> = Vec::new();
+
         for (id, text) in updates {
-            let result = sqlx::query("UPDATE transcripts SET transcript = ? WHERE id = ?")
-                .bind(text)
-                .bind(id)
-                .execute(&mut *transaction)
-                .await;
+            let result = sqlx::query(
+                "UPDATE transcripts SET transcript = ? WHERE id = ? RETURNING meeting_id",
+            )
+            .bind(text)
+            .bind(id)
+            .fetch_optional(&mut *transaction)
+            .await;
 
             match result {
-                Ok(r) if r.rows_affected() == 0 => {
+                Ok(Some(row)) => {
+                    let meeting_id: String = row.get("meeting_id");
+                    if !meeting_ids.contains(&meeting_id) {
+                        meeting_ids.push(meeting_id);
+                    }
+                }
+                Ok(None) => {
                     error!("No transcript segment found with id {}", id);
                     transaction.rollback().await?;
                     return Err(SqlxError::Protocol(format!(
@@ -108,7 +120,6 @@ impl TranscriptsRepository {
                         id
                     )));
                 }
-                Ok(_) => {}
                 Err(e) => {
                     error!("Failed to update transcript segment {}: {}", id, e);
                     transaction.rollback().await?;
@@ -121,7 +132,7 @@ impl TranscriptsRepository {
 
         info!("Successfully updated {} transcript segments", updates.len());
 
-        Ok(())
+        Ok(meeting_ids)
     }
 
     /// Searches for a query string within the transcripts.
@@ -184,5 +195,103 @@ impl TranscriptsRepository {
             }
             None => transcript.chars().take(200).collect(), // Fallback to the start of the transcript
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::TranscriptSegment;
+    use crate::test_support::test_pool;
+
+    #[tokio::test]
+    async fn update_transcript_texts_returns_distinct_touched_meeting_ids() {
+        let pool = test_pool().await;
+
+        let segments = vec![
+            TranscriptSegment {
+                id: "seg-1".to_string(),
+                text: "hello".to_string(),
+                timestamp: "00:00".to_string(),
+                audio_start_time: Some(0.0),
+                audio_end_time: Some(1.0),
+                duration: Some(1.0),
+            },
+            TranscriptSegment {
+                id: "seg-2".to_string(),
+                text: "world".to_string(),
+                timestamp: "00:01".to_string(),
+                audio_start_time: Some(1.0),
+                audio_end_time: Some(2.0),
+                duration: Some(1.0),
+            },
+        ];
+        let meeting_id = TranscriptsRepository::save_transcript(&pool, "Test Meeting", &segments, None)
+            .await
+            .unwrap();
+
+        // save_transcript assigns its own row ids (not segment.id), so look up what
+        // was actually persisted before editing it.
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time ASC",
+        )
+        .bind(&meeting_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ids.len(), 2);
+
+        let updates = vec![
+            (ids[0].clone(), "hello edited".to_string()),
+            (ids[1].clone(), "world edited".to_string()),
+        ];
+        let touched = TranscriptsRepository::update_transcript_texts(&pool, &updates)
+            .await
+            .unwrap();
+
+        assert_eq!(touched, vec![meeting_id]);
+
+        let texts: Vec<String> =
+            sqlx::query_scalar("SELECT transcript FROM transcripts ORDER BY audio_start_time ASC")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(texts, vec!["hello edited", "world edited"]);
+    }
+
+    #[tokio::test]
+    async fn update_transcript_texts_rolls_back_on_missing_id() {
+        let pool = test_pool().await;
+
+        let segments = vec![TranscriptSegment {
+            id: "seg-1".to_string(),
+            text: "hello".to_string(),
+            timestamp: "00:00".to_string(),
+            audio_start_time: Some(0.0),
+            audio_end_time: Some(1.0),
+            duration: Some(1.0),
+        }];
+        let meeting_id = TranscriptsRepository::save_transcript(&pool, "Test Meeting", &segments, None)
+            .await
+            .unwrap();
+        let id: String = sqlx::query_scalar("SELECT id FROM transcripts WHERE meeting_id = ?")
+            .bind(&meeting_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        let updates = vec![
+            (id.clone(), "hello edited".to_string()),
+            ("does-not-exist".to_string(), "irrelevant".to_string()),
+        ];
+        let result = TranscriptsRepository::update_transcript_texts(&pool, &updates).await;
+        assert!(result.is_err());
+
+        let text: String = sqlx::query_scalar("SELECT transcript FROM transcripts WHERE id = ?")
+            .bind(&id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(text, "hello", "partial update must be rolled back");
     }
 }

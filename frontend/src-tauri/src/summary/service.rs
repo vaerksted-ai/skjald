@@ -580,6 +580,7 @@ impl SummaryService {
                         "Summary saved successfully for meeting_id: {}",
                         meeting_id
                     );
+                    crate::meeting_markdown::regenerate_meeting_markdown(&pool, &meeting_id).await;
                 }
             }
             Err(e) => {

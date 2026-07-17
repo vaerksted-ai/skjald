@@ -663,6 +663,9 @@ async fn run_import<R: Runtime>(
         warn!("Failed to write metadata.json: {}", e);
     }
 
+    crate::meeting_markdown::regenerate_meeting_markdown(app_state.db_manager.pool(), &meeting_id)
+        .await;
+
     emit_progress(&app, "complete", 100, "Import complete");
 
     Ok(ImportResult {
