@@ -55,3 +55,46 @@ impl LocalApiRuntimeState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{free_port, test_pool};
+
+    #[tokio::test]
+    async fn start_serves_requests_then_stop_releases_the_port_for_a_restart() {
+        let pool = test_pool().await;
+        let runtime = LocalApiRuntimeState::default();
+        let port = free_port();
+
+        assert!(!runtime.is_running().await);
+
+        runtime.start(pool.clone(), port).await.expect("start server");
+        assert!(runtime.is_running().await);
+        assert_eq!(runtime.running_port().await, Some(port));
+
+        let url = format!("http://127.0.0.1:{port}/api/v1/health");
+        let res = reqwest::get(&url).await.expect("request health endpoint");
+        assert_eq!(res.status(), reqwest::StatusCode::OK);
+
+        runtime.stop().await;
+        assert!(!runtime.is_running().await);
+        assert_eq!(runtime.running_port().await, None);
+        assert!(
+            reqwest::get(&url).await.is_err(),
+            "server should no longer be reachable after stop()"
+        );
+
+        // stop() only returns once the listener's task has actually exited, so
+        // rebinding the exact same port here should never spuriously fail.
+        runtime
+            .start(pool, port)
+            .await
+            .expect("restart on the same port after stop()");
+        assert!(runtime.is_running().await);
+        let res = reqwest::get(&url).await.expect("request health endpoint again");
+        assert_eq!(res.status(), reqwest::StatusCode::OK);
+
+        runtime.stop().await;
+    }
+}

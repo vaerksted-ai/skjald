@@ -57,3 +57,29 @@ pub async fn rate_limit(
         Err(ApiError::RateLimited)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_up_to_limit_then_denies() {
+        let limiter = RateLimiterState::new(3, 60);
+        assert!(limiter.check());
+        assert!(limiter.check());
+        assert!(limiter.check());
+        assert!(!limiter.check());
+        assert!(!limiter.check(), "stays denied without a window reset");
+    }
+
+    #[tokio::test]
+    async fn resets_after_window_elapses() {
+        let limiter = RateLimiterState::new(1, 1); // 1 request per 1s window
+        assert!(limiter.check());
+        assert!(!limiter.check());
+
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+
+        assert!(limiter.check(), "should allow again once the window rolls over");
+    }
+}

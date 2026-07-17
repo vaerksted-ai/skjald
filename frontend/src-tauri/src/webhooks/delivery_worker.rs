@@ -246,3 +246,256 @@ pub async fn resume_pending_deliveries(pool: SqlitePool) {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::models::WebhookDelivery;
+    use crate::test_support::{test_pool, TestReceiver};
+
+    #[test]
+    fn classifies_retryable_status_codes() {
+        assert!(is_retryable_status(429));
+        assert!(is_retryable_status(500));
+        assert!(is_retryable_status(503));
+        assert!(!is_retryable_status(400));
+        assert!(!is_retryable_status(401));
+        assert!(!is_retryable_status(404));
+    }
+
+    async fn create_webhook_and_delivery(
+        pool: &SqlitePool,
+        url: &str,
+        payload_mode: &str,
+        payload: &str,
+    ) -> (Webhook, WebhookDelivery) {
+        let webhook = WebhooksRepository::create(
+            pool,
+            url,
+            None,
+            &["test.ping".to_string()],
+            payload_mode,
+        )
+        .await
+        .unwrap();
+        let delivery = WebhookDeliveriesRepository::create_pending(
+            pool,
+            &webhook.id,
+            "test.ping",
+            payload,
+            payload_mode,
+        )
+        .await
+        .unwrap();
+        (webhook, delivery)
+    }
+
+    async fn wait_for_status(
+        pool: &SqlitePool,
+        delivery_id: &str,
+        status: &str,
+        timeout: Duration,
+    ) -> WebhookDelivery {
+        let start = std::time::Instant::now();
+        loop {
+            let delivery = WebhookDeliveriesRepository::get(pool, delivery_id)
+                .await
+                .unwrap()
+                .unwrap();
+            if delivery.status == status {
+                return delivery;
+            }
+            if start.elapsed() > timeout {
+                panic!(
+                    "timed out waiting for delivery {delivery_id} to reach status '{status}', last seen '{}'",
+                    delivery.status
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn successful_delivery_is_signed_correctly_and_marked_success() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"message":"hi"}"#).await;
+
+        spawn_attempt(pool.clone(), webhook.clone(), delivery.clone());
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+
+        let captured = receiver.captured();
+        assert_eq!(captured.len(), 1);
+        let req = &captured[0];
+
+        assert_eq!(req.headers.get("x-skjald-event").unwrap(), "test.ping");
+        assert_eq!(
+            req.headers.get("x-skjald-delivery-id").unwrap(),
+            delivery.id.as_str()
+        );
+        assert_eq!(req.body, delivery.payload);
+
+        let timestamp: i64 = req
+            .headers
+            .get("x-skjald-timestamp")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((chrono::Utc::now().timestamp() - timestamp).abs() < 10);
+
+        let signature = req.headers.get("x-skjald-signature").unwrap().to_str().unwrap();
+        assert_eq!(signature, sign_payload(&webhook.secret, timestamp, &req.body));
+
+        let updated = wait_for_status(&pool, &delivery.id, "success", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, 1);
+        assert_eq!(updated.response_status_code, Some(200));
+        assert!(updated.delivered_at.is_some());
+    }
+
+    #[tokio::test]
+    async fn metadata_only_payload_never_reaches_the_wire_with_full_content() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        // Mirrors what `WebhookEvent::to_json` already redacted before this
+        // delivery row was created — proves the wire body is exactly the
+        // persisted (redacted) payload, with nothing re-added in transit.
+        let payload = serde_json::json!({
+            "meeting_id": "m1",
+            "meeting_title": "t",
+            "segment_count": 1
+        })
+        .to_string();
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", &payload).await;
+
+        spawn_attempt(pool.clone(), webhook, delivery);
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+
+        assert!(!receiver.captured()[0].body.contains("transcript_text"));
+    }
+
+    #[tokio::test]
+    async fn non_retryable_status_fails_immediately_without_scheduling_a_retry() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        receiver.set_status(400);
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        spawn_attempt(pool.clone(), webhook, delivery.clone());
+
+        let updated = wait_for_status(&pool, &delivery.id, "failed", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, 1);
+        assert_eq!(updated.response_status_code, Some(400));
+        assert!(updated.next_retry_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn retryable_status_schedules_a_pending_retry_with_backoff() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        receiver.set_status(500);
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        spawn_attempt(pool.clone(), webhook, delivery.clone());
+
+        // The retry itself won't fire for another ~60s (RETRY_SCHEDULE_SECS[0]),
+        // well outside this test's window — just wait for the first attempt to
+        // be recorded as a scheduled (still-pending) retry.
+        let start = std::time::Instant::now();
+        let updated = loop {
+            let d = WebhookDeliveriesRepository::get(&pool, &delivery.id)
+                .await
+                .unwrap()
+                .unwrap();
+            if d.attempt_count >= 1 {
+                break d;
+            }
+            if start.elapsed() > Duration::from_secs(2) {
+                panic!("timed out waiting for the first delivery attempt to be recorded");
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+
+        assert_eq!(updated.status, "pending");
+        assert_eq!(updated.response_status_code, Some(500));
+        let next_retry = updated.next_retry_at.expect("a retry should be scheduled");
+        let delay = (next_retry - chrono::Utc::now()).num_seconds();
+        assert!((45..=65).contains(&delay), "expected ~60s retry delay, got {delay}s");
+    }
+
+    #[tokio::test]
+    async fn terminally_fails_after_exhausting_all_retry_attempts() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        receiver.set_status(500);
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        // Attempt count is already at max_attempts - 1 (i.e. this is the last
+        // allowed attempt), so a failure here should give up rather than
+        // schedule attempt #6.
+        let mut exhausted = delivery.clone();
+        exhausted.attempt_count = delivery.max_attempts - 1;
+        WebhookDeliveriesRepository::record_attempt(
+            &pool,
+            &delivery.id,
+            "pending",
+            exhausted.attempt_count,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        spawn_attempt(pool.clone(), webhook, exhausted);
+
+        let updated = wait_for_status(&pool, &delivery.id, "failed", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, delivery.max_attempts);
+        assert!(updated.next_retry_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn resume_pending_deliveries_retries_deliveries_whose_wait_has_elapsed() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        // Simulate a delivery left "pending" from a previous run whose
+        // scheduled retry time has already passed.
+        WebhookDeliveriesRepository::record_attempt(
+            &pool,
+            &delivery.id,
+            "pending",
+            1,
+            Some(chrono::Utc::now() - chrono::Duration::seconds(5)),
+            Some("previous failure"),
+            Some(500),
+            None,
+        )
+        .await
+        .unwrap();
+
+        let _ = webhook; // resume_pending_deliveries reloads the webhook itself
+
+        resume_pending_deliveries(pool.clone()).await;
+
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+        let updated = wait_for_status(&pool, &delivery.id, "success", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, 2);
+    }
+
+    #[tokio::test]
+    async fn resume_pending_deliveries_does_nothing_when_none_are_pending() {
+        let pool = test_pool().await;
+        // Just proves this doesn't panic when there's nothing to resume.
+        resume_pending_deliveries(pool).await;
+    }
+}

@@ -82,3 +82,205 @@ pub async fn spawn(
 
     Ok((cancel, handle))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::repositories::local_api_settings::LocalApiSettingsRepository;
+    use crate::local_api::key::hash_api_key;
+    use crate::test_support::test_pool;
+    use axum::body::{to_bytes, Body};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    const TEST_KEY: &str = "sk_local_test_key";
+
+    async fn authed_pool() -> SqlitePool {
+        let pool = test_pool().await;
+        LocalApiSettingsRepository::set_hashed_key(&pool, &hash_api_key(TEST_KEY))
+            .await
+            .unwrap();
+        pool
+    }
+
+    async fn insert_meeting(pool: &SqlitePool, id: &str, title: &str, created_at: &str) {
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)")
+            .bind(id)
+            .bind(title)
+            .bind(created_at)
+            .bind(created_at)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    fn get(uri: &str, bearer: Option<&str>) -> Request<Body> {
+        let mut builder = Request::builder().uri(uri).method("GET");
+        if let Some(token) = bearer {
+            builder = builder.header("Authorization", format!("Bearer {token}"));
+        }
+        builder.body(Body::empty()).unwrap()
+    }
+
+    async fn body_json(res: axum::response::Response) -> serde_json::Value {
+        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn health_check_is_unauthenticated() {
+        let app = build_router(test_pool().await);
+        let res = app.oneshot(get("/api/v1/health", None)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let json = body_json(res).await;
+        assert_eq!(json["status"], "ok");
+    }
+
+    #[tokio::test]
+    async fn meetings_requires_auth() {
+        let app = build_router(authed_pool().await);
+        let res = app.oneshot(get("/api/v1/meetings", None)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn meetings_rejects_wrong_key() {
+        let app = build_router(authed_pool().await);
+        let res = app
+            .oneshot(get("/api/v1/meetings", Some("sk_local_wrong")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn lists_meetings_paginated_newest_first() {
+        let pool = authed_pool().await;
+        insert_meeting(&pool, "meeting-1", "First", "2026-01-01T00:00:00Z").await;
+        insert_meeting(&pool, "meeting-2", "Second", "2026-01-02T00:00:00Z").await;
+
+        let app = build_router(pool);
+        let res = app
+            .oneshot(get("/api/v1/meetings?limit=10", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+
+        let json = body_json(res).await;
+        assert_eq!(json["total"], 2);
+        assert_eq!(json["meetings"][0]["id"], "meeting-2");
+        assert_eq!(json["meetings"][1]["id"], "meeting-1");
+    }
+
+    #[tokio::test]
+    async fn get_meeting_by_id_ok_and_404() {
+        let pool = authed_pool().await;
+        insert_meeting(&pool, "meeting-1", "First", "2026-01-01T00:00:00Z").await;
+        let app = build_router(pool);
+
+        let res = app
+            .clone()
+            .oneshot(get("/api/v1/meetings/meeting-1", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let json = body_json(res).await;
+        assert_eq!(json["id"], "meeting-1");
+        assert_eq!(json["title"], "First");
+
+        let res = app
+            .oneshot(get("/api/v1/meetings/does-not-exist", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn transcript_endpoint_paginated_and_404_for_missing_meeting() {
+        let pool = authed_pool().await;
+        insert_meeting(&pool, "meeting-1", "First", "2026-01-01T00:00:00Z").await;
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("t1")
+        .bind("meeting-1")
+        .bind("hello world")
+        .bind("2026-01-01T00:00:01Z")
+        .bind(0.0)
+        .bind(1.0)
+        .bind(1.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let app = build_router(pool.clone());
+        let res = app
+            .oneshot(get(
+                "/api/v1/meetings/meeting-1/transcript",
+                Some(TEST_KEY),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let json = body_json(res).await;
+        assert_eq!(json["total"], 1);
+        assert_eq!(json["transcripts"][0]["transcript"], "hello world");
+
+        let app = build_router(pool);
+        let res = app
+            .oneshot(get("/api/v1/meetings/missing/transcript", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn summary_endpoint_404_when_absent_then_ok_when_present() {
+        let pool = authed_pool().await;
+        insert_meeting(&pool, "meeting-1", "First", "2026-01-01T00:00:00Z").await;
+
+        let app = build_router(pool.clone());
+        let res = app
+            .oneshot(get("/api/v1/meetings/meeting-1/summary", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        sqlx::query(
+            "INSERT INTO summary_processes (meeting_id, status, created_at, updated_at) VALUES (?, 'completed', ?, ?)",
+        )
+        .bind("meeting-1")
+        .bind("2026-01-01T00:00:00Z")
+        .bind("2026-01-01T00:00:00Z")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let app = build_router(pool);
+        let res = app
+            .oneshot(get("/api/v1/meetings/meeting-1/summary", Some(TEST_KEY)))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let json = body_json(res).await;
+        assert_eq!(json["status"], "completed");
+    }
+
+    #[tokio::test]
+    async fn rate_limit_enforced_after_120_requests_in_the_window() {
+        let app = build_router(test_pool().await);
+
+        for i in 0..RATE_LIMIT_PER_MINUTE {
+            let res = app
+                .clone()
+                .oneshot(get("/api/v1/health", None))
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK, "request {i} should succeed");
+        }
+
+        let res = app.oneshot(get("/api/v1/health", None)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+}

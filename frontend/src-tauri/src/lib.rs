@@ -56,6 +56,8 @@ pub mod local_api;
 pub mod parakeet_engine;
 pub mod state;
 pub mod summary;
+#[cfg(test)]
+pub mod test_support;
 pub mod tray;
 pub mod utils;
 pub mod webhooks;
