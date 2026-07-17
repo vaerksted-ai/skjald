@@ -160,3 +160,62 @@ curl -H "Authorization: Bearer sk_local_xxxxxxxx" \
 Webhook configuration and app settings can only be changed through the Tauri app itself — the
 local REST API cannot create, update, or delete anything. A leaked local API key can only leak
 meeting data outward; it can never redirect where webhooks are sent or change what the app does.
+
+---
+
+## MCP server
+
+Skjald also ships a minimal [MCP](https://modelcontextprotocol.io) server, `skjald-mcp`, so MCP
+clients (e.g. Claude Desktop, Claude Code) can read your meetings, transcripts, and summaries as
+tools. It is a thin stdio proxy over the local REST API above — it holds no database connection
+of its own, and offers exactly the same read-only surface, nothing more.
+
+### Prerequisites
+
+Enable Local API in Settings → Developer API and copy the generated key, exactly as described
+above — the MCP server authenticates against the same local REST API with the same key.
+
+### Building
+
+From `frontend/src-tauri`:
+
+```bash
+cargo build --release --bin skjald-mcp
+```
+
+This produces `target/release/skjald-mcp` (`skjald-mcp.exe` on Windows).
+
+### Configuring an MCP client
+
+Point your MCP client at the built binary, and pass the API key via environment variable. For
+example, in Claude Desktop's `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "skjald": {
+      "command": "/ABSOLUTE/PATH/TO/target/release/skjald-mcp",
+      "env": {
+        "SKJALD_API_KEY": "sk_local_...",
+        "SKJALD_API_BASE_URL": "http://127.0.0.1:4757/api/v1"
+      }
+    }
+  }
+}
+```
+
+`SKJALD_API_KEY` is required. `SKJALD_API_BASE_URL` is optional and only needed if you changed
+the local API's port in Settings — it defaults to `http://127.0.0.1:4757/api/v1`.
+
+### Tools
+
+| Tool | Purpose | Parameters |
+|---|---|---|
+| `check_connection` | Liveness check for the local API | — |
+| `list_meetings` | Paginated list of meetings, newest first | `limit`, `offset` (both optional) |
+| `get_meeting` | A single meeting's metadata | `meeting_id` |
+| `get_meeting_transcript` | Paginated transcript segments for a meeting | `meeting_id`, `limit`, `offset` (limit/offset optional) |
+| `get_meeting_summary` | The generated summary for a meeting | `meeting_id` |
+
+These map 1:1 to the REST endpoints above and return the same JSON. `meeting_id` values that
+don't exist return a "Meeting not found" tool error, matching the REST API's `404` behavior.
