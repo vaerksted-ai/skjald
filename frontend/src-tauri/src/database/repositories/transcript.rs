@@ -99,10 +99,21 @@ impl TranscriptsRepository {
                 .execute(&mut *transaction)
                 .await;
 
-            if let Err(e) = result {
-                error!("Failed to update transcript segment {}: {}", id, e);
-                transaction.rollback().await?;
-                return Err(e);
+            match result {
+                Ok(r) if r.rows_affected() == 0 => {
+                    error!("No transcript segment found with id {}", id);
+                    transaction.rollback().await?;
+                    return Err(SqlxError::Protocol(format!(
+                        "No transcript segment found with id {}",
+                        id
+                    )));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    error!("Failed to update transcript segment {}: {}", id, e);
+                    transaction.rollback().await?;
+                    return Err(e);
+                }
             }
         }
 
