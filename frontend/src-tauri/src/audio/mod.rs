@@ -54,6 +54,9 @@ pub mod import;
 // Speaker diarization module (post-hoc batch job clustering "who said what")
 pub mod diarization;
 
+// Voice enrollment module (persists voiceprints on speaker rename, used by diarization for cross-meeting matching)
+pub mod voiceprint;
+
 pub use devices::{
     default_input_device, default_output_device, get_device_and_config, list_audio_devices,
     parse_audio_device, trigger_audio_permission,

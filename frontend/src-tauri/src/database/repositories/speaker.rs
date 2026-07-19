@@ -1,3 +1,4 @@
+use super::speaker_embeddings::SpeakerEmbeddingsRepository;
 use crate::database::models::Speaker;
 use chrono::Utc;
 use sqlx::{Connection, Error as SqlxError, SqlitePool};
@@ -96,5 +97,63 @@ impl SpeakersRepository {
         transaction.commit().await?;
 
         Ok(total_affected)
+    }
+
+    /// Speakers with a cached voiceprint centroid -- the candidate pool for
+    /// cross-meeting voice matching.
+    pub async fn get_enrolled_speakers(pool: &SqlitePool) -> Result<Vec<Speaker>, SqlxError> {
+        sqlx::query_as::<_, Speaker>("SELECT * FROM speakers WHERE voiceprint IS NOT NULL")
+            .fetch_all(pool)
+            .await
+    }
+
+    pub async fn update_voiceprint(
+        pool: &SqlitePool,
+        speaker_id: &str,
+        voiceprint: &[u8],
+        embedding_model: &str,
+    ) -> Result<bool, SqlxError> {
+        let now = Utc::now();
+        let rows_affected = sqlx::query(
+            "UPDATE speakers SET voiceprint = ?, embedding_model = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(voiceprint)
+        .bind(embedding_model)
+        .bind(now)
+        .bind(speaker_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+
+        Ok(rows_affected > 0)
+    }
+
+    /// Recomputes `voiceprint` as the mean of every `speaker_embeddings` sample
+    /// for this speaker, so a growing sample set stays a true average rather
+    /// than a blindly-blended running mean. No-op if no samples exist yet.
+    pub async fn recompute_centroid(pool: &SqlitePool, speaker_id: &str) -> Result<(), SqlxError> {
+        let samples = SpeakerEmbeddingsRepository::get_samples_for_speaker(pool, speaker_id).await?;
+        let Some((_, embedding_model)) = samples.first() else {
+            return Ok(());
+        };
+        let embedding_model = embedding_model.clone();
+
+        let dim = samples[0].0.len() / std::mem::size_of::<f32>();
+        let mut sum = vec![0f32; dim];
+        for (blob, _) in &samples {
+            let values: Vec<f32> = bytemuck::pod_collect_to_vec(blob);
+            for (acc, v) in sum.iter_mut().zip(values.iter()) {
+                *acc += v;
+            }
+        }
+        let count = samples.len() as f32;
+        for v in sum.iter_mut() {
+            *v /= count;
+        }
+
+        let centroid_blob = bytemuck::cast_slice(&sum).to_vec();
+        Self::update_voiceprint(pool, speaker_id, &centroid_blob, &embedding_model).await?;
+
+        Ok(())
     }
 }

@@ -74,7 +74,7 @@ export function useTranscriptEditing({ meetingId, onRefetchTranscripts }: UseTra
     }
 
     try {
-      await invokeTauri('api_rename_speaker', { speakerId, displayName: trimmed });
+      await invokeTauri('api_rename_speaker', { speakerId, displayName: trimmed, meetingId });
 
       setTranscripts(prev => prev.map(t =>
         t.speaker_id === speakerId ? { ...t, speaker_name: trimmed } : t
@@ -87,7 +87,7 @@ export function useTranscriptEditing({ meetingId, onRefetchTranscripts }: UseTra
       console.error('❌ Failed to rename speaker:', error);
       toast.error('Failed to rename speaker');
     }
-  }, [onRefetchTranscripts]);
+  }, [meetingId, onRefetchTranscripts]);
 
   return {
     transcripts,

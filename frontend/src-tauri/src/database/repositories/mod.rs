@@ -4,6 +4,7 @@ pub mod local_api_settings;
 pub mod meeting;
 pub mod setting;
 pub mod speaker;
+pub mod speaker_embeddings;
 pub mod summary;
 pub mod transcript;
 pub mod transcript_chunk;

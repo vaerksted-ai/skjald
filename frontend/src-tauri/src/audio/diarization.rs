@@ -6,17 +6,19 @@
 
 use super::decoder::decode_audio_file;
 use super::retranscription::find_audio_file;
-use crate::database::models::Transcript;
+use super::voiceprint;
+use crate::database::models::{Speaker, Transcript};
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::speaker::SpeakersRepository;
+use crate::database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository;
 use crate::state::AppState;
 use anyhow::{anyhow, Result};
-use log::{error, info};
+use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use sherpa_onnx::{
     FastClusteringConfig, OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig,
     OfflineSpeakerSegmentationModelConfig, OfflineSpeakerSegmentationPyannoteModelConfig,
-    SpeakerEmbeddingExtractorConfig,
+    SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -118,7 +120,7 @@ async fn download_file(url: &str, dest: &Path) -> Result<()> {
 
 /// Downloads and extracts the fixed segmentation+embedding model pair if not
 /// already present, returning (segmentation_model_path, embedding_model_path).
-async fn ensure_diarization_models<R: Runtime>(
+pub(crate) async fn ensure_diarization_models<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
 ) -> Result<(PathBuf, PathBuf)> {
@@ -220,6 +222,37 @@ fn assign_speakers_to_transcripts(
     assignments
 }
 
+/// Finds the enrolled speaker whose voiceprint centroid is most similar to
+/// `cluster_embedding`, if any exceed `voiceprint::VOICE_MATCH_THRESHOLD`.
+/// Uses a manual best-tracking loop (rather than `Iterator::max_by`) to avoid
+/// relying on MSRV-sensitive helpers like `Option::is_none_or`.
+fn find_best_voice_match<'a>(
+    cluster_embedding: &[f32],
+    enrolled: &'a [Speaker],
+) -> Option<(&'a Speaker, f32)> {
+    let mut best: Option<(&Speaker, f32)> = None;
+
+    for speaker in enrolled {
+        let Some(voiceprint_blob) = speaker.voiceprint.as_ref() else {
+            continue;
+        };
+        let Ok(stored_embedding) = voiceprint::blob_to_embedding(voiceprint_blob) else {
+            continue;
+        };
+
+        let score = voiceprint::cosine_similarity(cluster_embedding, &stored_embedding);
+        let is_better = match best {
+            Some((_, best_score)) => score > best_score,
+            None => true,
+        };
+        if is_better {
+            best = Some((speaker, score));
+        }
+    }
+
+    best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
+}
+
 /// Runs diarization for a meeting: acquires the single-flight guard, does the
 /// work, and always emits `diarization-complete`/`diarization-error`.
 pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<()> {
@@ -295,49 +328,108 @@ async fn run_diarization_inner<R: Runtime>(
 
     emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
 
+    // Only enrolled (previously-named) speakers are matching candidates; if
+    // none exist yet, skip the extra embedding pass entirely.
+    let enrolled = SpeakersRepository::get_enrolled_speakers(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to load enrolled speakers: {}", e))?;
+    let need_embeddings = !enrolled.is_empty();
+
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
+    let embed_model_path_for_matching = embed_model_path.to_string_lossy().into_owned();
     let meeting_id_owned = meeting_id.to_string();
 
-    let segments = tokio::task::spawn_blocking(move || -> Result<Vec<(f32, f32, i32)>> {
-        let config = OfflineSpeakerDiarizationConfig {
-            segmentation: OfflineSpeakerSegmentationModelConfig {
-                pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
-                    model: Some(seg_model_path_str),
+    let (segments, cluster_embeddings) = tokio::task::spawn_blocking(
+        move || -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
+            let config = OfflineSpeakerDiarizationConfig {
+                segmentation: OfflineSpeakerSegmentationModelConfig {
+                    pyannote: OfflineSpeakerSegmentationPyannoteModelConfig {
+                        model: Some(seg_model_path_str),
+                    },
+                    ..Default::default()
+                },
+                embedding: SpeakerEmbeddingExtractorConfig {
+                    model: Some(embed_model_path_str),
+                    ..Default::default()
+                },
+                clustering: FastClusteringConfig {
+                    num_clusters: -1,
+                    threshold: 0.5,
                 },
                 ..Default::default()
-            },
-            embedding: SpeakerEmbeddingExtractorConfig {
-                model: Some(embed_model_path_str),
-                ..Default::default()
-            },
-            clustering: FastClusteringConfig {
-                num_clusters: -1,
-                threshold: 0.5,
-            },
-            ..Default::default()
-        };
+            };
 
-        let sd = OfflineSpeakerDiarization::create(&config).ok_or_else(|| {
-            anyhow!(
-                "Failed to initialize offline speaker diarization for meeting {}",
-                meeting_id_owned
-            )
-        })?;
+            let sd = OfflineSpeakerDiarization::create(&config).ok_or_else(|| {
+                anyhow!(
+                    "Failed to initialize offline speaker diarization for meeting {}",
+                    meeting_id_owned
+                )
+            })?;
 
-        let result = sd.process(&samples).ok_or_else(|| {
-            anyhow!(
-                "Diarization failed to process audio for meeting {}",
-                meeting_id_owned
-            )
-        })?;
+            let result = sd.process(&samples).ok_or_else(|| {
+                anyhow!(
+                    "Diarization failed to process audio for meeting {}",
+                    meeting_id_owned
+                )
+            })?;
 
-        Ok(result
-            .sort_by_start_time()
-            .into_iter()
-            .map(|s| (s.start, s.end, s.speaker))
-            .collect())
-    })
+            let segments: Vec<(f32, f32, i32)> = result
+                .sort_by_start_time()
+                .into_iter()
+                .map(|s| (s.start, s.end, s.speaker))
+                .collect();
+
+            // Only computed when there's at least one enrolled speaker to match
+            // against -- an anonymous, never-named cluster never gets fingerprinted.
+            let mut cluster_embeddings: HashMap<i32, Vec<f32>> = HashMap::new();
+            if need_embeddings && !segments.is_empty() {
+                let mut cluster_ranges: HashMap<i32, Vec<(usize, usize)>> = HashMap::new();
+                for (start, end, speaker) in &segments {
+                    let start_idx = ((*start as f64 * 16000.0) as usize).min(samples.len());
+                    let end_idx = ((*end as f64 * 16000.0) as usize).min(samples.len());
+                    if end_idx > start_idx {
+                        cluster_ranges
+                            .entry(*speaker)
+                            .or_default()
+                            .push((start_idx, end_idx));
+                    }
+                }
+
+                let extractor_config = SpeakerEmbeddingExtractorConfig {
+                    model: Some(embed_model_path_for_matching),
+                    ..Default::default()
+                };
+                if let Some(extractor) = SpeakerEmbeddingExtractor::create(&extractor_config) {
+                    for (speaker, ranges) in &cluster_ranges {
+                        let total_samples: usize =
+                            ranges.iter().map(|(start, end)| end - start).sum();
+                        if (total_samples as f32 / 16000.0) < voiceprint::MIN_ENROLLMENT_SECONDS {
+                            continue;
+                        }
+
+                        let mut concatenated = Vec::with_capacity(total_samples);
+                        for (start, end) in ranges {
+                            concatenated.extend_from_slice(&samples[*start..*end]);
+                        }
+
+                        if let Some(embedding) =
+                            voiceprint::compute_embedding(&extractor, 16000, &concatenated)
+                        {
+                            cluster_embeddings.insert(*speaker, embedding);
+                        }
+                    }
+                } else {
+                    warn!(
+                        "Failed to initialize speaker embedding extractor for voice matching on meeting {}",
+                        meeting_id_owned
+                    );
+                }
+            }
+
+            Ok((segments, cluster_embeddings))
+        },
+    )
     .await
     .map_err(|e| anyhow!("Diarization task panicked: {}", e))??;
 
@@ -359,12 +451,60 @@ async fn run_diarization_inner<R: Runtime>(
     }
 
     let mut speaker_ids: HashMap<i32, String> = HashMap::new();
-    for (i, cluster) in cluster_order.iter().enumerate() {
-        let speaker_id = format!("speaker-{}", Uuid::new_v4());
-        let display_name = format!("Speaker {}", i + 1);
-        SpeakersRepository::create_speaker(pool, &speaker_id, &display_name)
-            .await
-            .map_err(|e| anyhow!("Failed to create speaker row: {}", e))?;
+    let mut next_new_speaker_number = 1usize;
+    for cluster in &cluster_order {
+        let matched = match cluster_embeddings.get(cluster) {
+            Some(cluster_embedding) => find_best_voice_match(cluster_embedding, &enrolled),
+            None => None,
+        };
+
+        let speaker_id = if let Some((matched_speaker, score)) = matched {
+            info!(
+                "Matched cluster {} in meeting {} to existing speaker {} (score {:.3})",
+                cluster, meeting_id, matched_speaker.display_name, score
+            );
+
+            // Reinforcement: the comparison embedding was already computed above,
+            // so persisting a new sample + recomputing the centroid is nearly free.
+            if let Some(cluster_embedding) = cluster_embeddings.get(cluster) {
+                let sample_id = format!("embedding-{}", Uuid::new_v4());
+                let blob = voiceprint::embedding_to_blob(cluster_embedding);
+                if let Err(e) = SpeakerEmbeddingsRepository::upsert_sample(
+                    pool,
+                    &sample_id,
+                    &matched_speaker.id,
+                    meeting_id,
+                    &blob,
+                    voiceprint::EMBEDDING_MODEL_NAME,
+                )
+                .await
+                {
+                    warn!(
+                        "Failed to persist reinforcement sample for speaker {}: {}",
+                        matched_speaker.id, e
+                    );
+                }
+                if let Err(e) =
+                    SpeakersRepository::recompute_centroid(pool, &matched_speaker.id).await
+                {
+                    warn!(
+                        "Failed to recompute centroid for speaker {}: {}",
+                        matched_speaker.id, e
+                    );
+                }
+            }
+
+            matched_speaker.id.clone()
+        } else {
+            let speaker_id = format!("speaker-{}", Uuid::new_v4());
+            let display_name = format!("Speaker {}", next_new_speaker_number);
+            next_new_speaker_number += 1;
+            SpeakersRepository::create_speaker(pool, &speaker_id, &display_name)
+                .await
+                .map_err(|e| anyhow!("Failed to create speaker row: {}", e))?;
+            speaker_id
+        };
+
         speaker_ids.insert(*cluster, speaker_id);
     }
 

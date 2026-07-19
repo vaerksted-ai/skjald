@@ -5,6 +5,7 @@ use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 
 use crate::{
+    audio::voiceprint,
     database::{
         models::MeetingModel,
         repositories::{
@@ -1111,13 +1112,16 @@ pub async fn api_update_transcript_segments<R: Runtime>(
 }
 
 /// Renames a diarized speaker; the new display name applies to every transcript
-/// row referencing that speaker_id.
+/// row referencing that speaker_id. A successful rename is treated as explicit
+/// voice enrollment: it kicks off a background job that persists a voiceprint
+/// sample for this speaker so future meetings can auto-match their voice.
 #[tauri::command]
 pub async fn api_rename_speaker<R: Runtime>(
-    _app: AppHandle<R>,
+    app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
     speaker_id: String,
     display_name: String,
+    meeting_id: String,
 ) -> Result<bool, String> {
     log_info!(
         "api_rename_speaker called for speaker_id: {}, display_name: {}",
@@ -1127,12 +1131,22 @@ pub async fn api_rename_speaker<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
-    SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
+    let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
         .await
         .map_err(|e| {
             log_error!("Failed to rename speaker {}: {}", speaker_id, e);
             format!("Failed to rename speaker: {}", e)
-        })
+        })?;
+
+    if renamed {
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = voiceprint::enroll_speaker(app, meeting_id, speaker_id).await {
+                log_error!("Voice enrollment failed: {}", e);
+            }
+        });
+    }
+
+    Ok(renamed)
 }
 
 /// Opens the meeting's recording folder in the system file explorer
