@@ -51,6 +51,7 @@ pub struct RecordingSaver {
     incremental_saver: Option<Arc<AsyncMutex<IncrementalAudioSaver>>>,
     meeting_folder: Option<PathBuf>,
     meeting_name: Option<String>,
+    platform: Option<String>,
     metadata: Option<MeetingMetadata>,
     transcript_segments: Arc<Mutex<Vec<TranscriptSegment>>>,
     chunk_receiver: Option<mpsc::UnboundedReceiver<AudioChunk>>,
@@ -63,6 +64,7 @@ impl RecordingSaver {
             incremental_saver: None,
             meeting_folder: None,
             meeting_name: None,
+            platform: None,
             metadata: None,
             transcript_segments: Arc::new(Mutex::new(Vec::new())),
             chunk_receiver: None,
@@ -73,6 +75,13 @@ impl RecordingSaver {
     /// Set the meeting name for this recording session
     pub fn set_meeting_name(&mut self, name: Option<String>) {
         self.meeting_name = name;
+    }
+
+    /// Set the detected online-meeting platform slug (e.g. "zoom") for this recording
+    /// session, or `None` for a local/manual recording. Read back at stop time to persist
+    /// into `meetings.platform` and to gate Phase 3's mic/system diarization split.
+    pub fn set_platform(&mut self, platform: Option<String>) {
+        self.platform = platform;
     }
 
     /// Set device information in metadata
@@ -475,6 +484,11 @@ impl RecordingSaver {
     /// Get meeting name (for reload sync)
     pub fn get_meeting_name(&self) -> Option<String> {
         self.meeting_name.clone()
+    }
+
+    /// Get the detected online-meeting platform slug for this recording session
+    pub fn get_platform(&self) -> Option<String> {
+        self.platform.clone()
     }
 }
 

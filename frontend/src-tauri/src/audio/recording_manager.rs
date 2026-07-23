@@ -1,5 +1,7 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use anyhow::Result;
 use log::{debug, error, info, warn};
 
@@ -29,6 +31,14 @@ pub struct RecordingManager {
     recording_saver: RecordingSaver,
     device_monitor: Option<AudioDeviceMonitor>,
     device_event_receiver: Option<mpsc::UnboundedReceiver<DeviceEvent>>,
+    // Phase 3: app data dir, needed to place transient mic/system-only diarization
+    // sinks under it. Set via `set_app_data_dir` before `start_recording` runs, only
+    // by call sites that also detected an online-meeting platform.
+    app_data_dir: Option<PathBuf>,
+    // Join handles for the transient sink writer tasks (see transient_sink.rs),
+    // `Some` only for an active online-meeting recording. Awaited in `stop_recording`
+    // so both WAV files are guaranteed finalized on disk before this call returns.
+    transient_writer_handles: Option<(JoinHandle<Result<()>>, JoinHandle<Result<()>>)>,
 }
 
 // SAFETY: RecordingManager contains types that we've marked as Send
@@ -49,6 +59,8 @@ impl RecordingManager {
             recording_saver: RecordingSaver::new(),
             device_monitor: Some(device_monitor),
             device_event_receiver: Some(device_event_receiver),
+            app_data_dir: None,
+            transient_writer_handles: None,
         }
     }
 
@@ -103,6 +115,42 @@ impl RecordingManager {
             system_device.as_ref().map(|d| d.name.clone())
         );
 
+        // Phase 3: for an online-meeting recording (platform detected + app_data_dir known),
+        // set up transient mic-only/system-only WAV sinks so post-hoc diarization can split
+        // "Me" from everyone else instead of clustering the mixed signal. Falls back to
+        // legacy behavior (both `None`) for local recordings or if either prerequisite is
+        // missing - the always-running mixed recording + live transcription are unaffected.
+        let online_platform = self.recording_saver.get_platform();
+        let meeting_folder_name = self
+            .recording_saver
+            .get_meeting_folder()
+            .and_then(|f| f.file_name())
+            .map(|n| n.to_string_lossy().to_string());
+        let (mic_only_sender, sys_only_sender) = match (
+            online_platform,
+            self.app_data_dir.clone(),
+            meeting_folder_name,
+        ) {
+            (Some(_platform), Some(app_data_dir), Some(folder_name)) => {
+                let dir = super::transient_sink::transient_dir(&app_data_dir, &folder_name);
+                let (mic_tx, mic_rx) = mpsc::unbounded_channel::<Vec<f32>>();
+                let (sys_tx, sys_rx) = mpsc::unbounded_channel::<Vec<f32>>();
+                let mic_handle = super::transient_sink::spawn_transient_writer(
+                    mic_rx,
+                    dir.join(super::transient_sink::MIC_ONLY_FILENAME),
+                    48000,
+                );
+                let sys_handle = super::transient_sink::spawn_transient_writer(
+                    sys_rx,
+                    dir.join(super::transient_sink::SYS_ONLY_FILENAME),
+                    48000,
+                );
+                self.transient_writer_handles = Some((mic_handle, sys_handle));
+                (Some(mic_tx), Some(sys_tx))
+            }
+            _ => (None, None),
+        };
+
         // Start the audio processing pipeline with FFmpeg adaptive mixer
         // Pipeline will: 1) Mix mic+system audio with adaptive buffering, 2) Send mixed to recording_sender,
         // 3) Apply VAD and send speech segments to transcription
@@ -116,6 +164,8 @@ impl RecordingManager {
             mic_kind,
             sys_name,
             sys_kind,
+            mic_only_sender,
+            sys_only_sender,
         )?;
 
         // Give the pipeline a moment to fully initialize before starting streams
@@ -247,8 +297,31 @@ impl RecordingManager {
             error!("Error stopping audio pipeline: {}", e);
         }
 
+        // Phase 3: the pipeline is fully stopped (and dropped) above, which closes the
+        // transient sink channels - await the writer tasks so both WAV files are
+        // guaranteed finalized on disk before this call returns.
+        self.finalize_transient_writers().await;
+
         debug!("Recording streams stopped successfully");
         Ok(())
+    }
+
+    /// Await the transient mic-only/system-only sink writer tasks (if an online-meeting
+    /// recording started them), so their WAV files are fully finalized on disk. No-op for
+    /// legacy/local recordings, where `transient_writer_handles` was never set.
+    async fn finalize_transient_writers(&mut self) {
+        if let Some((mic_handle, sys_handle)) = self.transient_writer_handles.take() {
+            match mic_handle.await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => error!("Transient mic-only writer failed: {}", e),
+                Err(e) => error!("Transient mic-only writer task panicked: {}", e),
+            }
+            match sys_handle.await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => error!("Transient system-only writer failed: {}", e),
+                Err(e) => error!("Transient system-only writer task panicked: {}", e),
+            }
+        }
     }
 
     /// Stop streams and force immediate pipeline flush to process all accumulated audio
@@ -275,6 +348,11 @@ impl RecordingManager {
         if let Err(e) = self.pipeline_manager.force_flush_and_stop().await {
             error!("Error during force flush: {}", e);
         }
+
+        // Phase 3: pipeline is stopped, so the transient sink channels (if any) are
+        // closed - await the writer tasks so both WAV files are finalized on disk
+        // before this call returns (and before diarization can be triggered).
+        self.finalize_transient_writers().await;
 
         // CRITICAL: Full cleanup to release all Arc references and resources
         // This ensures microphone is released even if Drop is delayed
@@ -434,6 +512,17 @@ impl RecordingManager {
         self.recording_saver.set_meeting_name(name);
     }
 
+    /// Set the detected online-meeting platform slug for this recording session
+    pub fn set_platform(&mut self, platform: Option<String>) {
+        self.recording_saver.set_platform(platform);
+    }
+
+    /// Set the app data dir, needed only for online-meeting recordings to place the
+    /// transient mic/system-only diarization sinks (see `start_recording`).
+    pub fn set_app_data_dir(&mut self, dir: Option<PathBuf>) {
+        self.app_data_dir = dir;
+    }
+
     /// Add a structured transcript segment to be saved later
     pub fn add_transcript_segment(&self, segment: super::recording_saver::TranscriptSegment) {
         self.recording_saver.add_transcript_segment(segment);
@@ -456,6 +545,11 @@ impl RecordingManager {
         self.recording_saver.get_meeting_name()
     }
 
+    /// Get the detected online-meeting platform slug from current recording session
+    pub fn get_platform(&self) -> Option<String> {
+        self.recording_saver.get_platform()
+    }
+
     /// Cleanup all resources without saving
     pub async fn cleanup_without_save(&mut self) {
         if self.is_recording() {
@@ -473,6 +567,10 @@ impl RecordingManager {
             if let Err(e) = self.pipeline_manager.stop().await {
                 error!("Error stopping audio pipeline during cleanup: {}", e);
             }
+
+            // Phase 3: finalize (and let the next-launch sweep discard) any transient
+            // sink files instead of leaving their writer tasks running detached.
+            self.finalize_transient_writers().await;
         }
         self.state.cleanup();
     }

@@ -10,7 +10,7 @@ use crate::{
         models::MeetingModel,
         repositories::{
             meeting::MeetingsRepository, setting::SettingsRepository,
-            speaker::SpeakersRepository, transcript::TranscriptsRepository,
+            speaker::{SpeakersRepository, ME_SPEAKER_ID}, transcript::TranscriptsRepository,
         },
     },
     state::AppState,
@@ -989,13 +989,15 @@ pub async fn api_save_transcript<R: Runtime>(
     meeting_title: String,
     transcripts: Vec<serde_json::Value>,
     folder_path: Option<String>,
+    platform: Option<String>,
     auth_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
-        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, auth_token: {}",
+        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, auth_token: {}",
         meeting_title,
         transcripts.len(),
         folder_path,
+        platform,
         auth_token.is_some()
     );
 
@@ -1034,6 +1036,7 @@ pub async fn api_save_transcript<R: Runtime>(
         &meeting_title,
         &transcripts_to_save,
         folder_path.clone(),
+        platform.clone(),
     )
     .await
     {
@@ -1129,6 +1132,10 @@ pub async fn api_rename_speaker<R: Runtime>(
         display_name
     );
 
+    if speaker_id == ME_SPEAKER_ID {
+        return Err("The \"Me\" speaker cannot be renamed".to_string());
+    }
+
     let pool = state.db_manager.pool();
 
     let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
@@ -1162,7 +1169,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)

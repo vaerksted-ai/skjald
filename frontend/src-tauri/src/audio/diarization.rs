@@ -6,10 +6,12 @@
 
 use super::decoder::decode_audio_file;
 use super::retranscription::find_audio_file;
+use super::transient_sink;
+use super::vad;
 use super::voiceprint;
 use crate::database::models::{Speaker, Transcript};
 use crate::database::repositories::meeting::MeetingsRepository;
-use crate::database::repositories::speaker::SpeakersRepository;
+use crate::database::repositories::speaker::{SpeakersRepository, ME_SPEAKER_ID};
 use crate::database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository;
 use crate::state::AppState;
 use anyhow::{anyhow, Result};
@@ -20,11 +22,17 @@ use sherpa_onnx::{
     OfflineSpeakerSegmentationModelConfig, OfflineSpeakerSegmentationPyannoteModelConfig,
     SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig,
 };
+use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use uuid::Uuid;
+
+/// Sentinel cluster id for the "Me" (mic-only, VAD-only) segments in an online-meeting
+/// diarization run. Never produced by sherpa-onnx's own clustering, which only emits
+/// speaker ids `>= 0`.
+const ME_CLUSTER_ID: i32 = -1;
 
 const SEGMENTATION_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const SEGMENTATION_DIR_NAME: &str = "sherpa-onnx-pyannote-segmentation-3-0";
@@ -285,62 +293,56 @@ pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) 
     result.map(|_| ())
 }
 
-async fn run_diarization_inner<R: Runtime>(
-    app: &AppHandle<R>,
-    meeting_id: &str,
-) -> Result<usize> {
-    let app_state = app
-        .try_state::<AppState>()
-        .ok_or_else(|| anyhow!("App state not available"))?;
-    let pool = app_state.db_manager.pool();
-
-    emit_progress(app, meeting_id, "locating_audio", 0, "Locating meeting audio...");
-
-    let meeting = MeetingsRepository::get_meeting_metadata(pool, meeting_id)
-        .await
-        .map_err(|e| anyhow!("Failed to load meeting: {}", e))?
-        .ok_or_else(|| anyhow!("Meeting not found: {}", meeting_id))?;
-
-    let folder_path = meeting
-        .folder_path
-        .ok_or_else(|| anyhow!("Meeting {} has no folder_path", meeting_id))?;
-    let folder_path = PathBuf::from(folder_path);
-    let audio_path = find_audio_file(&folder_path)?;
-
-    emit_progress(app, meeting_id, "decoding", 10, "Decoding audio file...");
-
-    let path_for_decode = audio_path.clone();
-    let decoded = tokio::task::spawn_blocking(move || decode_audio_file(&path_for_decode))
+/// Decodes an audio file to mono 16kHz f32 samples ready for VAD or sherpa-onnx,
+/// mirroring the two-step decode+resample spawn_blocking pattern the legacy
+/// mixed-audio path has always used.
+async fn decode_to_16k_samples(path: PathBuf) -> Result<Vec<f32>> {
+    let decoded = tokio::task::spawn_blocking(move || decode_audio_file(&path))
         .await
         .map_err(|e| anyhow!("Decode task panicked: {}", e))??;
 
-    let samples = tokio::task::spawn_blocking(move || decoded.to_whisper_format())
+    tokio::task::spawn_blocking(move || decoded.to_whisper_format())
         .await
-        .map_err(|e| anyhow!("Resample task panicked: {}", e))?;
+        .map_err(|e| anyhow!("Resample task panicked: {}", e))
+}
 
-    info!(
-        "Decoded {} samples for diarization on meeting {}",
-        samples.len(),
-        meeting_id
-    );
+/// VAD-only pass over the mic-only channel of an online-meeting recording: every
+/// speech segment is structurally the local user's own voice, so no clustering is
+/// needed -- just map each segment to the sentinel `ME_CLUSTER_ID`.
+async fn me_segments_from_vad(samples: Vec<f32>) -> Result<Vec<(f32, f32, i32)>> {
+    tokio::task::spawn_blocking(move || -> Result<Vec<(f32, f32, i32)>> {
+        let speech_segments = vad::get_speech_chunks(&samples, 400)?;
+        Ok(speech_segments
+            .into_iter()
+            .map(|s| {
+                (
+                    (s.start_timestamp_ms / 1000.0) as f32,
+                    (s.end_timestamp_ms / 1000.0) as f32,
+                    ME_CLUSTER_ID,
+                )
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| anyhow!("Me-channel VAD task panicked: {}", e))?
+}
 
-    let (seg_model_path, embed_model_path) = ensure_diarization_models(app, meeting_id).await?;
-
-    emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
-
-    // Only enrolled (previously-named) speakers are matching candidates; if
-    // none exist yet, skip the extra embedding pass entirely.
-    let enrolled = SpeakersRepository::get_enrolled_speakers(pool)
-        .await
-        .map_err(|e| anyhow!("Failed to load enrolled speakers: {}", e))?;
-    let need_embeddings = !enrolled.is_empty();
-
+/// Runs sherpa-onnx offline clustering over `samples`, optionally computing a
+/// per-cluster voice-match embedding. Shared by the legacy (mixed-audio) and
+/// Phase 3 online-mode (system-audio-only) diarization paths.
+async fn run_offline_clustering(
+    samples: Vec<f32>,
+    seg_model_path: &Path,
+    embed_model_path: &Path,
+    meeting_id: &str,
+    need_embeddings: bool,
+) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
     let embed_model_path_for_matching = embed_model_path.to_string_lossy().into_owned();
     let meeting_id_owned = meeting_id.to_string();
 
-    let (segments, cluster_embeddings) = tokio::task::spawn_blocking(
+    tokio::task::spawn_blocking(
         move || -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
             let config = OfflineSpeakerDiarizationConfig {
                 segmentation: OfflineSpeakerSegmentationModelConfig {
@@ -431,20 +433,66 @@ async fn run_diarization_inner<R: Runtime>(
         },
     )
     .await
-    .map_err(|e| anyhow!("Diarization task panicked: {}", e))??;
+    .map_err(|e| anyhow!("Diarization task panicked: {}", e))?
+}
 
-    if segments.is_empty() {
-        return Err(anyhow!(
-            "Diarization produced no segments for meeting {}",
-            meeting_id
-        ));
+/// Persists one `speaker_embeddings` sample for `speaker_id` and recomputes its
+/// centroid. Best-effort: logs and continues on failure, same as the existing
+/// matched-cluster reinforcement behavior this was extracted from.
+async fn persist_cluster_embedding_sample(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    speaker_id: &str,
+    cluster_embedding: Option<&Vec<f32>>,
+) {
+    let Some(cluster_embedding) = cluster_embedding else {
+        return;
+    };
+
+    let sample_id = format!("embedding-{}", Uuid::new_v4());
+    let blob = voiceprint::embedding_to_blob(cluster_embedding);
+    if let Err(e) = SpeakerEmbeddingsRepository::upsert_sample(
+        pool,
+        &sample_id,
+        speaker_id,
+        meeting_id,
+        &blob,
+        voiceprint::EMBEDDING_MODEL_NAME,
+    )
+    .await
+    {
+        warn!(
+            "Failed to persist embedding sample for speaker {}: {}",
+            speaker_id, e
+        );
     }
+    if let Err(e) = SpeakersRepository::recompute_centroid(pool, speaker_id).await {
+        warn!(
+            "Failed to recompute centroid for speaker {}: {}",
+            speaker_id, e
+        );
+    }
+}
 
-    emit_progress(app, meeting_id, "labeling", 70, "Labeling speakers...");
-
-    // Stable "Speaker N" labeling by first-appearance order (whoever speaks first is "Speaker 1").
+/// Assigns a stable "Speaker N" (or matched-existing-speaker) id to each cluster in
+/// `segments`, in first-appearance order (whoever speaks first is "Speaker 1").
+///
+/// When `persist_new_cluster_embeddings` is set (Phase 3's online-mode system-channel
+/// clusters only), a `speaker_embeddings` sample is persisted for *every* cluster --
+/// matched or newly created -- during this initial pass, so `voiceprint::enroll_speaker`
+/// never needs the (already-deleted-by-then) transient audio file to enroll an
+/// online-meeting speaker later. Legacy mode keeps today's behavior: only matched
+/// clusters get a reinforcement sample.
+async fn label_and_persist_clusters(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    segments: &[(f32, f32, i32)],
+    cluster_embeddings: &HashMap<i32, Vec<f32>>,
+    enrolled: &[Speaker],
+    persist_new_cluster_embeddings: bool,
+) -> Result<(Vec<i32>, HashMap<i32, String>)> {
     let mut cluster_order: Vec<i32> = Vec::new();
-    for (_, _, speaker) in &segments {
+    for (_, _, speaker) in segments {
         if !cluster_order.contains(speaker) {
             cluster_order.push(*speaker);
         }
@@ -453,47 +501,17 @@ async fn run_diarization_inner<R: Runtime>(
     let mut speaker_ids: HashMap<i32, String> = HashMap::new();
     let mut next_new_speaker_number = 1usize;
     for cluster in &cluster_order {
-        let matched = match cluster_embeddings.get(cluster) {
-            Some(cluster_embedding) => find_best_voice_match(cluster_embedding, &enrolled),
-            None => None,
-        };
+        let cluster_embedding = cluster_embeddings.get(cluster);
+        let matched = cluster_embedding.and_then(|e| find_best_voice_match(e, enrolled));
 
         let speaker_id = if let Some((matched_speaker, score)) = matched {
             info!(
                 "Matched cluster {} in meeting {} to existing speaker {} (score {:.3})",
                 cluster, meeting_id, matched_speaker.display_name, score
             );
-
             // Reinforcement: the comparison embedding was already computed above,
             // so persisting a new sample + recomputing the centroid is nearly free.
-            if let Some(cluster_embedding) = cluster_embeddings.get(cluster) {
-                let sample_id = format!("embedding-{}", Uuid::new_v4());
-                let blob = voiceprint::embedding_to_blob(cluster_embedding);
-                if let Err(e) = SpeakerEmbeddingsRepository::upsert_sample(
-                    pool,
-                    &sample_id,
-                    &matched_speaker.id,
-                    meeting_id,
-                    &blob,
-                    voiceprint::EMBEDDING_MODEL_NAME,
-                )
-                .await
-                {
-                    warn!(
-                        "Failed to persist reinforcement sample for speaker {}: {}",
-                        matched_speaker.id, e
-                    );
-                }
-                if let Err(e) =
-                    SpeakersRepository::recompute_centroid(pool, &matched_speaker.id).await
-                {
-                    warn!(
-                        "Failed to recompute centroid for speaker {}: {}",
-                        matched_speaker.id, e
-                    );
-                }
-            }
-
+            persist_cluster_embedding_sample(pool, meeting_id, &matched_speaker.id, cluster_embedding).await;
             matched_speaker.id.clone()
         } else {
             let speaker_id = format!("speaker-{}", Uuid::new_v4());
@@ -502,11 +520,189 @@ async fn run_diarization_inner<R: Runtime>(
             SpeakersRepository::create_speaker(pool, &speaker_id, &display_name)
                 .await
                 .map_err(|e| anyhow!("Failed to create speaker row: {}", e))?;
+            if persist_new_cluster_embeddings {
+                persist_cluster_embedding_sample(pool, meeting_id, &speaker_id, cluster_embedding).await;
+            }
             speaker_id
         };
 
         speaker_ids.insert(*cluster, speaker_id);
     }
+
+    Ok((cluster_order, speaker_ids))
+}
+
+/// Resolves the transient mic-only/system-only WAV paths for `meeting_id`, if this
+/// recording was detected as an online meeting (`meeting.platform.is_some()`) and both
+/// files are actually present. A failed/missing transient write (disk full, crash,
+/// app_data_dir unavailable, etc.) returns `None`, which gracefully falls back to
+/// legacy mixed-audio diarization rather than hard-failing.
+fn resolve_online_paths<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting: &crate::database::models::MeetingModel,
+    folder_path: &Path,
+) -> Option<(PathBuf, PathBuf, PathBuf)> {
+    meeting.platform.as_ref()?;
+    let app_data_dir = app.path().app_data_dir().ok()?;
+    let folder_name = folder_path.file_name()?.to_string_lossy().to_string();
+    let dir = transient_sink::transient_dir(&app_data_dir, &folder_name);
+    let mic_path = dir.join(transient_sink::MIC_ONLY_FILENAME);
+    let sys_path = dir.join(transient_sink::SYS_ONLY_FILENAME);
+    if mic_path.exists() && sys_path.exists() {
+        Some((dir, mic_path, sys_path))
+    } else {
+        None
+    }
+}
+
+async fn run_diarization_inner<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_id: &str,
+) -> Result<usize> {
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| anyhow!("App state not available"))?;
+    let pool = app_state.db_manager.pool();
+
+    emit_progress(app, meeting_id, "locating_audio", 0, "Locating meeting audio...");
+
+    let meeting = MeetingsRepository::get_meeting_metadata(pool, meeting_id)
+        .await
+        .map_err(|e| anyhow!("Failed to load meeting: {}", e))?
+        .ok_or_else(|| anyhow!("Meeting not found: {}", meeting_id))?;
+
+    let folder_path = meeting
+        .folder_path
+        .clone()
+        .ok_or_else(|| anyhow!("Meeting {} has no folder_path", meeting_id))?;
+    let folder_path = PathBuf::from(folder_path);
+
+    let (seg_model_path, embed_model_path) = ensure_diarization_models(app, meeting_id).await?;
+
+    // Only enrolled (previously-named) speakers are matching candidates; if none
+    // exist yet, legacy mode skips the extra embedding pass entirely. Online mode
+    // always computes embeddings, since every system-channel cluster (matched or
+    // brand new) needs one persisted during this initial pass (see
+    // `label_and_persist_clusters`).
+    let enrolled = SpeakersRepository::get_enrolled_speakers(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to load enrolled speakers: {}", e))?;
+
+    let online_paths = resolve_online_paths(app, &meeting, &folder_path);
+
+    let (segments, cluster_order, speaker_ids, _transient_guard) = if let Some((dir, mic_path, sys_path)) = online_paths {
+        info!(
+            "Online-meeting diarization (platform={:?}) for meeting {}: splitting mic/system audio",
+            meeting.platform, meeting_id
+        );
+        // Held for the rest of this function so the transient WAV files are cleaned
+        // up on every exit path -- success, an early `?` return below, or panic-unwind.
+        let guard = transient_sink::TransientAudioGuard::new(dir);
+
+        emit_progress(app, meeting_id, "decoding", 10, "Decoding mic/system audio...");
+        let mic_samples = decode_to_16k_samples(mic_path).await?;
+        let sys_samples = decode_to_16k_samples(sys_path).await?;
+
+        emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
+
+        let me_segments = me_segments_from_vad(mic_samples).await?;
+        let (sys_segments, sys_cluster_embeddings) = match run_offline_clustering(
+            sys_samples,
+            &seg_model_path,
+            &embed_model_path,
+            meeting_id,
+            true,
+        )
+        .await
+        {
+            Ok(pair) => pair,
+            Err(e) => {
+                // A silent/near-silent system channel (e.g. a screen-share-only
+                // meeting) is a normal, expected "Me-only" outcome, not a failure --
+                // only both channels producing nothing is a hard error (checked below).
+                warn!(
+                    "System-channel diarization produced no result for meeting {} (treated as silence): {}",
+                    meeting_id, e
+                );
+                (Vec::new(), HashMap::new())
+            }
+        };
+
+        if me_segments.is_empty() && sys_segments.is_empty() {
+            return Err(anyhow!(
+                "Diarization produced no segments on either channel for meeting {}",
+                meeting_id
+            ));
+        }
+
+        emit_progress(app, meeting_id, "labeling", 70, "Labeling speakers...");
+
+        let (sys_cluster_order, mut speaker_ids) = label_and_persist_clusters(
+            pool,
+            meeting_id,
+            &sys_segments,
+            &sys_cluster_embeddings,
+            &enrolled,
+            true,
+        )
+        .await?;
+
+        let mut cluster_order = Vec::new();
+        if !me_segments.is_empty() {
+            speaker_ids.insert(ME_CLUSTER_ID, ME_SPEAKER_ID.to_string());
+            cluster_order.push(ME_CLUSTER_ID);
+        }
+        cluster_order.extend(sys_cluster_order);
+
+        let mut segments = me_segments;
+        segments.extend(sys_segments);
+
+        (segments, cluster_order, speaker_ids, Some(guard))
+    } else {
+        let audio_path = find_audio_file(&folder_path)?;
+
+        emit_progress(app, meeting_id, "decoding", 10, "Decoding audio file...");
+        let samples = decode_to_16k_samples(audio_path).await?;
+
+        info!(
+            "Decoded {} samples for diarization on meeting {}",
+            samples.len(),
+            meeting_id
+        );
+
+        emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
+
+        let need_embeddings = !enrolled.is_empty();
+        let (segments, cluster_embeddings) = run_offline_clustering(
+            samples,
+            &seg_model_path,
+            &embed_model_path,
+            meeting_id,
+            need_embeddings,
+        )
+        .await?;
+
+        if segments.is_empty() {
+            return Err(anyhow!(
+                "Diarization produced no segments for meeting {}",
+                meeting_id
+            ));
+        }
+
+        emit_progress(app, meeting_id, "labeling", 70, "Labeling speakers...");
+
+        let (cluster_order, speaker_ids) = label_and_persist_clusters(
+            pool,
+            meeting_id,
+            &segments,
+            &cluster_embeddings,
+            &enrolled,
+            false,
+        )
+        .await?;
+
+        (segments, cluster_order, speaker_ids, None)
+    };
 
     emit_progress(app, meeting_id, "assigning", 85, "Assigning speakers to transcript...");
 

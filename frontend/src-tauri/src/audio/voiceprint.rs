@@ -8,7 +8,7 @@ use super::diarization::ensure_diarization_models;
 use super::retranscription::find_audio_file;
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
-use crate::database::repositories::speaker::SpeakersRepository;
+use crate::database::repositories::speaker::{SpeakersRepository, ME_SPEAKER_ID};
 use crate::database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository;
 use crate::state::AppState;
 use anyhow::{anyhow, Result};
@@ -91,10 +91,35 @@ pub async fn enroll_speaker<R: Runtime>(
     meeting_id: String,
     speaker_id: String,
 ) -> Result<()> {
+    // The fixed "Me" pseudo-speaker never has (or needs) a voiceprint -- silent
+    // no-op, consistent with this function's existing "skip silently" convention
+    // for insufficient speech.
+    if speaker_id == ME_SPEAKER_ID {
+        info!("Skipping voice enrollment for the fixed \"Me\" speaker");
+        return Ok(());
+    }
+
     let app_state = app
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;
     let pool = app_state.db_manager.pool();
+
+    // Phase 3's online-mode diarization pass already persists a sample for every
+    // system-channel cluster during its initial run (see
+    // `diarization::label_and_persist_clusters`), computed from the clean,
+    // mic-free system-only audio. By the time a user renames a speaker here, that
+    // audio is long deleted (transient by design) -- so if a sample already
+    // exists for this (speaker, meeting) pair, there's nothing left to do.
+    if SpeakerEmbeddingsRepository::sample_exists(pool, &speaker_id, &meeting_id)
+        .await
+        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
+    {
+        info!(
+            "Speaker {} already has an embedding sample for meeting {} -- skipping file-based enrollment",
+            speaker_id, meeting_id
+        );
+        return Ok(());
+    }
 
     let meeting = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
         .await

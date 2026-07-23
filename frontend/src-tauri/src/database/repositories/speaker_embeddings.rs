@@ -43,4 +43,23 @@ impl SpeakerEmbeddingsRepository {
         .fetch_all(pool)
         .await
     }
+
+    /// Whether a sample already exists for this exact `(speaker_id, meeting_id)` pair --
+    /// lets `voiceprint::enroll_speaker` short-circuit when Phase 3's online-mode
+    /// diarization pass already persisted one during its initial run, since by the
+    /// time a user renames a speaker the transient system-audio file is long deleted.
+    pub async fn sample_exists(
+        pool: &SqlitePool,
+        speaker_id: &str,
+        meeting_id: &str,
+    ) -> Result<bool, SqlxError> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = ? AND meeting_id = ?",
+        )
+        .bind(speaker_id)
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await?;
+        Ok(count > 0)
+    }
 }

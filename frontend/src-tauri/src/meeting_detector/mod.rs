@@ -6,7 +6,7 @@
 //! - `detector`: the stoppable background poller (`MeetingDetector`) tying the above
 //!   together, mirroring `audio::device_monitor::AudioDeviceMonitor`'s shape.
 //! - `notification`: per-OS native toast with real action buttons, bridging "Record"
-//!   clicks back into `audio::recording_commands::start_recording_with_meeting_name`.
+//!   clicks back into `audio::recording_commands::start_recording_with_meeting_and_platform`.
 
 mod detector;
 mod notification;
@@ -20,6 +20,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::Mutex;
 
 pub use detector::MeetingDetector;
+pub use types::MeetingPlatform;
 
 /// Managed Tauri state wrapping the poller. Deliberately not generic over `R: Runtime` -
 /// `MeetingDetector::start` takes the `AppHandle<R>` per-call instead, so one concrete

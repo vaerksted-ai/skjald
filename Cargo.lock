@@ -6134,6 +6134,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "hound",
  "infer 0.15.0",
  "lazy_static",
  "log",

@@ -467,6 +467,12 @@ pub fn run() {
             // Set models directory to use app_data_dir (unified storage location)
             whisper_engine::commands::set_models_directory(&_app.handle());
 
+            // Phase 3: clear any stale mic/system-only transient diarization audio left
+            // behind by a crash or forced shutdown during a previous session.
+            if let Ok(app_data_dir) = _app.path().app_data_dir() {
+                audio::transient_sink::sweep_stale_transient_files(&app_data_dir);
+            }
+
             // Initialize Whisper engine on startup
             tauri::async_runtime::spawn(async {
                 if let Err(e) = whisper_engine::commands::whisper_init().await {

@@ -4,6 +4,12 @@ use chrono::Utc;
 use sqlx::{Connection, Error as SqlxError, SqlitePool};
 use tracing::error;
 
+/// Fixed pseudo-speaker id for the local user's own voice in an online-meeting
+/// recording (Phase 3 mic/system diarization split). Seeded via `INSERT OR IGNORE`
+/// in the `meetings.platform` migration and never given a voiceprint, so it can
+/// never be matched as "a colleague" in someone else's meeting.
+pub const ME_SPEAKER_ID: &str = "speaker-me";
+
 pub struct SpeakersRepository;
 
 impl SpeakersRepository {
@@ -100,11 +106,16 @@ impl SpeakersRepository {
     }
 
     /// Speakers with a cached voiceprint centroid -- the candidate pool for
-    /// cross-meeting voice matching.
+    /// cross-meeting voice matching. Excludes the fixed "Me" pseudo-speaker even
+    /// though it's never expected to have a voiceprint -- belt-and-suspenders so
+    /// the local user's own voice can never surface as "a matched colleague".
     pub async fn get_enrolled_speakers(pool: &SqlitePool) -> Result<Vec<Speaker>, SqlxError> {
-        sqlx::query_as::<_, Speaker>("SELECT * FROM speakers WHERE voiceprint IS NOT NULL")
-            .fetch_all(pool)
-            .await
+        sqlx::query_as::<_, Speaker>(
+            "SELECT * FROM speakers WHERE voiceprint IS NOT NULL AND id != ?",
+        )
+        .bind(ME_SPEAKER_ID)
+        .fetch_all(pool)
+        .await
     }
 
     pub async fn update_voiceprint(

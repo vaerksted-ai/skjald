@@ -16,6 +16,18 @@ impl MeetingPlatform {
             MeetingPlatform::MicrosoftTeams => "Microsoft Teams",
         }
     }
+
+    /// Lowercase, DB-friendly slug persisted in `meetings.platform`. Diarization only
+    /// ever checks this column for `is_some()`, so the exact spelling isn't load-bearing
+    /// elsewhere - kept distinct from `label()` purely so a future UI change to `label()`
+    /// can't silently change what's stored in the database.
+    pub fn as_slug(&self) -> &'static str {
+        match self {
+            MeetingPlatform::Zoom => "zoom",
+            MeetingPlatform::GoogleMeet => "google-meet",
+            MeetingPlatform::MicrosoftTeams => "microsoft-teams",
+        }
+    }
 }
 
 /// Raw, unfiltered data about a single on-screen window, as returned by

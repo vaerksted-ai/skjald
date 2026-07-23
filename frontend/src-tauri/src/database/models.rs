@@ -9,6 +9,11 @@ pub struct MeetingModel {
     pub created_at: DateTimeUtc,
     pub updated_at: DateTimeUtc,
     pub folder_path: Option<String>,
+    /// Detected online-meeting platform (e.g. "zoom", "meet", "teams") this
+    /// recording was started from, or `None` for a local in-room recording or
+    /// one started manually without a detector click. Gates Phase 3's
+    /// mic/system diarization split -- see `audio::diarization::run_diarization_inner`.
+    pub platform: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]

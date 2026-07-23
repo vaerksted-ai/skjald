@@ -7,7 +7,7 @@ use log::{info, warn};
 use mac_notification_sys::{send_notification, MainButton, Notification, NotificationResponse};
 use tauri::{AppHandle, Runtime};
 
-use crate::audio::recording_commands::start_recording_with_meeting_name;
+use crate::audio::recording_commands::start_recording_with_meeting_and_platform;
 use crate::meeting_detector::types::{DetectedMeeting, TrackedRecording, TrackedRecordingState};
 
 const RECORD_LABEL: &str = "Record";
@@ -56,7 +56,13 @@ pub async fn show_meeting_notification<R: Runtime>(
     );
 
     if clicked_record {
-        match start_recording_with_meeting_name(app, Some(meeting.meeting_name)).await {
+        match start_recording_with_meeting_and_platform(
+            app,
+            Some(meeting.meeting_name),
+            Some(platform),
+        )
+        .await
+        {
             Ok(()) => {
                 *tracked_recording.lock().await = Some(TrackedRecording {
                     platform,

@@ -72,8 +72,10 @@ posthog-rs = "0.3.7"
 # Cross-platform audio capture
 cpal = "0.15.3"
 
-# Wav encoding - now using manual WAV creation instead of hound
-# hound = "3.5"
+# Wav encoding - the primary recording path uses manual WAV/mp4 muxing via ffmpeg,
+# but Phase 3's transient mic/system-only diarization sinks (audio/transient_sink.rs)
+# use hound directly: short-lived, throwaway mono WAV files, not worth hand-rolling.
+hound = "3.5"
 
 # Cli ! shouldn't be required if using as lib
 clap = { version = "4.3", features = ["derive"] }
