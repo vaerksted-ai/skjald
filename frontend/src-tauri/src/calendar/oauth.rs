@@ -17,6 +17,12 @@ use tokio_util::sync::CancellationToken;
 /// titles/times/attendees, never writes.
 pub const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
 
+/// Identity scope needed so the resulting access token is authorized to
+/// call Google's userinfo endpoint (`fetch_account_email`) -- without it,
+/// that request comes back 401 "Login Required" even though the calendar
+/// scope itself was granted.
+pub const USERINFO_EMAIL_SCOPE: &str = "https://www.googleapis.com/auth/userinfo.email";
+
 const CALLBACK_TIMEOUT_SECS: u64 = 180;
 
 pub struct PkcePair {
@@ -56,7 +62,10 @@ pub fn build_authorization_url(
         .append_pair("client_id", client_id)
         .append_pair("redirect_uri", redirect_uri)
         .append_pair("response_type", "code")
-        .append_pair("scope", CALENDAR_SCOPE)
+        .append_pair(
+            "scope",
+            &format!("{} {}", CALENDAR_SCOPE, USERINFO_EMAIL_SCOPE),
+        )
         .append_pair("code_challenge", code_challenge)
         .append_pair("code_challenge_method", "S256")
         .append_pair("state", csrf_state)

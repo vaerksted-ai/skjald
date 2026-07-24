@@ -76,6 +76,16 @@ pub async fn api_connect_google_calendar<R: Runtime>(
 ) -> Result<String, String> {
     let _guard = oauth_state.try_lock()?;
 
+    connect_google_calendar_flow(&app, &state).await.map_err(|e| {
+        log::error!("Google Calendar connect flow failed: {}", e);
+        e
+    })
+}
+
+async fn connect_google_calendar_flow<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &State<'_, AppState>,
+) -> Result<String, String> {
     let client_id = std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
     let client_secret =
         std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?;

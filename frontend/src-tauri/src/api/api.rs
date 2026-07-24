@@ -1309,7 +1309,15 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
     use std::process::Command;
 
     let result = if cfg!(target_os = "windows") {
-        Command::new("cmd").args(&["/C", "start", &url]).output()
+        // NOTE: deliberately not `cmd /C start <url>` -- cmd.exe treats any
+        // unescaped `&` in the command line as a command separator (even
+        // for args without spaces, which Rust's Windows arg-quoting leaves
+        // unquoted), silently truncating URLs with multiple query
+        // parameters. rundll32 receives the URL as a raw process argument,
+        // bypassing cmd.exe's parser entirely.
+        Command::new("rundll32")
+            .args(&["url.dll,FileProtocolHandler", &url])
+            .output()
     } else if cfg!(target_os = "macos") {
         Command::new("open").arg(&url).output()
     } else {
