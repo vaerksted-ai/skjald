@@ -24,6 +24,7 @@ use sherpa_onnx::{
 };
 use sqlx::SqlitePool;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -33,6 +34,17 @@ use uuid::Uuid;
 /// diarization run. Never produced by sherpa-onnx's own clustering, which only emits
 /// speaker ids `>= 0`.
 const ME_CLUSTER_ID: i32 = -1;
+
+/// Cosine-similarity threshold for merging two clusters produced by the *same*
+/// diarization run into a single speaker. Deliberately looser than
+/// `voiceprint::VOICE_MATCH_THRESHOLD` (which gates matching a voice *across*
+/// different recordings): same-session clusters share mic/room/codec conditions,
+/// so a conversational pause or brief noise burst can split one real speaker's
+/// turns across two pyannote clusters whose embeddings score lower than a
+/// same-person match normally would. Tuned against a real over-segmented
+/// meeting where two clusters later confirmed to be the same speaker measured
+/// ~0.71 cosine similarity -- just under the cross-meeting 0.75 threshold.
+const INTRA_MEETING_MERGE_THRESHOLD: f32 = 0.6;
 
 const SEGMENTATION_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const SEGMENTATION_DIR_NAME: &str = "sherpa-onnx-pyannote-segmentation-3-0";
@@ -327,15 +339,95 @@ async fn me_segments_from_vad(samples: Vec<f32>) -> Result<Vec<(f32, f32, i32)>>
     .map_err(|e| anyhow!("Me-channel VAD task panicked: {}", e))?
 }
 
-/// Runs sherpa-onnx offline clustering over `samples`, optionally computing a
-/// per-cluster voice-match embedding. Shared by the legacy (mixed-audio) and
-/// Phase 3 online-mode (system-audio-only) diarization paths.
+/// Collapses clusters from a single diarization run that are almost certainly
+/// the same speaker split apart by sherpa-onnx's clustering (e.g. a real
+/// speaker's turns separated by a conversational pause landing in two
+/// different pyannote clusters). Returns `segments` with merged-away cluster
+/// ids rewritten to their canonical cluster's id, and `cluster_embeddings`
+/// pruned down to just the surviving canonical clusters.
+///
+/// Greedy/first-seen: walks clusters in chronological first-appearance order
+/// and merges each into the first prior cluster whose embedding is similar
+/// enough, rather than maintaining running-average centroids -- keeps this
+/// easy to reason about and matches `find_best_voice_match`'s existing
+/// single-stored-embedding comparison style. Clusters with no embedding (too
+/// little speech to fingerprint) are left as-is: there's no data to justify
+/// merging them into anything.
+fn merge_similar_clusters(
+    segments: Vec<(f32, f32, i32)>,
+    cluster_embeddings: HashMap<i32, Vec<f32>>,
+) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    if cluster_embeddings.len() < 2 {
+        return (segments, cluster_embeddings);
+    }
+
+    let mut cluster_order: Vec<i32> = Vec::new();
+    for (_, _, speaker) in &segments {
+        if !cluster_order.contains(speaker) {
+            cluster_order.push(*speaker);
+        }
+    }
+
+    let mut canonical: Vec<i32> = Vec::new();
+    let mut remap: HashMap<i32, i32> = HashMap::new();
+    for cluster in cluster_order {
+        let Some(embedding) = cluster_embeddings.get(&cluster) else {
+            remap.insert(cluster, cluster);
+            continue;
+        };
+
+        let best_match = canonical
+            .iter()
+            .filter_map(|&candidate| {
+                cluster_embeddings
+                    .get(&candidate)
+                    .map(|candidate_embedding| {
+                        (
+                            candidate,
+                            voiceprint::cosine_similarity(embedding, candidate_embedding),
+                        )
+                    })
+            })
+            .max_by(|(_, a), (_, b)| a.total_cmp(b));
+
+        match best_match {
+            Some((canonical_id, score)) if score >= INTRA_MEETING_MERGE_THRESHOLD => {
+                info!(
+                    "Merging diarization cluster {} into cluster {} (intra-meeting similarity {:.3})",
+                    cluster, canonical_id, score
+                );
+                remap.insert(cluster, canonical_id);
+            }
+            _ => {
+                canonical.push(cluster);
+                remap.insert(cluster, cluster);
+            }
+        }
+    }
+
+    let segments = segments
+        .into_iter()
+        .map(|(start, end, speaker)| (start, end, *remap.get(&speaker).unwrap_or(&speaker)))
+        .collect();
+
+    let merged_embeddings = canonical
+        .into_iter()
+        .filter_map(|id| cluster_embeddings.get(&id).map(|e| (id, e.clone())))
+        .collect();
+
+    (segments, merged_embeddings)
+}
+
+/// Runs sherpa-onnx offline clustering over `samples`, then computes a
+/// per-cluster voice-match embedding and merges same-run clusters that are
+/// almost certainly the same speaker (see `merge_similar_clusters`). Shared by
+/// the legacy (mixed-audio) and Phase 3 online-mode (system-audio-only)
+/// diarization paths.
 async fn run_offline_clustering(
     samples: Vec<f32>,
     seg_model_path: &Path,
     embed_model_path: &Path,
     meeting_id: &str,
-    need_embeddings: bool,
 ) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
@@ -382,10 +474,11 @@ async fn run_offline_clustering(
                 .map(|s| (s.start, s.end, s.speaker))
                 .collect();
 
-            // Only computed when there's at least one enrolled speaker to match
-            // against -- an anonymous, never-named cluster never gets fingerprinted.
+            // Always computed: used both for cross-meeting voice matching against
+            // enrolled speakers, and to merge same-run clusters that are almost
+            // certainly one over-segmented speaker (see `merge_similar_clusters`).
             let mut cluster_embeddings: HashMap<i32, Vec<f32>> = HashMap::new();
-            if need_embeddings && !segments.is_empty() {
+            if !segments.is_empty() {
                 let mut cluster_ranges: HashMap<i32, Vec<(usize, usize)>> = HashMap::new();
                 for (start, end, speaker) in &segments {
                     let start_idx = ((*start as f64 * 16000.0) as usize).min(samples.len());
@@ -428,6 +521,8 @@ async fn run_offline_clustering(
                     );
                 }
             }
+
+            let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
 
             Ok((segments, cluster_embeddings))
         },
@@ -498,13 +593,30 @@ async fn label_and_persist_clusters(
         }
     }
 
+    // Pre-resolve which clusters match an already-known speaker. The generic
+    // "Speaker N" numbering handed to genuinely new clusters below must skip
+    // any name already claimed by a matched/reused speaker in this same run
+    // -- otherwise an old enrolled "Speaker 3" being reinforced this run and
+    // a brand-new, unrelated cluster can both end up named "Speaker 3".
+    let matches: HashMap<i32, (&Speaker, f32)> = cluster_order
+        .iter()
+        .filter_map(|cluster| {
+            let embedding = cluster_embeddings.get(cluster)?;
+            let (speaker, score) = find_best_voice_match(embedding, enrolled)?;
+            Some((*cluster, (speaker, score)))
+        })
+        .collect();
+    let mut used_names: HashSet<String> = matches
+        .values()
+        .map(|(speaker, _)| speaker.display_name.clone())
+        .collect();
+
     let mut speaker_ids: HashMap<i32, String> = HashMap::new();
     let mut next_new_speaker_number = 1usize;
     for cluster in &cluster_order {
         let cluster_embedding = cluster_embeddings.get(cluster);
-        let matched = cluster_embedding.and_then(|e| find_best_voice_match(e, enrolled));
 
-        let speaker_id = if let Some((matched_speaker, score)) = matched {
+        let speaker_id = if let Some((matched_speaker, score)) = matches.get(cluster) {
             info!(
                 "Matched cluster {} in meeting {} to existing speaker {} (score {:.3})",
                 cluster, meeting_id, matched_speaker.display_name, score
@@ -514,9 +626,15 @@ async fn label_and_persist_clusters(
             persist_cluster_embedding_sample(pool, meeting_id, &matched_speaker.id, cluster_embedding).await;
             matched_speaker.id.clone()
         } else {
-            let speaker_id = format!("speaker-{}", Uuid::new_v4());
-            let display_name = format!("Speaker {}", next_new_speaker_number);
+            let mut display_name = format!("Speaker {}", next_new_speaker_number);
+            while used_names.contains(&display_name) {
+                next_new_speaker_number += 1;
+                display_name = format!("Speaker {}", next_new_speaker_number);
+            }
             next_new_speaker_number += 1;
+            used_names.insert(display_name.clone());
+
+            let speaker_id = format!("speaker-{}", Uuid::new_v4());
             SpeakersRepository::create_speaker(pool, &speaker_id, &display_name)
                 .await
                 .map_err(|e| anyhow!("Failed to create speaker row: {}", e))?;
@@ -611,7 +729,6 @@ async fn run_diarization_inner<R: Runtime>(
             &seg_model_path,
             &embed_model_path,
             meeting_id,
-            true,
         )
         .await
         {
@@ -672,13 +789,11 @@ async fn run_diarization_inner<R: Runtime>(
 
         emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
 
-        let need_embeddings = !enrolled.is_empty();
         let (segments, cluster_embeddings) = run_offline_clustering(
             samples,
             &seg_model_path,
             &embed_model_path,
             meeting_id,
-            need_embeddings,
         )
         .await?;
 
@@ -831,6 +946,103 @@ mod tests {
         let assignments = assign_speakers_to_transcripts(&transcripts, &segments);
 
         assert_eq!(assignments, vec![("t2".to_string(), 0)]);
+    }
+
+    #[test]
+    fn test_merge_similar_clusters_merges_above_threshold() {
+        // Clusters 0 and 2 are near-identical voices (like the same speaker split
+        // across a conversational pause); cluster 1 is clearly a different voice.
+        let segments = vec![
+            (0.0f32, 5.0f32, 0i32),
+            (10.0f32, 15.0f32, 1i32),
+            (20.0f32, 25.0f32, 2i32),
+        ];
+        let mut cluster_embeddings = HashMap::new();
+        cluster_embeddings.insert(0, vec![1.0f32, 0.0, 0.0]);
+        cluster_embeddings.insert(1, vec![0.0f32, 1.0, 0.0]);
+        cluster_embeddings.insert(2, vec![0.9f32, 0.1, 0.0]);
+
+        let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+
+        let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(speakers, vec![0, 1, 0]);
+        assert_eq!(cluster_embeddings.len(), 2);
+        assert!(cluster_embeddings.contains_key(&0));
+        assert!(cluster_embeddings.contains_key(&1));
+    }
+
+    #[test]
+    fn test_merge_similar_clusters_leaves_distinct_speakers_alone() {
+        let segments = vec![(0.0f32, 5.0f32, 0i32), (10.0f32, 15.0f32, 1i32)];
+        let mut cluster_embeddings = HashMap::new();
+        cluster_embeddings.insert(0, vec![1.0f32, 0.0]);
+        cluster_embeddings.insert(1, vec![0.0f32, 1.0]);
+
+        let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+
+        let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(speakers, vec![0, 1]);
+        assert_eq!(cluster_embeddings.len(), 2);
+    }
+
+    #[test]
+    fn test_merge_similar_clusters_skips_clusters_without_embeddings() {
+        // Cluster 1 has no embedding (too little speech to fingerprint) -- it
+        // must survive untouched rather than being merged or dropped.
+        let segments = vec![
+            (0.0f32, 5.0f32, 0i32),
+            (6.0f32, 6.4f32, 1i32),
+            (10.0f32, 15.0f32, 2i32),
+        ];
+        let mut cluster_embeddings = HashMap::new();
+        cluster_embeddings.insert(0, vec![1.0f32, 0.0, 0.0]);
+        cluster_embeddings.insert(2, vec![0.9f32, 0.1, 0.0]);
+
+        let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+
+        let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(speakers, vec![0, 1, 0]);
+        assert_eq!(cluster_embeddings.len(), 1);
+        assert!(cluster_embeddings.contains_key(&0));
+    }
+
+    #[test]
+    fn test_merge_similar_clusters_real_meeting_regression() {
+        // Fixture: the two NeMo TitaNet embeddings sherpa-onnx actually produced
+        // for meeting-50c132d6 (a solo external speaker whose voice got
+        // over-segmented into "Speaker 1" and "Speaker 3" across a pause), pulled
+        // from the app's own speaker_embeddings table. Their real cosine
+        // similarity is ~0.7146 -- above INTRA_MEETING_MERGE_THRESHOLD (0.6) but
+        // below the cross-meeting VOICE_MATCH_THRESHOLD (0.75), which is exactly
+        // why they were never being merged before this fix.
+        const FIXTURE: &[u8] =
+            include_bytes!("testdata/regression_split_speaker_embeddings.bin");
+        let speaker_1 = voiceprint::blob_to_embedding(&FIXTURE[..768]).unwrap();
+        let speaker_3 = voiceprint::blob_to_embedding(&FIXTURE[768..]).unwrap();
+        assert_eq!(speaker_1.len(), 192);
+        assert_eq!(speaker_3.len(), 192);
+
+        let similarity = voiceprint::cosine_similarity(&speaker_1, &speaker_3);
+        assert!(
+            (0.6..0.75).contains(&similarity),
+            "fixture similarity {} drifted outside the range this regression test targets",
+            similarity
+        );
+
+        let segments = vec![(14.61f32, 38.59f32, 1i32), (39.78f32, 47.92f32, 3i32)];
+        let mut cluster_embeddings = HashMap::new();
+        cluster_embeddings.insert(1, speaker_1);
+        cluster_embeddings.insert(3, speaker_3);
+
+        let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+
+        let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(
+            speakers,
+            vec![1, 1],
+            "both segments of the single real speaker must collapse onto one cluster id"
+        );
+        assert_eq!(cluster_embeddings.len(), 1);
     }
 
     #[test]

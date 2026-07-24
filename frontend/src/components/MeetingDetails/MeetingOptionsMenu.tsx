@@ -38,6 +38,7 @@ import Analytics from '@/lib/analytics';
 import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
+import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
 
 interface MeetingOptionsMenuProps {
@@ -108,12 +109,22 @@ export function MeetingOptionsMenu({
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
   const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
     useSummaryGenerationTrigger({ modelConfig, onGenerateSummary, customPrompt, onOpenModelSettings });
+  const { isProcessing: isRerunningDiarization, rerun: rerunDiarization } = useRerunDiarization({
+    meetingId,
+    onComplete: onRefetchTranscripts,
+  });
 
   const handleRetranscribeComplete = useCallback(async () => {
     if (onRefetchTranscripts) {
       await onRefetchTranscripts();
     }
-  }, [onRefetchTranscripts]);
+    // Retranscription only regenerates transcript text and drops any prior
+    // speaker labels as a side effect (it never sets speaker_id). Chain a
+    // diarization rerun immediately after so one menu action reliably
+    // produces both fresh text and speaker labels, since users don't
+    // distinguish the two steps.
+    rerunDiarization();
+  }, [onRefetchTranscripts, rerunDiarization]);
 
   return (
     <TooltipProvider>
@@ -254,9 +265,14 @@ export function MeetingOptionsMenu({
                     Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
                     setShowRetranscribeDialog(true);
                   }}
+                  disabled={isRerunningDiarization}
                 >
-                  <RefreshCw className="h-4 w-4" />
-                  Retranscribe
+                  {isRerunningDiarization ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                  {isRerunningDiarization ? 'Identifying speakers…' : 'Retranscribe'}
                 </DropdownMenuItem>
               )}
 

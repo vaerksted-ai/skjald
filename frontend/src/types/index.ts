@@ -28,6 +28,7 @@ export interface CalendarAttendee {
 export interface CalendarAttendeeSuggestions {
   event_summary: string;
   attendees: CalendarAttendee[];
+  self_attendee: CalendarAttendee | null;
 }
 
 export interface TranscriptUpdate {

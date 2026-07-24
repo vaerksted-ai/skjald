@@ -1,4 +1,4 @@
-use crate::calendar::client::{best_matching_event, list_events_in_window};
+use crate::calendar::client::{best_matching_event, list_events_in_window, CalendarEventAttendee};
 use crate::calendar::oauth::{
     build_authorization_url, exchange_code_for_tokens, fetch_account_email, generate_csrf_state,
     generate_pkce_pair, refresh_access_token, revoke_token, spawn_callback_listener,
@@ -52,6 +52,10 @@ pub struct CalendarAttendee {
 pub struct CalendarAttendeeSuggestions {
     pub event_summary: String,
     pub attendees: Vec<CalendarAttendee>,
+    /// The connected account's own name/email on this event, if the API returned
+    /// one -- lets callers auto-label the local user's "Me" speaker without
+    /// guessing, since there's no ambiguity about who "self" is.
+    pub self_attendee: Option<CalendarAttendee>,
 }
 
 #[tauri::command]
@@ -211,26 +215,30 @@ pub async fn api_get_calendar_attendee_suggestions(
         return Ok(None);
     };
 
+    let to_attendee = |a: &CalendarEventAttendee| CalendarAttendee {
+        name: a
+            .display_name
+            .clone()
+            .unwrap_or_else(|| a.email.split('@').next().unwrap_or(&a.email).to_string()),
+        email: a.email.clone(),
+    };
+
     let attendees: Vec<CalendarAttendee> = event
         .attendees
         .iter()
         .filter(|a| !a.is_self)
-        .map(|a| CalendarAttendee {
-            name: a
-                .display_name
-                .clone()
-                .unwrap_or_else(|| a.email.split('@').next().unwrap_or(&a.email).to_string()),
-            email: a.email.clone(),
-        })
+        .map(to_attendee)
         .collect();
+    let self_attendee = event.attendees.iter().find(|a| a.is_self).map(to_attendee);
 
-    if attendees.is_empty() {
+    if attendees.is_empty() && self_attendee.is_none() {
         return Ok(None);
     }
 
     Ok(Some(CalendarAttendeeSuggestions {
         event_summary: event.summary.clone(),
         attendees,
+        self_attendee,
     }))
 }
 

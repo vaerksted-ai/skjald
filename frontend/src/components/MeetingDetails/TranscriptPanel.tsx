@@ -10,6 +10,7 @@ import { EditableTitle } from '@/components/EditableTitle';
 import { TranscriptEditorView, TranscriptEditorViewRef } from './TranscriptEditorView';
 import { useTranscriptEditing } from '@/hooks/meeting-details/useTranscriptEditing';
 import { useCalendarAttendees } from '@/hooks/meeting-details/useCalendarAttendees';
+import { useAutoApplyCalendarNames } from '@/hooks/meeting-details/useAutoApplyCalendarNames';
 
 // Mirrors the fixed "Me" pseudo-speaker id (database/repositories/speaker.rs::ME_SPEAKER_ID) --
 // that badge never gets calendar suggestions, it's already resolved.
@@ -36,6 +37,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
     ).entries()],
     [transcripts]
   );
+  useAutoApplyCalendarNames({ speakers, suggestions, onRenameSpeaker: handleRenameSpeaker });
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [speakerDraft, setSpeakerDraft] = useState('');
 
