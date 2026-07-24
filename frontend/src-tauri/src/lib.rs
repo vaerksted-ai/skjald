@@ -39,6 +39,7 @@ pub mod analytics;
 pub mod api;
 pub mod app_preferences;
 pub mod audio;
+pub mod calendar;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -430,6 +431,7 @@ pub fn run() {
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .manage(meeting_detector::new_state())
         .manage(local_api::state::LocalApiRuntimeState::default())
+        .manage(calendar::state::CalendarOAuthState::default())
         .setup(|_app| {
             log::info!("Application setup complete");
 
@@ -847,6 +849,11 @@ pub fn run() {
             local_api::commands::api_disable_local_api,
             local_api::commands::api_set_local_api_port,
             local_api::commands::api_regenerate_local_api_key,
+            // Calendar commands
+            calendar::commands::api_get_calendar_connection_status,
+            calendar::commands::api_connect_google_calendar,
+            calendar::commands::api_disconnect_google_calendar,
+            calendar::commands::api_get_calendar_attendee_suggestions,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

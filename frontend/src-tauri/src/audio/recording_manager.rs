@@ -550,6 +550,17 @@ impl RecordingManager {
         self.recording_saver.get_platform()
     }
 
+    /// Get the real recording start time (RFC3339) from current recording session
+    pub fn get_started_at(&self) -> Option<String> {
+        self.recording_saver.get_started_at()
+    }
+
+    /// Get the real recording end time (RFC3339) from current recording session.
+    /// Only populated after `save_recording_only`/`stop_recording` has run.
+    pub fn get_ended_at(&self) -> Option<String> {
+        self.recording_saver.get_ended_at()
+    }
+
     /// Cleanup all resources without saving
     pub async fn cleanup_without_save(&mut self) {
         if self.is_recording() {

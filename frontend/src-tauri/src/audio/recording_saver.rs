@@ -443,6 +443,11 @@ impl RecordingSaver {
             }
 
             info!("✅ Metadata updated with duration: {:?}s", metadata.duration_seconds);
+
+            // Persist back to self.metadata so get_ended_at() reflects the real
+            // completion time for callers reading it after stop_and_save returns
+            // (e.g. recording_commands.rs's "recording-stopped" emit).
+            self.metadata = Some(metadata);
         }
 
         // Emit save event with audio and transcript paths
@@ -489,6 +494,18 @@ impl RecordingSaver {
     /// Get the detected online-meeting platform slug for this recording session
     pub fn get_platform(&self) -> Option<String> {
         self.platform.clone()
+    }
+
+    /// Get the real recording start time (RFC3339), stamped when the meeting
+    /// folder was initialized. `None` only if a recording never started.
+    pub fn get_started_at(&self) -> Option<String> {
+        self.metadata.as_ref().map(|m| m.created_at.clone())
+    }
+
+    /// Get the real recording end time (RFC3339), stamped in `stop_and_save`.
+    /// `None` until the recording has actually stopped.
+    pub fn get_ended_at(&self) -> Option<String> {
+        self.metadata.as_ref().and_then(|m| m.completed_at.clone())
     }
 }
 

@@ -16,6 +16,8 @@ impl TranscriptsRepository {
         transcripts: &[TranscriptSegment],
         folder_path: Option<String>,
         platform: Option<String>,
+        started_at: Option<String>,
+        ended_at: Option<String>,
     ) -> Result<String, SqlxError> {
         let meeting_id = format!("meeting-{}", Uuid::new_v4());
 
@@ -26,7 +28,7 @@ impl TranscriptsRepository {
 
         // 1. Create the new meeting
         let result = sqlx::query(
-            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, platform) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, platform, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&meeting_id)
         .bind(meeting_title)
@@ -34,6 +36,8 @@ impl TranscriptsRepository {
         .bind(now)
         .bind(&folder_path)
         .bind(&platform)
+        .bind(&started_at)
+        .bind(&ended_at)
         .execute(&mut *transaction)
         .await;
 

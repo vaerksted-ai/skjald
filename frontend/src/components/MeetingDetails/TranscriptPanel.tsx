@@ -3,11 +3,17 @@
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Save, Loader2, X } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Save, Loader2, X, CalendarDays } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { EditableTitle } from '@/components/EditableTitle';
 import { TranscriptEditorView, TranscriptEditorViewRef } from './TranscriptEditorView';
 import { useTranscriptEditing } from '@/hooks/meeting-details/useTranscriptEditing';
+import { useCalendarAttendees } from '@/hooks/meeting-details/useCalendarAttendees';
+
+// Mirrors the fixed "Me" pseudo-speaker id (database/repositories/speaker.rs::ME_SPEAKER_ID) --
+// that badge never gets calendar suggestions, it's already resolved.
+const ME_SPEAKER_ID = 'speaker-me';
 
 interface TranscriptPanelProps {
   meetingId: string;
@@ -20,6 +26,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
     meetingId,
     onRefetchTranscripts,
   });
+  const { suggestions } = useCalendarAttendees(meetingId);
   const [isDirty, setIsDirty] = useState(false);
   const editorRef = useRef<TranscriptEditorViewRef>(null);
 
@@ -44,22 +51,56 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <span className="text-sm font-medium text-gray-700 shrink-0">Transcript</span>
             {speakers.map(([speakerId, name]) => (
-              <EditableTitle
-                key={speakerId}
-                title={editingSpeakerId === speakerId ? speakerDraft : name}
-                isEditing={editingSpeakerId === speakerId}
-                onStartEditing={() => {
-                  setEditingSpeakerId(speakerId);
-                  setSpeakerDraft(name);
-                }}
-                onFinishEditing={() => {
-                  setEditingSpeakerId(null);
-                  if (speakerDraft.trim() && speakerDraft.trim() !== name) {
-                    handleRenameSpeaker(speakerId, speakerDraft);
-                  }
-                }}
-                onChange={setSpeakerDraft}
-              />
+              <div key={speakerId} className="inline-flex items-center gap-1">
+                <EditableTitle
+                  title={editingSpeakerId === speakerId ? speakerDraft : name}
+                  isEditing={editingSpeakerId === speakerId}
+                  onStartEditing={() => {
+                    setEditingSpeakerId(speakerId);
+                    setSpeakerDraft(name);
+                  }}
+                  onFinishEditing={() => {
+                    setEditingSpeakerId(null);
+                    if (speakerDraft.trim() && speakerDraft.trim() !== name) {
+                      handleRenameSpeaker(speakerId, speakerDraft);
+                    }
+                  }}
+                  onChange={setSpeakerDraft}
+                />
+                {speakerId !== ME_SPEAKER_ID && !!suggestions?.attendees.length && (
+                  <Popover>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            className="p-1 rounded hover:bg-gray-100 text-gray-500"
+                            aria-label="Suggest name from calendar"
+                          >
+                            <CalendarDays size={14} />
+                          </button>
+                        </PopoverTrigger>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>Suggest name from &quot;{suggestions.event_summary}&quot;</p>
+                      </TooltipContent>
+                    </Tooltip>
+                    <PopoverContent className="w-56 p-1" align="start">
+                      {suggestions.attendees.map(attendee => (
+                        <button
+                          key={attendee.email}
+                          type="button"
+                          className="w-full text-left text-sm px-2 py-1.5 rounded hover:bg-gray-100"
+                          onClick={() => handleRenameSpeaker(speakerId, attendee.name)}
+                        >
+                          <div className="font-medium text-gray-900">{attendee.name}</div>
+                          <div className="text-xs text-gray-500 truncate">{attendee.email}</div>
+                        </button>
+                      ))}
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
             ))}
           </div>
           <div className="flex items-center gap-2 shrink-0">

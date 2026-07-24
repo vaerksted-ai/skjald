@@ -169,6 +169,9 @@ axum = "0.7"
 tower-http = { version = "0.5", features = ["trace", "cors", "timeout"] }
 subtle = "2.5"
 
+# Google Calendar OAuth: PKCE code_challenge base64url encoding
+base64 = "0.22"
+
 # Common Tauri configuration
 tauri = { version = "2.6.2", features = [ "macos-private-api", "protocol-asset", "tray-icon"] }
 tauri-plugin-fs = "2.4.0"

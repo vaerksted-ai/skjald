@@ -990,14 +990,18 @@ pub async fn api_save_transcript<R: Runtime>(
     transcripts: Vec<serde_json::Value>,
     folder_path: Option<String>,
     platform: Option<String>,
+    started_at: Option<String>,
+    ended_at: Option<String>,
     auth_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
-        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, auth_token: {}",
+        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, started_at: {:?}, ended_at: {:?}, auth_token: {}",
         meeting_title,
         transcripts.len(),
         folder_path,
         platform,
+        started_at,
+        ended_at,
         auth_token.is_some()
     );
 
@@ -1037,6 +1041,8 @@ pub async fn api_save_transcript<R: Runtime>(
         &transcripts_to_save,
         folder_path.clone(),
         platform.clone(),
+        started_at.clone(),
+        ended_at.clone(),
     )
     .await
     {

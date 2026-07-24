@@ -1,3 +1,4 @@
+pub mod calendar;
 pub mod dictation;
 pub mod dictionary;
 pub mod local_api_settings;

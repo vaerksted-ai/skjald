@@ -12,6 +12,7 @@ import { BetaSettings } from '@/components/BetaSettings';
 import { DictationSettings } from '@/components/DictationSettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { LocalApiSettings } from '@/components/LocalApiSettings';
+import { CalendarSettings } from '@/components/CalendarSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
@@ -133,6 +134,10 @@ export default function SettingsPage() {
               <div>
                 <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
                 <LocalApiSettings />
+              </div>
+              <div>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Calendar</h3>
+                <CalendarSettings />
               </div>
             </TabsContent>
             <TabsContent value="beta" className="mt-6">

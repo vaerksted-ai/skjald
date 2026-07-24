@@ -20,6 +20,16 @@ export interface Transcript {
   speaker_name?: string;
 }
 
+export interface CalendarAttendee {
+  name: string;
+  email: string;
+}
+
+export interface CalendarAttendeeSuggestions {
+  event_summary: string;
+  attendees: CalendarAttendee[];
+}
+
 export interface TranscriptUpdate {
   text: string;
   timestamp: string; // Wall-clock time for reference

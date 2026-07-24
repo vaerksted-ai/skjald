@@ -6110,6 +6110,7 @@ dependencies = [
  "arboard",
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "bytemuck",
  "bytes",
  "bzip2 0.4.4",
