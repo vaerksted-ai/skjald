@@ -1,0 +1,10 @@
+{
+"mcpServers": {
+    "skjald": {
+    "command": "C:\\Users\\hanse\\Desktop\\Sindre\\notetakers\\skjald\\target\\debug\\skjald-mcp.exe",
+    "env": {
+        "SKJALD_API_KEY": "sk_local_e9f6fa88af270036ddf903d784b163108466c83d1fd5b5bf55b972f7bf940d38"
+    }
+    }
+}
+}
