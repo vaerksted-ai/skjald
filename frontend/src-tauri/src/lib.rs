@@ -41,6 +41,7 @@ pub mod app_preferences;
 pub mod audio;
 pub mod config;
 pub mod console_utils;
+pub mod agent_command;
 pub mod database;
 pub mod dictation;
 pub mod dictionary;
@@ -539,6 +540,7 @@ pub fn run() {
 
             // Create the dictation HUD window and register the push-to-talk shortcut
             dictation::init(&_app.handle());
+            agent_command::init(&_app.handle());
 
             // Apply startup-time effects for general app preferences (HUD idle visibility,
             // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
@@ -839,6 +841,13 @@ pub fn run() {
             local_api::commands::api_disable_local_api,
             local_api::commands::api_set_local_api_port,
             local_api::commands::api_regenerate_local_api_key,
+            // Agent Command (Preview) commands
+            agent_command::commands::get_agent_command_config,
+            agent_command::commands::save_agent_command_config,
+            agent_command::commands::start_agent_command_from_hud,
+            agent_command::commands::stop_agent_command_from_hud,
+            agent_command::commands::submit_agent_action_plan,
+            agent_command::commands::cancel_agent_action_plan,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -867,6 +876,9 @@ pub fn run() {
                         log::info!("Cleaning up sidecar...");
                         if let Err(e) = summary::summary_engine::force_shutdown_sidecar().await {
                             log::error!("Failed to force shutdown sidecar: {}", e);
+                        }
+                        if let Err(e) = agent_command::client::force_shutdown_sidecar().await {
+                            log::error!("Failed to force shutdown agent command sidecar: {}", e);
                         }
                     });
                     log::info!("Application cleanup complete");

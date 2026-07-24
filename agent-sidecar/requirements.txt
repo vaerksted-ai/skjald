@@ -1,0 +1,19 @@
+# Core agent framework: local-desktop driver support + local vision model routing
+cua-agent[computer,qwen]
+litellm
+
+# Transitive deps qwen-agent needs but doesn't declare in its own metadata
+# (confirmed upstream packaging gap during the Phase 0 spike) -- pinned
+# explicitly so `pip install -r requirements.txt` succeeds in one pass
+# instead of failing on missing-module errors one at a time.
+numpy
+soundfile
+python-dateutil
+sympy
+
+# CPU-only torch/torchvision: only used by qwen_vl_utils for image-resize
+# math, never for actual model inference (that happens in Ollama). The CPU
+# wheel avoids pulling multi-GB CUDA packages nobody needs here.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchvision

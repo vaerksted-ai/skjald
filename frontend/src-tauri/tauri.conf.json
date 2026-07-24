@@ -90,6 +90,16 @@
                     "permissions": [
                         "core:event:default"
                     ]
+                },
+                {
+                    "identifier": "agent-command-popover",
+                    "description": "Agent Command action plan popover window capability",
+                    "windows": [
+                        "agent-command-popover"
+                    ],
+                    "permissions": [
+                        "core:event:default"
+                    ]
                 }
             ]
         }

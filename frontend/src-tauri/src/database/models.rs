@@ -206,3 +206,13 @@ pub struct LocalApiSettings {
     pub hashed_api_key: Option<String>,
     pub key_created_at: Option<chrono::DateTime<chrono::Utc>>,
 }
+
+/// Single-row settings for the experimental "Agent Command" HUD button
+/// (voice-driven desktop automation prototype). Kept separate from `settings`
+/// since it's an independently-toggled, experimental feature.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct AgentCommandSettings {
+    pub id: String,
+    pub enabled: bool,
+    pub vision_model: Option<String>,
+}

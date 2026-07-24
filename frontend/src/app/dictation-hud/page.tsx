@@ -3,10 +3,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { Check, CheckCircle2, Globe, Loader2, Mic, Video, X } from 'lucide-react'
+import { Bot, Check, CheckCircle2, Globe, Loader2, Mic, Video, X } from 'lucide-react'
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection'
 
 type HudState = 'idle' | 'listening' | 'listening-handsfree' | 'transcribing'
+
+// Experimental "Agent Command" HUD button - independent of dictation's `state` above
+// (its own separate voice-capture pipeline, see agent_command::commands on the Rust
+// side), so it's tracked as its own local state machine rather than folded into `state`.
+type AgentState = 'idle' | 'listening' | 'transcribing' | 'proposing'
 
 interface DictationAudioLevel {
   rms: number
@@ -52,6 +57,8 @@ export default function DictationHudPage() {
   const [meetingState, setMeetingState] = useState<MeetingState>(null)
   const [meetingFlashing, setMeetingFlashing] = useState(false)
   const [alwaysShowHud, setAlwaysShowHud] = useState(false)
+  const [agentEnabled, setAgentEnabled] = useState(false)
+  const [agentState, setAgentState] = useState<AgentState>('idle')
   // Tracks the displayed amplitude across `dictation-audio-level` events (~10/s) so the
   // meter can rise instantly but fall gradually instead of chasing every dip 1:1.
   const displayedAmplitudeRef = useRef(0)
@@ -198,6 +205,45 @@ export default function DictationHudPage() {
     }
   }, [])
 
+  // Agent Command (Preview) is toggled from Settings > Beta while this window stays
+  // mounted, so fetch its enabled flag once at startup and then listen for live pushes
+  // (see `save_agent_command_config`) the same way `always-show-hud-changed` works above.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const config = await invoke<{ enabled: boolean }>('get_agent_command_config')
+        if (!cancelled) setAgentEnabled(config.enabled)
+      } catch (error) {
+        console.error('Failed to load agent command config:', error)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    const unlisten = listen<boolean>('agent-command-enabled-changed', (event) => {
+      setAgentEnabled(event.payload)
+    })
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [])
+
+  useEffect(() => {
+    const unlisten = listen<AgentState>('agent-command-hud-state', (event) => {
+      setAgentState(event.payload)
+    })
+
+    return () => {
+      unlisten.then((fn) => fn())
+    }
+  }, [])
+
   // Meeting recording is a separate, independent pipeline from dictation - these events are
   // global Tauri broadcasts already reaching every window, so no new backend plumbing is
   // needed to learn about meeting state here. Window *visibility* is a separate concern,
@@ -335,6 +381,15 @@ export default function DictationHudPage() {
     void invoke('stop_dictation_from_hud')
   }
 
+  const handleAgentToggle = (event: React.MouseEvent) => {
+    event.stopPropagation()
+    if (agentState === 'idle') {
+      void invoke('start_agent_command_from_hud')
+    } else if (agentState === 'listening') {
+      void invoke('stop_agent_command_from_hud')
+    }
+  }
+
   const handleSelectLanguage = (code: string) => {
     setDictationLanguage(code)
     window.localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, code)
@@ -439,6 +494,39 @@ export default function DictationHudPage() {
                   }`}
                 />
               </button>
+
+              {/* Agent Command (Preview): only rendered once enabled in Settings > Beta.
+                  Stays visible (not just on hover) once a command is in flight, same as
+                  the meeting badge does, so the user can see it through to completion. */}
+              {agentEnabled && (
+                <button
+                  type="button"
+                  onClick={handleAgentToggle}
+                  disabled={agentState === 'transcribing' || agentState === 'proposing'}
+                  aria-label={
+                    agentState === 'idle'
+                      ? 'Start agent command'
+                      : agentState === 'listening'
+                        ? 'Stop and run agent command'
+                        : 'Agent command in progress'
+                  }
+                  className={`flex items-center justify-center overflow-hidden rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
+                    hovered || agentState !== 'idle' ? 'h-7 w-7' : 'h-0 w-0'
+                  } ${agentState === 'listening' ? 'bg-red-500' : 'bg-black/80'}`}
+                >
+                  <span
+                    className={`flex items-center justify-center transition-opacity duration-150 ease-out ${
+                      hovered || agentState !== 'idle' ? 'opacity-100 delay-100' : 'opacity-0'
+                    }`}
+                  >
+                    {agentState === 'transcribing' || agentState === 'proposing' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Bot className="h-4 w-4" />
+                    )}
+                  </span>
+                </button>
+              )}
             </div>
 
             {meetingBadge}

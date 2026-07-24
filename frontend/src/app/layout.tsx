@@ -27,11 +27,13 @@ import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 
-// The dictation HUD is a separate, tiny always-on-top overlay window (see
-// frontend/src-tauri/src/dictation/hud.rs) - it must never mount the full app shell
-// (sidebar, onboarding flow, tray/drag-drop listeners, etc.), so it's routed around
-// MainAppShell entirely rather than just visually hidden.
+// The dictation HUD and the Agent Command popover are separate, tiny always-on-top
+// utility windows (see frontend/src-tauri/src/dictation/hud.rs and
+// frontend/src-tauri/src/agent_command/popover.rs) - they must never mount the full
+// app shell (sidebar, onboarding flow, tray/drag-drop listeners, etc.), so they're
+// routed around MainAppShell entirely rather than just visually hidden.
 const DICTATION_HUD_PATH = '/dictation-hud'
+const AGENT_COMMAND_POPOVER_PATH = '/agent-command-popover'
 
 const sourceSans3 = Source_Sans_3({
   subsets: ['latin'],
@@ -288,6 +290,7 @@ export default function RootLayout({
 }) {
   const pathname = usePathname()
   const isDictationHud = pathname === DICTATION_HUD_PATH
+  const isUtilityWindow = isDictationHud || pathname === AGENT_COMMAND_POPOVER_PATH
 
   return (
     <html lang="en">
@@ -296,7 +299,7 @@ export default function RootLayout({
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >
-        {isDictationHud ? children : <MainAppShell>{children}</MainAppShell>}
+        {isUtilityWindow ? children : <MainAppShell>{children}</MainAppShell>}
       </body>
     </html>
   )
