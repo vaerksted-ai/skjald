@@ -245,3 +245,18 @@ pub struct GoogleCalendarConnection {
     pub scope: String,
     pub connected_at: chrono::DateTime<chrono::Utc>,
 }
+
+/// Single-row OAuth token storage for the connected Microsoft account
+/// (Microsoft Outlook/365 Calendar fast-follow to Phase 4). Mirrors
+/// `GoogleCalendarConnection` exactly, in its own table so both providers can
+/// be connected simultaneously.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct MicrosoftCalendarConnection {
+    pub id: String,
+    pub microsoft_account_email: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_expires_at: chrono::DateTime<chrono::Utc>,
+    pub scope: String,
+    pub connected_at: chrono::DateTime<chrono::Utc>,
+}

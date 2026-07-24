@@ -71,7 +71,7 @@ rather than failing silently.
 - **Testing-mode warning / 100-user cap**: until the OAuth consent screen passes Google's
   full verification (can take 5+ weeks), only accounts added as test users can connect,
   and they'll see an "unverified app" warning during consent — click through it.
-- **Google Calendar only** — no Microsoft/Outlook calendar support yet.
+- **Google Calendar only in this doc** — see [MICROSOFT_CALENDAR_SETUP.md](MICROSOFT_CALENDAR_SETUP.md) for the separate, independently-connectable Microsoft Outlook/365 Calendar integration.
 - **Nothing is cached or persisted** — event/attendee data is fetched live each time a
   meeting's details are opened, and discarded when the view closes (unless a suggested
   name is applied to a speaker, which just calls the existing rename path).

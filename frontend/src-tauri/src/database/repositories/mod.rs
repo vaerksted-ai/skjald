@@ -3,6 +3,7 @@ pub mod dictation;
 pub mod dictionary;
 pub mod local_api_settings;
 pub mod meeting;
+pub mod microsoft_calendar;
 pub mod setting;
 pub mod speaker;
 pub mod speaker_embeddings;

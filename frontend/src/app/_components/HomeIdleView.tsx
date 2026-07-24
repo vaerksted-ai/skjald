@@ -7,6 +7,7 @@ import { formatDistanceToNow, format, isToday, isTomorrow } from 'date-fns';
 import { FileText, Clock, Calendar, Video, ExternalLink } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
+import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 
 function formatEventTime(startIso: string): string {
   const start = new Date(startIso);
@@ -19,11 +20,13 @@ function openExternalLink(url: string) {
   invoke('open_external_url', { url }).catch((err) => console.error('Error opening link:', err));
 }
 
+const UPCOMING_EVENTS_LIMIT = 3;
+
 /**
  * Blank home state shown while no recording is active. Shows the next 3
- * upcoming meetings from a connected Google Calendar (if any), followed by
- * the 5 most recent meetings, centered, so the page isn't just an empty void
- * between recordings.
+ * upcoming meetings merged across whichever calendars (Google, Microsoft)
+ * are connected, followed by the 5 most recent meetings, centered, so the
+ * page isn't just an empty void between recordings.
  */
 export function HomeIdleView() {
   const router = useRouter();
@@ -37,11 +40,22 @@ export function HomeIdleView() {
 
     (async () => {
       try {
-        const status = await calendarService.getStatus();
-        if (!status || cancelled) return;
+        const [googleStatus, microsoftStatus] = await Promise.all([
+          calendarService.getStatus().catch(() => null),
+          microsoftCalendarService.getStatus().catch(() => null),
+        ]);
+        if (cancelled || (!googleStatus && !microsoftStatus)) return;
 
-        const events = await calendarService.getUpcomingEvents();
-        if (!cancelled) setUpcomingEvents(events);
+        const [googleEvents, microsoftEvents] = await Promise.all([
+          googleStatus ? calendarService.getUpcomingEvents().catch(() => []) : Promise.resolve([]),
+          microsoftStatus ? microsoftCalendarService.getUpcomingEvents().catch(() => []) : Promise.resolve([]),
+        ]);
+        if (cancelled) return;
+
+        const merged = [...googleEvents, ...microsoftEvents]
+          .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
+          .slice(0, UPCOMING_EVENTS_LIMIT);
+        setUpcomingEvents(merged);
       } catch (err) {
         console.error('Error loading upcoming calendar events:', err);
       }

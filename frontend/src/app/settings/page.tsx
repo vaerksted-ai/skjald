@@ -133,7 +133,10 @@ export default function SettingsPage() {
             <TabsContent value="integrations" className="mt-6 space-y-8">
               <div>
                 <h3 className="text-sm font-medium text-gray-700 mb-3">Calendar</h3>
-                <CalendarSettings />
+                <div className="divide-y divide-gray-100">
+                  <CalendarSettings provider="google" />
+                  <CalendarSettings provider="microsoft" />
+                </div>
               </div>
               <div>
                 <button

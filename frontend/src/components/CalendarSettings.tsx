@@ -2,23 +2,39 @@ import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
+import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 
-export function CalendarSettings() {
+type CalendarProvider = 'google' | 'microsoft';
+
+const PROVIDERS: Record<
+  CalendarProvider,
+  { label: string; service: { getStatus: () => Promise<CalendarConnectionStatus | null>; connect: () => Promise<string>; disconnect: () => Promise<void> } }
+> = {
+  google: { label: 'Google Calendar', service: calendarService },
+  microsoft: { label: 'Microsoft Outlook Calendar', service: microsoftCalendarService },
+};
+
+interface CalendarSettingsProps {
+  provider: CalendarProvider;
+}
+
+export function CalendarSettings({ provider }: CalendarSettingsProps) {
+  const { label, service } = PROVIDERS[provider];
   const [status, setStatus] = useState<CalendarConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
-      const data = await calendarService.getStatus();
+      const data = await service.getStatus();
       setStatus(data);
     } catch (err) {
-      console.error('Error loading calendar connection status:', err);
-      toast.error('Failed to load calendar connection status');
+      console.error(`Error loading ${label} connection status:`, err);
+      toast.error(`Failed to load ${label} connection status`);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [service, label]);
 
   useEffect(() => {
     loadStatus();
@@ -27,28 +43,28 @@ export function CalendarSettings() {
   const handleConnect = async () => {
     setToggling(true);
     try {
-      const email = await calendarService.connect();
+      const email = await service.connect();
       toast.success(`Connected as ${email}`);
       await loadStatus();
     } catch (err) {
-      console.error('Error connecting Google Calendar:', err);
-      toast.error(`Failed to connect Google Calendar: ${err}`);
+      console.error(`Error connecting ${label}:`, err);
+      toast.error(`Failed to connect ${label}: ${err}`);
     } finally {
       setToggling(false);
     }
   };
 
   const handleDisconnect = async () => {
-    if (!confirm('Disconnect Google Calendar? This removes the stored connection.')) return;
+    if (!confirm(`Disconnect ${label}? This removes the stored connection.`)) return;
 
     setToggling(true);
     try {
-      await calendarService.disconnect();
-      toast.success('Google Calendar disconnected');
+      await service.disconnect();
+      toast.success(`${label} disconnected`);
       await loadStatus();
     } catch (err) {
-      console.error('Error disconnecting Google Calendar:', err);
-      toast.error('Failed to disconnect Google Calendar');
+      console.error(`Error disconnecting ${label}:`, err);
+      toast.error(`Failed to disconnect ${label}`);
     } finally {
       setToggling(false);
     }
@@ -63,7 +79,7 @@ export function CalendarSettings() {
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm font-medium text-gray-900">
-            Google Calendar{' '}
+            {label}{' '}
             <span
               className={`ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                 status ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-700'

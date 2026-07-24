@@ -432,6 +432,7 @@ pub fn run() {
         .manage(meeting_detector::new_state())
         .manage(local_api::state::LocalApiRuntimeState::default())
         .manage(calendar::state::CalendarOAuthState::default())
+        .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
             log::info!("Application setup complete");
 
@@ -855,6 +856,12 @@ pub fn run() {
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
             calendar::commands::api_get_upcoming_calendar_events,
+            // Microsoft Calendar commands
+            calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
+            calendar::microsoft_commands::api_connect_microsoft_calendar,
+            calendar::microsoft_commands::api_disconnect_microsoft_calendar,
+            calendar::microsoft_commands::api_get_microsoft_calendar_attendee_suggestions,
+            calendar::microsoft_commands::api_get_upcoming_microsoft_calendar_events,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
