@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Keyboard, Webhook } from 'lucide-react';
+import { Settings2, Mic, Database as DatabaseIcon, SparkleIcon, FlaskConical, Keyboard, Webhook, ChevronDown, ChevronUp } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { motion } from 'framer-motion';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
@@ -34,6 +34,7 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('general');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [underlineStyle, setUnderlineStyle] = useState({ left: 0, width: 0 });
+  const [showDeveloperSettings, setShowDeveloperSettings] = useState(false);
 
   // Load saved transcript configuration on mount
   useEffect(() => {
@@ -78,7 +79,10 @@ export default function SettingsPage() {
       </div>
 
       {/* Scrollable Content */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+      <div
+        className="flex-1 overflow-y-auto overflow-x-hidden min-w-0"
+        style={{ scrollbarGutter: 'stable' }}
+      >
         <div className="max-w-3xl mx-auto p-6 pt-6 min-w-0">
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -132,12 +136,31 @@ export default function SettingsPage() {
                 <CalendarSettings />
               </div>
               <div>
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Webhooks</h3>
-                <WebhookSettings />
-              </div>
-              <div>
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
-                <LocalApiSettings />
+                <button
+                  type="button"
+                  onClick={() => setShowDeveloperSettings(!showDeveloperSettings)}
+                  className="w-full flex items-center justify-between p-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  <span>Developer Settings</span>
+                  {showDeveloperSettings ? (
+                    <ChevronUp className="h-4 w-4" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4" />
+                  )}
+                </button>
+
+                {showDeveloperSettings && (
+                  <div className="p-3 pt-4 space-y-8">
+                    <div>
+                      <h3 className="text-sm font-medium text-gray-700 mb-3">Webhooks</h3>
+                      <WebhookSettings />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
+                      <LocalApiSettings />
+                    </div>
+                  </div>
+                )}
               </div>
             </TabsContent>
             <TabsContent value="beta" className="mt-6">
