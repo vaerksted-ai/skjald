@@ -6,6 +6,12 @@ pub struct CalendarEvent {
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
     pub attendees: Vec<CalendarEventAttendee>,
+    /// Link to the event's page in Google Calendar ("view" link).
+    pub html_link: Option<String>,
+    /// Link to join the video call ("join" link), preferring a
+    /// `conferenceData` video entry point (covers Meet/Zoom/etc. added via
+    /// the conferencing picker) and falling back to the legacy `hangoutLink`.
+    pub meeting_link: Option<String>,
 }
 
 pub struct CalendarEventAttendee {
@@ -28,6 +34,25 @@ struct RawEvent {
     end: RawEventTime,
     #[serde(default)]
     attendees: Vec<RawAttendee>,
+    #[serde(rename = "htmlLink")]
+    html_link: Option<String>,
+    #[serde(rename = "hangoutLink")]
+    hangout_link: Option<String>,
+    #[serde(rename = "conferenceData")]
+    conference_data: Option<RawConferenceData>,
+}
+
+#[derive(Deserialize)]
+struct RawConferenceData {
+    #[serde(default, rename = "entryPoints")]
+    entry_points: Vec<RawEntryPoint>,
+}
+
+#[derive(Deserialize)]
+struct RawEntryPoint {
+    #[serde(rename = "entryPointType")]
+    entry_point_type: String,
+    uri: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +118,15 @@ pub async fn list_events_in_window(
                 .ok()?
                 .with_timezone(&Utc);
             let end = DateTime::parse_from_rfc3339(end).ok()?.with_timezone(&Utc);
+            let meeting_link = raw
+                .conference_data
+                .and_then(|cd| {
+                    cd.entry_points
+                        .into_iter()
+                        .find(|ep| ep.entry_point_type == "video")
+                })
+                .and_then(|ep| ep.uri)
+                .or(raw.hangout_link);
             Some(CalendarEvent {
                 summary: raw.summary,
                 start,
@@ -106,6 +140,8 @@ pub async fn list_events_in_window(
                         is_self: a.is_self,
                     })
                     .collect(),
+                html_link: raw.html_link,
+                meeting_link,
             })
         })
         .collect();

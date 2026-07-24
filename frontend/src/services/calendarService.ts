@@ -13,9 +13,22 @@ export interface CalendarConnectionStatus {
   connected_at: string;
 }
 
+export interface UpcomingCalendarEvent {
+  summary: string;
+  start: string;
+  end: string;
+  calendar_link: string | null;
+  meeting_link: string | null;
+}
+
 export class CalendarService {
   async getStatus(): Promise<CalendarConnectionStatus | null> {
     return invoke<CalendarConnectionStatus | null>('api_get_calendar_connection_status');
+  }
+
+  /** Next few events on the connected calendar, soonest first. Empty when not connected. */
+  async getUpcomingEvents(): Promise<UpcomingCalendarEvent[]> {
+    return invoke<UpcomingCalendarEvent[]>('api_get_upcoming_calendar_events');
   }
 
   /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */

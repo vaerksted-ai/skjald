@@ -5,11 +5,13 @@ use crate::calendar::oauth::{
     wait_for_callback,
 };
 use crate::calendar::state::CalendarOAuthState;
+use crate::database::models::GoogleCalendarConnection;
 use crate::database::repositories::calendar::CalendarRepository;
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::state::AppState;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::Serialize;
+use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 /// Refresh proactively once the access token is within this margin of
@@ -19,6 +21,10 @@ const TOKEN_REFRESH_MARGIN_SECS: i64 = 120;
 /// querying Google Calendar, so an event that started slightly before/after
 /// the recording is still considered.
 const EVENT_WINDOW_PADDING_MINUTES: i64 = 10;
+/// How far ahead to look when listing upcoming events for the home page.
+const UPCOMING_EVENTS_WINDOW_DAYS: i64 = 14;
+/// Number of upcoming events surfaced on the home page.
+const UPCOMING_EVENTS_LIMIT: usize = 3;
 
 fn missing_client_id() -> String {
     "Google Calendar isn't configured (missing SKJALD_GOOGLE_CLIENT_ID environment variable)."
@@ -194,24 +200,7 @@ pub async fn api_get_calendar_attendee_suggestions(
         return Ok(None);
     };
 
-    let access_token = if connection.token_expires_at
-        <= Utc::now() + ChronoDuration::seconds(TOKEN_REFRESH_MARGIN_SECS)
-    {
-        let client_id =
-            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
-        let client_secret =
-            std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?;
-
-        let tokens =
-            refresh_access_token(&client_id, &client_secret, &connection.refresh_token).await?;
-        let expires_at = Utc::now() + ChronoDuration::seconds(tokens.expires_in);
-        CalendarRepository::update_access_token(pool, &tokens.access_token, expires_at)
-            .await
-            .map_err(|e| format!("Failed to persist refreshed calendar token: {}", e))?;
-        tokens.access_token
-    } else {
-        connection.access_token
-    };
+    let access_token = get_valid_access_token(pool, connection).await?;
 
     let window_pad = ChronoDuration::minutes(EVENT_WINDOW_PADDING_MINUTES);
     let events =
@@ -243,4 +232,79 @@ pub async fn api_get_calendar_attendee_suggestions(
         event_summary: event.summary.clone(),
         attendees,
     }))
+}
+
+/// Returns a valid (non-expired) access token for `connection`, refreshing
+/// and persisting a new one first if it's within `TOKEN_REFRESH_MARGIN_SECS`
+/// of expiring.
+async fn get_valid_access_token(
+    pool: &SqlitePool,
+    connection: GoogleCalendarConnection,
+) -> Result<String, String> {
+    if connection.token_expires_at
+        <= Utc::now() + ChronoDuration::seconds(TOKEN_REFRESH_MARGIN_SECS)
+    {
+        let client_id =
+            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
+        let client_secret =
+            std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?;
+
+        let tokens =
+            refresh_access_token(&client_id, &client_secret, &connection.refresh_token).await?;
+        let expires_at = Utc::now() + ChronoDuration::seconds(tokens.expires_in);
+        CalendarRepository::update_access_token(pool, &tokens.access_token, expires_at)
+            .await
+            .map_err(|e| format!("Failed to persist refreshed calendar token: {}", e))?;
+        Ok(tokens.access_token)
+    } else {
+        Ok(connection.access_token)
+    }
+}
+
+#[derive(Serialize)]
+pub struct UpcomingCalendarEvent {
+    pub summary: String,
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    /// "View" link -- the event's page in Google Calendar.
+    pub calendar_link: Option<String>,
+    /// "Join" link -- the video call, if the event has one.
+    pub meeting_link: Option<String>,
+}
+
+/// Lists the next `UPCOMING_EVENTS_LIMIT` events on the connected user's
+/// calendar, for display on the home page. Returns an empty list (rather
+/// than an error) when no calendar is connected, so callers can render the
+/// same "not connected" state as `api_get_calendar_connection_status`.
+#[tauri::command]
+pub async fn api_get_upcoming_calendar_events(
+    state: State<'_, AppState>,
+) -> Result<Vec<UpcomingCalendarEvent>, String> {
+    let pool = state.db_manager.pool();
+
+    let Some(connection) = CalendarRepository::get_connection(pool)
+        .await
+        .map_err(|e| format!("Failed to load calendar connection: {}", e))?
+    else {
+        return Ok(Vec::new());
+    };
+
+    let access_token = get_valid_access_token(pool, connection).await?;
+
+    let now = Utc::now();
+    let window_end = now + ChronoDuration::days(UPCOMING_EVENTS_WINDOW_DAYS);
+    let events = list_events_in_window(&access_token, now, window_end).await?;
+
+    Ok(events
+        .into_iter()
+        .filter(|event| event.end > now)
+        .take(UPCOMING_EVENTS_LIMIT)
+        .map(|event| UpcomingCalendarEvent {
+            summary: event.summary,
+            start: event.start,
+            end: event.end,
+            calendar_link: event.html_link,
+            meeting_link: event.meeting_link,
+        })
+        .collect())
 }

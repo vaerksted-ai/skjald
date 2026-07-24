@@ -854,6 +854,7 @@ pub fn run() {
             calendar::commands::api_connect_google_calendar,
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
+            calendar::commands::api_get_upcoming_calendar_events,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

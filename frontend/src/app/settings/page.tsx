@@ -128,16 +128,16 @@ export default function SettingsPage() {
             </TabsContent>
             <TabsContent value="integrations" className="mt-6 space-y-8">
               <div>
+                <h3 className="text-sm font-medium text-gray-700 mb-3">Calendar</h3>
+                <CalendarSettings />
+              </div>
+              <div>
                 <h3 className="text-sm font-medium text-gray-700 mb-3">Webhooks</h3>
                 <WebhookSettings />
               </div>
               <div>
                 <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
                 <LocalApiSettings />
-              </div>
-              <div>
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Calendar</h3>
-                <CalendarSettings />
               </div>
             </TabsContent>
             <TabsContent value="beta" className="mt-6">
