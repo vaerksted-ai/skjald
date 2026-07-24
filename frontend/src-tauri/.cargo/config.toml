@@ -8,6 +8,15 @@ rustflags = [
     "-C", "link-arg=-mmacosx-version-min=14.2",
 ]
 
+# sherpa-onnx-sys (diarization) ships prebuilt Windows libs built with the
+# static MSVC runtime (/MT). whisper-rs-sys builds whisper.cpp via CMake,
+# which defaults to the dynamic runtime (/MD) unless told otherwise --
+# mixing the two fails at link time with LNK2038/LNK1169. Forcing the
+# crt-static target feature makes cc-rs (which cmake-rs defers to) pick /MT
+# for the CMake build too, matching sherpa's prebuilt libs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
 [env]
 MACOSX_DEPLOYMENT_TARGET = { value = "14.2", force = true }
 CMAKE_OSX_DEPLOYMENT_TARGET = "14.2"
