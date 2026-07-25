@@ -1052,6 +1052,8 @@ pub async fn api_save_transcript<R: Runtime>(
                 meeting_id
             );
 
+            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
+
             // Fire-and-forget: never lets a slow/unreachable webhook endpoint
             // delay or fail this response.
             let transcript_text = transcripts_to_save
@@ -1112,12 +1114,18 @@ pub async fn api_update_transcript_segments<R: Runtime>(
 
     let updates: Vec<(String, String)> = updates.into_iter().map(|u| (u.id, u.text)).collect();
 
-    TranscriptsRepository::update_transcript_texts(pool, &updates)
+    let meeting_ids = TranscriptsRepository::update_transcript_texts(pool, &updates)
         .await
         .map_err(|e| {
             log_error!("Failed to update transcript segments: {}", e);
             format!("Failed to update transcript segments: {}", e)
-        })
+        })?;
+
+    for meeting_id in &meeting_ids {
+        crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
+    }
+
+    Ok(())
 }
 
 /// Renames a diarized speaker; the new display name applies to every transcript

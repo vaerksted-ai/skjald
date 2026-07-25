@@ -290,6 +290,10 @@ export default function DictationHudPage() {
   // reattaches its observer whenever that identity changes.
   const hotRef = useRef<HTMLDivElement | null>(null)
 
+  const handlePointerLeave = () => {
+    void invoke('set_dictation_hud_passthrough', { passthrough: true })
+  }
+
   useEffect(() => {
     const node = hotRef.current
     if (!node) return
@@ -308,12 +312,18 @@ export default function DictationHudPage() {
     const observer = new ResizeObserver(reportRect)
     observer.observe(node)
 
-    return () => observer.disconnect()
+    // `state` swaps which DOM node is mounted here (bar/picker vs. pill) rather than
+    // moving the cursor off one - the browser never fires a native `mouseleave` for an
+    // element unmounted out from under a stationary cursor (e.g. right after clicking
+    // Start/Stop), so click-through would otherwise stay disabled for the whole,
+    // mostly-invisible window until the next incidental mouse move. Force it back on
+    // across every identity change; the watcher re-disables it within one 30ms tick if
+    // the cursor is still over the newly-mounted hot rect.
+    return () => {
+      observer.disconnect()
+      handlePointerLeave()
+    }
   }, [isIdleBranch])
-
-  const handlePointerLeave = () => {
-    void invoke('set_dictation_hud_passthrough', { passthrough: true })
-  }
 
   const handleStart = () => {
     if (state !== 'idle') return

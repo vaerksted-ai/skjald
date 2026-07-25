@@ -90,6 +90,8 @@ pub async fn api_save_meeting_summary<R: Runtime>(
         Ok(true) => {
             log_info!("Summary saved successfully for meeting_id: {}", meeting_id);
 
+            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
+
             Ok(serde_json::json!({
                 "message": "Meeting summary saved successfully"
             }))
