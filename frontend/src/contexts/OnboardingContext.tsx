@@ -62,7 +62,7 @@ interface OnboardingContextType {
   goPrevious: () => void;
   // Setters
   setTranscriptEngineDownloaded: (value: boolean) => void;
-  setSelectedTranscriptProvider: (provider: TranscriptProvider) => void;
+  setSelectedTranscriptProvider: (provider: TranscriptProvider, model?: string) => void;
   setSummaryModelDownloaded: (value: boolean) => void;
   setSelectedSummaryModel: (value: string) => void;
   setDatabaseExists: (value: boolean) => void;
@@ -129,9 +129,9 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const defaultModelForProvider = (provider: TranscriptProvider) =>
     provider === 'parakeet' ? PARAKEET_MODEL : WHISPER_MODEL;
 
-  const setSelectedTranscriptProvider = useCallback((provider: TranscriptProvider) => {
+  const setSelectedTranscriptProvider = useCallback((provider: TranscriptProvider, model?: string) => {
     setSelectedTranscriptProviderState(provider);
-    setSelectedTranscriptModel(defaultModelForProvider(provider));
+    setSelectedTranscriptModel(model || defaultModelForProvider(provider));
   }, []);
 
   const checkTranscriptEngineDownloaded = async (provider: TranscriptProvider, model: string) => {

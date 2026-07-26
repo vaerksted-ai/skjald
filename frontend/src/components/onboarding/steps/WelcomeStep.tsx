@@ -14,7 +14,7 @@ export function WelcomeStep() {
     },
     {
       icon: Sparkles,
-      title: 'Intelligent summaries & insights',
+      title: 'Auto-corrects misspelled words',
     },
     {
       icon: Cpu,
@@ -25,7 +25,7 @@ export function WelcomeStep() {
   return (
     <OnboardingContainer
       title="Welcome to Skjald"
-      description="Record. Transcribe. Summarize. All on your device."
+      description="Dictate notes. Record, transcribe and summarize meetings. All on your device."
       step={1}
       hideProgress={true}
     >
@@ -58,7 +58,6 @@ export function WelcomeStep() {
           >
             Get Started
           </Button>
-          <p className="text-xs text-center text-gray-500">Takes less than 3 minutes</p>
         </div>
       </div>
     </OnboardingContainer>
