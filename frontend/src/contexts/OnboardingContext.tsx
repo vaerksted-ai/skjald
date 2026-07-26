@@ -51,6 +51,7 @@ interface OnboardingContextType {
   summaryModelProgressInfo: SummaryModelProgressInfo;
   selectedSummaryModel: string;
   recommendedSummaryModel: string;
+  summaryModelSkipped: boolean;
   databaseExists: boolean;
   isBackgroundDownloading: boolean;
   // Permissions
@@ -65,6 +66,7 @@ interface OnboardingContextType {
   setSelectedTranscriptProvider: (provider: TranscriptProvider, model?: string) => void;
   setSummaryModelDownloaded: (value: boolean) => void;
   setSelectedSummaryModel: (value: string) => void;
+  setSummaryModelSkipped: (value: boolean) => void;
   setDatabaseExists: (value: boolean) => void;
   setPermissionStatus: (permission: keyof OnboardingPermissions, status: PermissionStatus) => void;
   setPermissionsSkipped: (value: boolean) => void;
@@ -111,6 +113,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   });
   const [selectedSummaryModel, setSelectedSummaryModel] = useState<string>('');
   const [recommendedSummaryModel, setRecommendedSummaryModel] = useState<string>('');
+  const [summaryModelSkipped, setSummaryModelSkipped] = useState(false);
   const [databaseExists, setDatabaseExists] = useState(false);
   const [isBackgroundDownloading, setIsBackgroundDownloading] = useState(false);
 
@@ -286,7 +289,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     };
   }, [currentStep, transcriptEngineDownloaded, summaryModelDownloaded, selectedSummaryModel,
-      selectedTranscriptProvider, selectedTranscriptModel, completed]);
+      summaryModelSkipped, selectedTranscriptProvider, selectedTranscriptModel, completed]);
 
   // Load status on mount and initialize database
   useEffect(() => {
@@ -455,6 +458,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
         setTranscriptEngineDownloaded(status.model_status.parakeet === 'downloaded');
         setSummaryModelDownloaded(status.model_status.summary === 'downloaded');
+        setSummaryModelSkipped(status.model_status.summary === 'skipped');
         if (status.model_status.selected_summary_model) {
           setSelectedSummaryModel(status.model_status.selected_summary_model);
         }
@@ -476,6 +480,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       setCompleted(verifiedStatus.completed);
       setTranscriptEngineDownloaded(verifiedStatus.transcriptEngineDownloaded);
       setSummaryModelDownloaded(verifiedStatus.summaryModelDownloaded);
+      setSummaryModelSkipped(verifiedStatus.summaryModelSkipped);
       setSelectedTranscriptProviderState(verifiedStatus.transcriptProvider);
       setSelectedTranscriptModel(verifiedStatus.transcriptModel);
       if (verifiedStatus.selectedSummaryModel) {
@@ -495,6 +500,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   const verifyModelStatus = async (savedStatus: OnboardingStatus) => {
     let summaryModelDownloaded = false;
     let selectedSummaryModel = '';
+    const summaryModelSkipped = savedStatus.model_status.summary === 'skipped';
 
     // Verify selected/recommended transcript engine exists on disk.
     let transcriptProvider: TranscriptProvider = 'parakeet';
@@ -522,30 +528,37 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     try {
       const recommendedModel = await invoke<string>('builtin_ai_get_recommended_model');
       setRecommendedSummaryModel(recommendedModel);
-      const savedSelectedModel = savedStatus.model_status.selected_summary_model || '';
-      const modelToCheck = savedSelectedModel || recommendedModel;
-      const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
-        modelName: modelToCheck,
-        refresh: true,
-      });
-      const resolved = resolveOnboardingSummaryModelStatus({
-        selectedModel: savedSelectedModel,
-        recommendedModel,
-        selectedModelReady,
-      });
-      selectedSummaryModel = resolved.selectedSummaryModel;
-      summaryModelDownloaded = resolved.summaryModelDownloaded;
-      console.log('[OnboardingContext] Summary model verified on disk:', summaryModelDownloaded);
+
+      if (summaryModelSkipped) {
+        // User explicitly skipped this during onboarding - don't fall back to the recommendation.
+        console.log('[OnboardingContext] Summary model was skipped, leaving unselected');
+      } else {
+        const savedSelectedModel = savedStatus.model_status.selected_summary_model || '';
+        const modelToCheck = savedSelectedModel || recommendedModel;
+        const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
+          modelName: modelToCheck,
+          refresh: true,
+        });
+        const resolved = resolveOnboardingSummaryModelStatus({
+          selectedModel: savedSelectedModel,
+          recommendedModel,
+          selectedModelReady,
+        });
+        selectedSummaryModel = resolved.selectedSummaryModel;
+        summaryModelDownloaded = resolved.summaryModelDownloaded;
+        console.log('[OnboardingContext] Summary model verified on disk:', summaryModelDownloaded);
+      }
     } catch (error) {
       console.warn('[OnboardingContext] Failed to verify summary model:', error);
     }
 
-    // Steps: 1: Welcome, 2: Setup Overview, 3: Transcription Engine, 4: Download Progress, 5: Permissions (macOS)
+    // Steps: 1: Welcome, 2: Setup Overview, 3: Transcription Engine, 4: Summary Model,
+    // 5: Download Progress, 6: Permissions (macOS)
     let currentStep = savedStatus.current_step;
     const completed = savedStatus.completed;
 
-    if (currentStep > 5) {
-      currentStep = 4; // Go to download progress step
+    if (currentStep > 6) {
+      currentStep = 5; // Go to download progress step
     }
 
     return {
@@ -555,6 +568,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
       transcriptModel,
       transcriptEngineDownloaded,
       summaryModelDownloaded,
+      summaryModelSkipped,
       selectedSummaryModel,
     };
   };
@@ -576,7 +590,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
           current_step: currentStep,
           model_status: {
             parakeet: transcriptEngineDownloaded ? 'downloaded' : 'not_downloaded',
-            summary: summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
+            summary: summaryModelSkipped ? 'skipped' : summaryModelDownloaded ? 'downloaded' : 'not_downloaded',
             selected_summary_model: selectedSummaryModel || undefined,
             selected_transcript_provider: selectedTranscriptProvider || undefined,
             selected_transcript_model: selectedTranscriptModel || undefined,
@@ -600,19 +614,23 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         saveTimeoutRef.current = undefined;
       }
 
-      let modelToSave = selectedSummaryModel;
-      if (!modelToSave) {
-        modelToSave = await invoke<string>('builtin_ai_get_recommended_model');
-        setSelectedSummaryModel(modelToSave);
-      }
+      let modelToSave: string | null = selectedSummaryModel || null;
+      if (!summaryModelSkipped) {
+        if (!modelToSave) {
+          modelToSave = await invoke<string>('builtin_ai_get_recommended_model');
+          setSelectedSummaryModel(modelToSave);
+        }
 
-      const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
-        modelName: modelToSave,
-        refresh: true,
-      });
-      setSummaryModelDownloaded(selectedModelReady);
-      if (!selectedModelReady) {
-        requestSummaryModelDownload(modelToSave);
+        const selectedModelReady = await invoke<boolean>('builtin_ai_is_model_ready', {
+          modelName: modelToSave,
+          refresh: true,
+        });
+        setSummaryModelDownloaded(selectedModelReady);
+        if (!selectedModelReady) {
+          requestSummaryModelDownload(modelToSave);
+        }
+      } else {
+        modelToSave = null;
       }
 
       let transcriptProviderToSave = selectedTranscriptProvider;
@@ -623,7 +641,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         transcriptModelToSave = initialized?.model || PARAKEET_MODEL;
       }
 
-      // Onboarding uses builtin-ai for summaries and the user's chosen transcript engine
+      // Onboarding uses builtin-ai for summaries (unless skipped) and the user's chosen transcript engine
       await invoke('complete_onboarding', {
         model: modelToSave,
         transcriptProvider: transcriptProviderToSave,
@@ -733,14 +751,14 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const goToStep = useCallback((step: number) => {
-    setCurrentStep(Math.max(1, Math.min(step, 5)));
+    setCurrentStep(Math.max(1, Math.min(step, 6)));
   }, []);
 
   const goNext = useCallback(() => {
     setCurrentStep((prev: number) => {
       const next = prev + 1;
-      // Don't go past step 5
-      return Math.min(next, 5);
+      // Don't go past step 6
+      return Math.min(next, 6);
     });
   }, []);
 
@@ -768,6 +786,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         summaryModelProgressInfo,
         selectedSummaryModel,
         recommendedSummaryModel,
+        summaryModelSkipped,
         databaseExists,
         isBackgroundDownloading,
         permissions,
@@ -779,6 +798,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
         setSelectedTranscriptProvider,
         setSummaryModelDownloaded,
         setSelectedSummaryModel,
+        setSummaryModelSkipped,
         setDatabaseExists,
         setPermissionStatus,
         setPermissionsSkipped,

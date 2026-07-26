@@ -180,27 +180,30 @@ pub async fn reset_onboarding_status_cmd<R: Runtime>(
 pub async fn complete_onboarding<R: Runtime>(
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
-    model: String,
+    model: Option<String>,
     transcript_provider: Option<String>,
     transcript_model: Option<String>,
 ) -> Result<(), String> {
-    info!("Completing onboarding with builtin-ai model: {}", model);
+    info!("Completing onboarding with builtin-ai model: {:?}", model);
 
     // Step 1: Save model configuration to SQLite database FIRST
     let pool = state.db_manager.pool();
 
-    // Onboarding always uses builtin-ai (local LLM)
-    if let Err(e) = SettingsRepository::save_model_config(
-        pool,
-        "builtin-ai",
-        &model,
-        "large-v3",
-        None,
-    ).await {
-        error!("Failed to save builtin-ai model config: {}", e);
-        return Err(format!("Failed to save builtin-ai model config: {}", e));
+    // Onboarding always uses builtin-ai (local LLM) - unless the user skipped this step,
+    // in which case no summary model is configured until they set one up in Settings.
+    if let Some(model) = &model {
+        if let Err(e) = SettingsRepository::save_model_config(
+            pool,
+            "builtin-ai",
+            model,
+            "large-v3",
+            None,
+        ).await {
+            error!("Failed to save builtin-ai model config: {}", e);
+            return Err(format!("Failed to save builtin-ai model config: {}", e));
+        }
+        info!("Saved builtin-ai model config: model={}", model);
     }
-    info!("Saved builtin-ai model config: model={}", model);
 
     // Save transcription engine config. Falls back to the system recommendation if the
     // frontend didn't pass an explicit choice (e.g. onboarding was completed before the
@@ -226,10 +229,10 @@ pub async fn complete_onboarding<R: Runtime>(
         .map_err(|e| format!("Failed to load onboarding status: {}", e))?;
 
     status.completed = true;
-    status.current_step = 5; // Max step (5 on macOS with permissions, 4 on other platforms)
+    status.current_step = 6; // Max step (6 on macOS with permissions, 5 on other platforms)
     status.model_status.parakeet = "downloaded".to_string();
-    status.model_status.summary = "downloaded".to_string();
-    status.model_status.selected_summary_model = Some(model.clone());
+    status.model_status.summary = if model.is_some() { "downloaded".to_string() } else { "skipped".to_string() };
+    status.model_status.selected_summary_model = model.clone();
     status.model_status.selected_transcript_provider = Some(transcript_provider.clone());
     status.model_status.selected_transcript_model = Some(transcript_model.clone());
 
@@ -237,7 +240,7 @@ pub async fn complete_onboarding<R: Runtime>(
         .await
         .map_err(|e| format!("Failed to save completed onboarding status: {}", e))?;
 
-    info!("Onboarding completed successfully with model: {}", model);
+    info!("Onboarding completed successfully with model: {:?}", model);
     Ok(())
 }
 

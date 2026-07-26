@@ -121,7 +121,7 @@ export function TranscriptionEngineStep() {
       title="Choose Your Transcription Engine"
       description="This is the model that turns speech into text during your meetings. You can change it later in Settings."
       step={3}
-      totalSteps={isMac ? 5 : 4}
+      totalSteps={isMac ? 6 : 5}
     >
       <div className="flex flex-col items-center space-y-6">
         <div className="w-full max-w-lg space-y-4">
