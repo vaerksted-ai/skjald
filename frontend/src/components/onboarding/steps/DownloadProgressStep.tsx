@@ -33,6 +33,7 @@ export function DownloadProgressStep() {
     goNext,
     selectedSummaryModel,
     recommendedSummaryModel,
+    summaryModelSkipped,
     selectedTranscriptProvider,
     selectedTranscriptModel,
     transcriptEngineDownloaded,
@@ -439,7 +440,7 @@ export function DownloadProgressStep() {
 
     // Check if downloads are complete for toast notification
     const downloadsComplete = transcriptState.status === 'completed' &&
-      summaryState.status === 'completed';
+      (summaryModelSkipped || summaryState.status === 'completed');
 
     // Show toast if downloads still in progress
     if (!downloadsComplete) {
@@ -560,8 +561,8 @@ export function DownloadProgressStep() {
     <OnboardingContainer
       title="Getting things ready"
       description="You can start using Skjald after downloading the Transcription Engine."
-      step={4}
-      totalSteps={isMac ? 5 : 4}
+      step={5}
+      totalSteps={isMac ? 6 : 5}
     >
       <div className="flex flex-col items-center space-y-6">
         {/* Download Cards */}
@@ -573,7 +574,7 @@ export function DownloadProgressStep() {
             getTranscriptModelSizeLabel(selectedTranscriptProvider)
           )}
 
-          {renderDownloadCard(
+          {!summaryModelSkipped && renderDownloadCard(
             'Summary Engine',
             <Sparkles className="w-5 h-5 text-gray-600" />,
             summaryState,
@@ -584,7 +585,7 @@ export function DownloadProgressStep() {
 
         {/* Info Message - Only show when the transcription engine is downloaded */}
         <AnimatePresence>
-          {transcriptEngineDownloaded && !summaryModelDownloaded && (
+          {transcriptEngineDownloaded && !summaryModelSkipped && !summaryModelDownloaded && (
             <motion.div
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}

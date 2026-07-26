@@ -35,7 +35,7 @@ export function SetupOverviewStep() {
     {
       number: 2,
       type: 'summarization',
-      title: 'Download Summarization Engine',
+      title: 'Download Summarization Engine (optional)',
     },
   ];
 
@@ -46,9 +46,9 @@ export function SetupOverviewStep() {
   return (
     <OnboardingContainer
       title="Setup Overview"
-      description="Skjald requires that you download the Transcription & Summarization AI models for the software to work."
+      description="Skjald requires the Transcription AI model to work. The Summarization model is optional and can be set up later in Settings."
       step={2}
-      totalSteps={isMac ? 5 : 4}
+      totalSteps={isMac ? 6 : 5}
     >
       <div className="flex flex-col items-center space-y-10">
         {/* Steps Card */}

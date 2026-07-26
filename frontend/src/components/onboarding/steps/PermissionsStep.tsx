@@ -115,7 +115,7 @@ export function PermissionsStep() {
     <OnboardingContainer
       title="Grant Permissions"
       description="Skjald needs access to your microphone and system audio to record meetings"
-      step={5}
+      step={6}
       hideProgress={true}
       showNavigation={allPermissionsGranted}
       canGoNext={allPermissionsGranted}
