@@ -3,11 +3,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
-import { formatDistanceToNow, format, isToday, isTomorrow } from 'date-fns';
-import { FileText, Clock, Calendar, Video, ExternalLink } from 'lucide-react';
+import { format, isToday, isTomorrow } from 'date-fns';
+import { Calendar, Video, ExternalLink } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import { MeetingOneLiner, formatMeetingOneLinerDate } from '@/components/MeetingOneLiner';
 
 function formatEventTime(startIso: string): string {
   const start = new Date(startIso);
@@ -126,26 +127,14 @@ export function HomeIdleView() {
         {recentMeetings.length > 0 ? (
           <>
             <h2 className="text-sm font-medium text-gray-400 text-center mb-4">Recent Meetings</h2>
-            <div className="space-y-1">
+            <div>
               {recentMeetings.map((meeting) => (
-                <button
+                <MeetingOneLiner
                   key={meeting.id}
+                  title={meeting.title}
+                  dateLabel={meeting.created_at ? formatMeetingOneLinerDate(new Date(meeting.created_at)) : ''}
                   onClick={() => handleOpenMeeting(meeting.id, meeting.title)}
-                  className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-lg text-left hover:bg-white hover:shadow-sm transition-colors"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-gray-100">
-                      <FileText className="w-4 h-4 text-gray-500" />
-                    </div>
-                    <span className="truncate text-sm font-medium text-gray-700">{meeting.title}</span>
-                  </div>
-                  {meeting.created_at && (
-                    <span className="flex-shrink-0 flex items-center gap-1 text-xs text-gray-400">
-                      <Clock className="w-3 h-3" />
-                      {formatDistanceToNow(new Date(meeting.created_at), { addSuffix: true })}
-                    </span>
-                  )}
-                </button>
+                />
               ))}
             </div>
           </>
