@@ -1,0 +1,45 @@
+/**
+ * Calendar Service
+ *
+ * Handles all Google Calendar integration Tauri backend calls (OAuth
+ * connect/disconnect, connection status).
+ * Pure 1-to-1 wrapper - no error handling changes, exact same behavior as direct invoke calls.
+ */
+
+import { invoke } from '@tauri-apps/api/core';
+
+export interface CalendarConnectionStatus {
+  email: string;
+  connected_at: string;
+}
+
+export interface UpcomingCalendarEvent {
+  summary: string;
+  start: string;
+  end: string;
+  calendar_link: string | null;
+  meeting_link: string | null;
+}
+
+export class CalendarService {
+  async getStatus(): Promise<CalendarConnectionStatus | null> {
+    return invoke<CalendarConnectionStatus | null>('api_get_calendar_connection_status');
+  }
+
+  /** Next few events on the connected calendar, soonest first. Empty when not connected. */
+  async getUpcomingEvents(): Promise<UpcomingCalendarEvent[]> {
+    return invoke<UpcomingCalendarEvent[]>('api_get_upcoming_calendar_events');
+  }
+
+  /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */
+  async connect(): Promise<string> {
+    return invoke<string>('api_connect_google_calendar');
+  }
+
+  async disconnect(): Promise<void> {
+    return invoke<void>('api_disconnect_google_calendar');
+  }
+}
+
+// Export singleton instance
+export const calendarService = new CalendarService();

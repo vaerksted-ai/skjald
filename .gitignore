@@ -81,5 +81,5 @@ frontend/src-tauri/binaries/
 # tokensave MCP local cache
 .tokensave/
 
-# Local MCP server config
+# Local MCP server config (may contain machine-specific paths/secrets)
 .mcp.json

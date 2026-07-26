@@ -92,17 +92,29 @@ export function useRecordingStop(
           message: string;
           folder_path?: string;
           meeting_name?: string;
+          platform?: string;
+          started_at?: string;
+          ended_at?: string;
         }>('recording-stopped', async (event) => {
           // Create promise that resolves when sessionStorage is set (prevents race condition)
           recordingStoppedDataRef.current = (async () => {
-            const { folder_path, meeting_name } = event.payload;
+            const { folder_path, meeting_name, platform, started_at, ended_at } = event.payload;
 
-            // Store folder_path and meeting_name for later use in handleRecordingStop
+            // Store folder_path, meeting_name, platform, and recording times for later use in handleRecordingStop
             if (folder_path) {
               sessionStorage.setItem('last_recording_folder_path', folder_path);
             }
             if (meeting_name) {
               sessionStorage.setItem('last_recording_meeting_name', meeting_name);
+            }
+            if (platform) {
+              sessionStorage.setItem('last_recording_platform', platform);
+            }
+            if (started_at) {
+              sessionStorage.setItem('last_recording_started_at', started_at);
+            }
+            if (ended_at) {
+              sessionStorage.setItem('last_recording_ended_at', ended_at);
             }
           })();
 
@@ -246,9 +258,12 @@ export function useRecordingStop(
         // Get fresh transcript state (ALL transcripts including late ones)
         const freshTranscripts = [...transcriptsRef.current];
 
-        // Get folder_path and meeting_name from recording-stopped event
+        // Get folder_path, meeting_name, platform, and recording times from recording-stopped event
         const folderPath = sessionStorage.getItem('last_recording_folder_path');
         const savedMeetingName = sessionStorage.getItem('last_recording_meeting_name');
+        const savedPlatform = sessionStorage.getItem('last_recording_platform');
+        const savedStartedAt = sessionStorage.getItem('last_recording_started_at');
+        const savedEndedAt = sessionStorage.getItem('last_recording_ended_at');
 
         console.log('💾 Saving COMPLETE transcripts to database...', {
           transcript_count: freshTranscripts.length,
@@ -262,7 +277,10 @@ export function useRecordingStop(
           const responseData = await storageService.saveMeeting(
             savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)
             freshTranscripts,
-            folderPath
+            folderPath,
+            savedPlatform,
+            savedStartedAt,
+            savedEndedAt
           );
 
           const meetingId = responseData.meeting_id;
@@ -275,6 +293,12 @@ export function useRecordingStop(
           if (folderPath) {
             setSavedMeetingFolderPath(folderPath);
           }
+
+          // Fire-and-forget: identify speakers in the background. Diarization
+          // failure must never affect "meeting saved" UX.
+          invokeTauri('start_diarization', { meetingId }).catch((err) => {
+            console.warn('Failed to start diarization (non-fatal):', err);
+          });
 
           // Carry forward any notes typed into the draft editor during the
           // recording — there was no persisted meeting row to save them to
@@ -325,6 +349,9 @@ export function useRecordingStop(
           // Clean up session storage
           sessionStorage.removeItem('last_recording_folder_path');
           sessionStorage.removeItem('last_recording_meeting_name');
+          sessionStorage.removeItem('last_recording_started_at');
+          sessionStorage.removeItem('last_recording_ended_at');
+          sessionStorage.removeItem('last_recording_platform');
           // Clean up IndexedDB meeting ID (redundant with markMeetingAsSaved cleanup, but ensures cleanup)
           sessionStorage.removeItem('indexeddb_current_meeting_id');
 

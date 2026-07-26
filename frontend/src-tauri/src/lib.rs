@@ -39,6 +39,7 @@ pub mod analytics;
 pub mod api;
 pub mod app_preferences;
 pub mod audio;
+pub mod calendar;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -431,6 +432,8 @@ pub fn run() {
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .manage(meeting_detector::new_state())
         .manage(local_api::state::LocalApiRuntimeState::default())
+        .manage(calendar::state::CalendarOAuthState::default())
+        .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
             log::info!("Application setup complete");
 
@@ -467,6 +470,12 @@ pub fn run() {
 
             // Set models directory to use app_data_dir (unified storage location)
             whisper_engine::commands::set_models_directory(&_app.handle());
+
+            // Phase 3: clear any stale mic/system-only transient diarization audio left
+            // behind by a crash or forced shutdown during a previous session.
+            if let Ok(app_data_dir) = _app.path().app_data_dir() {
+                audio::transient_sink::sweep_stale_transient_files(&app_data_dir);
+            }
 
             // Initialize Whisper engine on startup
             tauri::async_runtime::spawn(async {
@@ -724,6 +733,7 @@ pub fn run() {
             api::api_save_meeting_title,
             api::api_save_transcript,
             api::api_update_transcript_segments,
+            api::api_rename_speaker,
             api::open_meeting_folder,
             api::test_backend_connection,
             api::debug_backend_connection,
@@ -817,6 +827,8 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            // Speaker diarization command
+            audio::diarization::start_diarization,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,
@@ -839,6 +851,18 @@ pub fn run() {
             local_api::commands::api_disable_local_api,
             local_api::commands::api_set_local_api_port,
             local_api::commands::api_regenerate_local_api_key,
+            // Calendar commands
+            calendar::commands::api_get_calendar_connection_status,
+            calendar::commands::api_connect_google_calendar,
+            calendar::commands::api_disconnect_google_calendar,
+            calendar::commands::api_get_calendar_attendee_suggestions,
+            calendar::commands::api_get_upcoming_calendar_events,
+            // Microsoft Calendar commands
+            calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
+            calendar::microsoft_commands::api_connect_microsoft_calendar,
+            calendar::microsoft_commands::api_disconnect_microsoft_calendar,
+            calendar::microsoft_commands::api_get_microsoft_calendar_attendee_suggestions,
+            calendar::microsoft_commands::api_get_upcoming_microsoft_calendar_events,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -51,6 +51,15 @@ pub mod retranscription;
 // Import module (import external audio files as new meetings)
 pub mod import;
 
+// Speaker diarization module (post-hoc batch job clustering "who said what")
+pub mod diarization;
+
+// Voice enrollment module (persists voiceprints on speaker rename, used by diarization for cross-meeting matching)
+pub mod voiceprint;
+
+// Transient mic-only/system-only WAV sinks feeding Phase 3's online-meeting diarization split
+pub mod transient_sink;
+
 pub use devices::{
     default_input_device, default_output_device, get_device_and_config, list_audio_devices,
     parse_audio_device, trigger_audio_permission,

@@ -42,7 +42,7 @@ We never collect:
 - ❌ Personal information or identifiable data
 - ❌ File names, meeting titles, or metadata
 - ❌ Audio data or voice patterns
-- ❌ Participant names or contact information
+- ❌ Participant names or contact information *(unless you opt in to Google Calendar and/or Microsoft Outlook Calendar integration for speaker-name suggestions — see below)*
 - ❌ LLM conversations or AI-generated content
 
 ### Why We Collect This Data
@@ -74,6 +74,15 @@ If you choose to use external LLM providers:
 - **PostHog**: Used for usage analytics when enabled
 - **Data**: Only anonymized usage patterns, no meeting content
 - **Control**: Completely optional, off by default, and user-controlled
+
+### Calendar Integration (Optional)
+If you choose to connect Google Calendar and/or Microsoft Outlook Calendar, for speaker-name suggestions:
+- **Disabled by default**: No calendar data is accessed unless you explicitly connect an account in Settings. Both providers can be connected at once, or neither, or just one — your choice
+- **Live lookups only**: When you open a meeting's details, event titles and attendee names/emails are fetched from the connected calendar(s) for that meeting's actual recorded time window only — no broader calendar browsing or bulk import
+- **Never stored**: Fetched event/attendee data lives only in the app's memory for that session and is never written to disk, unless you explicitly click a suggested name to rename a speaker (identical in effect to typing that name in manually)
+- **What is stored**: Only the OAuth connection(s) themselves (the connected account's email and access/refresh tokens, per provider), so the app can make calendar API calls on your behalf
+- **Disconnecting**: Removing a connection in Settings deletes that provider's stored OAuth tokens immediately; any speaker names you already applied are unaffected
+- **Provider's role**: Subject to Google's or Microsoft's privacy policy (as applicable) for the Calendar API scope granted to that provider
 
 ## Your Privacy Rights
 

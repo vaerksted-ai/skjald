@@ -115,7 +115,7 @@ export function LocalApiSettings() {
 
   return (
     <div className="space-y-4 pb-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-sm font-medium text-gray-900">
             Local REST API{' '}

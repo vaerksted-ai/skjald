@@ -1,5 +1,6 @@
 use crate::api::{MeetingDetails, MeetingTranscript};
 use crate::database::models::{MeetingModel, Transcript};
+use crate::database::repositories::speaker::SpeakersRepository;
 use chrono::Utc;
 use sqlx::{Connection, Error as SqlxError, SqliteConnection, SqlitePool};
 use tracing::{error, info};
@@ -62,7 +63,7 @@ impl MeetingsRepository {
 
         // Get meeting details
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -82,16 +83,43 @@ impl MeetingsRepository {
 
             transaction.commit().await?;
 
+            // Look up speaker display names for any diarized rows before converting.
+            let speaker_ids: Vec<String> = transcripts
+                .iter()
+                .filter_map(|t| t.speaker_id.clone())
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+            let speaker_names: std::collections::HashMap<String, String> =
+                match SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids).await {
+                    Ok(speakers) => speakers
+                        .into_iter()
+                        .map(|s| (s.id, s.display_name))
+                        .collect(),
+                    Err(e) => {
+                        error!("Failed to fetch speakers for meeting {}: {}", meeting_id, e);
+                        std::collections::HashMap::new()
+                    }
+                };
+
             // Convert Transcript to MeetingTranscript
             let meeting_transcripts = transcripts
                 .into_iter()
-                .map(|t| MeetingTranscript {
-                    id: t.id,
-                    text: t.transcript,
-                    timestamp: t.timestamp,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                    duration: t.duration,
+                .map(|t| {
+                    let speaker_name = t
+                        .speaker_id
+                        .as_ref()
+                        .and_then(|id| speaker_names.get(id).cloned());
+                    MeetingTranscript {
+                        id: t.id,
+                        text: t.transcript,
+                        timestamp: t.timestamp,
+                        audio_start_time: t.audio_start_time,
+                        audio_end_time: t.audio_end_time,
+                        duration: t.duration,
+                        speaker_id: t.speaker_id,
+                        speaker_name,
+                    }
                 })
                 .collect::<Vec<_>>();
 
@@ -120,7 +148,7 @@ impl MeetingsRepository {
             .await?;
 
         let meetings = sqlx::query_as::<_, MeetingModel>(
-            "SELECT id, title, created_at, updated_at, folder_path FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
         )
         .bind(limit)
         .bind(offset)
@@ -142,7 +170,7 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;

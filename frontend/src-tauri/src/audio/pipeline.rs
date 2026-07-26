@@ -694,6 +694,11 @@ pub struct AudioPipeline {
     mixer: ProfessionalAudioMixer,
     // Recording sender for pre-mixed audio
     recording_sender_for_mixed: Option<mpsc::UnboundedSender<AudioChunk>>,
+    // Phase 3: raw per-device windows, tapped before mixing, feeding the transient
+    // mic-only/system-only diarization sinks. Both `None` unless this is an
+    // online-meeting recording (see `AudioPipelineManager::start`).
+    mic_only_sender: Option<mpsc::UnboundedSender<Vec<f32>>>,
+    sys_only_sender: Option<mpsc::UnboundedSender<Vec<f32>>>,
 }
 
 impl AudioPipeline {
@@ -760,6 +765,8 @@ impl AudioPipeline {
             ring_buffer,
             mixer,
             recording_sender_for_mixed: None,  // Will be set by manager
+            mic_only_sender: None,  // Will be set by manager for online-meeting recordings
+            sys_only_sender: None,
         }
     }
 
@@ -822,6 +829,16 @@ impl AudioPipeline {
                     // STEP 2: Mix audio in fixed windows when both streams have sufficient data
                     while self.ring_buffer.can_mix() {
                         if let Some((mic_window, sys_window)) = self.ring_buffer.extract_window() {
+                            // Phase 3: tap the raw per-device windows before they're irreversibly
+                            // mixed, feeding the transient mic-only/system-only diarization sinks.
+                            // Senders are only `Some` for online-meeting recordings.
+                            if let Some(ref sender) = self.mic_only_sender {
+                                let _ = sender.send(mic_window.clone());
+                            }
+                            if let Some(ref sender) = self.sys_only_sender {
+                                let _ = sender.send(sys_window.clone());
+                            }
+
                             // Simple mixing without aggressive ducking
                             let mixed_clean = self.mixer.mix_window(&mic_window, &sys_window);
 
@@ -966,6 +983,10 @@ impl AudioPipelineManager {
         mic_device_kind: super::device_detection::InputDeviceKind,
         system_device_name: String,
         system_device_kind: super::device_detection::InputDeviceKind,
+        // Phase 3: `Some` only for online-meeting recordings, feeding the transient
+        // mic-only/system-only diarization sinks (see recording_manager.rs).
+        mic_only_sender: Option<mpsc::UnboundedSender<Vec<f32>>>,
+        sys_only_sender: Option<mpsc::UnboundedSender<Vec<f32>>>,
     ) -> Result<()> {
         // Log device information for adaptive buffering
         info!("🎙️ Starting pipeline with device info:");
@@ -994,6 +1015,8 @@ impl AudioPipelineManager {
         // CRITICAL FIX: Connect recording sender to receive pre-mixed audio
         // This ensures both mic AND system audio are captured in recordings
         pipeline.recording_sender_for_mixed = recording_sender;
+        pipeline.mic_only_sender = mic_only_sender;
+        pipeline.sys_only_sender = sys_only_sender;
 
         let handle = tokio::spawn(async move {
             pipeline.run().await

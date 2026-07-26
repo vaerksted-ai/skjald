@@ -67,10 +67,33 @@ export function useTranscriptEditing({ meetingId, onRefetchTranscripts }: UseTra
     }
   }, [onRefetchTranscripts]);
 
+  const handleRenameSpeaker = useCallback(async (speakerId: string, newName: string) => {
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    try {
+      await invokeTauri('api_rename_speaker', { speakerId, displayName: trimmed, meetingId });
+
+      setTranscripts(prev => prev.map(t =>
+        t.speaker_id === speakerId ? { ...t, speaker_name: trimmed } : t
+      ));
+
+      if (onRefetchTranscripts) {
+        await onRefetchTranscripts();
+      }
+    } catch (error) {
+      console.error('❌ Failed to rename speaker:', error);
+      toast.error('Failed to rename speaker');
+    }
+  }, [meetingId, onRefetchTranscripts]);
+
   return {
     transcripts,
     isLoading,
     isSaving,
     handleSaveSegments,
+    handleRenameSpeaker,
   };
 }

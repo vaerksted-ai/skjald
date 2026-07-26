@@ -75,9 +75,22 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     app: AppHandle<R>,
     meeting_name: Option<String>,
 ) -> Result<(), String> {
+    start_recording_with_meeting_and_platform(app, meeting_name, None).await
+}
+
+/// Start recording with default devices, optional meeting name, and optional detected
+/// online-meeting platform. `platform` is `Some` only when this recording was started
+/// from a `meeting_detector` notification click; it's persisted (as a lowercase slug)
+/// through to `meetings.platform` and gates Phase 3's mic/system diarization split.
+pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_name: Option<String>,
+    platform: Option<crate::meeting_detector::MeetingPlatform>,
+) -> Result<(), String> {
     info!(
-        "Starting recording with default devices, meeting: {:?}",
-        meeting_name
+        "Starting recording with default devices, meeting: {:?}, platform: {:?}",
+        meeting_name,
+        platform.map(|p| p.as_slug())
     );
 
     let engine_lifecycle_guard = super::common::acquire_engine_lifecycle_lock().await;
@@ -225,6 +238,8 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
         )
     });
     manager.set_meeting_name(Some(effective_meeting_name));
+    manager.set_platform(platform.map(|p| p.as_slug().to_string()));
+    manager.set_app_data_dir(app.path().app_data_dir().ok());
 
     // Set up error callback
     let app_for_error = app.clone();
@@ -817,12 +832,14 @@ pub async fn stop_recording<R: Runtime>(
     );
 
     // Perform final cleanup with the manager if available
-    let (meeting_folder, meeting_name) = if let Some(mut manager) = manager_for_cleanup {
+    let (meeting_folder, meeting_name, platform, started_at, ended_at) = if let Some(mut manager) = manager_for_cleanup {
         info!("🧹 Performing final cleanup and saving recording data");
 
         // Extract meeting info BEFORE async operations
         let meeting_folder = manager.get_meeting_folder();
         let meeting_name = manager.get_meeting_name();
+        let platform = manager.get_platform();
+        let started_at = manager.get_started_at();
 
         match tokio::time::timeout(
             tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
@@ -844,10 +861,13 @@ pub async fn stop_recording<R: Runtime>(
             }
         }
 
-        (meeting_folder, meeting_name)
+        // Read AFTER save_recording_only, which is what actually stamps completed_at
+        let ended_at = manager.get_ended_at();
+
+        (meeting_folder, meeting_name, platform, started_at, ended_at)
     } else {
         info!("ℹ️ No recording manager available for cleanup");
-        (None, None)
+        (None, None, None, None, None)
     };
 
     // Set recording flag to false
@@ -882,13 +902,17 @@ pub async fn stop_recording<R: Runtime>(
         }),
     );
 
-    // Emit final stop event with folder_path and meeting_name for frontend to save
+    // Emit final stop event with folder_path, meeting_name, platform, and the
+    // real recording start/end times for frontend to save
     app.emit(
         "recording-stopped",
         serde_json::json!({
             "message": "Recording stopped - frontend will save after all transcripts received",
             "folder_path": folder_path_str,
-            "meeting_name": meeting_name_str
+            "meeting_name": meeting_name_str,
+            "platform": platform,
+            "started_at": started_at,
+            "ended_at": ended_at
         }),
     )
     .map_err(|e| e.to_string())?;

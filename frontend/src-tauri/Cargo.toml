@@ -77,8 +77,10 @@ posthog-rs = "0.3.7"
 # Cross-platform audio capture
 cpal = "0.15.3"
 
-# Wav encoding - now using manual WAV creation instead of hound
-# hound = "3.5"
+# Wav encoding - the primary recording path uses manual WAV/mp4 muxing via ffmpeg,
+# but Phase 3's transient mic/system-only diarization sinks (audio/transient_sink.rs)
+# use hound directly: short-lived, throwaway mono WAV files, not worth hand-rolling.
+hound = "3.5"
 
 # Cli ! shouldn't be required if using as lib
 clap = { version = "4.3", features = ["derive"] }
@@ -113,6 +115,14 @@ silero_rs = { git = "https://github.com/emotechlab/silero-rs", rev = "26a6460", 
 # Parakeet (ONNX-based fast transcription) dependencies
 ort = { version = "2.0.0-rc.10" }  # ONNX Runtime for Parakeet models
 thiserror = "2.0.16"                # Error handling for Parakeet
+
+# Speaker diarization (offline pyannote segmentation + embedding + clustering).
+# `static` (the crate's own default) downloads a prebuilt native lib archive at
+# build time -- no cmake/CUDA toolchain required.
+sherpa-onnx = { version = "1.13.4", default-features = false, features = ["static"] }
+# Extracting the diarization segmentation model's .tar.bz2 archive at runtime.
+tar = "0.4"
+bzip2 = "0.4"
 
 # Async
 tokio = { version = "1.32.0", features = ["full", "tracing"] }
@@ -163,6 +173,9 @@ hex = "0.4"
 axum = "0.7"
 tower-http = { version = "0.5", features = ["trace", "cors", "timeout"] }
 subtle = "2.5"
+
+# Google Calendar OAuth: PKCE code_challenge base64url encoding
+base64 = "0.22"
 
 # Common Tauri configuration
 tauri = { version = "2.6.2", features = [ "macos-private-api", "protocol-asset", "tray-icon"] }

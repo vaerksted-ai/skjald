@@ -5,11 +5,12 @@ use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 
 use crate::{
+    audio::voiceprint,
     database::{
         models::MeetingModel,
         repositories::{
             meeting::MeetingsRepository, setting::SettingsRepository,
-            transcript::TranscriptsRepository,
+            speaker::{SpeakersRepository, ME_SPEAKER_ID}, transcript::TranscriptsRepository,
         },
     },
     state::AppState,
@@ -151,6 +152,10 @@ pub struct MeetingTranscript {
     pub audio_end_time: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_name: Option<String>,
 }
 
 /// Meeting metadata without transcripts (for pagination)
@@ -892,16 +897,43 @@ pub async fn api_get_meeting_transcripts<R: Runtime>(
                 total_count
             );
 
+            // Look up speaker display names for any diarized rows before converting.
+            let speaker_ids: Vec<String> = transcripts
+                .iter()
+                .filter_map(|t| t.speaker_id.clone())
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+            let speaker_names: std::collections::HashMap<String, String> =
+                match SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids).await {
+                    Ok(speakers) => speakers
+                        .into_iter()
+                        .map(|s| (s.id, s.display_name))
+                        .collect(),
+                    Err(e) => {
+                        log_error!("Failed to fetch speakers for meeting {}: {}", meeting_id, e);
+                        std::collections::HashMap::new()
+                    }
+                };
+
             // Convert Transcript to MeetingTranscript
             let meeting_transcripts = transcripts
                 .into_iter()
-                .map(|t| MeetingTranscript {
-                    id: t.id,
-                    text: t.transcript,
-                    timestamp: t.timestamp,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                    duration: t.duration,
+                .map(|t| {
+                    let speaker_name = t
+                        .speaker_id
+                        .as_ref()
+                        .and_then(|id| speaker_names.get(id).cloned());
+                    MeetingTranscript {
+                        id: t.id,
+                        text: t.transcript,
+                        timestamp: t.timestamp,
+                        audio_start_time: t.audio_start_time,
+                        audio_end_time: t.audio_end_time,
+                        duration: t.duration,
+                        speaker_id: t.speaker_id,
+                        speaker_name,
+                    }
                 })
                 .collect::<Vec<_>>();
 
@@ -957,13 +989,19 @@ pub async fn api_save_transcript<R: Runtime>(
     meeting_title: String,
     transcripts: Vec<serde_json::Value>,
     folder_path: Option<String>,
+    platform: Option<String>,
+    started_at: Option<String>,
+    ended_at: Option<String>,
     auth_token: Option<String>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
-        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, auth_token: {}",
+        "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, started_at: {:?}, ended_at: {:?}, auth_token: {}",
         meeting_title,
         transcripts.len(),
         folder_path,
+        platform,
+        started_at,
+        ended_at,
         auth_token.is_some()
     );
 
@@ -1002,6 +1040,9 @@ pub async fn api_save_transcript<R: Runtime>(
         &meeting_title,
         &transcripts_to_save,
         folder_path.clone(),
+        platform.clone(),
+        started_at.clone(),
+        ended_at.clone(),
     )
     .await
     {
@@ -1087,6 +1128,48 @@ pub async fn api_update_transcript_segments<R: Runtime>(
     Ok(())
 }
 
+/// Renames a diarized speaker; the new display name applies to every transcript
+/// row referencing that speaker_id. A successful rename is treated as explicit
+/// voice enrollment: it kicks off a background job that persists a voiceprint
+/// sample for this speaker so future meetings can auto-match their voice.
+#[tauri::command]
+pub async fn api_rename_speaker<R: Runtime>(
+    app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    speaker_id: String,
+    display_name: String,
+    meeting_id: String,
+) -> Result<bool, String> {
+    log_info!(
+        "api_rename_speaker called for speaker_id: {}, display_name: {}",
+        speaker_id,
+        display_name
+    );
+
+    if speaker_id == ME_SPEAKER_ID {
+        return Err("The \"Me\" speaker cannot be renamed".to_string());
+    }
+
+    let pool = state.db_manager.pool();
+
+    let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
+        .await
+        .map_err(|e| {
+            log_error!("Failed to rename speaker {}: {}", speaker_id, e);
+            format!("Failed to rename speaker: {}", e)
+        })?;
+
+    if renamed {
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = voiceprint::enroll_speaker(app, meeting_id, speaker_id).await {
+                log_error!("Voice enrollment failed: {}", e);
+            }
+        });
+    }
+
+    Ok(renamed)
+}
+
 /// Opens the meeting's recording folder in the system file explorer
 #[tauri::command]
 pub async fn open_meeting_folder<R: Runtime>(
@@ -1100,7 +1183,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)
@@ -1234,7 +1317,15 @@ pub async fn open_external_url(url: String) -> Result<(), String> {
     use std::process::Command;
 
     let result = if cfg!(target_os = "windows") {
-        Command::new("cmd").args(&["/C", "start", &url]).output()
+        // NOTE: deliberately not `cmd /C start <url>` -- cmd.exe treats any
+        // unescaped `&` in the command line as a command separator (even
+        // for args without spaces, which Rust's Windows arg-quoting leaves
+        // unquoted), silently truncating URLs with multiple query
+        // parameters. rundll32 receives the URL as a raw process argument,
+        // bypassing cmd.exe's parser entirely.
+        Command::new("rundll32")
+            .args(&["url.dll,FileProtocolHandler", &url])
+            .output()
     } else if cfg!(target_os = "macos") {
         Command::new("open").arg(&url).output()
     } else {

@@ -16,6 +16,19 @@ export interface Transcript {
   audio_start_time?: number; // Seconds from recording start (e.g., 125.3)
   audio_end_time?: number;   // Seconds from recording start (e.g., 128.6)
   duration?: number;          // Segment duration in seconds (e.g., 3.3)
+  speaker_id?: string;
+  speaker_name?: string;
+}
+
+export interface CalendarAttendee {
+  name: string;
+  email: string;
+}
+
+export interface CalendarAttendeeSuggestions {
+  event_summary: string;
+  attendees: CalendarAttendee[];
+  self_attendee: CalendarAttendee | null;
 }
 
 export interface TranscriptUpdate {

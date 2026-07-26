@@ -12,6 +12,9 @@ export interface SaveMeetingRequest {
   meetingTitle: string;
   transcripts: Transcript[];
   folderPath: string | null;
+  platform: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
 }
 
 export interface SaveMeetingResponse {
@@ -34,17 +37,26 @@ export class StorageService {
    * @param meetingTitle - Title of the meeting
    * @param transcripts - Array of transcript segments
    * @param folderPath - Optional folder path for audio file
+   * @param platform - Detected online-meeting platform (e.g. "zoom"), or null for a local/manual recording
+   * @param startedAt - Real recording start time (RFC3339), or null if unavailable
+   * @param endedAt - Real recording end time (RFC3339), or null if unavailable
    * @returns Promise with { meeting_id: string }
    */
   async saveMeeting(
     meetingTitle: string,
     transcripts: Transcript[],
-    folderPath: string | null
+    folderPath: string | null,
+    platform: string | null = null,
+    startedAt: string | null = null,
+    endedAt: string | null = null
   ): Promise<SaveMeetingResponse> {
     return invoke<SaveMeetingResponse>('api_save_transcript', {
       meetingTitle,
       transcripts,
       folderPath,
+      platform,
+      startedAt,
+      endedAt,
     });
   }
 

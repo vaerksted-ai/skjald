@@ -9,6 +9,16 @@ pub struct MeetingModel {
     pub created_at: DateTimeUtc,
     pub updated_at: DateTimeUtc,
     pub folder_path: Option<String>,
+    /// Detected online-meeting platform (e.g. "zoom", "meet", "teams") this
+    /// recording was started from, or `None` for a local in-room recording or
+    /// one started manually without a detector click. Gates Phase 3's
+    /// mic/system diarization split -- see `audio::diarization::run_diarization_inner`.
+    pub platform: Option<String>,
+    /// Real recording start/end (RFC3339), distinct from created_at/updated_at
+    /// which are DB-write timestamps. `None` for meetings recorded before
+    /// Phase 4 shipped. Used to time-match calendar events.
+    pub started_at: Option<String>,
+    pub ended_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]
@@ -35,6 +45,20 @@ pub struct Transcript {
     pub audio_start_time: Option<f64>,
     pub audio_end_time: Option<f64>,
     pub duration: Option<f64>,
+    pub speaker_id: Option<String>,
+}
+
+/// A diarized speaker identity. Global (not scoped by meeting) so a later
+/// voice-enrollment feature can match a persisted `voiceprint` across meetings;
+/// Phase 1 diarization only ever creates fresh rows for the meeting it ran on.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct Speaker {
+    pub id: String,
+    pub display_name: String,
+    pub voiceprint: Option<Vec<u8>>,
+    pub embedding_model: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
@@ -205,4 +229,34 @@ pub struct LocalApiSettings {
     pub port: i64,
     pub hashed_api_key: Option<String>,
     pub key_created_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Single-row OAuth token storage for the connected Google account (Phase 4:
+/// calendar attendee suggestions). Plaintext, mirroring `LocalApiSettings` --
+/// unlike the local API key, these tokens must be read back to call the
+/// Calendar API and to refresh, so hashing isn't an option.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct GoogleCalendarConnection {
+    pub id: String,
+    pub google_account_email: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_expires_at: chrono::DateTime<chrono::Utc>,
+    pub scope: String,
+    pub connected_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Single-row OAuth token storage for the connected Microsoft account
+/// (Microsoft Outlook/365 Calendar fast-follow to Phase 4). Mirrors
+/// `GoogleCalendarConnection` exactly, in its own table so both providers can
+/// be connected simultaneously.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct MicrosoftCalendarConnection {
+    pub id: String,
+    pub microsoft_account_email: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub token_expires_at: chrono::DateTime<chrono::Utc>,
+    pub scope: String,
+    pub connected_at: chrono::DateTime<chrono::Utc>,
 }

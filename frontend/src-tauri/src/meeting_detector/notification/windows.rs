@@ -3,7 +3,7 @@ use log::{info, warn};
 use tauri::{AppHandle, Runtime};
 use tauri_winrt_notification::Toast;
 
-use crate::audio::recording_commands::start_recording_with_meeting_name;
+use crate::audio::recording_commands::start_recording_with_meeting_and_platform;
 use crate::meeting_detector::types::{DetectedMeeting, TrackedRecording, TrackedRecordingState};
 
 const ACTION_RECORD: &str = "record";
@@ -45,7 +45,13 @@ pub async fn show_meeting_notification<R: Runtime>(
                 let tracked_recording = tracked_recording.clone();
                 tauri::async_runtime::spawn(async move {
                     let meeting_name_for_tracking = meeting_name.clone();
-                    match start_recording_with_meeting_name(app, Some(meeting_name)).await {
+                    match start_recording_with_meeting_and_platform(
+                        app,
+                        Some(meeting_name),
+                        Some(platform),
+                    )
+                    .await
+                    {
                         Ok(()) => {
                             *tracked_recording.lock().await = Some(TrackedRecording {
                                 platform,

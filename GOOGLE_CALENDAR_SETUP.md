@@ -1,0 +1,79 @@
+# Google Calendar Integration — Setup Requirements
+
+Phase 4 of speaker diarization (attendee-name suggestions from Google Calendar) requires
+a one-time Google Cloud Console setup before it can be tested or used. None of this is
+achievable from the codebase alone — it must be done manually in Google's console.
+
+## 1. Create a Google Cloud OAuth client
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/) → create or select a project.
+2. Enable the **Google Calendar API** for that project (APIs & Services → Library).
+3. Configure the **OAuth consent screen** (APIs & Services → OAuth consent screen):
+   - User type: External (unless you have a Google Workspace org for Internal).
+   - Add the Calendar read-only scope (see below).
+   - Add your own Google account under **Test users** — while the app is in "Testing"
+     publishing status, only listed test users (up to 100) can complete the OAuth flow,
+     and unlisted accounts will be rejected by Google.
+4. Create credentials (APIs & Services → Credentials → Create Credentials → OAuth client ID):
+   - Application type: **Desktop app**. This matters — Google's loopback-redirect flow
+     (`http://127.0.0.1:<port>/callback` on an OS-assigned port) is only permitted for
+     this client type, and no redirect URIs need to be pre-registered for it.
+   - Note the generated **Client ID** and **Client Secret**. Google still requires the
+     client secret in the token-exchange/refresh calls for Desktop-app clients even
+     though the flow uses PKCE and is a public/installed client.
+
+## 2. Required scope
+
+The app requests exactly one, read-only scope:
+
+```
+https://www.googleapis.com/auth/calendar.events.readonly
+```
+
+(defined in `frontend/src-tauri/src/calendar/oauth.rs::CALENDAR_SCOPE`). It only ever
+reads event titles, times, and attendees — it never writes to the calendar.
+
+## 3. Environment variables
+
+The app reads these at runtime (not compiled in, not stored in app settings) when
+connecting or refreshing a token:
+
+| Variable | Value |
+|---|---|
+| `SKJALD_GOOGLE_CLIENT_ID` | OAuth client ID from step 1 |
+| `SKJALD_GOOGLE_CLIENT_SECRET` | OAuth client secret from step 1 |
+
+Both must be set in the environment the Tauri app is launched from. Windows PowerShell example:
+
+```powershell
+$env:SKJALD_GOOGLE_CLIENT_ID = "your-client-id.apps.googleusercontent.com"
+$env:SKJALD_GOOGLE_CLIENT_SECRET = "your-client-secret"
+./clean_run_windows.bat
+```
+
+If either is unset, connecting surfaces a descriptive error
+("Google Calendar isn't configured (missing SKJALD_GOOGLE_CLIENT_ID environment variable).")
+rather than failing silently.
+
+## 4. Testing the flow
+
+1. Launch the app with both env vars set.
+2. Settings → Integrations → Calendar → **Connect**.
+3. Confirm the system browser opens Google's consent screen and, after granting access,
+   the app shows "Connected as `<email>`".
+4. Record a short meeting while a calendar event covering that time window (with
+   attendees) exists on the connected calendar's primary calendar.
+5. Open that meeting's details — a calendar icon should appear next to non-"Me" speaker
+   badges; clicking it lists the matched event's attendees.
+
+## Known limitations (by design, not a bug)
+
+- **Testing-mode warning / 100-user cap**: until the OAuth consent screen passes Google's
+  full verification (can take 5+ weeks), only accounts added as test users can connect,
+  and they'll see an "unverified app" warning during consent — click through it.
+- **Google Calendar only in this doc** — see [MICROSOFT_CALENDAR_SETUP.md](MICROSOFT_CALENDAR_SETUP.md) for the separate, independently-connectable Microsoft Outlook/365 Calendar integration.
+- **Nothing is cached or persisted** — event/attendee data is fetched live each time a
+  meeting's details are opened, and discarded when the view closes (unless a suggested
+  name is applied to a speaker, which just calls the existing rename path).
+- **Primary calendar only** — events are looked up on the connected account's `primary`
+  calendar; secondary/shared calendars aren't queried.
