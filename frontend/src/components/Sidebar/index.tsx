@@ -612,14 +612,14 @@ const Sidebar: React.FC = () => {
               <>
                 <div
                   onClick={() => router.push('/')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted mx-3 mt-1 rounded-lg cursor-pointer"
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted mx-3 mt-1 rounded-lg cursor-pointer"
                 >
                   <Home className="w-4 h-4 mr-2" />
                   <span>Home</span>
                 </div>
                 <div
                   onClick={() => router.push('/transcripts')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted mx-3 mt-0.5 rounded-lg cursor-pointer"
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted mx-3 mt-0.5 rounded-lg cursor-pointer"
                 >
                   <FileText className="w-4 h-4 mr-2" />
                   <span>Transcripts</span>
@@ -634,7 +634,7 @@ const Sidebar: React.FC = () => {
                       className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/' ? 'bg-muted' : 'hover:bg-muted'
                         }`}
                     >
-                      <Home className="w-4 h-4 text-muted-foreground" />
+                      <Home className="w-4 h-4 text-foreground" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right">
@@ -649,7 +649,7 @@ const Sidebar: React.FC = () => {
                       className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/transcripts' ? 'bg-muted' : 'hover:bg-muted'
                         }`}
                     >
-                      <FileText className="w-4 h-4 text-muted-foreground" />
+                      <FileText className="w-4 h-4 text-foreground" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right">
@@ -668,9 +668,9 @@ const Sidebar: React.FC = () => {
                 {filteredSidebarItems.filter(item => item.type === 'folder').map(item => (
                   <div key={item.id}>
                     <div
-                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-muted-foreground mx-3 mt-0.5 rounded-lg"
+                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-foreground mx-3 mt-0.5 rounded-lg"
                     >
-                      <NotebookPen className="w-4 h-4 mr-2 text-muted-foreground" />
+                      <NotebookPen className="w-4 h-4 mr-2 text-foreground" />
                       <span>{item.title}</span>
                       <div className="ml-auto flex items-center gap-1">
                         <button
@@ -754,7 +754,7 @@ const Sidebar: React.FC = () => {
             <button
               onClick={handleRecordingToggle}
               disabled={isRecording}
-              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-muted-foreground hover:bg-muted cursor-pointer'}`}
+              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-foreground hover:bg-muted cursor-pointer'}`}
             >
               {isRecording ? (
                 <>
@@ -772,7 +772,7 @@ const Sidebar: React.FC = () => {
             {betaFeatures.importAndRetranscribe && (
               <button
                 onClick={() => openImportDialog()}
-                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
               >
                 <Upload className="w-4 h-4 mr-2" />
                 <span>Import Audio</span>
@@ -781,7 +781,7 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => router.push('/settings')}
-              className="w-full flex items-center px-3 py-1.5 mt-0.5 mb-0.5 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+              className="w-full flex items-center px-3 py-1.5 mt-0.5 mb-0.5 text-sm font-medium text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4 mr-2" />
               <span>Settings</span>
@@ -798,7 +798,7 @@ const Sidebar: React.FC = () => {
                 <button
                   onClick={handleRecordingToggle}
                   disabled={isRecording}
-                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-muted-foreground hover:bg-muted cursor-pointer'}`}
+                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-foreground hover:bg-muted cursor-pointer'}`}
                 >
                   {isRecording ? (
                     <Square className="w-4 h-4" />
@@ -819,7 +819,7 @@ const Sidebar: React.FC = () => {
                     onClick={() => openImportDialog()}
                     className="p-2 rounded-lg transition-colors duration-150 hover:bg-muted"
                   >
-                    <Upload className="w-4 h-4 text-muted-foreground" />
+                    <Upload className="w-4 h-4 text-foreground" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right">
@@ -835,7 +835,7 @@ const Sidebar: React.FC = () => {
                   className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/settings' ? 'bg-muted' : 'hover:bg-muted'
                     }`}
                 >
-                  <Settings className="w-4 h-4 text-muted-foreground" />
+                  <Settings className="w-4 h-4 text-foreground" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">
