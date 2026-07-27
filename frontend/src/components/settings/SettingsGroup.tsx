@@ -17,11 +17,11 @@ export function SettingsGroup({ title, description, children, className }: Setti
     <div className={className}>
       {title && (
         <div className="mb-3">
-          <h3 className="text-sm font-medium text-gray-700">{title}</h3>
-          {description && <p className="text-sm text-gray-500 mt-0.5">{description}</p>}
+          <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
+          {description && <p className="text-sm text-muted-foreground mt-0.5">{description}</p>}
         </div>
       )}
-      <div className="rounded-2xl bg-gray-50 border border-gray-200 divide-y divide-gray-200 overflow-hidden">
+      <div className="rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden">
         {children}
       </div>
     </div>
@@ -59,8 +59,8 @@ export function SettingsRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-gray-900">{title}</div>
-        {description && <div className="text-xs text-gray-500 mt-0.5">{description}</div>}
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        {description && <div className="text-xs text-muted-foreground mt-0.5">{description}</div>}
         {children && <div className="mt-2 text-xs">{children}</div>}
       </div>
       {control && <div className="flex-shrink-0">{control}</div>}

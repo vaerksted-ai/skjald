@@ -71,24 +71,24 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
   };
 
   if (loading) {
-    return <p className="text-sm text-gray-500">Loading calendar settings...</p>;
+    return <p className="text-sm text-muted-foreground">Loading calendar settings...</p>;
   }
 
   return (
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between">
         <div>
-          <p className="text-sm font-medium text-gray-900">
+          <p className="text-sm font-medium text-foreground">
             {label}{' '}
             <span
               className={`ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                status ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-700'
+                status ? 'bg-green-50 text-green-700' : 'bg-muted text-muted-foreground'
               }`}
             >
               {status ? `Connected as ${status.email}` : 'Not connected'}
             </span>
           </p>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             When connected, event titles and attendee names/emails within a meeting&apos;s
             recorded time window are fetched live to suggest speaker names — never stored unless
             you apply a suggestion.

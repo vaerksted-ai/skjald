@@ -217,7 +217,7 @@ export function WebhookSettings() {
   return (
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between">
-        <p className="text-xs text-gray-500">
+        <p className="text-xs text-muted-foreground">
           Get notified when Skjald events happen, like a finished transcription.
         </p>
         <Button type="button" size="sm" onClick={openCreateForm}>
@@ -227,9 +227,9 @@ export function WebhookSettings() {
       </div>
 
       {loading ? (
-        <p className="text-sm text-gray-500">Loading webhooks...</p>
+        <p className="text-sm text-muted-foreground">Loading webhooks...</p>
       ) : webhooks.length === 0 ? (
-        <p className="text-sm text-gray-500 border border-dashed rounded-md p-4 text-center">
+        <p className="text-sm text-muted-foreground border border-dashed rounded-md p-4 text-center">
           No webhooks configured yet.
         </p>
       ) : (
@@ -238,9 +238,9 @@ export function WebhookSettings() {
             <div key={webhook.id} className="border rounded-md p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <span className="text-sm font-medium text-gray-900 break-all">{webhook.url}</span>
+                  <span className="text-sm font-medium text-foreground break-all">{webhook.url}</span>
                   {webhook.description && (
-                    <p className="text-xs text-gray-500 mt-0.5">{webhook.description}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{webhook.description}</p>
                   )}
                   <div className="flex items-center gap-1 flex-wrap mt-1.5">
                     {parseEventTypes(webhook.event_types).map((eventType) => (
@@ -338,10 +338,10 @@ export function WebhookSettings() {
               <Label className="block mb-1">Events</Label>
               <div className="space-y-1.5">
                 {WEBHOOK_EVENT_TYPES.map((eventType) => (
-                  <label key={eventType} className="flex items-center gap-2 text-sm text-gray-700">
+                  <label key={eventType} className="flex items-center gap-2 text-sm text-muted-foreground">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                      className="h-4 w-4 rounded border-input text-blue-600 focus:ring-blue-500"
                       checked={form.eventTypes.includes(eventType)}
                       onChange={() => toggleEventType(eventType)}
                     />
@@ -354,26 +354,26 @@ export function WebhookSettings() {
             <div>
               <Label className="block mb-1">Payload content</Label>
               <div className="space-y-2">
-                <label className="flex items-start gap-2 text-sm text-gray-700">
+                <label className="flex items-start gap-2 text-sm text-muted-foreground">
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
                     checked={form.payloadMode === 'metadata_only'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'metadata_only' }))}
                   />
                   <span>
                     <span className="block font-medium">Metadata only (recommended)</span>
-                    <span className="block text-xs text-gray-500">
+                    <span className="block text-xs text-muted-foreground">
                       Sends meeting id, title, segment count, and timestamps. No transcript text.
                     </span>
                   </span>
                 </label>
-                <label className="flex items-start gap-2 text-sm text-gray-700">
+                <label className="flex items-start gap-2 text-sm text-muted-foreground">
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-gray-300 text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
                     checked={form.payloadMode === 'full_content'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'full_content' }))}
                   />
@@ -415,7 +415,7 @@ function statusBadgeClass(status: WebhookDelivery['status']): string {
     case 'failed':
       return 'bg-red-50 text-red-700';
     default:
-      return 'bg-gray-100 text-gray-700';
+      return 'bg-muted text-muted-foreground';
   }
 }
 
@@ -468,13 +468,13 @@ function WebhookDeliveryHistory({ webhook, onClose }: WebhookDeliveryHistoryProp
 
         <div className="max-h-[60vh] overflow-y-auto">
           {loading ? (
-            <p className="text-sm text-gray-500">Loading...</p>
+            <p className="text-sm text-muted-foreground">Loading...</p>
           ) : deliveries.length === 0 ? (
-            <p className="text-sm text-gray-500">No deliveries yet.</p>
+            <p className="text-sm text-muted-foreground">No deliveries yet.</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs text-gray-500 border-b">
+                <tr className="text-left text-xs text-muted-foreground border-b">
                   <th className="py-1.5 pr-2 font-medium">Event</th>
                   <th className="py-1.5 pr-2 font-medium">Status</th>
                   <th className="py-1.5 pr-2 font-medium">Attempts</th>
@@ -499,7 +499,7 @@ function WebhookDeliveryHistory({ webhook, onClose }: WebhookDeliveryHistoryProp
                       {delivery.attempt_count}/{delivery.max_attempts}
                     </td>
                     <td className="py-1.5 pr-2">{delivery.response_status_code ?? '—'}</td>
-                    <td className="py-1.5 pr-2 whitespace-nowrap text-gray-500">
+                    <td className="py-1.5 pr-2 whitespace-nowrap text-muted-foreground">
                       {new Date(delivery.updated_at).toLocaleString()}
                     </td>
                     <td className="py-1.5">

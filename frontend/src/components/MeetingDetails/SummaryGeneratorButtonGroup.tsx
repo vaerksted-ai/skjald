@@ -93,7 +93,7 @@ export function SummaryGeneratorButtonGroup({
                     <Sparkles size={18} />
                   )}
                   <span>Generate Summary</span>
-                  <ChevronDown size={14} className="text-gray-400" />
+                  <ChevronDown size={14} className="text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>

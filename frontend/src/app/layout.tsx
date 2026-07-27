@@ -1,7 +1,7 @@
 'use client'
 
 import './globals.css'
-import { Source_Sans_3 } from 'next/font/google'
+import { Schibsted_Grotesk, JetBrains_Mono } from 'next/font/google'
 import { usePathname } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
@@ -33,10 +33,16 @@ import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioF
 // MainAppShell entirely rather than just visually hidden.
 const DICTATION_HUD_PATH = '/dictation-hud'
 
-const sourceSans3 = Source_Sans_3({
+const schibstedGrotesk = Schibsted_Grotesk({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
-  variable: '--font-source-sans-3',
+  variable: '--font-schibsted-grotesk',
+})
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  variable: '--font-jetbrains-mono',
 })
 
 // Module-level component — stable reference across RootLayout re-renders.
@@ -292,7 +298,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${sourceSans3.variable} font-sans antialiased${
+        className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable} font-sans antialiased${
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >

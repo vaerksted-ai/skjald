@@ -25,7 +25,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     title: 'Local Whisper (large-v3-turbo)',
     description: 'The default option. The most accurate transcription available, running fully on your device.',
     size: '~1.6 GB',
-    icon: <Cpu className="w-5 h-5 text-gray-600" />,
+    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
   },
   {
     provider: 'parakeet',
@@ -33,7 +33,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     title: 'Parakeet',
     description: 'Fast, real-time transcription that runs well on any hardware, including CPU-only machines.',
     size: '~670 MB',
-    icon: <Zap className="w-5 h-5 text-gray-600" />,
+    icon: <Zap className="w-5 h-5 text-muted-foreground" />,
   },
   {
     provider: 'localWhisper',
@@ -41,7 +41,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     title: 'Local Whisper (large-v3)',
     description: 'Full-precision, highest possible accuracy. Slower and larger than the default.',
     size: '~2.9 GB',
-    icon: <Cpu className="w-5 h-5 text-gray-600" />,
+    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
   },
   {
     provider: 'localWhisper',
@@ -49,7 +49,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     title: 'Local Whisper (medium)',
     description: 'Balanced accuracy and speed, with a smaller download.',
     size: '~514 MB',
-    icon: <Cpu className="w-5 h-5 text-gray-600" />,
+    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
   },
   {
     provider: 'localWhisper',
@@ -57,7 +57,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     title: 'Local Whisper (small)',
     description: 'Fastest local option with good quality for quick transcription.',
     size: '~466 MB',
-    icon: <Cpu className="w-5 h-5 text-gray-600" />,
+    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
   },
 ];
 
@@ -98,7 +98,7 @@ export function TranscriptionEngineStep() {
     title: 'Local Whisper (large-v3-turbo)',
     description: 'The most accurate transcription available, running fully on your device.',
     size: '~1.6 GB',
-    icon: <Cpu className="w-5 h-5 text-gray-600" />,
+    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
     model: DEFAULT_WHISPER_MODEL,
   };
 
@@ -129,30 +129,30 @@ export function TranscriptionEngineStep() {
             type="button"
             onClick={() => setSelectedTranscriptProvider(option.provider, option.model)}
             className={cn(
-              'w-full text-left bg-white rounded-xl border p-5 transition-colors',
-              isSelected ? 'border-gray-900 ring-1 ring-gray-900' : 'border-gray-200 hover:border-gray-400'
+              'w-full text-left bg-card rounded-xl border p-5 transition-colors',
+              isSelected ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-muted-foreground'
             )}
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
                   {option.icon}
                 </div>
                 <div>
-                  <h3 className="font-medium text-gray-900 flex items-center gap-2">
+                  <h3 className="font-medium text-foreground flex items-center gap-2">
                     {option.title}
                   </h3>
-                  <p className="text-sm text-gray-500 mt-1">{option.description}</p>
-                  <p className="text-xs text-gray-400 mt-1">{option.size}</p>
+                  <p className="text-sm text-muted-foreground mt-1">{option.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{option.size}</p>
                 </div>
               </div>
               <div
                 className={cn(
                   'w-6 h-6 rounded-full border flex items-center justify-center flex-shrink-0',
-                  isSelected ? 'bg-gray-900 border-gray-900' : 'border-gray-300'
+                  isSelected ? 'bg-primary border-primary' : 'border-border'
                 )}
               >
-                {isSelected && <Check className="w-4 h-4 text-white" />}
+                {isSelected && <Check className="w-4 h-4 text-primary-foreground" />}
               </div>
             </div>
           </button>
@@ -161,14 +161,14 @@ export function TranscriptionEngineStep() {
         <div className="w-full max-w-xs space-y-3">
           <Button
             onClick={handleContinue}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             Continue
           </Button>
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="w-full text-center text-sm text-gray-500 hover:text-gray-700 underline underline-offset-2"
+            className="w-full text-center text-sm text-muted-foreground hover:text-foreground underline underline-offset-2"
           >
             Advanced: choose a different model
           </button>
@@ -194,28 +194,28 @@ export function TranscriptionEngineStep() {
                   type="button"
                   onClick={() => handleSelectAdvanced(advancedOption)}
                   className={cn(
-                    'w-full text-left bg-white rounded-xl border p-4 transition-colors',
-                    isAdvancedSelected ? 'border-gray-900 ring-1 ring-gray-900' : 'border-gray-200 hover:border-gray-400'
+                    'w-full text-left bg-card rounded-xl border p-4 transition-colors',
+                    isAdvancedSelected ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-muted-foreground'
                   )}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                      <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
                         {advancedOption.icon}
                       </div>
                       <div>
-                        <h3 className="font-medium text-gray-900">{advancedOption.title}</h3>
-                        <p className="text-sm text-gray-500 mt-1">{advancedOption.description}</p>
-                        <p className="text-xs text-gray-400 mt-1">{advancedOption.size}</p>
+                        <h3 className="font-medium text-foreground">{advancedOption.title}</h3>
+                        <p className="text-sm text-muted-foreground mt-1">{advancedOption.description}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{advancedOption.size}</p>
                       </div>
                     </div>
                     <div
                       className={cn(
                         'w-6 h-6 rounded-full border flex items-center justify-center flex-shrink-0',
-                        isAdvancedSelected ? 'bg-gray-900 border-gray-900' : 'border-gray-300'
+                        isAdvancedSelected ? 'bg-primary border-primary' : 'border-border'
                       )}
                     >
-                      {isAdvancedSelected && <Check className="w-4 h-4 text-white" />}
+                      {isAdvancedSelected && <Check className="w-4 h-4 text-primary-foreground" />}
                     </div>
                   </div>
                 </button>

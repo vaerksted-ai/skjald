@@ -47,11 +47,11 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
   };
 
   return (
-    <div className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-gray-200 bg-white flex-col relative shrink-0">
+    <div className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-border bg-card flex-col relative shrink-0">
       <TooltipProvider>
-        <div className="p-4 border-b border-gray-200 flex items-center justify-between gap-2">
+        <div className="p-4 border-b border-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <span className="text-sm font-medium text-gray-700 shrink-0">Transcript</span>
+            <span className="text-sm font-medium text-muted-foreground shrink-0">Transcript</span>
             {speakers.map(([speakerId, name]) => (
               <div key={speakerId} className="inline-flex items-center gap-1">
                 <EditableTitle
@@ -76,7 +76,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
                         <PopoverTrigger asChild>
                           <button
                             type="button"
-                            className="p-1 rounded hover:bg-gray-100 text-gray-500"
+                            className="p-1 rounded hover:bg-muted text-muted-foreground"
                             aria-label="Suggest name from calendar"
                           >
                             <CalendarDays size={14} />
@@ -92,11 +92,11 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
                         <button
                           key={attendee.email}
                           type="button"
-                          className="w-full text-left text-sm px-2 py-1.5 rounded hover:bg-gray-100"
+                          className="w-full text-left text-sm px-2 py-1.5 rounded hover:bg-muted"
                           onClick={() => handleRenameSpeaker(speakerId, attendee.name)}
                         >
-                          <div className="font-medium text-gray-900">{attendee.name}</div>
-                          <div className="text-xs text-gray-500 truncate">{attendee.email}</div>
+                          <div className="font-medium text-foreground">{attendee.name}</div>
+                          <div className="text-xs text-muted-foreground truncate">{attendee.email}</div>
                         </button>
                       ))}
                     </PopoverContent>
@@ -144,7 +144,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
 
       <div className="flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="flex items-center justify-center h-full text-sm text-gray-500">
+          <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
             Loading transcript...
           </div>
         ) : (

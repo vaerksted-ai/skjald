@@ -68,9 +68,9 @@ export default function SettingsPage() {
   }, [activeTab]);
 
   return (
-    <div className="h-screen bg-white flex flex-col overflow-x-hidden">
+    <div className="h-screen bg-background flex flex-col overflow-x-hidden">
       {/* Fixed Header */}
-      <div className="sticky top-0 z-10 bg-white border-b border-gray-200">
+      <div className="sticky top-0 z-10 bg-background border-b border-border">
         <div className="max-w-3xl mx-auto px-6 py-5">
           <div className="flex items-center gap-4">
             <h1 className="text-2xl font-semibold">Settings</h1>
@@ -87,7 +87,7 @@ export default function SettingsPage() {
           {/* Tabs */}
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <div className="overflow-x-auto">
-              <TabsList className="bg-transparent relative rounded-none border-b border-gray-200 p-0 h-auto w-max min-w-full">
+              <TabsList className="bg-transparent relative rounded-none border-b border-border p-0 h-auto w-max min-w-full">
                 {TABS.map((tab, index) => {
                   const Icon = tab.icon;
                   return (
@@ -95,7 +95,7 @@ export default function SettingsPage() {
                       key={tab.value}
                       value={tab.value}
                       ref={el => { tabRefs.current[index] = el }}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-gray-600 hover:text-gray-900 relative z-10 whitespace-nowrap text-xs"
+                      className="flex items-center gap-1.5 px-3 py-2 bg-transparent rounded-none border-0 data-[state=active]:bg-transparent data-[state=active]:text-blue-600 data-[state=active]:shadow-none text-muted-foreground hover:text-foreground relative z-10 whitespace-nowrap text-xs"
                     >
                       <Icon className="w-3.5 h-3.5" />
                       {tab.label}
@@ -132,8 +132,8 @@ export default function SettingsPage() {
             </TabsContent>
             <TabsContent value="integrations" className="mt-6 space-y-8">
               <div>
-                <h3 className="text-sm font-medium text-gray-700 mb-3">Calendar</h3>
-                <div className="divide-y divide-gray-100">
+                <h3 className="text-sm font-medium text-muted-foreground mb-3">Calendar</h3>
+                <div className="divide-y divide-border">
                   <CalendarSettings provider="google" />
                   <CalendarSettings provider="microsoft" />
                 </div>
@@ -142,7 +142,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => setShowDeveloperSettings(!showDeveloperSettings)}
-                  className="w-full flex items-center justify-between p-3 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  className="w-full flex items-center justify-between p-3 rounded-lg text-sm font-medium text-muted-foreground hover:bg-muted"
                 >
                   <span>Developer Settings</span>
                   {showDeveloperSettings ? (
@@ -155,11 +155,11 @@ export default function SettingsPage() {
                 {showDeveloperSettings && (
                   <div className="p-3 pt-4 space-y-8">
                     <div>
-                      <h3 className="text-sm font-medium text-gray-700 mb-3">Webhooks</h3>
+                      <h3 className="text-sm font-medium text-muted-foreground mb-3">Webhooks</h3>
                       <WebhookSettings />
                     </div>
                     <div>
-                      <h3 className="text-sm font-medium text-gray-700 mb-3">Developer API</h3>
+                      <h3 className="text-sm font-medium text-muted-foreground mb-3">Developer API</h3>
                       <LocalApiSettings />
                     </div>
                   </div>

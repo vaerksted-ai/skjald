@@ -56,12 +56,12 @@ export function TranscriptPanel({
   return (
     <div
       ref={transcriptContainerRef}
-      className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-gray-200 bg-white flex-col relative shrink-0 overflow-y-auto"
+      className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-border bg-card flex-col relative shrink-0 overflow-y-auto"
     >
       <TooltipProvider>
         {/* Title area - Sticky header */}
-        <div className="sticky top-0 z-10 bg-white p-4 border-b border-gray-200 flex items-center justify-between">
-          <span className="text-sm font-medium text-gray-700">Transcript</span>
+        <div className="sticky top-0 z-10 bg-card p-4 border-b border-border flex items-center justify-between">
+          <span className="text-sm font-medium text-muted-foreground">Transcript</span>
           <div className="flex items-center gap-2">
             <ButtonGroup>
               {transcripts?.length > 0 && (

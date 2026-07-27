@@ -343,12 +343,12 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
     <TooltipProvider>
       <div className="flex flex-col items-center space-y-2">
         {isProcessing && !isParentProcessing ? (
-          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-4 py-2 shadow-md">
-            <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-gray-900" />
-            <span className="text-sm text-gray-600">Processing recording...</span>
+          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 shadow-md">
+            <div className="h-4 w-4 animate-spin rounded-full border-b-2 border-foreground" />
+            <span className="text-sm text-muted-foreground">Processing recording...</span>
           </div>
         ) : showPlayback ? (
-          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-4 py-2 shadow-md">
+          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 shadow-md">
             <button
               onClick={handleStartRecording}
               className="flex h-10 w-10 items-center justify-center rounded-full bg-red-500 text-white transition-colors hover:bg-red-600"
@@ -356,25 +356,25 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
               <Mic size={16} />
             </button>
 
-            <div className="mx-1 h-6 w-px bg-gray-200" />
+            <div className="mx-1 h-6 w-px bg-border" />
 
             <div className="mx-2 flex items-center space-x-1">
-              <div className="min-w-[40px] text-sm text-gray-600">
+              <div className="min-w-[40px] text-sm text-muted-foreground">
                 {formatTime(currentTime)}
               </div>
-              <div className="relative h-1 w-24 rounded-full bg-gray-200">
+              <div className="relative h-1 w-24 rounded-full bg-muted">
                 <div
                   className="absolute h-full rounded-full bg-blue-500"
                   style={{ width: `${progress}%` }}
                 />
               </div>
-              <div className="min-w-[40px] text-sm text-gray-600">
+              <div className="min-w-[40px] text-sm text-muted-foreground">
                 {formatTime(duration)}
               </div>
             </div>
 
             <button
-              className="flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full bg-gray-300 text-white"
+              className="flex h-10 w-10 cursor-not-allowed items-center justify-center rounded-full bg-muted text-muted-foreground"
               disabled
             >
               <Play size={16} />
@@ -391,7 +391,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                 }}
                 disabled={isStarting || isProcessing || isRecordingDisabled || isValidatingModel}
                 className={`flex h-11 w-11 items-center justify-center rounded-full text-white shadow-md transition-all duration-200 ease-out ${isStarting || isProcessing || isValidatingModel
-                  ? 'bg-gray-400'
+                  ? 'bg-muted-foreground'
                   : 'bg-red-500 hover:bg-red-600 hover:shadow-lg'
                   }`}
               >
@@ -408,7 +408,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
           </Tooltip>
         ) : (
           // Recording controls (pause/resume + stop) - compact pill, level bars only shown while actually recording
-          <div className="flex items-center gap-2 rounded-full border border-gray-100 bg-white px-3 py-1.5 shadow-md">
+          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 shadow-md">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -423,13 +423,13 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                   }}
                   disabled={isPausing || isResuming || isStopping}
                   className={`relative flex h-9 w-9 items-center justify-center rounded-full border transition-colors duration-200 ${isPausing || isResuming || isStopping
-                    ? 'border-gray-200 bg-gray-100 text-gray-400'
-                    : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
+                    ? 'border-border bg-muted text-muted-foreground'
+                    : 'border-border text-muted-foreground hover:border-border hover:bg-muted'
                     }`}
                 >
                   {isPaused ? <Play size={14} /> : <Pause size={14} />}
                   {(isPausing || isResuming) && (
-                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-gray-600">
+                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-muted-foreground">
                       {isPausing ? 'Pausing...' : 'Resuming...'}
                     </div>
                   )}
@@ -448,12 +448,12 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                     handleStopRecording();
                   }}
                   disabled={isStopping || isPausing || isResuming}
-                  className={`relative flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors duration-200 ${isStopping || isPausing || isResuming ? 'bg-gray-400' : 'bg-red-500 hover:bg-red-600'
+                  className={`relative flex h-9 w-9 items-center justify-center rounded-full text-white transition-colors duration-200 ${isStopping || isPausing || isResuming ? 'bg-muted-foreground' : 'bg-red-500 hover:bg-red-600'
                     }`}
                 >
                   <Square size={14} />
                   {isStopping && (
-                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-gray-600">
+                    <div className="absolute -top-8 whitespace-nowrap text-xs font-medium text-muted-foreground">
                       Stopping...
                     </div>
                   )}
@@ -482,7 +482,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
 
         {/* Show validation status only */}
         {isValidatingModel && (
-          <div className="text-xs text-gray-600 text-center mt-2">
+          <div className="text-xs text-muted-foreground text-center mt-2">
             Validating speech recognition...
           </div>
         )}

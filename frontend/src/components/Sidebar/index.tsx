@@ -460,7 +460,7 @@ const Sidebar: React.FC = () => {
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
             : `px-2 py-1 my-px rounded-md text-xs ${isActive ? 'bg-blue-100 text-blue-700 font-medium' :
-              hasTranscriptMatch ? 'bg-yellow-50' : 'hover:bg-gray-50'
+              hasTranscriptMatch ? 'bg-yellow-50' : 'hover:bg-muted'
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
@@ -485,9 +485,9 @@ const Sidebar: React.FC = () => {
               <span className={depth === 0 ? "" : "font-medium"}>{item.title}</span>
               <div className="ml-auto">
                 {isExpanded ? (
-                  <ChevronDown className="w-4 h-4 text-gray-500" />
+                  <ChevronDown className="w-4 h-4 text-muted-foreground" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-gray-500" />
+                  <ChevronRight className="w-4 h-4 text-muted-foreground" />
                 )}
               </div>
               {searchQuery && item.id === 'meetings' && isSearching && (
@@ -539,7 +539,7 @@ const Sidebar: React.FC = () => {
 
               {/* Show transcript match snippet if available */}
               {hasTranscriptMatch && (
-                <div className="mt-1 text-xs text-gray-500 bg-yellow-50 p-1.5 rounded border border-yellow-100 line-clamp-2">
+                <div className="mt-1 text-xs text-muted-foreground bg-yellow-50 p-1.5 rounded border border-yellow-100 line-clamp-2">
                   <span className="font-medium text-yellow-600">Match:</span> {matchingResult.matchContext}
                 </div>
               )}
@@ -558,7 +558,7 @@ const Sidebar: React.FC = () => {
   return (
     <div className="fixed top-0 left-0 h-screen z-40">
       <div
-        className={`h-screen bg-white border-r shadow-sm flex flex-col overflow-x-hidden transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'
+        className={`h-screen bg-card border-r shadow-sm flex flex-col overflow-x-hidden transition-all duration-300 ${isCollapsed ? 'w-16' : 'w-64'
           }`}
       >
         {/*  Header with traffic light spacing */}
@@ -575,11 +575,11 @@ const Sidebar: React.FC = () => {
                   <Logo isCollapsed={isCollapsed} className="mb-0" />
                   <button
                     onClick={toggleCollapse}
-                    className="p-1 rounded-full hover:bg-gray-100 transition-colors flex-shrink-0"
+                    className="p-1 rounded-full hover:bg-muted transition-colors flex-shrink-0"
                     aria-label="Collapse sidebar"
                     title="Collapse sidebar"
                   >
-                    <ChevronLeft className="w-5 h-5 text-gray-600" />
+                    <ChevronLeft className="w-5 h-5 text-muted-foreground" />
                   </button>
                 </div>
               </div>
@@ -589,10 +589,10 @@ const Sidebar: React.FC = () => {
                   <TooltipTrigger asChild>
                     <button
                       onClick={toggleCollapse}
-                      className="p-1 rounded-lg hover:bg-gray-100 transition-colors"
+                      className="p-1 rounded-lg hover:bg-muted transition-colors"
                       aria-label="Expand sidebar"
                     >
-                      <ChevronRight className="w-5 h-5 text-gray-600" />
+                      <ChevronRight className="w-5 h-5 text-muted-foreground" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right">
@@ -612,14 +612,14 @@ const Sidebar: React.FC = () => {
               <>
                 <div
                   onClick={() => router.push('/')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-1 rounded-lg cursor-pointer"
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted mx-3 mt-1 rounded-lg cursor-pointer"
                 >
                   <Home className="w-4 h-4 mr-2" />
                   <span>Home</span>
                 </div>
                 <div
                   onClick={() => router.push('/transcripts')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 mx-3 mt-0.5 rounded-lg cursor-pointer"
+                  className="flex items-center px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted mx-3 mt-0.5 rounded-lg cursor-pointer"
                 >
                   <FileText className="w-4 h-4 mr-2" />
                   <span>Transcripts</span>
@@ -631,10 +631,10 @@ const Sidebar: React.FC = () => {
                   <TooltipTrigger asChild>
                     <button
                       onClick={() => router.push('/')}
-                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/' ? 'bg-muted' : 'hover:bg-muted'
                         }`}
                     >
-                      <Home className="w-4 h-4 text-gray-600" />
+                      <Home className="w-4 h-4 text-muted-foreground" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right">
@@ -646,10 +646,10 @@ const Sidebar: React.FC = () => {
                   <TooltipTrigger asChild>
                     <button
                       onClick={() => router.push('/transcripts')}
-                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/transcripts' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/transcripts' ? 'bg-muted' : 'hover:bg-muted'
                         }`}
                     >
-                      <FileText className="w-4 h-4 text-gray-600" />
+                      <FileText className="w-4 h-4 text-muted-foreground" />
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="right">
@@ -668,9 +668,9 @@ const Sidebar: React.FC = () => {
                 {filteredSidebarItems.filter(item => item.type === 'folder').map(item => (
                   <div key={item.id}>
                     <div
-                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-gray-700 mx-3 mt-0.5 rounded-lg"
+                      className="flex items-center transition-all duration-150 px-3 py-1.5 text-sm font-medium text-muted-foreground mx-3 mt-0.5 rounded-lg"
                     >
-                      <NotebookPen className="w-4 h-4 mr-2 text-gray-600" />
+                      <NotebookPen className="w-4 h-4 mr-2 text-muted-foreground" />
                       <span>{item.title}</span>
                       <div className="ml-auto flex items-center gap-1">
                         <button
@@ -684,14 +684,14 @@ const Sidebar: React.FC = () => {
                               return next;
                             });
                           }}
-                          className="p-1 rounded-md hover:bg-gray-200 text-gray-500"
+                          className="p-1 rounded-md hover:bg-muted text-muted-foreground"
                           aria-label={isSearchOpen ? 'Close search' : 'Search meetings'}
                         >
                           <SearchIcon className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => toggleFolder(item.id)}
-                          className="p-1 rounded-md hover:bg-gray-200 text-gray-500"
+                          className="p-1 rounded-md hover:bg-muted text-muted-foreground"
                           aria-label={expandedFolders.has(item.id) ? 'Collapse Meeting Notes' : 'Expand Meeting Notes'}
                         >
                           {expandedFolders.has(item.id) ? (
@@ -750,11 +750,11 @@ const Sidebar: React.FC = () => {
 
         {/* Footer */}
         {!isCollapsed ? (
-          <div className="flex-shrink-0 p-1.5 border-t border-gray-100">
+          <div className="flex-shrink-0 p-1.5 border-t border-border">
             <button
               onClick={handleRecordingToggle}
               disabled={isRecording}
-              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-gray-400 cursor-not-allowed' : 'text-gray-700 hover:bg-gray-100 cursor-pointer'}`}
+              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-muted-foreground hover:bg-muted cursor-pointer'}`}
             >
               {isRecording ? (
                 <>
@@ -772,7 +772,7 @@ const Sidebar: React.FC = () => {
             {betaFeatures.importAndRetranscribe && (
               <button
                 onClick={() => openImportDialog()}
-                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
               >
                 <Upload className="w-4 h-4 mr-2" />
                 <span>Import Audio</span>
@@ -781,24 +781,24 @@ const Sidebar: React.FC = () => {
 
             <button
               onClick={() => router.push('/settings')}
-              className="w-full flex items-center px-3 py-1.5 mt-0.5 mb-0.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+              className="w-full flex items-center px-3 py-1.5 mt-0.5 mb-0.5 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4 mr-2" />
               <span>Settings</span>
             </button>
             <Info isCollapsed={isCollapsed} />
-            <div className="w-full flex items-center justify-center px-3 py-0.5 text-xs text-gray-400">
+            <div className="w-full flex items-center justify-center px-3 py-0.5 text-xs text-muted-foreground">
               v0.4.0
             </div>
           </div>
         ) : (
-          <div className="flex-shrink-0 py-2 border-t border-gray-100 flex flex-col items-center space-y-2">
+          <div className="flex-shrink-0 py-2 border-t border-border flex flex-col items-center space-y-2">
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
                   onClick={handleRecordingToggle}
                   disabled={isRecording}
-                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-gray-400 cursor-not-allowed' : 'text-gray-600 hover:bg-gray-100 cursor-pointer'}`}
+                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-muted-foreground hover:bg-muted cursor-pointer'}`}
                 >
                   {isRecording ? (
                     <Square className="w-4 h-4" />
@@ -817,9 +817,9 @@ const Sidebar: React.FC = () => {
                 <TooltipTrigger asChild>
                   <button
                     onClick={() => openImportDialog()}
-                    className="p-2 rounded-lg transition-colors duration-150 hover:bg-gray-100"
+                    className="p-2 rounded-lg transition-colors duration-150 hover:bg-muted"
                   >
-                    <Upload className="w-4 h-4 text-gray-600" />
+                    <Upload className="w-4 h-4 text-muted-foreground" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right">
@@ -832,10 +832,10 @@ const Sidebar: React.FC = () => {
               <TooltipTrigger asChild>
                 <button
                   onClick={() => router.push('/settings')}
-                  className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/settings' ? 'bg-gray-100' : 'hover:bg-gray-100'
+                  className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/settings' ? 'bg-muted' : 'hover:bg-muted'
                     }`}
                 >
-                  <Settings className="w-4 h-4 text-gray-600" />
+                  <Settings className="w-4 h-4 text-muted-foreground" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">
@@ -868,7 +868,7 @@ const Sidebar: React.FC = () => {
             <h3 className="text-lg font-semibold mb-4">Edit Meeting Title</h3>
             <div className="space-y-4">
               <div>
-                <label htmlFor="meeting-title" className="block text-sm font-medium text-gray-700 mb-2">
+                <label htmlFor="meeting-title" className="block text-sm font-medium text-muted-foreground mb-2">
                   Meeting Title
                 </label>
                 <input
@@ -883,7 +883,7 @@ const Sidebar: React.FC = () => {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                   placeholder="Enter meeting title"
                   autoFocus
                 />
@@ -893,7 +893,7 @@ const Sidebar: React.FC = () => {
           <DialogFooter>
             <button
               onClick={handleEditCancel}
-              className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+              className="px-4 py-2 text-sm font-medium text-foreground bg-muted hover:bg-border rounded-md transition-colors"
             >
               Cancel
             </button>

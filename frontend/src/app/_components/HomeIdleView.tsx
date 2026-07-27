@@ -79,7 +79,7 @@ export function HomeIdleView() {
       <div className="w-full max-w-md px-6">
         {upcomingEvents.length > 0 && (
           <div className="mb-6">
-            <h2 className="text-sm font-medium text-gray-400 text-center mb-4">Upcoming Meetings</h2>
+            <h2 className="text-sm font-medium text-muted-foreground text-center mb-4">Upcoming Meetings</h2>
             <div className="space-y-1">
               {upcomingEvents.map((event, index) => (
                 <div key={`${event.start}-${index}`} className="w-full flex flex-col gap-1 px-4 py-3 rounded-lg">
@@ -88,11 +88,11 @@ export function HomeIdleView() {
                       <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-blue-50">
                         <Calendar className="w-4 h-4 text-blue-500" />
                       </div>
-                      <span className="truncate text-sm font-medium text-gray-700">
+                      <span className="truncate text-sm font-medium text-muted-foreground">
                         {event.summary || 'Untitled event'}
                       </span>
                     </div>
-                    <span className="flex-shrink-0 text-xs text-gray-400">{formatEventTime(event.start)}</span>
+                    <span className="flex-shrink-0 text-xs text-muted-foreground">{formatEventTime(event.start)}</span>
                   </div>
                   {(event.meeting_link || event.calendar_link) && (
                     <div className="flex items-center gap-4 pl-11">
@@ -110,7 +110,7 @@ export function HomeIdleView() {
                         <button
                           type="button"
                           onClick={() => openExternalLink(event.calendar_link!)}
-                          className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 hover:underline"
+                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
                         >
                           <ExternalLink className="w-3 h-3" />
                           View
@@ -126,7 +126,7 @@ export function HomeIdleView() {
 
         {recentMeetings.length > 0 ? (
           <>
-            <h2 className="text-sm font-medium text-gray-400 text-center mb-4">Recent Meetings</h2>
+            <h2 className="text-sm font-medium text-muted-foreground text-center mb-4">Recent Meetings</h2>
             <div>
               {recentMeetings.map((meeting) => (
                 <MeetingOneLiner
@@ -140,7 +140,7 @@ export function HomeIdleView() {
           </>
         ) : (
           !hasAnything && (
-            <p className="text-center text-sm text-gray-400">No meetings yet. Start a recording to get going.</p>
+            <p className="text-center text-sm text-muted-foreground">No meetings yet. Start a recording to get going.</p>
           )
         )}
       </div>

@@ -107,14 +107,14 @@ export default function DictionaryPage() {
   };
 
   return (
-    <div className="h-screen bg-gray-50 flex flex-col">
+    <div className="h-screen bg-background flex flex-col">
       {/* Fixed Header */}
-      <div className="sticky top-0 z-10 bg-gray-50 border-b border-gray-200">
+      <div className="sticky top-0 z-10 bg-background border-b border-border">
         <div className="max-w-5xl mx-auto px-8 py-6">
           <div className="flex items-center gap-4">
             <button
               onClick={() => router.back()}
-              className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
+              className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
             >
               <ArrowLeft className="w-5 h-5" />
               <span>Back</span>
@@ -130,7 +130,7 @@ export default function DictionaryPage() {
       {/* Scrollable Content */}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-5xl mx-auto p-8 pt-6">
-          <p className="text-sm text-gray-600 mb-6">
+          <p className="text-sm text-muted-foreground mb-6">
             Skjald learns vocabulary automatically whenever you correct a dictated or
             transcribed word - each correction is remembered here and fed back into future
             transcriptions. Rename or remove any entries that were learned incorrectly.
@@ -138,20 +138,20 @@ export default function DictionaryPage() {
 
           {loading ? (
             <div className="animate-pulse space-y-3">
-              <div className="h-12 bg-gray-200 rounded"></div>
-              <div className="h-12 bg-gray-200 rounded"></div>
-              <div className="h-12 bg-gray-200 rounded"></div>
+              <div className="h-12 bg-muted rounded"></div>
+              <div className="h-12 bg-muted rounded"></div>
+              <div className="h-12 bg-muted rounded"></div>
             </div>
           ) : entries.length === 0 ? (
-            <div className="text-center py-16 text-gray-500 border border-dashed border-gray-300 rounded-lg">
+            <div className="text-center py-16 text-muted-foreground border border-dashed border-border rounded-lg">
               No learned words yet. Dictate something, correct it, and Skjald will remember the
               fix.
             </div>
           ) : (
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
+            <div className="border border-border rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="bg-gray-100 text-left text-gray-600">
+                  <thead className="bg-muted text-left text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3 font-medium">Term</th>
                       <th className="px-4 py-3 font-medium">Misheard as</th>
@@ -161,10 +161,10 @@ export default function DictionaryPage() {
                       <th className="px-4 py-3 font-medium w-16"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200 bg-white">
+                  <tbody className="divide-y divide-border bg-card">
                     {entries.map((entry) => (
-                      <tr key={entry.id} className="hover:bg-gray-50">
-                        <td className="px-4 py-3 font-medium text-gray-900">
+                      <tr key={entry.id} className="hover:bg-muted">
+                        <td className="px-4 py-3 font-medium text-foreground">
                           {editingId === entry.id ? (
                             <div className="flex items-center gap-2">
                               <Input
@@ -189,7 +189,7 @@ export default function DictionaryPage() {
                               <button
                                 onClick={cancelEditing}
                                 disabled={savingId === entry.id}
-                                className="text-gray-400 hover:text-gray-600 disabled:opacity-50"
+                                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
                                 title="Cancel"
                               >
                                 <X className="w-4 h-4" />
@@ -206,23 +206,23 @@ export default function DictionaryPage() {
                             </button>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-gray-500">
+                        <td className="px-4 py-3 text-muted-foreground">
                           {entry.misheard ? (
                             <span className="italic">{entry.misheard}</span>
                           ) : (
-                            <span className="text-gray-300">—</span>
+                            <span className="text-muted-foreground">—</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-gray-700">{entry.frequency}</td>
-                        <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
+                        <td className="px-4 py-3 text-muted-foreground">{entry.frequency}</td>
+                        <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                           {formatDate(entry.last_seen)}
                         </td>
-                        <td className="px-4 py-3 text-gray-500">{entry.source}</td>
+                        <td className="px-4 py-3 text-muted-foreground">{entry.source}</td>
                         <td className="px-4 py-3 text-right">
                           <button
                             onClick={() => deleteEntry(entry)}
                             disabled={deletingId === entry.id}
-                            className="text-gray-400 hover:text-red-600 disabled:opacity-50 transition-colors"
+                            className="text-muted-foreground hover:text-red-600 disabled:opacity-50 transition-colors"
                             title="Delete"
                           >
                             <Trash2 className="w-4 h-4" />
