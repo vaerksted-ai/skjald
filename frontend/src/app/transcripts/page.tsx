@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, FileText, Mic, Search, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Mic, Search, Trash2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { ConfirmationModal } from '@/components/ConfirmationModel/confirmation-modal';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group';
+import { MeetingOneLiner, formatMeetingOneLinerDate } from '@/components/MeetingOneLiner';
 
 interface MeetingSummary {
   id: string;
@@ -246,17 +247,12 @@ export default function TranscriptsPage() {
               {filteredItems.map((item) => {
                 if (item.kind === 'meeting') {
                   return (
-                    <div
+                    <MeetingOneLiner
                       key={`meeting-${item.id}`}
+                      title={item.title}
+                      dateLabel={formatMeetingOneLinerDate(new Date(item.timestamp))}
                       onClick={() => router.push(`/meeting-details?id=${item.id}`)}
-                      className="flex items-center gap-3 rounded-lg px-4 py-1 cursor-pointer hover:bg-white hover:shadow-sm transition-colors"
-                    >
-                      <FileText className="w-4 h-4 text-gray-500 flex-shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 truncate">{item.title}</p>
-                        <p className="text-xs text-gray-500">{formatTimestamp(item.timestamp)}</p>
-                      </div>
-                    </div>
+                    />
                   );
                 }
 

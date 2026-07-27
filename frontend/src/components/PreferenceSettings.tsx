@@ -294,19 +294,19 @@ export function PreferenceSettings() {
       <div className="space-y-3">
         <SettingsGroup title="Data storage" description="View and access where Skjald stores your data">
           <SettingsRow title="Meeting recordings" align="start">
-            <div className="text-xs text-gray-500 font-mono break-all mb-3">
+            <div className="text-xs text-muted-foreground font-mono break-all mb-3">
               {storageLocations?.recordings || 'Loading...'}
             </div>
             <button
               onClick={() => handleOpenFolder('recordings')}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors bg-white"
+              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-border rounded-md hover:bg-muted transition-colors bg-background"
             >
               <FolderOpen className="w-4 h-4" />
               Open Folder
             </button>
           </SettingsRow>
         </SettingsGroup>
-        <p className="text-xs text-gray-400">
+        <p className="text-xs text-muted-foreground">
           Database and models are stored together in your application data directory for unified management.
         </p>
       </div>

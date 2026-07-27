@@ -21,7 +21,7 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(({ isCollapsed, clas
         </DialogTrigger>
       ) : (
         <DialogTrigger asChild>
-          <span className={cn("text-lg text-left font-semibold text-gray-700 mb-2 block cursor-pointer hover:opacity-80 transition-opacity", className)}>
+          <span className={cn("text-lg text-left font-semibold text-foreground mb-2 block cursor-pointer hover:opacity-80 transition-opacity", className)}>
             <span>Skjald</span>
           </span>
         </DialogTrigger>

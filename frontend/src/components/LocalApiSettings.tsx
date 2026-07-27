@@ -110,24 +110,24 @@ export function LocalApiSettings() {
   };
 
   if (loading || !status) {
-    return <p className="text-sm text-gray-500">Loading local API settings...</p>;
+    return <p className="text-sm text-muted-foreground">Loading local API settings...</p>;
   }
 
   return (
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-gray-900">
+          <p className="text-sm font-medium text-foreground">
             Local REST API{' '}
             <span
               className={`ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                status.running ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-700'
+                status.running ? 'bg-green-50 text-green-700' : 'bg-muted text-muted-foreground'
               }`}
             >
               {status.running ? 'Running' : 'Stopped'}
             </span>
           </p>
-          <p className="text-xs text-gray-500 mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             Lets local scripts and tools read your meetings, transcripts, and summaries over
             HTTP. Loopback-only — never reachable from other machines.
           </p>
@@ -166,7 +166,7 @@ export function LocalApiSettings() {
           <div>
             <Label className="block mb-1">Base URL</Label>
             <div className="flex items-center gap-2">
-              <code className="text-xs bg-gray-50 rounded px-2 py-1 text-gray-700">
+              <code className="text-xs bg-muted rounded px-2 py-1 text-muted-foreground">
                 http://127.0.0.1:{status.port}/api/v1
               </code>
               <Button
@@ -182,7 +182,7 @@ export function LocalApiSettings() {
 
           <div>
             <Label className="block mb-1">API key</Label>
-            <p className="text-xs text-gray-500 mb-2">
+            <p className="text-xs text-muted-foreground mb-2">
               {status.has_api_key
                 ? `Active${status.key_created_at ? ` since ${new Date(status.key_created_at).toLocaleString()}` : ''}. Send it as "Authorization: Bearer <key>".`
                 : 'No API key yet.'}
@@ -199,7 +199,7 @@ export function LocalApiSettings() {
             </Button>
           </div>
 
-          <p className="text-xs text-gray-500">
+          <p className="text-xs text-muted-foreground">
             See <code>docs/local-api.md</code> in the Skjald repository for the full endpoint
             reference.
           </p>

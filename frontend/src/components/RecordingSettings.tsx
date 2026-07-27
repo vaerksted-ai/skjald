@@ -147,8 +147,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   if (loading) {
     return (
       <div className="animate-pulse">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-muted rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-muted rounded mb-4"></div>
       </div>
     );
   }
@@ -170,17 +170,17 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
 
         {preferences.auto_save && (
           <SettingsRow title="Save location" align="start">
-            <div className="text-xs text-gray-500 break-all mb-3">
+            <div className="text-xs text-muted-foreground break-all mb-3">
               {preferences.save_folder || 'Default folder'}
             </div>
             <button
               onClick={handleOpenFolder}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors bg-white"
+              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-border rounded-md hover:bg-muted transition-colors bg-background"
             >
               <FolderOpen className="w-4 h-4" />
               Open Folder
             </button>
-            <div className="text-xs text-gray-400 mt-3">
+            <div className="text-xs text-muted-foreground mt-3">
               Saved as {preferences.file_format.toUpperCase()} files, timestamped
               recording_YYYYMMDD_HHMMSS.{preferences.file_format}
             </div>

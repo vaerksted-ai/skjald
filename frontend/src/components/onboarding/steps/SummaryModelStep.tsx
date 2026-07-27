@@ -102,30 +102,30 @@ export function SummaryModelStep() {
             type="button"
             onClick={handleSelectRecommended}
             className={cn(
-              'w-full text-left bg-white rounded-xl border p-5 transition-colors',
+              'w-full text-left bg-card rounded-xl border p-5 transition-colors',
               activeModel === recommendedOption.model
-                ? 'border-gray-900 ring-1 ring-gray-900'
-                : 'border-gray-200 hover:border-gray-400'
+                ? 'border-primary ring-1 ring-primary'
+                : 'border-border hover:border-muted-foreground'
             )}
           >
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                  <Sparkles className="w-5 h-5 text-gray-600" />
+                <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+                  <Sparkles className="w-5 h-5 text-muted-foreground" />
                 </div>
                 <div>
-                  <h3 className="font-medium text-gray-900">{recommendedOption.title}</h3>
-                  <p className="text-sm text-gray-500 mt-1">{recommendedOption.description}</p>
-                  <p className="text-xs text-gray-400 mt-1">{getSummaryModelSizeLabel(recommendedOption.model)}</p>
+                  <h3 className="font-medium text-foreground">{recommendedOption.title}</h3>
+                  <p className="text-sm text-muted-foreground mt-1">{recommendedOption.description}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{getSummaryModelSizeLabel(recommendedOption.model)}</p>
                 </div>
               </div>
               <div
                 className={cn(
                   'w-6 h-6 rounded-full border flex items-center justify-center flex-shrink-0',
-                  activeModel === recommendedOption.model ? 'bg-gray-900 border-gray-900' : 'border-gray-300'
+                  activeModel === recommendedOption.model ? 'bg-primary border-primary' : 'border-border'
                 )}
               >
-                {activeModel === recommendedOption.model && <Check className="w-4 h-4 text-white" />}
+                {activeModel === recommendedOption.model && <Check className="w-4 h-4 text-primary-foreground" />}
               </div>
             </div>
           </button>
@@ -134,21 +134,21 @@ export function SummaryModelStep() {
         <div className="w-full max-w-xs space-y-3">
           <Button
             onClick={handleContinue}
-            className="w-full h-11 bg-gray-900 hover:bg-gray-800 text-white"
+            className="w-full h-11 bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             Continue
           </Button>
           <button
             type="button"
             onClick={() => setShowAdvanced(true)}
-            className="w-full text-center text-sm text-gray-500 hover:text-gray-700 underline underline-offset-2"
+            className="w-full text-center text-sm text-muted-foreground hover:text-foreground underline underline-offset-2"
           >
             Advanced: choose a different model
           </button>
           <button
             type="button"
             onClick={handleSkip}
-            className="w-full text-center text-sm text-neutral-500 hover:text-neutral-700 transition-colors"
+            className="w-full text-center text-sm text-muted-foreground hover:text-foreground transition-colors"
           >
             Skip for now
           </button>
@@ -173,28 +173,28 @@ export function SummaryModelStep() {
                   type="button"
                   onClick={() => handleSelectAdvanced(option)}
                   className={cn(
-                    'w-full text-left bg-white rounded-xl border p-4 transition-colors',
-                    isAdvancedSelected ? 'border-gray-900 ring-1 ring-gray-900' : 'border-gray-200 hover:border-gray-400'
+                    'w-full text-left bg-card rounded-xl border p-4 transition-colors',
+                    isAdvancedSelected ? 'border-primary ring-1 ring-primary' : 'border-border hover:border-muted-foreground'
                   )}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3">
-                      <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                        <Sparkles className="w-5 h-5 text-gray-600" />
+                      <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+                        <Sparkles className="w-5 h-5 text-muted-foreground" />
                       </div>
                       <div>
-                        <h3 className="font-medium text-gray-900">{option.title}</h3>
-                        <p className="text-sm text-gray-500 mt-1">{option.description}</p>
-                        <p className="text-xs text-gray-400 mt-1">{getSummaryModelSizeLabel(option.model)}</p>
+                        <h3 className="font-medium text-foreground">{option.title}</h3>
+                        <p className="text-sm text-muted-foreground mt-1">{option.description}</p>
+                        <p className="text-xs text-muted-foreground mt-1">{getSummaryModelSizeLabel(option.model)}</p>
                       </div>
                     </div>
                     <div
                       className={cn(
                         'w-6 h-6 rounded-full border flex items-center justify-center flex-shrink-0',
-                        isAdvancedSelected ? 'bg-gray-900 border-gray-900' : 'border-gray-300'
+                        isAdvancedSelected ? 'bg-primary border-primary' : 'border-border'
                       )}
                     >
-                      {isAdvancedSelected && <Check className="w-4 h-4 text-white" />}
+                      {isAdvancedSelected && <Check className="w-4 h-4 text-primary-foreground" />}
                     </div>
                   </div>
                 </button>

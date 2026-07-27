@@ -364,8 +364,8 @@ export function DictationSettings() {
   if (loading || !prefs || !status) {
     return (
       <div className="animate-pulse">
-        <div className="h-4 bg-gray-200 rounded w-1/4 mb-4"></div>
-        <div className="h-8 bg-gray-200 rounded mb-4"></div>
+        <div className="h-4 bg-muted rounded w-1/4 mb-4"></div>
+        <div className="h-8 bg-muted rounded mb-4"></div>
       </div>
     );
   }
@@ -385,7 +385,7 @@ export function DictationSettings() {
     <div className="space-y-8">
       <div>
         <h3 className="text-lg font-semibold mb-2">Dictation</h3>
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-muted-foreground">
           Hold the shortcut below to dictate. While holding it, press Space to switch to
           hands-free listening so you can take your hands off the keyboard - press the
           shortcut again to stop. Speak, then stop - the transcribed text is pasted at your
@@ -402,7 +402,7 @@ export function DictationSettings() {
             value={prefs.default_language}
             onValueChange={(value) => updateDictationLanguages({ default_language: value })}
           >
-            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs bg-white">
+            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs bg-background">
               <SelectValue />
             </SelectTrigger>
             <SelectContent className="max-h-64 overflow-y-auto">
@@ -418,12 +418,12 @@ export function DictationSettings() {
         <SettingsRow title="Quick-select languages" align="start">
           <div className="flex flex-wrap items-center gap-2 mb-2">
             {prefs.quick_select_languages.length === 0 && (
-              <span className="text-sm text-gray-400">None added yet</span>
+              <span className="text-sm text-muted-foreground">None added yet</span>
             )}
             {prefs.quick_select_languages.map((code) => (
               <span
                 key={code}
-                className="inline-flex items-center rounded-full border bg-white border-gray-200 text-gray-800 text-sm overflow-hidden"
+                className="inline-flex items-center rounded-full border bg-card border-border text-foreground text-sm overflow-hidden"
               >
                 <span className="pl-3 pr-1 py-1">{languageName(code)}</span>
                 <button
@@ -434,7 +434,7 @@ export function DictationSettings() {
                       quick_select_languages: prefs.quick_select_languages.filter((c) => c !== code),
                     })
                   }
-                  className="pr-2.5 pl-0.5 py-1 leading-none text-gray-400 hover:text-gray-700"
+                  className="pr-2.5 pl-0.5 py-1 leading-none text-muted-foreground hover:text-foreground"
                 >
                   ×
                 </button>
@@ -448,7 +448,7 @@ export function DictationSettings() {
               onValueChange={(value) => setAddLanguageValue(value)}
               disabled={addableLanguages.length === 0}
             >
-              <SelectTrigger className="w-48 bg-white">
+              <SelectTrigger className="w-48 bg-background">
                 <SelectValue placeholder="Add a language…" />
               </SelectTrigger>
               <SelectContent className="max-h-64 overflow-y-auto">
@@ -469,7 +469,7 @@ export function DictationSettings() {
                 });
                 setAddLanguageValue('');
               }}
-              className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-50 bg-white"
+              className="px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors disabled:opacity-50 bg-background"
             >
               Add
             </button>
@@ -621,7 +621,7 @@ export function DictationSettings() {
         />
       </SettingsGroup>
 
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-muted-foreground">
         Dictation reuses whichever Whisper model is currently selected under the
         Transcription tab - no separate model to configure here.
       </p>
@@ -657,7 +657,7 @@ function ShortcutRow({
         <button
           onClick={onChange}
           disabled={disabled}
-          className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-100 transition-colors font-mono min-w-[140px] text-center disabled:opacity-50 bg-white"
+          className="px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors font-mono min-w-[140px] text-center disabled:opacity-50 bg-background"
         >
           {capturing ? (liveLabel ?? 'Listening...') : value}
         </button>

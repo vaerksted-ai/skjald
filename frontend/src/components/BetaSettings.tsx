@@ -35,7 +35,7 @@ export function BetaSettings() {
             key={featureKey}
             title={
               <span className="flex items-center gap-2">
-                <FlaskConical className="h-4 w-4 text-gray-600" />
+                <FlaskConical className="h-4 w-4 text-muted-foreground" />
                 {BETA_FEATURE_NAMES[featureKey]}
                 <span className="px-2 py-0.5 text-xs font-medium bg-yellow-100 text-yellow-800 rounded-full">
                   BETA
@@ -53,7 +53,7 @@ export function BetaSettings() {
         ))}
       </SettingsGroup>
 
-      <p className="text-xs text-gray-400">
+      <p className="text-xs text-muted-foreground">
         When disabled, beta features will be hidden. Your existing meetings remain unaffected.
       </p>
     </div>

@@ -165,7 +165,7 @@ export default function AnalyticsConsentSwitch() {
           description={isProcessing ? 'Updating...' : 'Off unless you choose to enable it'}
           control={
             <div className="flex items-center gap-2">
-              {isProcessing && <Loader2 className="w-4 h-4 animate-spin text-gray-500" />}
+              {isProcessing && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
               <Switch
                 checked={isAnalyticsOptedIn}
                 onCheckedChange={handleToggle}
@@ -182,7 +182,7 @@ export default function AnalyticsConsentSwitch() {
             align="start"
           >
             <div className="flex items-center gap-2">
-              <code className="text-xs text-gray-700 bg-white px-2 py-1 rounded border border-gray-300 font-mono flex-1 truncate">
+              <code className="text-xs text-foreground bg-background px-2 py-1 rounded border border-border font-mono flex-1 truncate">
                 {userId}
               </code>
               <Button
@@ -210,14 +210,14 @@ export default function AnalyticsConsentSwitch() {
       </SettingsGroup>
 
       <div className="flex items-start gap-2 mt-3">
-        <Info className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-        <div className="text-xs text-gray-500">
+        <Info className="w-4 h-4 text-muted-foreground mt-0.5 flex-shrink-0" />
+        <div className="text-xs text-muted-foreground">
           <p className="mb-1">
             Your meetings, transcripts, and recordings remain completely private and local.
           </p>
           <button
             onClick={handlePrivacyPolicyClick}
-            className="text-gray-600 hover:text-gray-800 underline hover:no-underline"
+            className="text-muted-foreground hover:text-foreground underline hover:no-underline"
           >
             View Privacy Policy
           </button>

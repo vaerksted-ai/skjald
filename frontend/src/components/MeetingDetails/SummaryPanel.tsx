@@ -46,7 +46,7 @@ export function SummaryPanel({
   getSummaryStatusMessage,
 }: SummaryPanelProps) {
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-white overflow-hidden">
+    <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden">
       <div className="relative pl-[74px] pr-24 pt-6 pb-4 shrink-0">
         <EditableTitle
           title={meetingTitle}
@@ -55,7 +55,7 @@ export function SummaryPanel({
           onFinishEditing={onFinishEditTitle}
           onChange={onTitleChange}
         />
-        <div className="pointer-events-none absolute left-0 right-0 top-full h-8 z-10 bg-gradient-to-b from-white to-transparent" />
+        <div className="pointer-events-none absolute left-0 right-0 top-full h-8 z-10 bg-gradient-to-b from-card to-transparent" />
       </div>
       <div className="flex-1 overflow-y-auto min-h-0">
         <div className="p-6 w-full">

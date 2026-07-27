@@ -253,7 +253,7 @@ export default function DictationHudPage() {
   const meetingBadgeVisible = meetingState !== null && (meetingFlashing || meetingPinned || hovered)
 
   const meetingBadgeColor =
-    meetingState === 'recording' ? 'bg-red-500' : meetingState === 'complete' ? 'bg-green-500' : 'bg-black/80'
+    meetingState === 'recording' ? 'bg-red-500' : meetingState === 'complete' ? 'bg-green-500' : 'bg-primary/80'
 
   const meetingBadgeLabel =
     meetingState === 'recording'
@@ -266,11 +266,11 @@ export default function DictationHudPage() {
     <div
       aria-label={meetingBadgeLabel}
       className={`flex items-center justify-center overflow-hidden rounded-full shadow-lg transition-all duration-200 ease-out ${
-        meetingBadgeVisible ? `h-7 w-7 ${meetingBadgeColor}` : 'h-0 w-0 bg-black/0'
+        meetingBadgeVisible ? `h-7 w-7 ${meetingBadgeColor}` : 'h-0 w-0 bg-primary/0'
       }`}
     >
       <span
-        className={`flex items-center justify-center text-white transition-opacity duration-150 ease-out ${
+        className={`flex items-center justify-center text-primary-foreground transition-opacity duration-150 ease-out ${
           meetingBadgeVisible ? 'opacity-100 delay-100' : 'opacity-0'
         }`}
       >
@@ -381,7 +381,7 @@ export default function DictationHudPage() {
                 key={option.code}
                 type="button"
                 onClick={() => handleSelectLanguage(option.code)}
-                className="flex items-center justify-between gap-3 whitespace-nowrap rounded-full bg-black/80 px-3 py-1.5 text-xs font-medium text-white shadow-lg transition-colors hover:bg-black/90"
+                className="flex items-center justify-between gap-3 whitespace-nowrap rounded-full bg-primary/80 px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg transition-colors hover:bg-primary/90"
               >
                 <span>{option.name}</span>
                 {dictationLanguage === option.code && <Check className="h-3 w-3 shrink-0" />}
@@ -408,8 +408,8 @@ export default function DictationHudPage() {
                 }}
                 aria-label="Change dictation language"
                 aria-expanded={pickerOpen}
-                className={`flex items-center justify-center overflow-hidden rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
-                  hovered ? 'h-7 w-7 bg-black/80' : 'h-0 w-0 bg-black/0'
+                className={`flex items-center justify-center overflow-hidden rounded-full text-primary-foreground shadow-lg transition-all duration-200 ease-out ${
+                  hovered ? 'h-7 w-7 bg-primary/80' : 'h-0 w-0 bg-primary/0'
                 }`}
               >
                 <span
@@ -429,8 +429,8 @@ export default function DictationHudPage() {
                 type="button"
                 onClick={handleStart}
                 aria-label="Start dictation"
-                className={`flex items-center justify-center rounded-full text-white shadow-lg transition-all duration-200 ease-out ${
-                  hovered ? 'h-7 w-7 bg-black/80' : 'h-1.5 w-8 bg-black/40'
+                className={`flex items-center justify-center rounded-full text-primary-foreground shadow-lg transition-all duration-200 ease-out ${
+                  hovered ? 'h-7 w-7 bg-primary/80' : 'h-1.5 w-8 bg-primary/40'
                 }`}
               >
                 <Mic
@@ -453,8 +453,8 @@ export default function DictationHudPage() {
             setHovered(false)
             handlePointerLeave()
           }}
-          className={`pointer-events-auto flex items-center rounded-full bg-black/80 px-2 py-2 text-white shadow-lg transition-all duration-200 ease-out ${
-            isListening ? 'cursor-pointer hover:bg-black/90' : ''
+          className={`pointer-events-auto flex items-center rounded-full bg-primary/80 px-2 py-2 text-primary-foreground shadow-lg transition-all duration-200 ease-out ${
+            isListening ? 'cursor-pointer hover:bg-primary/90' : ''
           } ${meetingBadgeVisible ? 'gap-1.5' : 'gap-0'}`}
         >
           <div className="flex items-center gap-1.5">
@@ -465,12 +465,12 @@ export default function DictationHudPage() {
               </>
             ) : (
               <>
-                <Mic className="h-4 w-4 shrink-0 text-gray-200" />
+                <Mic className="h-4 w-4 shrink-0 text-primary-foreground" />
                 <div className="flex h-5 items-end gap-1">
                   {levels.map((level, i) => (
                     <span
                       key={i}
-                      className="w-1 rounded-full bg-gray-200 transition-[height] duration-75 ease-out"
+                      className="w-1 rounded-full bg-primary-foreground transition-[height] duration-75 ease-out"
                       style={{ height: `${Math.max(2, Math.round(level * 20))}px` }}
                     />
                   ))}
@@ -482,7 +482,7 @@ export default function DictationHudPage() {
                   type="button"
                   onClick={handleStop}
                   aria-label="Stop dictation"
-                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/20 hover:text-white"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-primary-foreground/70 transition-colors hover:bg-primary-foreground/20 hover:text-primary-foreground"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
