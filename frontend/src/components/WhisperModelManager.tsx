@@ -20,13 +20,15 @@ interface ModelManagerProps {
   onModelSelect?: (modelName: string) => void;
   className?: string;
   autoSave?: boolean;
+  extraAdvancedContent?: React.ReactNode;
 }
 
 export function ModelManager({
   selectedModel,
   onModelSelect,
   className = '',
-  autoSave = false
+  autoSave = false,
+  extraAdvancedContent
 }: ModelManagerProps) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -421,10 +423,10 @@ export function ModelManager({
     );
   }
 
-  const basicModelNames = ["small", "medium-q5_0", "large-v3-q5_0", "large-v3-turbo", "large-v3"];
-  const basicModels = models.filter(m => basicModelNames.includes(m.name))
-    .sort((a, b) => basicModelNames.indexOf(a.name) - basicModelNames.indexOf(b.name));
-  const advancedModels = models.filter(m => !basicModelNames.includes(m.name));
+  const primaryModelNames = ["large-v3-turbo"];
+  const basicModels = models.filter(m => primaryModelNames.includes(m.name))
+    .sort((a, b) => primaryModelNames.indexOf(a.name) - primaryModelNames.indexOf(b.name));
+  const advancedModels = models.filter(m => !primaryModelNames.includes(m.name));
 
   return (
     <div className={`space-y-3 ${className}`}>
@@ -454,7 +456,7 @@ export function ModelManager({
       </div>
 
       {/* Advanced Models */}
-      {advancedModels.length > 0 && (
+      {(advancedModels.length > 0 || extraAdvancedContent) && (
         <Accordion type="single" collapsible className="w-full">
           <AccordionItem value="advanced-models">
             <AccordionTrigger>
@@ -481,6 +483,14 @@ export function ModelManager({
                   />
                 ))}
               </div>
+              {extraAdvancedContent && (
+                <div className="space-y-3 pt-4 mt-4 border-t border-border">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    Parakeet Models
+                  </p>
+                  {extraAdvancedContent}
+                </div>
+              )}
             </AccordionContent>
           </AccordionItem>
         </Accordion>
