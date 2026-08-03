@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { useSidebar } from './Sidebar/SidebarProvider';
 import { invoke } from '@tauri-apps/api/core';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { useOllamaDownload } from '@/contexts/OllamaDownloadContext';
 import { BuiltInModelManager } from '@/components/BuiltInModelManager';
 import { Input } from '@/components/ui/input';
@@ -1306,20 +1308,25 @@ export function ModelSettingsModal({
                     </AlertDescription>
                   </Alert>
                 ) : (
-                  <div className="grid gap-4">
+                  <div className="rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden">
                     {filteredModels.map((model) => {
                       const progress = getProgress(model.name);
                       const modelIsDownloading = isDownloading(model.name);
+                      const isSelected = modelConfig.model === model.name;
 
                       return (
-                        <div
+                        <motion.div
                           key={model.id}
+                          initial={{ opacity: 0, y: 5 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.2 }}
                           className={cn(
-                            'bg-card p-2 m-0 rounded-md border transition-colors',
-                            modelConfig.model === model.name
-                              ? 'ring-1 ring-blue-500 border-blue-500 background-blue-100'
-                              : 'hover:bg-muted/50',
-                            !modelIsDownloading && 'cursor-pointer'
+                            'group px-4 py-3 transition-colors',
+                            isSelected
+                              ? 'bg-background'
+                              : !modelIsDownloading
+                                ? 'cursor-pointer hover:bg-background/60'
+                                : ''
                           )}
                           onClick={() => {
                             if (!modelIsDownloading) {
@@ -1327,28 +1334,37 @@ export function ModelSettingsModal({
                             }
                           }}
                         >
-                          <div>
-                            <b className="font-bold">{model.name}&nbsp;</b>
-                            <span className="text-muted-foreground">with a size of </span>
-                            <span className="font-mono font-bold text-sm">{model.size}</span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-lg leading-none">🦙</span>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="text-sm font-medium text-foreground">{model.name}</h3>
+                              </div>
+                              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                {model.size}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-shrink-0 items-center gap-2">
+                              {isSelected && (
+                                <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
+                                  Selected
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           {/* Progress bar for downloading models */}
                           {modelIsDownloading && progress !== undefined && (
-                            <div className="mt-3 pt-3 border-t border-border">
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-sm font-medium text-blue-600">Downloading...</span>
-                                <span className="text-sm font-semibold text-blue-600">{Math.round(progress)}%</span>
-                              </div>
-                              <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full transition-all duration-300"
-                                  style={{ width: `${progress}%` }}
-                                />
-                              </div>
+                            <div className="mt-2 flex items-center gap-2 pl-7">
+                              <Progress value={progress} className="h-1.5 flex-1" />
+                              <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
+                                {Math.round(progress)}%
+                              </span>
                             </div>
                           )}
-                        </div>
+                        </motion.div>
                       );
                     })}
                   </div>

@@ -235,6 +235,16 @@ async fn run_dispatcher<R: Runtime>(
     tokio::pin!(guard_sleep);
     let mut guard_active = false;
 
+    // Debounces capture finalization: `held` briefly bounces through empty mid-gesture
+    // both from ordinary human key timing and, notably, because Windows injects a
+    // synthetic Ctrl press+release around every physical Windows-key press (a legacy
+    // compatibility shim so Ctrl+Esc-only software still opens the Start Menu). Without
+    // this, a two-key capture like Ctrl+Win finalizes on whichever key's release happens
+    // to make `held` empty first, instead of the whole chord.
+    let capture_settle = sleep(Duration::from_secs(3600));
+    tokio::pin!(capture_settle);
+    let mut capture_settle_active = false;
+
     loop {
         tokio::select! {
             biased;
@@ -254,6 +264,7 @@ async fn run_dispatcher<R: Runtime>(
                         });
                         mode = Mode::Idle;
                         guard_active = false;
+                        capture_settle_active = false;
                         held.clear();
                         let _ = ack.send(());
                     }
@@ -265,6 +276,7 @@ async fn run_dispatcher<R: Runtime>(
                         };
                         info!("Dictation: capture finished, commit={} result={:?}", commit, result);
                         capture = None;
+                        capture_settle_active = false;
                         held.clear();
                         let _ = reply.send(result.map(|set| as_chord(&set)));
                     }
@@ -292,15 +304,24 @@ async fn run_dispatcher<R: Runtime>(
                     for k in &held {
                         cap.peak.insert(k.clone());
                     }
-                    if held.is_empty() && !cap.peak.is_empty() {
-                        cap.last_finalized = Some(cap.peak.clone());
-                        let chord = as_chord(&cap.peak);
-                        let _ = app.emit(
-                            "dictation-capture-update",
-                            serde_json::json!({ "keys": chord.keys, "finalized": true }),
-                        );
-                        cap.peak.clear();
+                    if held.is_empty() {
+                        if !cap.peak.is_empty() {
+                            // Don't finalize the instant everything releases: arm a short
+                            // settle timer instead, so a new key arriving within it (e.g.
+                            // the real Super press right after a phantom Ctrl blip) keeps
+                            // accumulating into the same chord rather than starting over.
+                            capture_settle
+                                .as_mut()
+                                .reset(Instant::now() + Duration::from_millis(200));
+                            capture_settle_active = true;
+                            let chord = as_chord(&cap.peak);
+                            let _ = app.emit(
+                                "dictation-capture-update",
+                                serde_json::json!({ "keys": chord.keys, "finalized": false }),
+                            );
+                        }
                     } else {
+                        capture_settle_active = false;
                         let chord = as_chord(&held);
                         let _ = app.emit(
                             "dictation-capture-update",
@@ -362,6 +383,22 @@ async fn run_dispatcher<R: Runtime>(
                 if mode == Mode::Guarding && held == hold_chord {
                     mode = Mode::HoldListening;
                     spawn_pressed(&app);
+                }
+            }
+
+            () = &mut capture_settle, if capture_settle_active => {
+                capture_settle_active = false;
+                if let Some(cap) = capture.as_mut() {
+                    if !cap.peak.is_empty() {
+                        cap.last_finalized = Some(cap.peak.clone());
+                        let chord = as_chord(&cap.peak);
+                        info!("Dictation: capture settled, finalizing on {:?}", chord.keys);
+                        let _ = app.emit(
+                            "dictation-capture-update",
+                            serde_json::json!({ "keys": chord.keys, "finalized": true }),
+                        );
+                        cap.peak.clear();
+                    }
                 }
             }
         }
