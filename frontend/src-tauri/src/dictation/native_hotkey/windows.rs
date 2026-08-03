@@ -40,20 +40,21 @@ static KEY_SENDER: Mutex<Option<mpsc::UnboundedSender<RawKeyEvent>>> = Mutex::ne
 /// tell whether a press/release is a real state change worth forwarding.
 static HELD_TOKENS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
-/// Every virtual key the listener classifies, paired with the token it maps to - both
-/// the left/right variant of a modifier map to the same token (see the module doc
-/// comment on the shared vocabulary). Reused by `spawn_reconciler` to poll physical
-/// key state directly.
-const TRACKED_KEYS: &[(VIRTUAL_KEY, &str)] = &[
-    (VK_LCONTROL, "Control"),
-    (VK_RCONTROL, "Control"),
-    (VK_LWIN, "Super"),
-    (VK_RWIN, "Super"),
-    (VK_LSHIFT, "Shift"),
-    (VK_RSHIFT, "Shift"),
-    (VK_LMENU, "Alt"),
-    (VK_RMENU, "Alt"),
-    (VK_SPACE, "Space"),
+/// Every token the listener tracks, paired with all the virtual keys that count as
+/// that token being held (both the left/right variant of a modifier count - see the
+/// module doc comment on the shared vocabulary). Grouped by token rather than
+/// flattened to one row per VK: polling each L/R variant separately and forwarding
+/// its own state as if it alone controlled the shared token meant that, with only one
+/// physical side of a pair held, the other (unpressed) variant's poll would
+/// immediately "release" the token again - a lone, perfectly steady Ctrl hold
+/// self-oscillated pressed/released every ~75ms forever. A token counts as held iff
+/// *any* of its variants is currently down.
+const TRACKED_KEYS: &[(&str, &[VIRTUAL_KEY])] = &[
+    ("Control", &[VK_LCONTROL, VK_RCONTROL]),
+    ("Super", &[VK_LWIN, VK_RWIN]),
+    ("Shift", &[VK_LSHIFT, VK_RSHIFT]),
+    ("Alt", &[VK_LMENU, VK_RMENU]),
+    ("Space", &[VK_SPACE]),
 ];
 
 fn classify_vk(vk: u16) -> Option<&'static str> {
@@ -133,8 +134,10 @@ fn spawn_reconciler() {
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_millis(75));
         for entry in TRACKED_KEYS {
-            let (vk, token) = *entry;
-            let down = unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 };
+            let (token, vks) = *entry;
+            let down = vks
+                .iter()
+                .any(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) as u16 & 0x8000 != 0 });
             update_and_send(token, down);
         }
     });
