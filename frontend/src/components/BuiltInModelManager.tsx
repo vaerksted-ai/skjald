@@ -3,10 +3,12 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Progress } from '@/components/ui/progress';
 import { cn } from '@/lib/utils';
-import { Download, RefreshCw, BadgeAlert, Trash2 } from 'lucide-react';
+import { RefreshCw, BadgeAlert, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatSummaryModelSizeLabelFromMb } from '@/lib/onboarding-summary-model';
 
@@ -283,8 +285,8 @@ export function BuiltInModelManager({
 
       <div
         className={cn(
-          'grid gap-4',
-          layout === 'dialog' && 'max-h-[50vh] overflow-y-auto pr-2 pb-2'
+          'rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden',
+          layout === 'dialog' && 'max-h-[50vh] overflow-y-auto'
         )}
       >
         {models.map((model) => {
@@ -295,19 +297,21 @@ export function BuiltInModelManager({
           const isNotDownloaded = model.status.type === 'not_downloaded';
           const isCorrupted = model.status.type === 'corrupted';
           const isError = model.status.type === 'error';
+          const isSelected = selectedModel === model.name;
 
           return (
-            <div
+            <motion.div
               key={model.name}
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
               className={cn(
-                'p-4 rounded-lg border transition-colors',
-                modelIsDownloading
-                  ? 'bg-card border-border'
-                  : 'bg-card',
-                selectedModel === model.name
-                  ? 'ring-2 ring-ring border-ring'
-                  : 'border-border hover:border-border',
-                isAvailable && !modelIsDownloading && 'cursor-pointer'
+                'group px-4 py-3 transition-colors',
+                isSelected && isAvailable
+                  ? 'bg-background'
+                  : isAvailable && !modelIsDownloading
+                    ? 'cursor-pointer hover:bg-background/60'
+                    : ''
               )}
               onClick={() => {
                 if (isAvailable && !modelIsDownloading) {
@@ -315,24 +319,12 @@ export function BuiltInModelManager({
                 }
               }}
             >
-            <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex items-center gap-3">
+                <span className="text-lg leading-none">🧠</span>
+
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="min-w-0 break-words text-base font-bold leading-snug text-foreground">{model.display_name || model.name}</span>
-                    {isAvailable && (
-                      <>
-                        <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-green-600">
-                          <span className="h-2 w-2 rounded-full bg-green-600"></span>
-                          Ready
-                        </span>
-                        {selectedModel === model.name && (
-                          <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                            Selected
-                          </span>
-                        )}
-                      </>
-                    )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-medium text-foreground">{model.display_name || model.name}</h3>
                     {isCorrupted && (
                       <span className="flex shrink-0 items-center gap-1 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
                         <BadgeAlert className="h-3 w-3" />
@@ -345,145 +337,119 @@ export function BuiltInModelManager({
                       </span>
                     )}
                   </div>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {model.description && `${model.description} • `}
+                    {formatSummaryModelSizeLabelFromMb(model.size_mb)} • {model.context_size} tokens
+                  </p>
+                  {(isError || isCorrupted) && (
+                    <p className="mt-1 text-xs text-red-600">
+                      {isError && typeof model.status === 'object' && 'Error' in model.status
+                        ? (model.status as any).Error
+                        : 'File is corrupted. Retry download or delete.'}
+                    </p>
+                  )}
                 </div>
-                <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:ml-4 sm:w-auto sm:justify-end">
-                  {/* Not Downloaded - Show Download button */}
+
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  {isSelected && isAvailable && (
+                    <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
+                      Selected
+                    </span>
+                  )}
+
+                  {isAvailable && !modelIsDownloading && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteModel(model.name);
+                      }}
+                      className="p-1 text-muted-foreground opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100"
+                      title="Delete model to free up space"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+
                   {isNotDownloaded && !modelIsDownloading && (
                     <Button
-                      variant="outline"
                       size="sm"
-                      className="min-w-[100px]"
+                      variant="outline"
                       onClick={(e) => {
                         e.stopPropagation();
                         downloadModel(model.name);
                       }}
                     >
-                      <Download className="mr-2 h-4 w-4" />
                       Download
                     </Button>
                   )}
-                  {/* Downloading - Show Cancel button */}
-                  {modelIsDownloading && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="min-w-[100px]"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        cancelDownload(model.name);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                  )}
-                  {/* Error - Show Retry button */}
+
                   {isError && !modelIsDownloading && (
                     <Button
-                      variant="outline"
                       size="sm"
-                      className="min-w-[100px]"
+                      variant="outline"
                       onClick={(e) => {
                         e.stopPropagation();
                         downloadModel(model.name);
                       }}
                     >
-                      <RefreshCw className="mr-2 h-4 w-4" />
                       Retry
                     </Button>
                   )}
-                  {/* Corrupted - Show both Retry and Delete buttons */}
+
                   {isCorrupted && !modelIsDownloading && (
-                    <>
+                    <div className="flex gap-2">
                       <Button
-                        variant="outline"
                         size="sm"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          downloadModel(model.name);
-                        }}
-                      >
-                        <RefreshCw className="mr-2 h-4 w-4" />
-                        Retry
-                      </Button>
-                      <Button
                         variant="outline"
-                        size="sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           deleteModel(model.name);
                         }}
                       >
-                        <Trash2 className="mr-2 h-4 w-4" />
                         Delete
                       </Button>
-                    </>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          downloadModel(model.name);
+                        }}
+                      >
+                        Re-download
+                      </Button>
+                    </div>
                   )}
-                  {/* Available - Show small trash icon (only if not currently selected) */}
-                  {isAvailable && !modelIsDownloading && selectedModel !== model.name && (
-                    <button
-                      className="p-2 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-red-600"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteModel(model.name);
-                      }}
-                      title="Delete model"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="text-sm text-muted-foreground">
-                {model.description && (
-                  <p className="mb-1">{model.description}</p>
-                )}
-                {(isError || isCorrupted) && (
-                  <p className="mb-1 text-xs text-red-600">
-                    {isError && typeof model.status === 'object' && 'Error' in model.status
-                      ? (model.status as any).Error
-                      : isCorrupted
-                      ? 'File is corrupted. Retry download or delete.'
-                      : 'An error occurred'}
-                  </p>
-                )}
-                <div className="text-xs text-muted-foreground">
-                  <span>{formatSummaryModelSizeLabelFromMb(model.size_mb)} • {model.context_size} tokens</span>
-                </div>
                 </div>
               </div>
 
-              {/* Download progress bar */}
+              {/* Download progress */}
               {modelIsDownloading && progress !== undefined && (
-                <div className="mt-3 pt-3 border-t border-border">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium text-foreground">Downloading...</span>
-                    <span className="text-sm font-semibold text-foreground">
+                <div className="mt-2 pl-7">
+                  <div className="flex items-center gap-2">
+                    <Progress value={progress} className="h-1.5 flex-1" />
+                    <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
                       {Math.round(progress)}%
                     </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cancelDownload(model.name);
+                      }}
+                      className="flex-shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-red-600"
+                    >
+                      Cancel
+                    </button>
                   </div>
-                  <div className="text-sm text-muted-foreground mb-2">
-                    {progressInfo?.totalMb > 0 ? (
-                      <>
-                        {progressInfo.downloadedMb.toFixed(1)} MiB / {progressInfo.totalMb.toFixed(1)} MiB
-                        {progressInfo.speedMbps > 0 && (
-                          <span className="ml-2 text-muted-foreground">
-                            ({progressInfo.speedMbps.toFixed(1)} MiB/s)
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <span>{formatSummaryModelSizeLabelFromMb(model.size_mb)}</span>
-                    )}
-                  </div>
-                  <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-primary to-primary rounded-full transition-all duration-300"
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
+                  {progressInfo?.totalMb > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {progressInfo.downloadedMb.toFixed(1)} MiB / {progressInfo.totalMb.toFixed(1)} MiB
+                      {progressInfo.speedMbps > 0 && ` (${progressInfo.speedMbps.toFixed(1)} MiB/s)`}
+                    </p>
+                  )}
                 </div>
               )}
-            </div>
+            </motion.div>
           );
         })}
       </div>

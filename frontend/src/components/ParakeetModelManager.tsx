@@ -366,7 +366,6 @@ export function ParakeetModelManager({
           <ModelCard
             model={recommendedModel}
             isSelected={selectedModel === recommendedModel.name}
-            isRecommended={true}
             onSelect={() => {
               if (recommendedModel.status === 'Available') {
                 selectModel(recommendedModel.name);
@@ -385,7 +384,6 @@ export function ParakeetModelManager({
             key={model.name}
             model={model}
             isSelected={selectedModel === model.name}
-            isRecommended={false}
             onSelect={() => {
               if (model.status === 'Available') {
                 selectModel(model.name);
@@ -417,7 +415,6 @@ export function ParakeetModelManager({
 interface ModelCardProps {
   model: ParakeetModelInfo;
   isSelected: boolean;
-  isRecommended: boolean;
   onSelect: () => void;
   onDownload: () => void;
   onCancel: () => void;
@@ -428,7 +425,6 @@ interface ModelCardProps {
 function ModelCard({
   model,
   isSelected,
-  isRecommended,
   onSelect,
   onDownload,
   onCancel,
@@ -469,11 +465,6 @@ function ModelCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-sm font-medium text-foreground">{displayName}</h3>
-            {isRecommended && (
-              <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                Recommended
-              </span>
-            )}
           </div>
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
             {tagline} • {formatFileSize(model.size_mb)}
