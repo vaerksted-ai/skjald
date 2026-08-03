@@ -287,6 +287,16 @@ fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
             let _ = window.hide();
         }
     }
+    // Unlike the dictation-driven show/hide paths (`show_idle`/`show_listening`/`hide`),
+    // `set_meeting_hud_active` can flip this window's visibility without ever emitting a
+    // `dictation-hud-state` event - dictation can stay idle for a meeting's entire
+    // recording. That means the frontend's own passthrough reset (tied to the
+    // idle/non-idle DOM identity change in page.tsx) never fires here. If the cursor
+    // happened to be over the HUD when the click-through watcher last disabled
+    // `ignore_cursor_events`, it would stay disabled - silently swallowing clicks across
+    // the window's mostly-invisible bounds next time it's shown - until dictation was
+    // used. Force the safe default back on every reconciliation instead.
+    restore_passthrough(app);
 }
 
 /// Shows the HUD in its neutral "idle" state - used when the "always show HUD" preference
