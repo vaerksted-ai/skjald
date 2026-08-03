@@ -60,6 +60,7 @@ pub mod state;
 pub mod summary;
 #[cfg(test)]
 pub mod test_support;
+pub mod transcript_language_preferences;
 pub mod tray;
 pub mod utils;
 pub mod webhooks;
@@ -777,6 +778,9 @@ pub fn run() {
             audio::recording_preferences::get_audio_backend_info,
             // Language preference commands
             set_language_preference,
+            transcript_language_preferences::get_transcript_language_preferences,
+            transcript_language_preferences::set_transcript_default_language,
+            transcript_language_preferences::set_transcript_quick_select_languages,
             // Notification system commands
             notifications::commands::get_notification_settings,
             notifications::commands::set_notification_settings,

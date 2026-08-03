@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { RecordingControls } from '@/components/RecordingControls';
+import { TranscriptionLanguageSelector } from '@/components/TranscriptionLanguageSelector';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
@@ -345,7 +346,8 @@ export default function Home() {
                   marginLeft: sidebarCollapsed ? '4rem' : '16rem'
                 }}
               >
-                <div className="w-2/3 max-w-[750px] flex justify-center">
+                <div className="w-2/3 max-w-[750px] flex items-center justify-center gap-3">
+                  {!isRecording && <TranscriptionLanguageSelector />}
                   <RecordingControls
                     isRecording={recordingState.isRecording}
                     onRecordingStop={(callApi = true) => handleRecordingStop(callApi)}

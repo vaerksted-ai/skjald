@@ -39,7 +39,13 @@ import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
+import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
+import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
+
+function transcriptLanguageName(code: string): string {
+  return WHISPER_LANGUAGES.find((lang) => lang.code === code)?.name || code;
+}
 
 interface MeetingOptionsMenuProps {
   // Transcript
@@ -107,6 +113,9 @@ export function MeetingOptionsMenu({
 }: MeetingOptionsMenuProps) {
   const { betaFeatures } = useConfig();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
+  const [retranscribeLanguage, setRetranscribeLanguage] = useState<string | undefined>(undefined);
+  const { default_language: retranscribeDefaultLanguage, quick_select_languages: retranscribeQuickLanguages } =
+    useTranscriptLanguagePreferences();
   const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
     useSummaryGenerationTrigger({ modelConfig, onGenerateSummary, customPrompt, onOpenModelSettings });
   const { isProcessing: isRerunningDiarization, rerun: rerunDiarization } = useRerunDiarization({
@@ -260,20 +269,46 @@ export function MeetingOptionsMenu({
               </DropdownMenuItem>
 
               {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
-                <DropdownMenuItem
-                  onClick={() => {
-                    Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-                    setShowRetranscribeDialog(true);
-                  }}
-                  disabled={isRerunningDiarization}
-                >
-                  {isRerunningDiarization ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4" />
-                  )}
-                  {isRerunningDiarization ? 'Identifying speakers…' : 'Retranscribe'}
-                </DropdownMenuItem>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger disabled={isRerunningDiarization}>
+                    {isRerunningDiarization ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                    {isRerunningDiarization ? 'Identifying speakers…' : 'Retranscribe'}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                    {[
+                      'auto',
+                      ...[retranscribeDefaultLanguage, ...retranscribeQuickLanguages].filter(
+                        (code, index, all) =>
+                          code && code !== 'auto' && code !== 'auto-translate' && all.indexOf(code) === index
+                      ),
+                    ].map((code) => (
+                      <DropdownMenuItem
+                        key={code}
+                        onClick={() => {
+                          Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+                          setRetranscribeLanguage(code);
+                          setShowRetranscribeDialog(true);
+                        }}
+                      >
+                        {code === 'auto' ? 'Auto-detect' : transcriptLanguageName(code)}
+                      </DropdownMenuItem>
+                    ))}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => {
+                        Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+                        setRetranscribeLanguage(undefined);
+                        setShowRetranscribeDialog(true);
+                      }}
+                    >
+                      Choose model &amp; more languages…
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
               )}
 
               <DropdownMenuItem
@@ -308,6 +343,7 @@ export function MeetingOptionsMenu({
           meetingId={meetingId}
           meetingFolderPath={meetingFolderPath}
           onComplete={handleRetranscribeComplete}
+          initialLanguage={retranscribeLanguage}
         />
       )}
 

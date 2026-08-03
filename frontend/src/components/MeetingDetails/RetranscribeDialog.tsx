@@ -20,7 +20,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
-import { LANGUAGES } from '@/constants/languages';
+import { WHISPER_LANGUAGES, sortLanguagesWithPriority } from '@/components/LanguageSelection';
+import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import Analytics from '@/lib/analytics';
 
@@ -30,6 +31,10 @@ interface RetranscribeDialogProps {
   meetingId: string;
   meetingFolderPath: string | null;
   onComplete?: () => void;
+  // Pre-selects the language when the dialog opens (e.g. picked from the Retranscribe
+  // quick-select submenu in MeetingOptionsMenu) instead of falling back to the app's
+  // currently active transcription language.
+  initialLanguage?: string | null;
 }
 
 interface RetranscriptionProgress {
@@ -57,12 +62,15 @@ export function RetranscribeDialog({
   meetingId,
   meetingFolderPath,
   onComplete,
+  initialLanguage,
 }: RetranscribeDialogProps) {
   const { selectedLanguage, transcriptModelConfig } = useConfig();
+  const { default_language: defaultLanguage, quick_select_languages: quickSelectLanguages } =
+    useTranscriptLanguagePreferences();
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState<RetranscriptionProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedLang, setSelectedLang] = useState(selectedLanguage || 'auto');
+  const [selectedLang, setSelectedLang] = useState(initialLanguage ?? selectedLanguage ?? 'auto');
 
   // Use centralized model fetching hook
   const {
@@ -111,12 +119,12 @@ export function RetranscribeDialog({
       setIsProcessing(false);
       setProgress(null);
       setError(null);
-      setSelectedLang(selectedLanguage || 'auto');
+      setSelectedLang(initialLanguage ?? selectedLanguage ?? 'auto');
 
       // Fetch available models using centralized hook
       fetchModels();
     }
-  }, [open, selectedLanguage, transcriptModelConfig, fetchModels]);
+  }, [open, initialLanguage, selectedLanguage, transcriptModelConfig, fetchModels]);
 
   // Listen for retranscription events
   useEffect(() => {
@@ -264,6 +272,18 @@ export function RetranscribeDialog({
     }
   };
 
+  // Auto/auto-translate stay pinned first (as before), then the default + quick-select
+  // languages from Settings are pinned next so the common choices sit at the top of the
+  // list, with the rest of Whisper's supported languages alphabetically after them.
+  const priorityLanguageCodes = [defaultLanguage, ...quickSelectLanguages].filter(Boolean);
+  const languageOptions = [
+    ...WHISPER_LANGUAGES.filter((lang) => lang.code === 'auto' || lang.code === 'auto-translate'),
+    ...sortLanguagesWithPriority(
+      WHISPER_LANGUAGES.filter((lang) => lang.code !== 'auto' && lang.code !== 'auto-translate'),
+      priorityLanguageCodes
+    ),
+  ];
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -312,7 +332,7 @@ export function RetranscribeDialog({
                     <SelectValue placeholder="Select language" />
                   </SelectTrigger>
                   <SelectContent className="max-h-60">
-                    {LANGUAGES.map((lang) => (
+                    {languageOptions.map((lang) => (
                       <SelectItem key={lang.code} value={lang.code}>
                         {lang.name}
                       </SelectItem>

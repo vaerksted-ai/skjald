@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
-import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
+import { WHISPER_LANGUAGES, sortLanguagesWithPriority } from '@/components/LanguageSelection';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 
 interface AppPreferences {
@@ -56,14 +56,7 @@ function formatChord(chord: KeyChord | string[]): string {
 const PRIORITY_LANGUAGE_CODES = ['en', 'da'];
 
 function sortLanguagesAlphabetically<T extends { code: string; name: string }>(languages: T[]): T[] {
-  return [...languages].sort((a, b) => {
-    const aIndex = PRIORITY_LANGUAGE_CODES.indexOf(a.code);
-    const bIndex = PRIORITY_LANGUAGE_CODES.indexOf(b.code);
-    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
-    if (aIndex !== -1) return -1;
-    if (bIndex !== -1) return 1;
-    return a.name.localeCompare(b.name);
-  });
+  return sortLanguagesWithPriority(languages, PRIORITY_LANGUAGE_CODES);
 }
 
 // ---- Legacy accelerator capture, kept only for the degraded-mode fallback shortcut. ----

@@ -9,6 +9,22 @@ export interface Language {
   name: string;
 }
 
+// Sorts languages alphabetically by name, except priorityCodes are pinned to the top
+// (in the order given) ahead of everything else.
+export function sortLanguagesWithPriority<T extends { code: string; name: string }>(
+  languages: T[],
+  priorityCodes: string[]
+): T[] {
+  return [...languages].sort((a, b) => {
+    const aIndex = priorityCodes.indexOf(a.code);
+    const bIndex = priorityCodes.indexOf(b.code);
+    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
+    if (aIndex !== -1) return -1;
+    if (bIndex !== -1) return 1;
+    return a.name.localeCompare(b.name);
+  });
+}
+
 // ISO 639-1 language codes supported by Whisper
 export const WHISPER_LANGUAGES: Language[] = [
   { code: 'auto', name: 'Auto Detect (Original Language)' },
