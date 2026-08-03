@@ -76,10 +76,10 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                 </div> */}
                 <div className="space-y-4 pb-6">
                     <div>
-                        <Label className="block text-sm font-medium text-muted-foreground mb-1">
+                        <Label className="block text-sm font-medium text-muted-foreground mb-3">
                             Transcript Model
                         </Label>
-                        <div className="mt-6">
+                        <div>
                             <ModelManager
                                 selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
                                 onModelSelect={handleWhisperModelSelect}
