@@ -226,7 +226,13 @@ export function DictationSettings() {
   useEffect(() => () => cancelCapture('unmount'), [cancelCapture]);
 
   const startCapture = useCallback(async (target: CaptureTarget) => {
-    if (capturingRef.current) return;
+    // Re-clicking a row that's already capturing (including the same one, if it's
+    // stuck) restarts the capture rather than no-oping - this also re-issues
+    // start_shortcut_capture, which resets the native listener's held-keys state, so
+    // it doubles as a self-service way out of a hung capture without needing Escape.
+    if (capturingRef.current) {
+      await invoke('cancel_shortcut_capture', { reason: 'restart' }).catch(() => {});
+    }
     capturingRef.current = target;
     setCapturingTarget(target);
     setLiveKeys([]);
