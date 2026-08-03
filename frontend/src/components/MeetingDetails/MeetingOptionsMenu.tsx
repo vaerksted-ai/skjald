@@ -39,6 +39,7 @@ import { RetranscribeDialog } from './RetranscribeDialog';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
+import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
 import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
@@ -111,9 +112,8 @@ export function MeetingOptionsMenu({
   onLanguageChange,
   languageAutoSubtitle,
 }: MeetingOptionsMenuProps) {
-  const { betaFeatures } = useConfig();
+  const { betaFeatures, transcriptModelConfig } = useConfig();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
-  const [retranscribeLanguage, setRetranscribeLanguage] = useState<string | undefined>(undefined);
   const { default_language: retranscribeDefaultLanguage, quick_select_languages: retranscribeQuickLanguages } =
     useTranscriptLanguagePreferences();
   const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
@@ -135,8 +135,32 @@ export function MeetingOptionsMenu({
     rerunDiarization();
   }, [onRefetchTranscripts, rerunDiarization]);
 
+  const retranscription = useRetranscription({
+    meetingId,
+    meetingFolderPath,
+    onComplete: handleRetranscribeComplete,
+  });
+  const isRetranscribeBusy = retranscription.isProcessing || isRerunningDiarization;
+
   return (
     <TooltipProvider>
+      {retranscription.isProcessing && (
+        <div className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <span>
+            {retranscription.progress
+              ? `${retranscription.progress.message} (${retranscription.progress.progress_percentage}%)`
+              : 'Retranscribing…'}
+          </span>
+          <button
+            type="button"
+            onClick={() => retranscription.cancel()}
+            className="text-xs underline underline-offset-2 hover:text-foreground"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       <DropdownMenu>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -270,13 +294,17 @@ export function MeetingOptionsMenu({
 
               {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
                 <DropdownMenuSub>
-                  <DropdownMenuSubTrigger disabled={isRerunningDiarization}>
-                    {isRerunningDiarization ? (
+                  <DropdownMenuSubTrigger disabled={isRetranscribeBusy}>
+                    {isRetranscribeBusy ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <RefreshCw className="h-4 w-4" />
                     )}
-                    {isRerunningDiarization ? 'Identifying speakers…' : 'Retranscribe'}
+                    {retranscription.isProcessing
+                      ? 'Retranscribing…'
+                      : isRerunningDiarization
+                        ? 'Identifying speakers…'
+                        : 'Retranscribe'}
                   </DropdownMenuSubTrigger>
                   <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
                     {[
@@ -290,8 +318,10 @@ export function MeetingOptionsMenu({
                         key={code}
                         onClick={() => {
                           Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-                          setRetranscribeLanguage(code);
-                          setShowRetranscribeDialog(true);
+                          // Parakeet has no language selection and always auto-detects.
+                          const isParakeet = transcriptModelConfig.provider === 'parakeet';
+                          const language = code === 'auto' || isParakeet ? null : code;
+                          retranscription.start({ language, model: null, provider: null });
                         }}
                       >
                         {code === 'auto' ? 'Auto-detect' : transcriptLanguageName(code)}
@@ -301,7 +331,6 @@ export function MeetingOptionsMenu({
                     <DropdownMenuItem
                       onClick={() => {
                         Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-                        setRetranscribeLanguage(undefined);
                         setShowRetranscribeDialog(true);
                       }}
                     >
@@ -340,10 +369,9 @@ export function MeetingOptionsMenu({
         <RetranscribeDialog
           open={showRetranscribeDialog}
           onOpenChange={setShowRetranscribeDialog}
-          meetingId={meetingId}
           meetingFolderPath={meetingFolderPath}
-          onComplete={handleRetranscribeComplete}
-          initialLanguage={retranscribeLanguage}
+          isProcessing={retranscription.isProcessing}
+          onStart={retranscription.start}
         />
       )}
 

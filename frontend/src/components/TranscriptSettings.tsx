@@ -116,28 +116,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                     <h3 className="text-lg font-semibold text-gray-900">Transcript Settings</h3>
                 </div> */}
                 <div className="space-y-4 pb-6">
-                    <div>
-                        <Label className="block text-sm font-medium text-muted-foreground mb-3">
-                            Transcript Model
-                        </Label>
-                        <div>
-                            <ModelManager
-                                selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
-                                onModelSelect={handleWhisperModelSelect}
-                                autoSave={true}
-                                extraAdvancedContent={
-                                    <ParakeetModelManager
-                                        selectedModel={transcriptModelConfig.provider === 'parakeet' ? transcriptModelConfig.model : undefined}
-                                        onModelSelect={handleParakeetModelSelect}
-                                        autoSave={true}
-                                    />
-                                }
-                            />
-                        </div>
-                    </div>
-
                     {languagePrefs && (
-                        <div className="mt-6">
+                        <div>
                             <SettingsGroup
                                 title="Transcription language"
                                 description="The language new meeting recordings start with, plus any quick-select languages offered from the language picker next to the record button and when retranscribing a meeting. Auto-detect is always available there regardless of this list."
@@ -231,6 +211,26 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                             </SettingsGroup>
                         </div>
                     )}
+
+                    <div>
+                        <Label className="block text-sm font-medium text-muted-foreground mb-3">
+                            Transcript Model
+                        </Label>
+                        <div>
+                            <ModelManager
+                                selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
+                                onModelSelect={handleWhisperModelSelect}
+                                autoSave={true}
+                                extraAdvancedContent={
+                                    <ParakeetModelManager
+                                        selectedModel={transcriptModelConfig.provider === 'parakeet' ? transcriptModelConfig.model : undefined}
+                                        onModelSelect={handleParakeetModelSelect}
+                                        autoSave={true}
+                                    />
+                                }
+                            />
+                        </div>
+                    </div>
 
                     {requiresApiKey && (
                         <div>
