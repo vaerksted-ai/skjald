@@ -625,7 +625,7 @@ async fn run_offline_clustering(
                         }
 
                         if let Some(embedding) =
-                            voiceprint::compute_embedding(&extractor, 16000, &concatenated)
+                            voiceprint::compute_embedding_chunked(&extractor, 16000, &concatenated)
                         {
                             cluster_embeddings.insert(*speaker, embedding);
                         }
