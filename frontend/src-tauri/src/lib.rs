@@ -548,7 +548,7 @@ pub fn run() {
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
                 tauri::async_runtime::spawn(async move {
-                    match database::repositories::meeting::MeetingsRepository::sweep_stale_diarization_status(&pool).await {
+                    match audio::diarization::reconcile_stale_diarization_on_startup(&pool).await {
                         Ok(meeting_ids) if meeting_ids.is_empty() => {}
                         Ok(meeting_ids) => {
                             log::info!(

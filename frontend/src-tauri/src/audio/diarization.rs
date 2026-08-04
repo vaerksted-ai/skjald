@@ -57,7 +57,11 @@ const EMBEDDING_MODEL_FILE: &str = "nemo_en_titanet_small.onnx";
 static DIARIZATION_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 /// RAII guard for DIARIZATION_IN_PROGRESS, mirroring RetranscriptionGuard.
-struct DiarizationGuard;
+/// `pub(crate)` rather than private because it now appears in `run_diarization`'s
+/// public signature -- callers outside this module can't construct one, only
+/// hold/pass the one `start_diarization` or `reconcile_stale_diarization_on_startup`
+/// already acquired.
+pub(crate) struct DiarizationGuard;
 
 impl DiarizationGuard {
     fn acquire() -> Result<Self, String> {
@@ -79,6 +83,31 @@ impl Drop for DiarizationGuard {
 
 pub fn is_diarization_in_progress() -> bool {
     DIARIZATION_IN_PROGRESS.load(Ordering::SeqCst)
+}
+
+/// Reconciles crash-stale `diarization_status = 'running'` rows at startup
+/// (see `MeetingsRepository::sweep_stale_diarization_status`), holding the
+/// single-flight guard for the query's duration so it can never race a
+/// genuinely in-progress *this-session* diarization job into a bogus
+/// `failed`: a row can only be at `running` while some caller holds this same
+/// guard, so holding it here guarantees no such job is concurrently live.
+/// Failing to acquire the guard means a diarization job is already running --
+/// not reachable in practice, since nothing can call `start_diarization`
+/// before app setup returns -- and is treated as "nothing to sweep this run"
+/// rather than an error, since a still-stale row gets swept on the next
+/// app start.
+pub async fn reconcile_stale_diarization_on_startup(
+    pool: &SqlitePool,
+) -> Result<Vec<String>, sqlx::Error> {
+    let _guard = match DiarizationGuard::acquire() {
+        Ok(guard) => guard,
+        Err(_) => {
+            warn!("Skipping startup diarization sweep: a diarization job is already in progress");
+            return Ok(Vec::new());
+        }
+    };
+
+    MeetingsRepository::sweep_stale_diarization_status(pool).await
 }
 
 /// Set once `ensure_diarization_models` has confirmed both models are present
@@ -298,14 +327,17 @@ fn find_best_voice_match<'a>(
     best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
 }
 
-/// Runs diarization for a meeting: acquires the single-flight guard, does the
-/// work, always emits `diarization-complete`/`diarization-error`, and -- since
-/// this is where `diarization_status` actually reaches a terminal value --
-/// dispatches the one and only `transcription.completed` webhook for this
-/// meeting.
-pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<()> {
-    let _guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
-
+/// Runs diarization for a meeting: takes ownership of an already-acquired
+/// single-flight guard (held for the entire call so it releases only once
+/// this job is fully done), does the work, always emits
+/// `diarization-complete`/`diarization-error`, and -- since this is where
+/// `diarization_status` actually reaches a terminal value -- dispatches the
+/// one and only `transcription.completed` webhook for this meeting.
+pub(crate) async fn run_diarization<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+    _guard: DiarizationGuard,
+) -> Result<()> {
     if let Some(app_state) = app.try_state::<AppState>() {
         let pool = app_state.db_manager.pool();
         if let Err(e) =
@@ -930,22 +962,27 @@ async fn run_diarization_inner<R: Runtime>(
 
 // Tauri commands
 
+/// Acquires the single-flight guard atomically before returning, so the
+/// caller can tell -- and the DB/webhook layer can react to -- a collision
+/// with another meeting's in-progress diarization instead of it being
+/// silently dropped forever. The guard is handed to the spawned
+/// `run_diarization` call, which holds it for the job's full lifetime.
 #[tauri::command]
 pub async fn start_diarization<R: Runtime>(
     app: AppHandle<R>,
     meeting_id: String,
 ) -> Result<(), String> {
-    if DIARIZATION_IN_PROGRESS.load(Ordering::SeqCst) {
+    let guard = DiarizationGuard::acquire().map_err(|_| {
         info!(
-            "Diarization already in progress, ignoring request for meeting {}",
+            "Diarization already in progress, rejecting request for meeting {}",
             meeting_id
         );
-        return Ok(());
-    }
+        "Diarization already in progress for another meeting".to_string()
+    })?;
 
     tauri::async_runtime::spawn(async move {
         let meeting_id_for_log = meeting_id.clone();
-        if let Err(e) = run_diarization(app, meeting_id).await {
+        if let Err(e) = run_diarization(app, meeting_id, guard).await {
             error!("Diarization failed for meeting {}: {}", meeting_id_for_log, e);
         }
     });
