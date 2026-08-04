@@ -69,14 +69,18 @@ pub fn spawn_dispatch(pool: SqlitePool, event: WebhookEvent) {
     });
 }
 
-/// Loads a meeting's metadata and transcripts and dispatches the single
+/// Loads a meeting's metadata and transcripts and dispatches the
 /// `transcription.completed` event, for every diarization terminal-state
 /// transition: the two purely-synchronous outcomes `api_save_transcript`
 /// resolves itself (`unavailable`, or `failed` if `start_diarization` never
 /// even managed to spawn), and the real `completed`/`failed` outcomes
 /// `run_diarization` resolves later in the background. A meeting deleted
 /// concurrently (no row found) is a silent no-op -- there's no one left to
-/// notify.
+/// notify. Because those call sites (plus the startup sweep) can race or
+/// otherwise both reach a terminal state for the same meeting, this claims
+/// a one-time dispatch slot via `try_claim_transcription_webhook_dispatch`
+/// before sending anything -- only the first caller for a given meeting
+/// actually dispatches.
 pub async fn dispatch_transcription_completed_webhook(
     pool: &SqlitePool,
     meeting_id: &str,
@@ -105,6 +109,24 @@ pub async fn dispatch_transcription_completed_webhook(
             return;
         }
     };
+
+    match MeetingsRepository::try_claim_transcription_webhook_dispatch(pool, meeting_id).await {
+        Ok(true) => {}
+        Ok(false) => {
+            info!(
+                "Skipping transcription.completed dispatch for meeting {}: already dispatched",
+                meeting_id
+            );
+            return;
+        }
+        Err(e) => {
+            error!(
+                "Failed to claim transcription.completed dispatch for meeting {}: {}",
+                meeting_id, e
+            );
+            return;
+        }
+    }
 
     let speaker_segments = if diarization_status == "completed" {
         load_speaker_segments(pool, &transcripts).await
@@ -345,5 +367,34 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(300)).await;
 
         assert!(receiver.captured().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_second_dispatch_for_the_same_meeting_is_skipped() {
+        // Regression test for PR #27: the synchronous `unavailable` fallback,
+        // `run_diarization`'s own terminal-state dispatch, and the startup
+        // sweep can all call dispatch_transcription_completed_webhook for the
+        // same meeting_id. Only the first should actually deliver anything.
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+
+        insert_meeting(&pool, "meeting-3", "Retried Meeting").await;
+        insert_transcript(&pool, "t1", "meeting-3", "hello", None).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-3", "unavailable").await;
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-3", "completed").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let captured = receiver.captured();
+        assert_eq!(
+            captured.len(),
+            1,
+            "the second dispatch for an already-dispatched meeting must be a no-op"
+        );
+        let body: serde_json::Value = serde_json::from_str(&captured[0].body).unwrap();
+        assert_eq!(body["diarization_status"], "unavailable");
     }
 }

@@ -199,6 +199,31 @@ impl MeetingsRepository {
         Ok(())
     }
 
+    /// Atomically claims the right to dispatch this meeting's
+    /// `transcription.completed` webhook. Diarization can reach a terminal
+    /// state through three independent call sites -- the synchronous
+    /// `unavailable`/guard-collision path in `api_save_transcript`,
+    /// `run_diarization` finishing in the background, and the startup sweep
+    /// reconciling a stale `running` row -- and any of them can fire for the
+    /// same meeting after another already has. Returns `true` only for the
+    /// caller that wins the race (the column was still `NULL`); every other
+    /// caller gets `false` and must not dispatch.
+    pub async fn try_claim_transcription_webhook_dispatch(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<bool, SqlxError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "UPDATE meetings SET transcription_webhook_dispatched_at = ? \
+             WHERE id = ? AND transcription_webhook_dispatched_at IS NULL RETURNING id",
+        )
+        .bind(Utc::now().to_rfc3339())
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await?;
+
+        Ok(!rows.is_empty())
+    }
+
     /// Flips any meeting stuck at `running` to `failed` at app startup,
     /// mirroring `transient_sink::sweep_stale_transient_files` -- covers a
     /// crash/quit mid-diarization so the column can never be silently stuck
@@ -440,5 +465,43 @@ mod tests {
             .unwrap();
 
         assert!(reconciled.is_empty());
+    }
+
+    #[tokio::test]
+    async fn webhook_dispatch_claim_wins_exactly_once_per_meeting() {
+        let pool = test_pool().await;
+        insert_meeting_with_status(&pool, "meeting-1", "completed").await;
+
+        let first =
+            MeetingsRepository::try_claim_transcription_webhook_dispatch(&pool, "meeting-1")
+                .await
+                .unwrap();
+        let second =
+            MeetingsRepository::try_claim_transcription_webhook_dispatch(&pool, "meeting-1")
+                .await
+                .unwrap();
+
+        assert!(first, "the first caller for a meeting must win the claim");
+        assert!(
+            !second,
+            "a later caller for the same meeting must not also win the claim"
+        );
+    }
+
+    #[tokio::test]
+    async fn webhook_dispatch_claim_is_independent_per_meeting() {
+        let pool = test_pool().await;
+        insert_meeting_with_status(&pool, "meeting-a", "completed").await;
+        insert_meeting_with_status(&pool, "meeting-b", "completed").await;
+
+        let a = MeetingsRepository::try_claim_transcription_webhook_dispatch(&pool, "meeting-a")
+            .await
+            .unwrap();
+        let b = MeetingsRepository::try_claim_transcription_webhook_dispatch(&pool, "meeting-b")
+            .await
+            .unwrap();
+
+        assert!(a);
+        assert!(b);
     }
 }

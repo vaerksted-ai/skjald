@@ -331,8 +331,11 @@ fn find_best_voice_match<'a>(
 /// single-flight guard (held for the entire call so it releases only once
 /// this job is fully done), does the work, always emits
 /// `diarization-complete`/`diarization-error`, and -- since this is where
-/// `diarization_status` actually reaches a terminal value -- dispatches the
-/// one and only `transcription.completed` webhook for this meeting.
+/// `diarization_status` actually reaches a terminal value -- dispatches
+/// `transcription.completed` for this meeting. Other call sites (the
+/// synchronous `unavailable`/guard-collision path, the startup sweep) can
+/// also reach a terminal state for the same meeting, so the dispatch itself
+/// is deduped -- see `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
 pub(crate) async fn run_diarization<R: Runtime>(
     app: AppHandle<R>,
     meeting_id: String,
@@ -348,6 +351,11 @@ pub(crate) async fn run_diarization<R: Runtime>(
                 meeting_id, e
             );
         }
+    } else {
+        error!(
+            "AppState not available; cannot set diarization_status = running for meeting {}",
+            meeting_id
+        );
     }
 
     let result = run_diarization_inner(&app, &meeting_id).await;
@@ -369,6 +377,11 @@ pub(crate) async fn run_diarization<R: Runtime>(
                     "completed",
                 )
                 .await;
+            } else {
+                error!(
+                    "AppState not available; cannot dispatch transcription.completed (completed) for meeting {}",
+                    meeting_id
+                );
             }
         }
         Err(e) => {
@@ -389,6 +402,11 @@ pub(crate) async fn run_diarization<R: Runtime>(
                     "failed",
                 )
                 .await;
+            } else {
+                error!(
+                    "AppState not available; cannot set diarization_status = failed or dispatch transcription.completed for meeting {}",
+                    meeting_id
+                );
             }
             let _ = app.emit(
                 "diarization-error",

@@ -20,9 +20,13 @@ pub struct DiarizedSegment {
 /// `unavailable`/`failed` resolved synchronously in `api_save_transcript`, or
 /// `completed`/`failed` resolved later by `run_diarization` once the
 /// background job actually finishes. `speaker_segments` is only populated
-/// when that status is `completed`. There is only ever one
-/// `transcription.completed` event per meeting -- this is it, sent once
-/// diarization reaches a terminal state, not when the transcript was saved.
+/// when that status is `completed`. Several call sites can independently
+/// reach a terminal state for the same meeting (the synchronous fallback,
+/// the background job, the startup sweep), so
+/// `dispatch_transcription_completed_webhook` claims a one-time dispatch
+/// slot per meeting before sending -- callers after the first are a no-op,
+/// which is what makes this "sent once diarization reaches a terminal
+/// state" true rather than just documented.
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionCompletedPayload {
     pub meeting_id: String,
