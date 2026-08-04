@@ -19,6 +19,8 @@ export interface SaveMeetingRequest {
 
 export interface SaveMeetingResponse {
   meeting_id: string;
+  /** pending | running | completed | failed | unavailable -- see api_save_transcript. */
+  diarization_status?: string;
 }
 
 export interface Meeting {

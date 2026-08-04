@@ -57,7 +57,11 @@ const EMBEDDING_MODEL_FILE: &str = "nemo_en_titanet_small.onnx";
 static DIARIZATION_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 
 /// RAII guard for DIARIZATION_IN_PROGRESS, mirroring RetranscriptionGuard.
-struct DiarizationGuard;
+/// `pub(crate)` rather than private because it now appears in `run_diarization`'s
+/// public signature -- callers outside this module can't construct one, only
+/// hold/pass the one `start_diarization` or `reconcile_stale_diarization_on_startup`
+/// already acquired.
+pub(crate) struct DiarizationGuard;
 
 impl DiarizationGuard {
     fn acquire() -> Result<Self, String> {
@@ -79,6 +83,54 @@ impl Drop for DiarizationGuard {
 
 pub fn is_diarization_in_progress() -> bool {
     DIARIZATION_IN_PROGRESS.load(Ordering::SeqCst)
+}
+
+/// Reconciles crash-stale `diarization_status = 'running'` rows at startup
+/// (see `MeetingsRepository::sweep_stale_diarization_status`), holding the
+/// single-flight guard for the query's duration so it can never race a
+/// genuinely in-progress *this-session* diarization job into a bogus
+/// `failed`: a row can only be at `running` while some caller holds this same
+/// guard, so holding it here guarantees no such job is concurrently live.
+/// Failing to acquire the guard means a diarization job is already running --
+/// not reachable in practice, since nothing can call `start_diarization`
+/// before app setup returns -- and is treated as "nothing to sweep this run"
+/// rather than an error, since a still-stale row gets swept on the next
+/// app start.
+pub async fn reconcile_stale_diarization_on_startup(
+    pool: &SqlitePool,
+) -> Result<Vec<String>, sqlx::Error> {
+    let _guard = match DiarizationGuard::acquire() {
+        Ok(guard) => guard,
+        Err(_) => {
+            warn!("Skipping startup diarization sweep: a diarization job is already in progress");
+            return Ok(Vec::new());
+        }
+    };
+
+    MeetingsRepository::sweep_stale_diarization_status(pool).await
+}
+
+/// Set once `ensure_diarization_models` has confirmed both models are present
+/// on disk (freshly downloaded or already there). Checked by `api_save_transcript`
+/// at meeting-save time so a not-yet-downloaded model can resolve a meeting to
+/// `diarization_status = 'unavailable'` immediately instead of spawning a
+/// background job that would only fail once it got there.
+static DIARIZATION_MODELS_READY: AtomicBool = AtomicBool::new(false);
+
+pub fn is_diarization_models_ready() -> bool {
+    DIARIZATION_MODELS_READY.load(Ordering::SeqCst)
+}
+
+/// Best-effort proactive download, called from app startup and (redundantly)
+/// from recording-start so the multi-minute first-run download isn't sitting
+/// on the critical path the first time a meeting actually needs it.
+/// `ensure_diarization_models` itself is idempotent (checks `.exists()` first),
+/// so calling this repeatedly is cheap once models are already on disk.
+pub async fn prefetch_diarization_models<R: Runtime>(app: &AppHandle<R>) {
+    match ensure_diarization_models(app, "__prefetch__").await {
+        Ok(_) => info!("Diarization models ready (prefetch)"),
+        Err(e) => warn!("Diarization model prefetch failed (non-fatal): {}", e),
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,6 +246,8 @@ pub(crate) async fn ensure_diarization_models<R: Runtime>(
         download_file(EMBEDDING_MODEL_URL, &embed_model_path).await?;
     }
 
+    DIARIZATION_MODELS_READY.store(true, Ordering::SeqCst);
+
     Ok((seg_model_path, embed_model_path))
 }
 
@@ -273,10 +327,36 @@ fn find_best_voice_match<'a>(
     best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
 }
 
-/// Runs diarization for a meeting: acquires the single-flight guard, does the
-/// work, and always emits `diarization-complete`/`diarization-error`.
-pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<()> {
-    let _guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
+/// Runs diarization for a meeting: takes ownership of an already-acquired
+/// single-flight guard (held for the entire call so it releases only once
+/// this job is fully done), does the work, always emits
+/// `diarization-complete`/`diarization-error`, and -- since this is where
+/// `diarization_status` actually reaches a terminal value -- dispatches
+/// `transcription.completed` for this meeting. Other call sites (the
+/// synchronous `unavailable`/guard-collision path, the startup sweep) can
+/// also reach a terminal state for the same meeting, so the dispatch itself
+/// is deduped -- see `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
+pub(crate) async fn run_diarization<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+    _guard: DiarizationGuard,
+) -> Result<()> {
+    if let Some(app_state) = app.try_state::<AppState>() {
+        let pool = app_state.db_manager.pool();
+        if let Err(e) =
+            MeetingsRepository::set_diarization_status(pool, &meeting_id, "running").await
+        {
+            error!(
+                "Failed to set diarization_status = running for meeting {}: {}",
+                meeting_id, e
+            );
+        }
+    } else {
+        error!(
+            "AppState not available; cannot set diarization_status = running for meeting {}",
+            meeting_id
+        );
+    }
 
     let result = run_diarization_inner(&app, &meeting_id).await;
 
@@ -289,9 +369,45 @@ pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) 
                     speaker_count: *speaker_count,
                 },
             );
+            if let Some(app_state) = app.try_state::<AppState>() {
+                let pool = app_state.db_manager.pool();
+                crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                    pool,
+                    &meeting_id,
+                    "completed",
+                )
+                .await;
+            } else {
+                error!(
+                    "AppState not available; cannot dispatch transcription.completed (completed) for meeting {}",
+                    meeting_id
+                );
+            }
         }
         Err(e) => {
             error!("Diarization failed for meeting {}: {}", meeting_id, e);
+            if let Some(app_state) = app.try_state::<AppState>() {
+                let pool = app_state.db_manager.pool();
+                if let Err(set_err) =
+                    MeetingsRepository::set_diarization_status(pool, &meeting_id, "failed").await
+                {
+                    error!(
+                        "Failed to set diarization_status = failed for meeting {}: {}",
+                        meeting_id, set_err
+                    );
+                }
+                crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                    pool,
+                    &meeting_id,
+                    "failed",
+                )
+                .await;
+            } else {
+                error!(
+                    "AppState not available; cannot set diarization_status = failed or dispatch transcription.completed for meeting {}",
+                    meeting_id
+                );
+            }
             let _ = app.emit(
                 "diarization-error",
                 DiarizationError {
@@ -509,7 +625,7 @@ async fn run_offline_clustering(
                         }
 
                         if let Some(embedding) =
-                            voiceprint::compute_embedding(&extractor, 16000, &concatenated)
+                            voiceprint::compute_embedding_chunked(&extractor, 16000, &concatenated)
                         {
                             cluster_embeddings.insert(*speaker, embedding);
                         }
@@ -845,9 +961,10 @@ async fn run_diarization_inner<R: Runtime>(
         })
         .collect();
 
-    let assigned_count = SpeakersRepository::assign_transcript_speakers(pool, &assignments)
-        .await
-        .map_err(|e| anyhow!("Failed to assign speakers to transcripts: {}", e))?;
+    let assigned_count =
+        SpeakersRepository::assign_transcript_speakers(pool, meeting_id, &assignments)
+            .await
+            .map_err(|e| anyhow!("Failed to assign speakers to transcripts: {}", e))?;
 
     info!(
         "Diarization complete for meeting {}: {} speakers, {} transcript rows labeled",
@@ -863,22 +980,27 @@ async fn run_diarization_inner<R: Runtime>(
 
 // Tauri commands
 
+/// Acquires the single-flight guard atomically before returning, so the
+/// caller can tell -- and the DB/webhook layer can react to -- a collision
+/// with another meeting's in-progress diarization instead of it being
+/// silently dropped forever. The guard is handed to the spawned
+/// `run_diarization` call, which holds it for the job's full lifetime.
 #[tauri::command]
 pub async fn start_diarization<R: Runtime>(
     app: AppHandle<R>,
     meeting_id: String,
 ) -> Result<(), String> {
-    if DIARIZATION_IN_PROGRESS.load(Ordering::SeqCst) {
+    let guard = DiarizationGuard::acquire().map_err(|_| {
         info!(
-            "Diarization already in progress, ignoring request for meeting {}",
+            "Diarization already in progress, rejecting request for meeting {}",
             meeting_id
         );
-        return Ok(());
-    }
+        "Diarization already in progress for another meeting".to_string()
+    })?;
 
     tauri::async_runtime::spawn(async move {
         let meeting_id_for_log = meeting_id.clone();
-        if let Err(e) = run_diarization(app, meeting_id).await {
+        if let Err(e) = run_diarization(app, meeting_id, guard).await {
             error!("Diarization failed for meeting {}: {}", meeting_id_for_log, e);
         }
     });

@@ -82,6 +82,45 @@ pub fn compute_embedding(
     extractor.compute(&stream)
 }
 
+/// Longest single audio span fed to the TitaNet embedding extractor per inference
+/// call. sherpa-onnx's exported TitaNet graph has an internal masked-conv `Where`
+/// node whose mask-length and activation-length calculations diverge on long
+/// utterances -- observed in production as an onnxruntime broadcast error
+/// (`12288 by 16745`, ~2-3 minutes of concatenated speech) that surfaces as an
+/// uncatchable foreign exception across the Rust/C++ FFI boundary and aborts the
+/// whole process. 30s is comfortably clear of that threshold.
+const MAX_EMBEDDING_CHUNK_SECONDS: f32 = 30.0;
+
+/// Same as `compute_embedding`, but splits `audio` into
+/// `MAX_EMBEDDING_CHUNK_SECONDS`-sized chunks and averages the per-chunk
+/// embeddings when it's longer than that. A speaker's total speech in a meeting
+/// is unbounded (concatenated across every segment they spoke in), so call sites
+/// should use this instead of `compute_embedding` directly -- see
+/// `MAX_EMBEDDING_CHUNK_SECONDS` for why a single long call can crash the app.
+/// Averaging chunk embeddings is the same combination strategy already used for
+/// multi-sample voiceprint centroids (`average_embeddings`).
+pub fn compute_embedding_chunked(
+    extractor: &SpeakerEmbeddingExtractor,
+    sample_rate: i32,
+    audio: &[f32],
+) -> Option<Vec<f32>> {
+    let chunk_len = (MAX_EMBEDDING_CHUNK_SECONDS * sample_rate as f32) as usize;
+    if chunk_len == 0 || audio.len() <= chunk_len {
+        return compute_embedding(extractor, sample_rate, audio);
+    }
+
+    let chunk_embeddings: Vec<Vec<f32>> = audio
+        .chunks(chunk_len)
+        .filter_map(|chunk| compute_embedding(extractor, sample_rate, chunk))
+        .collect();
+
+    if chunk_embeddings.is_empty() {
+        return None;
+    }
+
+    Some(average_embeddings(&chunk_embeddings))
+}
+
 /// Computes and persists a voiceprint sample for `speaker_id` from this
 /// meeting's speech, then recomputes that speaker's cached centroid. Skips
 /// silently (not an error) when there isn't enough speech for a reliable
@@ -186,7 +225,7 @@ pub async fn enroll_speaker<R: Runtime>(
         };
         let extractor = SpeakerEmbeddingExtractor::create(&config)
             .ok_or_else(|| anyhow!("Failed to initialize speaker embedding extractor"))?;
-        compute_embedding(&extractor, 16000, &speech)
+        compute_embedding_chunked(&extractor, 16000, &speech)
             .ok_or_else(|| anyhow!("Failed to compute voice embedding"))
     })
     .await

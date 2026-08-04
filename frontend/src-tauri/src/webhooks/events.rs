@@ -1,8 +1,32 @@
 use serde::Serialize;
 
+/// One transcript row attributed to a speaker, included in
+/// `TranscriptionCompletedPayload::speaker_segments` only when diarization
+/// resolved to `completed`.
+#[derive(Debug, Clone, Serialize)]
+pub struct DiarizedSegment {
+    pub transcript_id: String,
+    pub speaker_id: String,
+    pub speaker_name: String,
+    pub audio_start_time: Option<f64>,
+    pub audio_end_time: Option<f64>,
+}
+
 /// Payload for the `transcription.completed` event. `transcript_text` is only
 /// populated when a given webhook's `payload_mode` is `full_content` — see
 /// [`WebhookEvent::to_json`].
+///
+/// `diarization_status` is whatever terminal state triggered this dispatch --
+/// `unavailable`/`failed` resolved synchronously in `api_save_transcript`, or
+/// `completed`/`failed` resolved later by `run_diarization` once the
+/// background job actually finishes. `speaker_segments` is only populated
+/// when that status is `completed`. Several call sites can independently
+/// reach a terminal state for the same meeting (the synchronous fallback,
+/// the background job, the startup sweep), so
+/// `dispatch_transcription_completed_webhook` claims a one-time dispatch
+/// slot per meeting before sending -- callers after the first are a no-op,
+/// which is what makes this "sent once diarization reaches a terminal
+/// state" true rather than just documented.
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionCompletedPayload {
     pub meeting_id: String,
@@ -12,6 +36,9 @@ pub struct TranscriptionCompletedPayload {
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transcript_text: Option<String>,
+    pub diarization_status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_segments: Option<Vec<DiarizedSegment>>,
 }
 
 /// The extensible event registry. Adding a future event (meeting.created,

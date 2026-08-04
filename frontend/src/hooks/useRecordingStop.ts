@@ -294,11 +294,17 @@ export function useRecordingStop(
             setSavedMeetingFolderPath(folderPath);
           }
 
-          // Fire-and-forget: identify speakers in the background. Diarization
-          // failure must never affect "meeting saved" UX.
-          invokeTauri('start_diarization', { meetingId }).catch((err) => {
-            console.warn('Failed to start diarization (non-fatal):', err);
-          });
+          // api_save_transcript already triggers diarization itself and waits
+          // briefly for a terminal status before returning (see backend), so
+          // this is now only a fallback for the one case it can't handle:
+          // models weren't downloaded yet, so it never started a run at all.
+          // Calling this unconditionally would race a second, redundant full
+          // diarization pass once the backend's own run finishes.
+          if (responseData.diarization_status === 'unavailable') {
+            invokeTauri('start_diarization', { meetingId }).catch((err) => {
+              console.warn('Failed to start diarization (non-fatal):', err);
+            });
+          }
 
           // Carry forward any notes typed into the draft editor during the
           // recording — there was no persisted meeting row to save them to

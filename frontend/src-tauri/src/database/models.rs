@@ -19,6 +19,11 @@ pub struct MeetingModel {
     /// Phase 4 shipped. Used to time-match calendar events.
     pub started_at: Option<String>,
     pub ended_at: Option<String>,
+    /// Terminal-state tracker for diarization: pending|running|completed|failed|
+    /// unavailable. Reaching a terminal value (completed/failed/unavailable)
+    /// is what triggers the `transcription.completed` webhook dispatch -- see
+    /// `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
+    pub diarization_status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]

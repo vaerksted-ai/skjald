@@ -507,6 +507,14 @@ pub fn run() {
                 }
             });
 
+            // Proactively download diarization models on startup (idempotent, cheap no-op
+            // once already present) so the multi-minute first-run download isn't sitting
+            // on a real meeting's critical path. Redundantly retried at recording-start too.
+            let app_handle_for_diarization_prefetch = _app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                audio::diarization::prefetch_diarization_models(&app_handle_for_diarization_prefetch).await;
+            });
+
             // Trigger system audio permission request on startup (similar to microphone permission)
             // #[cfg(target_os = "macos")]
             // {
@@ -528,6 +536,37 @@ pub fn run() {
             // isn't managed yet until onboarding completes.
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
+            }
+
+            // Reconcile any meeting left at diarization_status = running by a
+            // crash or forced quit mid-diarization, so the column can never be stuck
+            // forever -- mirrors the transient-file sweep above. Since the
+            // transcription.completed webhook now fires from diarization's own
+            // terminal-state transition rather than at save time, a meeting
+            // reconciled here would otherwise never get its webhook at all --
+            // so dispatch it now, for each affected meeting.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                let pool = app_state.db_manager.pool().clone();
+                tauri::async_runtime::spawn(async move {
+                    match audio::diarization::reconcile_stale_diarization_on_startup(&pool).await {
+                        Ok(meeting_ids) if meeting_ids.is_empty() => {}
+                        Ok(meeting_ids) => {
+                            log::info!(
+                                "Reconciled {} meeting(s) with stale diarization_status on startup",
+                                meeting_ids.len()
+                            );
+                            for meeting_id in meeting_ids {
+                                webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                                    &pool,
+                                    &meeting_id,
+                                    "failed",
+                                )
+                                .await;
+                            }
+                        }
+                        Err(e) => log::error!("Failed to sweep stale diarization_status: {}", e),
+                    }
+                });
             }
 
             // Resume the local API server if it was left enabled from a previous

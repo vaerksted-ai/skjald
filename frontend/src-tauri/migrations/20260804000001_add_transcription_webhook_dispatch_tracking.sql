@@ -1,0 +1,11 @@
+-- Tracks whether the single transcription.completed webhook has already
+-- been dispatched for a meeting. Diarization can reach a terminal state
+-- through three independent call sites -- the synchronous
+-- unavailable/guard-collision path in api_save_transcript,
+-- run_diarization finishing in the background, and the startup sweep
+-- reconciling a stale `running` row -- and any of them can fire for the
+-- same meeting after another already has. This column lets
+-- dispatch_transcription_completed_webhook claim the dispatch atomically
+-- (UPDATE ... WHERE transcription_webhook_dispatched_at IS NULL) so only
+-- the first caller actually sends it.
+ALTER TABLE meetings ADD COLUMN transcription_webhook_dispatched_at TEXT DEFAULT NULL;

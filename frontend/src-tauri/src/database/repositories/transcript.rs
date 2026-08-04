@@ -232,9 +232,17 @@ mod tests {
                 duration: Some(1.0),
             },
         ];
-        let meeting_id = TranscriptsRepository::save_transcript(&pool, "Test Meeting", &segments, None)
-            .await
-            .unwrap();
+        let meeting_id = TranscriptsRepository::save_transcript(
+            &pool,
+            "Test Meeting",
+            &segments,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         // save_transcript assigns its own row ids (not segment.id), so look up what
         // was actually persisted before editing it.
@@ -277,9 +285,17 @@ mod tests {
             audio_end_time: Some(1.0),
             duration: Some(1.0),
         }];
-        let meeting_id = TranscriptsRepository::save_transcript(&pool, "Test Meeting", &segments, None)
-            .await
-            .unwrap();
+        let meeting_id = TranscriptsRepository::save_transcript(
+            &pool,
+            "Test Meeting",
+            &segments,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         let id: String = sqlx::query_scalar("SELECT id FROM transcripts WHERE meeting_id = ?")
             .bind(&meeting_id)
             .fetch_one(&pool)

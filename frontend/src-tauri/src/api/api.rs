@@ -15,10 +15,6 @@ use crate::{
     },
     state::AppState,
     summary::CustomOpenAIConfig,
-    webhooks::{
-        dispatcher::spawn_dispatch,
-        events::{TranscriptionCompletedPayload, WebhookEvent},
-    },
 };
 
 // Hardcoded server URL
@@ -982,9 +978,80 @@ pub async fn api_save_meeting_title<R: Runtime>(
     }
 }
 
+/// Resolves diarization's two purely-synchronous outcomes for a just-saved
+/// meeting -- models not downloaded yet (`unavailable`), or `start_diarization`
+/// failing to even spawn because another meeting's diarization already holds
+/// the single-flight guard (`failed`) -- and dispatches the
+/// `transcription.completed` webhook for either one itself, since nothing
+/// else will. Everything else (the real `pending` -> `running` ->
+/// `completed`/`failed` progression) resolves later, asynchronously, from
+/// `run_diarization`'s own terminal-state transitions -- see
+/// `webhooks::dispatcher::dispatch_transcription_completed_webhook`. Returns
+/// the resolved status so the caller's response can preserve the frontend's
+/// existing `unavailable` fallback check.
+async fn start_diarization_or_dispatch_sync_outcome<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &sqlx::SqlitePool,
+    meeting_id: &str,
+) -> String {
+    if !crate::audio::diarization::is_diarization_models_ready() {
+        return dispatch_sync_diarization_outcome(pool, meeting_id, "unavailable").await;
+    }
+
+    let start_result =
+        crate::audio::diarization::start_diarization(app.clone(), meeting_id.to_string()).await;
+    resolve_diarization_start_result(pool, meeting_id, start_result).await
+}
+
+/// Persists `status` as the meeting's `diarization_status` and dispatches the
+/// `transcription.completed` webhook for it, returning `status` back for the
+/// caller's convenience. Split out from `start_diarization_or_dispatch_sync_outcome`
+/// so this DB/webhook logic is unit-testable without a real `AppHandle`.
+async fn dispatch_sync_diarization_outcome(
+    pool: &sqlx::SqlitePool,
+    meeting_id: &str,
+    status: &str,
+) -> String {
+    if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, status).await {
+        log_error!(
+            "Failed to set diarization_status = {} for meeting {}: {}",
+            status,
+            meeting_id,
+            e
+        );
+    }
+    crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(pool, meeting_id, status)
+        .await;
+    status.to_string()
+}
+
+/// Resolves the outcome of a `start_diarization` attempt: `Err` (a
+/// single-flight collision with another meeting's diarization) resolves and
+/// dispatches synchronously as `failed`; `Ok` defers to the background job,
+/// which dispatches its own webhook once it reaches a terminal state. Split
+/// out so this branch is unit-testable without a real `AppHandle`.
+async fn resolve_diarization_start_result(
+    pool: &sqlx::SqlitePool,
+    meeting_id: &str,
+    start_result: Result<(), String>,
+) -> String {
+    if let Err(e) = start_result {
+        log_error!(
+            "Failed to start diarization for meeting {}: {}",
+            meeting_id,
+            e
+        );
+        return dispatch_sync_diarization_outcome(pool, meeting_id, "failed").await;
+    }
+
+    // Spawned in the background -- run_diarization dispatches the webhook
+    // itself once diarization reaches completed/failed.
+    "pending".to_string()
+}
+
 #[tauri::command]
 pub async fn api_save_transcript<R: Runtime>(
-    _app: AppHandle<R>,
+    app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
     meeting_title: String,
     transcripts: Vec<serde_json::Value>,
@@ -1054,29 +1121,22 @@ pub async fn api_save_transcript<R: Runtime>(
 
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 
-            // Fire-and-forget: never lets a slow/unreachable webhook endpoint
-            // delay or fail this response.
-            let transcript_text = transcripts_to_save
-                .iter()
-                .map(|segment| segment.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            spawn_dispatch(
-                pool.clone(),
-                WebhookEvent::TranscriptionCompleted(TranscriptionCompletedPayload {
-                    meeting_id: meeting_id.clone(),
-                    meeting_title: meeting_title.clone(),
-                    segment_count: transcripts_to_save.len(),
-                    folder_path: folder_path.clone(),
-                    created_at: chrono::Utc::now(),
-                    transcript_text: Some(transcript_text),
-                }),
-            );
+            // Diarization always runs in the background (fire-and-forget, via
+            // start_diarization's own spawn) so this response is never
+            // blocked on it -- the transcript is available to the user
+            // immediately, just without speakers until diarization catches
+            // up. The transcription.completed webhook follows the same rule:
+            // to an integration, diarization is part of "the transcription",
+            // so it fires once diarization reaches a terminal state, not
+            // here at save time.
+            let diarization_status =
+                start_diarization_or_dispatch_sync_outcome(&app, pool, &meeting_id).await;
 
             Ok(serde_json::json!({
                 "status": "success",
                 "message": "Transcript saved successfully",
-                "meeting_id": meeting_id
+                "meeting_id": meeting_id,
+                "diarization_status": diarization_status
             }))
         }
         Err(e) => {
@@ -1183,7 +1243,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)
@@ -1554,5 +1614,105 @@ pub async fn api_test_custom_openai_connection<R: Runtime>(
                 Err(format!("Connection failed: {}", e))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod diarization_sync_outcome_tests {
+    use super::*;
+    use crate::database::repositories::webhook::WebhooksRepository;
+    use crate::test_support::{test_pool, TestReceiver};
+
+    async fn create_webhook(pool: &sqlx::SqlitePool, url: &str) {
+        WebhooksRepository::create(
+            pool,
+            url,
+            None,
+            &["transcription.completed".to_string()],
+            "metadata_only",
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn insert_meeting(pool: &sqlx::SqlitePool, id: &str) {
+        let now = chrono::Utc::now();
+        sqlx::query(
+            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind("Test meeting")
+        .bind(now)
+        .bind(now)
+        .bind(Option::<String>::None)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn diarization_status_of(pool: &sqlx::SqlitePool, id: &str) -> String {
+        let row: (String,) =
+            sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = ?")
+                .bind(id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        row.0
+    }
+
+    #[tokio::test]
+    async fn dispatch_sync_outcome_persists_status_and_dispatches_webhook() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url).await;
+        insert_meeting(&pool, "meeting-1").await;
+
+        let status = dispatch_sync_diarization_outcome(&pool, "meeting-1", "unavailable").await;
+
+        assert_eq!(status, "unavailable");
+        assert_eq!(diarization_status_of(&pool, "meeting-1").await, "unavailable");
+        receiver.wait_for(1, std::time::Duration::from_secs(2)).await;
+        let body: serde_json::Value =
+            serde_json::from_str(&receiver.captured()[0].body).unwrap();
+        assert_eq!(body["diarization_status"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn start_result_ok_resolves_pending_without_touching_db_or_webhook() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url).await;
+        insert_meeting(&pool, "meeting-2").await;
+
+        let status = resolve_diarization_start_result(&pool, "meeting-2", Ok(())).await;
+
+        assert_eq!(status, "pending");
+        // The background job (run_diarization) owns this meeting's status and
+        // webhook from here -- resolve_diarization_start_result must not race it.
+        assert_eq!(diarization_status_of(&pool, "meeting-2").await, "pending");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(receiver.captured().is_empty());
+    }
+
+    #[tokio::test]
+    async fn start_result_err_resolves_failed_and_dispatches_webhook() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url).await;
+        insert_meeting(&pool, "meeting-3").await;
+
+        let status = resolve_diarization_start_result(
+            &pool,
+            "meeting-3",
+            Err("Diarization already in progress for another meeting".to_string()),
+        )
+        .await;
+
+        assert_eq!(status, "failed");
+        assert_eq!(diarization_status_of(&pool, "meeting-3").await, "failed");
+        receiver.wait_for(1, std::time::Duration::from_secs(2)).await;
+        let body: serde_json::Value =
+            serde_json::from_str(&receiver.captured()[0].body).unwrap();
+        assert_eq!(body["diarization_status"], "failed");
     }
 }
