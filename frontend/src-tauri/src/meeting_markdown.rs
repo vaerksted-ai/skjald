@@ -289,6 +289,7 @@ mod tests {
             audio_start_time: Some(65.0),
             audio_end_time: Some(70.0),
             duration: Some(5.0),
+            speaker_id: None,
         }];
 
         let rendered = render_markdown(

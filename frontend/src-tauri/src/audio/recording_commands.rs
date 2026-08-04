@@ -119,6 +119,18 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     }
     info!("✅ Transcription model validation passed");
 
+    // Belt-and-suspenders re-trigger of the app-startup diarization model
+    // prefetch (idempotent, cheap no-op once already downloaded) -- covers
+    // first-run-after-install where recording starts before startup's
+    // background download finishes.
+    if !super::diarization::is_diarization_models_ready() {
+        let app_handle_for_diarization_prefetch = app.clone();
+        tauri::async_runtime::spawn(async move {
+            super::diarization::prefetch_diarization_models(&app_handle_for_diarization_prefetch)
+                .await;
+        });
+    }
+
     // Async-first approach - no more blocking operations!
     info!("🚀 Starting async recording initialization");
 
@@ -366,6 +378,18 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         return Err(validation_error);
     }
     info!("✅ Transcription model validation passed");
+
+    // Belt-and-suspenders re-trigger of the app-startup diarization model
+    // prefetch (idempotent, cheap no-op once already downloaded) -- covers
+    // first-run-after-install where recording starts before startup's
+    // background download finishes.
+    if !super::diarization::is_diarization_models_ready() {
+        let app_handle_for_diarization_prefetch = app.clone();
+        tauri::async_runtime::spawn(async move {
+            super::diarization::prefetch_diarization_models(&app_handle_for_diarization_prefetch)
+                .await;
+        });
+    }
 
     // Parse devices
     let mic_device = if let Some(ref name) = mic_device_name {

@@ -1,8 +1,26 @@
 use serde::Serialize;
 
+/// One transcript row attributed to a speaker, included in
+/// `TranscriptionCompletedPayload::speaker_segments` only when diarization
+/// resolved to `completed` within `api_save_transcript`'s bounded wait.
+#[derive(Debug, Clone, Serialize)]
+pub struct DiarizedSegment {
+    pub transcript_id: String,
+    pub speaker_id: String,
+    pub speaker_name: String,
+    pub audio_start_time: Option<f64>,
+    pub audio_end_time: Option<f64>,
+}
+
 /// Payload for the `transcription.completed` event. `transcript_text` is only
 /// populated when a given webhook's `payload_mode` is `full_content` — see
 /// [`WebhookEvent::to_json`].
+///
+/// `diarization_status` reflects whatever `meetings.diarization_status` was at
+/// the end of `api_save_transcript`'s bounded wait for a terminal state --
+/// `speaker_segments` is only populated when that status is `completed`. A
+/// meeting whose diarization tail exceeds the wait ships with no speaker data
+/// via this webhook, permanently -- there is no second, delayed event.
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionCompletedPayload {
     pub meeting_id: String,
@@ -12,6 +30,9 @@ pub struct TranscriptionCompletedPayload {
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transcript_text: Option<String>,
+    pub diarization_status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_segments: Option<Vec<DiarizedSegment>>,
 }
 
 /// The extensible event registry. Adding a future event (meeting.created,

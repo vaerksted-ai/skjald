@@ -19,6 +19,10 @@ pub struct MeetingModel {
     /// Phase 4 shipped. Used to time-match calendar events.
     pub started_at: Option<String>,
     pub ended_at: Option<String>,
+    /// Terminal-state tracker for diarization: pending|running|completed|failed|
+    /// unavailable. Lets `api_save_transcript`'s bounded wait and the startup
+    /// sweep both observe diarization's actual state instead of assuming.
+    pub diarization_status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]

@@ -506,6 +506,14 @@ pub fn run() {
                 }
             });
 
+            // Proactively download diarization models on startup (idempotent, cheap no-op
+            // once already present) so the multi-minute first-run download isn't sitting
+            // on a real meeting's critical path. Redundantly retried at recording-start too.
+            let app_handle_for_diarization_prefetch = _app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                audio::diarization::prefetch_diarization_models(&app_handle_for_diarization_prefetch).await;
+            });
+
             // Trigger system audio permission request on startup (similar to microphone permission)
             // #[cfg(target_os = "macos")]
             // {
@@ -527,6 +535,23 @@ pub fn run() {
             // isn't managed yet until onboarding completes.
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
+            }
+
+            // Reconcile any meeting left at diarization_status = pending/running by a
+            // crash or forced quit mid-diarization, so the column can never be stuck
+            // forever -- mirrors the transient-file sweep above.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                let pool = app_state.db_manager.pool().clone();
+                tauri::async_runtime::spawn(async move {
+                    match database::repositories::meeting::MeetingsRepository::sweep_stale_diarization_status(&pool).await {
+                        Ok(0) => {}
+                        Ok(n) => log::info!(
+                            "Reconciled {} meeting(s) with stale diarization_status on startup",
+                            n
+                        ),
+                        Err(e) => log::error!("Failed to sweep stale diarization_status: {}", e),
+                    }
+                });
             }
 
             // Resume the local API server if it was left enabled from a previous

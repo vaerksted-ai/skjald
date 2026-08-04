@@ -63,7 +63,7 @@ impl MeetingsRepository {
 
         // Get meeting details
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -148,7 +148,7 @@ impl MeetingsRepository {
             .await?;
 
         let meetings = sqlx::query_as::<_, MeetingModel>(
-            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
         )
         .bind(limit)
         .bind(offset)
@@ -170,12 +170,63 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;
 
         Ok(meeting)
+    }
+
+    /// Bare status read for `api_save_transcript`'s bounded poll-wait. A `None`
+    /// result (meeting deleted mid-diarization) is treated by the caller as
+    /// "no speaker data", not an error.
+    pub async fn get_diarization_status(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<Option<String>, SqlxError> {
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = ?")
+                .bind(meeting_id)
+                .fetch_optional(pool)
+                .await?;
+
+        Ok(row.map(|(status,)| status))
+    }
+
+    /// Sets `diarization_status` unconditionally (`pending`/`running`/`unavailable`
+    /// transitions, and the startup sweep's `failed` reconciliation). The
+    /// `completed` transition instead happens inside
+    /// `SpeakersRepository::assign_transcript_speakers`'s own transaction, so it
+    /// can never disagree with whether transcripts actually got a speaker_id.
+    /// A 0-row-affected result (meeting deleted concurrently) is a silent no-op,
+    /// not an error -- see the plan's "meeting deletion mid-diarization" note.
+    pub async fn set_diarization_status(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        status: &str,
+    ) -> Result<(), SqlxError> {
+        sqlx::query("UPDATE meetings SET diarization_status = ? WHERE id = ?")
+            .bind(status)
+            .bind(meeting_id)
+            .execute(pool)
+            .await?;
+
+        Ok(())
+    }
+
+    /// Flips any meeting stuck at `pending`/`running` to `failed` at app
+    /// startup, mirroring `transient_sink::sweep_stale_transient_files` --
+    /// covers a crash/quit mid-diarization so the column can never be silently
+    /// stuck forever. Returns the number of rows reconciled, for startup logging.
+    pub async fn sweep_stale_diarization_status(pool: &SqlitePool) -> Result<u64, SqlxError> {
+        let result = sqlx::query(
+            "UPDATE meetings SET diarization_status = 'failed' WHERE diarization_status IN ('pending', 'running')",
+        )
+        .execute(pool)
+        .await?;
+
+        Ok(result.rows_affected())
     }
 
     /// Get meeting transcripts with pagination support

@@ -70,10 +70,13 @@ impl SpeakersRepository {
         Ok(rows_affected > 0)
     }
 
-    /// Assigns each `(transcript_id, speaker_id)` pair in one transaction, so a
-    /// diarization run either labels every transcript row or none of them.
+    /// Assigns each `(transcript_id, speaker_id)` pair and sets
+    /// `meetings.diarization_status = 'completed'` in one transaction, so
+    /// "transcripts have a speaker_id" and "meeting says diarization completed"
+    /// can never disagree -- either the whole run lands, or none of it does.
     pub async fn assign_transcript_speakers(
         pool: &SqlitePool,
+        meeting_id: &str,
         assignments: &[(String, String)],
     ) -> Result<u64, SqlxError> {
         let mut conn = pool.acquire().await?;
@@ -98,6 +101,19 @@ impl SpeakersRepository {
                     return Err(e);
                 }
             }
+        }
+
+        if let Err(e) = sqlx::query("UPDATE meetings SET diarization_status = 'completed' WHERE id = ?")
+            .bind(meeting_id)
+            .execute(&mut *transaction)
+            .await
+        {
+            error!(
+                "Failed to set diarization_status = completed for meeting {}: {}",
+                meeting_id, e
+            );
+            transaction.rollback().await?;
+            return Err(e);
         }
 
         transaction.commit().await?;

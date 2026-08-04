@@ -81,6 +81,29 @@ pub fn is_diarization_in_progress() -> bool {
     DIARIZATION_IN_PROGRESS.load(Ordering::SeqCst)
 }
 
+/// Set once `ensure_diarization_models` has confirmed both models are present
+/// on disk (freshly downloaded or already there). Checked by `api_save_transcript`
+/// at meeting-save time so a not-yet-downloaded model can resolve a meeting to
+/// `diarization_status = 'unavailable'` immediately instead of discovering the
+/// gap lazily during the bounded wait for a terminal status.
+static DIARIZATION_MODELS_READY: AtomicBool = AtomicBool::new(false);
+
+pub fn is_diarization_models_ready() -> bool {
+    DIARIZATION_MODELS_READY.load(Ordering::SeqCst)
+}
+
+/// Best-effort proactive download, called from app startup and (redundantly)
+/// from recording-start so the multi-minute first-run download isn't sitting
+/// on the critical path the first time a meeting actually needs it.
+/// `ensure_diarization_models` itself is idempotent (checks `.exists()` first),
+/// so calling this repeatedly is cheap once models are already on disk.
+pub async fn prefetch_diarization_models<R: Runtime>(app: &AppHandle<R>) {
+    match ensure_diarization_models(app, "__prefetch__").await {
+        Ok(_) => info!("Diarization models ready (prefetch)"),
+        Err(e) => warn!("Diarization model prefetch failed (non-fatal): {}", e),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiarizationProgress {
     pub meeting_id: String,
@@ -194,6 +217,8 @@ pub(crate) async fn ensure_diarization_models<R: Runtime>(
         download_file(EMBEDDING_MODEL_URL, &embed_model_path).await?;
     }
 
+    DIARIZATION_MODELS_READY.store(true, Ordering::SeqCst);
+
     Ok((seg_model_path, embed_model_path))
 }
 
@@ -278,6 +303,18 @@ fn find_best_voice_match<'a>(
 pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<()> {
     let _guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
 
+    if let Some(app_state) = app.try_state::<AppState>() {
+        let pool = app_state.db_manager.pool();
+        if let Err(e) =
+            MeetingsRepository::set_diarization_status(pool, &meeting_id, "running").await
+        {
+            error!(
+                "Failed to set diarization_status = running for meeting {}: {}",
+                meeting_id, e
+            );
+        }
+    }
+
     let result = run_diarization_inner(&app, &meeting_id).await;
 
     match &result {
@@ -292,6 +329,17 @@ pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) 
         }
         Err(e) => {
             error!("Diarization failed for meeting {}: {}", meeting_id, e);
+            if let Some(app_state) = app.try_state::<AppState>() {
+                let pool = app_state.db_manager.pool();
+                if let Err(set_err) =
+                    MeetingsRepository::set_diarization_status(pool, &meeting_id, "failed").await
+                {
+                    error!(
+                        "Failed to set diarization_status = failed for meeting {}: {}",
+                        meeting_id, set_err
+                    );
+                }
+            }
             let _ = app.emit(
                 "diarization-error",
                 DiarizationError {
@@ -845,9 +893,10 @@ async fn run_diarization_inner<R: Runtime>(
         })
         .collect();
 
-    let assigned_count = SpeakersRepository::assign_transcript_speakers(pool, &assignments)
-        .await
-        .map_err(|e| anyhow!("Failed to assign speakers to transcripts: {}", e))?;
+    let assigned_count =
+        SpeakersRepository::assign_transcript_speakers(pool, meeting_id, &assignments)
+            .await
+            .map_err(|e| anyhow!("Failed to assign speakers to transcripts: {}", e))?;
 
     info!(
         "Diarization complete for meeting {}: {} speakers, {} transcript rows labeled",
