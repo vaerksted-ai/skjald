@@ -178,22 +178,6 @@ impl MeetingsRepository {
         Ok(meeting)
     }
 
-    /// Bare status read for `api_save_transcript`'s bounded poll-wait. A `None`
-    /// result (meeting deleted mid-diarization) is treated by the caller as
-    /// "no speaker data", not an error.
-    pub async fn get_diarization_status(
-        pool: &SqlitePool,
-        meeting_id: &str,
-    ) -> Result<Option<String>, SqlxError> {
-        let row: Option<(String,)> =
-            sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = ?")
-                .bind(meeting_id)
-                .fetch_optional(pool)
-                .await?;
-
-        Ok(row.map(|(status,)| status))
-    }
-
     /// Sets `diarization_status` unconditionally (`pending`/`running`/`unavailable`
     /// transitions, and the startup sweep's `failed` reconciliation). The
     /// `completed` transition instead happens inside
@@ -215,18 +199,27 @@ impl MeetingsRepository {
         Ok(())
     }
 
-    /// Flips any meeting stuck at `pending`/`running` to `failed` at app
-    /// startup, mirroring `transient_sink::sweep_stale_transient_files` --
-    /// covers a crash/quit mid-diarization so the column can never be silently
-    /// stuck forever. Returns the number of rows reconciled, for startup logging.
-    pub async fn sweep_stale_diarization_status(pool: &SqlitePool) -> Result<u64, SqlxError> {
-        let result = sqlx::query(
-            "UPDATE meetings SET diarization_status = 'failed' WHERE diarization_status IN ('pending', 'running')",
+    /// Flips any meeting stuck at `running` to `failed` at app startup,
+    /// mirroring `transient_sink::sweep_stale_transient_files` -- covers a
+    /// crash/quit mid-diarization so the column can never be silently stuck
+    /// forever. Deliberately excludes `pending`: that's also the default for
+    /// meetings that never attempted diarization at all (e.g. backfilled by
+    /// migration), and mass-flipping those to `failed` would mislabel every
+    /// pre-existing meeting as a failed diarization run. Returns the affected
+    /// meeting ids so the caller can dispatch each one's now-overdue
+    /// `transcription.completed` webhook -- under the deferred-dispatch
+    /// design (see `webhooks::dispatcher::dispatch_transcription_completed_webhook`),
+    /// nothing else ever will.
+    pub async fn sweep_stale_diarization_status(
+        pool: &SqlitePool,
+    ) -> Result<Vec<String>, SqlxError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "UPDATE meetings SET diarization_status = 'failed' WHERE diarization_status = 'running' RETURNING id",
         )
-        .execute(pool)
+        .fetch_all(pool)
         .await?;
 
-        Ok(result.rows_affected())
+        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
     /// Get meeting transcripts with pagination support
@@ -387,4 +380,65 @@ async fn delete_meeting_with_transaction(
         .await?;
 
     Ok(result.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::test_pool;
+
+    async fn insert_meeting_with_status(pool: &SqlitePool, id: &str, status: &str) {
+        sqlx::query(
+            "INSERT INTO meetings (id, title, created_at, updated_at, diarization_status) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(format!("meeting {id}"))
+        .bind(chrono::Utc::now())
+        .bind(chrono::Utc::now())
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn diarization_status_of(pool: &SqlitePool, id: &str) -> String {
+        let row: (String,) = sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = ?")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        row.0
+    }
+
+    #[tokio::test]
+    async fn sweep_reconciles_running_meetings_only() {
+        let pool = test_pool().await;
+        insert_meeting_with_status(&pool, "running-1", "running").await;
+        insert_meeting_with_status(&pool, "pending-1", "pending").await;
+        insert_meeting_with_status(&pool, "completed-1", "completed").await;
+
+        let reconciled = MeetingsRepository::sweep_stale_diarization_status(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(reconciled, vec!["running-1".to_string()]);
+        assert_eq!(diarization_status_of(&pool, "running-1").await, "failed");
+        // Pre-existing meetings that never attempted diarization must not be
+        // mass-relabeled as failed -- only a meeting actually interrupted
+        // mid-run (status = running) gets reconciled.
+        assert_eq!(diarization_status_of(&pool, "pending-1").await, "pending");
+        assert_eq!(diarization_status_of(&pool, "completed-1").await, "completed");
+    }
+
+    #[tokio::test]
+    async fn sweep_is_a_noop_when_nothing_is_stuck_running() {
+        let pool = test_pool().await;
+        insert_meeting_with_status(&pool, "pending-1", "pending").await;
+
+        let reconciled = MeetingsRepository::sweep_stale_diarization_status(&pool)
+            .await
+            .unwrap();
+
+        assert!(reconciled.is_empty());
+    }
 }

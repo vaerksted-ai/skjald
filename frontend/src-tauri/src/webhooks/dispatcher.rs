@@ -1,7 +1,10 @@
+use crate::database::models::Transcript;
+use crate::database::repositories::meeting::MeetingsRepository;
+use crate::database::repositories::speaker::SpeakersRepository;
 use crate::database::repositories::webhook::WebhooksRepository;
 use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
 use crate::webhooks::delivery_worker;
-use crate::webhooks::events::WebhookEvent;
+use crate::webhooks::events::{DiarizedSegment, TranscriptionCompletedPayload, WebhookEvent};
 use log::error;
 use sqlx::SqlitePool;
 use tracing::info;
@@ -64,6 +67,111 @@ pub fn spawn_dispatch(pool: SqlitePool, event: WebhookEvent) {
             delivery_worker::spawn_attempt(pool.clone(), webhook, delivery);
         }
     });
+}
+
+/// Loads a meeting's metadata and transcripts and dispatches the single
+/// `transcription.completed` event, for every diarization terminal-state
+/// transition: the two purely-synchronous outcomes `api_save_transcript`
+/// resolves itself (`unavailable`, or `failed` if `start_diarization` never
+/// even managed to spawn), and the real `completed`/`failed` outcomes
+/// `run_diarization` resolves later in the background. A meeting deleted
+/// concurrently (no row found) is a silent no-op -- there's no one left to
+/// notify.
+pub async fn dispatch_transcription_completed_webhook(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    diarization_status: &str,
+) {
+    let meeting = match MeetingsRepository::get_meeting_metadata(pool, meeting_id).await {
+        Ok(Some(meeting)) => meeting,
+        Ok(None) => return,
+        Err(e) => {
+            error!(
+                "Failed to load meeting {} for webhook dispatch: {}",
+                meeting_id, e
+            );
+            return;
+        }
+    };
+
+    let transcripts = match MeetingsRepository::get_all_meeting_transcripts(pool, meeting_id).await
+    {
+        Ok(t) => t,
+        Err(e) => {
+            error!(
+                "Failed to load transcripts for meeting {} webhook dispatch: {}",
+                meeting_id, e
+            );
+            return;
+        }
+    };
+
+    let speaker_segments = if diarization_status == "completed" {
+        load_speaker_segments(pool, &transcripts).await
+    } else {
+        None
+    };
+
+    let transcript_text = transcripts
+        .iter()
+        .map(|t| t.transcript.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    spawn_dispatch(
+        pool.clone(),
+        WebhookEvent::TranscriptionCompleted(TranscriptionCompletedPayload {
+            meeting_id: meeting_id.to_string(),
+            meeting_title: meeting.title,
+            segment_count: transcripts.len(),
+            folder_path: meeting.folder_path,
+            created_at: meeting.created_at.0,
+            transcript_text: Some(transcript_text),
+            diarization_status: diarization_status.to_string(),
+            speaker_segments,
+        }),
+    );
+}
+
+/// Builds the speaker-attributed segment list for the webhook payload. Only
+/// called once diarization_status has already resolved to `completed`, so
+/// every transcript row is expected to carry a speaker_id -- rows that
+/// somehow don't are skipped rather than sent with a placeholder identity.
+async fn load_speaker_segments(
+    pool: &SqlitePool,
+    transcripts: &[Transcript],
+) -> Option<Vec<DiarizedSegment>> {
+    let speaker_ids: Vec<String> = transcripts
+        .iter()
+        .filter_map(|t| t.speaker_id.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+    let speaker_names: std::collections::HashMap<String, String> =
+        match SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids).await {
+            Ok(speakers) => speakers.into_iter().map(|s| (s.id, s.display_name)).collect(),
+            Err(e) => {
+                error!("Failed to load speaker names for webhook dispatch: {}", e);
+                return None;
+            }
+        };
+
+    Some(
+        transcripts
+            .iter()
+            .filter_map(|t| {
+                let speaker_id = t.speaker_id.clone()?;
+                let speaker_name = speaker_names.get(&speaker_id)?.clone();
+                Some(DiarizedSegment {
+                    transcript_id: t.id.clone(),
+                    speaker_id,
+                    speaker_name,
+                    audio_start_time: t.audio_start_time,
+                    audio_end_time: t.audio_end_time,
+                })
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -143,5 +251,99 @@ mod tests {
 
         let (_, total) = WebhookDeliveriesRepository::list(&pool, None, 10, 0).await.unwrap();
         assert_eq!(total, 0);
+    }
+
+    async fn insert_meeting(pool: &SqlitePool, id: &str, title: &str) {
+        let now = chrono::Utc::now();
+        sqlx::query(
+            "INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(title)
+        .bind(now)
+        .bind(now)
+        .bind(Option::<String>::None)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn insert_transcript(
+        pool: &SqlitePool,
+        id: &str,
+        meeting_id: &str,
+        text: &str,
+        speaker_id: Option<&str>,
+    ) {
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, speaker_id, audio_start_time, audio_end_time)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(meeting_id)
+        .bind(text)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .bind(speaker_id)
+        .bind(0.0_f64)
+        .bind(1.0_f64)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn dispatch_completed_includes_speaker_segments() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+
+        insert_meeting(&pool, "meeting-1", "Weekly Sync").await;
+        SpeakersRepository::create_speaker(&pool, "speaker-1", "Alice")
+            .await
+            .unwrap();
+        insert_transcript(&pool, "t1", "meeting-1", "hello", Some("speaker-1")).await;
+        insert_transcript(&pool, "t2", "meeting-1", "world", None).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-1", "completed").await;
+
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+        let captured = receiver.captured();
+        assert_eq!(captured.len(), 1);
+        let body: serde_json::Value = serde_json::from_str(&captured[0].body).unwrap();
+        assert_eq!(body["meeting_id"], "meeting-1");
+        assert_eq!(body["diarization_status"], "completed");
+        assert_eq!(body["segment_count"], 2);
+        let segments = body["speaker_segments"].as_array().unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0]["speaker_name"], "Alice");
+    }
+
+    #[tokio::test]
+    async fn dispatch_non_completed_status_omits_speaker_segments() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+
+        insert_meeting(&pool, "meeting-2", "Standup").await;
+        insert_transcript(&pool, "t1", "meeting-2", "hello", None).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-2", "failed").await;
+
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+        let body: serde_json::Value = serde_json::from_str(&receiver.captured()[0].body).unwrap();
+        assert_eq!(body["diarization_status"], "failed");
+        assert!(body.get("speaker_segments").is_none());
+    }
+
+    #[tokio::test]
+    async fn dispatch_is_a_noop_for_a_meeting_that_no_longer_exists() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+
+        dispatch_transcription_completed_webhook(&pool, "does-not-exist", "completed").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        assert!(receiver.captured().is_empty());
     }
 }

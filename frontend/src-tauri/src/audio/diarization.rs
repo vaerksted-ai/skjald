@@ -84,8 +84,8 @@ pub fn is_diarization_in_progress() -> bool {
 /// Set once `ensure_diarization_models` has confirmed both models are present
 /// on disk (freshly downloaded or already there). Checked by `api_save_transcript`
 /// at meeting-save time so a not-yet-downloaded model can resolve a meeting to
-/// `diarization_status = 'unavailable'` immediately instead of discovering the
-/// gap lazily during the bounded wait for a terminal status.
+/// `diarization_status = 'unavailable'` immediately instead of spawning a
+/// background job that would only fail once it got there.
 static DIARIZATION_MODELS_READY: AtomicBool = AtomicBool::new(false);
 
 pub fn is_diarization_models_ready() -> bool {
@@ -299,7 +299,10 @@ fn find_best_voice_match<'a>(
 }
 
 /// Runs diarization for a meeting: acquires the single-flight guard, does the
-/// work, and always emits `diarization-complete`/`diarization-error`.
+/// work, always emits `diarization-complete`/`diarization-error`, and -- since
+/// this is where `diarization_status` actually reaches a terminal value --
+/// dispatches the one and only `transcription.completed` webhook for this
+/// meeting.
 pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<()> {
     let _guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
 
@@ -326,6 +329,15 @@ pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) 
                     speaker_count: *speaker_count,
                 },
             );
+            if let Some(app_state) = app.try_state::<AppState>() {
+                let pool = app_state.db_manager.pool();
+                crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                    pool,
+                    &meeting_id,
+                    "completed",
+                )
+                .await;
+            }
         }
         Err(e) => {
             error!("Diarization failed for meeting {}: {}", meeting_id, e);
@@ -339,6 +351,12 @@ pub async fn run_diarization<R: Runtime>(app: AppHandle<R>, meeting_id: String) 
                         meeting_id, set_err
                     );
                 }
+                crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                    pool,
+                    &meeting_id,
+                    "failed",
+                )
+                .await;
             }
             let _ = app.emit(
                 "diarization-error",

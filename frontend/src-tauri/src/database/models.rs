@@ -20,8 +20,9 @@ pub struct MeetingModel {
     pub started_at: Option<String>,
     pub ended_at: Option<String>,
     /// Terminal-state tracker for diarization: pending|running|completed|failed|
-    /// unavailable. Lets `api_save_transcript`'s bounded wait and the startup
-    /// sweep both observe diarization's actual state instead of assuming.
+    /// unavailable. Reaching a terminal value (completed/failed/unavailable)
+    /// is what triggers the `transcription.completed` webhook dispatch -- see
+    /// `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
     pub diarization_status: String,
 }
 

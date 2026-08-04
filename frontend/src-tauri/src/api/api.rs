@@ -15,10 +15,6 @@ use crate::{
     },
     state::AppState,
     summary::CustomOpenAIConfig,
-    webhooks::{
-        dispatcher::spawn_dispatch,
-        events::{TranscriptionCompletedPayload, WebhookEvent},
-    },
 };
 
 // Hardcoded server URL
@@ -982,22 +978,17 @@ pub async fn api_save_meeting_title<R: Runtime>(
     }
 }
 
-/// Diarization "terminal state" values -- anything else (`pending`/`running`)
-/// means the bounded wait below should keep polling.
-const DIARIZATION_TERMINAL_STATUSES: [&str; 3] = ["completed", "failed", "unavailable"];
-const DIARIZATION_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-const DIARIZATION_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
-
-/// Triggers diarization for a just-saved meeting (via the same `start_diarization`
-/// entry point the frontend's rerun UI uses -- reuses its single-flight guard
-/// and in-progress no-op behavior unchanged) and waits, bounded, for
-/// `meetings.diarization_status` to reach a terminal value so the single
-/// `transcription.completed` webhook (dispatched right after this returns) can
-/// carry speaker data without ever firing a second, delayed event. If models
-/// aren't downloaded yet, short-circuits straight to `unavailable` instead of
-/// discovering that lazily 5 seconds later. A meeting deleted concurrently (no
-/// row found) resolves to `pending` -- no speaker data, same as a timeout.
-async fn wait_for_diarization_terminal_status<R: Runtime>(
+/// Resolves diarization's two purely-synchronous outcomes for a just-saved
+/// meeting -- models not downloaded yet (`unavailable`), or `start_diarization`
+/// failing before it could even spawn the background job (`failed`) -- and
+/// dispatches the `transcription.completed` webhook for either one itself,
+/// since nothing else will. Everything else (the real `pending` -> `running`
+/// -> `completed`/`failed` progression) resolves later, asynchronously, from
+/// `run_diarization`'s own terminal-state transitions -- see
+/// `webhooks::dispatcher::dispatch_transcription_completed_webhook`. Returns
+/// the resolved status so the caller's response can preserve the frontend's
+/// existing `unavailable` fallback check.
+async fn start_diarization_or_dispatch_sync_outcome<R: Runtime>(
     app: &AppHandle<R>,
     pool: &sqlx::SqlitePool,
     meeting_id: &str,
@@ -1012,6 +1003,12 @@ async fn wait_for_diarization_terminal_status<R: Runtime>(
                 e
             );
         }
+        crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+            pool,
+            meeting_id,
+            "unavailable",
+        )
+        .await;
         return "unavailable".to_string();
     }
 
@@ -1023,91 +1020,18 @@ async fn wait_for_diarization_terminal_status<R: Runtime>(
             meeting_id,
             e
         );
+        crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(
+            pool,
+            meeting_id,
+            "failed",
+        )
+        .await;
         return "failed".to_string();
     }
 
-    let deadline = tokio::time::Instant::now() + DIARIZATION_WAIT_TIMEOUT;
-    loop {
-        match MeetingsRepository::get_diarization_status(pool, meeting_id).await {
-            Ok(Some(status)) => {
-                if DIARIZATION_TERMINAL_STATUSES.contains(&status.as_str()) {
-                    return status;
-                }
-            }
-            Ok(None) => return "pending".to_string(),
-            Err(e) => {
-                log_error!(
-                    "Failed to poll diarization_status for meeting {}: {}",
-                    meeting_id,
-                    e
-                );
-                return "pending".to_string();
-            }
-        }
-
-        if tokio::time::Instant::now() >= deadline {
-            return "pending".to_string();
-        }
-        tokio::time::sleep(DIARIZATION_POLL_INTERVAL).await;
-    }
-}
-
-/// Builds the speaker-attributed segment list for the webhook payload. Only
-/// called once diarization_status has already resolved to `completed`, so
-/// every transcript row is expected to carry a speaker_id -- rows that
-/// somehow don't are skipped rather than sent with a placeholder identity.
-async fn load_speaker_segments(
-    pool: &sqlx::SqlitePool,
-    meeting_id: &str,
-) -> Option<Vec<crate::webhooks::events::DiarizedSegment>> {
-    let transcripts = match MeetingsRepository::get_all_meeting_transcripts(pool, meeting_id).await
-    {
-        Ok(t) => t,
-        Err(e) => {
-            log_error!(
-                "Failed to load transcripts for speaker segments (meeting {}): {}",
-                meeting_id,
-                e
-            );
-            return None;
-        }
-    };
-
-    let speaker_ids: Vec<String> = transcripts
-        .iter()
-        .filter_map(|t| t.speaker_id.clone())
-        .collect::<std::collections::HashSet<_>>()
-        .into_iter()
-        .collect();
-    let speaker_names: std::collections::HashMap<String, String> =
-        match SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids).await {
-            Ok(speakers) => speakers.into_iter().map(|s| (s.id, s.display_name)).collect(),
-            Err(e) => {
-                log_error!(
-                    "Failed to load speaker names for meeting {}: {}",
-                    meeting_id,
-                    e
-                );
-                return None;
-            }
-        };
-
-    Some(
-        transcripts
-            .into_iter()
-            .filter_map(|t| {
-                let speaker_id = t.speaker_id?;
-                let speaker_name = speaker_names.get(&speaker_id)?.clone();
-                Some(crate::webhooks::events::DiarizedSegment {
-                    transcript_id: t.id,
-                    speaker_id,
-                    speaker_name,
-                    audio_start_time: t.audio_start_time,
-                    audio_end_time: t.audio_end_time,
-                })
-            })
-            .collect(),
-    )
+    // Spawned in the background -- run_diarization dispatches the webhook
+    // itself once diarization reaches completed/failed.
+    "pending".to_string()
 }
 
 #[tauri::command]
@@ -1182,37 +1106,16 @@ pub async fn api_save_transcript<R: Runtime>(
 
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 
+            // Diarization always runs in the background (fire-and-forget, via
+            // start_diarization's own spawn) so this response is never
+            // blocked on it -- the transcript is available to the user
+            // immediately, just without speakers until diarization catches
+            // up. The transcription.completed webhook follows the same rule:
+            // to an integration, diarization is part of "the transcription",
+            // so it fires once diarization reaches a terminal state, not
+            // here at save time.
             let diarization_status =
-                wait_for_diarization_terminal_status(&app, pool, &meeting_id).await;
-            let speaker_segments = if diarization_status == "completed" {
-                load_speaker_segments(pool, &meeting_id).await
-            } else {
-                None
-            };
-
-            // Fire-and-forget: never lets a slow/unreachable webhook endpoint
-            // delay or fail this response. The diarization wait above already
-            // happened, so this is the one and only transcription.completed
-            // dispatch -- there is no second, delayed event once diarization
-            // finishes later.
-            let transcript_text = transcripts_to_save
-                .iter()
-                .map(|segment| segment.text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            spawn_dispatch(
-                pool.clone(),
-                WebhookEvent::TranscriptionCompleted(TranscriptionCompletedPayload {
-                    meeting_id: meeting_id.clone(),
-                    meeting_title: meeting_title.clone(),
-                    segment_count: transcripts_to_save.len(),
-                    folder_path: folder_path.clone(),
-                    created_at: chrono::Utc::now(),
-                    transcript_text: Some(transcript_text),
-                    diarization_status: diarization_status.clone(),
-                    speaker_segments,
-                }),
-            );
+                start_diarization_or_dispatch_sync_outcome(&app, pool, &meeting_id).await;
 
             Ok(serde_json::json!({
                 "status": "success",

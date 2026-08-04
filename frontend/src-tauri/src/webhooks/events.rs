@@ -2,7 +2,7 @@ use serde::Serialize;
 
 /// One transcript row attributed to a speaker, included in
 /// `TranscriptionCompletedPayload::speaker_segments` only when diarization
-/// resolved to `completed` within `api_save_transcript`'s bounded wait.
+/// resolved to `completed`.
 #[derive(Debug, Clone, Serialize)]
 pub struct DiarizedSegment {
     pub transcript_id: String,
@@ -16,11 +16,13 @@ pub struct DiarizedSegment {
 /// populated when a given webhook's `payload_mode` is `full_content` — see
 /// [`WebhookEvent::to_json`].
 ///
-/// `diarization_status` reflects whatever `meetings.diarization_status` was at
-/// the end of `api_save_transcript`'s bounded wait for a terminal state --
-/// `speaker_segments` is only populated when that status is `completed`. A
-/// meeting whose diarization tail exceeds the wait ships with no speaker data
-/// via this webhook, permanently -- there is no second, delayed event.
+/// `diarization_status` is whatever terminal state triggered this dispatch --
+/// `unavailable`/`failed` resolved synchronously in `api_save_transcript`, or
+/// `completed`/`failed` resolved later by `run_diarization` once the
+/// background job actually finishes. `speaker_segments` is only populated
+/// when that status is `completed`. There is only ever one
+/// `transcription.completed` event per meeting -- this is it, sent once
+/// diarization reaches a terminal state, not when the transcript was saved.
 #[derive(Debug, Clone, Serialize)]
 pub struct TranscriptionCompletedPayload {
     pub meeting_id: String,

@@ -538,18 +538,32 @@ pub fn run() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
             }
 
-            // Reconcile any meeting left at diarization_status = pending/running by a
+            // Reconcile any meeting left at diarization_status = running by a
             // crash or forced quit mid-diarization, so the column can never be stuck
-            // forever -- mirrors the transient-file sweep above.
+            // forever -- mirrors the transient-file sweep above. Since the
+            // transcription.completed webhook now fires from diarization's own
+            // terminal-state transition rather than at save time, a meeting
+            // reconciled here would otherwise never get its webhook at all --
+            // so dispatch it now, for each affected meeting.
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
                 tauri::async_runtime::spawn(async move {
                     match database::repositories::meeting::MeetingsRepository::sweep_stale_diarization_status(&pool).await {
-                        Ok(0) => {}
-                        Ok(n) => log::info!(
-                            "Reconciled {} meeting(s) with stale diarization_status on startup",
-                            n
-                        ),
+                        Ok(meeting_ids) if meeting_ids.is_empty() => {}
+                        Ok(meeting_ids) => {
+                            log::info!(
+                                "Reconciled {} meeting(s) with stale diarization_status on startup",
+                                meeting_ids.len()
+                            );
+                            for meeting_id in meeting_ids {
+                                webhooks::dispatcher::dispatch_transcription_completed_webhook(
+                                    &pool,
+                                    &meeting_id,
+                                    "failed",
+                                )
+                                .await;
+                            }
+                        }
                         Err(e) => log::error!("Failed to sweep stale diarization_status: {}", e),
                     }
                 });
