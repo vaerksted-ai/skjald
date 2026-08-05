@@ -47,9 +47,10 @@ const HUD_MAX_HEIGHT: f64 = HUD_HEIGHT
 /// below) so it sits flush just above it rather than overlapping.
 const HUD_TASKBAR_GAP: f64 = 6.0;
 
-/// Fallback gap from the bottom of the monitor when the taskbar's exact bounds can't be
-/// queried (macOS/Linux, or if the Windows lookup fails) - an estimate of a typical
-/// taskbar/dock height plus `HUD_TASKBAR_GAP`.
+/// Last-resort gap from the bottom of the monitor, used only when neither the Windows
+/// taskbar lookup nor the monitor's work area yields usable bounds - an estimate of a
+/// typical taskbar/dock height plus `HUD_TASKBAR_GAP`. Note this is smaller than a
+/// default macOS Dock, so it's a genuine fallback rather than a good macOS default.
 const HUD_FALLBACK_BOTTOM_MARGIN: f64 = 54.0;
 
 /// Create the HUD overlay window once at startup, hidden. Visibility is toggled per
@@ -111,8 +112,21 @@ fn bottom_center_position<R: Runtime>(app: &AppHandle<R>) -> Option<(f64, f64)> 
     let width = monitor.size().width as f64 / scale;
     let x = origin_x + (width - HUD_WIDTH) / 2.0;
 
+    // The monitor's work area excludes the dock/taskbar and menu bar, so its bottom edge
+    // is the same "top of the taskbar" anchor `taskbar_top_physical` reports on Windows.
+    // `monitor.size()` deliberately isn't used here: on macOS it's the *full* screen
+    // including the strip the Dock occupies, so anchoring to it puts the HUD underneath
+    // the Dock (which draws above ordinary always-on-top windows, hiding it entirely).
+    let work_area = monitor.work_area();
+    let work_area_bottom = work_area.position.y as f64 + work_area.size.height as f64;
+
     let y = match taskbar_top_physical() {
         Some(taskbar_top) => taskbar_top / scale - HUD_MAX_HEIGHT - HUD_TASKBAR_GAP,
+        None if work_area.size.height > 0 => {
+            work_area_bottom / scale - HUD_MAX_HEIGHT - HUD_TASKBAR_GAP
+        }
+        // Last resort, only if the work area comes back degenerate: guess a typical
+        // dock/taskbar height off the full monitor bounds.
         None => {
             let origin_y = monitor.position().y as f64 / scale;
             let monitor_height = monitor.size().height as f64 / scale;
