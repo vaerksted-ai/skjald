@@ -37,6 +37,7 @@ pub async fn show_meeting_notification<R: Runtime>(
 
     let title = format!("{} meeting detected", meeting.platform.label());
     let body = meeting.meeting_name.clone();
+    let notification_body = body.clone();
     let platform = meeting.platform;
 
     let response = tokio::task::spawn_blocking(move || {
@@ -44,7 +45,7 @@ pub async fn show_meeting_notification<R: Runtime>(
         notification.main_button(MainButton::SingleAction(RECORD_LABEL));
         notification.close_button(IGNORE_LABEL);
 
-        send_notification(&title, None, &body, Some(&notification))
+        send_notification(&title, None, &notification_body, Some(&notification))
     })
     .await
     .map_err(|e| anyhow!("Meeting notification task panicked: {}", e))?
