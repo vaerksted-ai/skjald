@@ -276,19 +276,73 @@ On macOS, the build process is simplified as GPU acceleration (Metal) is enabled
 
 # Install required tools
 brew install cmake node pnpm
+
+# Install Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
 ```
 
-### 2. Build and Run
+### 2. Install Xcode (required - Command Line Tools are not enough)
+
+The `cidre` dependency provides the ScreenCaptureKit/AVFoundation bindings used for system
+audio capture, and its build script invokes `xcodebuild`. That tool ships only with the full
+Xcode app, so a Command Line Tools-only machine fails partway through the Rust build with:
+
+```
+xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer directory
+'/Library/Developer/CommandLineTools' is a command line tools instance
+```
+
+Install Xcode from the App Store, then point the toolchain at it and complete first launch:
+
+```bash
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -runFirstLaunch    # installs the platform SDKs
+sudo xcodebuild -license accept
+```
+
+Verify before building - `-checkFirstLaunchStatus` must exit 0 and an SDK must be listed:
+
+```bash
+xcodebuild -checkFirstLaunchStatus && echo "ready"
+xcodebuild -showsdks | grep macos
+```
+
+### 3. Build and Run
 
 ```bash
 # Development mode (with hot reload)
-pnpm tauri:dev
+./dev-gpu.sh
 
 # Production build
-pnpm tauri:build
+./build-gpu.sh
 ```
 
 The application will be built with Metal GPU acceleration automatically.
+
+> **Use the scripts, not `pnpm tauri:build` directly.** `tauri.conf.json` declares
+> `binaries/llama-helper` as an `externalBin`, and the raw pnpm scripts don't build that
+> sidecar - they fail with ``resource path `binaries/llama-helper-<target-triple>` doesn't
+> exist`` after compiling the entire Rust tree. Run `./scripts/build-llama-helper.sh` first
+> if you want to drive `tauri` directly.
+
+Build output lands in the **workspace root** `target/` (not `frontend/src-tauri/target/`):
+`target/release/bundle/macos/skjald.app` and `target/release/bundle/dmg/*.dmg`.
+
+### Expected warnings at the end of a local build
+
+Neither of these means the build failed:
+
+- ``Error A public key has been found, but no private key`` - the updater artifact needs the
+  release pipeline's `TAURI_SIGNING_PRIVATE_KEY`. The `.app` and `.dmg` are already built and
+  signed by the time this appears, though it does make the script exit non-zero.
+- ``skipping app notarization, no APPLE_ID & APPLE_PASSWORD...`` - local builds are ad-hoc
+  signed and not notarized. They run on the machine that built them, but Gatekeeper will
+  block them on other Macs.
+
+Because macOS ties permission grants to the code signature, and ad-hoc signatures change on
+every build, Microphone / Screen Recording / Input Monitoring permissions may need
+re-granting in System Settings after each rebuild.
 
 </details>
 

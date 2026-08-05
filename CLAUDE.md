@@ -23,11 +23,30 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Location**: `/frontend`
 
+**Prerequisites**: Rust (via rustup), Node.js + pnpm, and CMake. On **macOS the full Xcode
+app is required, not just the Command Line Tools** - the `cidre` dependency (ScreenCaptureKit
+/ AVFoundation bindings) shells out to `xcodebuild` in its build script, which CLT does not
+provide. After installing Xcode:
+
 ```bash
-# macOS Development
-./clean_run.sh              # Clean build and run with info logging
+sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -runFirstLaunch    # installs the platform SDKs cidre needs
+sudo xcodebuild -license accept
+```
+
+Symptom if this is missing: `xcode-select: error: tool 'xcodebuild' requires Xcode` during
+the `cidre` build script, hundreds of crates into the build.
+
+```bash
+# macOS / Linux - preferred: auto-detects GPU and builds the llama-helper sidecar
+./dev-gpu.sh                # Development mode
+./build-gpu.sh              # Production build
+
+# Also available (each builds the sidecar via scripts/build-llama-helper.sh)
+./clean_run.sh              # Clean rebuild + run with info logging
 ./clean_run.sh debug        # Run with debug logging
-./clean_build.sh            # Production build
+./clean_build.sh            # Clean production build (wipes node_modules, .next)
+./package-app.sh            # Production build, keeps node_modules
 
 # Windows Development
 clean_run_windows.bat       # Clean build and run
@@ -45,6 +64,28 @@ pnpm run tauri:dev:cuda     # NVIDIA CUDA
 pnpm run tauri:dev:vulkan   # AMD/Intel Vulkan
 pnpm run tauri:dev:cpu      # CPU-only (no GPU)
 ```
+
+**The `pnpm run tauri:*` commands do not build the `llama-helper` sidecar.** `tauri.conf.json`
+declares `binaries/llama-helper` under `externalBin`, so invoking them directly fails with
+``resource path `binaries/llama-helper-<target-triple>` doesn't exist`` - and only *after*
+compiling the whole Rust tree. Either use one of the shell scripts above, or run
+`./scripts/build-llama-helper.sh [debug|release]` first. The shell scripts are the supported
+entry points; the raw pnpm scripts are for iterating once a sidecar is already in place.
+
+Build output (macOS): `target/release/bundle/macos/skjald.app` and
+`target/release/bundle/dmg/*.dmg`. Note this is the **workspace root** `target/`, not
+`frontend/src-tauri/target/`.
+
+Local builds are ad-hoc signed (`signingIdentity: "-"`) and not notarized, so they run on the
+building machine but Gatekeeper blocks them elsewhere. Because macOS ties permission grants
+(Microphone, Screen Recording, Input Monitoring) to the code signature, **every rebuild
+invalidates them** and they may need re-granting in System Settings.
+
+A local build also ends with ``Error A public key has been found, but no private key`` from
+the updater. This is expected and harmless: `createUpdaterArtifacts` is on and signing the
+updater artifact needs the release pipeline's `TAURI_SIGNING_PRIVATE_KEY`. **The `.app` and
+`.dmg` are already fully built and signed when this fires** - it is not a build failure,
+though it does make the script exit non-zero.
 
 ### Legacy Backend Archive
 
