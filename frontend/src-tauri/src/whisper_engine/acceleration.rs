@@ -17,7 +17,7 @@ impl WhisperCompiledBackend {
             Self::Vulkan
         } else if cfg!(feature = "hipblas") {
             Self::HipBlas
-        } else if cfg!(target_os = "macos") || cfg!(feature = "metal") {
+        } else if cfg!(target_os = "macos") || cfg!(target_os = "ios") || cfg!(feature = "metal") {
             Self::Metal
         } else {
             Self::Cpu

@@ -1,5 +1,11 @@
 // Commit name to recover the serial whisper engine processing for smaller meetings [Slower processing but dooes not fail] - "before parallel processing implementation"
 
+// This is the only file in whisper_engine/ that imports whisper_rs directly (see
+// Cargo.toml's iOS target section for the un-gated build attempt and its caveats).
+// If whisper-rs turns out not to build for iOS, this file is the sole place that
+// needs a desktop/iOS-stub split, following the pattern already used in tray.rs and
+// dictation/text_insert.rs - no other file in this module touches whisper_rs.
+
 use std::path::{PathBuf};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
