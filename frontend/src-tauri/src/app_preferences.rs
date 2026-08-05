@@ -90,7 +90,7 @@ pub fn apply_show_in_dock<R: Runtime>(app: &AppHandle<R>, show_in_dock: bool) {
 /// Windows/Linux: there's no literal Dock, so apply the closest equivalent - hide/show the
 /// main window's taskbar entry (the same API the dictation HUD window already uses to stay
 /// off the taskbar, see `dictation::hud`).
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub fn apply_show_in_dock<R: Runtime>(app: &AppHandle<R>, show_in_dock: bool) {
     if let Some(window) = app.get_webview_window("main") {
         if let Err(e) = window.set_skip_taskbar(!show_in_dock) {
@@ -98,6 +98,10 @@ pub fn apply_show_in_dock<R: Runtime>(app: &AppHandle<R>, show_in_dock: bool) {
         }
     }
 }
+
+/// iOS: no Dock, no taskbar, single foreground app - this preference has no effect.
+#[cfg(target_os = "ios")]
+pub fn apply_show_in_dock<R: Runtime>(_app: &AppHandle<R>, _show_in_dock: bool) {}
 
 #[tauri::command]
 pub async fn get_app_preferences<R: Runtime>(app: AppHandle<R>) -> Result<AppPreferences, String> {
