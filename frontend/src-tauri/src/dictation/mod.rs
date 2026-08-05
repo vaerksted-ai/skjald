@@ -15,13 +15,16 @@ mod uia;
 use std::str::FromStr;
 
 use anyhow::{anyhow, Result};
+#[cfg(not(target_os = "ios"))]
 use log::info;
 use tauri::{AppHandle, Runtime};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub use session::DictationSession;
 
 /// (Re)register the push-to-talk shortcut, replacing any previously registered one.
+#[cfg(not(target_os = "ios"))]
 pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut_str: &str) -> Result<()> {
     let shortcut = Shortcut::from_str(shortcut_str)
         .map_err(|e| anyhow!("Invalid shortcut '{}': {}", shortcut_str, e))?;
@@ -49,6 +52,12 @@ pub fn register_shortcut<R: Runtime>(app: &AppHandle<R>, shortcut_str: &str) -> 
 
     info!("Dictation: registered push-to-talk shortcut '{}'", shortcut_str);
     Ok(())
+}
+
+/// iOS: global hotkeys have no equivalent in the sandboxed, single-foreground-app model.
+#[cfg(target_os = "ios")]
+pub fn register_shortcut<R: Runtime>(_app: &AppHandle<R>, _shortcut_str: &str) -> Result<()> {
+    Err(anyhow!("Global shortcuts are not supported on iOS"))
 }
 
 /// Called once during app setup: creates the (initially hidden) HUD overlay window and
