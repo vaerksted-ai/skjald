@@ -136,14 +136,10 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     systemDevice: null
   });
 
-  // Language preference state
-  const [selectedLanguage, setSelectedLanguage] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('primaryLanguage');
-      return saved || 'auto';
-    }
-    return 'auto';
-  });
+  // Language preference state. Starts as 'auto' on both server and first client render
+  // (localStorage isn't available during SSR) to avoid a hydration mismatch; the saved
+  // value, if any, is applied after mount below.
+  const [selectedLanguage, setSelectedLanguage] = useState<string>('auto');
 
   // UI preferences state
   const [showConfidenceIndicator, setShowConfidenceIndicator] = useState<boolean>(() => {
@@ -211,18 +207,23 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     loadTranscriptConfig();
   }, []);
 
-  // Sync language preference to Rust on mount (fixes startup desync bug)
+  // Apply saved language preference (if any) after mount, then sync to Rust
+  // (fixes startup desync bug). Reading localStorage here, rather than in the
+  // useState initializer, avoids a hydration mismatch between server and client.
   useEffect(() => {
-    if (selectedLanguage) {
-      invoke('set_language_preference', { language: selectedLanguage })
-        .then(() => {
-          console.log('[ConfigContext] Synced language preference to Rust on startup:', selectedLanguage);
-        })
-        .catch(err => {
-          console.error('[ConfigContext] Failed to sync language preference to Rust on startup:', err);
-        });
+    const saved = localStorage.getItem('primaryLanguage');
+    const language = saved || 'auto';
+    if (saved) {
+      setSelectedLanguage(saved);
     }
-  }, []); 
+    invoke('set_language_preference', { language })
+      .then(() => {
+        console.log('[ConfigContext] Synced language preference to Rust on startup:', language);
+      })
+      .catch(err => {
+        console.error('[ConfigContext] Failed to sync language preference to Rust on startup:', err);
+      });
+  }, []);
 
   // Load model configuration on mount
   useEffect(() => {

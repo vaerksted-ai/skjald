@@ -6,6 +6,21 @@ module.exports = {
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
     './src/app/**/*.{js,ts,jsx,tsx,mdx}',
   ],
+  safelist: [
+    // BlockNote renders these classes at runtime (never appear as literal
+    // strings in our .tsx source), so Tailwind's content scanner can't see
+    // them as "used" and silently purges any @layer rule that targets them.
+    // (Pattern-based safelisting doesn't cover hand-written selectors like
+    // these -- only literal safelist entries reliably keep them.)
+    'bn-container',
+    'bn-editor',
+    'bn-shadcn',
+    'bn-block',
+    'bn-block-content',
+    'bn-block-outer',
+    'bn-default-styles',
+    'ProseMirror',
+  ],
   theme: {
   	extend: {
   		fontFamily: {
@@ -14,6 +29,9 @@ module.exports = {
   			],
   			mono: [
   				'var(--font-jetbrains-mono)'
+  			],
+  			serif: [
+  				'var(--font-newsreader)'
   			]
   		},
   		colors: {

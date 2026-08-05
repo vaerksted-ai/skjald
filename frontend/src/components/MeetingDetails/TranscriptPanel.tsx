@@ -47,13 +47,13 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
   };
 
   return (
-    <div className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-border bg-card flex-col relative shrink-0">
+    <div className="flex w-full h-full min-w-0 bg-background flex-col relative">
       <TooltipProvider>
-        <div className="p-4 border-b border-border flex items-center justify-between gap-2">
+        <div className="flex h-[62px] shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <span className="text-sm font-medium text-muted-foreground shrink-0">Transcript</span>
+            <span className="mono-label !text-[10px] text-muted-foreground shrink-0">Transcript</span>
             {speakers.map(([speakerId, name]) => (
-              <div key={speakerId} className="inline-flex items-center gap-1">
+              <div key={speakerId} className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1">
                 <EditableTitle
                   title={editingSpeakerId === speakerId ? speakerDraft : name}
                   isEditing={editingSpeakerId === speakerId}
@@ -68,6 +68,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
                     }
                   }}
                   onChange={setSpeakerDraft}
+                  sizeClassName="mono-label !text-[10px] font-medium"
                 />
                 {speakerId !== ME_SPEAKER_ID && !!suggestions?.attendees.length && (
                   <Popover>
@@ -111,12 +112,12 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
                 <Button
                   variant="ghost"
                   size="icon"
-                  className={isDirty ? 'bg-green-200' : ''}
+                  className={`h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted ${isDirty ? 'text-accent' : ''}`}
                   aria-label={isSaving ? 'Saving' : 'Save Transcript'}
                   onClick={handleSaveClick}
                   disabled={isSaving || !isDirty}
                 >
-                  {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                  {isSaving ? <Loader2 className="animate-spin" /> : <Save size={16} />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -128,10 +129,11 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted"
                   aria-label="Close Transcript"
                   onClick={onClose}
                 >
-                  <X />
+                  <X size={16} />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
