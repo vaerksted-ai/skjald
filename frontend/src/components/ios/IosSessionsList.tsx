@@ -60,7 +60,7 @@ export function IosSessionsList() {
 
   return (
     <div className="flex-1">
-      {rows.map(({ meeting, dayHeader, meta, isNew }) => (
+      {rows.map(({ meeting, dayHeader, meta, isNew }, i) => (
         <React.Fragment key={meeting.id}>
           {dayHeader && (
             <div className="mono-label px-5 pb-2 pt-5 text-muted-foreground">{dayHeader}</div>
@@ -68,19 +68,21 @@ export function IosSessionsList() {
           <button
             type="button"
             onClick={() => openMeeting(meeting)}
-            className="block w-full border-t border-border px-5 py-4 text-left transition-colors active:bg-muted"
+            className={`block w-full border-t border-border px-5 py-[17px] text-left transition-colors active:bg-muted ${
+              i === rows.length - 1 ? 'border-b' : ''
+            }`}
           >
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-[9px]">
               <span className="min-w-0 flex-1 truncate text-[16.5px] font-semibold tracking-[-0.01em] text-foreground">
                 {meeting.title}
               </span>
               {isNew && (
-                <span className="mono-label !text-[9.5px] shrink-0 rounded-md bg-accent/10 px-1.5 py-1 text-accent">
+                <span className="mono-label !text-[9.5px] shrink-0 rounded-[5px] bg-accent/[0.12] px-[7px] py-[3px] text-accent">
                   New
                 </span>
               )}
             </div>
-            {meta && <div className="mono-label mt-1.5 text-muted-foreground">{meta}</div>}
+            {meta && <div className="mono-label mt-[5px] text-muted-foreground">{meta}</div>}
           </button>
         </React.Fragment>
       ))}

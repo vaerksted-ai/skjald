@@ -59,7 +59,7 @@ export function IosRecordBar() {
           onClick={handleRecordingToggle}
           className="pointer-events-auto flex h-[58px] items-center justify-center gap-3 rounded-full bg-primary px-8 text-[16.5px] font-semibold tracking-[-0.01em] text-primary-foreground shadow-[0_12px_34px_rgba(17,17,16,0.26)] transition-transform active:scale-[0.97]"
         >
-          <span className="h-2.5 w-2.5 rounded-full bg-success" />
+          <span className="h-2.5 w-2.5 rounded-full bg-destructive" />
           <span>Record</span>
         </button>
       )}
