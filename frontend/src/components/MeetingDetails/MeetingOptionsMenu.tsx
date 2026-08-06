@@ -41,6 +41,7 @@ import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryG
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
 import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
 import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
 
@@ -113,6 +114,7 @@ export function MeetingOptionsMenu({
   languageAutoSubtitle,
 }: MeetingOptionsMenuProps) {
   const { betaFeatures, transcriptModelConfig } = useConfig();
+  const isIOSPhone = useIsIOSPhone();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
   const { default_language: retranscribeDefaultLanguage, quick_select_languages: retranscribeQuickLanguages } =
     useTranscriptLanguagePreferences();
@@ -283,15 +285,17 @@ export function MeetingOptionsMenu({
           <DropdownMenuLabel>Transcript</DropdownMenuLabel>
           {showTranscriptActions && (
             <>
-              <DropdownMenuItem
-                onClick={() => {
-                  Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
-                  onOpenMeetingFolder();
-                }}
-              >
-                <FolderOpen className="h-4 w-4" />
-                Open Recording Folder
-              </DropdownMenuItem>
+              {!isIOSPhone && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
+                    onOpenMeetingFolder();
+                  }}
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Open Recording Folder
+                </DropdownMenuItem>
+              )}
 
               {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
                 <DropdownMenuSub>
