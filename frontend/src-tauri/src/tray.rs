@@ -421,7 +421,10 @@ mod desktop {
 }
 
 #[cfg(not(target_os = "ios"))]
-pub use desktop::{create_tray, focus_main_window, update_tray_menu};
+pub use desktop::{create_tray, update_tray_menu};
+
+#[cfg(not(target_os = "ios"))]
+pub(crate) use desktop::focus_main_window;
 
 #[cfg(target_os = "ios")]
 pub fn create_tray<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> tauri::Result<()> {
