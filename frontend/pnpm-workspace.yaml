@@ -1,0 +1,15 @@
+# pnpm 10 dropped support for reading settings - including `overrides` - from the "pnpm"
+# field in package.json; they live here now. While they were still declared in package.json,
+# pnpm silently ignored them (warning "The 'pnpm' field in package.json is no longer read by
+# pnpm") and stripped the resolved pins out of pnpm-lock.yaml on any command that touched the
+# lockfile, so the versions below were not actually being enforced.
+#
+# These pin the prosemirror packages that BlockNote (@blocknote/core, /react, /shadcn) pulls
+# in transitively. BlockNote is sensitive to mismatched prosemirror versions across its
+# dependency tree, which is what these overrides exist to prevent.
+overrides:
+  prosemirror-model: 1.25.3
+  prosemirror-state: 1.4.3
+  prosemirror-view: 1.41.3
+  prosemirror-transform: 1.10.4
+  prosemirror-tables: 1.8.1
