@@ -51,6 +51,11 @@ pnpm run build
 
 # Set environment variables for the build
 
+# The Tauri build declares binaries/llama-helper as an externalBin and fails without it,
+# so the sidecar has to be built and installed before `tauri build` runs.
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+"$SCRIPT_DIR/scripts/build-llama-helper.sh" release
+
 echo "Building Tauri app..."
 pnpm run tauri build
 sleep
