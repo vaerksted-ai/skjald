@@ -78,6 +78,10 @@ target/
 
 frontend/src-tauri/binaries/
 
+# iOS ONNX Runtime / sherpa-onnx static libs, staged by
+# frontend/scripts/fetch-ios-onnx-libs.sh (symlinks into target/ios-onnx-cache)
+frontend/src-tauri/ios-libs/
+
 # tokensave MCP local cache
 .tokensave/
 
