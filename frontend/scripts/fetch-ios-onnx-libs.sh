@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fetches the iOS ONNX Runtime / sherpa-onnx static libraries the Rust build needs, and
-# lays them out under `frontend/src-tauri/ios-libs/<slice>/` in the shape the -sys crates
-# expect.
+# lays them out under `frontend/src-tauri/ios-libs/<slice>-<arch>/` in the shape the -sys
+# crates expect.
 #
 # Why this exists
 # ---------------
@@ -17,23 +17,42 @@
 # iOS release per version, and it bundles a matching ONNX Runtime, so one download covers
 # both crates.
 #
-# Two shims are applied, both of which are worked around here rather than upstream:
+# Three shims are applied, all worked around here rather than upstream:
 #
 #   1. Library naming. sherpa-onnx-sys emits `-l` flags for twelve component archives
 #      (libsherpa-onnx-core.a, libkaldi-decoder-core.a, ...), but the iOS release ships a
-#      single merged libsherpa-onnx.a. Each expected name is symlinked to that one archive.
-#      This is safe for static archives: the linker pulls each member once and ignores the
-#      repeats.
-#   2. ONNX Runtime version. ort-sys targets ONNX Runtime 1.22.0 while sherpa's iOS release
+#      single merged libsherpa-onnx.a. One expected name carries the merged archive; the
+#      other eleven are *empty* archives (the 8-byte `!<arch>` magic, which rustc and ld64
+#      both accept).
+#
+#      Pointing all twelve names at the merged archive also links, but only because a
+#      linker pulls each archive member once. That reasoning does not carry over to
+#      `crate-type = ["staticlib"]`: rustc *bundles* every `+bundle` native static lib into
+#      libapp.a by copying all of its members unconditionally, so twelve aliases meant
+#      twelve copies of all 314 objects - ~240 MB of duplicates in the archive Xcode links.
+#      Empty stand-ins keep the -l flags satisfied without the duplication.
+#   2. Archive format. Three of the four upstream archives are Mach-O *universal* wrappers
+#      (`cafebabe`) rather than plain `!<arch>` archives - including the device ONNX
+#      Runtime, which is universal despite holding a single arm64 slice. rustc's archive
+#      reader rejects those outright:
+#          error: failed to add native library ...: Unsupported archive identifier
+#      so each is thinned to the target architecture with `lipo -thin`. This is invisible
+#      to `cargo check`, which never builds the staticlib.
+#   3. ONNX Runtime version. ort-sys targets ONNX Runtime 1.22.0 while sherpa's iOS release
 #      bundles a newer one. The ONNX C API is backward compatible, so the bundled copy
 #      serves both and only one libonnxruntime.a ends up in the link - which also avoids
-#      duplicate symbols from linking two different ONNX Runtime builds.
+#      duplicate symbols from linking two different ONNX Runtime builds. The merged sherpa
+#      archive carries no ONNX Runtime objects of its own, so the two do not overlap.
 #
-# Usage: fetch-ios-onnx-libs.sh [device|simulator]        (default: device)
+# Usage: fetch-ios-onnx-libs.sh [device|simulator] [arch]   (default: device, arch auto)
 #
-#   device      arm64, for real iPhones/iPads
-#   simulator   arm64 + x86_64 fat archive; x86_64 is the slice an Intel Mac's
-#               Simulator needs
+#   device      real iPhones/iPads; always arm64
+#   simulator   the Simulator; arm64 on Apple Silicon, x86_64 on Intel. Defaults to the
+#               host architecture, which is the slice this Mac's Simulator needs; pass an
+#               explicit arch to override.
+#
+# Because the libraries are thinned, a staging directory serves exactly one architecture,
+# and is named `<slice>-<arch>` accordingly.
 #
 # On success it prints the two `export` lines to feed the build. They must be set for
 # `cargo build`/`cargo check`/`tauri ios` runs targeting iOS, e.g.
@@ -43,10 +62,23 @@ set -e
 
 SLICE_ARG="${1:-device}"
 case "$SLICE_ARG" in
-    device)    XC_SLICE="ios-arm64" ;;
-    simulator) XC_SLICE="ios-arm64_x86_64-simulator" ;;
+    device)    XC_SLICE="ios-arm64";                  DEFAULT_ARCH="arm64" ;;
+    simulator) XC_SLICE="ios-arm64_x86_64-simulator"; DEFAULT_ARCH="$(uname -m)" ;;
     *)
         echo "❌ Invalid slice: $SLICE_ARG (expected 'device' or 'simulator')" >&2
+        exit 1
+        ;;
+esac
+
+ARCH="${2:-$DEFAULT_ARCH}"
+if [ "$SLICE_ARG" = "device" ] && [ "$ARCH" != "arm64" ]; then
+    echo "❌ The device slice is arm64 only (requested: $ARCH)" >&2
+    exit 1
+fi
+case "$ARCH" in
+    arm64|x86_64) ;;
+    *)
+        echo "❌ Invalid arch: $ARCH (expected 'arm64' or 'x86_64')" >&2
         exit 1
         ;;
 esac
@@ -58,7 +90,7 @@ FRONTEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORKSPACE_ROOT="$(cd "$FRONTEND_DIR/.." && pwd)"
 CARGO_TOML="$FRONTEND_DIR/src-tauri/Cargo.toml"
 CACHE_DIR="$WORKSPACE_ROOT/target/ios-onnx-cache"
-DEST_DIR="$FRONTEND_DIR/src-tauri/ios-libs/$SLICE_ARG"
+DEST_DIR="$FRONTEND_DIR/src-tauri/ios-libs/$SLICE_ARG-$ARCH"
 
 # Track the crate version rather than hardcoding one: sherpa-onnx-sys looks for an archive
 # matching its own CARGO_PKG_VERSION, so a bumped dependency needs the matching release.
@@ -77,7 +109,19 @@ ARCHIVE_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_V
 ARCHIVE_PATH="$CACHE_DIR/$ARCHIVE_NAME"
 EXTRACT_DIR="$CACHE_DIR/v${SHERPA_VERSION}"
 
-echo "📦 sherpa-onnx v${SHERPA_VERSION}, slice: ${SLICE_ARG} (${XC_SLICE})"
+echo "📦 sherpa-onnx v${SHERPA_VERSION}, slice: ${SLICE_ARG}/${ARCH} (${XC_SLICE})"
+
+# The Xcode "Build Rust Code" phase calls this on every build, so skip the work when the
+# staged copy is already current. Keyed on the stamp matching the requested version+arch;
+# the staging step below is otherwise a ~60 MB re-lipo each time.
+STAMP="$DEST_DIR/.stamp"
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "v${SHERPA_VERSION} ${XC_SLICE} ${ARCH}" ]; then
+    echo "✅ Already staged in $DEST_DIR"
+    echo ""
+    echo "export ORT_LIB_LOCATION=\"$DEST_DIR\""
+    echo "export SHERPA_ONNX_LIB_DIR=\"$DEST_DIR\""
+    exit 0
+fi
 
 mkdir -p "$CACHE_DIR"
 if [ ! -f "$ARCHIVE_PATH" ]; then
@@ -136,16 +180,44 @@ SHERPA_COMPONENT_LIBS=(
     ssentencepiece_core
 )
 
+# Copy `src` to `dst` as a plain `!<arch>` archive holding exactly $ARCH. Upstream ships
+# some of these as Mach-O universal wrappers, which rustc refuses to read ("Unsupported
+# archive identifier") even when they wrap a single slice, so anything universal is thinned.
+stage_thin_archive() {
+    local src="$1" dst="$2"
+    if lipo -info "$src" 2>/dev/null | grep -q '^Architectures in the fat file'; then
+        lipo -thin "$ARCH" -output "$dst" "$src" || {
+            echo "❌ $src has no $ARCH slice (has: $(lipo -archs "$src"))" >&2
+            exit 1
+        }
+    else
+        local have
+        have=$(lipo -archs "$src" 2>/dev/null || echo unknown)
+        if [ "$have" != "$ARCH" ]; then
+            echo "❌ $src is a thin $have archive, but $ARCH was requested" >&2
+            exit 1
+        fi
+        cp "$src" "$dst"
+    fi
+}
+
 rm -rf "$DEST_DIR"
 mkdir -p "$DEST_DIR"
-for lib in "${SHERPA_COMPONENT_LIBS[@]}"; do
-    ln -sf "$MERGED_LIB" "$DEST_DIR/lib${lib}.a"
+
+# The merged archive carries every sherpa component, so it is staged once under the first
+# expected name. The remaining names exist only to satisfy sherpa-onnx-sys's `-l` flags and
+# are empty archives - see shim 1 in the header for why they are not aliases of the merged
+# one. `!<arch>` alone is a well-formed archive with no members.
+stage_thin_archive "$MERGED_LIB" "$DEST_DIR/lib${SHERPA_COMPONENT_LIBS[0]}.a"
+for lib in "${SHERPA_COMPONENT_LIBS[@]:1}"; do
+    printf '!<arch>\n' > "$DEST_DIR/lib${lib}.a"
 done
-ln -sf "$ORT_FRAMEWORK_BIN" "$DEST_DIR/libonnxruntime.a"
+stage_thin_archive "$ORT_FRAMEWORK_BIN" "$DEST_DIR/libonnxruntime.a"
+echo "v${SHERPA_VERSION} ${XC_SLICE} ${ARCH}" > "$STAMP"
 
 echo "✅ Staged $(( ${#SHERPA_COMPONENT_LIBS[@]} + 1 )) libraries in $DEST_DIR"
 echo "   sherpa-onnx v${SHERPA_VERSION} + bundled ONNX Runtime ${ORT_BUNDLED_VERSION}"
-echo "   architectures: $(lipo -info "$MERGED_LIB" 2>/dev/null | sed -E 's/.*(are|is architecture): //')"
+echo "   architecture: $ARCH ($(du -h "$DEST_DIR/lib${SHERPA_COMPONENT_LIBS[0]}.a" | cut -f1) sherpa + $(du -h "$DEST_DIR/libonnxruntime.a" | cut -f1) onnxruntime)"
 echo ""
 echo "export ORT_LIB_LOCATION=\"$DEST_DIR\""
 echo "export SHERPA_ONNX_LIB_DIR=\"$DEST_DIR\""

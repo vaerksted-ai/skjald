@@ -398,6 +398,13 @@ pub fn get_language_preference_internal() -> Option<String> {
     LANGUAGE_PREFERENCE.lock().ok().map(|lang| lang.clone())
 }
 
+// On desktop this is called from main.rs. iOS has no Rust `main`: Xcode compiles
+// gen/apple/Sources/skjald/main.mm, whose `main()` calls `start_app()` across the FFI
+// boundary (declared in that directory's bindings.h). `mobile_entry_point` is what emits
+// that `extern "C" fn start_app` symbol; without it the app target fails to link with
+// `Undefined symbols: _start_app, referenced from _main in main.o`. The `mobile` cfg is
+// set by tauri_build::build() in build.rs, so desktop builds are unaffected.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
 
