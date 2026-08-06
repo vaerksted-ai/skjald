@@ -1,10 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Save, Loader2, X, CalendarDays } from 'lucide-react';
+import { CalendarDays } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { EditableTitle } from '@/components/EditableTitle';
 import { TranscriptEditorView, TranscriptEditorViewRef } from './TranscriptEditorView';
@@ -19,16 +18,25 @@ const ME_SPEAKER_ID = 'speaker-me';
 interface TranscriptPanelProps {
   meetingId: string;
   onRefetchTranscripts?: () => Promise<void>;
-  onClose: () => void;
+  onDirtyChange?: (isDirty: boolean) => void;
+  onSavingChange?: (isSaving: boolean) => void;
 }
 
-export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: TranscriptPanelProps) {
+export interface TranscriptPanelRef {
+  saveEdits: () => Promise<void>;
+}
+
+export const TranscriptPanel = forwardRef<TranscriptPanelRef, TranscriptPanelProps>(({
+  meetingId,
+  onRefetchTranscripts,
+  onDirtyChange,
+  onSavingChange,
+}, ref) => {
   const { transcripts, isLoading, isSaving, handleSaveSegments, handleRenameSpeaker } = useTranscriptEditing({
     meetingId,
     onRefetchTranscripts,
   });
   const { suggestions } = useCalendarAttendees(meetingId);
-  const [isDirty, setIsDirty] = useState(false);
   const editorRef = useRef<TranscriptEditorViewRef>(null);
 
   const speakers = useMemo(
@@ -41,17 +49,22 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [speakerDraft, setSpeakerDraft] = useState('');
 
-  const handleSaveClick = async () => {
-    Analytics.trackButtonClick('save_transcript', 'meeting_details');
-    await editorRef.current?.saveEdits();
-  };
+  useEffect(() => {
+    onSavingChange?.(isSaving);
+  }, [isSaving, onSavingChange]);
+
+  useImperativeHandle(ref, () => ({
+    saveEdits: async () => {
+      Analytics.trackButtonClick('save_transcript', 'meeting_details');
+      await editorRef.current?.saveEdits();
+    },
+  }), []);
 
   return (
     <div className="flex w-full h-full min-w-0 bg-background flex-col relative">
       <TooltipProvider>
-        <div className="flex h-[62px] shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <span className="mono-label !text-[10px] text-muted-foreground shrink-0">Transcript</span>
+        {speakers.length > 0 && (
+          <div className="flex h-[62px] shrink-0 items-center gap-2 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl flex-wrap">
             {speakers.map(([speakerId, name]) => (
               <div key={speakerId} className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1">
                 <EditableTitle
@@ -106,42 +119,7 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
               </div>
             ))}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className={`h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted ${isDirty ? 'text-accent' : ''}`}
-                  aria-label={isSaving ? 'Saving' : 'Save Transcript'}
-                  onClick={handleSaveClick}
-                  disabled={isSaving || !isDirty}
-                >
-                  {isSaving ? <Loader2 className="animate-spin" /> : <Save size={16} />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>{isSaving ? 'Saving...' : 'Save Transcript'}</p>
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted"
-                  aria-label="Close Transcript"
-                  onClick={onClose}
-                >
-                  <X size={16} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>Close Transcript</p>
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        </div>
+        )}
       </TooltipProvider>
 
       <div className="flex-1 overflow-y-auto">
@@ -154,10 +132,12 @@ export function TranscriptPanel({ meetingId, onRefetchTranscripts, onClose }: Tr
             ref={editorRef}
             transcripts={transcripts}
             onSaveSegments={handleSaveSegments}
-            onDirtyChange={setIsDirty}
+            onDirtyChange={onDirtyChange}
           />
         )}
       </div>
     </div>
   );
-}
+});
+
+TranscriptPanel.displayName = 'TranscriptPanel';

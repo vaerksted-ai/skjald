@@ -5,7 +5,7 @@ import { Summary } from '@/types';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { TranscriptPanel } from '@/components/MeetingDetails/TranscriptPanel';
+import { TranscriptPanel, TranscriptPanelRef } from '@/components/MeetingDetails/TranscriptPanel';
 import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -57,6 +57,9 @@ export default function PageContent({
 
   // State
   const [activeTab, setActiveTab] = useState<'summary' | 'transcript'>('summary');
+  const [isTranscriptDirty, setIsTranscriptDirty] = useState(false);
+  const [isTranscriptSaving, setIsTranscriptSaving] = useState(false);
+  const transcriptPanelRef = useRef<TranscriptPanelRef>(null);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
@@ -218,30 +221,43 @@ export default function PageContent({
                   onOpenModelSettings={handleRegisterModalOpen}
                 />
               )}
-              {!isSummaryLoading && (
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className={`h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted ${(meetingData.isTitleDirty || (meetingData.blockNoteSummaryRef.current?.isDirty || false)) ? 'text-accent' : ''}`}
-                        aria-label={meetingData.isSaving ? 'Saving' : 'Save Changes'}
-                        onClick={() => {
-                          Analytics.trackButtonClick('save_changes', 'meeting_details');
-                          meetingData.saveAllChanges();
-                        }}
-                        disabled={meetingData.isSaving}
-                      >
-                        {meetingData.isSaving ? <Loader2 className="animate-spin" /> : <Save />}
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <p>{meetingData.isSaving ? 'Saving...' : 'Save Changes'}</p>
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
-              )}
+              {!isSummaryLoading && (() => {
+                const isTranscriptTab = activeTab === 'transcript';
+                const isDirty = isTranscriptTab
+                  ? isTranscriptDirty
+                  : (meetingData.isTitleDirty || (meetingData.blockNoteSummaryRef.current?.isDirty || false));
+                const isSaving = isTranscriptTab ? isTranscriptSaving : meetingData.isSaving;
+                const label = isTranscriptTab ? 'Save Transcript' : 'Save Changes';
+
+                return (
+                  <TooltipProvider>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className={`h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted ${isDirty ? 'text-accent' : ''}`}
+                          aria-label={isSaving ? 'Saving' : label}
+                          onClick={() => {
+                            if (isTranscriptTab) {
+                              transcriptPanelRef.current?.saveEdits();
+                            } else {
+                              Analytics.trackButtonClick('save_changes', 'meeting_details');
+                              meetingData.saveAllChanges();
+                            }
+                          }}
+                          disabled={isSaving}
+                        >
+                          {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        <p>{isSaving ? 'Saving...' : label}</p>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                );
+              })()}
               <MeetingOptionsMenu
                 transcriptCount={totalCount ?? segments?.length ?? 0}
                 onCopyTranscript={copyOperations.handleCopyTranscript}
@@ -296,9 +312,11 @@ export default function PageContent({
           </TabsContent>
           <TabsContent value="transcript" className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden">
             <TranscriptPanel
+              ref={transcriptPanelRef}
               meetingId={meeting.id}
               onRefetchTranscripts={onRefetchTranscripts}
-              onClose={() => setActiveTab('summary')}
+              onDirtyChange={setIsTranscriptDirty}
+              onSavingChange={setIsTranscriptSaving}
             />
           </TabsContent>
         </Tabs>
