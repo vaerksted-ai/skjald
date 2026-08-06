@@ -30,7 +30,6 @@ import { VisuallyHidden } from "@/components/ui/visually-hidden"
 import { MessageToast } from '../MessageToast';
 import { formatMeetingOneLinerDate } from '../MeetingOneLiner';
 import Logo from '../Logo';
-import Info from '../Info';
 import { ComplianceNotification } from '../ComplianceNotification';
 import { Input } from '../ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '../ui/input-group';
@@ -845,7 +844,6 @@ const Sidebar: React.FC = () => {
               <Settings className="w-4 h-4 mr-2" />
               <span>Settings</span>
             </button>
-            <Info isCollapsed={isCollapsed} />
             <div className="w-full flex items-center justify-center px-3 py-0.5 text-xs text-muted-foreground">
               v0.4.0
             </div>
@@ -932,8 +930,6 @@ const Sidebar: React.FC = () => {
                 <p>Settings</p>
               </TooltipContent>
             </Tooltip>
-
-            <Info isCollapsed={isCollapsed} />
           </div>
         )}
       </div>
