@@ -77,6 +77,13 @@ targets:
         # team in Signing & Capabilities. That file is generated from this one, so
         # re-running `xcodegen generate` discards it - which is what keeps it out of git.
         CODE_SIGN_STYLE: Automatic
+        # LOCAL MODIFICATION: without this actool compiles Assets.xcassets to *nothing* -
+        # both assetcatalog_output/{thinned,unthinned} come out empty, no Assets.car reaches
+        # the bundle and no CFBundleIcons is written, so iOS falls back to the blank default
+        # icon. Neither `tauri ios init` nor xcodegen sets it; Xcode only supplies it for
+        # projects created through its own template. The build succeeds either way, so the
+        # only symptom is a missing icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_BITCODE: false
         ARCHS: [arm64, x86_64]
         VALID_ARCHS: arm64  x86_64 

@@ -219,6 +219,33 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
 | Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
 
+**App icons.** Two separate defects here, and the second masked the first.
+
+`tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own
+template's asset catalog, so a freshly initialised project carries the *Tauri logo* PNGs.
+And because it also omits `ASSETCATALOG_COMPILER_APPICON_NAME` (see LOCAL MODIFICATION 4
+below), `actool` compiled the catalog to nothing and the app shipped with **no icon at
+all** - iOS drew its blank default. Fixing the setting alone would have shipped the Tauri
+logo; fixing the PNGs alone would have shipped nothing. Both are needed.
+
+Regenerate the real icons with:
+
+```bash
+cd frontend && npx tauri icon src-tauri/icons/icon_512x512@2x.png --ios-color '#000'
+```
+
+`icon_512x512@2x.png` is the only source at the 1024x1024 iOS requires (`icon.png` is 512).
+`--ios-color` matters because iOS icons cannot be transparent and the source is a black
+rounded square on alpha; `#000` fills the corners to match, letting iOS apply its own
+squircle mask. Note the command also rewrites `icons/icon.icns` (unreferenced -
+`tauri.conf.json` uses `app_icon.icns`) and creates `icons/android/` and `icons/64x64.png`;
+none of that is wanted here and it was reverted.
+
+*Known issue:* the icons it writes are PNG colour-type 6, so they carry an alpha channel
+even though every pixel is fully opaque. Harmless for development, but **App Store Connect
+rejects app icons with an alpha channel**, so they need flattening to colour-type 2 before
+any submission.
+
 **Known gotchas when extending this:**
 
 - A **build script compiles for the host, not the target**. `#[cfg(target_os = "macos")]` in
@@ -240,8 +267,8 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards two hand-edits.
-- **`gen/apple/project.yml` carries three LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards four hand-edits.
+- **`gen/apple/project.yml` carries four LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -255,6 +282,12 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
      dead weight in a debug archive, on top of it already being linked properly via the
      `- framework: libapp.a` dependency.
   3. No `DEVELOPMENT_TEAM` (see signing above).
+  4. `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`. Without it `actool` compiles
+     `Assets.xcassets` to nothing - both `assetcatalog_output/{thinned,unthinned}`
+     come out empty, no `Assets.car` reaches the bundle, no `CFBundleIcons` is
+     written, and iOS shows the blank default icon. Neither `tauri ios init` nor
+     xcodegen sets it. The build succeeds either way, so the only symptom is a
+     missing icon - verify with `ls <app>/Assets.car` after a build.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of
