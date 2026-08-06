@@ -146,7 +146,13 @@ impl RecordingSaver {
     ///
     /// # Arguments
     /// * `auto_save` - If true, creates checkpoints and enables saving. If false, audio chunks are discarded.
-    pub fn start_accumulation(&mut self, auto_save: bool) -> mpsc::UnboundedSender<AudioChunk> {
+    /// * `app_data_dir` - The app's sandbox-safe data directory (`app.path().app_data_dir()`).
+    ///   Required to resolve the recordings folder on iOS; ignored on desktop.
+    pub fn start_accumulation(
+        &mut self,
+        auto_save: bool,
+        app_data_dir: Option<PathBuf>,
+    ) -> mpsc::UnboundedSender<AudioChunk> {
         if auto_save {
             info!("Initializing incremental audio saver for recording (auto-save ENABLED)");
         } else {
@@ -160,7 +166,7 @@ impl RecordingSaver {
         // Initialize meeting folder and incremental saver ONLY if auto_save is enabled
         if auto_save {
             if let Some(name) = self.meeting_name.clone() {
-                match self.initialize_meeting_folder(&name, true) {
+                match self.initialize_meeting_folder(&name, true, app_data_dir.as_deref()) {
                     Ok(()) => info!("Successfully initialized meeting folder with checkpoints"),
                     Err(e) => {
                         error!("Failed to initialize meeting folder: {}", e);
@@ -172,7 +178,7 @@ impl RecordingSaver {
             // When auto_save is false, still create meeting folder for transcripts/metadata
             // but skip .checkpoints directory
             if let Some(name) = self.meeting_name.clone() {
-                match self.initialize_meeting_folder(&name, false) {
+                match self.initialize_meeting_folder(&name, false, app_data_dir.as_deref()) {
                     Ok(()) => info!("Successfully initialized meeting folder (transcripts only)"),
                     Err(e) => {
                         error!("Failed to initialize meeting folder: {}", e);
@@ -236,9 +242,16 @@ impl RecordingSaver {
     /// # Arguments
     /// * `meeting_name` - Name of the meeting
     /// * `create_checkpoints` - Whether to create .checkpoints/ directory and IncrementalAudioSaver
-    fn initialize_meeting_folder(&mut self, meeting_name: &str, create_checkpoints: bool) -> Result<()> {
+    /// * `app_data_dir` - The app's sandbox-safe data directory, needed to resolve the
+    ///   recordings folder on iOS (see `get_default_recordings_folder`)
+    fn initialize_meeting_folder(
+        &mut self,
+        meeting_name: &str,
+        create_checkpoints: bool,
+        app_data_dir: Option<&std::path::Path>,
+    ) -> Result<()> {
         // Load preferences to get base recordings folder
-        let base_folder = super::recording_preferences::get_default_recordings_folder();
+        let base_folder = super::recording_preferences::get_default_recordings_folder(app_data_dir);
 
         // Create meeting folder structure (with or without .checkpoints/ subdirectory)
         let meeting_folder = create_meeting_folder(&base_folder, meeting_name, create_checkpoints)?;

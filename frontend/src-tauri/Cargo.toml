@@ -271,6 +271,10 @@ futures-channel = "0.3.31"
 [target.'cfg(target_os = "ios")'.dependencies]
 whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 
+# Audio recording storage: AVAssetWriter (see audio/encode_ios.rs). iOS forbids spawning
+# the ffmpeg sidecar, so this is the in-process replacement for encode_ffmpeg.rs.
+cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"

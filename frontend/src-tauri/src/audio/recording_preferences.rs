@@ -1,7 +1,7 @@
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use tauri::{AppHandle, Runtime};
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_store::StoreExt;
 
 use anyhow::Result;
@@ -28,7 +28,7 @@ pub struct RecordingPreferences {
 impl Default for RecordingPreferences {
     fn default() -> Self {
         Self {
-            save_folder: get_default_recordings_folder(),
+            save_folder: get_default_recordings_folder(None),
             auto_save: true,
             file_format: "mp4".to_string(),
             preferred_mic_device: None,
@@ -39,8 +39,14 @@ impl Default for RecordingPreferences {
     }
 }
 
-/// Get the default recordings folder based on platform
-pub fn get_default_recordings_folder() -> PathBuf {
+/// Get the default recordings folder based on platform.
+///
+/// `app_data_dir` should be the Tauri-resolved, sandbox-safe app data directory
+/// (`app.path().app_data_dir()`). It's required on iOS - there's no `dirs`-crate
+/// equivalent of the desktop Music/Movies/Documents folders inside the app
+/// sandbox, so the DB already uses this same resolver (see `database/manager.rs`).
+/// Desktop platforms ignore it.
+pub fn get_default_recordings_folder(app_data_dir: Option<&Path>) -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         // Windows: %USERPROFILE%\Music\skjald-recordings
@@ -67,7 +73,14 @@ pub fn get_default_recordings_folder() -> PathBuf {
         }
     }
 
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "ios")]
+    {
+        app_data_dir
+            .map(|dir| dir.join("skjald-recordings"))
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
     {
         // Linux/Others: ~/Documents/skjald-recordings
         dirs::document_dir()
@@ -198,8 +211,11 @@ pub async fn set_recording_preferences<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn get_default_recordings_folder_path() -> Result<String, String> {
-    let path = get_default_recordings_folder();
+pub async fn get_default_recordings_folder_path<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<String, String> {
+    let app_data_dir = app.path().app_data_dir().ok();
+    let path = get_default_recordings_folder(app_data_dir.as_deref());
     Ok(path.to_string_lossy().to_string())
 }
 
