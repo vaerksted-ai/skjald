@@ -393,16 +393,16 @@ export default function Home() {
             />
           )}
 
-        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control */}
-        {!isRecording &&
+        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control.
+            The iPhone shell has no picker here: detection is automatic there and the design has
+            no language button on the sessions screen. */}
+        {!isIOSPhone &&
+          !isRecording &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
             <div
               className="fixed left-0 right-0 z-10"
-              style={{
-                // Clear the iPhone record bar instead of sitting underneath it.
-                bottom: isIOSPhone ? 'calc(env(safe-area-inset-bottom) + 108px)' : '3rem'
-              }}
+              style={{ bottom: '3rem' }}
             >
               <div
                 className="flex justify-center transition-[margin] duration-300"
