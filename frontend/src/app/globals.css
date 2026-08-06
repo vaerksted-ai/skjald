@@ -305,10 +305,11 @@
 
   /* iOS phone only: BlockNote's own padding-inline (54px, from @blocknote/shadcn's
      unlayered style.css) is symmetric, and combined with SummaryPanel's px-9 wrapper
-     it eats a disproportionate amount of width on a narrow iPhone screen. Shrink the
-     right side only so the left edge (and the px-9 wrapper) stay exactly where they
-     are; desktop/iPad have no .ios-shell ancestor and are unaffected. */
+     it eats a disproportionate amount of width on a narrow iPhone screen. Shrink both
+     sides down to a tighter, matching inset; desktop/iPad have no .ios-shell ancestor
+     and are unaffected. */
   .ios-shell .summary-reading .bn-editor {
+    padding-left: 16px !important;
     padding-right: 16px !important;
   }
 
