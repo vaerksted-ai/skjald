@@ -303,6 +303,15 @@
     line-height: 1.55 !important;
   }
 
+  /* iOS phone only: BlockNote's own padding-inline (54px, from @blocknote/shadcn's
+     unlayered style.css) is symmetric, and combined with SummaryPanel's px-9 wrapper
+     it eats a disproportionate amount of width on a narrow iPhone screen. Shrink the
+     right side only so the left edge (and the px-9 wrapper) stay exactly where they
+     are; desktop/iPad have no .ios-shell ancestor and are unaffected. */
+  .ios-shell .summary-reading .bn-editor {
+    padding-right: 16px !important;
+  }
+
   /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
      prefix restyled as a small muted mono label. */
   .transcript-editor .bn-block-content[data-content-type="paragraph"] {
