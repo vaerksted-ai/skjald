@@ -25,9 +25,28 @@ pub async fn list_audio_devices() -> Result<Vec<AudioDevice>> {
         {
             platform::configure_macos_audio(&host)?
         }
+
+        // iOS has no ScreenCaptureKit equivalent and apps cannot enumerate or capture
+        // another app's audio, so there is no system-audio device to advertise. Recording
+        // is microphone-only: enumerate inputs and let AVAudioSession decide which physical
+        // input is actually routed.
+        #[cfg(target_os = "ios")]
+        {
+            let mut inputs = Vec::<AudioDevice>::new();
+            if let Ok(input_devices) = host.input_devices() {
+                for device in input_devices {
+                    if let Ok(name) = device.name() {
+                        inputs.push(AudioDevice::new(name, DeviceType::Input));
+                    }
+                }
+            }
+            inputs
+        }
     };
 
-    // Add any additional devices from the default host
+    // Add any additional devices from the default host. Skipped on iOS, where this would
+    // re-list the microphones enumerated above as outputs.
+    #[cfg(not(target_os = "ios"))]
     if let Ok(other_devices) = host.devices() {
         for device in other_devices {
             if let Ok(name) = device.name() {

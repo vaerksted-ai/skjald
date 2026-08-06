@@ -398,6 +398,13 @@ pub fn get_language_preference_internal() -> Option<String> {
     LANGUAGE_PREFERENCE.lock().ok().map(|lang| lang.clone())
 }
 
+// On desktop this is called from main.rs. iOS has no Rust `main`: Xcode compiles
+// gen/apple/Sources/skjald/main.mm, whose `main()` calls `start_app()` across the FFI
+// boundary (declared in that directory's bindings.h). `mobile_entry_point` is what emits
+// that `extern "C" fn start_app` symbol; without it the app target fails to link with
+// `Undefined symbols: _start_app, referenced from _main in main.o`. The `mobile` cfg is
+// set by tauri_build::build() in build.rs, so desktop builds are unaffected.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
 
@@ -414,17 +421,25 @@ pub fn run() {
         }));
     }
 
+    // Global hotkeys, launch-at-login, and self-updating outside App Store review are all
+    // desktop-only concepts with no iOS equivalent (sandboxing forbids global shortcuts and
+    // autostart; App Store policy forbids self-updating).
+    #[cfg(not(target_os = "ios"))]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ));
+    }
+
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -586,17 +601,25 @@ pub fn run() {
                 log::warn!("Failed to resolve resource directory for templates");
             }
 
-            // Create the dictation HUD window and register the push-to-talk shortcut
+            // Create the dictation HUD window and register the push-to-talk shortcut.
+            // Dictation (global hotkey + HUD + simulated paste into other apps) is a
+            // desktop-only feature - no equivalent on iOS's sandboxed, single-foreground-app
+            // model.
+            #[cfg(not(target_os = "ios"))]
             dictation::init(&_app.handle());
 
             // Apply startup-time effects for general app preferences (HUD idle visibility,
             // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
             // the autostart plugin's JS API instead, since that's where the real OS state lives.
             let app_prefs = app_preferences::load_app_preferences(&_app.handle());
+            #[cfg(not(target_os = "ios"))]
             if app_prefs.always_show_hud {
                 dictation::hud::show_idle(&_app.handle());
             }
             app_preferences::apply_show_in_dock(&_app.handle(), app_prefs.show_in_dock);
+            // Background window-polling meeting detection has no iOS equivalent (no
+            // background access to other apps' windows in the sandbox).
+            #[cfg(not(target_os = "ios"))]
             if app_prefs.auto_detect_meetings {
                 let app_for_meeting_detector = _app.handle().clone();
                 tauri::async_runtime::spawn(async move {

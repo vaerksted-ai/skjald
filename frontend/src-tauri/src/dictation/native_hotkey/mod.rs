@@ -29,6 +29,7 @@ use std::sync::Mutex;
 use log::{info, warn};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{sleep, Duration, Instant};
@@ -106,6 +107,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
         Ok(key_rx) => {
             // Native is taking over dispatch; make sure no stale fallback accelerator
             // is still registered and could double-fire alongside it.
+            #[cfg(not(target_os = "ios"))]
             let _ = app.global_shortcut().unregister_all();
 
             let (control_tx, control_rx) = mpsc::unbounded_channel();

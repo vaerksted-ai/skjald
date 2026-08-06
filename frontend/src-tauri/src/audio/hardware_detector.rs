@@ -83,8 +83,8 @@ impl HardwareProfile {
 
     /// Detect GPU acceleration capabilities
     fn detect_gpu() -> (bool, GpuType) {
-        // Check for Metal (Apple Silicon)
-        #[cfg(target_os = "macos")]
+        // Check for Metal (Apple Silicon / all iOS devices)
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
             if Self::has_metal_support() {
                 return (true, GpuType::Metal);
@@ -151,10 +151,11 @@ impl HardwareProfile {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     fn has_metal_support() -> bool {
-        // Simple check for Apple Silicon (Metal is available on Intel Macs too, but less optimal for ML)
-        std::env::consts::ARCH == "aarch64"
+        // Apple mandates Metal support on every iOS device; on macOS it's available on
+        // Intel too but less optimal for ML, so only count Apple Silicon there.
+        cfg!(target_os = "ios") || std::env::consts::ARCH == "aarch64"
     }
 
     fn has_cuda_support() -> bool {

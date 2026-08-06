@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use chrono::Utc;
 use log::{debug, error, info, warn};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_global_shortcut::Shortcut;
 use uuid::Uuid;
 
@@ -285,6 +286,7 @@ pub async fn set_dictation_fallback_shortcut<R: Runtime>(
     app: AppHandle<R>,
     shortcut: String,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "ios"))]
     Shortcut::from_str(&shortcut).map_err(|e| format!("Invalid shortcut '{}': {}", shortcut, e))?;
 
     let mut prefs = preferences::load_dictation_preferences(&app);

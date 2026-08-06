@@ -60,6 +60,17 @@ const HUD_FALLBACK_BOTTOM_MARGIN: f64 = 54.0;
 /// idle state the HUD renders a small clickable mic affordance (see
 /// `frontend/src/app/dictation-hud/page.tsx`) so dictation can be started with a click,
 /// not just the global hotkey.
+/// No-op on iOS: the HUD is a borderless always-on-top overlay built with desktop-only
+/// `WebviewWindowBuilder` options (`decorations`, `always_on_top`, `skip_taskbar`, ...) that
+/// do not exist on mobile. It exists to accompany push-to-talk dictation into *other* apps,
+/// which iOS forbids anyway (see the gating in dictation/mod.rs and text_insert.rs), so the
+/// window has nothing to do there. The rest of this module's show_*/hide entry points stay
+/// compiled - they look the window up by label and no-op when it is absent, which keeps the
+/// ~13 call sites across lib.rs, app_preferences.rs and commands.rs free of cfg noise.
+#[cfg(target_os = "ios")]
+pub fn create_hud_window<R: Runtime>(_app: &AppHandle<R>) {}
+
+#[cfg(not(target_os = "ios"))]
 pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     if app.get_webview_window(HUD_LABEL).is_some() {
         return;
