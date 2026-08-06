@@ -322,7 +322,7 @@ export function MeetingOptionsMenu({
                           // Parakeet has no language selection and always auto-detects.
                           const isParakeet = transcriptModelConfig.provider === 'parakeet';
                           const language = code === 'auto' || isParakeet ? null : code;
-                          retranscription.start({ language, model: null, provider: null });
+                          retranscription.start({ language, model: null, provider: isParakeet ? 'parakeet' : null });
                         }}
                       >
                         {code === 'auto' ? 'Auto-detect' : transcriptLanguageName(code)}
