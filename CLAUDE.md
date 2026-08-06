@@ -87,6 +87,64 @@ updater artifact needs the release pipeline's `TAURI_SIGNING_PRIVATE_KEY`. **The
 `.dmg` are already fully built and signed when this fires** - it is not a build failure,
 though it does make the script exit non-zero.
 
+### iOS Build (In Progress, branch `ios_app`)
+
+The iOS port compiles but **is not yet a runnable app**: `tauri ios init` has not been run,
+so there is no Xcode project under `frontend/src-tauri/gen/apple/`, and nothing has been
+linked yet - `cargo check` never invokes the linker.
+
+**Always stage the native ONNX libraries before any iOS cargo/tauri command:**
+
+```bash
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"     # real devices
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh simulator | tail -2)"  # Simulator
+cargo check -p skjald --lib --target aarch64-apple-ios
+```
+
+Without the `ORT_LIB_LOCATION` / `SHERPA_ONNX_LIB_DIR` exports that script prints, the build
+dies in a build script:
+
+```
+ort-sys:         downloaded binaries not available for target aarch64-apple-ios
+sherpa-onnx-sys: Unsupported target for sherpa-onnx prebuilt libs: os=ios, arch=aarch64
+```
+
+**ort-sys's suggestion to compile ONNX Runtime from source is a red herring.** Both crates
+check an env var *before* their download path, and upstream sherpa-onnx publishes an iOS
+release that bundles a matching ONNX Runtime - so one download covers both. See the header
+of `frontend/scripts/fetch-ios-onnx-libs.sh` for the two shims it applies (twelve component
+library names symlinked onto one merged archive; a single bundled ONNX Runtime serving both
+crates). The simulator slice is a fat arm64 + x86_64 archive, so it covers Intel Macs.
+
+**What works on iOS**: microphone capture (cpal), Whisper with Metal + CoreML, Silero VAD,
+Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
+
+**What does not, and why** - these are platform limits, not unfinished work:
+
+| Area | Status |
+|---|---|
+| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
+| `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds, but **nothing replaces them**: summarization needs a cloud LLM path and recording needs an in-process mux. |
+| Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
+| Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
+
+**Known gotchas when extending this:**
+
+- A **build script compiles for the host, not the target**. `#[cfg(target_os = "macos")]` in
+  `build.rs` is true when cross-compiling to iOS on a Mac - which previously linked `Cocoa`,
+  an AppKit framework absent from iOS. Key off `CARGO_CFG_TARGET_OS` instead.
+- `sherpa-onnx-sys` emits `libc++`/Foundation link flags only for `linux`/`macos` (its match
+  falls through to `_ => {}` on iOS). Expect to add these in `build.rs` at link time.
+- `build/ffmpeg.rs` verifies its download by **executing** it, which breaks any cross-compile
+  where target arch differs from host arch. The sidecar is skipped entirely on iOS, so this
+  is dormant there, but it remains a live bug for e.g. macOS-arm64 builds from an Intel Mac.
+- `[patch.crates-io]` in `frontend/src-tauri/Cargo.toml` is **silently ignored** - Cargo only
+  honours `[patch]` at the workspace root. `Cargo.lock` resolves those crates from the
+  registry. Moving a patch to the root changes what is built and needs per-platform testing.
+
+Testing on hardware needs an Apple Developer signing identity; the Simulator needs an iOS
+runtime installed through Xcode (a multi-GB download, separate from Xcode itself).
+
 ### Legacy Backend Archive
 
 **Location**: `/backend`
@@ -428,7 +486,7 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
   - `main`: Stable releases
   - `fix/*`: Bug fixes
   - `enhance/*`: Feature enhancements
-  - Current: `fix/audio-mixing` (working on audio pipeline improvements)
+  - `ios_app`: the in-progress iOS port (see "iOS Build" above)
 
 ## Key Files Reference
 
