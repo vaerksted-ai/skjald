@@ -78,19 +78,19 @@
 
 @layer base {
   :root {
-    --background: 0 0% 98%;
-    --foreground: 240 9% 4%;
+    --background: 60 20% 98%;
+    --foreground: 20 3% 7%;
     --card: 0 0% 100%;
-    --card-foreground: 240 9% 4%;
+    --card-foreground: 20 3% 7%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 9% 4%;
+    --popover-foreground: 20 3% 7%;
     --primary: 240 6% 10%;
     --primary-foreground: 0 0% 98%;
     --secondary: 240 6% 95%;
     --secondary-foreground: 240 9% 4%;
     --muted: 240 6% 95%;
     --muted-foreground: 240 1% 46%;
-    --accent: 244 55% 41%;
+    --accent: 221 83% 53%;
     --accent-foreground: 0 0% 98%;
     --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 98%;
@@ -100,7 +100,7 @@
     --warning-foreground: 0 0% 98%;
     --border: 240 6% 90%;
     --input: 240 6% 90%;
-    --ring: 244 55% 41%;
+    --ring: 221 83% 53%;
     --radius: 0.5rem;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
@@ -228,5 +228,113 @@
   /* Disable scrolling on any BlockNote wrapper elements */
   [data-node-type] {
     overflow: visible !important;
+  }
+
+  /* Hairline-divider table styling for remaining table sections (e.g. Blockers, Next Steps) */
+  .bn-editor table {
+    border-collapse: collapse;
+  }
+
+  .bn-editor table th,
+  .bn-editor table td {
+    border: 1px solid hsl(var(--border));
+  }
+
+  .bn-editor table th {
+    background: hsl(var(--muted) / 0.5);
+    font-family: var(--font-jetbrains-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 11px;
+  }
+
+  /* Rounded checkbox styling for Action Items checklist output */
+  .bn-editor .bn-block[data-content-type="checkListItem"] input[type="checkbox"] {
+    border-radius: 4px;
+    accent-color: hsl(var(--accent));
+  }
+
+  /* BlockNote ships its own unlayered CSS (@blocknote/shadcn/style.css), which
+     beats any normal-weight rule in our Tailwind @layer regardless of specificity --
+     every override below needs !important to actually win (same reason the
+     width/overflow rules above already use it). */
+
+  /* Kill BlockNote's own white editor-surface background so the app's cream
+     --background shows through instead of a mismatched white box. */
+  .bn-container,
+  .bn-editor,
+  .ProseMirror {
+    background-color: transparent !important;
+  }
+
+  /* BlockNote's shadcn theme resets font-family to a generic system stack --
+     pull it back to the app's chosen typeface everywhere BlockNote renders. */
+  .bn-shadcn {
+    font-family: var(--font-schibsted-grotesk), ui-sans-serif, system-ui, sans-serif !important;
+  }
+
+  /* Reading-mode content (AI summary / notes): serif body copy + mono-label
+     section headings, matching the design mockup's typography. */
+  .summary-reading .bn-block-content[data-content-type="paragraph"] {
+    font-family: var(--font-newsreader), Georgia, serif !important;
+    font-size: 18px !important;
+    line-height: 1.6 !important;
+    color: hsl(var(--foreground) / 0.85) !important;
+  }
+
+  .summary-reading .bn-block-content[data-content-type="heading"] {
+    font-family: var(--font-jetbrains-mono) !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.1em !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: hsl(var(--muted-foreground)) !important;
+    margin-top: 32px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .summary-reading .bn-block-content[data-content-type="bulletListItem"],
+  .summary-reading .bn-block-content[data-content-type="numberedListItem"],
+  .summary-reading .bn-block-content[data-content-type="checkListItem"] {
+    border-top: 0.5px solid rgba(17, 17, 16, 0.1) !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+    font-size: 15px !important;
+    line-height: 1.55 !important;
+  }
+
+  /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
+     prefix restyled as a small muted mono label. */
+  .transcript-editor .bn-block-content[data-content-type="paragraph"] {
+    border-top: 0.5px solid rgba(17, 17, 16, 0.08) !important;
+    padding-top: 12px !important;
+    padding-bottom: 12px !important;
+    font-size: 17px !important;
+    line-height: 1.7 !important;
+  }
+
+  .transcript-editor .bn-block-content[data-content-type="paragraph"] strong {
+    font-family: var(--font-jetbrains-mono) !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.06em !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    color: hsl(var(--muted-foreground)) !important;
+    margin-right: 2px !important;
+  }
+
+  .frosted-card {
+    border: 0.5px solid rgba(17, 17, 16, 0.14);
+    border-radius: 16px;
+    background: rgba(240, 237, 231, 0.66);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    backdrop-filter: blur(20px);
+  }
+
+  .mono-label {
+    font-family: var(--font-jetbrains-mono);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 10px;
   }
 }

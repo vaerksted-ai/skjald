@@ -46,19 +46,20 @@ export function SummaryPanel({
   getSummaryStatusMessage,
 }: SummaryPanelProps) {
   return (
-    <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden">
-      <div className="relative pl-[74px] pr-24 pt-6 pb-4 shrink-0">
+    <div className="flex-1 min-w-0 flex flex-col bg-background overflow-hidden">
+      <div className="relative px-9 pt-8 pb-5 shrink-0">
         <EditableTitle
           title={meetingTitle}
           isEditing={isEditingTitle}
           onStartEditing={onStartEditTitle}
           onFinishEditing={onFinishEditTitle}
           onChange={onTitleChange}
+          sizeClassName="text-[26px] font-bold leading-[1.1] tracking-tight"
         />
-        <div className="pointer-events-none absolute left-0 right-0 top-full h-8 z-10 bg-gradient-to-b from-card to-transparent" />
+        <div className="pointer-events-none absolute left-0 right-0 bottom-0 h-5 z-10 bg-gradient-to-b from-background to-transparent" />
       </div>
       <div className="flex-1 overflow-y-auto min-h-0">
-        <div className="p-6 w-full">
+        <div className="summary-reading min-h-full flex flex-col px-9 pb-16 w-full">
           <BlockNoteSummaryView
             key={aiSummary ? 'summary' : 'draft'}
             ref={summaryRef}
@@ -80,9 +81,9 @@ export function SummaryPanel({
           />
         </div>
         {summaryStatus !== 'idle' && (
-          <div className={`mt-4 p-4 rounded-lg ${summaryStatus === 'error' ? 'bg-red-100 text-red-700' :
-            summaryStatus === 'completed' ? 'bg-green-100 text-green-700' :
-              'bg-blue-100 text-blue-700'
+          <div className={`mx-9 mt-4 mb-8 rounded-lg p-4 ${summaryStatus === 'error' ? 'bg-destructive/10 text-destructive' :
+            summaryStatus === 'completed' ? 'bg-success/10 text-success' :
+              'bg-accent/10 text-accent'
             }`}>
             <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
           </div>

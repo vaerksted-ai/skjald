@@ -62,14 +62,14 @@ export function SummaryGeneratorButtonGroup({
             <Button
               variant="ghost"
               size="icon"
-              className="bg-gradient-to-r from-red-50 to-orange-50 hover:from-red-100 hover:to-orange-100"
+              className="h-9 w-9 rounded-xl border border-border/60 bg-card/60 text-destructive shadow-inner hover:bg-destructive/10"
               onClick={() => {
                 Analytics.trackButtonClick('stop_summary_generation', 'meeting_details');
                 onStopGeneration();
               }}
               aria-label="Stop summary generation"
             >
-              <Square size={18} fill="currentColor" />
+              <Square size={16} fill="currentColor" />
             </Button>
           </TooltipTrigger>
           <TooltipContent>
@@ -83,17 +83,17 @@ export function SummaryGeneratorButtonGroup({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="gap-1.5"
+                  className="h-9 gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm hover:bg-foreground/90 hover:text-background"
                   disabled={isCheckingModels || isModelConfigLoading}
                   aria-label="Generate AI Summary"
                 >
                   {isCheckingModels || isModelConfigLoading ? (
-                    <Loader2 className="animate-spin" size={18} />
+                    <Loader2 className="animate-spin" size={16} />
                   ) : (
-                    <Sparkles size={18} />
+                    <Sparkles size={16} />
                   )}
                   <span>Generate Summary</span>
-                  <ChevronDown size={14} className="text-muted-foreground" />
+                  <ChevronDown size={14} className="text-background/60" />
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>

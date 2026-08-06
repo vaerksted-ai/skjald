@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { ChevronDown, ChevronRight, ChevronLeft, Settings, Calendar, StickyNote, Home, Trash2, Mic, Square, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, Settings, Calendar, StickyNote, Home, Trash2, Mic, Square, Pause, Play, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -14,8 +14,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useConfig } from '@/contexts/ConfigContext';
+import { formatDuration } from '@/lib/utils';
 
 import {
   Dialog,
@@ -26,6 +28,7 @@ import {
 import { VisuallyHidden } from "@/components/ui/visually-hidden"
 
 import { MessageToast } from '../MessageToast';
+import { formatMeetingOneLinerDate } from '../MeetingOneLiner';
 import Logo from '../Logo';
 import Info from '../Info';
 import { ComplianceNotification } from '../ComplianceNotification';
@@ -58,7 +61,8 @@ const Sidebar: React.FC = () => {
   } = useSidebar();
 
   // Get recording state from RecordingStateContext (single source of truth)
-  const { isRecording } = useRecordingState();
+  const { isRecording, isPaused, activeDuration } = useRecordingState();
+  const { isPausing, isResuming, isStopping: isStoppingRecording, pauseRecording, resumeRecording, stopRecording } = useGlobalRecordingControls();
   const { openImportDialog } = useImportDialog();
   const { betaFeatures } = useConfig();
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['meetings']));
@@ -442,6 +446,17 @@ const Sidebar: React.FC = () => {
     return searchResults.find(result => result.id === itemId);
   };
 
+  // Lookup of meeting id -> created_at, used for day-grouping headers and the "New" badge
+  const meetingCreatedAtById = useMemo(() => {
+    const map = new Map<string, string>();
+    meetings.forEach((m) => {
+      if (m.created_at) map.set(m.id, m.created_at);
+    });
+    return map;
+  }, [meetings]);
+
+  const NEW_BADGE_WINDOW_MS = 5 * 60 * 1000;
+
   const renderItem = (item: SidebarItem, depth = 0) => {
     const isExpanded = expandedFolders.has(item.id);
     const paddingLeft = `${depth * 12}px`;
@@ -452,6 +467,9 @@ const Sidebar: React.FC = () => {
     const matchingResult = isMeetingItem ? findMatchingSnippet(item.id) : null;
     const hasTranscriptMatch = !!matchingResult;
 
+    const createdAtStr = isMeetingItem ? meetingCreatedAtById.get(item.id) : undefined;
+    const isNew = !!createdAtStr && (Date.now() - new Date(createdAtStr).getTime() < NEW_BADGE_WINDOW_MS);
+
     if (isCollapsed) return null;
 
     return (
@@ -459,8 +477,8 @@ const Sidebar: React.FC = () => {
         <div
           className={`flex items-center transition-all duration-150 group ${item.type === 'folder' && depth === 0
             ? 'p-3 text-lg font-semibold h-10 mx-3 mt-3 rounded-lg'
-            : `px-2 py-1 my-px rounded-md text-xs ${isActive ? 'bg-blue-100 text-blue-700 font-medium' :
-              hasTranscriptMatch ? 'bg-yellow-50' : 'hover:bg-muted'
+            : `px-2 py-1 my-px rounded-md text-xs ${isActive ? 'bg-accent/10 text-accent font-medium' :
+              hasTranscriptMatch ? 'bg-warning/10' : 'hover:bg-muted'
             } cursor-pointer`
             }`}
           style={item.type === 'folder' && depth === 0 ? {} : { paddingLeft }}
@@ -491,15 +509,15 @@ const Sidebar: React.FC = () => {
                 )}
               </div>
               {searchQuery && item.id === 'meetings' && isSearching && (
-                <span className="ml-2 text-xs text-blue-500 animate-pulse">Searching...</span>
+                <span className="ml-2 text-xs text-accent animate-pulse">Searching...</span>
               )}
             </>
           ) : (
             <div className="flex flex-col w-full">
               <div className="flex items-center w-full">
                 {!isMeetingItem && (
-                  <div className="flex-shrink-0 flex items-center justify-center w-4 h-4 rounded-full mr-1 bg-blue-100">
-                    <Plus className="w-2.5 h-2.5 text-blue-600" />
+                  <div className="flex-shrink-0 flex items-center justify-center w-4 h-4 rounded-full mr-1 bg-accent/10">
+                    <Plus className="w-2.5 h-2.5 text-accent" />
                   </div>
                 )}
                 <div
@@ -511,6 +529,11 @@ const Sidebar: React.FC = () => {
                 >
                   {item.title}
                 </div>
+                {isMeetingItem && isNew && (
+                  <span className="mono-label !text-[9px] shrink-0 rounded-full bg-accent/10 px-1.5 py-0.5 text-accent">
+                    New
+                  </span>
+                )}
                 {isMeetingItem && (
                   <div className="flex items-center gap-1 w-0 group-hover:w-12 shrink-0 overflow-hidden opacity-0 group-hover:opacity-100 transition-all duration-150">
                     <button
@@ -518,7 +541,7 @@ const Sidebar: React.FC = () => {
                         e.stopPropagation();
                         handleEditStart(item.id, item.title);
                       }}
-                      className="hover:text-blue-600 p-1 rounded-md hover:bg-blue-50 flex-shrink-0"
+                      className="hover:text-accent p-1 rounded-md hover:bg-accent/10 flex-shrink-0"
                       aria-label="Edit meeting title"
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -539,8 +562,8 @@ const Sidebar: React.FC = () => {
 
               {/* Show transcript match snippet if available */}
               {hasTranscriptMatch && (
-                <div className="mt-1 text-xs text-muted-foreground bg-yellow-50 p-1.5 rounded border border-yellow-100 line-clamp-2">
-                  <span className="font-medium text-yellow-600">Match:</span> {matchingResult.matchContext}
+                <div className="mt-1 text-xs text-muted-foreground bg-warning/10 p-1.5 rounded border border-warning/20 line-clamp-2">
+                  <span className="font-medium text-warning">Match:</span> {matchingResult.matchContext}
                 </div>
               )}
             </div>
@@ -738,11 +761,30 @@ const Sidebar: React.FC = () => {
               <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0">
                 {filteredSidebarItems
                   .filter(item => item.type === 'folder' && expandedFolders.has(item.id) && item.children)
-                  .map(item => (
-                    <div key={`${item.id}-children`} className="mx-3">
-                      {item.children!.map(child => renderItem(child, 1))}
-                    </div>
-                  ))}
+                  .map(item => {
+                    let lastBucket: string | null = null;
+                    return (
+                      <div key={`${item.id}-children`} className="mx-3">
+                        {item.children!.map(child => {
+                          const createdAtStr = meetingCreatedAtById.get(child.id);
+                          const bucket = createdAtStr ? formatMeetingOneLinerDate(new Date(createdAtStr)) : null;
+                          const showHeader = bucket !== null && bucket !== lastBucket;
+                          if (showHeader) lastBucket = bucket;
+
+                          return (
+                            <React.Fragment key={child.id}>
+                              {showHeader && (
+                                <div className="mono-label text-muted-foreground px-2 pt-3 pb-1 first:pt-1">
+                                  {bucket}
+                                </div>
+                              )}
+                              {renderItem(child, 1)}
+                            </React.Fragment>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
               </div>
             )}
           </div>
@@ -751,23 +793,40 @@ const Sidebar: React.FC = () => {
         {/* Footer */}
         {!isCollapsed ? (
           <div className="flex-shrink-0 p-1.5 border-t border-border">
-            <button
-              onClick={handleRecordingToggle}
-              disabled={isRecording}
-              className={`w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-foreground hover:bg-muted cursor-pointer'}`}
-            >
-              {isRecording ? (
-                <>
-                  <Square className="w-4 h-4 mr-2" />
-                  <span>Recording in progress...</span>
-                </>
-              ) : (
-                <>
-                  <Mic className="w-4 h-4 mr-2" />
-                  <span>Start Recording</span>
-                </>
-              )}
-            </button>
+            {isRecording ? (
+              <div className="flex items-center gap-2 rounded-lg px-3 py-1.5">
+                <div
+                  className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'}`}
+                />
+                <span className="mono-label flex-1 text-foreground tabular-nums">
+                  {formatDuration(Math.floor(activeDuration ?? 0))}
+                </span>
+                <button
+                  onClick={isPaused ? resumeRecording : pauseRecording}
+                  disabled={isPausing || isResuming || isStoppingRecording}
+                  aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
+                  className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  onClick={stopRecording}
+                  disabled={isStoppingRecording}
+                  aria-label="Stop recording"
+                  className="rounded-md p-1.5 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={handleRecordingToggle}
+                className="w-full flex items-center px-3 py-1.5 text-sm font-medium rounded-lg transition-colors text-foreground hover:bg-muted cursor-pointer"
+              >
+                <Mic className="w-4 h-4 mr-2" />
+                <span>Start Recording</span>
+              </button>
+            )}
 
             {betaFeatures.importAndRetranscribe && (
               <button
@@ -793,24 +852,55 @@ const Sidebar: React.FC = () => {
           </div>
         ) : (
           <div className="flex-shrink-0 py-2 border-t border-border flex flex-col items-center space-y-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  onClick={handleRecordingToggle}
-                  disabled={isRecording}
-                  className={`p-2 rounded-lg transition-colors duration-150 ${isRecording ? 'text-muted-foreground cursor-not-allowed' : 'text-foreground hover:bg-muted cursor-pointer'}`}
-                >
-                  {isRecording ? (
-                    <Square className="w-4 h-4" />
-                  ) : (
+            {isRecording ? (
+              <div className="flex flex-col items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={isPaused ? resumeRecording : pauseRecording}
+                      disabled={isPausing || isResuming || isStoppingRecording}
+                      className="p-2 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors duration-150 disabled:opacity-50"
+                    >
+                      {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>
+                      {isPaused ? 'Resume recording' : 'Pause recording'} ·{' '}
+                      {formatDuration(Math.floor(activeDuration ?? 0))}
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={stopRecording}
+                      disabled={isStoppingRecording}
+                      className="p-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors duration-150 disabled:opacity-50"
+                    >
+                      <Square className="w-4 h-4" />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>Stop recording</p>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={handleRecordingToggle}
+                    className="p-2 rounded-lg transition-colors duration-150 text-foreground hover:bg-muted cursor-pointer"
+                  >
                     <Mic className="w-4 h-4" />
-                  )}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="right">
-                <p>{isRecording ? "Recording in progress..." : "Start Recording"}</p>
-              </TooltipContent>
-            </Tooltip>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  <p>Start Recording</p>
+                </TooltipContent>
+              </Tooltip>
+            )}
 
             {betaFeatures.importAndRetranscribe && (
               <Tooltip>
@@ -883,7 +973,7 @@ const Sidebar: React.FC = () => {
                       handleEditCancel();
                     }
                   }}
-                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent"
                   placeholder="Enter meeting title"
                   autoFocus
                 />
@@ -899,7 +989,7 @@ const Sidebar: React.FC = () => {
             </button>
             <button
               onClick={handleEditConfirm}
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors"
+              className="px-4 py-2 text-sm font-medium text-accent-foreground bg-accent hover:bg-accent/90 rounded-md transition-colors"
             >
               Save
             </button>
