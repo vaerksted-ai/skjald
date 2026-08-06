@@ -1,0 +1,134 @@
+name: skjald
+options:
+  bundleIdPrefix: skjald.vaerksted.ai
+  deploymentTarget:
+    iOS: 15.1
+fileGroups: [../../src]
+configs:
+  debug: debug
+  release: release
+settingGroups:
+  app:
+    base:
+      PRODUCT_NAME: skjald
+      PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai
+targetTemplates:
+  app:
+    type: application
+    sources:
+      - path: Sources
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      groups: [app]
+targets:
+  skjald_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # LOCAL MODIFICATION: `buildPhase: none` is hand-added. Without it xcodegen classifies
+      # the libapp.a found here as a resource and Xcode copies it *into the app bundle* -
+      # 484 MB of dead weight in a debug archive, on top of it already being linked. The
+      # link comes from the `- framework: libapp.a` dependency below, not from this source
+      # path, so suppressing the build phase costs nothing and keeps the file visible in
+      # Xcode's navigator.
+      - path: Externals
+        buildPhase: none
+      - path: skjald_iOS
+      - path: assets
+        buildPhase: resources
+        type: folder
+      - path: LaunchScreen.storyboard
+    info:
+      path: skjald_iOS/Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: 0.4.0
+        CFBundleVersion: "0.4.0"
+    entitlements:
+      path: skjald_iOS/skjald_iOS.entitlements
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      base:
+        # LOCAL MODIFICATION: signing team is deliberately NOT set here. It is per-developer,
+        # so it comes from the APPLE_DEVELOPMENT_TEAM environment variable, which the tauri
+        # CLI forwards to xcodebuild as DEVELOPMENT_TEAM. Do not commit a team id to either
+        # this file or tauri.ios.conf.json.
+        #
+        # Note that Xcode *will* write DEVELOPMENT_TEAM into project.pbxproj if you pick a
+        # team in Signing & Capabilities. That file is generated from this one, so
+        # re-running `xcodegen generate` discards it - which is what keeps it out of git.
+        CODE_SIGN_STYLE: Automatic
+        # LOCAL MODIFICATION: without this actool compiles Assets.xcassets to *nothing* -
+        # both assetcatalog_output/{thinned,unthinned} come out empty, no Assets.car reaches
+        # the bundle and no CFBundleIcons is written, so iOS falls back to the blank default
+        # icon. Neither `tauri ios init` nor xcodegen sets it; Xcode only supplies it for
+        # projects created through its own template. The build succeeds either way, so the
+        # only symptom is a missing icon.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_BITCODE: false
+        ARCHS: [arm64, x86_64]
+        VALID_ARCHS: arm64  x86_64 
+        LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+      groups: [app]
+    dependencies:
+      - framework: libapp.a
+        embed: false
+      - sdk: CoreGraphics.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: Accelerate.framework
+      - sdk: WebKit.framework
+    preBuildScripts:
+      # LOCAL MODIFICATION (not produced by `tauri ios init`): the staging block below is
+      # hand-added. Re-apply it if gen/apple is ever regenerated from scratch.
+      #
+      # ort-sys and sherpa-onnx-sys need ORT_LIB_LOCATION / SHERPA_ONNX_LIB_DIR. Exporting
+      # them in the shell that runs `tauri ios build` does NOT work: the tauri CLI spawns
+      # xcodebuild through cargo-mobile2's curated Env, so arbitrary variables are dropped
+      # and only Xcode build settings reach this phase. Staging here makes `tauri ios
+      # build` / `tauri ios dev` self-contained instead.
+      - script: |
+          set -e
+          case "${PLATFORM_NAME:?}" in
+            iphoneos)        SLICE=device ;;
+            iphonesimulator) SLICE=simulator ;;
+            *) echo "error: unexpected PLATFORM_NAME '$PLATFORM_NAME'" >&2; exit 1 ;;
+          esac
+          # The staged libraries are thinned to a single architecture, so one build can only
+          # serve one. Build a single slice at a time (`tauri ios build -t aarch64` or
+          # `-t x86_64`) rather than letting ARCHS expand to several.
+          case "${ARCHS:?}" in
+            *\ *) echo "error: ARCHS='$ARCHS' has multiple architectures; build one at a time (-t aarch64 | -t x86_64)" >&2; exit 1 ;;
+          esac
+          eval "$("$SRCROOT/../../../scripts/fetch-ios-onnx-libs.sh" "$SLICE" "${ARCHS}" | tail -2)"
+          npm run -- tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}
+        name: Build Rust Code
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
+          - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a

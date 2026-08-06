@@ -29,6 +29,20 @@ pub async fn get_active_audio_output() -> Result<AudioOutputInfo> {
     {
         get_linux_output().await
     }
+
+    // iOS routes playback through AVAudioSession rather than an enumerable device list, and
+    // the Bluetooth-fallback strategy this feeds (see devices/fallback.rs) is macOS-specific
+    // - there is no equivalent "force the built-in mic" escape hatch on iOS. Report the
+    // current route as unknown rather than guessing at a device.
+    #[cfg(target_os = "ios")]
+    {
+        Ok(AudioOutputInfo {
+            device_name: "System Output".to_string(),
+            is_bluetooth: false,
+            sample_rate: None,
+            device_type: "ios-avaudiosession".to_string(),
+        })
+    }
 }
 
 #[cfg(target_os = "macos")]

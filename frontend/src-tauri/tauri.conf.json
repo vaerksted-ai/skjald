@@ -63,14 +63,7 @@
                         "store:default",
                         "notification:default",
                         "notification:allow-is-permission-granted",
-                        "updater:default",
                         "process:default",
-                        "global-shortcut:allow-register",
-                        "global-shortcut:allow-unregister",
-                        "global-shortcut:allow-unregister-all",
-                        "autostart:allow-enable",
-                        "autostart:allow-disable",
-                        "autostart:allow-is-enabled",
                         {
                             "identifier": "fs:scope",
                             "allow": [
@@ -79,6 +72,27 @@
                                 }
                             ]
                         }
+                    ]
+                },
+                {
+                    "identifier": "desktop-only",
+                    "description": "Updater, global hotkeys and launch-at-login. These plugins are not compiled on iOS (see the cfg(not(target_os = \"ios\")) dependency block in Cargo.toml), so the ACL cannot resolve their permissions there - restricting the capability by platform keeps generate_context! from failing on iOS.",
+                    "platforms": [
+                        "macOS",
+                        "windows",
+                        "linux"
+                    ],
+                    "windows": [
+                        "main"
+                    ],
+                    "permissions": [
+                        "updater:default",
+                        "global-shortcut:allow-register",
+                        "global-shortcut:allow-unregister",
+                        "global-shortcut:allow-unregister-all",
+                        "autostart:allow-enable",
+                        "autostart:allow-disable",
+                        "autostart:allow-is-enabled"
                     ]
                 },
                 {

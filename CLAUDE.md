@@ -87,6 +87,259 @@ updater artifact needs the release pipeline's `TAURI_SIGNING_PRIVATE_KEY`. **The
 `.dmg` are already fully built and signed when this fires** - it is not a build failure,
 though it does make the script exit non-zero.
 
+### iOS Build (In Progress, branch `ios_app`)
+
+The iOS port **builds, signs, installs and launches on a real device.** `tauri ios build`
+runs end to end and produces a signed IPA; it has been installed and opened on an iPhone SE
+(iOS 17.1.2). What remains is feature work, not build work - see "What does not" below.
+
+**The `.xcodeproj` is not in git** - it is generated from `gen/apple/project.yml`, which is
+the tracked source of truth. After cloning, generate it once:
+
+```bash
+cd frontend/src-tauri/gen/apple && xcodegen generate
+```
+
+It is untracked because it is per-developer state: Xcode writes `DEVELOPMENT_TEAM` into it
+as soon as anyone picks a team in Signing & Capabilities, and xcodegen re-randomises a
+`TEMP_<uuid>` group name on every run, so it churns and conflicts constantly.
+`gen/apple/skjald_iOS/Info.plist` is untracked for the same reason - see the Info.plist
+note under "Known gotchas". Everything else in `gen/apple` is tracked.
+
+```bash
+cd frontend
+npx tauri ios build --debug -t aarch64 --export-method debugging  # signed IPA, real device
+npx tauri ios build --debug --no-sign --archive-only -t x86_64    # Simulator on Intel
+```
+
+Build **one architecture at a time** (`-t`). The staged native libraries are thinned to a
+single arch, so a multi-arch `ARCHS` cannot be served; the Xcode script phase fails fast
+with a message saying so rather than building something subtly wrong.
+
+**Installing on a device** - `ios-deploy` is *not* needed; `devicectl` ships with Xcode:
+
+```bash
+xcrun devicectl list devices
+unzip -q frontend/src-tauri/gen/apple/build/arm64/skjald.ipa -d /tmp/skjald-ipa
+xcrun devicectl device install app --device <device-id> /tmp/skjald-ipa/Payload/skjald.app
+xcrun devicectl device process launch --device <device-id> skjald.vaerksted.ai
+```
+
+`devicectl list devices` reporting `connected (no DDI)` is **not** a problem - the developer
+disk image mounts on demand. Check `developerModeStatus` via
+`xcrun devicectl device info details --device <id>` before chasing it.
+
+**The signing team is per-developer and deliberately not in version control.** Supply it via
+the environment; the tauri CLI forwards it to xcodebuild as `DEVELOPMENT_TEAM`:
+
+```bash
+export APPLE_DEVELOPMENT_TEAM=XXXXXXXXXX     # your 10-char team id
+```
+
+Find yours with `security find-certificate -a -c "Apple Development" -p | openssl x509
+-noout -subject` - it is the `OU` field. **Do not set `bundle > iOS > developmentTeam` in
+`tauri.ios.conf.json`, and do not commit `DEVELOPMENT_TEAM` to `gen/apple/project.yml`.**
+Xcode writes it into `project.pbxproj` if you pick a team in Signing & Capabilities, but
+that file is generated from `project.yml`, so `xcodegen generate` discards it - which is
+what keeps it out of git. Re-run xcodegen if Xcode has dirtied the pbxproj.
+
+A **free Apple ID / Personal Team is enough** for on-device development. Consequences:
+
+- **Provisioning profiles expire 7 days after issue.** The app simply stops launching; rebuild
+  and reinstall. Max 3 sideloaded apps per device.
+- **First launch on a new device is refused** until the certificate is trusted by hand:
+  Settings → General → VPN & Device Management → DEVELOPER APP → trust. The device needs
+  internet for that check. The error is
+  `FBSOpenApplicationErrorDomain error 3 ... profile has not been explicitly trusted`, which
+  looks like a signing failure but is not.
+- The bundle identifier `skjald.vaerksted.ai` is registered per-team as an explicit App ID.
+  Two developers can each register it against their own team without conflict.
+
+**`tauri ios build`/`ios dev` stage the native ONNX libraries themselves** (the Xcode script
+phase does it - see the LOCAL MODIFICATION note below). You only need to stage by hand when
+invoking **cargo directly**:
+
+```bash
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"            # real devices
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh simulator | tail -2)"         # Simulator, host arch
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh simulator arm64 | tail -2)"   # explicit arch
+cargo build -p skjald --lib --target aarch64-apple-ios
+```
+
+The staged libraries are thinned to one architecture, so each staging directory is named
+`ios-libs/<slice>-<arch>`. Prefer `cargo build` over `cargo check` when validating a
+change: **`cargo check` never builds the staticlib and never links**, which is why the
+whole class of failures below went unnoticed until `tauri ios init` was run.
+
+Without the `ORT_LIB_LOCATION` / `SHERPA_ONNX_LIB_DIR` exports that script prints, the build
+dies in a build script:
+
+```
+ort-sys:         downloaded binaries not available for target aarch64-apple-ios
+sherpa-onnx-sys: Unsupported target for sherpa-onnx prebuilt libs: os=ios, arch=aarch64
+```
+
+**ort-sys's suggestion to compile ONNX Runtime from source is a red herring.** Both crates
+check an env var *before* their download path, and upstream sherpa-onnx publishes an iOS
+release that bundles a matching ONNX Runtime - so one download covers both. See the header
+of `frontend/scripts/fetch-ios-onnx-libs.sh` for the three shims it applies (one merged
+archive under the first expected name plus eleven empty stand-ins; universal archives
+thinned per-arch; a single bundled ONNX Runtime serving both crates).
+
+**Driving xcodebuild without the tauri CLI** (useful to isolate a link problem from the
+rest of the pipeline) needs two workarounds:
+
+```bash
+eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
+export IPHONEOS_DEPLOYMENT_TARGET=15.1
+cargo build -p skjald --lib --target aarch64-apple-ios
+cp target/aarch64-apple-ios/debug/libapp_lib.a \
+   frontend/src-tauri/gen/apple/Externals/arm64/debug/libapp.a
+cd frontend/src-tauri/gen/apple
+xcodebuild -project skjald.xcodeproj -target skjald_iOS -configuration debug \
+  -sdk iphoneos ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+```
+
+Use `-sdk iphoneos`, not `-destination`. And the "Build Rust Code" phase must be neutralised
+(pre-stage `libapp.a` as above and stub out the `npm` it invokes): it shells out to
+`tauri ios xcode-script`, which panics with `failed to read missing addr file
+.../skjald.vaerksted.ai-server-addr` unless a parent `tauri ios dev/build` is serving that
+options socket. The phase only produces `libapp.a`, so pre-staging it changes nothing about
+the link itself. For anything other than link debugging, prefer `tauri ios build`.
+
+**What works on iOS**: microphone capture (cpal), Whisper with Metal + CoreML, Silero VAD,
+Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
+
+**What does not, and why** - these are platform limits, not unfinished work:
+
+| Area | Status |
+|---|---|
+| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
+| `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds, but **nothing replaces them**: summarization needs a cloud LLM path and recording needs an in-process mux. |
+| Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
+| Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
+
+**App icons.** Two separate defects here, and the second masked the first.
+
+`tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own
+template's asset catalog, so a freshly initialised project carries the *Tauri logo* PNGs.
+And because it also omits `ASSETCATALOG_COMPILER_APPICON_NAME` (see LOCAL MODIFICATION 4
+below), `actool` compiled the catalog to nothing and the app shipped with **no icon at
+all** - iOS drew its blank default. Fixing the setting alone would have shipped the Tauri
+logo; fixing the PNGs alone would have shipped nothing. Both are needed.
+
+Regenerate the real icons with:
+
+```bash
+cd frontend && npx tauri icon src-tauri/icons/icon_512x512@2x.png --ios-color '#000'
+```
+
+`icon_512x512@2x.png` is the only source at the 1024x1024 iOS requires (`icon.png` is 512).
+`--ios-color` matters because iOS icons cannot be transparent and the source is a black
+rounded square on alpha; `#000` fills the corners to match, letting iOS apply its own
+squircle mask. Note the command also rewrites `icons/icon.icns` (unreferenced -
+`tauri.conf.json` uses `app_icon.icns`) and creates `icons/android/` and `icons/64x64.png`;
+none of that is wanted here and it was reverted.
+
+*Known issue:* the icons it writes are PNG colour-type 6, so they carry an alpha channel
+even though every pixel is fully opaque. Harmless for development, but **App Store Connect
+rejects app icons with an alpha channel**, so they need flattening to colour-type 2 before
+any submission.
+
+**Known gotchas when extending this:**
+
+- A **build script compiles for the host, not the target**. `#[cfg(target_os = "macos")]` in
+  `build.rs` is true when cross-compiling to iOS on a Mac - which previously linked `Cocoa`,
+  an AppKit framework absent from iOS. Key off `CARGO_CFG_TARGET_OS` instead.
+- `sherpa-onnx-sys` emits `libc++`/Foundation link flags only for `linux`/`macos` (its match
+  falls through to `_ => {}` on iOS). In practice this never bit: `ort-sys` keys the same
+  flags off `target_triple.contains("apple")`, which is true for `aarch64-apple-ios`, and
+  both crates are always in the graph together. Nothing was added to `build.rs`. If ort is
+  ever dropped, this becomes a real gap.
+- **`cargo:rustc-link-lib` does not reach the Xcode link.** rustc emits no
+  `LC_LINKER_OPTION` autolink records for the Rust objects in a `staticlib`, and Xcode links
+  `libapp.a` with only the frameworks named in `project.yml`. `Accelerate` (ggml's `vDSP_*`
+  and `cblas_sgemm$NEWLAPACK$ILP64`) had to be added via `bundle > iOS > frameworks` in
+  `tauri.ios.conf.json`. AVFoundation/AudioToolbox/CoreML/`libc++` happen to resolve anyway
+  (clang++ driver, `-fobjc-link-runtime`, and autolink records in the C/ObjC objects), so
+  the *only* reliable signal is a real link - add frameworks in response to undefined
+  symbols, not by guessing.
+- **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
+  under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
+  even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
+  but see the next entry first, because that also discards four hand-edits.
+- **`gen/apple/project.yml` carries four LOCAL MODIFICATIONS** (all marked in the file), and
+  regenerating the directory loses them. After any regenerate, re-apply them and run
+  `xcodegen generate` in `gen/apple`:
+  1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
+     `ORT_LIB_LOCATION` / `SHERPA_ONNX_LIB_DIR` in your shell does not work through the
+     tauri CLI** - it spawns xcodebuild via cargo-mobile2's curated `Env`, which drops
+     arbitrary variables (verified with a probe: they arrive empty, while
+     `IPHONEOS_DEPLOYMENT_TARGET` survives only because it is an Xcode *build setting*).
+     Only build settings and what the phase sets itself reach the Rust build.
+  2. `buildPhase: none` on the `Externals` source path. Without it xcodegen treats the
+     `libapp.a` there as a *resource* and Xcode copies it into the app bundle - 484 MB of
+     dead weight in a debug archive, on top of it already being linked properly via the
+     `- framework: libapp.a` dependency.
+  3. No `DEVELOPMENT_TEAM` (see signing above).
+  4. `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon`. Without it `actool` compiles
+     `Assets.xcassets` to nothing - both `assetcatalog_output/{thinned,unthinned}`
+     come out empty, no `Assets.car` reaches the bundle, no `CFBundleIcons` is
+     written, and iOS shows the blank default icon. Neither `tauri ios init` nor
+     xcodegen sets it. The build succeeds either way, so the only symptom is a
+     missing icon - verify with `ls <app>/Assets.car` after a build.
+- **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
+  xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
+  in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of
+  truth). So `xcodegen generate` alone produces a plist with **no
+  `NSMicrophoneUsageDescription`**, and the app would be killed on first mic access - the
+  next `tauri ios build` restores it. Never hand-edit the generated copy; edit
+  `frontend/src-tauri/Info.plist`.
+- **rustc cannot read Mach-O universal archives.** Three of the four upstream iOS archives
+  are `cafebabe` wrappers - including the device ONNX Runtime, which is universal around a
+  single arm64 slice - and building the staticlib fails with
+  `failed to add native library ...: Unsupported archive identifier`. The staging script
+  thins them with `lipo -thin`.
+- **A `staticlib` bundles native static libs by copying every member**, unconditionally.
+  Aliasing all twelve sherpa component names onto the one merged archive links fine (a
+  linker pulls each member once) but put ~240 MB of duplicate objects into `libapp.a`; the
+  eleven non-primary names are now empty `!<arch>` archives instead.
+- **The deployment target is pinned to iOS 15.1**, not Tauri's 14.0 default: the bundled
+  ONNX Runtime is built `minos 15.1`, and linking it at 14.0 warns on every member.
+- `whisper-rs-sys` does not declare `rerun-if-env-changed` for `IPHONEOS_DEPLOYMENT_TARGET`,
+  so its cmake build keeps stale objects (targeting the SDK's 26.5) after the target
+  changes. `cargo clean -p whisper-rs-sys --target aarch64-apple-ios` to force it. Xcode
+  exports the variable itself, so this only bites hand-run cargo builds.
+- `build/ffmpeg.rs` verifies its download by **executing** it, which breaks any cross-compile
+  where target arch differs from host arch. The sidecar is skipped entirely on iOS, so this
+  is dormant there, but it remains a live bug for e.g. macOS-arm64 builds from an Intel Mac.
+- `[patch.crates-io]` in `frontend/src-tauri/Cargo.toml` is **silently ignored** - Cargo only
+  honours `[patch]` at the workspace root. `Cargo.lock` resolves those crates from the
+  registry. Moving a patch to the root changes what is built and needs per-platform testing.
+
+**Xcode's iOS platform component is required** and has been installed here
+(`xcodebuild -downloadPlatform iOS -architectureVariant universal`, 10.6 GB). Without it the
+SDK still compiles and links, but `ibtool` refuses the storyboard
+(`iOS 26.5 Platform Not Installed`), `-destination` cannot resolve, and `tauri ios build`
+exits immediately with `iOS platform not installed`. **On an Intel Mac pass
+`-architectureVariant universal`** - the arm64-only variant yields no x86_64 simulator and
+this Mac needs the x86_64 slice.
+
+Code signing is set up (see the Personal Team notes above). A *free* Apple ID is sufficient
+for on-device development - no paid membership was needed.
+
+**`tauri ios init` prerequisites.** It shells out to `brew`/`gem` for `xcodegen`,
+`cocoapods`, `libimobiledevice` and `ios-deploy`, and fails the whole command if any is
+missing. On this machine `/usr/local/Homebrew` is owned by another user account and is not
+writable, so they were installed out-of-band: `xcodegen` from its GitHub release into
+`~/.local/bin`, and `cocoapods` via `gem install` into `~/.local/gems` using Homebrew's
+world-readable vendored Ruby 4.0.6 (system Ruby 2.6 is too old for CocoaPods' dependency
+tree). `libimobiledevice`/`ios-deploy` gate `tauri ios init` but are never actually invoked
+by it, so they were satisfied with throwaway stubs on a temporary PATH. **They turned out
+not to be needed at all** - `devicectl` handles install and launch (see above). They are
+only required by `tauri ios dev`, which is worth avoiding here anyway since it serves the
+frontend from a dev server over the network instead of embedding it.
+
 ### Legacy Backend Archive
 
 **Location**: `/backend`
@@ -428,7 +681,7 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
   - `main`: Stable releases
   - `fix/*`: Bug fixes
   - `enhance/*`: Feature enhancements
-  - Current: `fix/audio-mixing` (working on audio pipeline improvements)
+  - `ios_app`: the in-progress iOS port (see "iOS Build" above)
 
 ## Key Files Reference
 

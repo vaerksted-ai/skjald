@@ -5,18 +5,36 @@ fn main() {
     // GPU Acceleration Detection and Build Guidance
     detect_and_report_gpu_capabilities();
 
-    #[cfg(target_os = "macos")]
-    {
-        println!("cargo:rustc-link-lib=framework=AVFoundation");
-        println!("cargo:rustc-link-lib=framework=Cocoa");
-        println!("cargo:rustc-link-lib=framework=Foundation");
+    // NOTE: this must key off CARGO_CFG_TARGET_OS, not `cfg!(target_os = ...)`. A build
+    // script is compiled for the *host*, so `#[cfg(target_os = "macos")]` is true whenever
+    // the build machine is a Mac - including when cross-compiling to iOS, which would then
+    // link Cocoa, a framework that does not exist on iOS.
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    match target_os.as_str() {
+        "macos" => {
+            println!("cargo:rustc-link-lib=framework=AVFoundation");
+            println!("cargo:rustc-link-lib=framework=Cocoa");
+            println!("cargo:rustc-link-lib=framework=Foundation");
 
-        // Let the enhanced_macos crate handle its own Swift compilation
-        // The swift-rs crate build will be handled in the enhanced_macos crate's build.rs
+            // Let the enhanced_macos crate handle its own Swift compilation
+            // The swift-rs crate build will be handled in the enhanced_macos crate's build.rs
+        }
+        "ios" => {
+            // Cocoa is AppKit-only; iOS has UIKit instead and does not ship Cocoa at all.
+            println!("cargo:rustc-link-lib=framework=AVFoundation");
+            println!("cargo:rustc-link-lib=framework=Foundation");
+        }
+        _ => {}
     }
 
-    // Download and bundle FFmpeg binary at build-time
-    ffmpeg::ensure_ffmpeg_binary();
+    // Download and bundle the FFmpeg sidecar at build-time. Skipped on iOS: the sandbox
+    // forbids spawning subprocesses, so a bundled ffmpeg executable is unusable there and
+    // the download would fetch a macOS binary that can never run on the target anyway.
+    if target_os != "ios" {
+        ffmpeg::ensure_ffmpeg_binary();
+    } else {
+        println!("cargo:warning=⏭️  iOS target: skipping FFmpeg sidecar (no subprocess support)");
+    }
 
     tauri_build::build()
 }
@@ -32,6 +50,9 @@ fn detect_and_report_gpu_capabilities() {
             println!("cargo:warning=✅ macOS: Metal GPU acceleration ENABLED by default");
             #[cfg(feature = "coreml")]
             println!("cargo:warning=✅ CoreML acceleration ENABLED");
+        }
+        "ios" => {
+            println!("cargo:warning=✅ iOS: Metal + CoreML acceleration ENABLED by default");
         }
         "windows" => {
             if cfg!(feature = "cuda") {
@@ -85,7 +106,7 @@ fn detect_and_report_gpu_capabilities() {
     }
 
     // Performance guidance
-    if !cfg!(feature = "cuda") && !cfg!(feature = "vulkan") && !cfg!(feature = "hipblas") && !cfg!(feature = "openblas") && target_os != "macos" {
+    if !cfg!(feature = "cuda") && !cfg!(feature = "vulkan") && !cfg!(feature = "hipblas") && !cfg!(feature = "openblas") && target_os != "macos" && target_os != "ios" {
         println!("cargo:warning=📊 Performance: CPU-only builds are significantly slower than GPU/BLAS builds");
         println!("cargo:warning=📚 See README.md for GPU/BLAS setup instructions");
     }

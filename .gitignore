@@ -78,6 +78,24 @@ target/
 
 frontend/src-tauri/binaries/
 
+# iOS ONNX Runtime / sherpa-onnx static libs, staged per <slice>-<arch> by
+# frontend/scripts/fetch-ios-onnx-libs.sh from the download cache in target/ios-onnx-cache
+frontend/src-tauri/ios-libs/
+
+# The Xcode project is generated from gen/apple/project.yml, which is the tracked source of
+# truth. Run `xcodegen generate` in gen/apple after cloning (see CLAUDE.md).
+#
+# It is not tracked because it is per-developer state: Xcode writes DEVELOPMENT_TEAM into it
+# the moment anyone picks a team in Signing & Capabilities, and xcodegen re-randomises a
+# TEMP_<uuid> group name on every run, so the file churns and conflicts constantly.
+frontend/src-tauri/gen/apple/*.xcodeproj/
+
+# Generated too, and by *two* tools: xcodegen writes it from project.yml's info.properties,
+# then the tauri CLI merges the privacy usage strings in from frontend/src-tauri/Info.plist
+# (the real source of truth). Tracking it means every `xcodegen generate` shows it as
+# modified with NSMicrophoneUsageDescription stripped.
+frontend/src-tauri/gen/apple/skjald_iOS/Info.plist
+
 # tokensave MCP local cache
 .tokensave/
 

@@ -95,7 +95,11 @@ tracing = "0.1.40"
 which = "6.0.1"
 
 # Bytes
-bytemuck = "1.16.1"
+# `extern_crate_alloc` gates bytemuck::pod_collect_to_vec, used by audio/voiceprint.rs and
+# lib.rs. Desktop builds happen to get the feature via unification with another dependency;
+# that dependency is absent from the iOS graph, so request it explicitly rather than relying
+# on someone else enabling it.
+bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
 
 # Word-level diffing for post-dictation correction detection (dictionary::correction)
 similar = "2"
@@ -107,7 +111,7 @@ ebur128 = "0.1"
 nnnoiseless = "0.5"
 
 # Speech recognition and async utilities
-# NOTE: whisper-rs is declared in platform-specific sections below (macOS/Windows/Linux)
+# NOTE: whisper-rs is declared in platform-specific sections below (macOS/Windows/Linux/iOS)
 # to ensure correct GPU features are enabled per platform
 futures-util = "0.3"
 silero_rs = { git = "https://github.com/emotechlab/silero-rs", rev = "26a6460", package = "silero" }
@@ -151,7 +155,6 @@ regex = "1.11.0"
 ndarray = "0.16"
 bytes = { version = "1.9.0", features = ["serde"] }
 
-esaxx-rs = "0.1.10"
 symphonia = { version = "0.5.4", features = ["aac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
 rand = "0.8.5"
 rayon = "1.10"
@@ -183,19 +186,23 @@ tauri-plugin-fs = "2.4.0"
 tauri-plugin-dialog = "2.3.0"
 tauri-plugin-store = "2.4.0"
 tauri-plugin-notification = "2.3.1"
-tauri-plugin-updater = "2.3.0"
 tauri-plugin-process = "2.3.0"
-tauri-plugin-global-shortcut = "2.3.1"
-tauri-plugin-autostart = "2"
-
-# Dictation: clipboard save/restore + simulated paste keystroke
-arboard = "3.4"
-enigo = "0.6"
 rmcp = { version = "2.2.0", features = ["server", "macros", "transport-io"] }
 
 # Desktop-only single instance guard
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "=2.3.7"
+
+# Desktop-only: global hotkeys, launch-at-login, self-updating (App Store policy forbids
+# self-updating outside review), and dictation's clipboard save/restore + simulated paste
+# keystroke (iOS sandbox forbids synthetic cross-app input injection). Matching
+# `#[cfg(not(target_os = "ios"))]` gating is applied at the call sites in lib.rs/tray.rs.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+tauri-plugin-updater = "2.3.0"
+tauri-plugin-global-shortcut = "2.3.1"
+tauri-plugin-autostart = "2"
+arboard = "3.4"
+enigo = "0.6"
 
 # macOS-specific dependencies with Metal GPU acceleration
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -253,6 +260,17 @@ tauri-winrt-notification = "0.7"
 whisper-rs = { version = "0.13.2", features = ["raw-api"] }
 futures-channel = "0.3.31"
 
+# iOS-specific dependencies.
+# Metal and CoreML are both native iOS frameworks (CoreML's primary use case is
+# on-device inference on iPhones), so this mirrors the macOS feature set above.
+# UNVERIFIED: whisper.cpp's build script has no documented iOS target support -
+# whether it correctly targets the iOS SDK/sysroot can only be confirmed by a
+# real `cargo check --target aarch64-apple-ios` on a Mac. If it doesn't compile,
+# whisper_engine.rs is the only file in whisper_engine/ that would need gating
+# (it's the sole file importing whisper_rs directly) - see comment there.
+[target.'cfg(target_os = "ios")'.dependencies]
+whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"
@@ -266,6 +284,13 @@ tracing-subscriber = "0.3.16"
 # webhook test receiver used in webhooks/local_api integration tests.
 tower = { version = "0.5", features = ["util"] }
 
+# WARNING: Cargo ignores `[patch]` outside the workspace root, so nothing here is
+# currently in effect - `cargo` prints "patch for the non root package will be ignored"
+# and Cargo.lock resolves cpal from the crates.io registry, not this git rev. To actually
+# apply a patch it has to move to the workspace root /Cargo.toml, which changes what gets
+# built and needs testing on each platform first. Left here as a record of intent.
+#
+# The former esaxx-rs entry was dropped: it pointed at thewh1teagle/esaxx-rs, which now
+# 404s, and the esaxx-rs dependency it patched was itself unused by any code.
 [patch.crates-io]
 cpal = { git = "https://github.com/RustAudio/cpal", rev = "51c3b43" }
-esaxx-rs = { git = "https://github.com/thewh1teagle/esaxx-rs.git", branch = "feat/dynamic-msvc-link" }
