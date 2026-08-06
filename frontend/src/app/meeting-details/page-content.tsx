@@ -265,8 +265,6 @@ export default function PageContent({
                 meetingId={meeting.id}
                 meetingFolderPath={meeting.folder_path}
                 onRefetchTranscripts={onRefetchTranscripts}
-                showTranscript={activeTab === 'transcript'}
-                onToggleTranscript={() => setActiveTab(t => t === 'transcript' ? 'summary' : 'transcript')}
                 showSummaryActions={!!meetingData.aiSummary && !isSummaryLoading}
                 modelConfig={modelConfig}
                 setModelConfig={setModelConfig}
