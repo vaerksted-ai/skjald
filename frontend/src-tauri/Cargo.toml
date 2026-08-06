@@ -95,7 +95,11 @@ tracing = "0.1.40"
 which = "6.0.1"
 
 # Bytes
-bytemuck = "1.16.1"
+# `extern_crate_alloc` gates bytemuck::pod_collect_to_vec, used by audio/voiceprint.rs and
+# lib.rs. Desktop builds happen to get the feature via unification with another dependency;
+# that dependency is absent from the iOS graph, so request it explicitly rather than relying
+# on someone else enabling it.
+bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
 
 # Word-level diffing for post-dictation correction detection (dictionary::correction)
 similar = "2"
