@@ -93,6 +93,19 @@ The iOS port **builds, signs, installs and launches on a real device.** `tauri i
 runs end to end and produces a signed IPA; it has been installed and opened on an iPhone SE
 (iOS 17.1.2). What remains is feature work, not build work - see "What does not" below.
 
+**The `.xcodeproj` is not in git** - it is generated from `gen/apple/project.yml`, which is
+the tracked source of truth. After cloning, generate it once:
+
+```bash
+cd frontend/src-tauri/gen/apple && xcodegen generate
+```
+
+It is untracked because it is per-developer state: Xcode writes `DEVELOPMENT_TEAM` into it
+as soon as anyone picks a team in Signing & Capabilities, and xcodegen re-randomises a
+`TEMP_<uuid>` group name on every run, so it churns and conflicts constantly.
+`gen/apple/skjald_iOS/Info.plist` is untracked for the same reason - see the Info.plist
+note under "Known gotchas". Everything else in `gen/apple` is tracked.
+
 ```bash
 cd frontend
 npx tauri ios build --debug -t aarch64 --export-method debugging  # signed IPA, real device
@@ -228,7 +241,7 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
   but see the next entry first, because that also discards two hand-edits.
-- **`gen/apple/project.yml` carries two LOCAL MODIFICATIONS** (both marked in the file), and
+- **`gen/apple/project.yml` carries three LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -242,12 +255,13 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
      dead weight in a debug archive, on top of it already being linked properly via the
      `- framework: libapp.a` dependency.
   3. No `DEVELOPMENT_TEAM` (see signing above).
-- **`xcodegen generate` strips `gen/apple/skjald_iOS/Info.plist`.** The privacy usage strings
-  (`NSMicrophoneUsageDescription` et al) are injected by the *tauri* CLI from
-  `frontend/src-tauri/Info.plist`; xcodegen only knows about `project.yml`'s
-  `info.properties` and rewrites the file without them. A following `tauri ios build`
-  restores them - but do not *commit* a stripped Info.plist. `git diff` it after any
-  xcodegen run. Without `NSMicrophoneUsageDescription` the app is killed on first mic access.
+- **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
+  xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
+  in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of
+  truth). So `xcodegen generate` alone produces a plist with **no
+  `NSMicrophoneUsageDescription`**, and the app would be killed on first mic access - the
+  next `tauri ios build` restores it. Never hand-edit the generated copy; edit
+  `frontend/src-tauri/Info.plist`.
 - **rustc cannot read Mach-O universal archives.** Three of the four upstream iOS archives
   are `cafebabe` wrappers - including the device ONNX Runtime, which is universal around a
   single arm64 slice - and building the staticlib fails with
