@@ -6,6 +6,8 @@
 // on a Windows dev machine per the meeting-detector plan) - verify against a real build
 // before relying on it, per the plan's "heuristic accuracy is unverified" limitation.
 
+use std::os::raw::c_void;
+
 use anyhow::Result;
 use core_foundation::array::{CFArray, CFArrayRef};
 use core_foundation::base::{CFType, TCFType};
@@ -43,9 +45,14 @@ pub fn enumerate_windows() -> Result<Vec<RawWindowInfo>> {
     let mut windows = Vec::with_capacity(array.len() as usize);
 
     for item in array.iter() {
-        let Some(dict) = item.downcast::<CFDictionary<CFString, CFType>>() else {
+        // `core-foundation` 0.9 only implements `ConcreteCFType` for the untyped
+        // dictionary, so the type check has to go through that and the result is then
+        // re-wrapped with the key/value types the helpers below expect.
+        let Some(untyped) = item.downcast::<CFDictionary<*const c_void, *const c_void>>() else {
             continue;
         };
+        let dict: CFDictionary<CFString, CFType> =
+            unsafe { CFDictionary::wrap_under_get_rule(untyped.as_concrete_TypeRef()) };
 
         // A window entry lacking a window number is anomalous - use its presence as a
         // validity gate even though the number itself is otherwise unused.
