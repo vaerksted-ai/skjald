@@ -878,7 +878,7 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
-		"TEMP_67EED9A9-7DA5-43BB-9F1E-A4C5FE8B5D15" /* x86_64 */ = {
+		"TEMP_37A09EA3-D84F-4E69-A467-8172613C3507" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -918,7 +918,6 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					C27C5725228074721254A50B = {
-						DevelopmentTeam = X3H2894KDF;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -1009,7 +1008,6 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = skjald_iOS/skjald_iOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "X3H2894KDF";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -1020,7 +1018,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = skjald.vaerksted.ai;
-				PRODUCT_NAME = "skjald";
+				PRODUCT_NAME = skjald;
 				VALID_ARCHS = "arm64  x86_64";
 			};
 			name = release;
@@ -1043,7 +1041,6 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = skjald_iOS/skjald_iOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = "X3H2894KDF";
 				ENABLE_BITCODE = NO;
 				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -1054,7 +1051,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				PRODUCT_BUNDLE_IDENTIFIER = skjald.vaerksted.ai;
-				PRODUCT_NAME = "skjald";
+				PRODUCT_NAME = skjald;
 				VALID_ARCHS = "arm64  x86_64";
 			};
 			name = debug;

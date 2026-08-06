@@ -8,8 +8,7 @@
             "frameworks": [
                 "Accelerate"
             ],
-            "minimumSystemVersion": "15.1",
-            "developmentTeam": "X3H2894KDF"
+            "minimumSystemVersion": "15.1"
         }
     }
 }

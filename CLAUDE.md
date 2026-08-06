@@ -116,8 +116,21 @@ xcrun devicectl device process launch --device <device-id> skjald.vaerksted.ai
 disk image mounts on demand. Check `developerModeStatus` via
 `xcrun devicectl device info details --device <id>` before chasing it.
 
-**Signing uses a free Personal Team** (`X3H2894KDF`, set in `tauri.ios.conf.json` and
-mirrored into `gen/apple/project.yml`). Consequences:
+**The signing team is per-developer and deliberately not in version control.** Supply it via
+the environment; the tauri CLI forwards it to xcodebuild as `DEVELOPMENT_TEAM`:
+
+```bash
+export APPLE_DEVELOPMENT_TEAM=XXXXXXXXXX     # your 10-char team id
+```
+
+Find yours with `security find-certificate -a -c "Apple Development" -p | openssl x509
+-noout -subject` - it is the `OU` field. **Do not set `bundle > iOS > developmentTeam` in
+`tauri.ios.conf.json`, and do not commit `DEVELOPMENT_TEAM` to `gen/apple/project.yml`.**
+Xcode writes it into `project.pbxproj` if you pick a team in Signing & Capabilities, but
+that file is generated from `project.yml`, so `xcodegen generate` discards it - which is
+what keeps it out of git. Re-run xcodegen if Xcode has dirtied the pbxproj.
+
+A **free Apple ID / Personal Team is enough** for on-device development. Consequences:
 
 - **Provisioning profiles expire 7 days after issue.** The app simply stops launching; rebuild
   and reinstall. Max 3 sideloaded apps per device.
@@ -126,8 +139,8 @@ mirrored into `gen/apple/project.yml`). Consequences:
   internet for that check. The error is
   `FBSOpenApplicationErrorDomain error 3 ... profile has not been explicitly trusted`, which
   looks like a signing failure but is not.
-- Another developer building this will need their own team; override with the
-  `APPLE_DEVELOPMENT_TEAM` environment variable rather than editing the committed config.
+- The bundle identifier `skjald.vaerksted.ai` is registered per-team as an explicit App ID.
+  Two developers can each register it against their own team without conflict.
 
 **`tauri ios build`/`ios dev` stage the native ONNX libraries themselves** (the Xcode script
 phase does it - see the LOCAL MODIFICATION note below). You only need to stage by hand when
@@ -228,6 +241,13 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
      `libapp.a` there as a *resource* and Xcode copies it into the app bundle - 484 MB of
      dead weight in a debug archive, on top of it already being linked properly via the
      `- framework: libapp.a` dependency.
+  3. No `DEVELOPMENT_TEAM` (see signing above).
+- **`xcodegen generate` strips `gen/apple/skjald_iOS/Info.plist`.** The privacy usage strings
+  (`NSMicrophoneUsageDescription` et al) are injected by the *tauri* CLI from
+  `frontend/src-tauri/Info.plist`; xcodegen only knows about `project.yml`'s
+  `info.properties` and rewrites the file without them. A following `tauri ios build`
+  restores them - but do not *commit* a stripped Info.plist. `git diff` it after any
+  xcodegen run. Without `NSMicrophoneUsageDescription` the app is killed on first mic access.
 - **rustc cannot read Mach-O universal archives.** Three of the four upstream iOS archives
   are `cafebabe` wrappers - including the device ONNX Runtime, which is universal around a
   single arm64 slice - and building the staticlib fails with

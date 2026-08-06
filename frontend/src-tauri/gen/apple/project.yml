@@ -68,12 +68,14 @@ targets:
         RUST_LOG: info
     settings:
       base:
-        # LOCAL MODIFICATION: Xcode writes DEVELOPMENT_TEAM into project.pbxproj when you
-        # pick a team in Signing & Capabilities, but xcodegen regenerates that file from
-        # this one, so the setting has to live here to survive. Mirrored in
-        # tauri.ios.conf.json (bundle > iOS > developmentTeam) for a from-scratch re-init.
-        # X3H2894KDF is a free Personal Team: profiles expire 7 days after issue.
-        DEVELOPMENT_TEAM: X3H2894KDF
+        # LOCAL MODIFICATION: signing team is deliberately NOT set here. It is per-developer,
+        # so it comes from the APPLE_DEVELOPMENT_TEAM environment variable, which the tauri
+        # CLI forwards to xcodebuild as DEVELOPMENT_TEAM. Do not commit a team id to either
+        # this file or tauri.ios.conf.json.
+        #
+        # Note that Xcode *will* write DEVELOPMENT_TEAM into project.pbxproj if you pick a
+        # team in Signing & Capabilities. That file is generated from this one, so
+        # re-running `xcodegen generate` discards it - which is what keeps it out of git.
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: false
         ARCHS: [arm64, x86_64]
