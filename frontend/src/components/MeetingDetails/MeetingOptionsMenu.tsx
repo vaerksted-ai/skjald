@@ -168,9 +168,10 @@ export function MeetingOptionsMenu({
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted"
                 aria-label="Meeting options"
               >
-                <MoreVertical />
+                <MoreVertical size={18} />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>

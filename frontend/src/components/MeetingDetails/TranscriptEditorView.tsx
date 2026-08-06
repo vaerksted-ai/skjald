@@ -130,8 +130,8 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
   }), [handleSave, isDirty]);
 
   return (
-    <div className="flex flex-col w-full">
-      <div className="w-full">
+    <div className="transcript-editor flex flex-col w-full min-h-full">
+      <div className="w-full px-9 py-4">
         <Editor
           initialContent={initialContent as Block[]}
           onChange={handleEditorChange}

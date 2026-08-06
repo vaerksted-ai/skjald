@@ -4,7 +4,9 @@ import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { RecordingControls } from '@/components/RecordingControls';
-import { TranscriptionLanguageSelector } from '@/components/TranscriptionLanguageSelector';
+import { TranscriptionLanguageSelector, languageName } from '@/components/TranscriptionLanguageSelector';
+import { LatestTranscriptLine } from '@/components/LatestTranscriptLine';
+import { formatDuration } from '@/lib/utils';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
@@ -40,7 +42,7 @@ export default function Home() {
 
   // Use contexts for state management
   const { meetingTitle, setMeetingTitle, transcripts, copyTranscript } = useTranscripts();
-  const { transcriptModelConfig, selectedDevices, modelConfig, setModelConfig } = useConfig();
+  const { transcriptModelConfig, modelConfig, setModelConfig, selectedLanguage } = useConfig();
   const recordingState = useRecordingState();
 
   // Extract status from global state
@@ -50,15 +52,17 @@ export default function Home() {
   const { hasMicrophone } = usePermissionCheck();
   const { setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
-  const { isRecordingDisabled, setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
-  const { handleRecordingStart } = useRecordingStart(isRecording, setIsRecordingState, showModal);
+  const { setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
+  // Return value unused: the sidebar footer is the sole start-recording entry point now,
+  // but this hook's auto-start-on-navigation and start-from-sidebar-event listeners must stay mounted.
+  useRecordingStart(isRecording, setIsRecordingState, showModal);
 
   // Draft notes editor (local-only state until the meeting is saved to SQLite)
   const draftNotes = useDraftNotes();
   const templates = useTemplates();
 
-  // Get handleRecordingStop function and setIsStopping (state comes from global context)
-  const { handleRecordingStop, setIsStopping, savedMeetingId, savedMeetingFolderPath } = useRecordingStop(
+  // Get handleRecordingStop function (state comes from global context)
+  const { handleRecordingStop, savedMeetingId, savedMeetingFolderPath } = useRecordingStop(
     setIsRecordingState,
     setIsRecordingDisabled,
     draftNotes.getDraftNotes
@@ -305,6 +309,43 @@ export default function Home() {
                   onLanguageChange={() => { }}
                 />
               </div>
+
+              {recordingState.isRecording && (
+                <div className="flex flex-col items-center gap-3 pb-4 pt-10 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`h-2 w-2 rounded-full ${recordingState.isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'
+                        }`}
+                    />
+                    <span className="mono-label text-muted-foreground">
+                      {recordingState.isPaused ? 'Paused' : 'Recording'}
+                    </span>
+                  </div>
+                  <div className="font-mono text-5xl font-medium tabular-nums text-foreground">
+                    {formatDuration(Math.floor(recordingState.activeDuration ?? 0))}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="mono-label rounded-full border border-border bg-muted/50 px-2.5 py-1 text-muted-foreground">
+                      {languageName(selectedLanguage)}
+                    </span>
+                    <div className="flex h-5 items-end gap-1">
+                      {barHeights.map((height, index) => (
+                        <div
+                          key={index}
+                          className={`w-1 rounded-full transition-all duration-200 ${recordingState.isPaused ? 'bg-warning' : 'bg-destructive'
+                            }`}
+                          style={{
+                            height: recordingState.isPaused ? '4px' : height,
+                            opacity: recordingState.isPaused ? 0.6 : 1,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <LatestTranscriptLine />
+                </div>
+              )}
+
               <SummaryPanel
                 meeting={meeting}
                 meetingTitle={meetingTitle}
@@ -335,35 +376,30 @@ export default function Home() {
           </>
         )}
 
-        {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
+        {/* Non-visual recording-session listeners (transcript errors, etc.) */}
         {(hasMicrophone || isRecording) &&
+          status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
+          status !== RecordingStatus.SAVING && (
+            <RecordingControls
+              onRecordingStop={(callApi = true) => handleRecordingStop(callApi)}
+              onTranscriptionError={(message) => {
+                showModal('errorAlert', message);
+              }}
+            />
+          )}
+
+        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control */}
+        {!isRecording &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
             <div className="fixed bottom-12 left-0 right-0 z-10">
               <div
-                className="flex justify-center pl-8 transition-[margin] duration-300"
+                className="flex justify-center transition-[margin] duration-300"
                 style={{
                   marginLeft: sidebarCollapsed ? '4rem' : '16rem'
                 }}
               >
-                <div className="w-2/3 max-w-[750px] flex items-center justify-center gap-3">
-                  {!isRecording && <TranscriptionLanguageSelector />}
-                  <RecordingControls
-                    isRecording={recordingState.isRecording}
-                    onRecordingStop={(callApi = true) => handleRecordingStop(callApi)}
-                    onRecordingStart={handleRecordingStart}
-                    onTranscriptReceived={() => { }} // Not actually used by RecordingControls
-                    onStopInitiated={() => setIsStopping(true)}
-                    barHeights={barHeights}
-                    onTranscriptionError={(message) => {
-                      showModal('errorAlert', message);
-                    }}
-                    isRecordingDisabled={isRecordingDisabled}
-                    isParentProcessing={isProcessingStop}
-                    selectedDevices={selectedDevices}
-                    meetingName={meetingTitle}
-                  />
-                </div>
+                <TranscriptionLanguageSelector />
               </div>
             </div>
           )}

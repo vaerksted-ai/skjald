@@ -1,7 +1,7 @@
 'use client'
 
 import './globals.css'
-import { Schibsted_Grotesk, JetBrains_Mono } from 'next/font/google'
+import { Schibsted_Grotesk, JetBrains_Mono, Newsreader } from 'next/font/google'
 import { usePathname } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
@@ -43,6 +43,13 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '500'],
   variable: '--font-jetbrains-mono',
+})
+
+const newsreader = Newsreader({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+  style: ['normal', 'italic'],
+  variable: '--font-newsreader',
 })
 
 // Module-level component — stable reference across RootLayout re-renders.
@@ -298,7 +305,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable} font-sans antialiased${
+        className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable} ${newsreader.variable} font-sans antialiased${
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >

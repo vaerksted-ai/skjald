@@ -13,6 +13,8 @@ interface EditableTitleProps {
   onFinishEditing: () => void;
   onChange: (value: string) => void;
   onDelete?: () => void;
+  // Overrides the default text-2xl/font-bold sizing (e.g. for smaller inline chip usage).
+  sizeClassName?: string;
 }
 
 // Finds the character offset within `container`'s text that corresponds to a click point,
@@ -48,6 +50,7 @@ export const EditableTitle: React.FC<EditableTitleProps> = ({
   onFinishEditing,
   onChange,
   onDelete,
+  sizeClassName = 'text-2xl font-bold',
 }) => {
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
   const clickOffsetRef = useRef<number | null>(null);
@@ -90,7 +93,7 @@ export const EditableTitle: React.FC<EditableTitleProps> = ({
             onFinishEditing();
           }
         }}
-        className="block text-2xl font-bold bg-transparent focus:outline-none px-1 w-full resize-none overflow-hidden"
+        className={`block ${sizeClassName} bg-transparent focus:outline-none px-1 w-full resize-none overflow-hidden`}
         style={{ minWidth: '300px' }}
         autoFocus
         rows={1}
@@ -99,7 +102,7 @@ export const EditableTitle: React.FC<EditableTitleProps> = ({
   ) : (
     <div className="group inline-flex items-center space-x-2">
       <h1
-        className="text-2xl font-bold cursor-pointer rounded px-1 whitespace-pre-wrap"
+        className={`${sizeClassName} cursor-pointer rounded px-1 whitespace-pre-wrap`}
         onClick={handleTitleClick}
       >
         {title}

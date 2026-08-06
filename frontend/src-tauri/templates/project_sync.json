@@ -39,7 +39,7 @@
       "title": "Action Items",
       "instruction": "Tasks with owners, due dates, priority, and status",
       "format": "list",
-      "item_format": "| **Owner** | **Task** | **Due Date** | **Priority** | **Status** |\n| --- | --- | --- | --- | --- |"
+      "item_format": "- [ ] **Task** — Owner: name, Due: date, Priority: High/Medium/Low, Status: Not Started/In Progress/Done"
     },
     {
       "title": "Related Documents",

@@ -6,7 +6,7 @@ import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
 import { useConfig } from '@/contexts/ConfigContext';
 
-function languageName(code: string): string {
+export function languageName(code: string): string {
   return WHISPER_LANGUAGES.find((lang) => lang.code === code)?.name || code;
 }
 
