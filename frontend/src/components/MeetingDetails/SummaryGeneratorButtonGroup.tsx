@@ -18,6 +18,7 @@ import {
 import { Sparkles, Loader2, Square, ChevronDown } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryGenerationTrigger';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 
 interface SummaryGeneratorButtonGroupProps {
   modelConfig: ModelConfig;
@@ -46,6 +47,7 @@ export function SummaryGeneratorButtonGroup({
 }: SummaryGeneratorButtonGroupProps) {
   const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
     useSummaryGenerationTrigger({ modelConfig, onGenerateSummary, customPrompt, onOpenModelSettings });
+  const isIOSPhone = useIsIOSPhone();
 
   if (!hasTranscripts) {
     return null;
@@ -83,7 +85,11 @@ export function SummaryGeneratorButtonGroup({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-9 gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm hover:bg-foreground/90 hover:text-background"
+                  className={
+                    isIOSPhone
+                      ? "h-9 w-9 rounded-full bg-foreground p-0 text-background shadow-sm hover:bg-foreground/90 hover:text-background"
+                      : "h-9 gap-1.5 rounded-full bg-foreground px-4 text-[13px] font-semibold text-background shadow-sm hover:bg-foreground/90 hover:text-background"
+                  }
                   disabled={isCheckingModels || isModelConfigLoading}
                   aria-label="Generate AI Summary"
                 >
@@ -92,8 +98,12 @@ export function SummaryGeneratorButtonGroup({
                   ) : (
                     <Sparkles size={16} />
                   )}
-                  <span>Generate Summary</span>
-                  <ChevronDown size={14} className="text-background/60" />
+                  {!isIOSPhone && (
+                    <>
+                      <span>Generate Summary</span>
+                      <ChevronDown size={14} className="text-background/60" />
+                    </>
+                  )}
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
