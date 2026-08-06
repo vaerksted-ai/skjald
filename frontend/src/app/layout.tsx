@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
 import MainContent from '@/components/MainContent'
+import { IosShell } from '@/components/ios/IosShell'
+import { useIsIOSPhone } from '@/hooks/usePlatform'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
 import "sonner/dist/styles.css"
@@ -83,6 +85,8 @@ function ConditionalImportDialog({
 // export { metadata } from './metadata'
 
 function MainAppShell({ children }: { children: React.ReactNode }) {
+  // iPhone swaps the sidebar for a top nav bar; desktop and iPad keep the sidebar.
+  const isIOSPhone = useIsIOSPhone()
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [onboardingCompleted, setOnboardingCompleted] = useState(false)
 
@@ -264,6 +268,8 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             {/* Show onboarding or main app */}
                             {showOnboarding ? (
                               <OnboardingFlow onComplete={handleOnboardingComplete} />
+                            ) : isIOSPhone ? (
+                              <IosShell>{children}</IosShell>
                             ) : (
                               <div className="flex">
                                 <Sidebar />

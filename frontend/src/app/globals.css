@@ -337,4 +337,17 @@
     letter-spacing: 0.1em;
     font-size: 10px;
   }
+
+  /* iPhone shell (components/ios/IosShell): pages render inside a scroll container that
+     sits below the top nav bar, not against the viewport. Every page root is `h-screen`
+     (= 100vh), which inside that container would be a full viewport tall *below* the nav
+     and push its own bottom controls off-screen - so re-point those roots at the
+     container. The two-class selector outweighs Tailwind's own .h-screen. */
+  .ios-shell .h-screen {
+    height: 100%;
+  }
+
+  .ios-shell .min-h-screen {
+    min-height: 100%;
+  }
 }

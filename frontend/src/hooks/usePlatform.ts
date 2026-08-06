@@ -84,3 +84,41 @@ export function useIsLinux(): boolean {
   const currentPlatform = usePlatform();
   return currentPlatform === 'linux';
 }
+
+// Set localStorage['skjald.ios-shell'] = '1' to force the phone shell in a desktop
+// browser (`pnpm run dev`), so the iOS navigation can be iterated on without a device.
+const IOS_SHELL_OVERRIDE_KEY = 'skjald.ios-shell';
+
+/**
+ * True on iPhone-class devices, where the app swaps the desktop sidebar for the
+ * top navigation bar (see components/ios/IosShell).
+ *
+ * Deliberately user-agent based rather than going through `@tauri-apps/plugin-os`:
+ * the JS package is installed but the Rust `tauri-plugin-os` is never registered, so
+ * `platform()` rejects and usePlatform() already falls back to the user agent anyway.
+ *
+ * iPad is intentionally excluded and keeps the desktop sidebar - its WKWebView reports
+ * either "iPad" or, in the default desktop content mode, "Macintosh", and neither matches.
+ */
+export function useIsIOSPhone(): boolean {
+  // Starts false so the statically exported HTML and the first client render agree;
+  // the effect corrects it on mount, one frame later.
+  const [isIOSPhone, setIsIOSPhone] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+
+    try {
+      if (window.localStorage.getItem(IOS_SHELL_OVERRIDE_KEY) === '1') {
+        setIsIOSPhone(true);
+        return;
+      }
+    } catch {
+      // Private mode / storage disabled - fall through to UA detection.
+    }
+
+    setIsIOSPhone(/iPhone|iPod/.test(navigator.userAgent));
+  }, []);
+
+  return isIOSPhone;
+}
