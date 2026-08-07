@@ -7,6 +7,7 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { recordingService } from '@/services/recordingService';
 import Analytics from '@/lib/analytics';
 import { showRecordingNotification } from '@/lib/recordingNotification';
+import { generateDefaultMeetingTitle } from '@/lib/utils';
 import { toast } from 'sonner';
 
 interface UseRecordingStartReturn {
@@ -19,7 +20,7 @@ interface UseRecordingStartReturn {
  * Handles both manual start (button click) and auto-start (from sidebar navigation).
  *
  * Features:
- * - Meeting title generation (format: Meeting DD_MM_YY_HH_MM_SS)
+ * - Meeting title generation (format: Meeting - MMM D, HH:MM)
  * - Transcript clearing on start
  * - Analytics tracking
  * - Recording notification display
@@ -44,16 +45,7 @@ export function useRecordingStart(
     transcriptionProvider === 'openai';
 
   // Generate meeting title with timestamp
-  const generateMeetingTitle = useCallback(() => {
-    const now = new Date();
-    const day = String(now.getDate()).padStart(2, '0');
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const year = String(now.getFullYear()).slice(-2);
-    const hours = String(now.getHours()).padStart(2, '0');
-    const minutes = String(now.getMinutes()).padStart(2, '0');
-    const seconds = String(now.getSeconds()).padStart(2, '0');
-    return `Meeting ${day}_${month}_${year}_${hours}_${minutes}_${seconds}`;
-  }, []);
+  const generateMeetingTitle = useCallback(() => generateDefaultMeetingTitle(), []);
 
   // Check if the currently configured transcription provider is ready to use
   const checkTranscriptionReady = useCallback(async (): Promise<boolean> => {

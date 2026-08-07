@@ -242,12 +242,9 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
 
     // Always ensure a meeting name is set so incremental saver initializes
     let effective_meeting_name = meeting_name.clone().unwrap_or_else(|| {
-        // Example: Meeting 2025-10-03_08-25-23
+        // Example: Meeting - Oct 3, 08:25
         let now = chrono::Local::now();
-        format!(
-            "Meeting {}",
-            now.format("%Y-%m-%d_%H-%M-%S")
-        )
+        format!("Meeting - {}", now.format("%b %-d, %H:%M"))
     });
     manager.set_meeting_name(Some(effective_meeting_name));
     manager.set_platform(platform.map(|p| p.as_slug().to_string()));
@@ -428,11 +425,9 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
 
     // Always ensure a meeting name is set so incremental saver initializes
     let effective_meeting_name = meeting_name.clone().unwrap_or_else(|| {
+        // Example: Meeting - Oct 3, 08:25
         let now = chrono::Local::now();
-        format!(
-            "Meeting {}",
-            now.format("%Y-%m-%d_%H-%M-%S")
-        )
+        format!("Meeting - {}", now.format("%b %-d, %H:%M"))
     });
     manager.set_meeting_name(Some(effective_meeting_name));
     manager.set_app_data_dir(app.path().app_data_dir().ok());
