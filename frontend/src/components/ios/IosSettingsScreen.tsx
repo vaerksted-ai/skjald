@@ -4,46 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { getVersion } from '@tauri-apps/api/app';
-
-interface NavRow {
-  label: string;
-  meta: string;
-  path: string;
-}
-
-interface Section {
-  title: string;
-  rows: NavRow[];
-}
-
-const SECTIONS: Section[] = [
-  {
-    title: 'Preferences',
-    rows: [
-      { label: 'General', meta: 'Startup, notifications, storage', path: '/settings/general' },
-      { label: 'Recording', meta: 'Audio devices & quality', path: '/settings/recording' },
-    ],
-  },
-  {
-    title: 'AI models',
-    rows: [
-      { label: 'Transcription', meta: 'Speech-to-text engine & language', path: '/settings/transcription' },
-      { label: 'Summary', meta: 'Model used for meeting summaries', path: '/settings/summary' },
-      { label: 'Dictation', meta: 'Voice-to-text keyboard shortcut', path: '/settings/dictation' },
-    ],
-  },
-  {
-    title: 'Integrations',
-    rows: [
-      { label: 'Calendar', meta: 'Google & Outlook', path: '/settings/calendar' },
-      { label: 'Developer', meta: 'Webhooks & local API', path: '/settings/developer' },
-    ],
-  },
-  {
-    title: 'Other',
-    rows: [{ label: 'Beta features', meta: 'Experimental, opt-in', path: '/settings/beta' }],
-  },
-];
+import { SETTINGS_SECTIONS, type SettingsNavRow } from '@/components/settings/settingsSections';
 
 function SectionHeader({ children, first }: { children: string; first?: boolean }) {
   return (
@@ -55,7 +16,7 @@ function SectionHeader({ children, first }: { children: string; first?: boolean 
   );
 }
 
-function SettingsNavRow({ row, onClick }: { row: NavRow; onClick: () => void }) {
+function SettingsNavRow({ row, onClick }: { row: SettingsNavRow; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -90,7 +51,7 @@ export function IosSettingsScreen() {
 
   return (
     <div className="pb-10">
-      {SECTIONS.map((section, index) => (
+      {SETTINGS_SECTIONS.map((section, index) => (
         <div key={section.title}>
           <SectionHeader first={index === 0}>{section.title}</SectionHeader>
           {section.rows.map((row) => (

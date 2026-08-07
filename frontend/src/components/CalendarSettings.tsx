@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
+import { SettingsRow } from './settings/SettingsGroup';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 
@@ -75,25 +76,14 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
   }
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            {label}{' '}
-            <span
-              className={`ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                status ? 'bg-green-50 text-green-700' : 'bg-muted text-muted-foreground'
-              }`}
-            >
-              {status ? `Connected as ${status.email}` : 'Not connected'}
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            When connected, event titles and attendee names/emails within a meeting&apos;s
-            recorded time window are fetched live to suggest speaker names — never stored unless
-            you apply a suggestion.
-          </p>
-        </div>
+    <SettingsRow
+      title={label}
+      description={
+        status
+          ? `Connected as ${status.email}. Event titles and attendee names/emails within a meeting's recorded time window are fetched live to suggest speaker names — never stored unless you apply a suggestion.`
+          : `Not connected. When connected, event titles and attendee names/emails within a meeting's recorded time window are fetched live to suggest speaker names — never stored unless you apply a suggestion.`
+      }
+      control={
         <Button
           type="button"
           size="sm"
@@ -103,7 +93,7 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
         >
           {toggling ? 'Working...' : status ? 'Disconnect' : 'Connect'}
         </Button>
-      </div>
-    </div>
+      }
+    />
   );
 }
