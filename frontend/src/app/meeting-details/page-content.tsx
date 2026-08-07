@@ -11,9 +11,7 @@ import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SummaryGeneratorButtonGroup } from '@/components/MeetingDetails/SummaryGeneratorButtonGroup';
 import { ModelConfig } from '@/components/ModelSettingsModal';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Save, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 
 // Custom hooks
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
@@ -59,6 +57,8 @@ export default function PageContent({
   const [activeTab, setActiveTab] = useState<'summary' | 'transcript'>('summary');
   const [isTranscriptDirty, setIsTranscriptDirty] = useState(false);
   const [isTranscriptSaving, setIsTranscriptSaving] = useState(false);
+  const [isSummaryDirty, setIsSummaryDirty] = useState(false);
+  const [isSummarySaving, setIsSummarySaving] = useState(false);
   const transcriptPanelRef = useRef<TranscriptPanelRef>(null);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
@@ -225,37 +225,30 @@ export default function PageContent({
                 const isTranscriptTab = activeTab === 'transcript';
                 const isDirty = isTranscriptTab
                   ? isTranscriptDirty
-                  : (meetingData.isTitleDirty || (meetingData.blockNoteSummaryRef.current?.isDirty || false));
-                const isSaving = isTranscriptTab ? isTranscriptSaving : meetingData.isSaving;
-                const label = isTranscriptTab ? 'Save Transcript' : 'Save Changes';
+                  : (meetingData.isTitleDirty || isSummaryDirty);
+                const isSaving = isTranscriptTab
+                  ? isTranscriptSaving
+                  : (meetingData.isTitleSaving || isSummarySaving);
 
                 return (
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className={`h-9 w-9 rounded-xl border border-border/60 bg-card/60 shadow-inner hover:bg-muted ${isDirty ? 'text-accent' : ''}`}
-                          aria-label={isSaving ? 'Saving' : label}
-                          onClick={() => {
-                            if (isTranscriptTab) {
-                              transcriptPanelRef.current?.saveEdits();
-                            } else {
-                              Analytics.trackButtonClick('save_changes', 'meeting_details');
-                              meetingData.saveAllChanges();
-                            }
-                          }}
-                          disabled={isSaving}
-                        >
-                          {isSaving ? <Loader2 className="animate-spin" /> : <Save />}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <p>{isSaving ? 'Saving...' : label}</p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
+                  <div
+                    className="flex items-center gap-1.5 px-2 text-[12px] font-medium text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Saving…</span>
+                      </>
+                    ) : isDirty ? (
+                      <span>Unsaved changes</span>
+                    ) : (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Saved</span>
+                      </>
+                    )}
+                  </div>
                 );
               })()}
               <MeetingOptionsMenu
@@ -302,7 +295,8 @@ export default function PageContent({
               summaryStatus={summaryGeneration.summaryStatus}
               onSaveSummary={meetingData.handleSaveSummary}
               onSummaryChange={meetingData.handleSummaryChange}
-              onDirtyChange={meetingData.setIsSummaryDirty}
+              onDirtyChange={setIsSummaryDirty}
+              onSavingChange={setIsSummarySaving}
               summaryError={summaryGeneration.summaryError}
               onRegenerateSummary={summaryGeneration.handleRegenerateSummary}
               getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}

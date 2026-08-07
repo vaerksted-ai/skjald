@@ -4,10 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, forwardRef, useImper
 import dynamic from 'next/dynamic';
 import type { Block } from '@blocknote/core';
 import { Transcript } from '@/types';
+import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
 import "@blocknote/shadcn/style.css";
 
 // Dynamically import BlockNote Editor to avoid SSR issues
 const Editor = dynamic(() => import('../BlockNoteEditor/Editor'), { ssr: false });
+
+const AUTOSAVE_WAIT_MS = 1500;
+const AUTOSAVE_MAX_WAIT_MS = 8000;
 
 interface TranscriptEditorViewProps {
   transcripts: Transcript[];
@@ -94,6 +98,7 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
     if (isContentLoaded.current) {
       setCurrentBlocks(blocks);
       setIsDirty(true);
+      debouncedSave();
     }
   }, []);
 
@@ -123,6 +128,11 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
 
     setIsDirty(false);
   }, [isDirty, currentBlocks, onSaveSegments]);
+
+  const debouncedSave = useDebouncedCallback(handleSave, {
+    wait: AUTOSAVE_WAIT_MS,
+    maxWait: AUTOSAVE_MAX_WAIT_MS,
+  });
 
   useImperativeHandle(ref, () => ({
     saveEdits: handleSave,
