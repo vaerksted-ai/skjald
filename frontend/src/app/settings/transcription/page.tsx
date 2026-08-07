@@ -7,7 +7,7 @@ export default function IosTranscriptionSettingsPage() {
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
   return (
-    <div className="px-4 py-6">
+    <div className="px-5 py-6">
       <TranscriptSettings
         transcriptModelConfig={transcriptModelConfig}
         setTranscriptModelConfig={setTranscriptModelConfig}
