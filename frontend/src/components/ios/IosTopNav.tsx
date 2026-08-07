@@ -14,7 +14,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings/summary': 'Summary',
   '/settings/dictation': 'Dictation',
   '/settings/developer': 'Developer',
-  '/settings/beta': 'Beta features',
   '/settings/calendar': 'Calendar',
   '/dictionary': 'Dictionary',
   '/calendar': 'Calendar',

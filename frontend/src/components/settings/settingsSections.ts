@@ -38,8 +38,4 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
       { key: 'developer', label: 'Developer', meta: 'Webhooks & local API', path: '/settings/developer' },
     ],
   },
-  {
-    title: 'Other',
-    rows: [{ key: 'beta', label: 'Beta features', meta: 'Experimental, opt-in', path: '/settings/beta' }],
-  },
 ];

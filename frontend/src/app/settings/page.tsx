@@ -6,7 +6,6 @@ import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
-import { BetaSettings } from '@/components/BetaSettings';
 import { DictationSettings } from '@/components/DictationSettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { LocalApiSettings } from '@/components/LocalApiSettings';
@@ -111,7 +110,6 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
-          {activeKey === 'beta' && <BetaSettings />}
         </div>
       </div>
     </div>
