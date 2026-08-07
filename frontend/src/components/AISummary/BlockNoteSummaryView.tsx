@@ -8,14 +8,19 @@ import { Block } from '@blocknote/core';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
 import { blocksToMarkdownSafely } from '@/lib/blocknote-markdown';
+import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
+import { toast } from 'sonner';
 import "@blocknote/shadcn/style.css";
+
+const AUTOSAVE_WAIT_MS = 1500;
+const AUTOSAVE_MAX_WAIT_MS = 8000;
 
 // Dynamically import BlockNote Editor to avoid SSR issues
 const Editor = dynamic(() => import('../BlockNoteEditor/Editor'), { ssr: false });
 
 interface BlockNoteSummaryViewProps {
   summaryData: SummaryDataResponse | Summary | null;
-  onSave?: (data: { markdown?: string; summary_json?: BlockNoteBlock[] }) => void;
+  onSave?: (data: { markdown?: string; summary_json?: BlockNoteBlock[] }) => void | Promise<void>;
   onSummaryChange?: (summary: Summary) => void;
   status?: 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
   error?: string | null;
@@ -26,6 +31,7 @@ interface BlockNoteSummaryViewProps {
     created_at: string;
   };
   onDirtyChange?: (isDirty: boolean) => void;
+  onSavingChange?: (isSaving: boolean) => void;
 }
 
 export interface BlockNoteSummaryViewRef {
@@ -75,7 +81,8 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
   error = null,
   onRegenerateSummary,
   meeting,
-  onDirtyChange
+  onDirtyChange,
+  onSavingChange
 }, ref) => {
   const { format, data } = detectSummaryFormat(summaryData);
   const [isDirty, setIsDirty] = useState(false);
@@ -125,6 +132,7 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
     if (isContentLoaded.current) {
       setCurrentBlocks(blocks);
       setIsDirty(true);
+      debouncedSave();
     }
   }, []);
 
@@ -134,6 +142,11 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
       onDirtyChange(isDirty);
     }
   }, [isDirty, onDirtyChange]);
+
+  // Notify parent of saving state changes
+  useEffect(() => {
+    onSavingChange?.(isSaving);
+  }, [isSaving, onSavingChange]);
 
   const handleSave = useCallback(async () => {
     if (!onSave || !isDirty) return;
@@ -155,17 +168,22 @@ export const BlockNoteSummaryView = forwardRef<BlockNoteSummaryViewRef, BlockNot
         saveData.markdown = markdownResult.markdown;
       }
 
-      onSave(saveData);
+      await onSave(saveData);
 
       setIsDirty(false);
       console.log('✅ Save successful');
     } catch (err) {
       console.error('❌ Save failed:', err);
-      alert('Failed to save changes. Please try again.');
+      toast.error('Failed to save changes', { description: err instanceof Error ? err.message : String(err) });
     } finally {
       setIsSaving(false);
     }
   }, [onSave, isDirty, currentBlocks, editor]);
+
+  const debouncedSave = useDebouncedCallback(handleSave, {
+    wait: AUTOSAVE_WAIT_MS,
+    maxWait: AUTOSAVE_MAX_WAIT_MS,
+  });
 
   // Expose methods to parent via ref
   useImperativeHandle(ref, () => ({

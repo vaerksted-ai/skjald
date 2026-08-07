@@ -49,7 +49,6 @@ export function useTranscriptEditing({ meetingId, onRefetchTranscripts }: UseTra
     setIsSaving(true);
     try {
       await invokeTauri('api_update_transcript_segments', { updates });
-      toast.success('Transcript saved');
 
       setTranscripts(prev => prev.map(t => {
         const update = updates.find(u => u.id === t.id);

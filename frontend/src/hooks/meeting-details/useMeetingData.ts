@@ -4,6 +4,10 @@ import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummary
 import { CurrentMeeting, useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
+import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
+
+const AUTOSAVE_WAIT_MS = 1500;
+const AUTOSAVE_MAX_WAIT_MS = 8000;
 
 interface UseMeetingDataProps {
   meeting: any;
@@ -18,9 +22,8 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   const [meetingTitle, setMeetingTitle] = useState(meeting.title || '+ New Call');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isTitleDirty, setIsTitleDirty] = useState(false);
+  const [isTitleSaving, setIsTitleSaving] = useState(false);
   const [aiSummary, setAiSummary] = useState<Summary | null>(summaryData);
-  const [isSaving, setIsSaving] = useState(false);
-  const [, setIsSummaryDirty] = useState(false);
   const [, setError] = useState<string>('');
 
   // Ref for BlockNoteSummaryView
@@ -39,6 +42,7 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   const handleTitleChange = useCallback((newTitle: string) => {
     setMeetingTitle(newTitle);
     setIsTitleDirty(true);
+    debouncedSaveTitle();
   }, []);
 
   const handleSummaryChange = useCallback((newSummary: Summary) => {
@@ -46,6 +50,7 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   }, []);
 
   const handleSaveMeetingTitle = useCallback(async () => {
+    setIsTitleSaving(true);
     try {
       await invokeTauri('api_save_meeting_title', {
         meetingId: meeting.id,
@@ -69,9 +74,17 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
       } else {
         setError('Failed to save meeting title: Unknown error');
       }
+      toast.error('Failed to save title', { description: error instanceof Error ? error.message : String(error) });
       return false;
+    } finally {
+      setIsTitleSaving(false);
     }
   }, [meeting.id, meetingTitle, sidebarMeetings, setMeetings, setCurrentMeeting]);
+
+  const debouncedSaveTitle = useDebouncedCallback(handleSaveMeetingTitle, {
+    wait: AUTOSAVE_WAIT_MS,
+    maxWait: AUTOSAVE_MAX_WAIT_MS,
+  });
 
   const handleSaveSummary = useCallback(async (summary: Summary | { markdown?: string; summary_json?: any[] }) => {
     console.log('📄 handleSaveSummary called with:', {
@@ -113,33 +126,9 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
       } else {
         setError('Failed to save meeting summary: Unknown error');
       }
+      throw error;
     }
   }, [meeting.id, meetingTitle]);
-
-  const saveAllChanges = useCallback(async () => {
-    setIsSaving(true);
-    try {
-      // Save meeting title only if changed
-      if (isTitleDirty) {
-        await handleSaveMeetingTitle();
-      }
-
-      // Save BlockNote editor changes if dirty
-      if (blockNoteSummaryRef.current?.isDirty) {
-        console.log('💾 Saving BlockNote editor changes...');
-        await blockNoteSummaryRef.current.saveSummary();
-      } else if (aiSummary) {
-        await handleSaveSummary(aiSummary);
-      }
-
-      toast.success("Changes saved successfully");
-    } catch (error) {
-      console.error('Failed to save changes:', error);
-      toast.error("Failed to save changes", { description: String(error) });
-    } finally {
-      setIsSaving(false);
-    }
-  }, [isTitleDirty, handleSaveMeetingTitle, aiSummary, handleSaveSummary]);
 
   // Update meeting title from external source (e.g., AI summary)
   const updateMeetingTitle = useCallback((newTitle: string) => {
@@ -158,22 +147,20 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
     meetingTitle,
     isEditingTitle,
     isTitleDirty,
+    isTitleSaving,
     aiSummary,
-    isSaving,
     blockNoteSummaryRef,
 
     // Setters
     setMeetingTitle,
     setIsEditingTitle,
     setAiSummary,
-    setIsSummaryDirty,
 
     // Handlers
     handleTitleChange,
     handleSummaryChange,
     handleSaveSummary,
     handleSaveMeetingTitle,
-    saveAllChanges,
     updateMeetingTitle,
   };
 }

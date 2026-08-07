@@ -24,6 +24,7 @@ interface SummaryPanelProps {
   onSaveSummary: (summary: Summary | { markdown?: string; summary_json?: any[] }) => Promise<void>;
   onSummaryChange: (summary: Summary) => void;
   onDirtyChange: (isDirty: boolean) => void;
+  onSavingChange?: (isSaving: boolean) => void;
   summaryError: string | null;
   onRegenerateSummary: () => Promise<void>;
   getSummaryStatusMessage: (status: 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error') => string;
@@ -42,6 +43,7 @@ export function SummaryPanel({
   onSaveSummary,
   onSummaryChange,
   onDirtyChange,
+  onSavingChange,
   summaryError,
   onRegenerateSummary,
   getSummaryStatusMessage,
@@ -75,6 +77,7 @@ export function SummaryPanel({
             onSave={onSaveSummary}
             onSummaryChange={onSummaryChange}
             onDirtyChange={onDirtyChange}
+            onSavingChange={onSavingChange}
             status={summaryStatus}
             error={summaryError}
             onRegenerateSummary={() => {
