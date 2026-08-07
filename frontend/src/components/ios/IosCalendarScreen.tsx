@@ -17,9 +17,9 @@ import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 // Not a "must fit on one screen" constraint, just a sane ceiling.
 const UPCOMING_EVENTS_LIMIT = 20;
 
-type ProviderKey = 'google' | 'microsoft';
+export type ProviderKey = 'google' | 'microsoft';
 
-const PROVIDERS: Record<ProviderKey, { label: string; service: typeof calendarService }> = {
+export const PROVIDERS: Record<ProviderKey, { label: string; service: typeof calendarService }> = {
   google: { label: 'Google Calendar', service: calendarService },
   microsoft: { label: 'Outlook Calendar', service: microsoftCalendarService },
 };
@@ -40,7 +40,7 @@ interface ProviderRowProps {
   onStatusChange: (key: ProviderKey, status: CalendarConnectionStatus | null) => void;
 }
 
-function ProviderRow({ providerKey, onStatusChange }: ProviderRowProps) {
+export function ProviderRow({ providerKey, onStatusChange }: ProviderRowProps) {
   const { label, service } = PROVIDERS[providerKey];
   const [status, setStatus] = useState<CalendarConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);

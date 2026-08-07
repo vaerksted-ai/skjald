@@ -35,7 +35,7 @@ const SECTIONS: Section[] = [
   {
     title: 'Integrations',
     rows: [
-      { label: 'Calendar', meta: 'Google & Outlook', path: '/calendar' },
+      { label: 'Calendar', meta: 'Google & Outlook', path: '/settings/calendar' },
       { label: 'Developer', meta: 'Webhooks & local API', path: '/settings/developer' },
     ],
   },
