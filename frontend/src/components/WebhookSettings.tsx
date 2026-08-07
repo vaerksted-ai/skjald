@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -60,6 +62,7 @@ const emptyForm: WebhookFormState = {
 };
 
 export function WebhookSettings() {
+  const isIOSPhone = useIsIOSPhone();
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -229,13 +232,24 @@ export function WebhookSettings() {
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading webhooks...</p>
       ) : webhooks.length === 0 ? (
-        <p className="text-sm text-muted-foreground border border-dashed rounded-md p-4 text-center">
+        <p
+          className={cn(
+            'text-sm text-muted-foreground border border-dashed border-border p-4 text-center',
+            isIOSPhone ? 'rounded-2xl' : 'rounded-md'
+          )}
+        >
           No webhooks configured yet.
         </p>
       ) : (
         <div className="space-y-2">
           {webhooks.map((webhook) => (
-            <div key={webhook.id} className="border rounded-md p-3">
+            <div
+              key={webhook.id}
+              className={cn(
+                'border-border',
+                isIOSPhone ? 'rounded-2xl border bg-muted/40 p-4' : 'border rounded-md p-3'
+              )}
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <span className="text-sm font-medium text-foreground break-all">{webhook.url}</span>

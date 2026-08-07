@@ -2,6 +2,10 @@
 pub mod audio_processing;
 pub mod decoder;
 pub mod encode;
+#[cfg(not(target_os = "ios"))]
+pub mod encode_ffmpeg;
+#[cfg(target_os = "ios")]
+pub mod encode_ios;
 pub mod ffmpeg;
 pub mod vad;
 
@@ -105,9 +109,9 @@ pub use level_monitor::{AudioLevelMonitor, AudioLevelData, AudioLevelUpdate};
 pub use buffer_pool::{AudioBufferPool, PooledBuffer};
 pub use post_processor::{PostProcessor, PostProcessRequest, PostProcessResponse};
 pub use hardware_detector::{HardwareProfile, AdaptiveWhisperConfig, PerformanceTier, GpuType};
-pub use encode::{
-    encode_single_audio, AudioInput
-};
+pub use encode::encode_single_audio;
+#[cfg(not(target_os = "ios"))]
+pub use encode::AudioInput;
 pub use device_monitor::{AudioDeviceMonitor, DeviceEvent, DeviceMonitorType};
 
 // Export device detection and diagnostics

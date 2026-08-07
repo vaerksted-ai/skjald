@@ -435,6 +435,13 @@ pub fn run() {
             ));
     }
 
+    // In-house plugin backing open_external_url and the calendar OAuth flows on iOS
+    // (see calendar/commands.rs and api/api.rs) - see plugins/tauri-plugin-web-auth.
+    #[cfg(target_os = "ios")]
+    {
+        builder = builder.plugin(tauri_plugin_web_auth::init());
+    }
+
     builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())

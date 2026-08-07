@@ -15,8 +15,8 @@ export class MicrosoftCalendarService {
   }
 
   /** Next few events on the connected calendar, soonest first. Empty when not connected. */
-  async getUpcomingEvents(): Promise<UpcomingCalendarEvent[]> {
-    return invoke<UpcomingCalendarEvent[]>('api_get_upcoming_microsoft_calendar_events');
+  async getUpcomingEvents(limit?: number): Promise<UpcomingCalendarEvent[]> {
+    return invoke<UpcomingCalendarEvent[]>('api_get_upcoming_microsoft_calendar_events', { limit });
   }
 
   /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */

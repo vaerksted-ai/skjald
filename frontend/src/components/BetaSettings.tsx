@@ -4,6 +4,8 @@ import { Switch } from "./ui/switch"
 import { FlaskConical, AlertCircle } from "lucide-react"
 import { useConfig } from "@/contexts/ConfigContext"
 import { SettingsGroup, SettingsRow } from "./settings/SettingsGroup"
+import { cn } from "@/lib/utils"
+import { useIsIOSPhone } from "@/hooks/usePlatform"
 import {
   BetaFeatureKey,
   BETA_FEATURE_NAMES,
@@ -11,6 +13,7 @@ import {
 } from "@/types/betaFeatures"
 
 export function BetaSettings() {
+  const isIOSPhone = useIsIOSPhone();
   const { betaFeatures, toggleBetaFeature } = useConfig();
 
   // Define feature order for display (allows custom ordering)
@@ -19,7 +22,12 @@ export function BetaSettings() {
   return (
     <div className="space-y-6">
       {/* Yellow Warning Banner */}
-      <div className="flex items-start gap-3 p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
+      <div
+        className={cn(
+          'flex items-start gap-3 p-4 bg-yellow-50 border border-yellow-200',
+          isIOSPhone ? 'rounded-2xl' : 'rounded-lg'
+        )}
+      >
         <AlertCircle className="h-5 w-5 text-yellow-600 flex-shrink-0 mt-0.5" />
         <div className="text-sm text-yellow-800">
           <p className="font-medium">Beta Features</p>

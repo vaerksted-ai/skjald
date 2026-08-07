@@ -34,7 +34,7 @@
           "title": "Action Items",
           "instruction": "Concrete experiments with owners and success metrics",
           "format": "list",
-          "item_format": "| **Owner** | **Task** | **Due Date** | **Success Metric** |\n| --- | --- | --- | --- |"
+          "item_format": "- [ ] **Task** — Owner: name, Due: date, Success metric: description"
         },
         {
           "title": "Notes & Votes",

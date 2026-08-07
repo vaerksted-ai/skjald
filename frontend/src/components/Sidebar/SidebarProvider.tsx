@@ -87,11 +87,12 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const fetchMeetings = React.useCallback(async () => {
     if (serverAddress) {
       try {
-        const meetings = await invoke('api_get_meetings') as Array<{ id: string, title: string, created_at?: string }>;
+        // Wire format is camelCase (see the `createdAt` rename on the Rust `Meeting` struct).
+        const meetings = await invoke('api_get_meetings') as Array<{ id: string, title: string, createdAt?: string }>;
         const transformedMeetings = meetings.map((meeting: any) => ({
           id: meeting.id,
           title: meeting.title,
-          created_at: meeting.created_at
+          created_at: meeting.createdAt
         }));
         setMeetings(transformedMeetings);
         Analytics.trackBackendConnection(true);

@@ -17,6 +17,8 @@ import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
 import { HomeIdleView } from './_components/HomeIdleView';
+import { IosSessionsList } from '@/components/ios/IosSessionsList';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { ModelConfig } from '@/components/ModelSettingsModal';
@@ -51,6 +53,9 @@ export default function Home() {
   // Hooks
   const { hasMicrophone } = usePermissionCheck();
   const { setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
+  // The iPhone shell has no sidebar to clear, and its own record bar owns the bottom edge.
+  const isIOSPhone = useIsIOSPhone();
+  const contentOffset = isIOSPhone ? '0' : sidebarCollapsed ? '4rem' : '16rem';
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
   // Return value unused: the sidebar footer is the sole start-recording entry point now,
@@ -277,7 +282,7 @@ export default function Home() {
       />
       <div className="flex flex-1 overflow-hidden">
         {showIdleHomepage ? (
-          <HomeIdleView />
+          isIOSPhone ? <IosSessionsList /> : <HomeIdleView />
         ) : (
           <>
             <div className="relative flex-1 min-w-0 flex flex-col">
@@ -388,15 +393,21 @@ export default function Home() {
             />
           )}
 
-        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control */}
-        {!isRecording &&
+        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control.
+            The iPhone shell has no picker here: detection is automatic there and the design has
+            no language button on the sessions screen. */}
+        {!isIOSPhone &&
+          !isRecording &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
-            <div className="fixed bottom-12 left-0 right-0 z-10">
+            <div
+              className="fixed left-0 right-0 z-10"
+              style={{ bottom: '3rem' }}
+            >
               <div
                 className="flex justify-center transition-[margin] duration-300"
                 style={{
-                  marginLeft: sidebarCollapsed ? '4rem' : '16rem'
+                  marginLeft: contentOffset
                 }}
               >
                 <TranscriptionLanguageSelector />
@@ -408,7 +419,7 @@ export default function Home() {
         <StatusOverlays
           isProcessing={status === RecordingStatus.PROCESSING_TRANSCRIPTS && !recordingState.isRecording}
           isSaving={status === RecordingStatus.SAVING}
-          sidebarCollapsed={sidebarCollapsed}
+          contentOffset={contentOffset}
         />
       </div>
     </motion.div>

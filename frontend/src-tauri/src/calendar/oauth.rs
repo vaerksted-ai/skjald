@@ -175,22 +175,28 @@ pub struct TokenResponse {
 
 pub async fn exchange_code_for_tokens(
     client_id: &str,
-    client_secret: &str,
+    // `None` on iOS: Google's "iOS" OAuth client type is a public/PKCE-only client and has
+    // no secret at all, unlike desktop's "Desktop app" client type.
+    client_secret: Option<&str>,
     code: &str,
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<TokenResponse, String> {
+    let mut form: Vec<(&str, &str)> = vec![
+        ("client_id", client_id),
+        ("code", code),
+        ("code_verifier", code_verifier),
+        ("redirect_uri", redirect_uri),
+        ("grant_type", "authorization_code"),
+    ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
+
     let client = reqwest::Client::new();
     let response = client
         .post("https://oauth2.googleapis.com/token")
-        .form(&[
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("code", code),
-            ("code_verifier", code_verifier),
-            ("redirect_uri", redirect_uri),
-            ("grant_type", "authorization_code"),
-        ])
+        .form(&form)
         .timeout(Duration::from_secs(10))
         .send()
         .await
@@ -213,18 +219,22 @@ pub async fn exchange_code_for_tokens(
 
 pub async fn refresh_access_token(
     client_id: &str,
-    client_secret: &str,
+    client_secret: Option<&str>,
     refresh_token: &str,
 ) -> Result<TokenResponse, String> {
+    let mut form: Vec<(&str, &str)> = vec![
+        ("client_id", client_id),
+        ("refresh_token", refresh_token),
+        ("grant_type", "refresh_token"),
+    ];
+    if let Some(secret) = client_secret {
+        form.push(("client_secret", secret));
+    }
+
     let client = reqwest::Client::new();
     let response = client
         .post("https://oauth2.googleapis.com/token")
-        .form(&[
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("refresh_token", refresh_token),
-            ("grant_type", "refresh_token"),
-        ])
+        .form(&form)
         .timeout(Duration::from_secs(10))
         .send()
         .await
@@ -295,4 +305,66 @@ pub async fn fetch_account_email(access_token: &str) -> Result<String, String> {
         .map_err(|e| format!("Failed to parse Google userinfo response: {}", e))?;
 
     Ok(info.email)
+}
+
+/// Google's "Desktop app" OAuth client type (used by SKJALD_GOOGLE_CLIENT_ID/
+/// SKJALD_GOOGLE_CLIENT_SECRET on desktop) only supports loopback redirect URIs, not custom
+/// URL schemes -- iOS needs its own "iOS" type client (public, no secret) registered in
+/// Google Cloud Console, and its client ID is deployment-specific (this codebase is
+/// multi-tenant), so it can't be a constant in source the way a single-tenant value could be.
+///
+/// `std::env::var` can't read it at runtime, though, the way desktop does: an iOS app is
+/// launched by springboard/devicectl, never a shell, so it has no environment to inherit at
+/// all. The value has to be baked in at *compile* time instead, via `option_env!`. That still
+/// needs to reach the `cargo build` inside `tauri ios build`, which is its own problem -- per
+/// the documented gotcha on the "Build Rust Code" phase in gen/apple/project.yml, arbitrary
+/// `export`s in the shell that invokes `tauri ios build` are dropped before xcodebuild even
+/// launches, so they never reach this phase either. That phase's existing ORT_LIB_LOCATION
+/// handling sidesteps the exact same problem by not relying on inherited env at all: it reads
+/// a value in from somewhere else (there, a fetch script) and exports it fresh, within its own
+/// script, right before invoking the Rust build. `SKJALD_GOOGLE_IOS_CLIENT_ID` does the same,
+/// sourced from `frontend/src-tauri/ios-secrets.env` (gitignored, one per deployment/dev
+/// machine) - see that file and the phase in project.yml for the other half of this.
+#[cfg(target_os = "ios")]
+pub fn ios_client_id() -> Result<String, String> {
+    option_env!("SKJALD_GOOGLE_IOS_CLIENT_ID")
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "Google Calendar isn't configured for iOS (missing SKJALD_GOOGLE_IOS_CLIENT_ID in \
+             frontend/src-tauri/ios-secrets.env - see that file's comments)."
+                .to_string()
+        })
+}
+
+/// Google's iOS OAuth clients use a redirect URI of `com.googleusercontent.apps.<id>:/...`,
+/// where `<id>` is the client ID with its `.apps.googleusercontent.com` suffix stripped -- a
+/// fixed, documented transformation, not something that needs its own separate config value.
+#[cfg(target_os = "ios")]
+pub fn ios_callback_scheme(client_id: &str) -> String {
+    format!(
+        "com.googleusercontent.apps.{}",
+        client_id.trim_end_matches(".apps.googleusercontent.com")
+    )
+}
+
+/// Parses `code`/`state`/`error` out of an OAuth redirect URL and validates the CSRF
+/// `state`, mirroring `spawn_callback_listener`'s `CallbackQuery` handling above -- used by
+/// the iOS ASWebAuthenticationSession path, which gets the full redirect URL back directly
+/// from the plugin instead of receiving it as an HTTP request on a loopback listener.
+#[cfg(target_os = "ios")]
+pub fn extract_oauth_code(callback_url: &str, expected_state: &str) -> Result<String, String> {
+    let url = url::Url::parse(callback_url)
+        .map_err(|e| format!("Failed to parse Google OAuth callback URL: {}", e))?;
+    let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+
+    if let Some(err) = params.get("error") {
+        return Err(format!("Google returned an error: {}", err));
+    }
+    if params.get("state").map(String::as_str) != Some(expected_state) {
+        return Err("OAuth state mismatch -- possible CSRF, please try again".to_string());
+    }
+    params
+        .get("code")
+        .cloned()
+        .ok_or_else(|| "Callback missing an authorization code".to_string())
 }

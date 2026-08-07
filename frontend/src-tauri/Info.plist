@@ -10,5 +10,31 @@
     <string>This application needs permission to capture system audio output for meeting transcription and recording.</string>
     <key>com.apple.security.device.audio-input</key>
     <true/>
+    <!--
+      Microsoft Calendar's OAuth callback scheme for ASWebAuthenticationSession (see
+      calendar/microsoft_commands.rs and plugins/tauri-plugin-web-auth). Not strictly
+      required for ASWebAuthenticationSession to intercept the redirect (the session does
+      that itself), but registering it is standard practice and keeps the door open for
+      normal deep-linking too. Entra's "Mobile and desktop applications" platform accepts
+      any app-chosen custom scheme as a redirect URI, so this just needs to be added to the
+      existing Azure app registration.
+
+      There is no matching entry for Google here on purpose: its "iOS" OAuth client type
+      requires a reversed-client-ID scheme (com.googleusercontent.apps.<client-id>) as the
+      redirect URI, and the client ID is deployment-specific (this codebase is
+      multi-tenant) - see calendar/oauth.rs's `ios_client_id`/`ios_callback_scheme` and
+      frontend/src-tauri/ios-secrets.env for where that actually lives.
+    -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>skjald.vaerksted.ai.oauth.microsoft</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>skjald</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

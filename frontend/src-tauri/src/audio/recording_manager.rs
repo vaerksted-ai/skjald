@@ -86,7 +86,9 @@ impl RecordingManager {
         // CRITICAL FIX: Create recording sender for pre-mixed audio from pipeline
         // Pipeline will mix mic + system audio professionally and send to this channel
         // Pass auto_save to control whether audio checkpoints are created
-        let recording_sender = self.recording_saver.start_accumulation(auto_save);
+        let recording_sender = self
+            .recording_saver
+            .start_accumulation(auto_save, self.app_data_dir.clone());
 
         // Start recording state first
         self.state.start_recording()?;

@@ -435,6 +435,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         )
     });
     manager.set_meeting_name(Some(effective_meeting_name));
+    manager.set_app_data_dir(app.path().app_data_dir().ok());
 
     // Set up error callback
     let app_for_error = app.clone();

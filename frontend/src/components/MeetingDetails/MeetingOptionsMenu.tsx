@@ -33,6 +33,8 @@ import {
   Loader2,
   Check,
   Languages,
+  ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { RetranscribeDialog } from './RetranscribeDialog';
@@ -41,6 +43,7 @@ import { useSummaryGenerationTrigger } from '@/hooks/meeting-details/useSummaryG
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
 import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
 import { useTranscriptLanguagePreferences } from '@/hooks/useTranscriptLanguagePreferences';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
 
@@ -114,7 +117,12 @@ export function MeetingOptionsMenu({
   languageAutoSubtitle,
 }: MeetingOptionsMenuProps) {
   const { betaFeatures, transcriptModelConfig } = useConfig();
+  const isIOSPhone = useIsIOSPhone();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
+  // On iPhone the "..." menu is too narrow for Radix's side-flyout submenus to fit
+  // beside it (see dropdown-menu.tsx), so instead of Summary Language / Summary
+  // Template / Retranscribe opening a flyout, they drill into the same menu panel.
+  const [mobileSubmenu, setMobileSubmenu] = useState<null | 'language' | 'template' | 'retranscribe'>(null);
   const { default_language: retranscribeDefaultLanguage, quick_select_languages: retranscribeQuickLanguages } =
     useTranscriptLanguagePreferences();
   const { isCheckingModels, settingsDialogOpen, setSettingsDialogOpen, generate } =
@@ -143,6 +151,85 @@ export function MeetingOptionsMenu({
   });
   const isRetranscribeBusy = retranscription.isProcessing || isRerunningDiarization;
 
+  const summaryLanguageItems = (
+    <>
+      <DropdownMenuItem
+        onClick={() => onLanguageChange(null)}
+        title={languageAutoSubtitle}
+        className="flex items-center justify-between gap-2"
+      >
+        <span>Auto</span>
+        {languageValue === null && (
+          <Check className="h-4 w-4 text-green-600" />
+        )}
+      </DropdownMenuItem>
+      {LANGUAGE_OPTIONS.map((option) => (
+        <DropdownMenuItem
+          key={option.code}
+          onClick={() => onLanguageChange(option.code)}
+          className="flex items-center justify-between gap-2"
+        >
+          <span>{option.label}</span>
+          {languageValue === option.code && (
+            <Check className="h-4 w-4 text-green-600" />
+          )}
+        </DropdownMenuItem>
+      ))}
+    </>
+  );
+
+  const summaryTemplateItems = (
+    <>
+      {availableTemplates.map((template) => (
+        <DropdownMenuItem
+          key={template.id}
+          onClick={() => onTemplateSelect(template.id, template.name)}
+          title={template.description}
+          className="flex items-center justify-between gap-2"
+        >
+          <span>{template.name}</span>
+          {selectedTemplate === template.id && (
+            <Check className="h-4 w-4 text-green-600" />
+          )}
+        </DropdownMenuItem>
+      ))}
+    </>
+  );
+
+  const retranscribeItems = (
+    <>
+      {[
+        'auto',
+        ...[retranscribeDefaultLanguage, ...retranscribeQuickLanguages].filter(
+          (code, index, all) =>
+            code && code !== 'auto' && code !== 'auto-translate' && all.indexOf(code) === index
+        ),
+      ].map((code) => (
+        <DropdownMenuItem
+          key={code}
+          onClick={() => {
+            Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+            // Parakeet has no language selection and always auto-detects.
+            const isParakeet = transcriptModelConfig.provider === 'parakeet';
+            const language = code === 'auto' || isParakeet ? null : code;
+            retranscription.start({ language, model: null, provider: isParakeet ? 'parakeet' : null });
+          }}
+        >
+          {code === 'auto' ? 'Auto-detect' : transcriptLanguageName(code)}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        onClick={() => {
+          Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
+          setShowRetranscribeDialog(true);
+        }}
+      >
+        Choose model &amp; more languages…
+      </DropdownMenuItem>
+    </>
+  );
+
   return (
     <TooltipProvider>
       {retranscription.isProcessing && (
@@ -162,7 +249,7 @@ export function MeetingOptionsMenu({
           </button>
         </div>
       )}
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => { if (!open) setMobileSubmenu(null); }}>
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
@@ -181,190 +268,199 @@ export function MeetingOptionsMenu({
           </TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="end">
-          {showSummaryGroup && (
+          {isIOSPhone && mobileSubmenu ? (
             <>
-              <DropdownMenuLabel>Summary</DropdownMenuLabel>
-
-              {showSummaryActions && (
+              <DropdownMenuItem
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setMobileSubmenu(null);
+                }}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                Back
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              {mobileSubmenu === 'language' && summaryLanguageItems}
+              {mobileSubmenu === 'template' && summaryTemplateItems}
+              {mobileSubmenu === 'retranscribe' && retranscribeItems}
+            </>
+          ) : (
+            <>
+              {showSummaryGroup && (
                 <>
+                  <DropdownMenuLabel>Summary</DropdownMenuLabel>
+
+                  {showSummaryActions && (
+                    <>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          Analytics.trackButtonClick('generate_summary', 'meeting_details');
+                          generate();
+                        }}
+                        disabled={isCheckingModels || isModelConfigLoading}
+                      >
+                        {isCheckingModels || isModelConfigLoading ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-4 w-4" />
+                        )}
+                        Regenerate AI Summary
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        onClick={() => {
+                          Analytics.trackButtonClick('copy_summary', 'meeting_details');
+                          onCopySummary();
+                        }}
+                        disabled={!hasSummary}
+                      >
+                        <Copy className="h-4 w-4" />
+                        Copy Summary
+                      </DropdownMenuItem>
+                    </>
+                  )}
+
+                  {isIOSPhone ? (
+                    <DropdownMenuItem
+                      onSelect={(event) => {
+                        event.preventDefault();
+                        setMobileSubmenu('language');
+                      }}
+                    >
+                      <Languages className="h-4 w-4" />
+                      Summary Language ({languageLabel})
+                      <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuSub>
+                      <DropdownMenuSubTrigger>
+                        <Languages className="h-4 w-4" />
+                        Summary Language ({languageLabel})
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                        {summaryLanguageItems}
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
+                  )}
+
                   <DropdownMenuItem
-                    onClick={() => {
-                      Analytics.trackButtonClick('generate_summary', 'meeting_details');
-                      generate();
-                    }}
-                    disabled={isCheckingModels || isModelConfigLoading}
+                    onClick={() => setSettingsDialogOpen(true)}
                   >
-                    {isCheckingModels || isModelConfigLoading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-4 w-4" />
-                    )}
-                    Regenerate AI Summary
+                    <Settings className="h-4 w-4" />
+                    Summary Settings
                   </DropdownMenuItem>
 
+                  {availableTemplates.length > 0 && (
+                    isIOSPhone ? (
+                      <DropdownMenuItem
+                        onSelect={(event) => {
+                          event.preventDefault();
+                          setMobileSubmenu('template');
+                        }}
+                      >
+                        <FileText className="h-4 w-4" />
+                        Summary Template
+                        <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger>
+                          <FileText className="h-4 w-4" />
+                          Summary Template
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent>
+                          {summaryTemplateItems}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    )
+                  )}
+
+                  <DropdownMenuSeparator />
+                </>
+              )}
+
+              <DropdownMenuLabel>Transcript</DropdownMenuLabel>
+              {showTranscriptActions && (
+                <>
+                  {!isIOSPhone && (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
+                        onOpenMeetingFolder();
+                      }}
+                    >
+                      <FolderOpen className="h-4 w-4" />
+                      Open Recording Folder
+                    </DropdownMenuItem>
+                  )}
+
+                  {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+                    isIOSPhone ? (
+                      <DropdownMenuItem
+                        disabled={isRetranscribeBusy}
+                        onSelect={(event) => {
+                          event.preventDefault();
+                          setMobileSubmenu('retranscribe');
+                        }}
+                      >
+                        {isRetranscribeBusy ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-4 w-4" />
+                        )}
+                        {retranscription.isProcessing
+                          ? 'Retranscribing…'
+                          : isRerunningDiarization
+                            ? 'Identifying speakers…'
+                            : 'Retranscribe'}
+                        <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
+                      </DropdownMenuItem>
+                    ) : (
+                      <DropdownMenuSub>
+                        <DropdownMenuSubTrigger disabled={isRetranscribeBusy}>
+                          {isRetranscribeBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-4 w-4" />
+                          )}
+                          {retranscription.isProcessing
+                            ? 'Retranscribing…'
+                            : isRerunningDiarization
+                              ? 'Identifying speakers…'
+                              : 'Retranscribe'}
+                        </DropdownMenuSubTrigger>
+                        <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+                          {retranscribeItems}
+                        </DropdownMenuSubContent>
+                      </DropdownMenuSub>
+                    )
+                  )}
+
                   <DropdownMenuItem
                     onClick={() => {
-                      Analytics.trackButtonClick('copy_summary', 'meeting_details');
-                      onCopySummary();
+                      Analytics.trackButtonClick('copy_transcript', 'meeting_details');
+                      onCopyTranscript();
                     }}
-                    disabled={!hasSummary}
+                    disabled={transcriptCount === 0}
                   >
                     <Copy className="h-4 w-4" />
-                    Copy Summary
+                    Copy Transcript
                   </DropdownMenuItem>
                 </>
               )}
 
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <Languages className="h-4 w-4" />
-                  Summary Language ({languageLabel})
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-                  <DropdownMenuItem
-                    onClick={() => onLanguageChange(null)}
-                    title={languageAutoSubtitle}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span>Auto</span>
-                    {languageValue === null && (
-                      <Check className="h-4 w-4 text-green-600" />
-                    )}
-                  </DropdownMenuItem>
-                  {LANGUAGE_OPTIONS.map((option) => (
-                    <DropdownMenuItem
-                      key={option.code}
-                      onClick={() => onLanguageChange(option.code)}
-                      className="flex items-center justify-between gap-2"
-                    >
-                      <span>{option.label}</span>
-                      {languageValue === option.code && (
-                        <Check className="h-4 w-4 text-green-600" />
-                      )}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-
-              <DropdownMenuItem
-                onClick={() => setSettingsDialogOpen(true)}
-              >
-                <Settings className="h-4 w-4" />
-                Summary Settings
-              </DropdownMenuItem>
-
-              {availableTemplates.length > 0 && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    <FileText className="h-4 w-4" />
-                    Summary Template
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {availableTemplates.map((template) => (
-                      <DropdownMenuItem
-                        key={template.id}
-                        onClick={() => onTemplateSelect(template.id, template.name)}
-                        title={template.description}
-                        className="flex items-center justify-between gap-2"
-                      >
-                        <span>{template.name}</span>
-                        {selectedTemplate === template.id && (
-                          <Check className="h-4 w-4 text-green-600" />
-                        )}
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
+              {onToggleTranscript && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    Analytics.trackButtonClick(showTranscript ? 'hide_transcript' : 'view_transcript', 'meeting_details');
+                    onToggleTranscript();
+                  }}
+                >
+                  {showTranscript ? <EyeOff className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                  {showTranscript ? 'Hide Transcript' : 'View Transcript'}
+                </DropdownMenuItem>
               )}
-
-              <DropdownMenuSeparator />
             </>
-          )}
-
-          <DropdownMenuLabel>Transcript</DropdownMenuLabel>
-          {showTranscriptActions && (
-            <>
-              <DropdownMenuItem
-                onClick={() => {
-                  Analytics.trackButtonClick('open_recording_folder', 'meeting_details');
-                  onOpenMeetingFolder();
-                }}
-              >
-                <FolderOpen className="h-4 w-4" />
-                Open Recording Folder
-              </DropdownMenuItem>
-
-              {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger disabled={isRetranscribeBusy}>
-                    {isRetranscribeBusy ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <RefreshCw className="h-4 w-4" />
-                    )}
-                    {retranscription.isProcessing
-                      ? 'Retranscribing…'
-                      : isRerunningDiarization
-                        ? 'Identifying speakers…'
-                        : 'Retranscribe'}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
-                    {[
-                      'auto',
-                      ...[retranscribeDefaultLanguage, ...retranscribeQuickLanguages].filter(
-                        (code, index, all) =>
-                          code && code !== 'auto' && code !== 'auto-translate' && all.indexOf(code) === index
-                      ),
-                    ].map((code) => (
-                      <DropdownMenuItem
-                        key={code}
-                        onClick={() => {
-                          Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-                          // Parakeet has no language selection and always auto-detects.
-                          const isParakeet = transcriptModelConfig.provider === 'parakeet';
-                          const language = code === 'auto' || isParakeet ? null : code;
-                          retranscription.start({ language, model: null, provider: null });
-                        }}
-                      >
-                        {code === 'auto' ? 'Auto-detect' : transcriptLanguageName(code)}
-                      </DropdownMenuItem>
-                    ))}
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => {
-                        Analytics.trackButtonClick('enhance_transcript', 'meeting_details');
-                        setShowRetranscribeDialog(true);
-                      }}
-                    >
-                      Choose model &amp; more languages…
-                    </DropdownMenuItem>
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
-
-              <DropdownMenuItem
-                onClick={() => {
-                  Analytics.trackButtonClick('copy_transcript', 'meeting_details');
-                  onCopyTranscript();
-                }}
-                disabled={transcriptCount === 0}
-              >
-                <Copy className="h-4 w-4" />
-                Copy Transcript
-              </DropdownMenuItem>
-            </>
-          )}
-
-          {onToggleTranscript && (
-            <DropdownMenuItem
-              onClick={() => {
-                Analytics.trackButtonClick(showTranscript ? 'hide_transcript' : 'view_transcript', 'meeting_details');
-                onToggleTranscript();
-              }}
-            >
-              {showTranscript ? <EyeOff className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
-              {showTranscript ? 'Hide Transcript' : 'View Transcript'}
-            </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>

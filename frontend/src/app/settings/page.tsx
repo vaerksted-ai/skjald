@@ -15,6 +15,8 @@ import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { CalendarSettings } from '@/components/CalendarSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { IosSettingsScreen } from '@/components/ios/IosSettingsScreen';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 
 // Tabs configuration (constant)
 const TABS = [
@@ -28,6 +30,7 @@ const TABS = [
 ] as const;
 
 export default function SettingsPage() {
+  const isIOSPhone = useIsIOSPhone();
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
   // Animation state for tabs
@@ -66,6 +69,10 @@ export default function SettingsPage() {
       setUnderlineStyle({ left: offsetLeft, width: offsetWidth });
     }
   }, [activeTab]);
+
+  if (isIOSPhone) {
+    return <IosSettingsScreen />;
+  }
 
   return (
     <div className="h-screen bg-background flex flex-col overflow-x-hidden">

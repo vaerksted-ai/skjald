@@ -339,7 +339,8 @@ async fn run_import<R: Runtime>(
     }
 
     // Create meeting folder
-    let base_folder = get_default_recordings_folder();
+    let app_data_dir = app.path().app_data_dir().ok();
+    let base_folder = get_default_recordings_folder(app_data_dir.as_deref());
     let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
 
     // Copy audio file to meeting folder

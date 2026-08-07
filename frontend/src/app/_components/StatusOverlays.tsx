@@ -3,18 +3,19 @@ interface StatusOverlaysProps {
   isProcessing: boolean;      // Processing transcription after recording stops
   isSaving: boolean;          // Saving transcript to database
 
-  // Layout
-  sidebarCollapsed: boolean;  // For responsive margin calculation
+  // Layout: CSS length the overlay is pushed right by, to clear the sidebar
+  // (or '0' on the iPhone shell, which has none)
+  contentOffset: string;
 }
 
 // Internal reusable component for individual status overlays
 interface StatusOverlayProps {
   show: boolean;
   message: string;
-  sidebarCollapsed: boolean;
+  contentOffset: string;
 }
 
-function StatusOverlay({ show, message, sidebarCollapsed }: StatusOverlayProps) {
+function StatusOverlay({ show, message, contentOffset }: StatusOverlayProps) {
   if (!show) return null;
 
   return (
@@ -22,7 +23,7 @@ function StatusOverlay({ show, message, sidebarCollapsed }: StatusOverlayProps) 
       <div
         className="flex justify-center pl-8 transition-[margin] duration-300"
         style={{
-          marginLeft: sidebarCollapsed ? '4rem' : '16rem'
+          marginLeft: contentOffset
         }}
       >
         <div className="w-2/3 max-w-[750px] flex justify-center">
@@ -40,7 +41,7 @@ function StatusOverlay({ show, message, sidebarCollapsed }: StatusOverlayProps) 
 export function StatusOverlays({
   isProcessing,
   isSaving,
-  sidebarCollapsed
+  contentOffset
 }: StatusOverlaysProps) {
   return (
     <>
@@ -48,14 +49,14 @@ export function StatusOverlays({
       <StatusOverlay
         show={isProcessing}
         message="Finalizing transcription..."
-        sidebarCollapsed={sidebarCollapsed}
+        contentOffset={contentOffset}
       />
 
       {/* Saving status overlay - shown while saving transcript to database */}
       <StatusOverlay
         show={isSaving}
         message="Saving transcript..."
-        sidebarCollapsed={sidebarCollapsed}
+        contentOffset={contentOffset}
       />
     </>
   );

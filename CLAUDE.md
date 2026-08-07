@@ -219,6 +219,29 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
 | Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
 
+**iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
+sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
+unchanged**. The switch is one boolean, `useIsIOSPhone()` in
+[frontend/src/hooks/usePlatform.ts](frontend/src/hooks/usePlatform.ts), which branches
+`MainAppShell` in `app/layout.tsx` between `<IosShell>` and `<Sidebar>` + `<MainContent>`.
+Components live in `frontend/src/components/ios/`.
+
+- Detection is **user-agent only** (`/iPhone|iPod/`). `@tauri-apps/plugin-os` is installed
+  on the JS side but `tauri-plugin-os` is never registered in Rust, so `platform()` rejects
+  and `usePlatform()` already falls back to the UA. iPad is excluded by construction: its
+  WKWebView reports `iPad`, or `Macintosh` in the default desktop content mode.
+  Set `localStorage['skjald.ios-shell'] = '1'` to force the shell in a desktop browser.
+- **The sidebar was the only place to start, pause or stop a recording**, so dropping it
+  requires `IosRecordBar` - the floating Record pill - or iOS has no way to record at all.
+- Every page root is `h-screen`, which inside the shell's scroll container would be a full
+  viewport tall *below* the nav bar. `globals.css` re-points them with
+  `.ios-shell .h-screen { height: 100% }` (two classes, so it outweighs Tailwind's own
+  utility) rather than editing each page.
+- `IosShell` appends `viewport-fit=cover` to the viewport meta on mount; without it
+  `env(safe-area-inset-*)` is always 0 and the nav bar sits under the notch.
+- The top bar's calendar button is a **stub** (a toast) - the design's calendar screen does
+  not exist yet. Search has no route either, so it opens `IosSearchSheet` over the app.
+
 **App icons.** Two separate defects here, and the second masked the first.
 
 `tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own

@@ -303,6 +303,16 @@
     line-height: 1.55 !important;
   }
 
+  /* iOS phone only: BlockNote's own padding-inline (54px, from @blocknote/shadcn's
+     unlayered style.css) is symmetric, and combined with SummaryPanel's px-9 wrapper
+     it eats a disproportionate amount of width on a narrow iPhone screen. Shrink both
+     sides down to a tighter, matching inset; desktop/iPad have no .ios-shell ancestor
+     and are unaffected. */
+  .ios-shell .summary-reading .bn-editor {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
   /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
      prefix restyled as a small muted mono label. */
   .transcript-editor .bn-block-content[data-content-type="paragraph"] {
@@ -336,5 +346,18 @@
     text-transform: uppercase;
     letter-spacing: 0.1em;
     font-size: 10px;
+  }
+
+  /* iPhone shell (components/ios/IosShell): pages render inside a scroll container that
+     sits below the top nav bar, not against the viewport. Every page root is `h-screen`
+     (= 100vh), which inside that container would be a full viewport tall *below* the nav
+     and push its own bottom controls off-screen - so re-point those roots at the
+     container. The two-class selector outweighs Tailwind's own .h-screen. */
+  .ios-shell .h-screen {
+    height: 100%;
+  }
+
+  .ios-shell .min-h-screen {
+    min-height: 100%;
   }
 }

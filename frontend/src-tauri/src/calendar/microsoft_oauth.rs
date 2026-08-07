@@ -253,6 +253,54 @@ pub async fn refresh_access_token(
         .map_err(|e| format!("Failed to parse Microsoft token response: {}", e))
 }
 
+/// Entra's "Mobile and desktop applications" platform accepts any app-chosen custom URL
+/// scheme as a redirect URI (unlike Google, which requires a distinct client type), so the
+/// *value* of the desktop app's existing SKJALD_MICROSOFT_CLIENT_ID can be reused on iOS --
+/// it just needs to be added as an extra redirect URI on the existing Azure app
+/// registration. The *delivery mechanism* still has to change, though, and the value is
+/// deployment-specific (this codebase is multi-tenant) so it can't be a plain constant
+/// either -- see `ios_client_id` in oauth.rs (the Google equivalent) for the full
+/// explanation; this mirrors it exactly, just reusing the same env var name desktop uses
+/// since the value itself can be identical between the two platforms.
+#[cfg(target_os = "ios")]
+pub fn ios_client_id() -> Result<String, String> {
+    option_env!("SKJALD_MICROSOFT_CLIENT_ID")
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "Microsoft Calendar isn't configured for iOS (missing SKJALD_MICROSOFT_CLIENT_ID \
+             in frontend/src-tauri/ios-secrets.env - see that file's comments)."
+                .to_string()
+        })
+}
+
+/// Must match the CFBundleURLTypes entry in frontend/src-tauri/Info.plist. Not
+/// tenant-specific (Microsoft doesn't dictate this the way Google does), so a plain constant
+/// is fine here.
+#[cfg(target_os = "ios")]
+pub const IOS_CALLBACK_SCHEME: &str = "skjald";
+
+/// Parses `code`/`state`/`error` out of an OAuth redirect URL and validates the CSRF
+/// `state`, mirroring `spawn_callback_listener`'s `CallbackQuery` handling above -- used by
+/// the iOS ASWebAuthenticationSession path, which gets the full redirect URL back directly
+/// from the plugin instead of receiving it as an HTTP request on a loopback listener.
+#[cfg(target_os = "ios")]
+pub fn extract_oauth_code(callback_url: &str, expected_state: &str) -> Result<String, String> {
+    let url = url::Url::parse(callback_url)
+        .map_err(|e| format!("Failed to parse Microsoft OAuth callback URL: {}", e))?;
+    let params: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+
+    if let Some(err) = params.get("error") {
+        return Err(format!("Microsoft returned an error: {}", err));
+    }
+    if params.get("state").map(String::as_str) != Some(expected_state) {
+        return Err("OAuth state mismatch -- possible CSRF, please try again".to_string());
+    }
+    params
+        .get("code")
+        .cloned()
+        .ok_or_else(|| "Callback missing an authorization code".to_string())
+}
+
 // Deliberately no `revoke_token`: Microsoft's v2.0 endpoint has no public
 // per-refresh-token revoke REST call for public clients. Disconnect
 // (`api_disconnect_microsoft_calendar`) is local-DB-delete only -- a

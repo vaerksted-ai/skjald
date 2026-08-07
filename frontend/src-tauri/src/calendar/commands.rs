@@ -96,30 +96,71 @@ async fn connect_google_calendar_flow<R: Runtime>(
     app: &AppHandle<R>,
     state: &State<'_, AppState>,
 ) -> Result<String, String> {
-    let client_id = std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
-    let client_secret =
-        std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?;
-
     let pkce = generate_pkce_pair();
     let csrf_state = generate_csrf_state();
 
-    let (port, callback_rx, listener_handle) = spawn_callback_listener(csrf_state.clone())
+    // iOS: the loopback-listener flow below relies on the app continuing to run while
+    // backgrounded (Safari takes the foreground), which iOS does not allow for long -- see
+    // ASWebAuthenticationSession in plugins/tauri-plugin-web-auth instead, which keeps the
+    // sign-in in a modal sheet inside the app's own process.
+    #[cfg(target_os = "ios")]
+    let (client_id, code, redirect_uri) = {
+        use crate::calendar::oauth::{extract_oauth_code, ios_callback_scheme, ios_client_id};
+
+        let client_id = ios_client_id()?;
+        let callback_scheme = ios_callback_scheme(&client_id);
+        let redirect_uri = format!("{}:/oauth2redirect", callback_scheme);
+        let auth_url =
+            build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+
+        let app_for_auth = app.clone();
+        let callback_url = tauri::async_runtime::spawn_blocking(move || {
+            tauri_plugin_web_auth::WebAuthExt::web_auth(&app_for_auth)
+                .authenticate(auth_url, callback_scheme)
+        })
         .await
-        .map_err(|e| format!("Failed to start local OAuth listener: {}", e))?;
+        .map_err(|e| format!("Google sign-in task panicked: {}", e))?
+        .map_err(|e| format!("Google sign-in failed: {}", e))?;
 
-    let redirect_uri = format!("http://127.0.0.1:{}/callback", port);
-    let auth_url =
-        build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+        let code = extract_oauth_code(&callback_url, &csrf_state)?;
+        (client_id, code, redirect_uri)
+    };
 
-    crate::api::open_external_url(auth_url)
-        .await
-        .map_err(|e| format!("Failed to open browser for Google sign-in: {}", e))?;
+    #[cfg(not(target_os = "ios"))]
+    let (client_id, code, redirect_uri) = {
+        let client_id =
+            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
 
-    let code = wait_for_callback(callback_rx, listener_handle).await?;
+        let (port, callback_rx, listener_handle) = spawn_callback_listener(csrf_state.clone())
+            .await
+            .map_err(|e| format!("Failed to start local OAuth listener: {}", e))?;
 
-    let tokens =
-        exchange_code_for_tokens(&client_id, &client_secret, &code, &pkce.verifier, &redirect_uri)
-            .await?;
+        let redirect_uri = format!("http://127.0.0.1:{}/callback", port);
+        let auth_url =
+            build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+
+        crate::api::open_external_url(app.clone(), auth_url)
+            .await
+            .map_err(|e| format!("Failed to open browser for Google sign-in: {}", e))?;
+
+        let code = wait_for_callback(callback_rx, listener_handle).await?;
+        (client_id, code, redirect_uri)
+    };
+
+    #[cfg(target_os = "ios")]
+    let client_secret: Option<String> = None;
+    #[cfg(not(target_os = "ios"))]
+    let client_secret: Option<String> =
+        Some(std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?);
+
+    let tokens = exchange_code_for_tokens(
+        &client_id,
+        client_secret.as_deref(),
+        &code,
+        &pkce.verifier,
+        &redirect_uri,
+    )
+    .await?;
 
     let refresh_token = tokens
         .refresh_token
@@ -252,13 +293,21 @@ async fn get_valid_access_token(
     if connection.token_expires_at
         <= Utc::now() + ChronoDuration::seconds(TOKEN_REFRESH_MARGIN_SECS)
     {
-        let client_id =
-            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
-        let client_secret =
-            std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?;
+        #[cfg(target_os = "ios")]
+        let (client_id, client_secret): (String, Option<String>) =
+            (crate::calendar::oauth::ios_client_id()?, None);
+        #[cfg(not(target_os = "ios"))]
+        let (client_id, client_secret): (String, Option<String>) = (
+            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?,
+            Some(
+                std::env::var("SKJALD_GOOGLE_CLIENT_SECRET")
+                    .map_err(|_| missing_client_secret())?,
+            ),
+        );
 
         let tokens =
-            refresh_access_token(&client_id, &client_secret, &connection.refresh_token).await?;
+            refresh_access_token(&client_id, client_secret.as_deref(), &connection.refresh_token)
+                .await?;
         let expires_at = Utc::now() + ChronoDuration::seconds(tokens.expires_in);
         CalendarRepository::update_access_token(pool, &tokens.access_token, expires_at)
             .await
@@ -280,13 +329,14 @@ pub struct UpcomingCalendarEvent {
     pub meeting_link: Option<String>,
 }
 
-/// Lists the next `UPCOMING_EVENTS_LIMIT` events on the connected user's
-/// calendar, for display on the home page. Returns an empty list (rather
-/// than an error) when no calendar is connected, so callers can render the
-/// same "not connected" state as `api_get_calendar_connection_status`.
+/// Lists the next `limit` events (default `UPCOMING_EVENTS_LIMIT`, the home page's teaser
+/// size) on the connected user's calendar. Returns an empty list (rather than an error) when
+/// no calendar is connected, so callers can render the same "not connected" state as
+/// `api_get_calendar_connection_status`.
 #[tauri::command]
 pub async fn api_get_upcoming_calendar_events(
     state: State<'_, AppState>,
+    limit: Option<usize>,
 ) -> Result<Vec<UpcomingCalendarEvent>, String> {
     let pool = state.db_manager.pool();
 
@@ -306,7 +356,7 @@ pub async fn api_get_upcoming_calendar_events(
     Ok(events
         .into_iter()
         .filter(|event| event.end > now)
-        .take(UPCOMING_EVENTS_LIMIT)
+        .take(limit.unwrap_or(UPCOMING_EVENTS_LIMIT))
         .map(|event| UpcomingCalendarEvent {
             summary: event.summary,
             start: event.start,

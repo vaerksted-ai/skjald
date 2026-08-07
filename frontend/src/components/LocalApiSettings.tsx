@@ -6,8 +6,11 @@ import { Label } from './ui/label';
 import { Switch } from './ui/switch';
 import { RefreshCw, Copy } from 'lucide-react';
 import { localApiService, LocalApiStatus } from '@/services/localApiService';
+import { cn } from '@/lib/utils';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
 
 export function LocalApiSettings() {
+  const isIOSPhone = useIsIOSPhone();
   const [status, setStatus] = useState<LocalApiStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [portDraft, setPortDraft] = useState('');
@@ -136,7 +139,12 @@ export function LocalApiSettings() {
       </div>
 
       {status.enabled && (
-        <div className="space-y-4 border rounded-md p-3">
+        <div
+          className={cn(
+            'space-y-4 border-border',
+            isIOSPhone ? 'rounded-2xl border bg-muted/40 p-4' : 'border rounded-md p-3'
+          )}
+        >
           <div>
             <Label htmlFor="local-api-port" className="block mb-1">
               Port
