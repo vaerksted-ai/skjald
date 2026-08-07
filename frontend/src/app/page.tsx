@@ -19,6 +19,7 @@ import { TranscriptPanel } from './_components/TranscriptPanel';
 import { EmptyHomeView } from './_components/EmptyHomeView';
 import { IosSessionsList } from '@/components/ios/IosSessionsList';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
 import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
 import { ModelConfig } from '@/components/ModelSettingsModal';
@@ -39,7 +40,7 @@ export default function Home() {
   const [isRecording, setIsRecordingState] = useState(false);
   const [barHeights, setBarHeights] = useState(['58%', '76%', '58%']);
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
-  const [showTranscript, setShowTranscript] = useState(true);
+  const [activeTab, setActiveTab] = useState<'summary' | 'transcript'>('summary');
   const recordingStartRef = useRef<string>(new Date().toISOString());
 
   // Use contexts for state management
@@ -309,17 +310,33 @@ export default function Home() {
             <EmptyHomeView />
           )
         ) : (
-          <>
-            <div className="relative flex-1 min-w-0 flex flex-col">
-              <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as 'summary' | 'transcript')}
+            className="flex-1 min-w-0 flex flex-col"
+          >
+            <div className="sticky top-0 z-20 flex h-[62px] shrink-0 items-center gap-3 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl">
+              <TabsList className="rounded-full border border-border/60 bg-muted/70 p-[3px] shadow-inner">
+                <TabsTrigger
+                  value="summary"
+                  className="rounded-full px-4 py-1.5 text-[13px] font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+                >
+                  Summary
+                </TabsTrigger>
+                <TabsTrigger
+                  value="transcript"
+                  className="rounded-full px-4 py-1.5 text-[13px] font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+                >
+                  Transcript
+                </TabsTrigger>
+              </TabsList>
+              <div className="ml-auto flex items-center gap-2">
                 <MeetingOptionsMenu
                   transcriptCount={transcripts.length}
                   onCopyTranscript={copyTranscript}
                   onOpenMeetingFolder={handleOpenMeetingFolder}
                   meetingId={savedMeetingId ?? undefined}
                   meetingFolderPath={savedMeetingFolderPath}
-                  showTranscript={showTranscript}
-                  onToggleTranscript={() => setShowTranscript(v => !v)}
                   showTranscriptActions={isTranscriptionComplete}
                   showSummaryActions={false}
                   showSummaryGroup={isTranscriptionComplete}
@@ -339,43 +356,49 @@ export default function Home() {
                   onLanguageChange={() => { }}
                 />
               </div>
+            </div>
 
-              {recordingState.isRecording && (
-                <div className="flex flex-col items-center gap-3 pb-4 pt-10 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <div
-                      className={`h-2 w-2 rounded-full ${recordingState.isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'
-                        }`}
-                    />
-                    <span className="mono-label text-muted-foreground">
-                      {recordingState.isPaused ? 'Paused' : 'Recording'}
-                    </span>
-                  </div>
-                  <div className="font-mono text-5xl font-medium tabular-nums text-foreground">
-                    {formatDuration(Math.floor(recordingState.activeDuration ?? 0))}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="mono-label rounded-full border border-border bg-muted/50 px-2.5 py-1 text-muted-foreground">
-                      {languageName(selectedLanguage)}
-                    </span>
-                    <div className="flex h-5 items-end gap-1">
-                      {barHeights.map((height, index) => (
-                        <div
-                          key={index}
-                          className={`w-1 rounded-full transition-all duration-200 ${recordingState.isPaused ? 'bg-warning' : 'bg-destructive'
-                            }`}
-                          style={{
-                            height: recordingState.isPaused ? '4px' : height,
-                            opacity: recordingState.isPaused ? 0.6 : 1,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <LatestTranscriptLine />
+            {recordingState.isRecording && (
+              <div className="flex flex-col items-center gap-3 pb-4 pt-6 shrink-0">
+                <div className="flex items-center gap-2">
+                  <div
+                    className={`h-2 w-2 rounded-full ${recordingState.isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'
+                      }`}
+                  />
+                  <span className="mono-label text-muted-foreground">
+                    {recordingState.isPaused ? 'Paused' : 'Recording'}
+                  </span>
                 </div>
-              )}
+                <div className="font-mono text-5xl font-medium tabular-nums text-foreground">
+                  {formatDuration(Math.floor(recordingState.activeDuration ?? 0))}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="mono-label rounded-full border border-border bg-muted/50 px-2.5 py-1 text-muted-foreground">
+                    {languageName(selectedLanguage)}
+                  </span>
+                  <div className="flex h-5 items-end gap-1">
+                    {barHeights.map((height, index) => (
+                      <div
+                        key={index}
+                        className={`w-1 rounded-full transition-all duration-200 ${recordingState.isPaused ? 'bg-warning' : 'bg-destructive'
+                          }`}
+                        style={{
+                          height: recordingState.isPaused ? '4px' : height,
+                          opacity: recordingState.isPaused ? 0.6 : 1,
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <LatestTranscriptLine />
+              </div>
+            )}
 
+            <TabsContent
+              value="summary"
+              forceMount
+              className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+            >
               <SummaryPanel
                 meeting={meeting}
                 meetingTitle={meetingTitle}
@@ -393,17 +416,18 @@ export default function Home() {
                 onRegenerateSummary={draftNotes.onRegenerateSummary}
                 getSummaryStatusMessage={draftNotes.getSummaryStatusMessage}
               />
-            </div>
-
-            {showTranscript && (
+            </TabsContent>
+            <TabsContent
+              value="transcript"
+              className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+            >
               <TranscriptPanel
                 isProcessingStop={isProcessingStop}
                 isStopping={isStopping}
                 showModal={showModal}
-                onClose={() => setShowTranscript(false)}
               />
-            )}
-          </>
+            </TabsContent>
+          </Tabs>
         )}
 
         {/* Non-visual recording-session listeners (transcript errors, etc.) */}
