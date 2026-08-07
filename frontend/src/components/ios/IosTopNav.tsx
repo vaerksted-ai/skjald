@@ -16,7 +16,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings/developer': 'Developer',
   '/settings/beta': 'Beta features',
   '/settings/calendar': 'Calendar',
-  '/transcripts': 'Transcripts',
   '/dictionary': 'Dictionary',
   '/calendar': 'Calendar',
 };
