@@ -1,0 +1,17 @@
+[package]
+name = "tauri-plugin-web-auth"
+version = "0.1.0"
+description = "iOS-only in-house Tauri plugin: opens URLs via UIApplication and runs OAuth flows via ASWebAuthenticationSession, since iOS forbids the subprocess-based / loopback-listener approach the desktop build uses."
+edition = "2021"
+links = "tauri-plugin-web-auth"
+
+[lib]
+name = "tauri_plugin_web_auth"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-plugin = { version = "2.5", features = ["build"] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.6", default-features = false, features = ["wry"] }

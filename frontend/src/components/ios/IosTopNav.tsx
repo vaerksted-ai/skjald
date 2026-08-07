@@ -3,7 +3,6 @@
 import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Calendar, ChevronLeft, Search, SlidersHorizontal } from 'lucide-react';
-import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import Analytics from '@/lib/analytics';
 
@@ -11,6 +10,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings': 'Settings',
   '/transcripts': 'Transcripts',
   '/dictionary': 'Dictionary',
+  '/calendar': 'Calendar',
 };
 
 /**
@@ -69,9 +69,7 @@ export function IosTopNav({ onOpenSearch }: { onOpenSearch: () => void }) {
               className={actionClass}
               onClick={() => {
                 Analytics.trackButtonClick('calendar', 'ios_nav');
-                toast('Calendar is coming soon', {
-                  description: 'Upcoming meetings will show up here in a later release.',
-                });
+                router.push('/calendar');
               }}
             >
               <Calendar className="h-[19px] w-[19px]" strokeWidth={1.8} />

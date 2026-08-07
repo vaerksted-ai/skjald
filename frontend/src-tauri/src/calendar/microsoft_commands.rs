@@ -94,27 +94,62 @@ async fn connect_microsoft_calendar_flow<R: Runtime>(
     app: &AppHandle<R>,
     state: &State<'_, AppState>,
 ) -> Result<String, String> {
-    let client_id = std::env::var("SKJALD_MICROSOFT_CLIENT_ID").map_err(|_| missing_client_id())?;
+    // `std::env::var` reads the process's runtime environment, which an iOS app launched by
+    // springboard/devicectl never has -- see the `ios_client_id` doc comment.
+    #[cfg(target_os = "ios")]
+    let client_id = crate::calendar::microsoft_oauth::ios_client_id()?;
+    #[cfg(not(target_os = "ios"))]
+    let client_id =
+        std::env::var("SKJALD_MICROSOFT_CLIENT_ID").map_err(|_| missing_client_id())?;
 
     let pkce = generate_pkce_pair();
     let csrf_state = generate_csrf_state();
 
-    let (port, callback_rx, listener_handle) = spawn_callback_listener(csrf_state.clone())
+    // iOS: the loopback-listener flow below relies on the app continuing to run while
+    // backgrounded (Safari takes the foreground), which iOS does not allow for long -- see
+    // ASWebAuthenticationSession in plugins/tauri-plugin-web-auth instead, which keeps the
+    // sign-in in a modal sheet inside the app's own process.
+    #[cfg(target_os = "ios")]
+    let (code, redirect_uri) = {
+        use crate::calendar::microsoft_oauth::{extract_oauth_code, IOS_CALLBACK_SCHEME};
+
+        let redirect_uri = format!("{}://oauth/microsoft", IOS_CALLBACK_SCHEME);
+        let auth_url =
+            build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+
+        let app_for_auth = app.clone();
+        let callback_url = tauri::async_runtime::spawn_blocking(move || {
+            tauri_plugin_web_auth::WebAuthExt::web_auth(&app_for_auth)
+                .authenticate(auth_url, IOS_CALLBACK_SCHEME.to_string())
+        })
         .await
-        .map_err(|e| format!("Failed to start local OAuth listener: {}", e))?;
+        .map_err(|e| format!("Microsoft sign-in task panicked: {}", e))?
+        .map_err(|e| format!("Microsoft sign-in failed: {}", e))?;
 
-    // Bare `http://localhost:<port>` root, not `/callback` -- Entra's
-    // loopback redirect-URI matching only special-cases the port for a
-    // registered bare `http://localhost` value, not the path.
-    let redirect_uri = format!("http://localhost:{}", port);
-    let auth_url =
-        build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+        let code = extract_oauth_code(&callback_url, &csrf_state)?;
+        (code, redirect_uri)
+    };
 
-    crate::api::open_external_url(auth_url)
-        .await
-        .map_err(|e| format!("Failed to open browser for Microsoft sign-in: {}", e))?;
+    #[cfg(not(target_os = "ios"))]
+    let (code, redirect_uri) = {
+        let (port, callback_rx, listener_handle) = spawn_callback_listener(csrf_state.clone())
+            .await
+            .map_err(|e| format!("Failed to start local OAuth listener: {}", e))?;
 
-    let code = wait_for_callback(callback_rx, listener_handle).await?;
+        // Bare `http://localhost:<port>` root, not `/callback` -- Entra's
+        // loopback redirect-URI matching only special-cases the port for a
+        // registered bare `http://localhost` value, not the path.
+        let redirect_uri = format!("http://localhost:{}", port);
+        let auth_url =
+            build_authorization_url(&client_id, &redirect_uri, &pkce.challenge, &csrf_state)?;
+
+        crate::api::open_external_url(app.clone(), auth_url)
+            .await
+            .map_err(|e| format!("Failed to open browser for Microsoft sign-in: {}", e))?;
+
+        let code = wait_for_callback(callback_rx, listener_handle).await?;
+        (code, redirect_uri)
+    };
 
     let tokens =
         exchange_code_for_tokens(&client_id, &code, &pkce.verifier, &redirect_uri).await?;
@@ -248,6 +283,9 @@ async fn get_valid_access_token(
     if connection.token_expires_at
         <= Utc::now() + ChronoDuration::seconds(TOKEN_REFRESH_MARGIN_SECS)
     {
+        #[cfg(target_os = "ios")]
+        let client_id = crate::calendar::microsoft_oauth::ios_client_id()?;
+        #[cfg(not(target_os = "ios"))]
         let client_id =
             std::env::var("SKJALD_MICROSOFT_CLIENT_ID").map_err(|_| missing_client_id())?;
 
@@ -273,13 +311,14 @@ pub struct UpcomingCalendarEvent {
     pub meeting_link: Option<String>,
 }
 
-/// Lists the next `UPCOMING_EVENTS_LIMIT` events on the connected user's
-/// calendar, for display on the home page. Returns an empty list (rather
-/// than an error) when no calendar is connected, so callers can render the
-/// same "not connected" state as `api_get_microsoft_calendar_connection_status`.
+/// Lists the next `limit` events (default `UPCOMING_EVENTS_LIMIT`, the home page's teaser
+/// size) on the connected user's calendar. Returns an empty list (rather than an error) when
+/// no calendar is connected, so callers can render the same "not connected" state as
+/// `api_get_microsoft_calendar_connection_status`.
 #[tauri::command]
 pub async fn api_get_upcoming_microsoft_calendar_events(
     state: State<'_, AppState>,
+    limit: Option<usize>,
 ) -> Result<Vec<UpcomingCalendarEvent>, String> {
     let pool = state.db_manager.pool();
 
@@ -300,7 +339,7 @@ pub async fn api_get_upcoming_microsoft_calendar_events(
     Ok(events
         .into_iter()
         .filter(|event| event.end > now)
-        .take(UPCOMING_EVENTS_LIMIT)
+        .take(limit.unwrap_or(UPCOMING_EVENTS_LIMIT))
         .map(|event| UpcomingCalendarEvent {
             summary: event.summary,
             start: event.start,

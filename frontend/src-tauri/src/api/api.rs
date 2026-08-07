@@ -1373,29 +1373,43 @@ pub async fn debug_backend_connection<R: Runtime>(app: AppHandle<R>) -> Result<S
 }
 
 #[tauri::command]
-pub async fn open_external_url(url: String) -> Result<(), String> {
-    use std::process::Command;
+pub async fn open_external_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> {
+    // iOS forbids spawning subprocesses entirely, so the desktop `open`/`xdg-open`/`rundll32`
+    // dispatch below is dead code there - UIApplication.open via the in-house web-auth plugin
+    // is the replacement. See plugins/tauri-plugin-web-auth.
+    #[cfg(target_os = "ios")]
+    {
+        tauri_plugin_web_auth::WebAuthExt::web_auth(&app)
+            .open_url(url)
+            .map_err(|e| format!("Failed to open URL: {}", e))
+    }
 
-    let result = if cfg!(target_os = "windows") {
-        // NOTE: deliberately not `cmd /C start <url>` -- cmd.exe treats any
-        // unescaped `&` in the command line as a command separator (even
-        // for args without spaces, which Rust's Windows arg-quoting leaves
-        // unquoted), silently truncating URLs with multiple query
-        // parameters. rundll32 receives the URL as a raw process argument,
-        // bypassing cmd.exe's parser entirely.
-        Command::new("rundll32")
-            .args(&["url.dll,FileProtocolHandler", &url])
-            .output()
-    } else if cfg!(target_os = "macos") {
-        Command::new("open").arg(&url).output()
-    } else {
-        // Linux and other Unix-like systems
-        Command::new("xdg-open").arg(&url).output()
-    };
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = &app;
+        use std::process::Command;
 
-    match result {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Failed to open URL: {}", e)),
+        let result = if cfg!(target_os = "windows") {
+            // NOTE: deliberately not `cmd /C start <url>` -- cmd.exe treats any
+            // unescaped `&` in the command line as a command separator (even
+            // for args without spaces, which Rust's Windows arg-quoting leaves
+            // unquoted), silently truncating URLs with multiple query
+            // parameters. rundll32 receives the URL as a raw process argument,
+            // bypassing cmd.exe's parser entirely.
+            Command::new("rundll32")
+                .args(&["url.dll,FileProtocolHandler", &url])
+                .output()
+        } else if cfg!(target_os = "macos") {
+            Command::new("open").arg(&url).output()
+        } else {
+            // Linux and other Unix-like systems
+            Command::new("xdg-open").arg(&url).output()
+        };
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(e) => Err(format!("Failed to open URL: {}", e)),
+        }
     }
 }
 

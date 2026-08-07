@@ -275,6 +275,12 @@ whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 # the ffmpeg sidecar, so this is the in-process replacement for encode_ffmpeg.rs.
 cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
 
+# In-house plugin: UIApplication.open + ASWebAuthenticationSession, replacing
+# open_external_url's subprocess dispatch and the desktop calendar OAuth loopback
+# listener, neither of which work on iOS (no subprocesses; a backgrounded app's
+# listener gets suspended before a human finishes signing in). See calendar/commands.rs.
+tauri-plugin-web-auth = { path = "plugins/tauri-plugin-web-auth" }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"

@@ -4,6 +4,16 @@ options:
   deploymentTarget:
     iOS: 15.1
 fileGroups: [../../src]
+# LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
+# in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
+# in as a local SPM dependency. Plugin Swift packages are normally auto-discovered by
+# `tauri ios init` when it scaffolds a fresh project.yml from a plugin's Cargo dependency
+# graph; this project.yml is hand-maintained via `xcodegen generate` instead (see the other
+# 4 LOCAL MODIFICATIONs below), so this entry has to be re-applied by hand too if
+# gen/apple is ever regenerated from scratch.
+packages:
+  TauriPluginWebAuth:
+    path: ../../plugins/tauri-plugin-web-auth/ios
 configs:
   debug: debug
   release: release
@@ -103,15 +113,21 @@ targets:
       - sdk: UIKit.framework
       - sdk: Accelerate.framework
       - sdk: WebKit.framework
+      - sdk: AuthenticationServices.framework
+      # See the "5th LOCAL MODIFICATION" packages: entry above.
+      - package: TauriPluginWebAuth
+        product: tauri-plugin-web-auth
     preBuildScripts:
       # LOCAL MODIFICATION (not produced by `tauri ios init`): the staging block below is
       # hand-added. Re-apply it if gen/apple is ever regenerated from scratch.
       #
-      # ort-sys and sherpa-onnx-sys need ORT_LIB_LOCATION / SHERPA_ONNX_LIB_DIR. Exporting
-      # them in the shell that runs `tauri ios build` does NOT work: the tauri CLI spawns
-      # xcodebuild through cargo-mobile2's curated Env, so arbitrary variables are dropped
-      # and only Xcode build settings reach this phase. Staging here makes `tauri ios
-      # build` / `tauri ios dev` self-contained instead.
+      # ort-sys and sherpa-onnx-sys need ORT_LIB_LOCATION / SHERPA_ONNX_LIB_DIR, and
+      # ios_client_id() (calendar/oauth.rs, calendar/microsoft_oauth.rs) needs
+      # SKJALD_GOOGLE_IOS_CLIENT_ID / SKJALD_MICROSOFT_CLIENT_ID. Exporting any of these in
+      # the shell that runs `tauri ios build` does NOT work: the tauri CLI spawns xcodebuild
+      # through cargo-mobile2's curated Env, so arbitrary variables are dropped and only
+      # Xcode build settings reach this phase. Staging/sourcing here makes `tauri ios build`
+      # / `tauri ios dev` self-contained instead.
       - script: |
           set -e
           case "${PLATFORM_NAME:?}" in
@@ -126,6 +142,13 @@ targets:
             *\ *) echo "error: ARCHS='$ARCHS' has multiple architectures; build one at a time (-t aarch64 | -t x86_64)" >&2; exit 1 ;;
           esac
           eval "$("$SRCROOT/../../../scripts/fetch-ios-onnx-libs.sh" "$SLICE" "${ARCHS}" | tail -2)"
+          # Per-deployment, gitignored - see frontend/src-tauri/ios-secrets.env's own
+          # comments. Calendar OAuth simply isn't configured on iOS if this is absent.
+          if [ -f "$SRCROOT/../../ios-secrets.env" ]; then
+            set -a
+            source "$SRCROOT/../../ios-secrets.env"
+            set +a
+          fi
           npm run -- tauri ios xcode-script -v --platform ${PLATFORM_DISPLAY_NAME:?} --sdk-root ${SDKROOT:?} --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration ${CONFIGURATION:?} ${FORCE_COLOR} ${ARCHS:?}
         name: Build Rust Code
         basedOnDependencyAnalysis: false
