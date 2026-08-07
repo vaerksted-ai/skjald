@@ -2,8 +2,7 @@ import { VirtualizedTranscriptView } from '@/components/VirtualizedTranscriptVie
 import { PermissionWarning } from '@/components/PermissionWarning';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
-import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
-import { Copy, GlobeIcon, X } from 'lucide-react';
+import { Copy, GlobeIcon } from 'lucide-react';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
@@ -15,7 +14,7 @@ import { useMemo } from 'react';
 /**
  * TranscriptPanel Component
  *
- * Sidebar panel showing the live, streaming transcript with controls for
+ * Tab content showing the live, streaming transcript with controls for
  * copying and language settings. Uses TranscriptContext, ConfigContext,
  * and RecordingStateContext internally.
  */
@@ -25,14 +24,12 @@ interface TranscriptPanelProps {
   isProcessingStop: boolean;
   isStopping: boolean;
   showModal: (name: ModalType, message?: string) => void;
-  onClose: () => void;
 }
 
 export function TranscriptPanel({
   isProcessingStop,
   isStopping,
   showModal,
-  onClose,
 }: TranscriptPanelProps) {
   // Contexts
   const { transcripts, transcriptContainerRef, copyTranscript } = useTranscripts();
@@ -56,59 +53,40 @@ export function TranscriptPanel({
   return (
     <div
       ref={transcriptContainerRef}
-      className="hidden md:flex md:w-1/4 lg:w-1/3 min-w-0 border-l border-border bg-card flex-col relative shrink-0 overflow-y-auto"
+      className="flex w-full h-full min-w-0 bg-background flex-col relative overflow-y-auto"
     >
-      <TooltipProvider>
-        {/* Title area - Sticky header */}
-        <div className="sticky top-0 z-10 bg-card p-4 border-b border-border flex items-center justify-between">
-          <span className="text-sm font-medium text-muted-foreground">Transcript</span>
-          <div className="flex items-center gap-2">
-            <ButtonGroup>
-              {transcripts?.length > 0 && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={copyTranscript}
-                  title="Copy Transcript"
-                >
-                  <Copy />
-                  <span className='hidden lg:inline'>
-                    Copy
-                  </span>
-                </Button>
-              )}
-              {transcriptModelConfig.provider === "localWhisper" &&
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => showModal('languageSettings')}
-                  title="Language"
-                >
-                  <GlobeIcon />
-                  <span className='hidden lg:inline'>
-                    Language
-                  </span>
-                </Button>
-              }
-            </ButtonGroup>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Close Transcript"
-                  onClick={onClose}
-                >
-                  <X />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>Close Transcript</p>
-              </TooltipContent>
-            </Tooltip>
-          </div>
+      {(transcripts?.length > 0 || transcriptModelConfig.provider === "localWhisper") && (
+        <div className="sticky top-0 z-10 bg-background/80 backdrop-blur-xl p-4 border-b border-border/60 flex items-center justify-end">
+          <ButtonGroup>
+            {transcripts?.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={copyTranscript}
+                title="Copy Transcript"
+              >
+                <Copy />
+                <span className='hidden lg:inline'>
+                  Copy
+                </span>
+              </Button>
+            )}
+            {transcriptModelConfig.provider === "localWhisper" &&
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => showModal('languageSettings')}
+                title="Language"
+              >
+                <GlobeIcon />
+                <span className='hidden lg:inline'>
+                  Language
+                </span>
+              </Button>
+            }
+          </ButtonGroup>
         </div>
-      </TooltipProvider>
+      )}
 
       {/* Permission Warning - Not needed on Linux */}
       {!isRecording && !isChecking && !isLinux && (

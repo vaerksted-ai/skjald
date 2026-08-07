@@ -1,8 +1,17 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { format } from "date-fns"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+/**
+ * Default title for a new meeting when the user hasn't named it yet,
+ * e.g. "Meeting - Aug 7, 14:30".
+ */
+export function generateDefaultMeetingTitle(date: Date = new Date()): string {
+  return `Meeting - ${format(date, 'MMM d, HH:mm')}`;
 }
 
 export function formatDuration(seconds: number): string {
