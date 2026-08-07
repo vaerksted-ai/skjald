@@ -8,6 +8,13 @@ import Analytics from '@/lib/analytics';
 
 const ROUTE_TITLES: Record<string, string> = {
   '/settings': 'Settings',
+  '/settings/general': 'General',
+  '/settings/recording': 'Recording',
+  '/settings/transcription': 'Transcription',
+  '/settings/summary': 'Summary',
+  '/settings/dictation': 'Dictation',
+  '/settings/developer': 'Developer',
+  '/settings/beta': 'Beta features',
   '/transcripts': 'Transcripts',
   '/dictionary': 'Dictionary',
   '/calendar': 'Calendar',
