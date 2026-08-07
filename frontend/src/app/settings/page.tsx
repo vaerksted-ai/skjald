@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getVersion } from '@tauri-apps/api/app';
 import { invoke } from '@tauri-apps/api/core';
 import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
@@ -24,11 +23,6 @@ export default function SettingsPage() {
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
   const [activeKey, setActiveKey] = useState('general');
-  const [version, setVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    getVersion().then(setVersion).catch(() => {});
-  }, []);
 
   // Load saved transcript configuration on mount
   useEffect(() => {
@@ -64,9 +58,6 @@ export default function SettingsPage() {
         <div className="mx-auto max-w-3xl px-6 pt-6">
           <div className="flex items-center justify-between gap-4">
             <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
-            <span className="mono-label text-muted-foreground">
-              {version ? `Skjald ${version}` : 'Skjald'}
-            </span>
           </div>
 
           <div className="mt-4 flex flex-wrap gap-1.5 pb-4">
