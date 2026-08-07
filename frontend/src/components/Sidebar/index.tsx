@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { ChevronDown, ChevronRight, ChevronLeft, Settings, Calendar, StickyNote, Home, Trash2, Mic, Square, Pause, Play, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronLeft, Settings, Calendar, StickyNote, Trash2, Mic, Square, Pause, Play, Plus, Search, Pencil, NotebookPen, SearchIcon, X, Upload, FileText } from 'lucide-react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useSidebar } from './SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
@@ -631,39 +631,15 @@ const Sidebar: React.FC = () => {
           {/* Fixed navigation items */}
           <div className="flex-shrink-0">
             {!isCollapsed ? (
-              <>
-                <div
-                  onClick={() => router.push('/')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted mx-3 mt-1 rounded-lg cursor-pointer"
-                >
-                  <Home className="w-4 h-4 mr-2" />
-                  <span>Home</span>
-                </div>
-                <div
-                  onClick={() => router.push('/transcripts')}
-                  className="flex items-center px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted mx-3 mt-0.5 rounded-lg cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 mr-2" />
-                  <span>Transcripts</span>
-                </div>
-              </>
+              <div
+                onClick={() => router.push('/transcripts')}
+                className="flex items-center px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted mx-3 mt-1 rounded-lg cursor-pointer"
+              >
+                <FileText className="w-4 h-4 mr-2" />
+                <span>Transcripts</span>
+              </div>
             ) : (
               <div className="flex flex-col items-center space-y-2 mt-1">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={() => router.push('/')}
-                      className={`p-2 rounded-lg transition-colors duration-150 ${pathname === '/' ? 'bg-muted' : 'hover:bg-muted'
-                        }`}
-                    >
-                      <Home className="w-4 h-4 text-foreground" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">
-                    <p>Home</p>
-                  </TooltipContent>
-                </Tooltip>
-
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button

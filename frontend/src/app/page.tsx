@@ -16,7 +16,7 @@ import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
-import { HomeIdleView } from './_components/HomeIdleView';
+import { EmptyHomeView } from './_components/EmptyHomeView';
 import { IosSessionsList } from '@/components/ios/IosSessionsList';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
@@ -52,10 +52,32 @@ export default function Home() {
 
   // Hooks
   const { hasMicrophone } = usePermissionCheck();
-  const { setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
+  const { meetings, setCurrentMeeting, setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
   // The iPhone shell has no sidebar to clear, and its own record bar owns the bottom edge.
   const isIOSPhone = useIsIOSPhone();
   const contentOffset = isIOSPhone ? '0' : sidebarCollapsed ? '4rem' : '16rem';
+  const router = useRouter();
+
+  // Desktop has no standalone dashboard anymore - the sidebar's meeting list is
+  // home, so landing here idle with meetings already recorded just opens the
+  // latest one. iOS keeps its own session list as the idle surface instead.
+  // Must run (and read sessionStorage) before useRecordingStart's auto-start
+  // effect below clears the 'autoStartRecording' flag it was navigated here
+  // with - otherwise this would redirect away before the recording can start.
+  useEffect(() => {
+    const showIdle = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
+    const latestMeeting = meetings[0];
+    if (
+      showIdle &&
+      !isIOSPhone &&
+      latestMeeting &&
+      sessionStorage.getItem('autoStartRecording') !== 'true'
+    ) {
+      setCurrentMeeting({ id: latestMeeting.id, title: latestMeeting.title });
+      router.replace(`/meeting-details?id=${latestMeeting.id}`);
+    }
+  }, [status, isIOSPhone, meetings, setCurrentMeeting, router]);
+
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
   // Return value unused: the sidebar footer is the sole start-recording entry point now,
@@ -83,8 +105,6 @@ export default function Home() {
     loadMeetingTranscripts,
     deleteRecoverableMeeting
   } = useTranscriptRecovery();
-
-  const router = useRouter();
 
   useEffect(() => {
     // Track page view
@@ -216,6 +236,7 @@ export default function Home() {
   // Blank homepage with recent meetings until a recording is actually underway;
   // ERROR is included so a failed start doesn't strand the user on an empty recording screen.
   const showIdleHomepage = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
+  const latestMeeting = meetings[0];
 
   // Synthesized meeting object for SummaryPanel/MeetingOptionsMenu - there's no
   // real SQLite row until the recording stops and saves.
@@ -282,7 +303,11 @@ export default function Home() {
       />
       <div className="flex flex-1 overflow-hidden">
         {showIdleHomepage ? (
-          isIOSPhone ? <IosSessionsList /> : <HomeIdleView />
+          isIOSPhone ? (
+            <IosSessionsList />
+          ) : latestMeeting ? null : (
+            <EmptyHomeView />
+          )
         ) : (
           <>
             <div className="relative flex-1 min-w-0 flex flex-col">
