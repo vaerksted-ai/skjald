@@ -116,7 +116,7 @@ export function MeetingOptionsMenu({
   onLanguageChange,
   languageAutoSubtitle,
 }: MeetingOptionsMenuProps) {
-  const { betaFeatures, transcriptModelConfig } = useConfig();
+  const { transcriptModelConfig } = useConfig();
   const isIOSPhone = useIsIOSPhone();
   const [showRetranscribeDialog, setShowRetranscribeDialog] = useState(false);
   // On iPhone the "..." menu is too narrow for Radix's side-flyout submenus to fit
@@ -394,7 +394,7 @@ export function MeetingOptionsMenu({
                     </DropdownMenuItem>
                   )}
 
-                  {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+                  {meetingId && meetingFolderPath && (
                     isIOSPhone ? (
                       <DropdownMenuItem
                         disabled={isRetranscribeBusy}
@@ -465,7 +465,7 @@ export function MeetingOptionsMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {betaFeatures.importAndRetranscribe && meetingId && meetingFolderPath && (
+      {meetingId && meetingFolderPath && (
         <RetranscribeDialog
           open={showRetranscribeDialog}
           onOpenChange={setShowRetranscribeDialog}

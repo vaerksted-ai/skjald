@@ -16,7 +16,6 @@ import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
-import { useConfig } from '@/contexts/ConfigContext';
 import { formatDuration } from '@/lib/utils';
 
 import {
@@ -63,7 +62,6 @@ const Sidebar: React.FC = () => {
   const { isRecording, isPaused, activeDuration } = useRecordingState();
   const { isPausing, isResuming, isStopping: isStoppingRecording, pauseRecording, resumeRecording, stopRecording } = useGlobalRecordingControls();
   const { openImportDialog } = useImportDialog();
-  const { betaFeatures } = useConfig();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showModelSettings, setShowModelSettings] = useState(false);
   const [modelConfig, setModelConfig] = useState<ModelConfig>({
@@ -682,15 +680,13 @@ const Sidebar: React.FC = () => {
               </button>
             )}
 
-            {betaFeatures.importAndRetranscribe && (
-              <button
-                onClick={() => openImportDialog()}
-                className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
-              >
-                <Upload className="w-4 h-4 mr-2" />
-                <span>Import Audio</span>
-              </button>
-            )}
+            <button
+              onClick={() => openImportDialog()}
+              className="w-full flex items-center px-3 py-1.5 mt-0.5 text-sm font-medium text-foreground hover:bg-muted rounded-lg transition-colors cursor-pointer"
+            >
+              <Upload className="w-4 h-4 mr-2" />
+              <span>Import Audio</span>
+            </button>
 
             <button
               onClick={() => router.push('/settings')}
@@ -699,9 +695,6 @@ const Sidebar: React.FC = () => {
               <Settings className="w-4 h-4 mr-2" />
               <span>Settings</span>
             </button>
-            <div className="w-full flex items-center justify-center px-3 py-0.5 text-xs text-muted-foreground">
-              v0.4.0
-            </div>
           </div>
         ) : (
           <div className="flex-shrink-0 py-2 border-t border-border flex flex-col items-center space-y-2">
@@ -755,21 +748,19 @@ const Sidebar: React.FC = () => {
               </Tooltip>
             )}
 
-            {betaFeatures.importAndRetranscribe && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    onClick={() => openImportDialog()}
-                    className="p-2 rounded-lg transition-colors duration-150 hover:bg-muted"
-                  >
-                    <Upload className="w-4 h-4 text-foreground" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">
-                  <p>Import Audio</p>
-                </TooltipContent>
-              </Tooltip>
-            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => openImportDialog()}
+                  className="p-2 rounded-lg transition-colors duration-150 hover:bg-muted"
+                >
+                  <Upload className="w-4 h-4 text-foreground" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                <p>Import Audio</p>
+              </TooltipContent>
+            </Tooltip>
 
             <Tooltip>
               <TooltipTrigger asChild>
