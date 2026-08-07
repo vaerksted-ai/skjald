@@ -449,15 +449,17 @@ export function MeetingOptionsMenu({
                 </>
               )}
 
-              <DropdownMenuItem
-                onClick={() => {
-                  Analytics.trackButtonClick(showTranscript ? 'hide_transcript' : 'view_transcript', 'meeting_details');
-                  onToggleTranscript();
-                }}
-              >
-                {showTranscript ? <EyeOff className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
-                {showTranscript ? 'Hide Transcript' : 'View Transcript'}
-              </DropdownMenuItem>
+              {onToggleTranscript && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    Analytics.trackButtonClick(showTranscript ? 'hide_transcript' : 'view_transcript', 'meeting_details');
+                    onToggleTranscript();
+                  }}
+                >
+                  {showTranscript ? <EyeOff className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                  {showTranscript ? 'Hide Transcript' : 'View Transcript'}
+                </DropdownMenuItem>
+              )}
             </>
           )}
         </DropdownMenuContent>
