@@ -59,8 +59,9 @@ interface MeetingOptionsMenuProps {
   meetingId?: string;
   meetingFolderPath?: string | null;
   onRefetchTranscripts?: () => Promise<void>;
-  showTranscript: boolean;
-  onToggleTranscript: () => void;
+  // Omit both when a tabbed layout already provides transcript/summary switching
+  showTranscript?: boolean;
+  onToggleTranscript?: () => void;
   // Hides "Open Recording Folder" / "Retranscribe" / "Copy Transcript" (e.g. while a recording is still transcribing)
   showTranscriptActions?: boolean;
 
