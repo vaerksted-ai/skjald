@@ -38,7 +38,6 @@ function MeetingDetailsContent() {
     metadata,
     segments,
     transcripts,
-    isLoading: isLoadingTranscripts,
     isLoadingMore,
     hasMore,
     totalCount,
@@ -351,8 +350,12 @@ function MeetingDetailsContent() {
     );
   }
 
-  // Show loading spinner while initial data loads
-  if ((isLoading || isLoadingTranscripts) || !meetingDetails) {
+  // Show loading spinner while initial data loads. `meetingDetails` is only cleared
+  // synchronously when `meetingId` itself changes (see effect above), not on a transcript
+  // refetch -- so gating solely on it (rather than also on the pagination hook's isLoading)
+  // avoids unmounting/remounting PageContent -- and losing its activeTab state -- every
+  // time a transcript edit autosaves and triggers onRefetchTranscripts.
+  if (isLoading || !meetingDetails) {
     return <div className="flex items-center justify-center h-screen">
       <LoaderIcon className="animate-spin size-6 " />
     </div>;
