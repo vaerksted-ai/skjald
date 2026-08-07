@@ -136,9 +136,12 @@ export function IosCalendarScreen() {
   const [events, setEvents] = useState<UpcomingCalendarEvent[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
 
+  const [checkedProviders, setCheckedProviders] = useState<Set<ProviderKey>>(new Set());
+
   const handleStatusChange = useCallback(
     (key: ProviderKey, status: CalendarConnectionStatus | null) => {
       setStatuses((prev) => ({ ...prev, [key]: status }));
+      setCheckedProviders((prev) => new Set(prev).add(key));
     },
     [],
   );
@@ -146,6 +149,11 @@ export function IosCalendarScreen() {
   const googleConnected = !!statuses.google;
   const microsoftConnected = !!statuses.microsoft;
   const anyConnected = googleConnected || microsoftConnected;
+  // Until both providers report in, keep the connect rows mounted so they can check status.
+  // Once we know, a connected calendar is managed from Settings > Integrations instead -
+  // this screen only needs to offer connecting when nothing is connected yet.
+  const allChecked = checkedProviders.size === 2;
+  const showConnectSection = !allChecked || !anyConnected;
 
   useEffect(() => {
     if (!anyConnected) {
@@ -186,9 +194,11 @@ export function IosCalendarScreen() {
 
   return (
     <div className="flex-1 pb-6">
-      <div className="mono-label px-5 pb-2 pt-5 text-muted-foreground">Calendars</div>
-      <ProviderRow providerKey="google" onStatusChange={handleStatusChange} />
-      <ProviderRow providerKey="microsoft" onStatusChange={handleStatusChange} />
+      <div className={showConnectSection ? undefined : 'hidden'}>
+        <div className="mono-label px-5 pb-2 pt-5 text-muted-foreground">Calendars</div>
+        <ProviderRow providerKey="google" onStatusChange={handleStatusChange} />
+        <ProviderRow providerKey="microsoft" onStatusChange={handleStatusChange} />
+      </div>
 
       <div className="mono-label border-t border-border px-5 pb-2 pt-6 text-muted-foreground">
         Upcoming
