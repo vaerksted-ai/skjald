@@ -1,11 +1,18 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
 import { IosSearchSheet } from './IosSearchSheet';
+import {
+  registerMeetingReminderActionType,
+  scheduleCalendarReminders,
+  subscribeMeetingReminderActions,
+  MEETING_REMINDER_ACTION_RECORD,
+} from '@/lib/calendarReminders';
 
 /**
  * App shell for iPhone: the desktop sidebar is replaced by a top navigation bar, and
@@ -18,6 +25,7 @@ import { IosSearchSheet } from './IosSearchSheet';
 export function IosShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isRecording } = useRecordingState();
+  const { handleRecordingToggle } = useSidebar();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // env(safe-area-inset-*) is always 0 unless the viewport opts into the full screen,
@@ -35,6 +43,50 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     if (!meta.content.includes('viewport-fit')) {
       meta.content = `${meta.content}, viewport-fit=cover`;
     }
+  }, []);
+
+  // Meeting-reminder action buttons (Record/Ignore) - registered once. The listener always
+  // calls the *latest* `handleRecordingToggle` via a ref, so it only needs to be set up a
+  // single time rather than re-subscribing whenever sidebar context re-renders.
+  const handleRecordingToggleRef = useRef(handleRecordingToggle);
+  useEffect(() => {
+    handleRecordingToggleRef.current = handleRecordingToggle;
+  }, [handleRecordingToggle]);
+
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    registerMeetingReminderActionType().catch((error) => {
+      console.warn('[IosShell] Failed to register meeting reminder action types:', error);
+    });
+    subscribeMeetingReminderActions((event) => {
+      if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
+        handleRecordingToggleRef.current();
+      }
+    }).then((unsub) => {
+      unsubscribe = unsub;
+    });
+    return () => unsubscribe?.();
+  }, []);
+
+  // No background execution on iOS (see CLAUDE.md's iOS section), so upcoming calendar
+  // events can only be (re)fetched and scheduled as local notifications while the app is
+  // foregrounded - on mount, and again whenever the WKWebView regains visibility after
+  // being backgrounded.
+  useEffect(() => {
+    const schedule = () => {
+      scheduleCalendarReminders().catch((error) => {
+        console.warn('[IosShell] Failed to schedule calendar reminders:', error);
+      });
+    };
+    schedule();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        schedule();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, []);
 
   // The record bar belongs to the sessions screen, but stays reachable everywhere while

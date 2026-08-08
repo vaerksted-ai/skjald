@@ -9,10 +9,14 @@
 //!   clicks back into `audio::recording_commands::start_recording_with_meeting_and_platform`.
 
 mod detector;
-mod notification;
+// `pub(crate)` (rather than private) so `calendar_reminder` can reuse the native
+// Record/Ignore notification code for a calendar-time-triggered meeting, not just a
+// window-detected one - the notification fns only ever read `DetectedMeeting`'s two
+// fields, no window-handle coupling.
+pub(crate) mod notification;
 mod platform;
 mod signatures;
-mod types;
+pub(crate) mod types;
 
 use std::sync::Arc;
 
