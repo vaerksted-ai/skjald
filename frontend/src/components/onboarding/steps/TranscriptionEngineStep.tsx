@@ -23,7 +23,7 @@ const ADVANCED_OPTIONS: EngineOption[] = [
     provider: 'localWhisper',
     model: DEFAULT_WHISPER_MODEL,
     title: 'Local Whisper (large-v3-turbo)',
-    description: 'The default option. The most accurate transcription available, running fully on your device.',
+    description: 'The most accurate transcription available, running fully on your device.',
     size: '~1.6 GB',
     icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
   },
@@ -61,12 +61,32 @@ const ADVANCED_OPTIONS: EngineOption[] = [
   },
 ];
 
+const WHISPER_DEFAULT_OPTION: EngineOption = {
+  provider: 'localWhisper',
+  title: 'Local Whisper (large-v3-turbo)',
+  description: 'The default option. The most accurate transcription available, running fully on your device.',
+  size: '~1.6 GB',
+  icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
+  model: DEFAULT_WHISPER_MODEL,
+};
+
+const PARAKEET_DEFAULT_OPTION: EngineOption = {
+  provider: 'parakeet',
+  title: 'Parakeet',
+  description: 'The default option. Fast, real-time transcription that runs well on any hardware, including CPU-only machines.',
+  size: '~670 MB',
+  icon: <Zap className="w-5 h-5 text-muted-foreground" />,
+  model: DEFAULT_PARAKEET_MODEL,
+};
+
 export function TranscriptionEngineStep() {
   const {
     goNext,
     selectedTranscriptProvider,
     selectedTranscriptModel,
     setSelectedTranscriptProvider,
+    recommendedTranscriptProvider,
+    recommendedTranscriptModel,
   } = useOnboarding();
   const [isMac, setIsMac] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -83,30 +103,29 @@ export function TranscriptionEngineStep() {
     checkPlatform();
   }, []);
 
-  // Default the selection to Local Whisper, our recommended engine for everyone.
+  // Default the selection to this platform's recommended engine (Parakeet on iOS,
+  // Local Whisper large-v3-turbo everywhere else with a GPU).
   useEffect(() => {
-    if (!selectedTranscriptProvider) {
-      setSelectedTranscriptProvider('localWhisper');
+    if (!selectedTranscriptProvider && recommendedTranscriptProvider) {
+      setSelectedTranscriptProvider(recommendedTranscriptProvider, recommendedTranscriptModel || undefined);
     }
-  }, [selectedTranscriptProvider, setSelectedTranscriptProvider]);
+  }, [selectedTranscriptProvider, recommendedTranscriptProvider, recommendedTranscriptModel, setSelectedTranscriptProvider]);
 
-  const activeProvider = selectedTranscriptProvider || 'localWhisper';
-  const activeModel = selectedTranscriptModel || DEFAULT_WHISPER_MODEL;
+  const defaultOption = recommendedTranscriptProvider === 'parakeet' ? PARAKEET_DEFAULT_OPTION : WHISPER_DEFAULT_OPTION;
+
+  const activeProvider = selectedTranscriptProvider || defaultOption.provider;
+  const activeModel = selectedTranscriptModel || defaultOption.model;
 
   const option: EngineOption = {
-    provider: 'localWhisper',
-    title: 'Local Whisper (large-v3-turbo)',
-    description: 'The most accurate transcription available, running fully on your device.',
-    size: '~1.6 GB',
-    icon: <Cpu className="w-5 h-5 text-muted-foreground" />,
-    model: DEFAULT_WHISPER_MODEL,
+    ...defaultOption,
+    model: recommendedTranscriptModel || defaultOption.model,
   };
 
   const isSelected = activeProvider === option.provider && activeModel === option.model;
 
   const handleContinue = () => {
     if (!selectedTranscriptProvider) {
-      setSelectedTranscriptProvider('localWhisper');
+      setSelectedTranscriptProvider(option.provider, option.model);
     }
     goNext();
   };
