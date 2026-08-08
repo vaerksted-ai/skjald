@@ -26,9 +26,9 @@ export const PROVIDERS: Record<ProviderKey, { label: string; service: typeof cal
 
 function formatEventTime(startIso: string): string {
   const start = new Date(startIso);
-  if (isToday(start)) return `Today · ${format(start, 'h:mm a')}`;
-  if (isTomorrow(start)) return `Tomorrow · ${format(start, 'h:mm a')}`;
-  return format(start, 'EEE, MMM d · h:mm a');
+  if (isToday(start)) return `Today · ${format(start, 'HH:mm')}`;
+  if (isTomorrow(start)) return `Tomorrow · ${format(start, 'HH:mm')}`;
+  return format(start, 'EEE, MMM d · HH:mm');
 }
 
 function openExternalLink(url: string) {

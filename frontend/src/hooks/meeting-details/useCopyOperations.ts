@@ -129,13 +129,15 @@ export function useCopyOperations({
         month: 'long',
         day: 'numeric',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
+        hour12: false
       })}\n**Copied on:** ${new Date().toLocaleDateString('en-US', {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
+        hour12: false
       })}\n\n---\n\n`;
 
       const fullMarkdown = header + metadata + summaryMarkdown;
