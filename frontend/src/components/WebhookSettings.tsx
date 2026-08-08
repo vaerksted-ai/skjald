@@ -514,7 +514,7 @@ function WebhookDeliveryHistory({ webhook, onClose }: WebhookDeliveryHistoryProp
                     </td>
                     <td className="py-1.5 pr-2">{delivery.response_status_code ?? '—'}</td>
                     <td className="py-1.5 pr-2 whitespace-nowrap text-muted-foreground">
-                      {new Date(delivery.updated_at).toLocaleString()}
+                      {new Date(delivery.updated_at).toLocaleString(undefined, { hour12: false })}
                     </td>
                     <td className="py-1.5">
                       {delivery.status === 'failed' && (

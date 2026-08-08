@@ -192,7 +192,7 @@ export function LocalApiSettings() {
             <Label className="block mb-1">API key</Label>
             <p className="text-xs text-muted-foreground mb-2">
               {status.has_api_key
-                ? `Active${status.key_created_at ? ` since ${new Date(status.key_created_at).toLocaleString()}` : ''}. Send it as "Authorization: Bearer <key>".`
+                ? `Active${status.key_created_at ? ` since ${new Date(status.key_created_at).toLocaleString(undefined, { hour12: false })}` : ''}. Send it as "Authorization: Bearer <key>".`
                 : 'No API key yet.'}
             </p>
             <Button

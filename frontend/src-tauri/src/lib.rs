@@ -40,6 +40,7 @@ pub mod api;
 pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
+pub mod calendar_reminder;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -633,6 +634,17 @@ pub fn run() {
                     meeting_detector::start(&app_for_meeting_detector).await;
                 });
             }
+
+            // Calendar-time-triggered meeting reminders: a second, window-independent
+            // trigger alongside the detector above. Desktop-only in practice - the native
+            // Record/Ignore notification it calls into no-ops on iOS, which instead
+            // schedules local notifications from the frontend on each foreground (see
+            // `frontend/src/lib/calendarReminders.ts`). Spawned unconditionally rather than
+            // gated on a startup preference snapshot: the poller re-reads
+            // `show_meeting_reminders` from disk every cycle, so toggling it in settings
+            // takes effect within one cycle instead of needing a restart.
+            #[cfg(not(target_os = "ios"))]
+            calendar_reminder::start(&_app.handle().clone());
 
             Ok(())
         })

@@ -16,3 +16,14 @@ anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.32.0", features = ["full"] }
+
+# LOCAL PATCH: tauri-plugin-notification 2.3.3's iOS Swift `toActiveNotification` force-unwraps
+# an in-memory, per-process notification map, crashing `willPresent`/`didReceive` (silently
+# dropping the foreground banner, or an action-button tap) for any local notification - like our
+# own calendar reminders, scheduled minutes ahead - that fires after the app was backgrounded and
+# reclaimed. See vendor/tauri-plugin-notification-2.3.3/ios/Sources/NotificationHandler.swift for
+# the fix. Only that one file differs from the upstream crates.io release; remove this patch once
+# upstream ships the same fix. NOTE: `[patch]` must live at the workspace root - it is silently
+# ignored inside frontend/src-tauri/Cargo.toml (see that file's own patch-related comments).
+[patch.crates-io]
+tauri-plugin-notification = { path = "vendor/tauri-plugin-notification-2.3.3" }

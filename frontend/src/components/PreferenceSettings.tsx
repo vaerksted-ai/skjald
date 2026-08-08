@@ -192,6 +192,22 @@ export function PreferenceSettings() {
     }
   };
 
+  const handleMeetingRemindersChange = async (checked: boolean) => {
+    if (!notificationSettings) return;
+    try {
+      await updateNotificationSettings({
+        ...notificationSettings,
+        notification_preferences: {
+          ...notificationSettings.notification_preferences,
+          show_meeting_reminders: checked,
+        },
+      });
+      await Analytics.trackSettingsChanged('show_meeting_reminders', checked.toString());
+    } catch (error) {
+      console.error('Failed to update meeting reminders setting:', error);
+    }
+  };
+
   const handleAutoDetectMeetingsChange = async (checked: boolean) => {
     if (!appPreferences) return;
     const previous = appPreferences;
@@ -248,6 +264,17 @@ export function PreferenceSettings() {
           title="Meeting notifications"
           description="Notify when a meeting starts and stops recording"
           control={<Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />}
+        />
+        <SettingsRow
+          title="Calendar meeting reminders"
+          description="Get a notification with a one-click Record button before meetings on your connected Google or Microsoft calendar"
+          control={
+            <Switch
+              checked={notificationSettings?.notification_preferences.show_meeting_reminders ?? false}
+              onCheckedChange={handleMeetingRemindersChange}
+              disabled={!notificationSettings}
+            />
+          }
         />
       </SettingsGroup>
 

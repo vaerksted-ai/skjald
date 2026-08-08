@@ -1,6 +1,6 @@
 use crate::notifications::{
     types::Notification,
-    settings::NotificationSettings,
+    settings::{ConsentManager, NotificationSettings},
     manager::NotificationManager,
 };
 
@@ -30,16 +30,32 @@ pub async fn initialize_notification_manager<R: Runtime>(
 /// Get notification settings
 #[tauri::command]
 pub async fn get_notification_settings(
+    app_handle: AppHandle<Wry>,
     manager_state: State<'_, NotificationManagerState<Wry>>
 ) -> Result<NotificationSettings, String> {
     log_info!("Getting notification settings");
 
-    let manager_lock = manager_state.read().await;
-    if let Some(manager) = manager_lock.as_ref() {
-        Ok(manager.get_settings().await)
-    } else {
-        Err("Notification manager not initialized".to_string())
+    {
+        let manager_lock = manager_state.read().await;
+        if let Some(manager) = manager_lock.as_ref() {
+            return Ok(manager.get_settings().await);
+        }
     }
+
+    // The manager is populated by a fire-and-forget spawned task during app setup (see
+    // `lib.rs`), which isn't guaranteed to have finished by the time a caller lands here -
+    // on iOS in particular, `IosShell`'s mount-time calendar-reminder scheduling can invoke
+    // this within the first render tick after a cold start, well before that task has had a
+    // chance to run. Rather than erroring (which on iOS meant reminders silently never got
+    // scheduled for that app session until the next foreground), fall back to reading
+    // straight from disk via `ConsentManager` - the same source of truth the manager itself
+    // loads from at construction time.
+    log_info!("Notification manager not yet initialized, reading settings directly");
+    ConsentManager::new(app_handle)
+        .map_err(|e| format!("Failed to access notification settings: {}", e))?
+        .load_settings()
+        .await
+        .map_err(|e| format!("Failed to load notification settings: {}", e))
 }
 
 /// Set notification settings

@@ -2,7 +2,7 @@ use crate::notifications::types::{Notification, NotificationPriority, Notificati
 use anyhow::{Result, anyhow};
 use log::{info as log_info, error as log_error};
 use tauri::{AppHandle, Runtime};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{NotificationExt, PermissionState};
 use std::time::Duration;
 
 /// Cross-platform system notification handler
@@ -62,14 +62,40 @@ impl<R: Runtime> SystemNotificationHandler<R> {
         false
     }
 
-    /// Request notification permission from the system
+    /// Request notification permission from the system.
+    ///
+    /// Actually asks the OS via `tauri-plugin-notification` (uniformly on desktop and
+    /// mobile - both back-ends expose the same `permission_state`/`request_permission` API,
+    /// see `tauri-plugin-notification`'s `desktop.rs`/`mobile.rs`). This matters most on
+    /// iOS, where scheduled local notifications (calendar reminders) never surface without a
+    /// real `UNUserNotificationCenter` grant - a previous version of this function always
+    /// returned `Ok(true)` without ever calling the plugin, which happened not to matter on
+    /// desktop (where notifications generally work unprompted) but would have silently
+    /// broken iOS notifications.
     pub async fn request_permission(&self) -> Result<bool> {
         log_info!("Requesting notification permission");
 
-        // On most platforms with Tauri, permissions are handled automatically
-        // We don't need to show a test notification during initialization
-        log_info!("Notification permission granted (automatic for Tauri apps)");
-        Ok(true)
+        let current = self
+            .app_handle
+            .notification()
+            .permission_state()
+            .map_err(|e| anyhow!("Failed to check notification permission state: {}", e))?;
+
+        let granted = match current {
+            PermissionState::Granted => true,
+            PermissionState::Denied => false,
+            PermissionState::Prompt | PermissionState::PromptWithRationale => {
+                let requested = self
+                    .app_handle
+                    .notification()
+                    .request_permission()
+                    .map_err(|e| anyhow!("Failed to request notification permission: {}", e))?;
+                matches!(requested, PermissionState::Granted)
+            }
+        };
+
+        log_info!("Notification permission state: granted={}", granted);
+        Ok(granted)
     }
 
     /// Show a test notification to verify the system is working
