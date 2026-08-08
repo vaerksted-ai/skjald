@@ -13,6 +13,13 @@
  * has no iOS equivalent API, so this uses the plugin's own action-button support instead
  * (`registerActionTypes`/`onAction`) - confirmed backed by real `UNNotificationCategory`/
  * `UNNotificationAction` Swift code in `tauri-plugin-notification` v2.3.3, not a stub.
+ *
+ * Two action *categories* are registered rather than one, matching the two lock-screen
+ * prompt variants from the design: a calendar event carrying a video link ("A call just
+ * started" / Record / Not now) vs. one with none ("<title> starts now" / Record the room /
+ * Skip). `UNNotificationCategory` action titles are fixed per category, so distinct button
+ * copy requires distinct category ids - the two share the same `record`/`dismiss` action ids
+ * so `IosShell`'s tap handler doesn't need to know which category fired.
  */
 
 import {
@@ -27,9 +34,12 @@ import { calendarService, UpcomingCalendarEvent } from '@/services/calendarServi
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
 
-export const MEETING_REMINDER_ACTION_TYPE_ID = 'meeting-reminder';
+/** Category for events with a joinable video link. */
+export const MEETING_REMINDER_ACTION_TYPE_CALL_ID = 'meeting-reminder-call';
+/** Category for events with no link on the invite - "record the room" instead. */
+export const MEETING_REMINDER_ACTION_TYPE_ROOM_ID = 'meeting-reminder-room';
 export const MEETING_REMINDER_ACTION_RECORD = 'record';
-export const MEETING_REMINDER_ACTION_IGNORE = 'ignore';
+export const MEETING_REMINDER_ACTION_DISMISS = 'dismiss';
 
 /** How many events (soonest first) to consider from each connected calendar. */
 const FETCH_LIMIT = 20;
@@ -77,17 +87,24 @@ export interface MeetingReminderActionEvent {
   notification?: { extra?: Record<string, unknown> };
 }
 
-/** Registers the Record/Ignore action buttons. Call once, on app startup. */
+/** Registers both lock-screen action-button categories. Call once, on app startup. */
 export async function registerMeetingReminderActionType(): Promise<void> {
+  // `foreground: true` on the record action makes iOS open the app UI on tap rather than
+  // attempting a background-only handler, which is unverified territory for this plugin
+  // version - the user lands in-app and hits the same Record path as the IosRecordBar button.
   await registerActionTypes([
     {
-      id: MEETING_REMINDER_ACTION_TYPE_ID,
+      id: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
       actions: [
-        // `foreground: true` makes iOS open the app UI on tap rather than attempting a
-        // background-only handler, which is unverified territory for this plugin version -
-        // the user lands in-app and hits the same Record path as the IosRecordBar button.
         { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record', foreground: true },
-        { id: MEETING_REMINDER_ACTION_IGNORE, title: 'Ignore' },
+        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Not now' },
+      ],
+    },
+    {
+      id: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
+      actions: [
+        { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record the room', foreground: true },
+        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Skip' },
       ],
     },
   ]);
@@ -106,7 +123,8 @@ export async function subscribeMeetingReminderActions(
 interface PendingEvent {
   summary: string;
   start: Date;
-  meetingLink: string;
+  /** `null` for events with no video link on the invite - the "record the room" case. */
+  meetingLink: string | null;
 }
 
 /**
@@ -142,13 +160,11 @@ function toBuggyIosScheduleDate(date: Date): Date {
 
 async function fetchPendingEvents(): Promise<PendingEvent[]> {
   const toPendingEvents = (events: UpcomingCalendarEvent[]): PendingEvent[] =>
-    events
-      .filter((event): event is UpcomingCalendarEvent & { meeting_link: string } => !!event.meeting_link)
-      .map((event) => ({
-        summary: event.summary,
-        start: new Date(event.start),
-        meetingLink: event.meeting_link,
-      }));
+    events.map((event) => ({
+      summary: event.summary,
+      start: new Date(event.start),
+      meetingLink: event.meeting_link,
+    }));
 
   const [google, microsoft] = await Promise.all([
     calendarService.getUpcomingEvents(FETCH_LIMIT).catch(() => []),
@@ -156,6 +172,20 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
   ]);
 
   return [...toPendingEvents(google), ...toPendingEvents(microsoft)];
+}
+
+/** Mirrors the Rust side's `infer_platform` (`calendar_reminder/poller.rs`) - human label. */
+function inferMeetingPlatformLabel(meetingLink: string): string {
+  if (meetingLink.includes('zoom.us')) {
+    return 'Zoom';
+  }
+  if (meetingLink.includes('meet.google.com')) {
+    return 'Google Meet';
+  }
+  if (meetingLink.includes('teams.microsoft.com') || meetingLink.includes('teams.live.com')) {
+    return 'Microsoft Teams';
+  }
+  return 'Video call';
 }
 
 /**
@@ -174,18 +204,53 @@ function reminderId(startMs: number, minutesBefore: number): number {
   return hash >>> 1;
 }
 
-function meetingReminderBody(summary: string, minutesBefore: number): string {
-  if (minutesBefore === 0) {
-    return `${summary} is starting now`;
-  }
-  return `${summary} starts in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
+interface MeetingReminderContent {
+  title: string;
+  body: string;
+  actionTypeId: string;
 }
 
 /**
- * Fetches upcoming calendar events and (re)schedules local notifications for each one that
- * has a meeting link, at each configured lead time plus the meeting's start itself. Safe to
- * call repeatedly (e.g. on every foreground) - already-scheduled reminders are left alone,
- * and reminders for events that no longer appear (past, moved, deleted) are canceled.
+ * The two lock-screen prompt variants from the design: a video-linked event ("A call just
+ * started" / Record / Not now) vs. one with no link at all ("<title> starts now" / Record
+ * the room / Skip). Reminders fire on calendar time alone - there's no window-detection
+ * signal on iOS the way `meeting_detector` has on desktop - so "just started" only ever
+ * claims what the calendar says, not that a call has actually been observed live.
+ */
+function meetingReminderContent(
+  summary: string,
+  minutesBefore: number,
+  meetingLink: string | null
+): MeetingReminderContent {
+  const startingNow = minutesBefore === 0;
+  const inLabel = `in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
+
+  if (meetingLink) {
+    const platform = inferMeetingPlatformLabel(meetingLink);
+    return {
+      title: startingNow ? 'A call just started' : 'Call starting soon',
+      body: startingNow
+        ? `${platform} — "${summary}" is on your calendar. Record it?`
+        : `"${summary}" (${platform}) starts ${inLabel}. Record it?`,
+      actionTypeId: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
+    };
+  }
+
+  return {
+    title: startingNow ? `${summary} starts now` : `${summary} — ${inLabel}`,
+    body: startingNow
+      ? 'No link on the invite. Record the room?'
+      : 'No link on the invite — record the room when it starts?',
+    actionTypeId: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
+  };
+}
+
+/**
+ * Fetches upcoming calendar events and (re)schedules local notifications for each one, at
+ * each configured lead time plus the meeting's start itself - events with a video link get
+ * the "record it" prompt, events without get the "record the room" prompt. Safe to call
+ * repeatedly (e.g. on every foreground) - already-scheduled reminders are left alone, and
+ * reminders for events that no longer appear (past, moved, deleted) are canceled.
  *
  * This app doesn't schedule any other kind of notification today, so every currently
  * `pending()` notification is assumed to belong to this scheduler - if that changes, this
@@ -216,7 +281,10 @@ export async function scheduleCalendarReminders(): Promise<void> {
   const events = await fetchPendingEvents();
   const now = Date.now();
 
-  const desired = new Map<number, { title: string; body: string; fireAt: Date; meetingLink: string }>();
+  const desired = new Map<
+    number,
+    MeetingReminderContent & { fireAt: Date; meetingLink: string | null }
+  >();
   for (const event of events) {
     for (const minutesBefore of leadMinutes) {
       const fireAt = new Date(event.start.getTime() - minutesBefore * 60_000);
@@ -224,8 +292,7 @@ export async function scheduleCalendarReminders(): Promise<void> {
         continue;
       }
       desired.set(reminderId(event.start.getTime(), minutesBefore), {
-        title: 'Meeting reminder',
-        body: meetingReminderBody(event.summary, minutesBefore),
+        ...meetingReminderContent(event.summary, minutesBefore, event.meetingLink),
         fireAt,
         meetingLink: event.meetingLink,
       });
@@ -254,8 +321,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
       title: reminder.title,
       body: reminder.body,
       schedule: Schedule.at(toBuggyIosScheduleDate(reminder.fireAt)),
-      actionTypeId: MEETING_REMINDER_ACTION_TYPE_ID,
-      extra: { meetingLink: reminder.meetingLink },
+      actionTypeId: reminder.actionTypeId,
+      extra: { meetingLink: reminder.meetingLink ?? '' },
     });
   }
 }
