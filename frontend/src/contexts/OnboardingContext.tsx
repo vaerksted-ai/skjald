@@ -225,6 +225,18 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     console.log('[OnboardingContext] Initializing database');
 
     try {
+      // Only seed a fresh database on first launch. This effect reruns on every mount of
+      // OnboardingProvider - including the window.location.reload() that onboarding itself
+      // triggers after completeOnboarding() has just saved the user's chosen transcript
+      // engine - so without this guard, initialize_fresh_database would immediately
+      // overwrite that choice with the platform's recommended default.
+      const isFirstLaunch = await invoke<boolean>('check_first_launch');
+      if (!isFirstLaunch) {
+        console.log('[OnboardingContext] Database already initialized, skipping fresh init');
+        setDatabaseExists(true);
+        return;
+      }
+
       // Check for a legacy Homebrew database first (macOS only)
       const isMac = typeof navigator !== 'undefined' &&
         navigator.userAgent?.toLowerCase().includes('mac');
