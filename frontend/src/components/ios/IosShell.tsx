@@ -98,7 +98,7 @@ export function IosShell({ children }: { children: React.ReactNode }) {
       <IosTopNav onOpenSearch={() => setIsSearchOpen(true)} />
 
       <main
-        className="relative min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={{
           paddingBottom: showRecordBar
             ? 'calc(env(safe-area-inset-bottom) + 96px)'
