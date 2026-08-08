@@ -10,6 +10,7 @@ import { DictationSettings } from '@/components/DictationSettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { CalendarSettings } from '@/components/CalendarSettings';
+import { SyncSettings } from '@/components/SyncSettings';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { SETTINGS_SECTIONS } from '@/components/settings/settingsSections';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -110,6 +111,7 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
+          {activeKey === 'sync' && <SyncSettings />}
         </div>
       </div>
     </div>

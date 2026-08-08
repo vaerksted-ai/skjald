@@ -327,6 +327,15 @@ impl MeetingsRepository {
             return Ok(false);
         }
         transaction.commit().await?;
+
+        // vaerksted-auth-and-sync M4: queue this edit for sync. Deliberately
+        // after the commit above, not part of it -- see
+        // `sync::engine::record_local_edit`'s doc comment. Never fails this
+        // call: sync bookkeeping failures are logged and swallowed inside
+        // record_local_edit itself.
+        crate::sync::engine::record_local_edit(pool, meeting_id, crate::sync::engine::FIELD_TITLE, new_title)
+            .await;
+
         Ok(true)
     }
 
@@ -360,6 +369,13 @@ impl MeetingsRepository {
             .await?;
 
         transaction.commit().await?;
+
+        // vaerksted-auth-and-sync M4: same sync hook as update_meeting_title
+        // above -- this is the other call site that changes `meetings.title`
+        // (e.g. the AI-summary auto-rename path in summary/service.rs).
+        crate::sync::engine::record_local_edit(pool, meeting_id, crate::sync::engine::FIELD_TITLE, new_title)
+            .await;
+
         Ok(true)
     }
 }

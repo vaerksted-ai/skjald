@@ -46,6 +46,7 @@ impl SummaryProcessesRepository {
             transaction.rollback().await?;
             return Ok(false);
         }
+        let result_json = result_json.unwrap();
         let now = Utc::now();
 
         // Upsert: a meeting can have its summary hand-edited/drafted before any AI
@@ -63,7 +64,7 @@ impl SummaryProcessesRepository {
         .bind(meeting_id)
         .bind(now)
         .bind(now)
-        .bind(&result_json.unwrap())
+        .bind(&result_json)
         .execute(&mut *transaction)
         .await?;
 
@@ -74,6 +75,14 @@ impl SummaryProcessesRepository {
             .await?;
 
         transaction.commit().await?;
+
+        // vaerksted-auth-and-sync M4: queue this edit for sync -- "notes" is
+        // this feature (the AI-summary/"Meeting Notes" JSON blob), per
+        // sync::engine's module doc comment on why that's the field this
+        // maps to. After the commit, not part of it -- see
+        // sync::engine::record_local_edit's doc comment.
+        crate::sync::engine::record_local_edit(pool, meeting_id, crate::sync::engine::FIELD_NOTES, &result_json)
+            .await;
 
         log_info!(
             "Successfully updated summary and timestamp for meeting_id: {}",

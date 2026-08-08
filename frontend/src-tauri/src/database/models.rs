@@ -265,3 +265,72 @@ pub struct MicrosoftCalendarConnection {
     pub scope: String,
     pub connected_at: chrono::DateTime<chrono::Utc>,
 }
+
+/// This device's local identity: an Ed25519 keypair generated entirely
+/// offline on first run (vaerksted-auth-and-sync M1, design doc §6 step 1 /
+/// §7 `LocalOnly` state). Only the *public* key lives here -- the private
+/// key is stored exclusively in the OS keychain via `identity::keypair`,
+/// never in SQLite, never logged, never sent anywhere. Exactly one row per
+/// install; see `IdentityRepository`.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct DeviceIdentity {
+    pub device_id: String,
+    pub public_key: String,
+    /// One of `'macos' | 'windows' | 'linux' | 'ios'` -- see
+    /// `identity::current_platform`.
+    pub platform: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// This device's cached vaerksted-auth device certificate
+/// (vaerksted-auth-and-sync M3, design doc §5/§6 step 3). Stores the
+/// `POST /devices` response verbatim: `device_id`/`identity_id` here are
+/// **server-assigned** identifiers from vaerksted-auth, not M1's local
+/// `device_identity.device_id`. Exactly one row per install; see
+/// `DeviceCertRepository`. The vaerksted-auth session token used to obtain
+/// this cert is never persisted anywhere (design doc §6 step 3).
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct DeviceCert {
+    pub device_id: String,
+    pub identity_id: String,
+    pub public_key: String,
+    /// RFC3339 timestamp string, as returned by vaerksted-auth.
+    pub expires_at: String,
+    pub signature: String,
+}
+
+/// A queued, not-yet-confirmed-pushed local field edit
+/// (vaerksted-auth-and-sync M4, design doc §9). See
+/// `database::repositories::sync_outbox::SyncOutboxRepository` and the
+/// `sync_outbox` migration for the full lifecycle.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct SyncOutboxRow {
+    pub id: i64,
+    pub meeting_id: String,
+    pub field: String,
+    pub logical_clock: i64,
+    pub payload: String,
+    pub created_at: String,
+    pub pushed_at: Option<String>,
+}
+
+/// Per-`(meeting_id, field)` last-write-wins state (design doc §9's
+/// "per-field last-write-wins, keyed by `(device_id, logical_clock)`"). See
+/// `database::repositories::sync_field_state::SyncFieldStateRepository`.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct SyncFieldState {
+    pub meeting_id: String,
+    pub field: String,
+    pub device_id: String,
+    pub logical_clock: i64,
+}
+
+/// Single-row cursor tracking this device's own logical clock and how far
+/// it has caught up with vaerksted-sync's global `server_seq` ordering. See
+/// `database::repositories::sync_watermark::SyncWatermarkRepository`.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct SyncWatermark {
+    pub id: i64,
+    pub last_server_seq: i64,
+    pub local_logical_clock: i64,
+}

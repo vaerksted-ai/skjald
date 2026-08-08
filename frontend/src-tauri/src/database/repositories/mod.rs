@@ -1,6 +1,8 @@
 pub mod calendar;
+pub mod device_cert;
 pub mod dictation;
 pub mod dictionary;
+pub mod identity;
 pub mod local_api_settings;
 pub mod meeting;
 pub mod microsoft_calendar;
@@ -8,6 +10,9 @@ pub mod setting;
 pub mod speaker;
 pub mod speaker_embeddings;
 pub mod summary;
+pub mod sync_field_state;
+pub mod sync_outbox;
+pub mod sync_watermark;
 pub mod transcript;
 pub mod transcript_chunk;
 pub mod webhook;

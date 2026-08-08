@@ -38,4 +38,10 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
       { key: 'developer', label: 'Developer', meta: 'Webhooks & local API', path: '/settings/developer' },
     ],
   },
+  {
+    title: 'Account',
+    rows: [
+      { key: 'sync', label: 'Sync', meta: 'Link this device to a vaerksted identity', path: '/settings/sync' },
+    ],
+  },
 ];

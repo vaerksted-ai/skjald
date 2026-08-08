@@ -45,6 +45,7 @@ pub mod console_utils;
 pub mod database;
 pub mod dictation;
 pub mod dictionary;
+pub mod identity;
 pub mod meeting_detector;
 pub mod notifications;
 pub mod ollama;
@@ -58,6 +59,7 @@ pub mod meeting_markdown;
 pub mod parakeet_engine;
 pub mod state;
 pub mod summary;
+pub mod sync;
 #[cfg(test)]
 pub mod test_support;
 pub mod transcript_language_preferences;
@@ -560,6 +562,25 @@ pub fn run() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
             }
 
+            // Start the background device-cert renewal worker (vaerksted-auth-and-sync
+            // M3). Purely additive: it only ever renews or leaves in place the local
+            // `device_cert` row used to gate *sync*, never anything local-only -- see
+            // sync/renewal.rs's module doc comment for the invariant this must uphold.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                sync::renewal::spawn(app_state.db_manager.pool().clone());
+            }
+
+            // Start the sync outbox-drain worker and the persistent sync WS
+            // client (vaerksted-auth-and-sync M4). Both are purely additive and
+            // only ever gate *sync*, never local editing -- they no-op whenever
+            // there's no valid local device_cert yet, per the same hard
+            // invariant as the renewal worker above. See sync/outbox_worker.rs
+            // and sync/ws_client.rs's module doc comments.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                sync::outbox_worker::spawn(app_state.db_manager.pool().clone());
+                sync::ws_client::spawn(app_state.db_manager.pool().clone());
+            }
+
             // Reconcile any meeting left at diarization_status = running by a
             // crash or forced quit mid-diarization, so the column can never be stuck
             // forever -- mirrors the transient-file sweep above. Since the
@@ -936,6 +957,12 @@ pub fn run() {
             calendar::microsoft_commands::api_disconnect_microsoft_calendar,
             calendar::microsoft_commands::api_get_microsoft_calendar_attendee_suggestions,
             calendar::microsoft_commands::api_get_upcoming_microsoft_calendar_events,
+            // Device identity commands (vaerksted-auth-and-sync M1 -- local-only,
+            // no network calls; see identity/commands.rs)
+            identity::commands::get_device_identity,
+            // "Enable sync" commands (vaerksted-auth-and-sync M3 -- see sync/commands.rs)
+            sync::commands::enable_sync,
+            sync::commands::get_sync_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
