@@ -35,6 +35,36 @@ export const MEETING_REMINDER_ACTION_IGNORE = 'ignore';
 const FETCH_LIMIT = 20;
 
 /**
+ * Skip firing a reminder whose target time is this close to (or past) "now", rather than
+ * only filtering out exact past times. `sendNotification` -> `new window.Notification(...)`
+ * -> `plugin:notification|notify` involves a few async hops (see below), so a fire time
+ * computed as barely-in-the-future can still lose the race and reach the native side after
+ * it's technically passed, which iOS rejects with `NotificationError.pastScheduledTime`.
+ */
+const PAST_TIME_BUFFER_MS = 10_000;
+
+let unhandledRejectionListenerInstalled = false;
+
+/**
+ * `sendNotification` (`@tauri-apps/plugin-notification`) is typed as returning `void`, not a
+ * `Promise` - misleadingly, since its real implementation (`window.Notification`, injected by
+ * the plugin's `init-iife.js`) fires off an async IPC call to the native `notify` command and
+ * never exposes or awaits the resulting promise. Any native-side rejection - e.g. iOS's
+ * `NotificationError.pastScheduledTime` - therefore becomes an *unhandled promise rejection*
+ * with no way for calling code to `try/catch` it directly. This is the only way to observe
+ * those failures: a global listener, installed once.
+ */
+function installUnhandledRejectionLogger(): void {
+  if (unhandledRejectionListenerInstalled || typeof window === 'undefined') {
+    return;
+  }
+  unhandledRejectionListenerInstalled = true;
+  window.addEventListener('unhandledrejection', (event) => {
+    console.error('[calendarReminders] unhandled promise rejection (likely a native notification error):', event.reason);
+  });
+}
+
+/**
  * The real shape of the `onAction` callback payload, per `tauri-plugin-notification`'s
  * iOS `NotificationHandler.swift`: `didReceive(response:)` extracts `actionIdentifier` and
  * emits `{ actionId, inputValue, notification }`. The vendored `.d.ts` types this callback
@@ -77,6 +107,37 @@ interface PendingEvent {
   summary: string;
   start: Date;
   meetingLink: string;
+}
+
+/**
+ * Works around a real bug in `tauri-plugin-notification` v2.3.3's iOS `Schedule.at` handling
+ * (`Notification.swift`'s `handleScheduledNotification`): the `DateFormatter` it uses to parse
+ * the scheduled date string sets `dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"` with the `'Z'`
+ * quoted (a literal character to match, not a timezone marker) and never sets `.timeZone`, so
+ * it defaults to the device's *local* timezone. `Schedule.at(date)` serializes via
+ * `date.toISOString()` (always UTC), so on any device not in UTC+0 - e.g. Nutty, in CEST
+ * (UTC+2) - the UTC digits get reinterpreted as local time, silently shifting the "real" fire
+ * instant backwards by the UTC offset (2 hours in CEST), which is why every scheduled
+ * reminder came back `NotificationError.pastScheduledTime` even with minutes of true margin.
+ *
+ * The fix here: hand the buggy formatter a `Date` whose UTC-serialized digits are the
+ * *target's local wall-clock* digits, so that when it wrongly reinterprets those digits as
+ * local time, it reconstructs the correct absolute instant. Safe to remove once upstream sets
+ * `dateFormatter.timeZone = TimeZone(identifier: "UTC")` (or the app updates past whichever
+ * plugin version fixes it) - this exists purely to route around that native bug.
+ */
+function toBuggyIosScheduleDate(date: Date): Date {
+  return new Date(
+    Date.UTC(
+      date.getFullYear(),
+      date.getMonth(),
+      date.getDate(),
+      date.getHours(),
+      date.getMinutes(),
+      date.getSeconds(),
+      date.getMilliseconds()
+    )
+  );
 }
 
 async function fetchPendingEvents(): Promise<PendingEvent[]> {
@@ -131,8 +192,16 @@ function meetingReminderBody(summary: string, minutesBefore: number): string {
  * dedupe/cancel logic will need to filter by id namespace instead.
  */
 export async function scheduleCalendarReminders(): Promise<void> {
-  const settings = await notificationSettingsService.getSettings().catch(() => null);
-  if (!settings || !settings.notification_preferences.show_meeting_reminders) {
+  installUnhandledRejectionLogger();
+
+  const settings = await notificationSettingsService.getSettings().catch((error) => {
+    console.warn('[calendarReminders] failed to load notification settings:', error);
+    return null;
+  });
+  if (!settings) {
+    return;
+  }
+  if (!settings.notification_preferences.show_meeting_reminders) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
@@ -151,8 +220,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
   for (const event of events) {
     for (const minutesBefore of leadMinutes) {
       const fireAt = new Date(event.start.getTime() - minutesBefore * 60_000);
-      if (fireAt.getTime() <= now) {
-        continue; // already past - nothing to schedule
+      if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) {
+        continue;
       }
       desired.set(reminderId(event.start.getTime(), minutesBefore), {
         title: 'Meeting reminder',
@@ -163,12 +232,17 @@ export async function scheduleCalendarReminders(): Promise<void> {
     }
   }
 
-  const alreadyPending = await pending().catch(() => []);
+  const alreadyPending = await pending().catch((error) => {
+    console.warn('[calendarReminders] failed to read pending notifications:', error);
+    return [];
+  });
   const alreadyPendingIds = new Set(alreadyPending.map((n) => n.id));
 
   const stalePendingIds = alreadyPending.filter((n) => !desired.has(n.id)).map((n) => n.id);
   if (stalePendingIds.length > 0) {
-    await cancel(stalePendingIds).catch(() => {});
+    await cancel(stalePendingIds).catch((error) => {
+      console.warn('[calendarReminders] failed to cancel stale reminders:', error);
+    });
   }
 
   for (const [id, reminder] of desired) {
@@ -179,7 +253,7 @@ export async function scheduleCalendarReminders(): Promise<void> {
       id,
       title: reminder.title,
       body: reminder.body,
-      schedule: Schedule.at(reminder.fireAt),
+      schedule: Schedule.at(toBuggyIosScheduleDate(reminder.fireAt)),
       actionTypeId: MEETING_REMINDER_ACTION_TYPE_ID,
       extra: { meetingLink: reminder.meetingLink },
     });
