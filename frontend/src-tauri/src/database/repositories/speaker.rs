@@ -121,6 +121,65 @@ impl SpeakersRepository {
         Ok(total_affected)
     }
 
+    /// Speakers actually used in one meeting -- the safe match pool for reassigning
+    /// a single segment by typed name. Speakers are global (see module docs on the
+    /// table), so matching against *all* speakers here would risk silently merging
+    /// identities across unrelated meetings just because two people share a name.
+    pub async fn get_speakers_for_meeting(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<Vec<Speaker>, SqlxError> {
+        sqlx::query_as::<_, Speaker>(
+            "SELECT DISTINCT s.* FROM speakers s
+             INNER JOIN transcripts t ON t.speaker_id = s.id
+             WHERE t.meeting_id = ?",
+        )
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+    }
+
+    /// Reassigns a single transcript segment to a different speaker_id, without
+    /// touching any other segment. Unlike `assign_transcript_speakers`, this is a
+    /// one-off manual correction, not a diarization run, so it doesn't touch
+    /// `meetings.diarization_status`.
+    pub async fn reassign_transcript_speaker(
+        pool: &SqlitePool,
+        transcript_id: &str,
+        speaker_id: &str,
+    ) -> Result<bool, SqlxError> {
+        let rows_affected = sqlx::query("UPDATE transcripts SET speaker_id = ? WHERE id = ?")
+            .bind(speaker_id)
+            .bind(transcript_id)
+            .execute(pool)
+            .await?
+            .rows_affected();
+
+        Ok(rows_affected > 0)
+    }
+
+    /// Reassigns every segment in one meeting from one speaker to another --
+    /// used to merge two speakers that turn out to be the same person, rather
+    /// than ending up with two same-named speakers in the meeting.
+    pub async fn reassign_all_meeting_transcripts(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        from_speaker_id: &str,
+        to_speaker_id: &str,
+    ) -> Result<u64, SqlxError> {
+        let rows_affected = sqlx::query(
+            "UPDATE transcripts SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
+        )
+        .bind(to_speaker_id)
+        .bind(meeting_id)
+        .bind(from_speaker_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+
+        Ok(rows_affected)
+    }
+
     /// Speakers with a cached voiceprint centroid -- the candidate pool for
     /// cross-meeting voice matching. Excludes the fixed "Me" pseudo-speaker even
     /// though it's never expected to have a voiceprint -- belt-and-suspenders so
