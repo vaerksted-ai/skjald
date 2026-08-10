@@ -217,7 +217,7 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 | System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
 | `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds, but **nothing replaces them**: summarization needs a cloud LLM path and recording needs an in-process mux. |
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
-| Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
+| Dictation (live cross-app insertion) | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` and `insert_text_at_cursor` are no-ops/stub errors on iOS. An Action Button / Shortcuts "Quick Dictation to Clipboard" flow *does* work (`QuickDictationIntent.swift` + `dictation::ffi`, iOS dictation Phase 1) - it starts/stops the same `DictationSession` pipeline used elsewhere and copies the transcript to `UIPasteboard` instead of pasting at a cursor. True live insertion into another app while typing would need a custom keyboard extension (a second Xcode extension target running STT under that extension's tight memory ceiling) - deliberately deferred, not yet built. |
 
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
@@ -291,7 +291,7 @@ any submission.
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
   but see the next entry first, because that also discards four hand-edits.
-- **`gen/apple/project.yml` carries four LOCAL MODIFICATIONS** (all marked in the file), and
+- **`gen/apple/project.yml` carries six LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -311,6 +311,17 @@ any submission.
      written, and iOS shows the blank default icon. Neither `tauri ios init` nor
      xcodegen sets it. The build succeeds either way, so the only symptom is a
      missing icon - verify with `ls <app>/Assets.car` after a build.
+  5. `packages.TauriPluginWebAuth`, wiring the in-house `tauri-plugin-web-auth` Swift package
+     (`frontend/src-tauri/plugins/tauri-plugin-web-auth/ios`) in as a local SPM dependency -
+     normally auto-discovered by `tauri ios init` from the plugin's Cargo dependency graph,
+     hand-added here since this file is hand-maintained instead.
+  6. `SWIFT_VERSION` / `SWIFT_OBJC_BRIDGING_HEADER` (pointing at
+     `Sources/skjald/skjald_iOS-Bridging-Header.h`), added for the Action Button "Quick
+     Dictation to Clipboard" App Intent (`QuickDictationIntent.swift`) to call the plain-C
+     FFI in `Sources/skjald/bindings/dictation_ffi.h`
+     (`frontend/src-tauri/src/dictation/ffi.rs`). Deliberately a separate header from
+     `bindings.h`: that one C++-namespaces its declarations (`namespace ffi { extern "C"
+     {...} }`), which a Swift bridging header - compiled as plain C/Objective-C - cannot parse.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

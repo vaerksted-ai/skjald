@@ -188,6 +188,62 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
     let _ = app.emit("dictation-transcribing-changed", false);
 }
 
+/// iOS-only: start/stop pair backing the Action Button "Quick Dictation to Clipboard"
+/// App Intent (see `dictation::ffi`). Unlike `on_hotkey_pressed`/`on_hotkey_released`, these
+/// return the transcript directly to the caller instead of pasting at a cursor - iOS has no
+/// cross-app text insertion, so the caller (Swift) writes the result to `UIPasteboard` itself.
+/// Share `DICTATION_SESSION`/`STARTING_SESSION` with the hotkey path so the two can never
+/// race into two concurrent sessions.
+#[cfg(target_os = "ios")]
+pub(crate) async fn quick_dictation_start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    if DICTATION_SESSION.lock().unwrap().is_some() {
+        return Err("Dictation session already active".to_string());
+    }
+    if STARTING_SESSION.swap(true, Ordering::SeqCst) {
+        return Err("Dictation session already starting".to_string());
+    }
+
+    match DictationSession::start(&app).await {
+        Ok(session) => {
+            *DICTATION_SESSION.lock().unwrap() = Some(session);
+            STARTING_SESSION.store(false, Ordering::SeqCst);
+            info!("Dictation: quick dictation started");
+            Ok(())
+        }
+        Err(e) => {
+            STARTING_SESSION.store(false, Ordering::SeqCst);
+            error!("Dictation: failed to start quick dictation session: {}", e);
+            Err(e.to_string())
+        }
+    }
+}
+
+/// iOS-only counterpart to `quick_dictation_start`. See its doc comment.
+#[cfg(target_os = "ios")]
+pub(crate) async fn quick_dictation_stop<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let session = { DICTATION_SESSION.lock().unwrap().take() };
+    let Some(session) = session else {
+        return Err("No active dictation session".to_string());
+    };
+
+    let elapsed_ms = session.elapsed_ms();
+    match session.stop(&app).await {
+        Ok(text) if !text.is_empty() => {
+            info!("Dictation: quick dictation transcribed {} chars", text.chars().count());
+            save_dictation_history(&app, text.clone(), elapsed_ms).await;
+            Ok(text)
+        }
+        Ok(_) => {
+            info!("Dictation: no speech detected, nothing to return");
+            Ok(String::new())
+        }
+        Err(e) => {
+            error!("Dictation: quick dictation transcription failed: {}", e);
+            Err(e.to_string())
+        }
+    }
+}
+
 /// Thin wrapper so the HUD's mic icon can start a dictation session with a click,
 /// in addition to the existing global hotkey. Delegates straight to `on_hotkey_pressed`,
 /// so it shares the same `DICTATION_SESSION`/`STARTING_SESSION` guards - a click that

@@ -101,6 +101,12 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # LOCAL MODIFICATION: needed for QuickDictationIntent.swift (the Action Button /
+        # Shortcuts "Quick Dictation to Clipboard" App Intent, iOS dictation Phase 1) to call
+        # the plain-C FFI declared in Sources/skjald/bindings/dictation_ffi.h. Not part of
+        # `bindings.h`/main.mm's ObjC++ world - see that header's own comment for why.
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/skjald/skjald_iOS-Bridging-Header.h
       groups: [app]
     dependencies:
       - framework: libapp.a

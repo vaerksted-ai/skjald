@@ -1,4 +1,6 @@
 pub mod commands;
+#[cfg(target_os = "ios")]
+pub mod ffi;
 pub mod hud;
 pub mod native_hotkey;
 pub mod preferences;

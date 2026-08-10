@@ -554,12 +554,20 @@ pub fn run() {
                 log::warn!("Failed to resolve resource directory for templates");
             }
 
-            // Create the dictation HUD window and register the push-to-talk shortcut.
-            // Dictation (global hotkey + HUD + simulated paste into other apps) is a
-            // desktop-only feature - no equivalent on iOS's sandboxed, single-foreground-app
-            // model.
-            #[cfg(not(target_os = "ios"))]
+            // Create the dictation HUD window and register the push-to-talk shortcut. The
+            // global hotkey and HUD have no equivalent on iOS's sandboxed, single-foreground-app
+            // model, but `init` still needs to run there too: it seeds `DICTATION_LANGUAGE`
+            // (`commands::seed_dictation_language`), which the Action Button quick-dictation
+            // path (`dictation::ffi`) relies on for transcription language/dictionary hints.
+            // `hud::create_hud_window` and `native_hotkey::install` are both no-ops/harmless
+            // fallbacks on iOS already, so this is safe to call unconditionally.
             dictation::init(&_app.handle());
+
+            // Hand the Action Button "Quick Dictation to Clipboard" App Intent
+            // (QuickDictationIntent.swift) a way to reach this AppHandle without going through
+            // the webview JS bridge - see `dictation::ffi`.
+            #[cfg(target_os = "ios")]
+            dictation::ffi::set_app_handle(_app.handle().clone());
 
             // Apply startup-time effects for general app preferences (HUD idle visibility,
             // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
