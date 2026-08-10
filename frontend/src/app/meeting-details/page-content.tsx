@@ -14,6 +14,7 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { Check, Loader2 } from 'lucide-react';
 
 // Custom hooks
+import { useSaveStatus } from '@/hooks/useSaveStatus';
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
 import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGeneration';
 import { useSummaryLanguage } from '@/hooks/meeting-details/useSummaryLanguage';
@@ -149,6 +150,12 @@ export default function PageContent({
     || summaryGeneration.summaryStatus === 'summarizing'
     || summaryGeneration.summaryStatus === 'regenerating';
 
+  const summarySaveStatus = useSaveStatus(
+    meetingData.isTitleDirty || isSummaryDirty,
+    meetingData.isTitleSaving || isSummarySaving
+  );
+  const transcriptSaveStatus = useSaveStatus(isTranscriptDirty, isTranscriptSaving);
+
   // Track page view
   useEffect(() => {
     Analytics.trackPageView('meeting_details');
@@ -222,25 +229,20 @@ export default function PageContent({
                 />
               )}
               {!isSummaryLoading && (() => {
-                const isTranscriptTab = activeTab === 'transcript';
-                const isDirty = isTranscriptTab
-                  ? isTranscriptDirty
-                  : (meetingData.isTitleDirty || isSummaryDirty);
-                const isSaving = isTranscriptTab
-                  ? isTranscriptSaving
-                  : (meetingData.isTitleSaving || isSummarySaving);
+                const status = activeTab === 'transcript' ? transcriptSaveStatus : summarySaveStatus;
+                if (status === 'idle') return null;
 
                 return (
                   <div
                     className="flex items-center gap-1.5 px-2 text-[12px] font-medium text-muted-foreground"
                     aria-live="polite"
                   >
-                    {isSaving ? (
+                    {status === 'saving' ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         <span>Saving…</span>
                       </>
-                    ) : isDirty ? (
+                    ) : status === 'unsaved' ? (
                       <span>Unsaved changes</span>
                     ) : (
                       <>
@@ -302,7 +304,11 @@ export default function PageContent({
               getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
             />
           </TabsContent>
-          <TabsContent value="transcript" className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden">
+          <TabsContent
+            value="transcript"
+            forceMount
+            className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+          >
             <TranscriptPanel
               ref={transcriptPanelRef}
               meetingId={meeting.id}

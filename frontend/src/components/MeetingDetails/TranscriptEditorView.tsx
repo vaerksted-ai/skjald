@@ -78,10 +78,23 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
   const originalTextById = useRef<Map<string, string>>(new Map());
   const originalPrefixById = useRef<Map<string, string>>(new Map());
   const isContentLoaded = useRef(false);
+  const isDirtyRef = useRef(false);
 
   const initialContent = useMemo(() => segmentsToBlocks(transcripts), [transcripts]);
 
   useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    // `transcripts` can change for reasons unrelated to this editor's own saves
+    // (e.g. a speaker rename applied elsewhere). Rebasing onto it while the user
+    // has unsaved local edits would silently clear isDirty and drop the pending
+    // debounced save, so skip until those edits are saved.
+    if (isDirtyRef.current) {
+      return;
+    }
+
     originalTextById.current = new Map(transcripts.map(t => [t.id, t.text]));
     originalPrefixById.current = new Map(transcripts.map(t => [t.id, segmentPrefix(t)]));
     isContentLoaded.current = false;
@@ -121,12 +134,18 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
       })
       .filter(u => u.text !== originalTextById.current.get(u.id));
 
-    if (updates.length > 0) {
-      await onSaveSegments(updates);
-      updates.forEach(u => originalTextById.current.set(u.id, u.text));
+    if (updates.length === 0) {
+      setIsDirty(false);
+      return;
     }
 
-    setIsDirty(false);
+    try {
+      await onSaveSegments(updates);
+      updates.forEach(u => originalTextById.current.set(u.id, u.text));
+      setIsDirty(false);
+    } catch {
+      // Keep isDirty true so the debounced save retries on the next edit/flush.
+    }
   }, [isDirty, currentBlocks, onSaveSegments]);
 
   const debouncedSave = useDebouncedCallback(handleSave, {

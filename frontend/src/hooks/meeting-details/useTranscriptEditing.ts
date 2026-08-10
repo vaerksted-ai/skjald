@@ -61,6 +61,7 @@ export function useTranscriptEditing({ meetingId, onRefetchTranscripts }: UseTra
     } catch (error) {
       console.error('❌ Failed to save transcript edits:', error);
       toast.error('Failed to save transcript');
+      throw error;
     } finally {
       setIsSaving(false);
     }
