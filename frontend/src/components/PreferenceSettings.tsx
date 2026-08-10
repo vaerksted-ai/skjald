@@ -2,12 +2,11 @@
 
 import { useEffect, useState, useRef } from "react"
 import { Switch } from "./ui/switch"
-import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import { enable as enableAutostart, disable as disableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart"
 import Analytics from "@/lib/analytics"
 import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
-import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
+import { useConfig } from "@/contexts/ConfigContext"
 import { usePlatform } from "@/hooks/usePlatform"
 import { SettingsGroup, SettingsRow } from "./settings/SettingsGroup"
 
@@ -30,9 +29,6 @@ export function PreferenceSettings() {
     toggleIsAutoSummary,
   } = useConfig();
 
-  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
-  const [isInitialLoad, setIsInitialLoad] = useState(true);
-  const [previousNotificationsEnabled, setPreviousNotificationsEnabled] = useState<boolean | null>(null);
   const hasTrackedViewRef = useRef(false);
 
   const platform = usePlatform();
@@ -50,83 +46,12 @@ export function PreferenceSettings() {
   // Track preferences viewed analytics on every tab visit (once per mount)
   useEffect(() => {
     if (hasTrackedViewRef.current) return;
-
-    const trackPreferencesViewed = async () => {
-      // Wait for notification settings to be available (either from cache or after loading)
-      if (notificationSettings) {
-        await Analytics.track('preferences_viewed', {
-          notifications_enabled: notificationSettings.notification_preferences.show_recording_started ? 'true' : 'false'
-        });
-        hasTrackedViewRef.current = true;
-      } else if (!isLoadingPreferences) {
-        // If not loading and no settings available, track with default value
-        await Analytics.track('preferences_viewed', {
-          notifications_enabled: 'false'
-        });
-        hasTrackedViewRef.current = true;
-      }
-    };
-
-    trackPreferencesViewed();
-  }, [notificationSettings, isLoadingPreferences]);
-
-  // Update notificationsEnabled when notificationSettings are loaded from global state
-  useEffect(() => {
-    if (notificationSettings) {
-      // Notification enabled means both started and stopped notifications are enabled
-      const enabled =
-        notificationSettings.notification_preferences.show_recording_started &&
-        notificationSettings.notification_preferences.show_recording_stopped;
-      setNotificationsEnabled(enabled);
-      if (isInitialLoad) {
-        setPreviousNotificationsEnabled(enabled);
-        setIsInitialLoad(false);
-      }
-    } else if (!isLoadingPreferences) {
-      // If not loading and no settings, use default
-      setNotificationsEnabled(true);
-      if (isInitialLoad) {
-        setPreviousNotificationsEnabled(true);
-        setIsInitialLoad(false);
-      }
+    // Wait for preferences to be available (either from cache or after loading)
+    if (notificationSettings || !isLoadingPreferences) {
+      Analytics.track('preferences_viewed', {});
+      hasTrackedViewRef.current = true;
     }
-  }, [notificationSettings, isLoadingPreferences, isInitialLoad])
-
-  useEffect(() => {
-    // Skip update on initial load or if value hasn't actually changed
-    if (isInitialLoad || notificationsEnabled === null || notificationsEnabled === previousNotificationsEnabled) return;
-    if (!notificationSettings) return;
-
-    const handleUpdateNotificationSettings = async () => {
-      console.log("Updating notification settings to:", notificationsEnabled);
-
-      try {
-        // Update the notification preferences
-        const updatedSettings: NotificationSettings = {
-          ...notificationSettings,
-          notification_preferences: {
-            ...notificationSettings.notification_preferences,
-            show_recording_started: notificationsEnabled,
-            show_recording_stopped: notificationsEnabled,
-          }
-        };
-
-        console.log("Calling updateNotificationSettings with:", updatedSettings);
-        await updateNotificationSettings(updatedSettings);
-        setPreviousNotificationsEnabled(notificationsEnabled);
-        console.log("Successfully updated notification settings to:", notificationsEnabled);
-
-        // Track notification preference change - only fires when user manually toggles
-        await Analytics.track('notification_settings_changed', {
-          notifications_enabled: notificationsEnabled.toString()
-        });
-      } catch (error) {
-        console.error('Failed to update notification settings:', error);
-      }
-    };
-
-    handleUpdateNotificationSettings();
-  }, [notificationsEnabled, notificationSettings, isInitialLoad, previousNotificationsEnabled, updateNotificationSettings])
+  }, [notificationSettings, isLoadingPreferences]);
 
   // Load app preferences, and sync the "launch at startup" toggle with the real OS state
   // (rather than just trusting the stored preference) since the user could have changed it
@@ -194,55 +119,29 @@ export function PreferenceSettings() {
     }
   };
 
+  // "Meeting reminders" is a single user-facing toggle over two independent backend
+  // signals (calendar-time polling and in-app window detection) that both resolve to
+  // the same thing from the user's perspective: a one-click Record notification when
+  // a meeting starts. Flipping it sets both flags together.
   const handleMeetingRemindersChange = async (checked: boolean) => {
-    if (!notificationSettings) return;
-    try {
-      await updateNotificationSettings({
-        ...notificationSettings,
-        notification_preferences: {
-          ...notificationSettings.notification_preferences,
-          show_meeting_reminders: checked,
-        },
-      });
-      await Analytics.trackSettingsChanged('show_meeting_reminders', checked.toString());
-    } catch (error) {
-      console.error('Failed to update meeting reminders setting:', error);
-    }
-  };
-
-  const handleAutoDetectMeetingsChange = async (checked: boolean) => {
-    if (!appPreferences) return;
-    const previous = appPreferences;
+    if (!notificationSettings || !appPreferences) return;
+    const previousAppPreferences = appPreferences;
     setAppPreferences({ ...appPreferences, auto_detect_meetings: checked });
     try {
-      await invoke('set_auto_detect_meetings', { enabled: checked });
-      await Analytics.trackSettingsChanged('auto_detect_meetings', checked.toString());
+      await Promise.all([
+        updateNotificationSettings({
+          ...notificationSettings,
+          notification_preferences: {
+            ...notificationSettings.notification_preferences,
+            show_meeting_reminders: checked,
+          },
+        }),
+        invoke('set_auto_detect_meetings', { enabled: checked }),
+      ]);
+      await Analytics.trackSettingsChanged('meeting_reminders', checked.toString());
     } catch (error) {
-      console.error('Failed to update auto-detect meetings setting:', error);
-      setAppPreferences(previous);
-    }
-  };
-
-  const handleOpenFolder = async (folderType: 'database' | 'models' | 'recordings') => {
-    try {
-      switch (folderType) {
-        case 'database':
-          await invoke('open_database_folder');
-          break;
-        case 'models':
-          await invoke('open_models_folder');
-          break;
-        case 'recordings':
-          await invoke('open_recordings_folder');
-          break;
-      }
-
-      // Track storage folder access
-      await Analytics.track('storage_folder_opened', {
-        folder_type: folderType
-      });
-    } catch (error) {
-      console.error(`Failed to open ${folderType} folder:`, error);
+      console.error('Failed to update meeting reminders setting:', error);
+      setAppPreferences(previousAppPreferences);
     }
   };
 
@@ -251,30 +150,17 @@ export function PreferenceSettings() {
     return <div className="max-w-2xl mx-auto p-6">Loading Preferences...</div>
   }
 
-  // Show loading if notificationsEnabled hasn't been determined yet
-  if (notificationsEnabled === null && !isLoadingPreferences) {
-    return <div className="max-w-2xl mx-auto p-6">Loading Preferences...</div>
-  }
-
-  // Ensure we have a boolean value for the Switch component
-  const notificationsEnabledValue = notificationsEnabled ?? false;
-
   return (
     <div className="space-y-8">
       <SettingsGroup title="Notifications">
         <SettingsRow
-          title="Meeting notifications"
-          description="Notify when a meeting starts and stops recording"
-          control={<Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />}
-        />
-        <SettingsRow
-          title="Calendar meeting reminders"
-          description="Get a notification with a one-click Record button before meetings on your connected Google or Microsoft calendar"
+          title="Meeting reminders"
+          description="Get a notification with a one-click Record button when a meeting starts, whether that's on your connected calendar or when you join Zoom, Google Meet, or Microsoft Teams"
           control={
             <Switch
-              checked={notificationSettings?.notification_preferences.show_meeting_reminders ?? false}
+              checked={(notificationSettings?.notification_preferences.show_meeting_reminders ?? false) || (appPreferences?.auto_detect_meetings ?? false)}
               onCheckedChange={handleMeetingRemindersChange}
-              disabled={!notificationSettings}
+              disabled={!notificationSettings || !appPreferences}
             />
           }
         />
@@ -315,38 +201,7 @@ export function PreferenceSettings() {
             />
           }
         />
-        <SettingsRow
-          title="Auto-detect meetings"
-          description="Get a notification with a one-click Record button when you join Zoom, Google Meet, or Microsoft Teams"
-          control={
-            <Switch
-              checked={appPreferences?.auto_detect_meetings ?? false}
-              onCheckedChange={handleAutoDetectMeetingsChange}
-              disabled={!appPreferences}
-            />
-          }
-        />
       </SettingsGroup>
-
-      <div className="space-y-3">
-        <SettingsGroup title="Data storage" description="View and access where Skjald stores your data">
-          <SettingsRow title="Meeting recordings" align="start">
-            <div className="text-xs text-muted-foreground font-mono break-all mb-3">
-              {storageLocations?.recordings || 'Loading...'}
-            </div>
-            <button
-              onClick={() => handleOpenFolder('recordings')}
-              className="flex items-center gap-2 px-3 py-1.5 text-sm border border-border rounded-md hover:bg-muted transition-colors bg-background"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Open Folder
-            </button>
-          </SettingsRow>
-        </SettingsGroup>
-        <p className="text-xs text-muted-foreground">
-          Database and models are stored together in your application data directory for unified management.
-        </p>
-      </div>
 
       <AnalyticsConsentSwitch />
     </div>

@@ -37,12 +37,6 @@ pub struct NotificationSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationPreferences {
-    /// Show recording started notifications
-    pub show_recording_started: bool,
-
-    /// Show recording stopped notifications
-    pub show_recording_stopped: bool,
-
     /// Show recording paused notifications
     pub show_recording_paused: bool,
 
@@ -81,8 +75,6 @@ impl Default for NotificationSettings {
 impl Default for NotificationPreferences {
     fn default() -> Self {
         Self {
-            show_recording_started: false,
-            show_recording_stopped: false,
             show_recording_paused: true,
             show_recording_resumed: true,
             show_transcription_complete: true,

@@ -97,32 +97,6 @@ impl<R: Runtime> NotificationManager<R> {
         self.system_handler.show_notification(notification).await
     }
 
-    /// Show a recording started notification
-    pub async fn show_recording_started(&self, meeting_name: Option<String>) -> Result<()> {
-        let settings = self.settings.read().await;
-        log_info!("🔔 Checking notification settings - show_recording_started: {}", settings.notification_preferences.show_recording_started);
-
-        if !settings.notification_preferences.show_recording_started {
-            log_info!("🚫 Recording started notification is disabled, skipping");
-            return Ok(());
-        }
-
-        log_info!("✅ Recording started notification is enabled, showing notification");
-        let notification = Notification::recording_started(meeting_name);
-        self.show_notification(notification).await
-    }
-
-    /// Show a recording stopped notification
-    pub async fn show_recording_stopped(&self) -> Result<()> {
-        let settings = self.settings.read().await;
-        if !settings.notification_preferences.show_recording_stopped {
-            return Ok(());
-        }
-
-        let notification = Notification::recording_stopped();
-        self.show_notification(notification).await
-    }
-
     /// Show a recording paused notification
     pub async fn show_recording_paused(&self) -> Result<()> {
         let settings = self.settings.read().await;
@@ -196,9 +170,7 @@ impl<R: Runtime> NotificationManager<R> {
 
     /// Update notification settings
     pub async fn update_settings(&self, new_settings: NotificationSettings) -> Result<()> {
-        log_info!("📝 Updating notification settings:");
-        log_info!("   show_recording_started: {}", new_settings.notification_preferences.show_recording_started);
-        log_info!("   show_recording_stopped: {}", new_settings.notification_preferences.show_recording_stopped);
+        log_info!("📝 Updating notification settings");
 
         // Validate settings
         crate::notifications::settings::validate_settings(&new_settings)?;
@@ -293,8 +265,6 @@ impl<R: Runtime> NotificationManager<R> {
 
         // Check notification type specific settings
         match &notification.notification_type {
-            NotificationType::RecordingStarted => settings.notification_preferences.show_recording_started,
-            NotificationType::RecordingStopped => settings.notification_preferences.show_recording_stopped,
             NotificationType::RecordingPaused => settings.notification_preferences.show_recording_paused,
             NotificationType::RecordingResumed => settings.notification_preferences.show_recording_resumed,
             NotificationType::TranscriptionComplete => settings.notification_preferences.show_transcription_complete,
@@ -323,7 +293,6 @@ impl<R: Runtime> NotificationManager<R> {
             system_permission_granted: settings.system_permission_granted,
             manual_dnd_active: settings.manual_dnd_mode,
             system_dnd_active: self.get_system_dnd_status().await,
-            recording_notifications_enabled: settings.notification_preferences.show_recording_started,
             meeting_reminders_enabled: settings.notification_preferences.show_meeting_reminders,
         }
     }
@@ -336,6 +305,5 @@ pub struct NotificationStats {
     pub system_permission_granted: bool,
     pub manual_dnd_active: bool,
     pub system_dnd_active: bool,
-    pub recording_notifications_enabled: bool,
     pub meeting_reminders_enabled: bool,
 }

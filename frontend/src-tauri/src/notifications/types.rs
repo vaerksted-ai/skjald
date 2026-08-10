@@ -15,8 +15,6 @@ pub struct Notification {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum NotificationType {
-    RecordingStarted,
-    RecordingStopped,
     RecordingPaused,
     RecordingResumed,
     TranscriptionComplete,
@@ -113,27 +111,6 @@ impl Default for NotificationTimeout {
 
 // Helper functions for creating common notifications
 impl Notification {
-    pub fn recording_started(meeting_name: Option<String>) -> Self {
-        let body = match meeting_name {
-            Some(name) => format!("Recording started for meeting: {}", name),
-            None => "Recording has started. Please inform others in the meeting that you are recording.".to_string(),
-        };
-
-        Notification::new("Skjald", body, NotificationType::RecordingStarted)
-            .with_priority(NotificationPriority::High)
-            .with_timeout(NotificationTimeout::Seconds(5))
-    }
-
-    pub fn recording_stopped() -> Self {
-        Notification::new(
-            "Skjald",
-            "Recording has been stopped and saved",
-            NotificationType::RecordingStopped
-        )
-        .with_priority(NotificationPriority::Normal)
-        .with_timeout(NotificationTimeout::Seconds(3))
-    }
-
     pub fn recording_paused() -> Self {
         Notification::new(
             "Skjald",

@@ -30,8 +30,6 @@ export interface NotificationSettings {
   consent_given: boolean;
   manual_dnd_mode: boolean;
   notification_preferences: {
-    show_recording_started: boolean;
-    show_recording_stopped: boolean;
     show_recording_paused: boolean;
     show_recording_resumed: boolean;
     show_transcription_complete: boolean;
