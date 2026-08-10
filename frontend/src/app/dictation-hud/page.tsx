@@ -13,7 +13,7 @@ interface DictationAudioLevel {
   peak: number
 }
 
-interface DictationPreferences {
+interface TranscriptLanguagePreferences {
   default_language: string
   quick_select_languages: string[]
 }
@@ -58,10 +58,12 @@ export default function DictationHudPage() {
 
   const isListening = state === 'listening' || state === 'listening-handsfree'
   const isIdleBranch = state === 'idle'
-  // The default language is always offered alongside the quick-select list (deduplicated)
-  // so a user who picks something else can still switch back to it from the HUD.
+  // The default language is always offered alongside the quick-select list (deduplicated,
+  // and excluding 'auto' since that's already the unconditional first entry below - the
+  // shared Language settings' default can itself be 'auto') so a user who picks something
+  // else can still switch back to it from the HUD.
   const extraLanguageCodes = [defaultLanguage, ...quickSelectLanguages].filter(
-    (code, index, all) => code && all.indexOf(code) === index
+    (code, index, all) => code && code !== 'auto' && all.indexOf(code) === index
   )
   const pickerOptions = [
     { code: 'auto', name: 'Auto-detect' },
@@ -111,12 +113,15 @@ export default function DictationHudPage() {
   // The `/dictation-hud` route is excluded from `ConfigProvider`/`MainAppShell` (it's a
   // separate always-on-top window, not part of the main app's React tree), so it can't
   // read `useConfig()` - load the quick-select list and the last-picked language
-  // ourselves, then push that language to the Rust runtime once at startup.
+  // ourselves, then push that language to the Rust runtime once at startup. Dictation's
+  // default/quick-select languages now come from the same Language settings page as
+  // transcription and summaries (`transcript_language_preferences`), not a dictation-only
+  // preference.
   useEffect(() => {
     let cancelled = false
     void (async () => {
       try {
-        const prefs = await invoke<DictationPreferences>('get_dictation_preferences')
+        const prefs = await invoke<TranscriptLanguagePreferences>('get_transcript_language_preferences')
         if (cancelled) return
         setDefaultLanguage(prefs.default_language)
         setQuickSelectLanguages(prefs.quick_select_languages)
@@ -146,10 +151,11 @@ export default function DictationHudPage() {
   }, [])
 
   // The HUD window is created once at startup and only shown/hidden thereafter (see
-  // hud.rs), so it never remounts to pick up quick-select changes made later in
-  // Settings - listen for the live push from `set_dictation_quick_select_languages`.
+  // hud.rs), so it never remounts to pick up quick-select changes made later in the
+  // Language settings page - listen for the live push from
+  // `set_transcript_quick_select_languages`.
   useEffect(() => {
-    const unlisten = listen<string[]>('dictation-quick-select-languages-changed', (event) => {
+    const unlisten = listen<string[]>('transcript-quick-select-languages-changed', (event) => {
       setQuickSelectLanguages(event.payload)
     })
 
@@ -159,7 +165,7 @@ export default function DictationHudPage() {
   }, [])
 
   useEffect(() => {
-    const unlisten = listen<string>('dictation-default-language-changed', (event) => {
+    const unlisten = listen<string>('transcript-default-language-changed', (event) => {
       setDefaultLanguage(event.payload)
     })
 
@@ -169,7 +175,7 @@ export default function DictationHudPage() {
   }, [])
 
   // `always_show_hud` lives in the separate `AppPreferences` struct (not the
-  // `DictationPreferences` fetched above), and this window is never remounted, so fetch it
+  // `TranscriptLanguagePreferences` fetched above), and this window is never remounted, so fetch it
   // once at startup and then listen for live pushes (see `app_preferences::set_always_show_hud`)
   // in case it's toggled mid-meeting - it directly feeds `meetingPinned` below.
   useEffect(() => {

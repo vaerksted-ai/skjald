@@ -6,9 +6,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useIsLinux, usePlatform } from '@/hooks/usePlatform';
-import { WHISPER_LANGUAGES, sortLanguagesWithPriority } from '@/components/LanguageSelection';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
 
 interface AppPreferences {
@@ -29,8 +27,6 @@ interface DictationPreferences {
   handsfree_shortcut: KeyChord;
   fallback_shortcut: string;
   migrated_from_legacy: string | null;
-  default_language: string;
-  quick_select_languages: string[];
 }
 
 type Backend = 'native' | 'fallback';
@@ -49,14 +45,6 @@ interface CaptureUpdatePayload {
 function formatChord(chord: KeyChord | string[]): string {
   const keys = Array.isArray(chord) ? chord : chord.keys;
   return keys.length ? keys.join(' + ') : '—';
-}
-
-// English and Danish are pinned to the top of the dictation language dropdowns (ahead of
-// alphabetical order) since they're this app's most common languages.
-const PRIORITY_LANGUAGE_CODES = ['en', 'da'];
-
-function sortLanguagesAlphabetically<T extends { code: string; name: string }>(languages: T[]): T[] {
-  return sortLanguagesWithPriority(languages, PRIORITY_LANGUAGE_CODES);
 }
 
 // ---- Legacy accelerator capture, kept only for the degraded-mode fallback shortcut. ----
@@ -133,7 +121,6 @@ export function DictationSettings() {
   const fallbackCaptureRef = useRef(false);
 
   const [appPrefs, setAppPrefs] = useState<AppPreferences | null>(null);
-  const [addLanguageValue, setAddLanguageValue] = useState('');
 
   const refresh = useCallback(async () => {
     const [nextPrefs, nextStatus] = await Promise.all([
@@ -185,26 +172,6 @@ export function DictationSettings() {
       }
     },
     [appPrefs]
-  );
-
-  const updateDictationLanguages = useCallback(
-    async (patch: Partial<Pick<DictationPreferences, 'default_language' | 'quick_select_languages'>>) => {
-      if (!prefs) return;
-      const previous = prefs;
-      setPrefs({ ...prefs, ...patch });
-      try {
-        if (patch.default_language !== undefined) {
-          await invoke('set_dictation_default_language', { language: patch.default_language });
-        }
-        if (patch.quick_select_languages !== undefined) {
-          await invoke('set_dictation_quick_select_languages', { languages: patch.quick_select_languages });
-        }
-      } catch (error) {
-        console.error('Failed to update dictation language preferences:', error);
-        setPrefs(previous);
-      }
-    },
-    [prefs]
   );
 
   const cancelCapture = useCallback((reason: string) => {
@@ -371,15 +338,6 @@ export function DictationSettings() {
 
   const isFallback = status.backend === 'fallback';
 
-  const selectableLanguages = sortLanguagesAlphabetically(
-    WHISPER_LANGUAGES.filter((lang) => lang.code !== 'auto' && lang.code !== 'auto-translate')
-  );
-  const addableLanguages = selectableLanguages.filter(
-    (lang) => lang.code !== prefs.default_language && !prefs.quick_select_languages.includes(lang.code)
-  );
-  const languageName = (code: string) =>
-    selectableLanguages.find((lang) => lang.code === code)?.name || code;
-
   return (
     <div className="space-y-8">
       <div>
@@ -391,90 +349,6 @@ export function DictationSettings() {
           cursor in whichever app is focused.
         </p>
       </div>
-
-      <SettingsGroup
-        title="Dictation language"
-        description="The language dictation starts with, plus any quick-select languages you can switch to from the dictation bar's globe icon. Auto-detect is always available there regardless of this list."
-      >
-        <SettingsRow title="Default language" align="start">
-          <Select
-            value={prefs.default_language}
-            onValueChange={(value) => updateDictationLanguages({ default_language: value })}
-          >
-            <SelectTrigger id="dictation-default-language" className="w-full max-w-xs bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="max-h-64 overflow-y-auto">
-              {selectableLanguages.map((lang) => (
-                <SelectItem key={lang.code} value={lang.code}>
-                  {lang.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingsRow>
-
-        <SettingsRow title="Quick-select languages" align="start">
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            {prefs.quick_select_languages.length === 0 && (
-              <span className="text-sm text-muted-foreground">None added yet</span>
-            )}
-            {prefs.quick_select_languages.map((code) => (
-              <span
-                key={code}
-                className="inline-flex items-center rounded-full border bg-card border-border text-foreground text-sm overflow-hidden"
-              >
-                <span className="pl-3 pr-1 py-1">{languageName(code)}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${languageName(code)}`}
-                  onClick={() =>
-                    updateDictationLanguages({
-                      quick_select_languages: prefs.quick_select_languages.filter((c) => c !== code),
-                    })
-                  }
-                  className="pr-2.5 pl-0.5 py-1 leading-none text-muted-foreground hover:text-foreground"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Select
-              value={addLanguageValue || undefined}
-              onValueChange={(value) => setAddLanguageValue(value)}
-              disabled={addableLanguages.length === 0}
-            >
-              <SelectTrigger className="w-48 bg-background">
-                <SelectValue placeholder="Add a language…" />
-              </SelectTrigger>
-              <SelectContent className="max-h-64 overflow-y-auto">
-                {addableLanguages.map((lang) => (
-                  <SelectItem key={lang.code} value={lang.code}>
-                    {lang.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <button
-              type="button"
-              disabled={!addLanguageValue}
-              onClick={() => {
-                if (!addLanguageValue) return;
-                updateDictationLanguages({
-                  quick_select_languages: [...prefs.quick_select_languages, addLanguageValue],
-                });
-                setAddLanguageValue('');
-              }}
-              className="px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors disabled:opacity-50 bg-background"
-            >
-              Add
-            </button>
-          </div>
-        </SettingsRow>
-      </SettingsGroup>
 
       {!migrationDismissed && prefs.migrated_from_legacy && (
         <Alert className="border-blue-200 bg-blue-50">
@@ -621,8 +495,26 @@ export function DictationSettings() {
       </SettingsGroup>
 
       <p className="text-xs text-muted-foreground">
-        Dictation reuses whichever Whisper model is currently selected under the
-        Transcription tab - no separate model to configure here.
+        Dictation reuses whichever model is currently selected on the{' '}
+        <button
+          type="button"
+          onClick={() => router.push('/settings/models')}
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Models tab
+        </button>
+        {' '}- no separate model to configure here.
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Dictation's default and quick-select languages are set on the{' '}
+        <button
+          type="button"
+          onClick={() => router.push('/settings/language')}
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Language tab
+        </button>
+        , shared with transcription and summaries.
       </p>
     </div>
   );

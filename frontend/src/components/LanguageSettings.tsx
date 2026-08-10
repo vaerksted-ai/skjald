@@ -24,15 +24,16 @@ function languageName(code: string): string {
 }
 
 /**
- * One default-language + quick-select picker shared by transcription and summary
- * generation, since both settings previously duplicated the same "default + quick
- * picks" shape. This writes through to both underlying stores - the Tauri-backed
- * transcript_language_preferences (source of truth, shown here) and the localStorage-
- * backed summary pinned/recents (kept in lockstep via useRecentLanguages) - so the
- * per-meeting summary language picker and the record-button language picker both see
- * the same choices. Left untouched: per-meeting Summary Language overrides, and
- * summary's "Auto" behavior (still detects language from transcript content rather
- * than deferring to this default).
+ * One default-language + quick-select picker shared by transcription, summary
+ * generation, and dictation, since these settings previously duplicated the same
+ * "default + quick picks" shape in up to three places. This writes through to both
+ * underlying stores - the Tauri-backed transcript_language_preferences (source of
+ * truth, shown here, and also what dictation now reads) and the localStorage-backed
+ * summary pinned/recents (kept in lockstep via useRecentLanguages) - so the
+ * per-meeting summary language picker, the record-button language picker, and the
+ * dictation HUD's globe picker all see the same choices. Left untouched: per-meeting
+ * Summary Language overrides, and summary's "Auto" behavior (still detects language
+ * from transcript content rather than deferring to this default).
  */
 export function LanguageSettings() {
     const [languagePrefs, setLanguagePrefs] = useState<TranscriptLanguagePreferences | null>(null);
@@ -78,7 +79,7 @@ export function LanguageSettings() {
     return (
         <SettingsGroup
             title="Language"
-            description="Used for both transcription and AI summaries: the language new meeting recordings and summaries start with, plus quick-select languages offered from the language picker next to the record button, when retranscribing, and when generating a summary."
+            description="Used for transcription, AI summaries, and dictation: the language new meeting recordings, summaries, and dictation sessions start with, plus quick-select languages offered from the language picker next to the record button, when retranscribing, when generating a summary, and from the dictation bar's globe icon."
         >
             <SettingsRow title="Default language" align="start">
                 <Select
