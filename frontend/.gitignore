@@ -20,6 +20,9 @@ transcripts/
 !/src/app/transcripts/
 chroma/
 models/
+# Exception: the Next.js route directory of the same name (merged transcription +
+# summary models settings page), not the downloaded-model-files directory this targets.
+!/src/app/settings/models/
 whisper.cpp/
 whisper-server*
 whisper-server-package/
