@@ -4,9 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal';
-import { Switch } from './ui/switch';
-import { useConfig } from '@/contexts/ConfigContext';
-import { SettingsGroup, SettingsRow } from './settings/SettingsGroup';
+import { SettingsGroup } from './settings/SettingsGroup';
 
 interface SummaryModelSettingsProps {
   refetchTrigger?: number; // Change this to trigger refetch
@@ -20,8 +18,6 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
     apiKey: null,
     ollamaEndpoint: null
   });
-
-  const { isAutoSummary, toggleIsAutoSummary } = useConfig();
 
   // Reusable fetch function
   const fetchModelConfig = useCallback(async () => {
@@ -124,14 +120,6 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
 
   return (
     <div className="space-y-8">
-      <SettingsGroup title="Summary">
-        <SettingsRow
-          title="Auto-generate summary"
-          description="Automatically generate a summary when a meeting recording stops"
-          control={<Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />}
-        />
-      </SettingsGroup>
-
       <SettingsGroup
         title="Model configuration"
         description="Configure the AI model used for generating meeting summaries."

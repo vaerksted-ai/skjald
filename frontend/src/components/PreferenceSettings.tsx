@@ -25,7 +25,9 @@ export function PreferenceSettings() {
     storageLocations,
     isLoadingPreferences,
     loadPreferences,
-    updateNotificationSettings
+    updateNotificationSettings,
+    isAutoSummary,
+    toggleIsAutoSummary,
   } = useConfig();
 
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
@@ -275,6 +277,14 @@ export function PreferenceSettings() {
               disabled={!notificationSettings}
             />
           }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Summary">
+        <SettingsRow
+          title="Auto-generate summary"
+          description="Automatically generate a summary when a meeting recording stops"
+          control={<Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />}
         />
       </SettingsGroup>
 

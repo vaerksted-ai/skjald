@@ -458,7 +458,12 @@ export function ModelManager({
 
         {/* Advanced Models */}
         {(advancedModels.length > 0 || extraAdvancedContent) && (
-          <Accordion type="single" collapsible className="w-full">
+          <Accordion
+            type="single"
+            collapsible
+            className="w-full"
+            defaultValue={extraAdvancedContent ? 'advanced-models' : undefined}
+          >
             <AccordionItem value="advanced-models">
               <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
                 Advanced Models
@@ -485,8 +490,8 @@ export function ModelManager({
                   ))}
                 </div>
                 {extraAdvancedContent && (
-                  <div className="border-t border-border px-4 py-3">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-3">
+                  <div className="border-t border-border">
+                    <p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground uppercase tracking-wide">
                       Parakeet Models
                     </p>
                     {extraAdvancedContent}
