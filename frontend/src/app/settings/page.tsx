@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { TranscriptSettings } from '@/components/TranscriptSettings';
 import { RecordingSettings } from '@/components/RecordingSettings';
 import { PreferenceSettings } from '@/components/PreferenceSettings';
-import { SummaryModelSettings } from '@/components/SummaryModelSettings';
+import { LanguageSettings } from '@/components/LanguageSettings';
+import { ModelsSettings } from '@/components/ModelsSettings';
 import { DictationSettings } from '@/components/DictationSettings';
+import { VocabularySettings } from '@/components/VocabularySettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { CalendarSettings } from '@/components/CalendarSettings';
@@ -84,14 +85,15 @@ export default function SettingsPage() {
         <div className="mx-auto max-w-2xl px-6 py-8">
           {activeKey === 'general' && <PreferenceSettings />}
           {activeKey === 'recording' && <RecordingSettings />}
-          {activeKey === 'transcription' && (
-            <TranscriptSettings
+          {activeKey === 'language' && <LanguageSettings />}
+          {activeKey === 'models' && (
+            <ModelsSettings
               transcriptModelConfig={transcriptModelConfig}
               setTranscriptModelConfig={setTranscriptModelConfig}
             />
           )}
-          {activeKey === 'summary' && <SummaryModelSettings />}
           {activeKey === 'dictation' && <DictationSettings />}
+          {activeKey === 'vocabulary' && <VocabularySettings />}
           {activeKey === 'calendar' && (
             <SettingsGroup title="Calendars">
               <CalendarSettings provider="google" />

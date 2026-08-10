@@ -1,14 +1,14 @@
 'use client';
 
-import { TranscriptSettings } from '@/components/TranscriptSettings';
+import { ModelsSettings } from '@/components/ModelsSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 
-export default function IosTranscriptionSettingsPage() {
+export default function IosModelsSettingsPage() {
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
 
   return (
     <div className="px-5 py-6">
-      <TranscriptSettings
+      <ModelsSettings
         transcriptModelConfig={transcriptModelConfig}
         setTranscriptModelConfig={setTranscriptModelConfig}
       />

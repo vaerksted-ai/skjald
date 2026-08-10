@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import { motion } from 'framer-motion';
 import { Summary } from '@/types';
 import Analytics from '@/lib/analytics';
@@ -14,6 +14,7 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { Check, Loader2 } from 'lucide-react';
 
 // Custom hooks
+import { useSaveStatus } from '@/hooks/useSaveStatus';
 import { useMeetingData } from '@/hooks/meeting-details/useMeetingData';
 import { useSummaryGeneration } from '@/hooks/meeting-details/useSummaryGeneration';
 import { useSummaryLanguage } from '@/hooks/meeting-details/useSummaryLanguage';
@@ -22,17 +23,13 @@ import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
 
-export default function PageContent({
-  meeting,
-  summaryData,
-  shouldAutoGenerate = false,
-  onAutoGenerateComplete,
-  onMeetingUpdated,
-  onRefetchTranscripts,
-  // Used to size the transcript-options menu's Copy Transcript count
-  segments,
-  totalCount,
-}: {
+export interface PageContentRef {
+  // Flushes any pending debounced transcript edit before the caller unmounts
+  // this tree (e.g. switching to a different meeting), so the edit isn't lost.
+  saveEdits: () => Promise<void>;
+}
+
+const PageContent = forwardRef<PageContentRef, {
   meeting: any;
   summaryData: Summary | null;
   shouldAutoGenerate?: boolean;
@@ -46,7 +43,17 @@ export default function PageContent({
   totalCount?: number;
   loadedCount?: number;
   onLoadMore?: () => void;
-}) {
+}>(function PageContent({
+  meeting,
+  summaryData,
+  shouldAutoGenerate = false,
+  onAutoGenerateComplete,
+  onMeetingUpdated,
+  onRefetchTranscripts,
+  // Used to size the transcript-options menu's Copy Transcript count
+  segments,
+  totalCount,
+}, ref) {
   console.log('📄 PAGE CONTENT: Initializing with data:', {
     meetingId: meeting.id,
     summaryDataKeys: summaryData ? Object.keys(summaryData) : null,
@@ -60,6 +67,12 @@ export default function PageContent({
   const [isSummaryDirty, setIsSummaryDirty] = useState(false);
   const [isSummarySaving, setIsSummarySaving] = useState(false);
   const transcriptPanelRef = useRef<TranscriptPanelRef>(null);
+
+  useImperativeHandle(ref, () => ({
+    saveEdits: async () => {
+      await transcriptPanelRef.current?.saveEdits();
+    },
+  }), []);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
@@ -149,6 +162,12 @@ export default function PageContent({
     || summaryGeneration.summaryStatus === 'summarizing'
     || summaryGeneration.summaryStatus === 'regenerating';
 
+  const summarySaveStatus = useSaveStatus(
+    meetingData.isTitleDirty || isSummaryDirty,
+    meetingData.isTitleSaving || isSummarySaving
+  );
+  const transcriptSaveStatus = useSaveStatus(isTranscriptDirty, isTranscriptSaving);
+
   // Track page view
   useEffect(() => {
     Analytics.trackPageView('meeting_details');
@@ -222,25 +241,20 @@ export default function PageContent({
                 />
               )}
               {!isSummaryLoading && (() => {
-                const isTranscriptTab = activeTab === 'transcript';
-                const isDirty = isTranscriptTab
-                  ? isTranscriptDirty
-                  : (meetingData.isTitleDirty || isSummaryDirty);
-                const isSaving = isTranscriptTab
-                  ? isTranscriptSaving
-                  : (meetingData.isTitleSaving || isSummarySaving);
+                const status = activeTab === 'transcript' ? transcriptSaveStatus : summarySaveStatus;
+                if (status === 'idle') return null;
 
                 return (
                   <div
                     className="flex items-center gap-1.5 px-2 text-[12px] font-medium text-muted-foreground"
                     aria-live="polite"
                   >
-                    {isSaving ? (
+                    {status === 'saving' ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         <span>Saving…</span>
                       </>
-                    ) : isDirty ? (
+                    ) : status === 'unsaved' ? (
                       <span>Unsaved changes</span>
                     ) : (
                       <>
@@ -302,7 +316,11 @@ export default function PageContent({
               getSummaryStatusMessage={summaryGeneration.getSummaryStatusMessage}
             />
           </TabsContent>
-          <TabsContent value="transcript" className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden">
+          <TabsContent
+            value="transcript"
+            forceMount
+            className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
+          >
             <TranscriptPanel
               ref={transcriptPanelRef}
               meetingId={meeting.id}
@@ -315,4 +333,6 @@ export default function PageContent({
       </div>
     </motion.div>
   );
-}
+});
+
+export default PageContent;

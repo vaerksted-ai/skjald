@@ -1,15 +1,14 @@
 use anyhow::{anyhow, Result};
 use log::warn;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_store::StoreExt;
 
-/// Default meeting-transcription language, mirroring
-/// `dictation::preferences::DEFAULT_DICTATION_LANGUAGE` but scoped to meeting
-/// transcription/retranscription rather than dictation. Distinct from
-/// `crate::LANGUAGE_PREFERENCE`, which holds the *currently active* language for the next
-/// recording (seeded from this value, but changeable per-session without touching the
-/// stored default).
+/// Default language for meeting transcription/retranscription, summaries, and (via
+/// `dictation::init` seeding `DICTATION_LANGUAGE`) dictation - all three share this one
+/// stored default now. Distinct from `crate::LANGUAGE_PREFERENCE`, which holds the
+/// *currently active* language for the next recording (seeded from this value, but
+/// changeable per-session without touching the stored default).
 pub const DEFAULT_TRANSCRIPT_LANGUAGE: &str = "auto";
 
 fn default_transcript_language() -> String {
@@ -97,8 +96,13 @@ pub async fn set_transcript_default_language<R: Runtime>(
     language: String,
 ) -> Result<(), String> {
     let mut prefs = load_transcript_language_preferences(&app);
-    prefs.default_language = language;
-    save_transcript_language_preferences(&app, &prefs).map_err(|e| e.to_string())
+    prefs.default_language = language.clone();
+    save_transcript_language_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    // The dictation HUD window is created once at startup and never remounts, so it can't
+    // pick up this Settings change by refetching on mount - push it live instead (mirrors
+    // dictation::commands, whose own per-field events this preference now also covers).
+    let _ = app.emit("transcript-default-language-changed", language);
+    Ok(())
 }
 
 #[tauri::command]
@@ -107,6 +111,8 @@ pub async fn set_transcript_quick_select_languages<R: Runtime>(
     languages: Vec<String>,
 ) -> Result<(), String> {
     let mut prefs = load_transcript_language_preferences(&app);
-    prefs.quick_select_languages = languages;
-    save_transcript_language_preferences(&app, &prefs).map_err(|e| e.to_string())
+    prefs.quick_select_languages = languages.clone();
+    save_transcript_language_preferences(&app, &prefs).map_err(|e| e.to_string())?;
+    let _ = app.emit("transcript-quick-select-languages-changed", languages);
+    Ok(())
 }

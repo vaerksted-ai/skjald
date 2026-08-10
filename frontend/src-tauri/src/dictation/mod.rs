@@ -66,5 +66,11 @@ pub fn register_shortcut<R: Runtime>(_app: &AppHandle<R>, _shortcut_str: &str) -
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
     hud::create_hud_window(app);
     native_hotkey::install(app);
-    commands::seed_dictation_language(preferences::load_dictation_preferences(app).default_language);
+    // Dictation's default language now comes from the same Language settings page as
+    // transcription/summary (see `crate::transcript_language_preferences`) rather than a
+    // separate dictation-only preference.
+    commands::seed_dictation_language(
+        crate::transcript_language_preferences::load_transcript_language_preferences(app)
+            .default_language,
+    );
 }

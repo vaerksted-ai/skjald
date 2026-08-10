@@ -29,7 +29,6 @@ import {
   FileText,
   EyeOff,
   Sparkles,
-  Settings,
   Loader2,
   Check,
   Languages,
@@ -328,27 +327,20 @@ export function MeetingOptionsMenu({
                       }}
                     >
                       <Languages className="h-4 w-4" />
-                      Summary Language ({languageLabel})
+                      Summary Language
                       <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" />
                     </DropdownMenuItem>
                   ) : (
                     <DropdownMenuSub>
                       <DropdownMenuSubTrigger>
                         <Languages className="h-4 w-4" />
-                        Summary Language ({languageLabel})
+                        Summary Language
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
                         {summaryLanguageItems}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   )}
-
-                  <DropdownMenuItem
-                    onClick={() => setSettingsDialogOpen(true)}
-                  >
-                    <Settings className="h-4 w-4" />
-                    Summary Settings
-                  </DropdownMenuItem>
 
                   {availableTemplates.length > 0 && (
                     isIOSPhone ? (
