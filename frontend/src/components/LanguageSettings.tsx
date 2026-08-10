@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from './ui/dropdown-menu';
 import { WHISPER_LANGUAGES } from './LanguageSelection';
 import { LANGUAGE_OPTIONS, normaliseLanguageCode } from '@/lib/summary-languages';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
@@ -35,7 +36,6 @@ function languageName(code: string): string {
  */
 export function LanguageSettings() {
     const [languagePrefs, setLanguagePrefs] = useState<TranscriptLanguagePreferences | null>(null);
-    const [addLanguageValue, setAddLanguageValue] = useState('');
     const { setPinned, setRecents } = useRecentLanguages();
 
     useEffect(() => {
@@ -78,7 +78,7 @@ export function LanguageSettings() {
     return (
         <SettingsGroup
             title="Language"
-            description="Used for both transcription and AI summaries: the language new meeting recordings start with, plus quick-select languages offered from the language picker next to the record button, when retranscribing, and when generating a summary. Auto-detect is always available in those pickers regardless of this list, and a summary left on Auto still detects its language from the transcript rather than using this default."
+            description="Used for both transcription and AI summaries: the language new meeting recordings and summaries start with, plus quick-select languages offered from the language picker next to the record button, when retranscribing, and when generating a summary."
         >
             <SettingsRow title="Default language" align="start">
                 <Select
@@ -125,46 +125,35 @@ export function LanguageSettings() {
                     ))}
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <Select
-                        value={addLanguageValue || undefined}
-                        onValueChange={(value) => setAddLanguageValue(value)}
-                        disabled={SHARED_LANGUAGES.every(
-                            (lang) =>
-                                lang.code === languagePrefs.default_language ||
-                                languagePrefs.quick_select_languages.includes(lang.code)
-                        )}
-                    >
-                        <SelectTrigger className="w-48 bg-background">
-                            <SelectValue placeholder="Add a language…" />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-64 overflow-y-auto">
-                            {SHARED_LANGUAGES.filter(
-                                (lang) =>
-                                    lang.code !== languagePrefs.default_language &&
-                                    !languagePrefs.quick_select_languages.includes(lang.code)
-                            ).map((lang) => (
-                                <SelectItem key={lang.code} value={lang.code}>
-                                    {lang.name}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                    <button
-                        type="button"
-                        disabled={!addLanguageValue}
-                        onClick={() => {
-                            if (!addLanguageValue) return;
-                            updateLanguagePrefs({
-                                quick_select_languages: [...languagePrefs.quick_select_languages, addLanguageValue],
-                            });
-                            setAddLanguageValue('');
-                        }}
-                        className="px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors disabled:opacity-50 bg-background"
-                    >
-                        Add
-                    </button>
-                </div>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <button
+                            type="button"
+                            disabled={SHARED_LANGUAGES.every((lang) => lang.code === languagePrefs.default_language)}
+                            className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-3 py-1 text-sm text-muted-foreground hover:border-border hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            ＋ Add languages
+                        </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto">
+                        {SHARED_LANGUAGES.filter((lang) => lang.code !== languagePrefs.default_language).map((lang) => (
+                            <DropdownMenuCheckboxItem
+                                key={lang.code}
+                                checked={languagePrefs.quick_select_languages.includes(lang.code)}
+                                onSelect={(event) => event.preventDefault()}
+                                onCheckedChange={(checked) =>
+                                    updateLanguagePrefs({
+                                        quick_select_languages: checked
+                                            ? [...languagePrefs.quick_select_languages, lang.code]
+                                            : languagePrefs.quick_select_languages.filter((c) => c !== lang.code),
+                                    })
+                                }
+                            >
+                                {lang.name}
+                            </DropdownMenuCheckboxItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </SettingsRow>
         </SettingsGroup>
     );
