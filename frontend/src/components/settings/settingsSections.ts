@@ -29,6 +29,7 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
       { key: 'language', label: 'Language', meta: 'Transcription, summary & dictation languages', path: '/settings/language' },
       { key: 'models', label: 'Models', meta: 'Transcription & summary models', path: '/settings/models' },
       { key: 'dictation', label: 'Dictation', meta: 'Voice-to-text keyboard shortcut', path: '/settings/dictation' },
+      { key: 'vocabulary', label: 'Vocabulary', meta: 'Learned words & corrections', path: '/settings/vocabulary' },
     ],
   },
   {

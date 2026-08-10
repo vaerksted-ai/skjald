@@ -13,7 +13,6 @@ interface AppPreferences {
   launch_at_startup: boolean;
   always_show_hud: boolean;
   show_in_dock: boolean;
-  auto_add_to_dictionary: boolean;
 }
 
 type CaptureTarget = 'hold' | 'handsfree';
@@ -142,22 +141,6 @@ export function DictationSettings() {
       .then(setAppPrefs)
       .catch((error) => console.error('Failed to load app preferences:', error));
   }, []);
-
-  const updateAppPreference = useCallback(
-    async (patch: Partial<AppPreferences>) => {
-      if (!appPrefs) return;
-      const previous = appPrefs;
-      const next = { ...appPrefs, ...patch };
-      setAppPrefs(next);
-      try {
-        await invoke('set_app_preferences', { preferences: next });
-      } catch (error) {
-        console.error('Failed to update app preferences:', error);
-        setAppPrefs(previous);
-      }
-    },
-    [appPrefs]
-  );
 
   const handleAlwaysShowHudChange = useCallback(
     async (checked: boolean) => {
@@ -469,31 +452,19 @@ export function DictationSettings() {
             />
           }
         />
-        <SettingsRow
-          title="Automatically learn corrected words"
-          description="When you correct a dictated word, remember it to improve future transcriptions"
-          control={
-            <Switch
-              checked={appPrefs?.auto_add_to_dictionary ?? true}
-              onCheckedChange={(checked) => updateAppPreference({ auto_add_to_dictionary: checked })}
-              disabled={!appPrefs}
-            />
-          }
-        />
-        <SettingsRow
-          title="Learned words"
-          description="Skjald remembers vocabulary from corrections you make after dictating."
-          control={
-            <button
-              onClick={() => router.push('/dictionary')}
-              className="text-sm font-medium text-blue-600 hover:text-blue-700 transition-colors whitespace-nowrap"
-            >
-              Manage learned words →
-            </button>
-          }
-        />
       </SettingsGroup>
 
+      <p className="text-xs text-muted-foreground">
+        Corrections you make while dictating are learned automatically and can be managed on the{' '}
+        <button
+          type="button"
+          onClick={() => router.push('/settings/vocabulary')}
+          className="underline underline-offset-2 hover:text-foreground"
+        >
+          Vocabulary tab
+        </button>
+        .
+      </p>
       <p className="text-xs text-muted-foreground">
         Dictation reuses whichever model is currently selected on the{' '}
         <button

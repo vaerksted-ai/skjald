@@ -13,9 +13,9 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings/language': 'Language',
   '/settings/models': 'Models',
   '/settings/dictation': 'Dictation',
+  '/settings/vocabulary': 'Vocabulary',
   '/settings/developer': 'Developer',
   '/settings/calendar': 'Calendar',
-  '/dictionary': 'Dictionary',
   '/calendar': 'Calendar',
 };
 

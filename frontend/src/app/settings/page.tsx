@@ -7,6 +7,7 @@ import { PreferenceSettings } from '@/components/PreferenceSettings';
 import { LanguageSettings } from '@/components/LanguageSettings';
 import { ModelsSettings } from '@/components/ModelsSettings';
 import { DictationSettings } from '@/components/DictationSettings';
+import { VocabularySettings } from '@/components/VocabularySettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { CalendarSettings } from '@/components/CalendarSettings';
@@ -92,6 +93,7 @@ export default function SettingsPage() {
             />
           )}
           {activeKey === 'dictation' && <DictationSettings />}
+          {activeKey === 'vocabulary' && <VocabularySettings />}
           {activeKey === 'calendar' && (
             <SettingsGroup title="Calendars">
               <CalendarSettings provider="google" />
