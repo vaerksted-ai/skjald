@@ -462,7 +462,6 @@ export function ModelManager({
             type="single"
             collapsible
             className="w-full"
-            defaultValue={extraAdvancedContent ? 'advanced-models' : undefined}
           >
             <AccordionItem value="advanced-models">
               <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">

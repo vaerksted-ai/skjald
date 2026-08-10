@@ -472,7 +472,7 @@ export function BuiltInModelManager({
         {primaryModels.map((model) => renderModel(model, true))}
 
         {advancedModels.length > 0 && (
-          <Accordion type="single" collapsible className="w-full" defaultValue="advanced-models">
+          <Accordion type="single" collapsible className="w-full">
             <AccordionItem value="advanced-models">
               <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
                 Advanced Models
