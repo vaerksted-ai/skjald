@@ -1,0 +1,140 @@
+import { useState, useEffect } from 'react';
+import { Input } from './ui/input';
+import { Button } from './ui/button';
+import { Label } from './ui/label';
+import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
+import { ModelManager } from './WhisperModelManager';
+import { ParakeetModelManager } from './ParakeetModelManager';
+
+export interface TranscriptModelProps {
+    provider: 'localWhisper' | 'parakeet' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
+    model: string;
+    apiKey?: string | null;
+}
+
+export interface TranscriptModelSettingsProps {
+    transcriptModelConfig: TranscriptModelProps;
+    setTranscriptModelConfig: (config: TranscriptModelProps) => void;
+    onModelSelect?: () => void;
+}
+
+export function TranscriptModelSettings({ transcriptModelConfig, setTranscriptModelConfig, onModelSelect }: TranscriptModelSettingsProps) {
+    const [apiKey, setApiKey] = useState<string | null>(transcriptModelConfig.apiKey || null);
+    const [showApiKey, setShowApiKey] = useState<boolean>(false);
+    const [isApiKeyLocked, setIsApiKeyLocked] = useState<boolean>(true);
+    const [isLockButtonVibrating, setIsLockButtonVibrating] = useState<boolean>(false);
+
+    useEffect(() => {
+        if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet') {
+            setApiKey(null);
+        }
+    }, [transcriptModelConfig.provider]);
+
+    const requiresApiKey = transcriptModelConfig.provider === 'deepgram' || transcriptModelConfig.provider === 'elevenLabs' || transcriptModelConfig.provider === 'openai' || transcriptModelConfig.provider === 'groq';
+
+    const handleInputClick = () => {
+        if (isApiKeyLocked) {
+            setIsLockButtonVibrating(true);
+            setTimeout(() => setIsLockButtonVibrating(false), 500);
+        }
+    };
+
+    const handleWhisperModelSelect = (modelName: string) => {
+        // Always update config when model is selected, regardless of current provider
+        // This ensures the model is set when user switches back
+        setTranscriptModelConfig({
+            ...transcriptModelConfig,
+            provider: 'localWhisper', // Ensure provider is set correctly
+            model: modelName
+        });
+        // Close modal after selection
+        if (onModelSelect) {
+            onModelSelect();
+        }
+    };
+
+    const handleParakeetModelSelect = (modelName: string) => {
+        // Always update config when model is selected, regardless of current provider
+        // This ensures the model is set when user switches back
+        setTranscriptModelConfig({
+            ...transcriptModelConfig,
+            provider: 'parakeet', // Ensure provider is set correctly
+            model: modelName
+        });
+        // Close modal after selection
+        if (onModelSelect) {
+            onModelSelect();
+        }
+    };
+
+    return (
+        <div className="space-y-4">
+            <div>
+                <Label className="block text-sm font-medium text-muted-foreground mb-3">
+                    Transcript Model
+                </Label>
+                <div>
+                    <ModelManager
+                        selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
+                        onModelSelect={handleWhisperModelSelect}
+                        autoSave={true}
+                        extraAdvancedContent={
+                            <ParakeetModelManager
+                                selectedModel={transcriptModelConfig.provider === 'parakeet' ? transcriptModelConfig.model : undefined}
+                                onModelSelect={handleParakeetModelSelect}
+                                autoSave={true}
+                            />
+                        }
+                    />
+                </div>
+            </div>
+
+            {requiresApiKey && (
+                <div>
+                    <Label className="block text-sm font-medium text-muted-foreground mb-1">
+                        API Key
+                    </Label>
+                    <div className="relative mx-1">
+                        <Input
+                            type={showApiKey ? "text" : "password"}
+                            className={`pr-24 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 ${isApiKeyLocked ? 'bg-muted cursor-not-allowed' : ''
+                                }`}
+                            value={apiKey || ''}
+                            onChange={(e) => setApiKey(e.target.value)}
+                            disabled={isApiKeyLocked}
+                            onClick={handleInputClick}
+                            placeholder="Enter your API key"
+                        />
+                        {isApiKeyLocked && (
+                            <div
+                                onClick={handleInputClick}
+                                className="absolute inset-0 flex items-center justify-center bg-muted bg-opacity-50 rounded-md cursor-not-allowed"
+                            />
+                        )}
+                        <div className="absolute inset-y-0 right-0 pr-1 flex items-center">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setIsApiKeyLocked(!isApiKeyLocked)}
+                                className={`transition-colors duration-200 ${isLockButtonVibrating ? 'animate-vibrate text-red-500' : ''
+                                    }`}
+                                title={isApiKeyLocked ? "Unlock to edit" : "Lock to prevent editing"}
+                            >
+                                {isApiKeyLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setShowApiKey(!showApiKey)}
+                            >
+                                {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </Button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

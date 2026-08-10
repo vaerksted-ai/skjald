@@ -26,7 +26,8 @@ export const SETTINGS_SECTIONS: SettingsNavSection[] = [
   {
     title: 'AI models',
     rows: [
-      { key: 'models', label: 'Models', meta: 'Transcription & summary languages and models', path: '/settings/models' },
+      { key: 'language', label: 'Language', meta: 'Transcription & summary languages', path: '/settings/language' },
+      { key: 'models', label: 'Models', meta: 'Transcription & summary models', path: '/settings/models' },
       { key: 'dictation', label: 'Dictation', meta: 'Voice-to-text keyboard shortcut', path: '/settings/dictation' },
     ],
   },

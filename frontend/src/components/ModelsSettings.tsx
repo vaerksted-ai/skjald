@@ -1,20 +1,18 @@
 'use client';
 
-import { TranscriptSettings, TranscriptSettingsProps } from '@/components/TranscriptSettings';
+import { TranscriptModelSettings, type TranscriptModelSettingsProps } from '@/components/TranscriptModelSettings';
 import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 
 /**
- * Merged "Models" settings: transcription and summary configs are stored and
- * saved separately (see TranscriptSettings / SummaryModelSettings), but they
- * expose the same shape of controls - a language and a model/provider - so
- * they live under one settings entry instead of two near-identical ones.
+ * The provider/model settings for both AI pipelines - see LanguageSettings
+ * for the equivalent split of the language preferences.
  */
-export function ModelsSettings({ transcriptModelConfig, setTranscriptModelConfig }: TranscriptSettingsProps) {
+export function ModelsSettings({ transcriptModelConfig, setTranscriptModelConfig }: TranscriptModelSettingsProps) {
   return (
     <div className="space-y-10">
       <div>
         <h3 className="mono-label mb-2 text-muted-foreground">Transcription</h3>
-        <TranscriptSettings
+        <TranscriptModelSettings
           transcriptModelConfig={transcriptModelConfig}
           setTranscriptModelConfig={setTranscriptModelConfig}
         />

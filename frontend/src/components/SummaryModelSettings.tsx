@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal';
-import { SummaryLanguageSettings } from '@/components/SummaryLanguageSettings';
 import { Switch } from './ui/switch';
 import { useConfig } from '@/contexts/ConfigContext';
 import { SettingsGroup, SettingsRow } from './settings/SettingsGroup';
@@ -132,8 +131,6 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
           control={<Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />}
         />
       </SettingsGroup>
-
-      <SummaryLanguageSettings />
 
       <SettingsGroup
         title="Model configuration"
