@@ -1232,9 +1232,11 @@ pub async fn api_rename_speaker<R: Runtime>(
             format!("Failed to load meeting speakers: {}", e)
         })?;
 
-    let merge_target = meeting_speakers
-        .into_iter()
-        .find(|s| s.id != speaker_id && s.display_name.trim().eq_ignore_ascii_case(trimmed));
+    let merge_target = meeting_speakers.into_iter().find(|s| {
+        s.id != speaker_id
+            && s.id != ME_SPEAKER_ID
+            && s.display_name.trim().eq_ignore_ascii_case(trimmed)
+    });
 
     if let Some(target) = merge_target {
         SpeakersRepository::reassign_all_meeting_transcripts(pool, &meeting_id, &speaker_id, &target.id)
@@ -1307,37 +1309,20 @@ pub async fn api_reassign_transcript_speaker<R: Runtime>(
     );
 
     let pool = state.db_manager.pool();
+    let new_id = format!("speaker-{}", Uuid::new_v4());
 
-    let meeting_speakers = SpeakersRepository::get_speakers_for_meeting(pool, &meeting_id)
-        .await
-        .map_err(|e| {
-            log_error!("Failed to load meeting speakers: {}", e);
-            format!("Failed to load meeting speakers: {}", e)
-        })?;
-
-    let existing = meeting_speakers
-        .into_iter()
-        .find(|s| s.display_name.trim().eq_ignore_ascii_case(trimmed));
-
-    let (speaker_id, display_name) = if let Some(speaker) = existing {
-        (speaker.id, speaker.display_name)
-    } else {
-        let new_id = format!("speaker-{}", Uuid::new_v4());
-        SpeakersRepository::create_speaker(pool, &new_id, trimmed)
-            .await
-            .map_err(|e| {
-                log_error!("Failed to create speaker: {}", e);
-                format!("Failed to create speaker: {}", e)
-            })?;
-        (new_id, trimmed.to_string())
-    };
-
-    SpeakersRepository::reassign_transcript_speaker(pool, &transcript_id, &speaker_id)
-        .await
-        .map_err(|e| {
-            log_error!("Failed to reassign transcript speaker: {}", e);
-            format!("Failed to reassign transcript speaker: {}", e)
-        })?;
+    let (speaker_id, display_name) = SpeakersRepository::find_or_create_speaker_and_reassign(
+        pool,
+        &meeting_id,
+        &transcript_id,
+        trimmed,
+        &new_id,
+    )
+    .await
+    .map_err(|e| {
+        log_error!("Failed to reassign transcript speaker: {}", e);
+        format!("Failed to reassign transcript speaker: {}", e)
+    })?;
 
     crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 

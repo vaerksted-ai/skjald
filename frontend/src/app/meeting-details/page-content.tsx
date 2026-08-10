@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import { motion } from 'framer-motion';
 import { Summary } from '@/types';
 import Analytics from '@/lib/analytics';
@@ -23,17 +23,13 @@ import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
 
-export default function PageContent({
-  meeting,
-  summaryData,
-  shouldAutoGenerate = false,
-  onAutoGenerateComplete,
-  onMeetingUpdated,
-  onRefetchTranscripts,
-  // Used to size the transcript-options menu's Copy Transcript count
-  segments,
-  totalCount,
-}: {
+export interface PageContentRef {
+  // Flushes any pending debounced transcript edit before the caller unmounts
+  // this tree (e.g. switching to a different meeting), so the edit isn't lost.
+  saveEdits: () => Promise<void>;
+}
+
+const PageContent = forwardRef<PageContentRef, {
   meeting: any;
   summaryData: Summary | null;
   shouldAutoGenerate?: boolean;
@@ -47,7 +43,17 @@ export default function PageContent({
   totalCount?: number;
   loadedCount?: number;
   onLoadMore?: () => void;
-}) {
+}>(function PageContent({
+  meeting,
+  summaryData,
+  shouldAutoGenerate = false,
+  onAutoGenerateComplete,
+  onMeetingUpdated,
+  onRefetchTranscripts,
+  // Used to size the transcript-options menu's Copy Transcript count
+  segments,
+  totalCount,
+}, ref) {
   console.log('📄 PAGE CONTENT: Initializing with data:', {
     meetingId: meeting.id,
     summaryDataKeys: summaryData ? Object.keys(summaryData) : null,
@@ -61,6 +67,12 @@ export default function PageContent({
   const [isSummaryDirty, setIsSummaryDirty] = useState(false);
   const [isSummarySaving, setIsSummarySaving] = useState(false);
   const transcriptPanelRef = useRef<TranscriptPanelRef>(null);
+
+  useImperativeHandle(ref, () => ({
+    saveEdits: async () => {
+      await transcriptPanelRef.current?.saveEdits();
+    },
+  }), []);
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
@@ -321,4 +333,6 @@ export default function PageContent({
       </div>
     </motion.div>
   );
-}
+});
+
+export default PageContent;
