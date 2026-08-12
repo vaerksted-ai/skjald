@@ -14,6 +14,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { formatDuration } from '@/lib/utils';
@@ -61,6 +62,9 @@ const Sidebar: React.FC = () => {
   // Get recording state from RecordingStateContext (single source of truth)
   const { isRecording, isPaused, activeDuration } = useRecordingState();
   const { isPausing, isResuming, isStopping: isStoppingRecording, pauseRecording, resumeRecording, stopRecording } = useGlobalRecordingControls();
+  // Live meeting title lives in TranscriptContext (not yet a saved DB row), so the
+  // in-progress meeting can be surfaced in the sidebar before it exists in `meetings`.
+  const { meetingTitle } = useTranscripts();
   const { openImportDialog } = useImportDialog();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showModelSettings, setShowModelSettings] = useState(false);
@@ -600,6 +604,29 @@ const Sidebar: React.FC = () => {
             </div>
           )}
 
+          {/* Pinned live meeting - shown as soon as recording starts, so it stays
+              reachable from anywhere even though it has no DB row yet (see
+              currentMeetingId in TranscriptContext) and isn't in `meetings`. */}
+          {!isCollapsed && isRecording && (
+            <div className="flex-shrink-0 px-3 mt-2">
+              <div
+                className={`flex items-center gap-2 rounded-md px-2 py-1.5 cursor-pointer transition-colors ${pathname === '/' ? 'bg-accent/10 text-accent' : 'hover:bg-muted'
+                  }`}
+                onClick={() => router.push('/')}
+              >
+                <div
+                  className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'}`}
+                />
+                <span className="flex-1 min-w-0 truncate text-xs font-medium">
+                  {meetingTitle || 'Recording…'}
+                </span>
+                <span className="mono-label shrink-0 text-muted-foreground tabular-nums">
+                  {formatDuration(Math.floor(activeDuration ?? 0))}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Scrollable meeting items */}
           {!isCollapsed && (
             <div className="flex-1 overflow-y-auto custom-scrollbar min-h-0 mt-2">
@@ -700,6 +727,22 @@ const Sidebar: React.FC = () => {
           <div className="flex-shrink-0 py-2 border-t border-border flex flex-col items-center space-y-2">
             {isRecording ? (
               <div className="flex flex-col items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <button
+                      onClick={() => router.push('/')}
+                      className={`p-2 rounded-lg transition-colors duration-150 flex items-center justify-center ${pathname === '/' ? 'bg-muted' : 'hover:bg-muted'}`}
+                      aria-label="Go to live meeting"
+                    >
+                      <div
+                        className={`h-2 w-2 rounded-full ${isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'}`}
+                      />
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">
+                    <p>{meetingTitle || 'Recording…'}</p>
+                  </TooltipContent>
+                </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button

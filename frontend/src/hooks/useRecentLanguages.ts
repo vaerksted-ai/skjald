@@ -50,17 +50,18 @@ function writeToStorage(values: string[]): void {
 
 /**
  * MRU list of recently used summary languages (max 5, localStorage).
- * Shared by SummaryLanguageSettings (chips) and LanguagePickerPopover (recents).
+ * Shared by LanguageSettings (the shared Language settings tab) and
+ * LanguagePickerPopover (the per-meeting recents list).
  *
  * addRecent: push to front, dedupe, trim to MAX_RECENTS, persist.
  */
 export function useRecentLanguages() {
-  const [recents, setRecents] = useState<string[]>(() => readFromStorage());
+  const [recents, setRecentsState] = useState<string[]>(() => readFromStorage());
   const [pinned, setPinnedState] = useState<string | null>(() => readPinnedFromStorage());
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === MRU_KEY) setRecents(readFromStorage());
+      if (e.key === MRU_KEY) setRecentsState(readFromStorage());
       if (e.key === PINNED_KEY) setPinnedState(readPinnedFromStorage());
     };
     window.addEventListener('storage', onStorage);
@@ -70,7 +71,7 @@ export function useRecentLanguages() {
   const addRecent = useCallback((code: string) => {
     const normalised = normaliseLanguageCode(code);
     if (!normalised) return;
-    setRecents((prev) => {
+    setRecentsState((prev) => {
       const deduped = [normalised, ...prev.filter((c) => c !== normalised)].slice(0, MAX_RECENTS);
       writeToStorage(deduped);
       return deduped;
@@ -79,7 +80,7 @@ export function useRecentLanguages() {
 
   const removeRecent = useCallback((code: string) => {
     const normalised = normaliseLanguageCode(code) ?? code;
-    setRecents((prev) => {
+    setRecentsState((prev) => {
       const updated = prev.filter((c) => c !== normalised);
       writeToStorage(updated);
       return updated;
@@ -97,5 +98,18 @@ export function useRecentLanguages() {
     writePinnedToStorage(normalised);
   }, []);
 
-  return { recents, pinned, addRecent, removeRecent, setPinned };
+  // Bulk replace, for callers (e.g. the shared Language settings tab) that own an
+  // externally-curated list rather than growing it one addRecent() at a time.
+  const setRecents = useCallback((codes: string[]) => {
+    const deduped: string[] = [];
+    for (const raw of codes) {
+      const normalised = normaliseLanguageCode(raw);
+      if (normalised && !deduped.includes(normalised)) deduped.push(normalised);
+      if (deduped.length >= MAX_RECENTS) break;
+    }
+    setRecentsState(deduped);
+    writeToStorage(deduped);
+  }, []);
+
+  return { recents, pinned, addRecent, removeRecent, setPinned, setRecents };
 }

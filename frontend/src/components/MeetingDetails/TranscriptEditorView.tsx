@@ -16,6 +16,7 @@ const AUTOSAVE_MAX_WAIT_MS = 8000;
 interface TranscriptEditorViewProps {
   transcripts: Transcript[];
   onSaveSegments: (updates: { id: string; text: string }[]) => Promise<void>;
+  onReassignSpeaker: (transcriptId: string, speakerName: string) => Promise<void>;
   onDirtyChange?: (isDirty: boolean) => void;
 }
 
@@ -24,7 +25,10 @@ export interface TranscriptEditorViewRef {
   isDirty: boolean;
 }
 
-const TIMESTAMP_PREFIX_RE = /^\[\d{2}:\d{2}\]\s*/;
+// Matches the `[MM:SS]` timestamp anywhere in a run of text, not just at the start --
+// used to split an edited bold prefix into its (possibly-edited) name part and its
+// timestamp part.
+const TIMESTAMP_RE = /\[\d{2}:\d{2}\]\s*/;
 
 function formatTimestamp(seconds: number | undefined, fallbackTimestamp: string): string {
   if (seconds === undefined) {
@@ -36,33 +40,37 @@ function formatTimestamp(seconds: number | undefined, fallbackTimestamp: string)
   return `[${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}]`;
 }
 
-// The exact leading text rendered as non-editable bold prefix -- kept in sync with
-// segmentsToBlocks so handleSave can strip precisely this, even though BlockNote joins
-// all text spans (regardless of style) into one plain string on read-back.
-function segmentPrefix(t: Transcript): string {
-  return `${t.speaker_name ? `${t.speaker_name}: ` : ''}${formatTimestamp(t.audio_start_time, t.timestamp)} `;
+function buildBlockContent(t: Transcript, bodyText: string): any[] {
+  return [
+    ...(t.speaker_name ? [{ type: 'text', text: `${t.speaker_name}: `, styles: { bold: true } }] : []),
+    { type: 'text', text: `${formatTimestamp(t.audio_start_time, t.timestamp)} `, styles: { bold: true } },
+    { type: 'text', text: bodyText, styles: {} },
+  ];
 }
 
 function segmentsToBlocks(transcripts: Transcript[]): any[] {
   return transcripts.map(t => ({
     id: t.id,
     type: 'paragraph',
-    content: [
-      ...(t.speaker_name ? [{ type: 'text', text: `${t.speaker_name}: `, styles: { bold: true } }] : []),
-      { type: 'text', text: `${formatTimestamp(t.audio_start_time, t.timestamp)} `, styles: { bold: true } },
-      { type: 'text', text: t.text, styles: {} },
-    ],
+    content: buildBlockContent(t, t.text),
   }));
 }
 
-function blockPlainText(block: Block): string {
-  if (!Array.isArray(block.content)) {
-    return '';
+// Splits a block's content into its leading bold spans (the non-editable-by-design
+// "SpeakerName: [MM:SS] " prefix) and everything after (the actual transcript body),
+// by style rather than by string-matching a remembered prefix -- so it stays correct
+// even after the prefix itself has been edited (see handleSave).
+function splitBlockContent(block: Block): { boldText: string; bodyText: string } {
+  const spans = Array.isArray(block.content) ? (block.content as any[]) : [];
+  let i = 0;
+  while (i < spans.length && spans[i]?.type === 'text' && spans[i]?.styles?.bold) {
+    i++;
   }
-  return (block.content as any[])
-    .filter(c => c?.type === 'text')
-    .map(c => c.text as string)
-    .join('');
+  const joinText = (arr: any[]) => arr.filter(c => c?.type === 'text').map(c => c.text as string).join('');
+  return {
+    boldText: joinText(spans.slice(0, i)),
+    bodyText: joinText(spans.slice(i)),
+  };
 }
 
 // Renders one editable paragraph block per transcript segment in the same BlockNote
@@ -71,19 +79,40 @@ function blockPlainText(block: Block): string {
 export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, TranscriptEditorViewProps>(({
   transcripts,
   onSaveSegments,
+  onReassignSpeaker,
   onDirtyChange,
 }, ref) => {
   const [isDirty, setIsDirty] = useState(false);
   const [currentBlocks, setCurrentBlocks] = useState<Block[]>([]);
   const originalTextById = useRef<Map<string, string>>(new Map());
-  const originalPrefixById = useRef<Map<string, string>>(new Map());
   const isContentLoaded = useRef(false);
+  const isDirtyRef = useRef(false);
+  // Typed loosely (matching segmentsToBlocks/buildBlockContent's `any[]` content
+  // above) to avoid fighting BlockNote's block-schema generics for what's just a
+  // handful of imperative calls (document lookup, updateBlock).
+  const editorRef = useRef<any>(null);
+  const speakerNameById = useRef<Map<string, string | undefined>>(new Map());
+
+  const handleEditorReady = useCallback((editor: any) => {
+    editorRef.current = editor;
+  }, []);
 
   const initialContent = useMemo(() => segmentsToBlocks(transcripts), [transcripts]);
 
   useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    // `transcripts` can change for reasons unrelated to this editor's own saves
+    // (e.g. a speaker rename applied elsewhere). Rebasing onto it while the user
+    // has unsaved local edits would silently clear isDirty and drop the pending
+    // debounced save, so skip until those edits are saved.
+    if (isDirtyRef.current) {
+      return;
+    }
+
     originalTextById.current = new Map(transcripts.map(t => [t.id, t.text]));
-    originalPrefixById.current = new Map(transcripts.map(t => [t.id, segmentPrefix(t)]));
     isContentLoaded.current = false;
     setIsDirty(false);
 
@@ -92,6 +121,45 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
       isContentLoaded.current = true;
     }, 100);
     return () => clearTimeout(timeout);
+  }, [transcripts]);
+
+  // The editor is uncontrolled (initialContent only applies once), so a speaker
+  // rename made elsewhere (e.g. the header badge) never reaches already-rendered
+  // blocks on its own. Patch just the bold name prefix into each affected block,
+  // preserving whatever body text -- saved or not -- is currently there.
+  useEffect(() => {
+    const editor = editorRef.current;
+    let patchedAny = false;
+
+    transcripts.forEach(t => {
+      const hadPrev = speakerNameById.current.has(t.id);
+      const prevName = speakerNameById.current.get(t.id);
+      speakerNameById.current.set(t.id, t.speaker_name);
+
+      if (!hadPrev || prevName === t.speaker_name || !editor) {
+        return;
+      }
+
+      const block = editor.document.find((b: any) => b.id === t.id);
+      if (!block) {
+        return;
+      }
+
+      const { bodyText } = splitBlockContent(block);
+
+      // Suppress the editor's own onChange for this programmatic update --
+      // it isn't a user edit and shouldn't mark the panel dirty.
+      const wasContentLoaded = isContentLoaded.current;
+      isContentLoaded.current = false;
+      editor.updateBlock(t.id, { content: buildBlockContent(t, bodyText) });
+      isContentLoaded.current = wasContentLoaded;
+
+      patchedAny = true;
+    });
+
+    if (patchedAny && editor) {
+      setCurrentBlocks(editor.document);
+    }
   }, [transcripts]);
 
   const handleEditorChange = useCallback((blocks: Block[]) => {
@@ -109,25 +177,51 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
   const handleSave = useCallback(async () => {
     if (!isDirty) return;
 
-    const updates = currentBlocks
-      .filter(b => originalTextById.current.has(b.id))
-      .map(b => {
-        const prefix = originalPrefixById.current.get(b.id) ?? '';
-        const rawText = blockPlainText(b);
-        const text = prefix && rawText.startsWith(prefix)
-          ? rawText.slice(prefix.length)
-          : rawText.replace(TIMESTAMP_PREFIX_RE, '');
-        return { id: b.id, text };
-      })
-      .filter(u => u.text !== originalTextById.current.get(u.id));
+    const textUpdates: { id: string; text: string }[] = [];
+    const speakerReassignments: { id: string; name: string }[] = [];
 
-    if (updates.length > 0) {
-      await onSaveSegments(updates);
-      updates.forEach(u => originalTextById.current.set(u.id, u.text));
+    currentBlocks
+      .filter(b => originalTextById.current.has(b.id))
+      .forEach(b => {
+        const { boldText, bodyText } = splitBlockContent(b);
+
+        // The bold prefix is "SpeakerName: [MM:SS] " (or just "[MM:SS] " with no
+        // speaker). Editing the name portion in place reassigns this one segment
+        // to that speaker rather than being part of the transcript body -- find
+        // the timestamp inside the edited prefix and treat whatever precedes it
+        // as the (possibly new) speaker name.
+        const timestampMatch = boldText.match(TIMESTAMP_RE);
+        if (timestampMatch) {
+          const namePart = boldText.slice(0, timestampMatch.index).replace(/:\s*$/, '').trim();
+          const currentName = (speakerNameById.current.get(b.id) ?? '').trim();
+          if (namePart && namePart !== currentName) {
+            speakerReassignments.push({ id: b.id, name: namePart });
+          }
+        }
+
+        if (bodyText !== originalTextById.current.get(b.id)) {
+          textUpdates.push({ id: b.id, text: bodyText });
+        }
+      });
+
+    if (textUpdates.length === 0 && speakerReassignments.length === 0) {
+      setIsDirty(false);
+      return;
     }
 
-    setIsDirty(false);
-  }, [isDirty, currentBlocks, onSaveSegments]);
+    try {
+      if (textUpdates.length > 0) {
+        await onSaveSegments(textUpdates);
+        textUpdates.forEach(u => originalTextById.current.set(u.id, u.text));
+      }
+      if (speakerReassignments.length > 0) {
+        await Promise.all(speakerReassignments.map(r => onReassignSpeaker(r.id, r.name)));
+      }
+      setIsDirty(false);
+    } catch {
+      // Keep isDirty true so the debounced save retries on the next edit/flush.
+    }
+  }, [isDirty, currentBlocks, onSaveSegments, onReassignSpeaker]);
 
   const debouncedSave = useDebouncedCallback(handleSave, {
     wait: AUTOSAVE_WAIT_MS,
@@ -145,6 +239,7 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
         <Editor
           initialContent={initialContent as Block[]}
           onChange={handleEditorChange}
+          onEditorReady={handleEditorReady}
           editable={true}
         />
       </div>

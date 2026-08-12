@@ -1,8 +1,8 @@
 "use client"
 import { useSidebar } from "@/components/Sidebar/SidebarProvider";
-import { useState, useEffect, useCallback, Suspense } from "react";
+import { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { Transcript, Summary } from "@/types";
-import PageContent from "./page-content";
+import PageContent, { PageContentRef } from "./page-content";
 import { useRouter, useSearchParams } from "next/navigation";
 import Analytics from "@/lib/analytics";
 import { invoke } from "@tauri-apps/api/core";
@@ -32,6 +32,7 @@ function MeetingDetailsContent() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [shouldAutoGenerate, setShouldAutoGenerate] = useState<boolean>(false);
   const [hasCheckedAutoGen, setHasCheckedAutoGen] = useState<boolean>(false);
+  const pageContentRef = useRef<PageContentRef>(null);
 
   // Use pagination hook for efficient transcript loading
   const {
@@ -161,6 +162,14 @@ function MeetingDetailsContent() {
 
   // Reset states when meetingId changes (prevent race conditions)
   useEffect(() => {
+    // Flush any pending debounced transcript edit on the *previous* meeting
+    // before its PageContent tree unmounts below -- otherwise an edit made
+    // just before switching meetings is discarded before its autosave timer
+    // fires.
+    pageContentRef.current?.saveEdits().catch((err) => {
+      console.error('Failed to flush pending transcript edits on meeting switch:', err);
+    });
+
     setMeetingDetails(null);
     setMeetingSummary(null);
     setError(null);
@@ -362,6 +371,7 @@ function MeetingDetailsContent() {
   }
 
   return <PageContent
+    ref={pageContentRef}
     meeting={meetingDetails}
     summaryData={meetingSummary}
     shouldAutoGenerate={shouldAutoGenerate}

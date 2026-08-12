@@ -9,7 +9,6 @@ import {
   ModelStatus,
   ParakeetAPI,
   getModelDisplayInfo,
-  getModelDisplayName,
   formatFileSize
 } from '../lib/parakeet';
 import { Button } from './ui/button';
@@ -360,7 +359,7 @@ export function ParakeetModelManager({
 
   return (
     <div className={`space-y-3 ${className}`}>
-      <div className="rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden">
+      <div className="divide-y divide-border">
         {/* Recommended Model */}
         {recommendedModel && (
           <ModelCard
@@ -396,17 +395,6 @@ export function ParakeetModelManager({
           />
         ))}
       </div>
-
-      {/* Helper text */}
-      {selectedModel && (
-        <motion.div
-          initial={{ opacity: 0, y: -5 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-xs text-muted-foreground text-center pt-2"
-        >
-          Using {getModelDisplayName(selectedModel)} for transcription
-        </motion.div>
-      )}
     </div>
   );
 }

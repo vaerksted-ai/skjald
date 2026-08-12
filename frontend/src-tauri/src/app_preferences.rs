@@ -145,7 +145,7 @@ pub async fn set_always_show_hud<R: Runtime>(
     }
     // The HUD window is created once at startup and never remounted, so it can't pick up
     // this preference change on its own - push it live (mirrors
-    // `dictation-default-language-changed`) so the HUD's meeting-badge pin/hover logic
+    // `transcript-default-language-changed`) so the HUD's meeting-badge pin/hover logic
     // reacts immediately if this is toggled mid-meeting.
     let _ = app.emit("always-show-hud-changed", always_show);
     Ok(())

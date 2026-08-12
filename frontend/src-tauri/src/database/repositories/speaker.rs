@@ -121,6 +121,120 @@ impl SpeakersRepository {
         Ok(total_affected)
     }
 
+    /// Speakers actually used in one meeting -- the safe match pool for reassigning
+    /// a single segment by typed name. Speakers are global (see module docs on the
+    /// table), so matching against *all* speakers here would risk silently merging
+    /// identities across unrelated meetings just because two people share a name.
+    pub async fn get_speakers_for_meeting(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<Vec<Speaker>, SqlxError> {
+        sqlx::query_as::<_, Speaker>(
+            "SELECT DISTINCT s.* FROM speakers s
+             INNER JOIN transcripts t ON t.speaker_id = s.id
+             WHERE t.meeting_id = ?",
+        )
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+    }
+
+    /// Atomically finds-or-creates a speaker by name within this meeting's speaker
+    /// pool and reassigns one transcript segment to it. `BEGIN IMMEDIATE` claims
+    /// SQLite's single write lock up front (rather than at the first write), so
+    /// concurrent calls -- e.g. reassigning several segments to the same
+    /// brand-new name in one batch -- serialize around the whole
+    /// check-then-create sequence instead of racing past the "does this speaker
+    /// already exist" check and each creating their own duplicate speaker.
+    /// `new_speaker_id` is only used if no existing match is found.
+    pub async fn find_or_create_speaker_and_reassign(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        transcript_id: &str,
+        speaker_name: &str,
+        new_speaker_id: &str,
+    ) -> Result<(String, String), SqlxError> {
+        let mut conn = pool.acquire().await?;
+        sqlx::query("BEGIN IMMEDIATE").execute(&mut *conn).await?;
+
+        let meeting_speakers = match sqlx::query_as::<_, Speaker>(
+            "SELECT DISTINCT s.* FROM speakers s
+             INNER JOIN transcripts t ON t.speaker_id = s.id
+             WHERE t.meeting_id = ?",
+        )
+        .bind(meeting_id)
+        .fetch_all(&mut *conn)
+        .await
+        {
+            Ok(speakers) => speakers,
+            Err(e) => {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                return Err(e);
+            }
+        };
+
+        let existing = meeting_speakers.into_iter().find(|s| {
+            s.id != ME_SPEAKER_ID && s.display_name.trim().eq_ignore_ascii_case(speaker_name)
+        });
+
+        let (speaker_id, display_name) = if let Some(speaker) = existing {
+            (speaker.id, speaker.display_name)
+        } else {
+            let now = Utc::now();
+            if let Err(e) = sqlx::query(
+                "INSERT INTO speakers (id, display_name, voiceprint, embedding_model, created_at, updated_at)
+                 VALUES (?, ?, NULL, NULL, ?, ?)",
+            )
+            .bind(new_speaker_id)
+            .bind(speaker_name)
+            .bind(now)
+            .bind(now)
+            .execute(&mut *conn)
+            .await
+            {
+                let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+                return Err(e);
+            }
+            (new_speaker_id.to_string(), speaker_name.to_string())
+        };
+
+        if let Err(e) = sqlx::query("UPDATE transcripts SET speaker_id = ? WHERE id = ?")
+            .bind(&speaker_id)
+            .bind(transcript_id)
+            .execute(&mut *conn)
+            .await
+        {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *conn).await;
+            return Err(e);
+        }
+
+        sqlx::query("COMMIT").execute(&mut *conn).await?;
+
+        Ok((speaker_id, display_name))
+    }
+
+    /// Reassigns every segment in one meeting from one speaker to another --
+    /// used to merge two speakers that turn out to be the same person, rather
+    /// than ending up with two same-named speakers in the meeting.
+    pub async fn reassign_all_meeting_transcripts(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        from_speaker_id: &str,
+        to_speaker_id: &str,
+    ) -> Result<u64, SqlxError> {
+        let rows_affected = sqlx::query(
+            "UPDATE transcripts SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
+        )
+        .bind(to_speaker_id)
+        .bind(meeting_id)
+        .bind(from_speaker_id)
+        .execute(pool)
+        .await?
+        .rows_affected();
+
+        Ok(rows_affected)
+    }
+
     /// Speakers with a cached voiceprint centroid -- the candidate pool for
     /// cross-meeting voice matching. Excludes the fixed "Me" pseudo-speaker even
     /// though it's never expected to have a voiceprint -- belt-and-suspenders so

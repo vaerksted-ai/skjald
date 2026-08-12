@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
+use uuid::Uuid;
 
 use crate::{
     audio::voiceprint,
@@ -1188,10 +1189,21 @@ pub async fn api_update_transcript_segments<R: Runtime>(
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+pub struct SpeakerRenameResult {
+    pub speaker_id: String,
+    pub display_name: String,
+    pub merged: bool,
+}
+
 /// Renames a diarized speaker; the new display name applies to every transcript
 /// row referencing that speaker_id. A successful rename is treated as explicit
 /// voice enrollment: it kicks off a background job that persists a voiceprint
 /// sample for this speaker so future meetings can auto-match their voice.
+///
+/// If the new name matches another speaker already used in this meeting, this
+/// is a merge instead: every segment moves to that existing speaker_id rather
+/// than ending up with two same-named speakers in the meeting.
 #[tauri::command]
 pub async fn api_rename_speaker<R: Runtime>(
     app: AppHandle<R>,
@@ -1199,7 +1211,7 @@ pub async fn api_rename_speaker<R: Runtime>(
     speaker_id: String,
     display_name: String,
     meeting_id: String,
-) -> Result<bool, String> {
+) -> Result<SpeakerRenameResult, String> {
     log_info!(
         "api_rename_speaker called for speaker_id: {}, display_name: {}",
         speaker_id,
@@ -1210,9 +1222,40 @@ pub async fn api_rename_speaker<R: Runtime>(
         return Err("The \"Me\" speaker cannot be renamed".to_string());
     }
 
+    let trimmed = display_name.trim();
     let pool = state.db_manager.pool();
 
-    let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, &display_name)
+    let meeting_speakers = SpeakersRepository::get_speakers_for_meeting(pool, &meeting_id)
+        .await
+        .map_err(|e| {
+            log_error!("Failed to load meeting speakers: {}", e);
+            format!("Failed to load meeting speakers: {}", e)
+        })?;
+
+    let merge_target = meeting_speakers.into_iter().find(|s| {
+        s.id != speaker_id
+            && s.id != ME_SPEAKER_ID
+            && s.display_name.trim().eq_ignore_ascii_case(trimmed)
+    });
+
+    if let Some(target) = merge_target {
+        SpeakersRepository::reassign_all_meeting_transcripts(pool, &meeting_id, &speaker_id, &target.id)
+            .await
+            .map_err(|e| {
+                log_error!("Failed to merge speaker {} into {}: {}", speaker_id, target.id, e);
+                format!("Failed to merge speakers: {}", e)
+            })?;
+
+        crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
+
+        return Ok(SpeakerRenameResult {
+            speaker_id: target.id,
+            display_name: target.display_name,
+            merged: true,
+        });
+    }
+
+    let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, trimmed)
         .await
         .map_err(|e| {
             log_error!("Failed to rename speaker {}: {}", speaker_id, e);
@@ -1220,14 +1263,73 @@ pub async fn api_rename_speaker<R: Runtime>(
         })?;
 
     if renamed {
+        let enroll_speaker_id = speaker_id.clone();
         tauri::async_runtime::spawn(async move {
-            if let Err(e) = voiceprint::enroll_speaker(app, meeting_id, speaker_id).await {
+            if let Err(e) = voiceprint::enroll_speaker(app, meeting_id, enroll_speaker_id).await {
                 log_error!("Voice enrollment failed: {}", e);
             }
         });
     }
 
-    Ok(renamed)
+    Ok(SpeakerRenameResult {
+        speaker_id,
+        display_name: trimmed.to_string(),
+        merged: false,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct SpeakerReassignment {
+    pub speaker_id: String,
+    pub display_name: String,
+}
+
+/// Reassigns a single transcript segment to a different speaker, identified by
+/// display name -- matching an existing speaker already used in this meeting
+/// (case-insensitive) if one exists, or creating a brand-new speaker otherwise.
+/// Unlike `api_rename_speaker`, this never renames an existing speaker and never
+/// touches any other segment.
+#[tauri::command]
+pub async fn api_reassign_transcript_speaker<R: Runtime>(
+    _app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    transcript_id: String,
+    meeting_id: String,
+    speaker_name: String,
+) -> Result<SpeakerReassignment, String> {
+    let trimmed = speaker_name.trim();
+    if trimmed.is_empty() {
+        return Err("Speaker name cannot be empty".to_string());
+    }
+
+    log_info!(
+        "api_reassign_transcript_speaker called for transcript_id: {}, speaker_name: {}",
+        transcript_id,
+        trimmed
+    );
+
+    let pool = state.db_manager.pool();
+    let new_id = format!("speaker-{}", Uuid::new_v4());
+
+    let (speaker_id, display_name) = SpeakersRepository::find_or_create_speaker_and_reassign(
+        pool,
+        &meeting_id,
+        &transcript_id,
+        trimmed,
+        &new_id,
+    )
+    .await
+    .map_err(|e| {
+        log_error!("Failed to reassign transcript speaker: {}", e);
+        format!("Failed to reassign transcript speaker: {}", e)
+    })?;
+
+    crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
+
+    Ok(SpeakerReassignment {
+        speaker_id,
+        display_name,
+    })
 }
 
 /// Opens the meeting's recording folder in the system file explorer

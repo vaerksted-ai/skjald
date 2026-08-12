@@ -10,12 +10,12 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings': 'Settings',
   '/settings/general': 'General',
   '/settings/recording': 'Recording',
-  '/settings/transcription': 'Transcription',
-  '/settings/summary': 'Summary',
+  '/settings/language': 'Language',
+  '/settings/models': 'Models',
   '/settings/dictation': 'Dictation',
+  '/settings/vocabulary': 'Vocabulary',
   '/settings/developer': 'Developer',
   '/settings/calendar': 'Calendar',
-  '/dictionary': 'Dictionary',
   '/calendar': 'Calendar',
 };
 

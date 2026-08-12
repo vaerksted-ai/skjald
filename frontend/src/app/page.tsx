@@ -59,25 +59,45 @@ export default function Home() {
   const contentOffset = isIOSPhone ? '0' : sidebarCollapsed ? '4rem' : '16rem';
   const router = useRouter();
 
+  // useIsIOSPhone() starts false on every mount and only corrects itself once its
+  // own effect has run (see its comment). If this redirect effect used isIOSPhone
+  // directly, it would fire once with the stale false on that very first commit -
+  // including on iPhone, and including when this route is reached by tapping the
+  // iOS back button - replacing the '/' history entry with meeting-details before
+  // the corrected re-render ever happens. That both strands the user on the wrong
+  // page and eats the '/' entry, so back from meeting-details just lands on '/'
+  // again and re-triggers the same race. Wait one extra effect cycle so isIOSPhone
+  // is known-correct before this can navigate anywhere.
+  const [platformReady, setPlatformReady] = useState(false);
+  useEffect(() => {
+    setPlatformReady(true);
+  }, []);
+
+  // Captured once during the initial render, before any effect (including
+  // useRecordingStart's below) can clear it - the redirect effect now runs an
+  // extra time (see platformReady above), and re-reading sessionStorage live at
+  // that point could see the flag already cleared by then.
+  const [hadAutoStartFlag] = useState(
+    () => typeof window !== 'undefined' && sessionStorage.getItem('autoStartRecording') === 'true'
+  );
+
   // Desktop has no standalone dashboard anymore - the sidebar's meeting list is
   // home, so landing here idle with meetings already recorded just opens the
   // latest one. iOS keeps its own session list as the idle surface instead.
-  // Must run (and read sessionStorage) before useRecordingStart's auto-start
-  // effect below clears the 'autoStartRecording' flag it was navigated here
-  // with - otherwise this would redirect away before the recording can start.
   useEffect(() => {
     const showIdle = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
     const latestMeeting = meetings[0];
     if (
+      platformReady &&
       showIdle &&
       !isIOSPhone &&
       latestMeeting &&
-      sessionStorage.getItem('autoStartRecording') !== 'true'
+      !hadAutoStartFlag
     ) {
       setCurrentMeeting({ id: latestMeeting.id, title: latestMeeting.title });
       router.replace(`/meeting-details?id=${latestMeeting.id}`);
     }
-  }, [status, isIOSPhone, meetings, setCurrentMeeting, router]);
+  }, [platformReady, status, isIOSPhone, meetings, hadAutoStartFlag, setCurrentMeeting, router]);
 
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);

@@ -32,7 +32,7 @@ export const TranscriptPanel = forwardRef<TranscriptPanelRef, TranscriptPanelPro
   onDirtyChange,
   onSavingChange,
 }, ref) => {
-  const { transcripts, isLoading, isSaving, handleSaveSegments, handleRenameSpeaker } = useTranscriptEditing({
+  const { transcripts, isLoading, isSaving, handleSaveSegments, handleRenameSpeaker, handleReassignSpeaker } = useTranscriptEditing({
     meetingId,
     onRefetchTranscripts,
   });
@@ -132,6 +132,7 @@ export const TranscriptPanel = forwardRef<TranscriptPanelRef, TranscriptPanelPro
             ref={editorRef}
             transcripts={transcripts}
             onSaveSegments={handleSaveSegments}
+            onReassignSpeaker={handleReassignSpeaker}
             onDirtyChange={onDirtyChange}
           />
         )}

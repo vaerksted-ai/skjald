@@ -40,6 +40,7 @@ pub mod api;
 pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
+pub mod calendar_reminder;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -127,24 +128,6 @@ async fn start_recording<R: Runtime>(
 
             log_info!("Recording started successfully");
 
-            // Show recording started notification through NotificationManager
-            // This respects user's notification preferences
-            let notification_manager_state = app.state::<NotificationManagerState<R>>();
-            if let Err(e) = notifications::commands::show_recording_started_notification(
-                &app,
-                &notification_manager_state,
-                meeting_name.clone(),
-            )
-            .await
-            {
-                log_error!(
-                    "Failed to show recording started notification: {}",
-                    e
-                );
-            } else {
-                log_info!("Successfully showed recording started notification");
-            }
-
             Ok(())
         }
         Err(e) => {
@@ -187,23 +170,6 @@ async fn stop_recording<R: Runtime>(app: AppHandle<R>, args: RecordingArgs) -> R
                         return Err(err_msg);
                     }
                 }
-            }
-
-            // Show recording stopped notification through NotificationManager
-            // This respects user's notification preferences
-            let notification_manager_state = app.state::<NotificationManagerState<R>>();
-            if let Err(e) = notifications::commands::show_recording_stopped_notification(
-                &app,
-                &notification_manager_state,
-            )
-            .await
-            {
-                log_error!(
-                    "Failed to show recording stopped notification: {}",
-                    e
-                );
-            } else {
-                log_info!("Successfully showed recording stopped notification");
             }
 
             Ok(())
@@ -326,9 +292,6 @@ async fn start_recording_with_devices_and_meeting<R: Runtime>(
     log_info!("🚀 CALLED start_recording_with_devices_and_meeting - Mic: {:?}, System: {:?}, Meeting: {:?}",
              mic_device_name, system_device_name, meeting_name);
 
-    // Clone meeting_name for notification use later
-    let meeting_name_for_notification = meeting_name.clone();
-
     // Call the recording module functions that support meeting names
     let recording_result = match (mic_device_name.clone(), system_device_name.clone()) {
         (None, None) => {
@@ -359,23 +322,6 @@ async fn start_recording_with_devices_and_meeting<R: Runtime>(
     match recording_result {
         Ok(_) => {
             log_info!("Recording started successfully via tauri command");
-
-            // Show recording started notification through NotificationManager
-            // This respects user's notification preferences
-            let notification_manager_state = app.state::<NotificationManagerState<R>>();
-            if let Err(e) = notifications::commands::show_recording_started_notification(
-                &app,
-                &notification_manager_state,
-                meeting_name_for_notification.clone(),
-            )
-            .await
-            {
-                log_error!(
-                    "Failed to show recording started notification: {}",
-                    e
-                );
-            }
-
             Ok(())
         }
         Err(e) => {
@@ -655,6 +601,17 @@ pub fn run() {
                 });
             }
 
+            // Calendar-time-triggered meeting reminders: a second, window-independent
+            // trigger alongside the detector above. Desktop-only in practice - the native
+            // Record/Ignore notification it calls into no-ops on iOS, which instead
+            // schedules local notifications from the frontend on each foreground (see
+            // `frontend/src/lib/calendarReminders.ts`). Spawned unconditionally rather than
+            // gated on a startup preference snapshot: the poller re-reads
+            // `show_meeting_reminders` from disk every cycle, so toggling it in settings
+            // takes effect within one cycle instead of needing a restart.
+            #[cfg(not(target_os = "ios"))]
+            calendar_reminder::start(&_app.handle().clone());
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -675,8 +632,6 @@ pub fn run() {
             is_recording,
             dictation::commands::get_dictation_preferences,
             dictation::commands::set_dictation_fallback_shortcut,
-            dictation::commands::set_dictation_default_language,
-            dictation::commands::set_dictation_quick_select_languages,
             dictation::commands::set_dictation_language,
             dictation::commands::get_dictation_language,
             dictation::commands::start_shortcut_capture,
@@ -825,6 +780,7 @@ pub fn run() {
             api::api_save_transcript,
             api::api_update_transcript_segments,
             api::api_rename_speaker,
+            api::api_reassign_transcript_speaker,
             api::open_meeting_folder,
             api::test_backend_connection,
             api::debug_backend_connection,

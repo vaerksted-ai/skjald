@@ -51,7 +51,16 @@ pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'st
 /// using `WhisperCompiledBackend` (the same compiled-backend signal the Whisper engine itself
 /// uses to decide `use_gpu`) so the recommendation matches whichever GPU backend
 /// (Metal/CUDA/Vulkan/HipBlas) this build actually shipped with, not just CUDA.
+///
+/// iOS is Metal-accelerated like macOS, so Whisper runs fine there - but Parakeet is the
+/// better default on-device: it's a fraction of the download size and faster on battery,
+/// which matters more on a phone than the accuracy edge Whisper large-v3-turbo offers.
+/// Whisper large-v3-turbo remains available as an advanced choice on iOS.
 pub fn recommend_transcript_engine_for_current_system() -> (&'static str, &'static str) {
+    if cfg!(target_os = "ios") {
+        return ("parakeet", DEFAULT_PARAKEET_MODEL);
+    }
+
     use crate::whisper_engine::WhisperCompiledBackend;
     let gpu_accelerated = WhisperCompiledBackend::current() != WhisperCompiledBackend::Cpu;
     recommend_transcript_engine(gpu_accelerated)
