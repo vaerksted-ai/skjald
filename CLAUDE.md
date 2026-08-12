@@ -217,7 +217,7 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 | System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
 | `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds, but **nothing replaces them**: summarization needs a cloud LLM path and recording needs an in-process mux. |
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
-| Dictation (live cross-app insertion) | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` and `insert_text_at_cursor` are no-ops/stub errors on iOS. An Action Button / Shortcuts "Quick Dictation to Clipboard" flow *does* work (`QuickDictationIntent.swift` + `dictation::ffi`, iOS dictation Phase 1) - it starts/stops the same `DictationSession` pipeline used elsewhere and copies the transcript to `UIPasteboard` instead of pasting at a cursor. True live insertion into another app while typing would need a custom keyboard extension (a second Xcode extension target running STT under that extension's tight memory ceiling) - deliberately deferred, not yet built. |
+| Dictation (true in-place cross-app typing) | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` and `insert_text_at_cursor` are no-ops/stub errors on iOS. Two working alternatives exist instead: (1) an Action Button / Shortcuts "Quick Dictation to Clipboard" flow (`QuickDictationIntent.swift` + `dictation::ffi`, iOS dictation Phase 1), and (2) the `SkjaldDictationKeyboard` custom keyboard extension (iOS dictation Phase 2) - its mic button opens the app (custom keyboards can never record audio themselves, a hard Apple sandbox restriction, not a Skjald limitation) to record/transcribe, then the keyboard offers to insert the result via `UIPasteboard` once the user returns. Neither is literal type-as-you-speak-in-place - that's not achievable on stock iOS at all (confirmed: even Wispr Flow and its competitors use the same app-switch-and-return workaround under the hood). |
 
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
@@ -291,7 +291,7 @@ any submission.
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
   but see the next entry first, because that also discards four hand-edits.
-- **`gen/apple/project.yml` carries six LOCAL MODIFICATIONS** (all marked in the file), and
+- **`gen/apple/project.yml` carries seven LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -322,6 +322,56 @@ any submission.
      (`frontend/src-tauri/src/dictation/ffi.rs`). Deliberately a separate header from
      `bindings.h`: that one C++-namespaces its declarations (`namespace ffi { extern "C"
      {...} }`), which a Swift bridging header - compiled as plain C/Objective-C - cannot parse.
+  7. The `SkjaldDictationKeyboard` app-extension target and its embed dependency on
+     `skjald_iOS` (iOS Dictation Phase 2 - see
+     `/Users/magnus/.claude/plans/snoopy-hatching-stroustrup.md`). A custom keyboard extension
+     cannot record audio itself under any circumstances - a hard Apple sandbox restriction
+     confirmed via Apple's own App Extension Programming Guide and current developer-forum
+     reports, unrelated to memory or entitlements (an earlier version of this target,
+     `SkjaldDictationSpike`, first proved in-process whisper-rs didn't even fit the extension's
+     memory ceiling - moot once the mic restriction was found, but confirms neither problem is
+     solvable by shrinking the model further). So the keyboard's mic button instead opens the
+     containing app to record via the normal `DictationSession` pipeline with no memory
+     constraint, then hands the transcript back via `UIPasteboard` once the user returns (see
+     `dictation/commands.rs`'s `ios_quick_dictation_*` commands and
+     `frontend/src/app/quick-dictation/page.tsx`).
+     **The app-open mechanism took two failed attempts to get right, both worth knowing about
+     if this ever needs touching again**: `NSExtensionContext.open(_:completionHandler:)` is
+     documented by Apple as Today-Widget-only and returns `false` from a keyboard extension
+     (confirmed on-device); the classic fallback of walking the `UIResponder` chain for an
+     `openURL:`-responding object was broken outright by iOS 18, which now intercepts the
+     deprecated selector and force-returns `false` (confirmed via current developer reports,
+     including KeyboardKit - a shipping commercial keyboard SDK - documenting the same break).
+     **What actually works**: a SwiftUI `Link` (`KeyboardViewController.swift`, hosted via
+     `UIHostingController` since the rest of the view is UIKit) pointed at
+     `skjalddictation://quick-dictation` - `Link`'s underlying `openURL` action routes through a
+     system path extensions are still permitted to use, even though the manual
+     UIApplication-reaching methods are not. This matches the fix KeyboardKit adopted for the
+     same iOS 18 break. The app side receives it via `tauri-plugin-deep-link` (registered in
+     `lib.rs`, configured in `tauri.conf.json`'s `plugins.deep-link.mobile`) - note that despite
+     that plugin's docs claiming it auto-generates the `CFBundleURLTypes` entry, it does **not**
+     in practice for this hand-maintained (not `tauri ios init`-generated) project, confirmed by
+     inspecting a built app's `Info.plist`; the scheme is registered by hand instead in
+     `frontend/src-tauri/Info.plist`, the same tracked-source-merged-by-tauri-CLI mechanism
+     already used for the OAuth scheme. No App Group entitlement yet (see below) - the
+     pasteboard handoff doesn't need one, and the working end-to-end flow (confirmed on-device
+     on Nutty) doesn't require it either.
+- **App Groups are very likely unavailable on Skjald's current (free Personal Team) iOS
+  signing setup.** Multiple corroborating sources (Apple's own membership comparison page,
+  Apple Developer Forums, and a write-up specifically about Tauri + free-team iOS signing)
+  agree the App Groups capability - the normal way a host app and an extension share a
+  container (model files, prefs) - requires a paid Apple Developer Program membership.
+  Anecdotal corroboration, not one verbatim Apple citation, but consistent across sources. A
+  paid account is expected at some point - once active, this would let `SkjaldDictationKeyboard`
+  skip the app-switch entirely on *repeat* taps within a session (background the app with
+  `UIBackgroundModes: audio` after the first switch, signal it via Darwin notifications for
+  subsequent captures, hand off the transcript via a shared container instead of the
+  pasteboard) - polish on top of the already-working flow, not something it depends on.
+  Deliberately not built ahead of time since none of it is testable without the paid account
+  active; revisit as a fresh, testable spike once it is. Until then, any extension needing
+  shared state with the main app should design around the App Group gap the same way the
+  keyboard does (hand off what it needs some other way, e.g. `UIPasteboard`) rather than assume
+  one will provision cleanly.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

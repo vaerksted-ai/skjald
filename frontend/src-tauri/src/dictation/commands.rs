@@ -244,6 +244,53 @@ pub(crate) async fn quick_dictation_stop<R: Runtime>(app: AppHandle<R>) -> Resul
     }
 }
 
+/// JS-callable wrappers around `quick_dictation_start`/`stop`/`is_dictation_active`, for the
+/// frontend's `/quick-dictation` route (opened via the `skjalddictation://quick-dictation` deep
+/// link - see the keyboard extension's `KeyboardViewController.swift`). Unlike the Action
+/// Button's App Intent path (`dictation::ffi`), this is a normal app launch/foreground with the
+/// webview already loading, so there's no need to bypass the JS IPC bridge here - the frontend
+/// writes the returned transcript to the clipboard itself via `tauri-plugin-clipboard-manager`.
+///
+/// Defined on every platform (real logic on iOS, an error stub elsewhere) rather than
+/// `#[cfg(target_os = "ios")]`-gating the items themselves, so the `generate_handler!` list in
+/// `lib.rs` never needs its own conditional compilation - same pattern `register_shortcut`
+/// already uses.
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn ios_quick_dictation_is_active() -> bool {
+    is_dictation_active()
+}
+
+#[cfg(not(target_os = "ios"))]
+#[tauri::command]
+pub async fn ios_quick_dictation_is_active() -> bool {
+    false
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn ios_quick_dictation_start<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    quick_dictation_start(app).await
+}
+
+#[cfg(not(target_os = "ios"))]
+#[tauri::command]
+pub async fn ios_quick_dictation_start<R: Runtime>(_app: AppHandle<R>) -> Result<(), String> {
+    Err("Quick dictation is iOS-only".to_string())
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn ios_quick_dictation_stop<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    quick_dictation_stop(app).await
+}
+
+#[cfg(not(target_os = "ios"))]
+#[tauri::command]
+pub async fn ios_quick_dictation_stop<R: Runtime>(_app: AppHandle<R>) -> Result<String, String> {
+    Err("Quick dictation is iOS-only".to_string())
+}
+
 /// Thin wrapper so the HUD's mic icon can start a dictation session with a click,
 /// in addition to the existing global hotkey. Delegates straight to `on_hotkey_pressed`,
 /// so it shares the same `DICTATION_SESSION`/`STARTING_SESSION` guards - a click that

@@ -187,6 +187,12 @@ tauri-plugin-dialog = "2.3.0"
 tauri-plugin-store = "2.4.0"
 tauri-plugin-notification = "2.3.1"
 tauri-plugin-process = "2.3.0"
+# iOS dictation Phase 2, Step 2: the keyboard extension's mic button opens the app via
+# skjalddictation://quick-dictation (see dictation::commands and the frontend's
+# /quick-dictation route); the app records/transcribes and copies the result to the clipboard
+# for the keyboard to pick back up.
+tauri-plugin-deep-link = "2"
+tauri-plugin-clipboard-manager = "2"
 rmcp = { version = "2.2.0", features = ["server", "macros", "transport-io"] }
 
 # Desktop-only single instance guard

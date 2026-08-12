@@ -123,6 +123,11 @@ targets:
       # See the "5th LOCAL MODIFICATION" packages: entry above.
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
+      # LOCAL MODIFICATION (7th): embeds the SkjaldDictationKeyboard extension (iOS Dictation
+      # Phase 2, Step 2 - see the SkjaldDictationKeyboard target below) into the app bundle.
+      # xcodegen auto-adds the "Embed App Extensions" build phase for an app-extension target
+      # listed as a dependency here.
+      - target: SkjaldDictationKeyboard
     preBuildScripts:
       # LOCAL MODIFICATION (not produced by `tauri ios init`): the staging block below is
       # hand-added. Re-apply it if gen/apple is ever regenerated from scratch.
@@ -161,3 +166,58 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+
+  # iOS Dictation Phase 2: a keyboard extension whose mic button can't record audio itself (a
+  # hard Apple sandbox restriction for all custom keyboards, confirmed via Apple's own App
+  # Extension Programming Guide and current developer-forum reports - not a Skjald or
+  # memory-budget issue, see /Users/magnus/.claude/plans/snoopy-hatching-stroustrup.md). Instead
+  # it opens the containing app - via a SwiftUI `Link` (see KeyboardViewController.swift's own
+  # comment for why: NSExtensionContext.open is Today-Widget-only, and the classic responder-
+  # chain openURL: fallback was broken outright by iOS 18) - to record/transcribe using the
+  # normal, non-memory-constrained DictationSession pipeline, then picks the transcript back up
+  # via UIPasteboard once the user returns. No Rust/whisper-rs here at all - an earlier version
+  # of this target proved in-process whisper-rs didn't even fit the extension's memory ceiling
+  # anyway (moot once the mic-access restriction was found, but confirms neither problem is
+  # solvable by shrinking the model further). No App Group yet (very likely unavailable on the
+  # current free Personal Team, see CLAUDE.md) - the pasteboard handoff works fine without one.
+  SkjaldDictationKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SkjaldDictationKeyboard
+        excludes:
+          - Info.plist
+          - "*.entitlements"
+    info:
+      path: SkjaldDictationKeyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald Dictation
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            RequestsOpenAccess: true
+            PrimaryLanguage: en-US
+            IsASCIICapable: true
+    entitlements:
+      path: SkjaldDictationKeyboard/SkjaldDictationKeyboard.entitlements
+    settings:
+      base:
+        PRODUCT_NAME: SkjaldDictationKeyboard
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.dictationkeyboard
+        CODE_SIGN_STYLE: Automatic
+        # UNLIKE the main skjald_iOS target, this is NOT env-var-driven: the tauri CLI's own
+        # patcher (which injects DEVELOPMENT_TEAM from APPLE_DEVELOPMENT_TEAM at build time,
+        # per the signing note above) only recognizes the one target whose bundle id matches
+        # tauri.conf.json - it never touches targets xcodegen added outside tauri's own
+        # scaffolding. Hardcoded here as a scoped, temporary exception to the "no team id in
+        # this file" policy, specific to this dev-only target.
+        DEVELOPMENT_TEAM: X3H2894KDF
+        SWIFT_VERSION: "5.0"
+        ENABLE_BITCODE: false
+        ARCHS: [arm64, x86_64]
+        VALID_ARCHS: arm64  x86_64
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+    dependencies:
+      - sdk: UIKit.framework

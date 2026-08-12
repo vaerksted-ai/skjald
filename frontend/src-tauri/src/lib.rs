@@ -393,6 +393,8 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
             None::<notifications::manager::NotificationManager<tauri::Wry>>,
@@ -640,6 +642,9 @@ pub fn run() {
             dictionary::commands::delete_dictionary_term,
             dictation::commands::start_dictation_from_hud,
             dictation::commands::stop_dictation_from_hud,
+            dictation::commands::ios_quick_dictation_is_active,
+            dictation::commands::ios_quick_dictation_start,
+            dictation::commands::ios_quick_dictation_stop,
             dictation::commands::list_dictations,
             dictation::commands::delete_dictation,
             get_transcription_status,

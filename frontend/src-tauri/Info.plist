@@ -35,6 +35,25 @@
                 <string>skjald</string>
             </array>
         </dict>
+        <!--
+          iOS dictation Phase 2, Step 2: the SkjaldDictationKeyboard extension's mic button opens
+          the app via this scheme (extensionContext.open, since a custom keyboard can never
+          record audio itself), and tauri-plugin-deep-link's onOpenUrl listener
+          (frontend/src/app/layout.tsx) routes it to /quick-dictation. tauri.conf.json's
+          plugins.deep-link.mobile config is documented to auto-generate this entry, but does
+          not in practice for this hand-maintained (not `tauri ios init`-generated) project -
+          confirmed empirically by inspecting a built app's Info.plist. Added by hand here
+          instead, mirroring the OAuth entry above, which reaches the built app via the same
+          tauri-CLI merge step (see gen/apple/skjald_iOS/Info.plist's own comment in CLAUDE.md).
+        -->
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>skjald.vaerksted.ai.dictation</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>skjalddictation</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>

@@ -2,7 +2,7 @@
 
 import './globals.css'
 import { Schibsted_Grotesk, JetBrains_Mono, Newsreader } from 'next/font/google'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
 import MainContent from '@/components/MainContent'
@@ -27,6 +27,14 @@ import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcess
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
+import { onOpenUrl, getCurrent as getCurrentDeepLinkUrls } from '@tauri-apps/plugin-deep-link'
+
+// iOS dictation Phase 2, Step 2: the Skjald keyboard extension's mic button can't record audio
+// itself (no custom keyboard can - a hard Apple sandbox restriction), so it opens the app via
+// this URL instead; the app records/transcribes and hands the result back via the clipboard for
+// the keyboard to pick up on return. See frontend/src-tauri/gen/apple/SkjaldDictationKeyboard/
+// KeyboardViewController.swift and the /quick-dictation route.
+const QUICK_DICTATION_URL_PATH = 'quick-dictation'
 
 // The dictation HUD is a separate, tiny always-on-top overlay window (see
 // frontend/src-tauri/src/dictation/hud.rs) - it must never mount the full app shell
@@ -58,6 +66,7 @@ const newsreader = Newsreader({
 function MainAppShell({ children }: { children: React.ReactNode }) {
   // iPhone swaps the sidebar for a top nav bar; desktop and iPad keep the sidebar.
   const isIOSPhone = useIsIOSPhone()
+  const router = useRouter()
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [onboardingCompleted, setOnboardingCompleted] = useState(false)
 
@@ -87,6 +96,30 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         setOnboardingCompleted(false)
       })
   }, [])
+
+  // Handle the skjalddictation://quick-dictation deep link from the keyboard extension, both
+  // cold-start (app launched by the URL) and while-running (app was already open) - see
+  // QUICK_DICTATION_URL_PATH's comment above.
+  useEffect(() => {
+    const navigateIfQuickDictation = (urls: string[]) => {
+      if (urls.some((u) => u.includes(QUICK_DICTATION_URL_PATH))) {
+        router.push('/quick-dictation')
+      }
+    }
+
+    getCurrentDeepLinkUrls()
+      .then((urls) => {
+        if (urls) navigateIfQuickDictation(urls)
+      })
+      .catch((error) => {
+        console.error('[Layout] Failed to read current deep link URLs:', error)
+      })
+
+    const unlistenPromise = onOpenUrl(navigateIfQuickDictation)
+    return () => {
+      unlistenPromise.then((unlisten) => unlisten()).catch(() => {})
+    }
+  }, [router])
 
   // Disable context menu in production
   useEffect(() => {

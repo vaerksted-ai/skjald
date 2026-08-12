@@ -64,6 +64,10 @@
                         "notification:default",
                         "notification:allow-is-permission-granted",
                         "process:default",
+                        "deep-link:default",
+                        "clipboard-manager:default",
+                        "clipboard-manager:allow-write-text",
+                        "clipboard-manager:allow-read-text",
                         {
                             "identifier": "fs:scope",
                             "allow": [
@@ -145,6 +149,14 @@
             "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVDQTYzMUQ3ODc5N0M4MkEKUldRcXlKZUgxekdtN09DRkVWSHNpZlJseEVOUmpNd1dDSTNaLzZ3MXJGTnY3WW1pdnlOYjBpbkIK",
             "endpoints": [
                 "https://github.com/vaerksted-ai/skjald/releases/latest/download/latest.json"
+            ]
+        },
+        "deep-link": {
+            "mobile": [
+                {
+                    "scheme": ["skjalddictation"],
+                    "appLink": false
+                }
             ]
         }
     }
