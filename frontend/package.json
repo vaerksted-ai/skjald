@@ -2,6 +2,7 @@
     "name": "skjald",
     "version": "0.4.0",
     "private": true,
+    "packageManager": "pnpm@10.34.5",
     "main": "electron/main.js",
     "scripts": {
         "dev": "next dev -p 3118",
