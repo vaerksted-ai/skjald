@@ -18,6 +18,7 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { formatDuration } from '@/lib/utils';
+import { SessionStateBadge } from '@/components/session/SessionStateBadge';
 
 import {
   Dialog,
@@ -436,6 +437,20 @@ const Sidebar: React.FC = () => {
     return map;
   }, [meetings]);
 
+  // Lookup of meeting id -> lifecycle state (arch spec §1) so the row can
+  // render the five variants (capturing / finalizing / saved / failed /
+  // stopped) via <SessionStateBadge>. Updated live from `session-transition`
+  // in SidebarProvider.
+  const meetingLifecycleById = useMemo(() => {
+    const map = new Map<string, { state?: string | null; failure_reason?: string | null }>();
+    meetings.forEach((m) => {
+      if (m.state !== undefined) {
+        map.set(m.id, { state: m.state, failure_reason: m.failure_reason });
+      }
+    });
+    return map;
+  }, [meetings]);
+
   const NEW_BADGE_WINDOW_MS = 5 * 60 * 1000;
 
   const renderItem = (item: SidebarItem) => {
@@ -448,6 +463,7 @@ const Sidebar: React.FC = () => {
 
     const createdAtStr = isMeetingItem ? meetingCreatedAtById.get(item.id) : undefined;
     const isNew = !!createdAtStr && (Date.now() - new Date(createdAtStr).getTime() < NEW_BADGE_WINDOW_MS);
+    const lifecycle = isMeetingItem ? meetingLifecycleById.get(item.id) : undefined;
 
     if (isCollapsed) return null;
 
@@ -516,6 +532,16 @@ const Sidebar: React.FC = () => {
               <div className="mt-1 text-xs text-muted-foreground bg-warning/10 p-1.5 rounded border border-warning/20 line-clamp-2">
                 <span className="font-medium text-warning">Match:</span> {matchingResult.matchContext}
               </div>
+            )}
+            {/* Session-recording lifecycle badge — Beat 2 explicit state.
+                Only renders once a `session-transition` has landed on this
+                row (older rows without state show nothing extra). */}
+            {isMeetingItem && lifecycle?.state && (
+              <SessionStateBadge
+                state={lifecycle.state}
+                failureReason={lifecycle.failure_reason ?? null}
+                className="mt-1 text-[10.5px]"
+              />
             )}
           </div>
         </div>
