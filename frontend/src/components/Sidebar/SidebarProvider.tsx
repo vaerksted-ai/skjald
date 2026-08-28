@@ -44,7 +44,7 @@ interface SidebarContextType {
   setMeetings: (meetings: CurrentMeeting[]) => void;
   isMeetingActive: boolean;
   setIsMeetingActive: (active: boolean) => void;
-  handleRecordingToggle: () => void;
+  handleRecordingToggle: (options?: { existingMeetingId?: string }) => void;
   searchTranscripts: (query: string) => Promise<void>;
   searchResults: TranscriptSearchResult[];
   isSearching: boolean;
@@ -215,18 +215,30 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     setSidebarItems(baseItems);
   }, [meetings]);
 
-  // Function to handle recording toggle from sidebar
-  const handleRecordingToggle = () => {
+  // Function to handle recording toggle from sidebar. `existingMeetingId`
+  // is threaded through to downstream `record_start_intent` (T5 adapter) so
+  // an already-written intent row (e.g. T10 iOS notification-tap → sync
+  // write) is promoted rather than duplicated. If absent, a fresh id is
+  // minted downstream.
+  const handleRecordingToggle = (options?: { existingMeetingId?: string }) => {
     if (!isRecording) {
+      const existingMeetingId = options?.existingMeetingId;
       // Check if already on home page
       if (pathname === '/') {
         // Already on home - trigger recording directly via custom event
         console.log('Triggering recording from sidebar (already on home page)');
-        window.dispatchEvent(new CustomEvent('start-recording-from-sidebar'));
+        window.dispatchEvent(
+          new CustomEvent('start-recording-from-sidebar', {
+            detail: existingMeetingId ? { existingMeetingId } : undefined,
+          }),
+        );
       } else {
         // Not on home - navigate and use auto-start mechanism
         console.log('Navigating to home page with auto-start flag');
         sessionStorage.setItem('autoStartRecording', 'true');
+        if (existingMeetingId) {
+          sessionStorage.setItem('autoStartExistingMeetingId', existingMeetingId);
+        }
         router.push('/');
       }
 
