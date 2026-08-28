@@ -2,7 +2,9 @@ name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
   deploymentTarget:
-    iOS: 15.1
+    # ActivityKit / Live Activities (T9) require 16.1+. Pre-14 iPhones fall
+    # through to the standard lock-screen banner per the acceptance plan.
+    iOS: 16.1
 fileGroups: [../../src]
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
@@ -155,3 +157,51 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+  # T9: Widget Extension for the Session Recording Live Activity. The main
+  # app declares the ContentState + attributes in
+  # Sources/skjald/LiveActivityBridge.swift; this extension owns the SwiftUI
+  # views that ActivityKit renders on the Dynamic Island and lock screen.
+  #
+  # Physical-device acceptance (island bloom / long-press expand / Stop button)
+  # is unreachable without this target — Live Activities cannot be requested
+  # from a plain app bundle without a Widget Extension registered as their
+  # renderer.
+  SessionRecordingWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets/SessionRecordingWidget
+    info:
+      path: Widgets/SessionRecordingWidget/Info.plist
+      properties:
+        CFBundleDisplayName: Session Recording
+        CFBundleShortVersionString: 0.4.0
+        CFBundleVersion: "0.4.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.SessionRecordingWidget
+        SKIP_INSTALL: false
+        SWIFT_VERSION: "5.0"
+        # Live Activities require 16.1+; we bumped the app baseline to match.
+        IPHONEOS_DEPLOYMENT_TARGET: 16.1
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+      - sdk: ActivityKit.framework
+
+  # T9: XCTest target for the SessionRecordingAttributes.ContentState Codable
+  # round-trip. Guards the ActivityKit payload contract — if either the
+  # attributes struct or its content-state drift, this test fails before the
+  # island renders an empty payload on device.
+  SessionRecordingTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/SessionRecordingTests
+    settings:
+      base:
+        IPHONEOS_DEPLOYMENT_TARGET: 16.1
+    dependencies:
+      - target: skjald_iOS

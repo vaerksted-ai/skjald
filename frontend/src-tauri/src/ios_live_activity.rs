@@ -99,6 +99,16 @@ async fn read_meeting_title_and_start(pool: &SqlitePool, meeting_id: &str) -> (S
         .await
         .ok()
         .flatten();
+    if meeting.is_none() {
+        // Live Activity is about to render an empty title on the island —
+        // warn loudly so the row-fetch race surfaces during dev, not on a
+        // customer's Dynamic Island.
+        tracing::warn!(
+            "ios_live_activity: meeting {} not found for LiveActivity title lookup; \
+             rendering with empty title (row-fetch race or backfill miss)",
+            meeting_id
+        );
+    }
     let title = meeting.as_ref().map(|m| m.title.clone()).unwrap_or_default();
     let started = meeting
         .as_ref()
