@@ -14,8 +14,8 @@ import { recordingService } from '@/services/recordingService';
  *       refresh mid-`capturing` still shows `capturing`, not `idle`.
  *
  * Arch spec §6: no external `setStatus` writes, no polling. `duration` is
- * derived from `startedAt` on a rAF ticker that only runs while capturing —
- * no `setInterval` in the context.
+ * derived from the meeting-row `started_at` on a rAF ticker that only runs
+ * while capturing — no `setInterval` in the context.
  */
 
 // Recording lifecycle status enum
@@ -59,16 +59,23 @@ export const useRecordingState = () => {
 };
 
 /** Frozen contract: T2 StateStore's session-transition event payload. */
-interface SessionTransitionPayload {
+export interface SessionTransitionPayload {
   meetingId: string;
   state: 'intended' | 'capturing' | 'finalizing' | 'saved' | 'failed' | 'stopped';
   intentSource?: string;
   failureReason?: string;
   finalizingStage?: 'stopping' | 'processing' | 'saving';
+  /** The meeting row's `started_at` (RFC3339). Populated by StateStore only
+   *  on the `capturing` transition (the write that sets the column); `null`
+   *  or absent on every other transition. Used as the anchor for the T6
+   *  duration rAF tick — event `timestamp` is emit time and drifts on
+   *  late-arriving in-session events. */
+  startedAt?: string | null;
+  /** RFC3339 emit time — event ordering only. Never use for duration math. */
   timestamp: string;
 }
 
-interface CurrentSessionResponse {
+export interface CurrentSessionResponse {
   meeting_id: string;
   state: string;
   finalizing_stage: string | null;
@@ -98,28 +105,62 @@ export function statusFromTransition(
   }
 }
 
-export function RecordingStateProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<RecordingState>({
-    isRecording: false,
-    isPaused: false,
-    isActive: false,
-    recordingDuration: null,
-    activeDuration: null,
-    status: RecordingStatus.IDLE,
-    statusMessage: undefined,
-    currentMeetingId: null,
-  });
+const IDLE_STATE: RecordingState = {
+  isRecording: false,
+  isPaused: false,
+  isActive: false,
+  recordingDuration: null,
+  activeDuration: null,
+  status: RecordingStatus.IDLE,
+  statusMessage: undefined,
+  currentMeetingId: null,
+};
 
-  // Duration derives from startedAt on demand. `nowMs` re-renders once per
-  // rAF frame while capturing, so consumers observe a live duration without
-  // a setInterval polling the context.
+/** Pure projection from a `get_current_session` response to the full
+ *  `RecordingState` slice. `RecordingStateProvider` mount calls this to
+ *  prime the store — testable without a jsdom mount.
+ *
+ *  This is Magnus's vanishing-session regression net: given a `capturing`
+ *  current-session response, `status` MUST project to `RECORDING` (never
+ *  `IDLE`). Also fixes the reviewer-flagged inconsistency in the old
+ *  fallback branch where `isRecording=true` could coexist with
+ *  `status=IDLE` — every field here is derived from the same `state`.
+ */
+export function projectFromCurrentSession(
+  session: CurrentSessionResponse | null,
+): RecordingState | null {
+  if (!session) return null;
+  const state = session.state as SessionTransitionPayload['state'];
+  const finalizingStage =
+    (session.finalizing_stage as SessionTransitionPayload['finalizingStage']) ?? undefined;
+  const status = statusFromTransition(state, finalizingStage);
+  const isTerminal = state === 'saved' || state === 'failed' || state === 'stopped';
+  return {
+    ...IDLE_STATE,
+    status,
+    isRecording: state === 'capturing' || state === 'finalizing',
+    isActive: state === 'capturing',
+    currentMeetingId: isTerminal ? null : session.meeting_id,
+  };
+}
+
+export function RecordingStateProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<RecordingState>(IDLE_STATE);
+
+  // Duration derives from the meeting-row `started_at` on demand. `nowMs`
+  // re-renders once per rAF frame while capturing, so consumers observe a
+  // live duration without any setInterval in the context.
   const startedAtRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const startDurationTick = useCallback((startedAtIso: string | null) => {
-    const startedMs = startedAtIso ? Date.parse(startedAtIso) : Date.now();
-    startedAtRef.current = Number.isFinite(startedMs) ? startedMs : Date.now();
+  const startDurationTick = useCallback((startedAtIso: string | null | undefined) => {
+    const parsed = startedAtIso ? Date.parse(startedAtIso) : NaN;
+    // Fall back to "now" only if we truly have no anchor — better a
+    // slightly-late duration than an unset one. The Rust side always sends
+    // startedAt on capturing events, so this branch only fires on legacy
+    // rows or a payload contract drift.
+    startedAtRef.current = Number.isFinite(parsed) ? parsed : Date.now();
     if (typeof window === 'undefined' || rafRef.current != null) return;
     const tick = () => {
       if (startedAtRef.current == null) {
@@ -161,7 +202,11 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     });
 
     if (payload.state === 'capturing') {
-      startDurationTick(payload.timestamp);
+      // Anchor on the meeting row's true `started_at` (StateStore writes it
+      // atomically with the state transition and includes it on the event).
+      // `payload.timestamp` is event emit time and drifts on late-arriving
+      // in-session transitions — never use it for duration math.
+      startDurationTick(payload.startedAt);
     } else if (
       payload.state === 'saved' || payload.state === 'failed' || payload.state === 'stopped'
     ) {
@@ -171,36 +216,27 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
 
   // Mount priming: read the current live row so a refresh mid-capturing
   // shows capturing, not idle (Magnus's vanishing-session regression fix).
+  //
+  // Reviewer note: the previous fallback branch (legacy `getRecordingState`
+  // boolean read) could leave the context inconsistent — `isRecording=true`
+  // paired with `status=IDLE`. That branch is dropped in favour of a
+  // single-source projection (`projectFromCurrentSession`); if
+  // `get_current_session` isn't available on an older build, we accept
+  // IDLE until the first `session-transition` event arrives rather than
+  // synthesising a half-derived state.
   const primeFromBackend = useCallback(async () => {
     try {
       const session = await invoke<CurrentSessionResponse | null>('get_current_session');
-      if (!session) return;
-      const stateVal = session.state as SessionTransitionPayload['state'];
-      applyTransition({
-        meetingId: session.meeting_id,
-        state: stateVal,
-        finalizingStage: session.finalizing_stage as SessionTransitionPayload['finalizingStage'],
-        timestamp: session.started_at ?? new Date().toISOString(),
-      });
+      const projected = projectFromCurrentSession(session);
+      if (!projected || !session) return;
+      setState(projected);
+      if (session.state === 'capturing') {
+        startDurationTick(session.started_at);
+      }
     } catch (err) {
       console.debug('[RecordingState] get_current_session not available yet:', err);
-      // Legacy fallback for versions of the app that haven't shipped
-      // `get_current_session` yet: read the boolean state.
-      try {
-        const backendState = await recordingService.getRecordingState();
-        setState(prev => ({
-          ...prev,
-          isRecording: backendState.is_recording,
-          isPaused: backendState.is_paused,
-          isActive: backendState.is_active,
-          recordingDuration: backendState.recording_duration,
-          activeDuration: backendState.active_duration,
-        }));
-      } catch (fallbackErr) {
-        console.error('[RecordingState] Fallback state read failed:', fallbackErr);
-      }
     }
-  }, [applyTransition]);
+  }, [startDurationTick]);
 
   useEffect(() => {
     const unsubscribers: (() => void)[] = [];
