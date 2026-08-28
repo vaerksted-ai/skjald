@@ -8,6 +8,7 @@ pub mod encode_ffmpeg;
 #[cfg(target_os = "ios")]
 pub mod encode_ios;
 pub mod ffmpeg;
+pub mod lifecycle_adapter;
 pub mod vad;
 
 // Modularized device management
