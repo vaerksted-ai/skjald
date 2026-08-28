@@ -74,10 +74,15 @@ export function IosShell({ children }: { children: React.ReactNode }) {
         // Routing: t=0 firings go to `record_from_meeting_start`
         // (IntentSource::MeetingStartT0, T11). All other reminder taps go
         // to `record_from_ios_notification` (IntentSource::IosNotification,
-        // T10).
+        // T10). When the same user taps both the 15-min reminder and the
+        // t=0 reminder for a single event, T10 mints an intent row and
+        // stashes its id in sessionStorage keyed by `eventStartMs`; T11
+        // reads it and passes as `existing_meeting_id` so StateStore
+        // promotes the same row instead of minting a second one.
         const extra = (event.notification?.extra ?? {}) as {
           title?: string;
           platform?: string;
+          eventStartMs?: string;
           [k: string]: unknown;
         };
         const isT0 = extra[MEETING_REMINDER_EXTRA_T0] === '1';
@@ -86,26 +91,35 @@ export function IosShell({ children }: { children: React.ReactNode }) {
           typeof extra.platform === 'string' && extra.platform !== ''
             ? extra.platform
             : null;
+        const stashKey = extra.eventStartMs
+          ? `sr:intent:${extra.eventStartMs}`
+          : null;
+        // T11 promote path: read T10's minted id (if any) for this event.
+        const existingMeetingId =
+          isT0 && stashKey ? sessionStorage.getItem(stashKey) : null;
         (async () => {
           let intendedMeetingId: string | null = null;
           try {
             intendedMeetingId = await invoke<string>(command, {
               meeting_title: extra.title ?? 'Meeting',
               platform,
-              // record_from_meeting_start takes an extra optional
-              // existing_meeting_id; the JS shell doesn't currently
-              // carry one, but the Rust side treats null as "mint fresh".
-              ...(isT0 ? { existing_meeting_id: null } : {}),
+              ...(isT0 ? { existing_meeting_id: existingMeetingId } : {}),
             });
+            // T10 stash: remember the minted id so a follow-up T11 tap
+            // can promote the same row. Bounded lifetime — sessionStorage
+            // is cleared on app cold-start, so no long-term growth.
+            if (!isT0 && stashKey && intendedMeetingId) {
+              sessionStorage.setItem(stashKey, intendedMeetingId);
+            }
           } catch (err) {
             console.warn(`[IosShell] ${command} failed:`, err);
           }
-          // Hand the just-minted intent id to the toggle so the
-          // downstream mark_capturing / mark_failed hits the same row.
+          // Hand the just-minted (or promoted) intent id to the toggle
+          // so downstream mark_capturing / mark_failed hits the same row.
           // Falls back to a fresh toggle if the intent write failed
           // (row was never created) so the user's tap isn't swallowed.
           handleRecordingToggleRef.current({
-            existingMeetingId: intendedMeetingId ?? undefined,
+            existingMeetingId: intendedMeetingId ?? existingMeetingId ?? undefined,
           });
         })();
       }

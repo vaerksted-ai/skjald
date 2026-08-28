@@ -12,8 +12,10 @@
 //! a follow-up in the T10 PR description.
 
 use crate::audio::lifecycle_adapter;
+use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::state_store::IntentSource;
-use tauri::{AppHandle, Runtime};
+use crate::state::AppState;
+use tauri::{AppHandle, Manager, Runtime};
 
 /// Write an `intended` row for a session started from a notification tap.
 /// Returns the meeting id so the frontend can navigate into the capture
@@ -41,16 +43,24 @@ pub async fn record_from_ios_notification<R: Runtime>(
 }
 
 /// T=0 timer intent (T11 · Beat 3). Called when the meeting-start timer
-/// fires. If an `intended` row for `existing_meeting_id` already exists
-/// (user tapped Record on the 15-min reminder — T10), promotes it in
-/// place with `IntentSource::MeetingStartT0`. Otherwise mints a fresh
-/// row. Idempotent on repeated fires (the row's state stays `intended`
-/// until capture actually starts).
+/// fires.
+///
+/// **Promote-if-exists**: if `existing_meeting_id` points at a row already
+/// in state `intended` (the T10 15-min tap wrote it earlier), the command
+/// returns the existing id **without** re-emitting a session-transition or
+/// re-writing intent_source. This is the anti-duplication path the T11
+/// reviewer called out: firing a second `session_intended` for the same
+/// meeting would multiply the analytics funnel and confuse downstream
+/// projections (T4/T6/T7/T9).
+///
+/// Otherwise (no existing row, or existing row not in `intended`) it mints
+/// a fresh intent via `StateStore::transition_to_intended` with
+/// `IntentSource::MeetingStartT0`.
 ///
 /// Locked call from Magnus (shape spec §Decisions, 2026-08-27): hold
-/// recording until meeting start, signal "Recording started" at t=0.
-/// The Live Activity (T9) only blooms when the row transitions to
-/// `capturing` — this handler just writes intent.
+/// recording until meeting start, signal "Recording started" at t=0. The
+/// Live Activity (T9) only blooms when the row transitions to `capturing` —
+/// this handler just writes intent.
 #[tauri::command]
 pub async fn record_from_meeting_start<R: Runtime>(
     app: AppHandle<R>,
@@ -58,6 +68,31 @@ pub async fn record_from_meeting_start<R: Runtime>(
     platform: Option<String>,
     existing_meeting_id: Option<String>,
 ) -> Result<String, String> {
+    // Promote-if-exists: look up the row before writing. If it's already
+    // `intended`, treat the t=0 tap as a no-op reference — no session-
+    // transition event fires, no source overwrite. Downstream `mark_capturing`
+    // will bloom the Live Activity when capture actually starts.
+    if let Some(ref mid) = existing_meeting_id {
+        let state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "AppState not initialised".to_string())?;
+        let pool = state.db_manager.pool();
+        match MeetingsRepository::get_lifecycle_state(pool, mid).await {
+            Ok(Some(s)) if s == "intended" => {
+                log::debug!(
+                    "record_from_meeting_start: {} already intended, promote is a no-op",
+                    mid
+                );
+                return Ok(mid.clone());
+            }
+            Ok(_) | Err(_) => {
+                // Row missing or in a non-intended state — fall through to
+                // transition_to_intended, which handles the legacy-NULL
+                // promote path and returns a clear error otherwise.
+            }
+        }
+    }
+
     let id = lifecycle_adapter::record_start_intent(
         &app,
         IntentSource::MeetingStartT0,

@@ -300,6 +300,11 @@ export async function scheduleCalendarReminders(): Promise<void> {
       /** True for the `minutesBefore === 0` reminder — the t=0
        *  meeting-start signal per shape spec Beat 3 (T11). */
       isMeetingStart: boolean;
+      /** Event start in epoch-ms. Both the 15-min and t=0 reminders for
+       *  the same event carry the same value — IosShell keys a
+       *  sessionStorage entry off this so T11 can look up T10's minted
+       *  intent id and pass it as `existing_meeting_id` (T11 blocker). */
+      eventStartMs: number;
     }
   >();
   for (const event of events) {
@@ -317,6 +322,7 @@ export async function scheduleCalendarReminders(): Promise<void> {
           ? inferMeetingPlatformLabel(event.meetingLink)
           : null,
         isMeetingStart: minutesBefore === 0,
+        eventStartMs: event.start.getTime(),
       });
     }
   }
@@ -353,6 +359,7 @@ export async function scheduleCalendarReminders(): Promise<void> {
         meetingLink: reminder.meetingLink ?? '',
         title: reminder.eventTitle,
         platform: reminder.platform ?? '',
+        eventStartMs: String(reminder.eventStartMs),
         // Present on the t=0 reminder only. When absent the tap is a
         // pre-meeting reminder; IosShell dispatches accordingly (T11).
         ...(reminder.isMeetingStart ? { [MEETING_REMINDER_EXTRA_T0]: '1' } : {}),
