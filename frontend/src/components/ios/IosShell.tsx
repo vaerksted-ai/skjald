@@ -63,21 +63,37 @@ export function IosShell({ children }: { children: React.ReactNode }) {
       if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
         // Session-recording lifecycle (T10): write the intent row
         // synchronously so the ship metric always counts the tap, even
-        // if capture starts slow. `record_from_ios_notification` returns
-        // the newly-minted meeting id; if the write fails we still fall
-        // through to the legacy toggle path so the user's tap isn't
-        // silently swallowed.
-        const extra = (event.notification?.extra ?? {}) as { title?: string; platform?: string };
-        invoke<string>('record_from_ios_notification', {
-          meeting_title: extra.title ?? 'Meeting',
-          platform: extra.platform ?? null,
-        })
-          .catch((err) => {
+        // if capture starts slow. The `await` inside the async IIFE
+        // holds the OS-scheduled work in-flight until the Rust command
+        // resolves — the WebView environment doesn't expose a native
+        // `beginBackgroundTaskWithName`, so this is the strongest
+        // in-process hold we have. Cold-start Swift-side wiring is the
+        // real background-task guard (see meeting_detector::notification::ios).
+        const extra = (event.notification?.extra ?? {}) as {
+          title?: string;
+          platform?: string;
+        };
+        (async () => {
+          let intendedMeetingId: string | null = null;
+          try {
+            intendedMeetingId = await invoke<string>(
+              'record_from_ios_notification',
+              {
+                meeting_title: extra.title ?? 'Meeting',
+                platform: extra.platform && extra.platform !== '' ? extra.platform : null,
+              },
+            );
+          } catch (err) {
             console.warn('[IosShell] record_from_ios_notification failed:', err);
-          })
-          .finally(() => {
-            handleRecordingToggleRef.current();
+          }
+          // Hand the just-minted intent id to the toggle so the
+          // downstream mark_capturing / mark_failed hits the same row.
+          // Falls back to a fresh toggle if the intent write failed
+          // (row was never created) so the user's tap isn't swallowed.
+          handleRecordingToggleRef.current({
+            existingMeetingId: intendedMeetingId ?? undefined,
           });
+        })();
       }
     }).then((unsub) => {
       unsubscribe = unsub;

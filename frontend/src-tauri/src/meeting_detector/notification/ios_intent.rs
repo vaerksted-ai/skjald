@@ -39,3 +39,22 @@ pub async fn record_from_ios_notification<R: Runtime>(
     .map_err(|e| format!("record_from_ios_notification: {}", e))?;
     Ok(id)
 }
+
+#[cfg(test)]
+mod tests {
+    // The tauri command wrapper takes an `AppHandle<R>` which we can't
+    // synthesize outside a running Tauri app, so this suite tests the
+    // observable properties we can — the frozen intent-source contract.
+    // The end-to-end path (JS tap → command → StateStore) is covered by
+    // the T2 transition-table test on the StateStore side.
+
+    use crate::database::repositories::state_store::IntentSource;
+
+    #[test]
+    fn intent_source_serializes_as_ios_notification() {
+        // Frozen contract: T4 analytics reads this exact string off the
+        // meeting row's intent_source column to bucket the funnel and
+        // arch §4 keys off it in the projection payload.
+        assert_eq!(IntentSource::IosNotification.as_str(), "ios-notification");
+    }
+}

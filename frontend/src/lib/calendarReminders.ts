@@ -283,7 +283,15 @@ export async function scheduleCalendarReminders(): Promise<void> {
 
   const desired = new Map<
     number,
-    MeetingReminderContent & { fireAt: Date; meetingLink: string | null }
+    MeetingReminderContent & {
+      fireAt: Date;
+      meetingLink: string | null;
+      // Carried into `extra` so the notification-action handler on the
+      // Rust side lands a real title + platform on the intended row
+      // instead of a placeholder "Meeting" / null (T10 review blocker).
+      eventTitle: string;
+      platform: string | null;
+    }
   >();
   for (const event of events) {
     for (const minutesBefore of leadMinutes) {
@@ -295,6 +303,10 @@ export async function scheduleCalendarReminders(): Promise<void> {
         ...meetingReminderContent(event.summary, minutesBefore, event.meetingLink),
         fireAt,
         meetingLink: event.meetingLink,
+        eventTitle: event.summary,
+        platform: event.meetingLink
+          ? inferMeetingPlatformLabel(event.meetingLink)
+          : null,
       });
     }
   }
@@ -322,7 +334,11 @@ export async function scheduleCalendarReminders(): Promise<void> {
       body: reminder.body,
       schedule: Schedule.at(toBuggyIosScheduleDate(reminder.fireAt)),
       actionTypeId: reminder.actionTypeId,
-      extra: { meetingLink: reminder.meetingLink ?? '' },
+      extra: {
+        meetingLink: reminder.meetingLink ?? '',
+        title: reminder.eventTitle,
+        platform: reminder.platform ?? '',
+      },
     });
   }
 }
