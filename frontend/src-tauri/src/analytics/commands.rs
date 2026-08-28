@@ -6,6 +6,14 @@ use crate::analytics::{AnalyticsClient, AnalyticsConfig};
 // Global analytics client
 static ANALYTICS_CLIENT: std::sync::Mutex<Option<Arc<AnalyticsClient>>> = std::sync::Mutex::new(None);
 
+/// In-process accessor for the global `AnalyticsClient`, returning `None` when
+/// consent is off (frontend never called `init_analytics`) so callers can no-op
+/// silently. Used by `analytics::session_lifecycle::spawn_observer` to route
+/// `session-transition` events into PostHog without going through the JS bridge.
+pub fn analytics_client() -> Option<Arc<AnalyticsClient>> {
+    ANALYTICS_CLIENT.lock().ok().and_then(|g| g.as_ref().cloned())
+}
+
 #[command]
 pub async fn init_analytics() -> Result<(), String> {
     let config = AnalyticsConfig {

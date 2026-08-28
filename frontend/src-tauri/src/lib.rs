@@ -506,6 +506,20 @@ pub fn run() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
             }
 
+            // Wire the session-recording lifecycle analytics observer: subscribes
+            // to `session-transition` events (emitted by StateStore) and routes
+            // the three shape-critical events (session_intended,
+            // session_capturing_started, session_terminal) into PostHog.
+            // Consent is enforced inside `analytics_client()`; if the user
+            // hasn't opted in (frontend never called `init_analytics`), each
+            // track is a no-op.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                analytics::session_lifecycle::spawn_observer(
+                    _app.handle().clone(),
+                    app_state.db_manager.pool().clone(),
+                );
+            }
+
             // Reconcile any meeting left at diarization_status = running by a
             // crash or forced quit mid-diarization, so the column can never be stuck
             // forever -- mirrors the transient-file sweep above. Since the
