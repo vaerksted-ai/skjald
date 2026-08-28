@@ -13,6 +13,7 @@ import {
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
   MEETING_REMINDER_ACTION_RECORD,
+  MEETING_REMINDER_EXTRA_T0,
 } from '@/lib/calendarReminders';
 
 /**
@@ -61,7 +62,7 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     });
     subscribeMeetingReminderActions((event) => {
       if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        // Session-recording lifecycle (T10): write the intent row
+        // Session-recording lifecycle (T10 + T11): write the intent row
         // synchronously so the ship metric always counts the tap, even
         // if capture starts slow. The `await` inside the async IIFE
         // holds the OS-scheduled work in-flight until the Rust command
@@ -69,22 +70,35 @@ export function IosShell({ children }: { children: React.ReactNode }) {
         // `beginBackgroundTaskWithName`, so this is the strongest
         // in-process hold we have. Cold-start Swift-side wiring is the
         // real background-task guard (see meeting_detector::notification::ios).
+        //
+        // Routing: t=0 firings go to `record_from_meeting_start`
+        // (IntentSource::MeetingStartT0, T11). All other reminder taps go
+        // to `record_from_ios_notification` (IntentSource::IosNotification,
+        // T10).
         const extra = (event.notification?.extra ?? {}) as {
           title?: string;
           platform?: string;
+          [k: string]: unknown;
         };
+        const isT0 = extra[MEETING_REMINDER_EXTRA_T0] === '1';
+        const command = isT0 ? 'record_from_meeting_start' : 'record_from_ios_notification';
+        const platform =
+          typeof extra.platform === 'string' && extra.platform !== ''
+            ? extra.platform
+            : null;
         (async () => {
           let intendedMeetingId: string | null = null;
           try {
-            intendedMeetingId = await invoke<string>(
-              'record_from_ios_notification',
-              {
-                meeting_title: extra.title ?? 'Meeting',
-                platform: extra.platform && extra.platform !== '' ? extra.platform : null,
-              },
-            );
+            intendedMeetingId = await invoke<string>(command, {
+              meeting_title: extra.title ?? 'Meeting',
+              platform,
+              // record_from_meeting_start takes an extra optional
+              // existing_meeting_id; the JS shell doesn't currently
+              // carry one, but the Rust side treats null as "mint fresh".
+              ...(isT0 ? { existing_meeting_id: null } : {}),
+            });
           } catch (err) {
-            console.warn('[IosShell] record_from_ios_notification failed:', err);
+            console.warn(`[IosShell] ${command} failed:`, err);
           }
           // Hand the just-minted intent id to the toggle so the
           // downstream mark_capturing / mark_failed hits the same row.

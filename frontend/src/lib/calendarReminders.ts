@@ -41,6 +41,12 @@ export const MEETING_REMINDER_ACTION_TYPE_ROOM_ID = 'meeting-reminder-room';
 export const MEETING_REMINDER_ACTION_RECORD = 'record';
 export const MEETING_REMINDER_ACTION_DISMISS = 'dismiss';
 
+/** T=0 fired notification's `extra` marker so the JS action handler can
+ *  route to `record_from_meeting_start` instead of the standard
+ *  `record_from_ios_notification` path. See T11 of the
+ *  session-recording-lifecycle bet. */
+export const MEETING_REMINDER_EXTRA_T0 = 'meeting-start-fired';
+
 /** How many events (soonest first) to consider from each connected calendar. */
 const FETCH_LIMIT = 20;
 
@@ -291,6 +297,9 @@ export async function scheduleCalendarReminders(): Promise<void> {
       // instead of a placeholder "Meeting" / null (T10 review blocker).
       eventTitle: string;
       platform: string | null;
+      /** True for the `minutesBefore === 0` reminder — the t=0
+       *  meeting-start signal per shape spec Beat 3 (T11). */
+      isMeetingStart: boolean;
     }
   >();
   for (const event of events) {
@@ -307,6 +316,7 @@ export async function scheduleCalendarReminders(): Promise<void> {
         platform: event.meetingLink
           ? inferMeetingPlatformLabel(event.meetingLink)
           : null,
+        isMeetingStart: minutesBefore === 0,
       });
     }
   }
@@ -328,6 +338,11 @@ export async function scheduleCalendarReminders(): Promise<void> {
     if (alreadyPendingIds.has(id)) {
       continue;
     }
+    // T=0 fired notifications carry a marker in `extra` so the tap
+    // handler in IosShell routes to `record_from_meeting_start`
+    // (IntentSource::MeetingStartT0) instead of the general
+    // `record_from_ios_notification` path. T11 of the
+    // session-recording-lifecycle bet.
     sendNotification({
       id,
       title: reminder.title,
@@ -338,6 +353,9 @@ export async function scheduleCalendarReminders(): Promise<void> {
         meetingLink: reminder.meetingLink ?? '',
         title: reminder.eventTitle,
         platform: reminder.platform ?? '',
+        // Present on the t=0 reminder only. When absent the tap is a
+        // pre-meeting reminder; IosShell dispatches accordingly (T11).
+        ...(reminder.isMeetingStart ? { [MEETING_REMINDER_EXTRA_T0]: '1' } : {}),
       },
     });
   }

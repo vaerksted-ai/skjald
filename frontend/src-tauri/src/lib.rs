@@ -866,6 +866,7 @@ pub fn run() {
             database::commands::open_database_folder,
             database::commands::get_current_session,
             meeting_detector::notification::ios_intent::record_from_ios_notification,
+            meeting_detector::notification::ios_intent::record_from_meeting_start,
             whisper_engine::commands::open_models_folder,
             // Onboarding commands
             onboarding::get_onboarding_status,
