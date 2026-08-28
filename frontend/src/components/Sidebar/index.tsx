@@ -540,6 +540,7 @@ const Sidebar: React.FC = () => {
               <SessionStateBadge
                 state={lifecycle.state}
                 failureReason={lifecycle.failure_reason ?? null}
+                finalizingStage={lifecycle.finalizing_stage ?? null}
                 className="mt-1 text-[10.5px]"
               />
             )}

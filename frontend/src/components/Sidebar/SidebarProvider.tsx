@@ -151,7 +151,11 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
           return [
             {
               id: meetingId,
-              title: 'Recording…',
+              // Empty title — the badge owns the visible status copy
+              // ("Waiting…" for intended, "Recording…" for capturing).
+              // Prevents copy drift if Designer edits the badge later
+              // without noticing the sidebar hard-codes the same string.
+              title: '',
               created_at: timestamp,
               state,
               failure_reason: null,

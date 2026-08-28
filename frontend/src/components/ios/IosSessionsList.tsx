@@ -87,6 +87,7 @@ export function IosSessionsList() {
               <SessionStateBadge
                 state={meeting.state}
                 failureReason={meeting.failure_reason ?? null}
+                finalizingStage={meeting.finalizing_stage ?? null}
                 duration={meta || null}
               />
             ) : (
