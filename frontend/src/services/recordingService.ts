@@ -68,21 +68,36 @@ export class RecordingService {
   }
 
   /**
-   * Start recording with device configuration and meeting name
+   * Start recording with device configuration and meeting name.
+   *
+   * T10 lifecycle handoff: `existingMeetingId` + `intentSource` are the
+   * pre-written intent row from an iOS calendar-reminder tap (see
+   * `record_from_ios_notification` on the Rust side). When present, the
+   * backend promotes that row via StateStore's same-source no-op path
+   * instead of minting a fresh `Manual`-source UUID — which would orphan
+   * the notification row so `mark_failed` targets the wrong meeting on
+   * mic-denial. Both `null` on the desktop toggle path.
+   *
    * @param micDeviceName - Microphone device name (null for default)
    * @param systemDeviceName - System audio device name (null for none)
    * @param meetingName - Meeting name/title
-   * @returns Promise<void>
+   * @param existingMeetingId - Pre-written intent row id, or null
+   * @param intentSource - Slug ("ios-notification" | "meeting-start-t=0"),
+   *                      or null (defaults to Manual on the Rust side)
    */
   async startRecordingWithDevices(
     micDeviceName: string | null,
     systemDeviceName: string | null,
-    meetingName: string
+    meetingName: string,
+    existingMeetingId: string | null = null,
+    intentSource: string | null = null,
   ): Promise<void> {
     return invoke('start_recording_with_devices_and_meeting', {
       mic_device_name: micDeviceName,
       system_device_name: systemDeviceName,
-      meeting_name: meetingName
+      meeting_name: meetingName,
+      existing_meeting_id: existingMeetingId,
+      intent_source: intentSource,
     });
   }
 

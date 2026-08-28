@@ -44,7 +44,10 @@ interface SidebarContextType {
   setMeetings: (meetings: CurrentMeeting[]) => void;
   isMeetingActive: boolean;
   setIsMeetingActive: (active: boolean) => void;
-  handleRecordingToggle: (options?: { existingMeetingId?: string }) => void;
+  handleRecordingToggle: (options?: {
+    existingMeetingId?: string;
+    intentSource?: string;
+  }) => void;
   searchTranscripts: (query: string) => Promise<void>;
   searchResults: TranscriptSearchResult[];
   isSearching: boolean;
@@ -216,28 +219,46 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   }, [meetings]);
 
   // Function to handle recording toggle from sidebar. `existingMeetingId`
-  // is threaded through to downstream `record_start_intent` (T5 adapter) so
-  // an already-written intent row (e.g. T10 iOS notification-tap → sync
-  // write) is promoted rather than duplicated. If absent, a fresh id is
-  // minted downstream.
-  const handleRecordingToggle = (options?: { existingMeetingId?: string }) => {
+  // and `intentSource` are the T10 iOS notification-tap handoff: when the
+  // user tapped Record on a calendar reminder, `record_from_ios_notification`
+  // (Rust) already wrote the intent row and returned its id + source. Both
+  // are threaded down to `useRecordingStart.handleDirectStart` → recording
+  // service → Rust command, so the same row is promoted through
+  // `mark_capturing` / `mark_failed` instead of the toggle minting a fresh
+  // Manual-source UUID that leaves the notification row orphaned.
+  //
+  // Reviewer B4/M5: `intentSource` must travel alongside `existingMeetingId`,
+  // otherwise T2's `transition_to_intended` rejects the second call on the
+  // source-mismatch check and the manual toggle errors out.
+  const handleRecordingToggle = (options?: {
+    existingMeetingId?: string;
+    intentSource?: string;
+  }) => {
     if (!isRecording) {
       const existingMeetingId = options?.existingMeetingId;
+      const intentSource = options?.intentSource;
       // Check if already on home page
       if (pathname === '/') {
         // Already on home - trigger recording directly via custom event
         console.log('Triggering recording from sidebar (already on home page)');
+        const detail =
+          existingMeetingId || intentSource
+            ? { existingMeetingId, intentSource }
+            : undefined;
         window.dispatchEvent(
-          new CustomEvent('start-recording-from-sidebar', {
-            detail: existingMeetingId ? { existingMeetingId } : undefined,
-          }),
+          new CustomEvent('start-recording-from-sidebar', { detail }),
         );
       } else {
-        // Not on home - navigate and use auto-start mechanism
+        // Not on home - navigate and use auto-start mechanism. Both keys
+        // are consumed on read by `useRecordingStart` so a later, unrelated
+        // Record tap won't inherit a stale handoff.
         console.log('Navigating to home page with auto-start flag');
         sessionStorage.setItem('autoStartRecording', 'true');
         if (existingMeetingId) {
           sessionStorage.setItem('autoStartExistingMeetingId', existingMeetingId);
+        }
+        if (intentSource) {
+          sessionStorage.setItem('autoStartIntentSource', intentSource);
         }
         router.push('/');
       }

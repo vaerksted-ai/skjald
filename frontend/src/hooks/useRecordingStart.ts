@@ -15,6 +15,43 @@ interface UseRecordingStartReturn {
 }
 
 /**
+ * Session-recording lifecycle handoff (T10): the iOS notification-tap path
+ * pre-writes an `intended` row via `record_from_ios_notification` and
+ * threads its id + source ("ios-notification") back through the toggle so
+ * the manual-start path can promote that same row rather than mint a
+ * fresh `Manual`-source UUID. Handshake carriers:
+ *
+ *   - `start-recording-from-sidebar` event `detail`  (on-home direct path)
+ *   - `sessionStorage`                                 (navigate-then-start path)
+ *
+ * Both are read here so either navigation shape survives the hop. Keys
+ * are consumed (removed) after read to avoid leaking into an unrelated
+ * subsequent start.
+ */
+const AUTO_START_EXISTING_ID_KEY = 'autoStartExistingMeetingId';
+const AUTO_START_INTENT_SOURCE_KEY = 'autoStartIntentSource';
+
+interface StartRecordingHandoff {
+  existingMeetingId: string | null;
+  intentSource: string | null;
+}
+
+function readHandoffFromSessionStorage(): StartRecordingHandoff {
+  if (typeof window === 'undefined') {
+    return { existingMeetingId: null, intentSource: null };
+  }
+  const existingMeetingId = sessionStorage.getItem(AUTO_START_EXISTING_ID_KEY);
+  const intentSource = sessionStorage.getItem(AUTO_START_INTENT_SOURCE_KEY);
+  // Consume immediately — a later, unrelated start must not inherit these.
+  if (existingMeetingId) sessionStorage.removeItem(AUTO_START_EXISTING_ID_KEY);
+  if (intentSource) sessionStorage.removeItem(AUTO_START_INTENT_SOURCE_KEY);
+  return {
+    existingMeetingId: existingMeetingId ?? null,
+    intentSource: intentSource ?? null,
+  };
+}
+
+/**
  * Custom hook for managing recording start lifecycle.
  * Handles both manual start (button click) and auto-start (from sidebar navigation).
  *
@@ -165,6 +202,10 @@ export function useRecordingStart(
           setIsAutoStarting(true);
           sessionStorage.removeItem('autoStartRecording'); // Clear the flag
 
+          // Consume the T10 handoff (existing intent id + source) if the
+          // sidebar toggle stashed it before navigating.
+          const handoff = readHandoffFromSessionStorage();
+
           // Check if the configured transcription provider is ready before starting
           const transcriptionReady = await checkTranscriptionReady();
           if (!transcriptionReady) {
@@ -198,7 +239,9 @@ export function useRecordingStart(
             const result = await recordingService.startRecordingWithDevices(
               selectedDevices?.micDevice || null,
               selectedDevices?.systemDevice || null,
-              generatedMeetingTitle
+              generatedMeetingTitle,
+              handoff.existingMeetingId,
+              handoff.intentSource,
             );
             console.log('Auto-start backend recording result:', result);
 
@@ -242,11 +285,25 @@ export function useRecordingStart(
 
   // Listen for direct recording trigger from sidebar when already on home page
   useEffect(() => {
-    const handleDirectStart = async () => {
+    const handleDirectStart = async (event: Event) => {
       if (isRecording || isAutoStarting) {
         console.log('Recording already in progress, ignoring direct start event');
         return;
       }
+
+      // T10 handoff: prefer the event's detail (fresh, same-tick from the
+      // sidebar toggle) then fall back to sessionStorage (survived a
+      // navigation). Both paths consume-on-read so a stale handoff can't
+      // leak into an unrelated subsequent Record tap.
+      const detail = (event as CustomEvent<{
+        existingMeetingId?: string;
+        intentSource?: string;
+      } | undefined>).detail;
+      const sessionHandoff = readHandoffFromSessionStorage();
+      const existingMeetingId =
+        detail?.existingMeetingId ?? sessionHandoff.existingMeetingId;
+      const intentSource =
+        detail?.intentSource ?? sessionHandoff.intentSource;
 
       console.log(`Direct start from sidebar - checking ${transcriptionProvider} status`);
       setIsAutoStarting(true);
@@ -283,7 +340,9 @@ export function useRecordingStart(
         const result = await recordingService.startRecordingWithDevices(
           selectedDevices?.micDevice || null,
           selectedDevices?.systemDevice || null,
-          generatedMeetingTitle
+          generatedMeetingTitle,
+          existingMeetingId ?? null,
+          intentSource ?? null,
         );
         console.log('Backend recording result:', result);
 
@@ -306,10 +365,10 @@ export function useRecordingStart(
       }
     };
 
-    window.addEventListener('start-recording-from-sidebar', handleDirectStart);
+    window.addEventListener('start-recording-from-sidebar', handleDirectStart as EventListener);
 
     return () => {
-      window.removeEventListener('start-recording-from-sidebar', handleDirectStart);
+      window.removeEventListener('start-recording-from-sidebar', handleDirectStart as EventListener);
     };
   }, [
     isRecording,

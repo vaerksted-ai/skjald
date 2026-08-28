@@ -86,12 +86,17 @@ export function IosShell({ children }: { children: React.ReactNode }) {
           } catch (err) {
             console.warn('[IosShell] record_from_ios_notification failed:', err);
           }
-          // Hand the just-minted intent id to the toggle so the
-          // downstream mark_capturing / mark_failed hits the same row.
-          // Falls back to a fresh toggle if the intent write failed
-          // (row was never created) so the user's tap isn't swallowed.
+          // Hand the intent id AND the source slug to the toggle so the
+          // downstream Rust `record_start_intent` promotes the pre-written
+          // row rather than mint a fresh Manual-source UUID (reviewer B4/M5:
+          // both id and source must be threaded through, else T2's
+          // source-mismatch check rejects the second transition_to_intended
+          // call and mark_failed lands on the wrong row on mic-denial).
+          // Falls back to a fresh toggle if the intent write failed (row
+          // was never created) so the user's tap isn't swallowed.
           handleRecordingToggleRef.current({
             existingMeetingId: intendedMeetingId ?? undefined,
+            intentSource: intendedMeetingId ? 'ios-notification' : undefined,
           });
         })();
       }
