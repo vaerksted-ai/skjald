@@ -51,7 +51,6 @@ export function useRecordingStop(
   const [savedMeetingFolderPath, setSavedMeetingFolderPath] = useState<string | null>(null);
   const {
     status,
-    setStatus,
     isStopping,
     isProcessing: isProcessingTranscript,
     isSaving: isSavingTranscript
@@ -148,7 +147,6 @@ export function useRecordingStop(
     stopInProgressRef.current = true;
 
     // Set status to STOPPING immediately
-    setStatus(RecordingStatus.STOPPING);
     setIsRecording(false);
     setIsRecordingDisabled(true);
     const stopStartTime = Date.now();
@@ -164,7 +162,6 @@ export function useRecordingStop(
       console.log('Recording already stopped by RecordingControls, processing transcription...');
 
       // Wait for transcription to complete
-      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Waiting for transcription...');
       console.log('Waiting for transcription to complete...');
 
       const MAX_WAIT_TIME = 60000; // 60 seconds maximum wait (increased for longer processing)
@@ -201,7 +198,6 @@ export function useRecordingStop(
           // Update user with current status
           if (status.chunks_in_queue > 0) {
             console.log(`Processing ${status.chunks_in_queue} remaining audio chunks...`);
-            setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, `Processing ${status.chunks_in_queue} remaining chunks...`);
           }
 
           // Wait before next check
@@ -233,7 +229,6 @@ export function useRecordingStop(
         time_since_stop: flushStartTime - stopStartTime,
         current_transcript_count: transcriptsRef.current.length
       });
-      setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Flushing transcript buffer...');
       flushBuffer();
       const flushEndTime = Date.now();
       console.log('✅ Final buffer flush completed', {
@@ -253,7 +248,6 @@ export function useRecordingStop(
       // This ensures user sees all transcripts streaming in before database save
       if (isCallApi && transcriptionComplete == true) {
 
-        setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
         // Get fresh transcript state (ALL transcripts including late ones)
         const freshTranscripts = [...transcriptsRef.current];
@@ -379,7 +373,6 @@ export function useRecordingStop(
           }
 
           // Mark as completed
-          setStatus(RecordingStatus.COMPLETED);
 
           // Show success toast with navigation option
           toast.success('Recording saved successfully!', {
@@ -401,7 +394,6 @@ export function useRecordingStop(
             Analytics.trackPageView('meeting_details');
 
             // Reset to IDLE after navigation
-            setStatus(RecordingStatus.IDLE);
           }, 2000);
           // Track meeting completion analytics
           try {
@@ -456,7 +448,6 @@ export function useRecordingStop(
 
         } catch (saveError) {
           console.error('Failed to save meeting to database:', saveError);
-          setStatus(RecordingStatus.ERROR, saveError instanceof Error ? saveError.message : 'Unknown error');
           toast.error('Failed to save meeting', {
             description: saveError instanceof Error ? saveError.message : 'Unknown error'
           });
@@ -464,7 +455,6 @@ export function useRecordingStop(
         }
       } else {
         // No save needed, go back to IDLE
-        setStatus(RecordingStatus.IDLE);
       }
 
       setIsMeetingActive(false);
@@ -472,7 +462,6 @@ export function useRecordingStop(
       setIsRecordingDisabled(false);
     } catch (error) {
       console.error('Error in handleRecordingStop:', error);
-      setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Unknown error');
       // isRecording already set to false at function start
       setIsRecordingDisabled(false);
     } finally {
@@ -482,7 +471,6 @@ export function useRecordingStop(
   }, [
     setIsRecording,
     setIsRecordingDisabled,
-    setStatus,
     transcriptsRef,
     flushBuffer,
     clearTranscripts,
@@ -523,9 +511,10 @@ export function useRecordingStop(
     isProcessingTranscript,
     isSavingTranscript,
     summaryStatus,
-    setIsStopping: (value: boolean) => {
-      setStatus(value ? RecordingStatus.STOPPING : RecordingStatus.IDLE);
-    },
+    // No-op retained for API compatibility. Lifecycle status now derives from
+    // the `session-transition` event stream (T2 → T5 → T6 projection); local
+    // callers can't set status directly (arch spec §6).
+    setIsStopping: (_value: boolean) => {},
     savedMeetingId,
     savedMeetingFolderPath,
   };
