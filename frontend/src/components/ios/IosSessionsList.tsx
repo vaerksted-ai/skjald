@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import type { CurrentMeeting } from '@/components/Sidebar/SidebarProvider';
 import { formatMeetingOneLinerDate } from '@/components/MeetingOneLiner';
+import { SessionStateBadge } from '@/components/session/SessionStateBadge';
 
 // Same window the sidebar uses to flag a just-finished recording.
 const NEW_BADGE_WINDOW_MS = 5 * 60 * 1000;
@@ -82,7 +83,15 @@ export function IosSessionsList() {
                 </span>
               )}
             </div>
-            {meta && <div className="mono-label mt-[5px] text-muted-foreground">{meta}</div>}
+            {meeting.state ? (
+              <SessionStateBadge
+                state={meeting.state}
+                failureReason={meeting.failure_reason ?? null}
+                duration={meta || null}
+              />
+            ) : (
+              meta && <div className="mono-label mt-[5px] text-muted-foreground">{meta}</div>
+            )}
           </button>
         </React.Fragment>
       ))}
