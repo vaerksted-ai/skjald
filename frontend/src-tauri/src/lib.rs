@@ -46,6 +46,7 @@ pub mod console_utils;
 pub mod database;
 pub mod dictation;
 pub mod dictionary;
+pub mod ios_live_activity;
 pub mod meeting_detector;
 pub mod notifications;
 pub mod ollama;
@@ -520,6 +521,12 @@ pub fn run() {
                     app_state.db_manager.pool().clone(),
                 );
             }
+
+            // iOS Live Activity (Design C · Dynamic Island) bridge — subscribes
+            // to `session-transition` and calls into the Swift shim
+            // (`gen/apple/Sources/skjald/LiveActivityBridge.swift`). No-op on
+            // non-iOS platforms (compiled out via `#[cfg(target_os = "ios")]`).
+            ios_live_activity::spawn_bridge(_app.handle().clone());
 
             // Reconcile any meeting left at diarization_status = running by a
             // crash or forced quit mid-diarization, so the column can never be stuck

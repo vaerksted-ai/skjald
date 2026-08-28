@@ -11,6 +11,13 @@
     <key>com.apple.security.device.audio-input</key>
     <true/>
     <!--
+      Session-recording lifecycle (bet/session-recording-lifecycle, T9): opts the
+      app into ActivityKit Live Activities so the session-recording Dynamic Island
+      presentation (Design C) can render. Requires iOS 16.1+.
+    -->
+    <key>NSSupportsLiveActivities</key>
+    <true/>
+    <!--
       Microsoft Calendar's OAuth callback scheme for ASWebAuthenticationSession (see
       calendar/microsoft_commands.rs and plugins/tauri-plugin-web-auth). Not strictly
       required for ASWebAuthenticationSession to intercept the redirect (the session does
