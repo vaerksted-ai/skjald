@@ -7,6 +7,7 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
 import { IosSearchSheet } from './IosSearchSheet';
+import { invoke } from '@tauri-apps/api/core';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
@@ -60,7 +61,23 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     });
     subscribeMeetingReminderActions((event) => {
       if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        handleRecordingToggleRef.current();
+        // Session-recording lifecycle (T10): write the intent row
+        // synchronously so the ship metric always counts the tap, even
+        // if capture starts slow. `record_from_ios_notification` returns
+        // the newly-minted meeting id; if the write fails we still fall
+        // through to the legacy toggle path so the user's tap isn't
+        // silently swallowed.
+        const extra = (event.notification?.extra ?? {}) as { title?: string; platform?: string };
+        invoke<string>('record_from_ios_notification', {
+          meeting_title: extra.title ?? 'Meeting',
+          platform: extra.platform ?? null,
+        })
+          .catch((err) => {
+            console.warn('[IosShell] record_from_ios_notification failed:', err);
+          })
+          .finally(() => {
+            handleRecordingToggleRef.current();
+          });
       }
     }).then((unsub) => {
       unsubscribe = unsub;
