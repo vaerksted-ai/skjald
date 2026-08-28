@@ -4,15 +4,21 @@
 // don't need per-platform gating.
 #[cfg(not(target_os = "ios"))]
 mod desktop {
+    use std::sync::Mutex;
     use tauri::{
-        Emitter,
         menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
         tray::TrayIconBuilder,
-        AppHandle, Manager, Runtime,
+        AppHandle, Emitter, Listener, Manager, Runtime,
     };
 
-    #[derive(Debug, Clone)]
-    pub enum RecordingState {
+    /// Display-only tray label. **Not** a source of truth for lifecycle
+    /// state — arch spec §6 retires the previous `RecordingState` enum;
+    /// the meeting row (via `session-transition`) is now authoritative.
+    /// This enum's variants are pure label choices derived from the
+    /// projected lifecycle state + finalizing_stage; nothing in the tray
+    /// stores it as durable state.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum TrayDisplayLabel {
         Stopped,
         Starting,
         Recording,
@@ -22,10 +28,25 @@ mod desktop {
         Stopping,
     }
 
+    /// In-process cache populated by the `session-transition` listener
+    /// registered in `create_tray`. Read by `derive_tray_label` when
+    /// building the menu.
+    static PROJECTED_LABEL: Mutex<TrayDisplayLabel> = Mutex::new(TrayDisplayLabel::Stopped);
+
+    fn set_projected(label: TrayDisplayLabel) {
+        if let Ok(mut g) = PROJECTED_LABEL.lock() {
+            *g = label;
+        }
+    }
+
+    fn projected() -> TrayDisplayLabel {
+        PROJECTED_LABEL.lock().map(|g| *g).unwrap_or(TrayDisplayLabel::Stopped)
+    }
+
     pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         // Start with default menu, will update with actual state after initialization
         // Pass can_record=true initially, will be updated by update_tray_menu immediately
-        let menu = build_menu(app, RecordingState::Stopped, true)?;
+        let menu = build_menu(app, TrayDisplayLabel::Stopped, true)?;
 
         TrayIconBuilder::with_id("main-tray")
             .menu(&menu)
@@ -33,6 +54,34 @@ mod desktop {
             .icon(app.default_window_icon().unwrap().clone())
             .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
             .build(app)?;
+
+        // Session-recording lifecycle: subscribe to `session-transition` (T2)
+        // and project the payload onto the tray's display label. This is the
+        // only source that mutates PROJECTED_LABEL — the tray does not
+        // originate lifecycle state (arch spec §6 boundary).
+        let app_for_listener = app.clone();
+        app.listen("session-transition", move |event| {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Payload {
+                state: String,
+                finalizing_stage: Option<String>,
+            }
+            if let Ok(p) = serde_json::from_str::<Payload>(event.payload()) {
+                let label = match (p.state.as_str(), p.finalizing_stage.as_deref()) {
+                    ("intended", _) => TrayDisplayLabel::Starting,
+                    ("capturing", _) => TrayDisplayLabel::Recording,
+                    ("finalizing", Some("stopping")) | ("finalizing", None) => {
+                        TrayDisplayLabel::Stopping
+                    }
+                    ("finalizing", Some(_)) => TrayDisplayLabel::Stopping,
+                    ("saved", _) | ("failed", _) | ("stopped", _) => TrayDisplayLabel::Stopped,
+                    _ => TrayDisplayLabel::Stopped,
+                };
+                set_projected(label);
+                update_tray_menu(&app_for_listener);
+            }
+        });
 
         // Update tray menu with actual recording state after creation
         update_tray_menu(app);
@@ -64,7 +113,7 @@ mod desktop {
         tauri::async_runtime::spawn(async move {
             if crate::is_recording().await {
                 // Immediately show stopping state
-                set_tray_state(&app_clone, RecordingState::Stopping);
+                set_tray_state(&app_clone, TrayDisplayLabel::Stopping);
 
                 log::info!("Tray toggle: Stopping recording...");
 
@@ -109,7 +158,7 @@ mod desktop {
                 }
             } else {
                 // Immediately show starting state
-                set_tray_state(&app_clone, RecordingState::Starting);
+                set_tray_state(&app_clone, TrayDisplayLabel::Starting);
 
                 log::info!("Emitting start recording event from tray");
                 if let Some(window) = app_clone.get_webview_window("main") {
@@ -122,7 +171,7 @@ mod desktop {
 
     fn pause_recording_handler<R: Runtime>(app: &AppHandle<R>) {
         // Immediately show pausing state
-        set_tray_state(app, RecordingState::Pausing);
+        set_tray_state(app, TrayDisplayLabel::Pausing);
 
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -139,7 +188,7 @@ mod desktop {
 
     fn resume_recording_handler<R: Runtime>(app: &AppHandle<R>) {
         // Immediately show resuming state
-        set_tray_state(app, RecordingState::Resuming);
+        set_tray_state(app, TrayDisplayLabel::Resuming);
 
         let app_clone = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -157,7 +206,7 @@ mod desktop {
 
     fn stop_recording_handler<R: Runtime>(app: &AppHandle<R>) {
         // Immediately show stopping state
-        set_tray_state(app, RecordingState::Stopping);
+        set_tray_state(app, TrayDisplayLabel::Stopping);
 
         focus_main_window(app);
         let app_clone = app.clone();
@@ -225,7 +274,7 @@ mod desktop {
         });
     }
 
-    pub fn set_tray_state<R: Runtime>(app: &AppHandle<R>, state: RecordingState) {
+    pub fn set_tray_state<R: Runtime>(app: &AppHandle<R>, state: TrayDisplayLabel) {
         log::info!("Tray: Setting intermediate state: {:?}", state);
         // During recording state transitions, we assume recording is allowed (we're already recording)
         if let Ok(menu) = build_menu(app, state, true) {
@@ -240,30 +289,34 @@ mod desktop {
         }
     }
 
-    async fn get_current_recording_state() -> RecordingState {
-        // Check if currently recording
-        let is_recording = crate::audio::recording_commands::is_recording().await;
-        log::info!(
-            "Tray: get_current_recording_state - is_recording: {}",
-            is_recording
-        );
-
-        if !is_recording {
-            log::info!("Tray: Recording state is Stopped");
-            return RecordingState::Stopped;
+    /// Derive the tray display label from the projected `session-transition`
+    /// cache. Falls back to the legacy `is_recording()`/`is_recording_paused()`
+    /// booleans only if the projection hasn't emitted yet (pre-first-transition
+    /// startup window). Pause is not part of the arch spec §1 lifecycle enum,
+    /// so it's still read from the legacy path.
+    async fn derive_tray_label() -> TrayDisplayLabel {
+        let projected = projected();
+        // Pause is orthogonal — check legacy pause state and override.
+        if matches!(projected, TrayDisplayLabel::Recording) {
+            let is_paused = crate::audio::recording_commands::is_recording_paused().await;
+            if is_paused {
+                return TrayDisplayLabel::Paused;
+            }
         }
-
-        // Check if paused
-        let is_paused = crate::audio::recording_commands::is_recording_paused().await;
-        log::info!("Tray: is_paused: {}", is_paused);
-
-        if is_paused {
-            log::info!("Tray: Recording state is Paused");
-            RecordingState::Paused
-        } else {
-            log::info!("Tray: Recording state is Recording");
-            RecordingState::Recording
+        if projected == TrayDisplayLabel::Stopped {
+            // No projection yet — fall back to the legacy boolean so the very
+            // first render before any session-transition has fired is correct.
+            let is_recording = crate::audio::recording_commands::is_recording().await;
+            if is_recording {
+                let is_paused = crate::audio::recording_commands::is_recording_paused().await;
+                return if is_paused {
+                    TrayDisplayLabel::Paused
+                } else {
+                    TrayDisplayLabel::Recording
+                };
+            }
         }
+        projected
     }
 
     /// Check if recording is allowed based on onboarding status and transcription model availability
@@ -299,7 +352,7 @@ mod desktop {
     pub async fn update_tray_menu_async<R: Runtime>(app: &AppHandle<R>) {
         log::info!("Tray: update_tray_menu_async called");
         // Get the current recording state
-        let recording_state = get_current_recording_state().await;
+        let recording_state = derive_tray_label().await;
         log::info!("Tray: Current recording state: {:?}", recording_state);
 
         // Determine if recording should be allowed
@@ -321,7 +374,7 @@ mod desktop {
 
     fn build_menu<R: Runtime>(
         app: &AppHandle<R>,
-        state: RecordingState,
+        state: TrayDisplayLabel,
         can_record: bool, // True if recording is allowed (onboarding complete OR transcription model ready)
     ) -> tauri::Result<tauri::menu::Menu<R>> {
         let mut builder = MenuBuilder::new(app);
@@ -335,23 +388,23 @@ mod desktop {
             );
         } else {
             match state {
-                RecordingState::Stopped => {
+                TrayDisplayLabel::Stopped => {
                     builder = builder
                         .item(&MenuItemBuilder::with_id("toggle_recording", "Start Recording").build(app)?);
                 }
-                RecordingState::Starting => {
+                TrayDisplayLabel::Starting => {
                     builder = builder.item(
                         &MenuItemBuilder::new("🔄 Starting Recording...")
                             .enabled(false)
                             .build(app)?,
                     );
                 }
-                RecordingState::Recording => {
+                TrayDisplayLabel::Recording => {
                     builder = builder
                         .item(&MenuItemBuilder::with_id("pause_recording", "⏸ Pause Recording").build(app)?)
                         .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
                 }
-                RecordingState::Pausing => {
+                TrayDisplayLabel::Pausing => {
                     builder = builder
                         .item(
                             &MenuItemBuilder::new("⏸ Pausing...")
@@ -360,7 +413,7 @@ mod desktop {
                         )
                         .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
                 }
-                RecordingState::Paused => {
+                TrayDisplayLabel::Paused => {
                     builder = builder
                         .item(
                             &MenuItemBuilder::with_id("resume_recording", "▶ Resume Recording")
@@ -368,7 +421,7 @@ mod desktop {
                         )
                         .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
                 }
-                RecordingState::Resuming => {
+                TrayDisplayLabel::Resuming => {
                     builder = builder
                         .item(
                             &MenuItemBuilder::new("▶ Resuming...")
@@ -377,7 +430,7 @@ mod desktop {
                         )
                         .item(&MenuItemBuilder::with_id("stop_recording", "⏹ Stop Recording").build(app)?);
                 }
-                RecordingState::Stopping => {
+                TrayDisplayLabel::Stopping => {
                     builder = builder.item(
                         &MenuItemBuilder::new("⏹ Stopping...")
                             .enabled(false)
