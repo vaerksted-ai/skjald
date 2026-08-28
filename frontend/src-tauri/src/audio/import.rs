@@ -643,6 +643,7 @@ async fn run_import<R: Runtime>(
         &title,
         &segments,
         meeting_folder.to_string_lossy().to_string(),
+        duration_seconds,
     )
     .await?;
 
@@ -690,15 +691,36 @@ fn emit_progress<R: Runtime>(app: &AppHandle<R>, stage: &str, progress: u32, mes
 }
 
 
-/// Create a new meeting with transcripts in the database
+/// Create a new meeting with transcripts in the database.
+///
+/// **Scoped exception to the StateStore-sole-writer invariant (arch spec §6).**
+/// Imports create meetings from historically-completed audio, so they don't
+/// traverse the `intended → capturing → finalizing → saved` live pipeline
+/// `StateStore` governs. The row lands in a terminal `state = 'saved'`
+/// directly, with `started_at`/`ended_at` populated from the import window so
+/// the row satisfies the "saved implies started_at + ended_at" invariant the
+/// backfill and live pipeline both maintain. Routing through `StateStore`
+/// would model a fictional live capture just to satisfy the invariant.
+///
+/// No `session-transition` event is emitted: no downstream projection (T4/T6/
+/// T7/T9) treats imports as live captures. If lifecycle tracking is ever
+/// added to imports (e.g. showing an "importing" row in the session list
+/// mid-transcription), replace this direct INSERT with `StateStore` calls
+/// that mirror the live flow.
 async fn create_meeting_with_transcripts(
     pool: &sqlx::SqlitePool,
     title: &str,
     segments: &[TranscriptSegment],
     folder_path: String,
+    duration_seconds: f64,
 ) -> Result<String> {
     let meeting_id = format!("meeting-{}", Uuid::new_v4());
     let now = chrono::Utc::now();
+    let now_rfc = now.to_rfc3339();
+    // Anchor started_at at the import job boundary. Ended_at collapses to now
+    // as well — imports don't have a live capture window to preserve.
+    let started_rfc = (now - chrono::Duration::milliseconds((duration_seconds * 1000.0) as i64))
+        .to_rfc3339();
 
     // Start transaction
     let mut conn = pool.acquire().await.map_err(|e| anyhow!("DB error: {}", e))?;
@@ -706,16 +728,18 @@ async fn create_meeting_with_transcripts(
         .await
         .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
 
-    // Insert meeting
+    // Insert meeting — scoped exception, see fn-level doc.
     sqlx::query(
-        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, state, started_at, ended_at)
+         VALUES (?, ?, ?, ?, ?, 'saved', ?, ?)",
     )
     .bind(&meeting_id)
     .bind(title)
     .bind(now)
     .bind(now)
     .bind(&folder_path)
+    .bind(&started_rfc)
+    .bind(&now_rfc)
     .execute(&mut *tx)
     .await
     .map_err(|e| anyhow!("Failed to create meeting: {}", e))?;
@@ -1242,6 +1266,38 @@ mod tests {
         assert_eq!(parsed["audio_file"], "audio.mp4");
         assert_eq!(parsed["status"], "completed");
         assert_eq!(parsed["source"], "import");
+    }
+
+    /// T2 review: imports insert with `state = 'saved'` (scoped exception to
+    /// StateStore-sole-writer, see fn docs on `create_meeting_with_transcripts`).
+    /// Assert the row lands in `saved` with started_at/ended_at populated —
+    /// mirrors the invariant every StateStore-produced `saved` row satisfies.
+    #[tokio::test]
+    async fn imported_meeting_lands_in_saved_state_with_endpoints() {
+        let pool = crate::test_support::test_pool().await;
+        let segments = vec![TranscriptSegment {
+            id: "t-1".to_string(),
+            text: "hi".to_string(),
+            timestamp: "2026-08-28T00:00:00Z".to_string(),
+            audio_start_time: Some(0.0),
+            audio_end_time: Some(1.0),
+            duration: Some(1.0),
+        }];
+
+        let id = create_meeting_with_transcripts(&pool, "Imported", &segments, "/tmp/x".into(), 42.0)
+            .await
+            .unwrap();
+
+        let m = crate::database::repositories::meeting::MeetingsRepository::get_meeting_metadata(
+            &pool, &id,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(m.state.as_deref(), Some("saved"), "imports must not leave state NULL");
+        assert!(m.started_at.is_some(), "saved row implies started_at");
+        assert!(m.ended_at.is_some(), "saved row implies ended_at");
+        assert!(m.failure_reason.is_none());
     }
 
     /// Integration test that decodes a real audio file and runs VAD.
