@@ -6,33 +6,28 @@ import { listen } from '@tauri-apps/api/event';
 import { recordingService } from '@/services/recordingService';
 
 /**
- * Recording state, projected from the meeting-row lifecycle owned by
- * Rust's `StateStore`. This context is a *projection consumer*: every field
- * value comes from either
- *   (a) a `session-transition` Tauri event (T2 StateStore fires one per
- *       lifecycle mutation), or
- *   (b) the initial `get_current_session` Tauri command (T6) at mount, which
- *       reads the most-recent live meeting row so refresh mid-`capturing`
- *       still shows `capturing`, not `idle`.
+ * Recording state, projected from the meeting-row lifecycle owned by Rust's
+ * `StateStore`. Sole inputs:
+ *   (a) `session-transition` Tauri events (T2 StateStore fires one per
+ *       lifecycle mutation), and
+ *   (b) the `get_current_session` Tauri command (T1/T6) at mount, so a
+ *       refresh mid-`capturing` still shows `capturing`, not `idle`.
  *
- * Historical `setStatus(...)` writes and the 500ms `syncWithBackend` poll
- * are retained as *optimistic-only* fallbacks so today's stop-flow
- * sequencing (`STOPPING → PROCESSING → SAVING`) still renders in the
- * moments before the next `session-transition` arrives. Once T5 wires up
- * device-loss and every finalize sub-stage, the projection is authoritative
- * and these fallbacks can be removed in a follow-up.
+ * Arch spec §6: no external `setStatus` writes, no polling. `duration` is
+ * derived from `startedAt` on a rAF ticker that only runs while capturing —
+ * no `setInterval` in the context.
  */
 
 // Recording lifecycle status enum
 export enum RecordingStatus {
-  IDLE = 'idle',                          // Not recording
-  STARTING = 'starting',                  // Initiating recording
-  RECORDING = 'recording',                // Active recording
-  STOPPING = 'stopping',                  // Stop initiated, waiting for backend
-  PROCESSING_TRANSCRIPTS = 'processing',  // Transcription completion wait
-  SAVING = 'saving',                      // Saving to database
-  COMPLETED = 'completed',                // Successfully saved
-  ERROR = 'error'                         // Error occurred
+  IDLE = 'idle',
+  STARTING = 'starting',
+  RECORDING = 'recording',
+  STOPPING = 'stopping',
+  PROCESSING_TRANSCRIPTS = 'processing',
+  SAVING = 'saving',
+  COMPLETED = 'completed',
+  ERROR = 'error'
 }
 
 interface RecordingState {
@@ -48,14 +43,6 @@ interface RecordingState {
 }
 
 interface RecordingStateContextType extends RecordingState {
-  /**
-   * Optimistic override for the stop-flow sequencing. Post-T5 the
-   * `session-transition` stream drives `status` unaided; this setter is
-   * kept during the migration so hooks that still call it don't need to
-   * be rewired all at once. New consumers should NOT call this.
-   * @deprecated migrating to `session-transition` projection.
-   */
-  setStatus: (status: RecordingStatus, message?: string) => void;
   isStopping: boolean;
   isProcessing: boolean;
   isSaving: boolean;
@@ -91,8 +78,10 @@ interface CurrentSessionResponse {
 /** Map lifecycle `state` (+ optional `finalizing_stage`) to the legacy
  *  `RecordingStatus` enum so existing consumers (Sidebar, RecordingStatusBar,
  *  useGlobalRecordingControls) keep rendering off the same values.
+ *
+ *  Exported for the projection unit test — no runtime consumer.
  */
-function statusFromTransition(
+export function statusFromTransition(
   state: SessionTransitionPayload['state'],
   finalizingStage?: SessionTransitionPayload['finalizingStage'],
 ): RecordingStatus {
@@ -121,42 +110,41 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     currentMeetingId: null,
   });
 
-  // Duration ticker runs only while `capturing` — arch spec §6 note that
-  // booleans/durations derive from the same event stream + a scoped effect.
-  const durationTickerRef = useRef<NodeJS.Timeout | null>(null);
+  // Duration derives from startedAt on demand. `nowMs` re-renders once per
+  // rAF frame while capturing, so consumers observe a live duration without
+  // a setInterval polling the context.
   const startedAtRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const setStatus = useCallback((status: RecordingStatus, message?: string) => {
-    // Kept as an optimistic override during the migration; new consumers
-    // should not call this.
-    console.debug(`[RecordingState] optimistic setStatus → ${status}`, message || '');
-    setState(prev => ({ ...prev, status, statusMessage: message }));
-  }, []);
-
-  const stopDurationTicker = useCallback(() => {
-    if (durationTickerRef.current) {
-      clearInterval(durationTickerRef.current);
-      durationTickerRef.current = null;
-    }
-    startedAtRef.current = null;
-  }, []);
-
-  const startDurationTicker = useCallback((startedAtIso: string | null) => {
-    stopDurationTicker();
+  const startDurationTick = useCallback((startedAtIso: string | null) => {
     const startedMs = startedAtIso ? Date.parse(startedAtIso) : Date.now();
     startedAtRef.current = Number.isFinite(startedMs) ? startedMs : Date.now();
-    durationTickerRef.current = setInterval(() => {
-      if (startedAtRef.current == null) return;
-      const active = (Date.now() - startedAtRef.current) / 1000;
-      setState(prev => ({ ...prev, activeDuration: active, recordingDuration: active }));
-    }, 500);
-  }, [stopDurationTicker]);
+    if (typeof window === 'undefined' || rafRef.current != null) return;
+    const tick = () => {
+      if (startedAtRef.current == null) {
+        rafRef.current = null;
+        return;
+      }
+      setNowMs(Date.now());
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
+  const stopDurationTick = useCallback(() => {
+    startedAtRef.current = null;
+    if (rafRef.current != null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
 
   const applyTransition = useCallback((payload: SessionTransitionPayload) => {
     setState(prev => {
       const status = statusFromTransition(payload.state, payload.finalizingStage);
       const isRecording = payload.state === 'capturing' || payload.state === 'finalizing';
-      const isPaused = false; // pause is a separate concern; retained from legacy events
+      const isPaused = false;
       const isActive = payload.state === 'capturing';
       return {
         ...prev,
@@ -169,21 +157,17 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           payload.state === 'saved' || payload.state === 'failed' || payload.state === 'stopped'
             ? null
             : payload.meetingId,
-        activeDuration: isRecording ? prev.activeDuration : null,
-        recordingDuration: isRecording ? prev.recordingDuration : null,
       };
     });
 
     if (payload.state === 'capturing') {
-      // started_at isn't in the transition payload for capturing — but the
-      // transition itself IS the started_at, so tick from now.
-      startDurationTicker(payload.timestamp);
+      startDurationTick(payload.timestamp);
     } else if (
       payload.state === 'saved' || payload.state === 'failed' || payload.state === 'stopped'
     ) {
-      stopDurationTicker();
+      stopDurationTick();
     }
-  }, [startDurationTicker, stopDurationTicker]);
+  }, [startDurationTick, stopDurationTick]);
 
   // Mount priming: read the current live row so a refresh mid-capturing
   // shows capturing, not idle (Magnus's vanishing-session regression fix).
@@ -218,7 +202,6 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     }
   }, [applyTransition]);
 
-  // Subscribe to session-transition (the arch-spec §6 single stream).
   useEffect(() => {
     const unsubscribers: (() => void)[] = [];
 
@@ -232,7 +215,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
       );
       unsubscribers.push(unlistenTransition);
 
-      // Retain the legacy pause/resume events — pause is orthogonal to the
+      // Retain legacy pause/resume events — pause is orthogonal to the
       // lifecycle state machine and still comes off the old channel.
       const unlistenPaused = await recordingService.onRecordingPaused(() => {
         setState(prev => ({ ...prev, isPaused: true, isActive: false }));
@@ -249,19 +232,26 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
 
     return () => {
       unsubscribers.forEach(u => u());
-      stopDurationTicker();
+      stopDurationTick();
     };
     // primeFromBackend / applyTransition are stable via useCallback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const contextValue = useMemo(() => ({
-    ...state,
-    setStatus,
-    isStopping: state.status === RecordingStatus.STOPPING,
-    isProcessing: state.status === RecordingStatus.PROCESSING_TRANSCRIPTS,
-    isSaving: state.status === RecordingStatus.SAVING,
-  }), [state, setStatus]);
+  const contextValue = useMemo<RecordingStateContextType>(() => {
+    const activeDuration =
+      state.isRecording && startedAtRef.current != null
+        ? (nowMs - startedAtRef.current) / 1000
+        : null;
+    return {
+      ...state,
+      activeDuration,
+      recordingDuration: activeDuration,
+      isStopping: state.status === RecordingStatus.STOPPING,
+      isProcessing: state.status === RecordingStatus.PROCESSING_TRANSCRIPTS,
+      isSaving: state.status === RecordingStatus.SAVING,
+    };
+  }, [state, nowMs]);
 
   return (
     <RecordingStateContext.Provider value={contextValue}>
