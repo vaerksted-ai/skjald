@@ -28,11 +28,19 @@ export interface RecordingStoppedPayload {
  */
 export class RecordingService {
   /**
-   * Check if recording is currently active
-   * @returns Promise<boolean>
+   * @deprecated Read live recording state from `useRecordingState()` (T6
+   * `RecordingStateContext` projection) instead of polling the backend.
+   * The `is_recording` Tauri command was retired in the T5 lifecycle
+   * cutover (arch spec §6): booleans-as-external-state don't survive
+   * refresh/crash, and the projection consumes the authoritative
+   * `session-transition` event stream. Remaining callers should migrate;
+   * this method is kept only to make the deprecation obvious in code
+   * search.
    */
   async isRecording(): Promise<boolean> {
-    return invoke<boolean>('is_recording');
+    throw new Error(
+      "RecordingService.isRecording() is retired. Read state via useRecordingState() (RecordingStateContext) instead.",
+    );
   }
 
   /**

@@ -107,7 +107,7 @@ async fn start_recording<R: Runtime>(
         meeting_name
     );
 
-    if is_recording().await {
+    if audio::recording_commands::is_recording().await {
         return Err("Recording already in progress".to_string());
     }
 
@@ -182,10 +182,11 @@ async fn stop_recording<R: Runtime>(app: AppHandle<R>, args: RecordingArgs) -> R
     }
 }
 
-#[tauri::command]
-async fn is_recording() -> bool {
-    audio::recording_commands::is_recording().await
-}
+// `is_recording` tauri command retired: lifecycle reads flow through the
+// `session-transition` event stream + `get_current_live_meeting` mount
+// prime (T6 `RecordingStateContext` projection). The internal Rust helper
+// `audio::recording_commands::is_recording()` stays for pipeline guards
+// (auto-save, capture entry) but is no longer exposed as an IPC command.
 
 #[tauri::command]
 fn get_transcription_status() -> TranscriptionStatus {
@@ -622,7 +623,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             start_recording,
             stop_recording,
-            is_recording,
             dictation::commands::get_dictation_preferences,
             dictation::commands::set_dictation_fallback_shortcut,
             dictation::commands::set_dictation_language,

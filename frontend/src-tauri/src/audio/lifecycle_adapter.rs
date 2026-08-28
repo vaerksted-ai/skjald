@@ -12,7 +12,16 @@
 //! meeting id lives so the device-disconnect loop (which does not sit on the
 //! command call stack) can find the row to `mark_failed` when the mic drops.
 //! Cleared unconditionally at every terminal transition.
+//!
+//! **Single-recording assumption.** `CURRENT_LIFECYCLE_ID` is a
+//! `Mutex<Option<String>>` — last-writer-wins. This matches today's product:
+//! `RECORDING_MANAGER` is also a single `Mutex<Option<_>>` and the UI
+//! disables Record while a session is live, so two concurrent sessions can't
+//! exist. If parallel recordings ever land (per-window, per-tab), this
+//! global needs to be keyed by session id. Enforced at compile time by
+//! keeping this module the only writer.
 
+use crate::audio::failure_reason::FailureReason;
 use crate::database::repositories::state_store::{
     FinalizingStage, IntendedInit, IntentSource, StateStore, TransitionError,
 };
@@ -110,16 +119,18 @@ pub async fn record_saved<R: Runtime>(
 }
 
 /// Transition to `failed(reason)` and clear the in-flight lifecycle marker.
-/// `reason` should be a `FailureReason::as_str()` value (T3) — this helper
-/// accepts `&str` so device_monitor / raw error surfaces can call it without
-/// re-importing the enum.
+///
+/// Takes `FailureReason` by value so hard-coded `"unknown"` string literals
+/// stop type-checking at every call site — the enum is the single source of
+/// truth per arch §4 (T3), and any new failure surface has to extend the
+/// enum before it can be recorded.
 pub async fn record_failed<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
-    reason: &str,
+    reason: FailureReason,
 ) -> Result<(), TransitionError> {
     let pool = pool_from_app(app).ok_or_else(|| TransitionError::NotFound(meeting_id.into()))?;
-    let res = StateStore::mark_failed(&pool, app, meeting_id, reason).await;
+    let res = StateStore::mark_failed(&pool, app, meeting_id, reason.as_str()).await;
     set_current_lifecycle_id(None);
     res
 }
@@ -139,12 +150,103 @@ pub async fn record_stopped<R: Runtime>(
 /// Fire-and-forget wrapper around `record_failed` for call sites that only
 /// have `&AppHandle` and don't want to propagate a `Result` (device_monitor
 /// disconnect loop, panic-recovery paths). Logs on error but never returns.
-pub fn spawn_mark_failed<R: Runtime>(app: AppHandle<R>, meeting_id: String, reason: &'static str) {
+pub fn spawn_mark_failed<R: Runtime>(app: AppHandle<R>, meeting_id: String, reason: FailureReason) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = record_failed(&app, &meeting_id, reason).await {
-            warn!("lifecycle_adapter: mark_failed({meeting_id}, {reason}) failed: {e}");
+            warn!(
+                "lifecycle_adapter: mark_failed({meeting_id}, {}) failed: {e}",
+                reason.as_str()
+            );
         }
     });
+}
+
+/// RAII scope-guard for the stop pipeline: if the stop path exits before
+/// `mark_saved` (any `?` early return, panic-unwind), the guard fires
+/// `spawn_mark_failed` on drop so the row never gets stuck in `finalizing`.
+/// Terminal-once is the acceptance criterion — every row eventually reaches
+/// exactly one terminal state.
+///
+/// Usage:
+/// ```ignore
+/// let mut guard = StopTerminalGuard::arm(app.clone(), mid.clone(), FailureReason::TranscriptionPipelineError);
+/// // ... stop pipeline with `?` early returns ...
+/// guard.saved(); // dismiss guard once mark_saved succeeds
+/// ```
+///
+/// Drop can't `await`, so the guard uses `spawn_mark_failed` — the mark_failed
+/// itself is fire-and-forget onto the runtime. That's fine here: by the time
+/// we're dropping, `stop_recording` has already returned (or is unwinding),
+/// so we don't have a caller to propagate a `Result` back to.
+pub struct StopTerminalGuard<R: Runtime> {
+    app: Option<AppHandle<R>>,
+    meeting_id: Option<String>,
+    reason: FailureReason,
+    dismissed: bool,
+}
+
+impl<R: Runtime> StopTerminalGuard<R> {
+    pub fn arm(app: AppHandle<R>, meeting_id: String, reason: FailureReason) -> Self {
+        Self {
+            app: Some(app),
+            meeting_id: Some(meeting_id),
+            reason,
+            dismissed: false,
+        }
+    }
+
+    /// Dismiss the guard — call after `mark_saved` (or any explicit terminal)
+    /// so drop doesn't fire an extra `mark_failed`.
+    pub fn saved(&mut self) {
+        self.dismissed = true;
+    }
+}
+
+impl<R: Runtime> Drop for StopTerminalGuard<R> {
+    fn drop(&mut self) {
+        if !self.dismissed {
+            if let (Some(app), Some(mid)) = (self.app.take(), self.meeting_id.take()) {
+                warn!(
+                    "lifecycle: stop pipeline exited before mark_saved for {mid} — dispatching mark_failed({})",
+                    self.reason.as_str()
+                );
+                spawn_mark_failed(app, mid, self.reason);
+            }
+        }
+    }
+}
+
+/// Best-effort classifier for the raw `anyhow::Error` surface coming out of
+/// `RecordingManager::start_recording`. The underlying capture stack isn't
+/// typed, so we substring-match on the error text (rendered by `Display`) —
+/// same pattern the tray + toast layers already rely on today. Order
+/// matters: check the more-specific patterns first.
+///
+/// Lives here rather than on `FailureReason` itself because the enum is a
+/// shared type; classification is a T5-owned adapter concern that can be
+/// tightened without touching the frozen contract.
+pub fn classify_start_recording_error(err_text: &str) -> FailureReason {
+    let lower = err_text.to_lowercase();
+    if lower.contains("permission")
+        || lower.contains("not authorized")
+        || lower.contains("access denied")
+        || lower.contains("denied by user")
+    {
+        FailureReason::MicAccessDenied
+    } else if lower.contains("device not found")
+        || lower.contains("no such device")
+        || lower.contains("device unavailable")
+        || lower.contains("no default input")
+    {
+        FailureReason::MicAccessLost
+    } else if lower.contains("no space")
+        || lower.contains("disk full")
+        || lower.contains("out of space")
+    {
+        FailureReason::DiskFull
+    } else {
+        FailureReason::Unknown
+    }
 }
 
 #[cfg(test)]
@@ -164,5 +266,58 @@ mod tests {
         assert_eq!(current_lifecycle_id().as_deref(), Some("m-42"));
         set_current_lifecycle_id(None);
         assert_eq!(current_lifecycle_id(), None);
+    }
+
+    #[test]
+    fn classify_permission_denied_variants() {
+        assert_eq!(
+            classify_start_recording_error("Permission denied to access microphone"),
+            FailureReason::MicAccessDenied
+        );
+        assert_eq!(
+            classify_start_recording_error("Not authorized: kAudioObjectPropertyClass"),
+            FailureReason::MicAccessDenied
+        );
+        assert_eq!(
+            classify_start_recording_error("Access denied by user"),
+            FailureReason::MicAccessDenied
+        );
+    }
+
+    #[test]
+    fn classify_device_missing_variants() {
+        assert_eq!(
+            classify_start_recording_error("Device not found: default input"),
+            FailureReason::MicAccessLost
+        );
+        assert_eq!(
+            classify_start_recording_error("No such device"),
+            FailureReason::MicAccessLost
+        );
+        assert_eq!(
+            classify_start_recording_error("No default input available"),
+            FailureReason::MicAccessLost
+        );
+    }
+
+    #[test]
+    fn classify_disk_full_variants() {
+        assert_eq!(
+            classify_start_recording_error("No space left on device"),
+            FailureReason::DiskFull
+        );
+        assert_eq!(
+            classify_start_recording_error("Disk full: cannot write recording"),
+            FailureReason::DiskFull
+        );
+    }
+
+    #[test]
+    fn classify_falls_back_to_unknown_on_unmatched_error() {
+        assert_eq!(
+            classify_start_recording_error("Some novel error mode we haven't seen"),
+            FailureReason::Unknown
+        );
+        assert_eq!(classify_start_recording_error(""), FailureReason::Unknown);
     }
 }
