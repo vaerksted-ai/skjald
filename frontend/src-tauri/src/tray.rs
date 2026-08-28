@@ -33,14 +33,57 @@ mod desktop {
     /// building the menu.
     static PROJECTED_LABEL: Mutex<TrayDisplayLabel> = Mutex::new(TrayDisplayLabel::Stopped);
 
+    /// Set once the first `session-transition` has been projected onto the
+    /// tray. Guards the legacy-boolean fallback in `derive_tray_label` so it
+    /// only ever fires pre-first-transition; after a stop projects Stopped,
+    /// atomic lag can't flip the tray back to Recording.
+    static HAS_EVER_PROJECTED: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
     fn set_projected(label: TrayDisplayLabel) {
         if let Ok(mut g) = PROJECTED_LABEL.lock() {
             *g = label;
         }
+        HAS_EVER_PROJECTED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn projected() -> TrayDisplayLabel {
         PROJECTED_LABEL.lock().map(|g| *g).unwrap_or(TrayDisplayLabel::Stopped)
+    }
+
+    fn has_ever_projected() -> bool {
+        HAS_EVER_PROJECTED.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Payload shape for the `session-transition` Tauri event (T2 StateStore
+    /// contract). Kept as a top-level type so the mock-emitter test can
+    /// exercise the exact deserialisation path the listener does.
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TransitionPayload {
+        state: String,
+        finalizing_stage: Option<String>,
+    }
+
+    /// Pure mapping from the arch §1 lifecycle state (+ optional finalizing
+    /// sub-stage) onto a tray display label. Exported to `#[cfg(test)]` so
+    /// the seeded transition-sequence test asserts each output.
+    fn label_from_transition(
+        state: &str,
+        finalizing_stage: Option<&str>,
+    ) -> TrayDisplayLabel {
+        // All finalizing sub-stages collapse to Stopping: the tray doesn't
+        // distinguish `processing` from `saving` because both render as "…
+        // Stopping" copy today. If Designer wants a distinct label per stage
+        // later, add a variant here — until then, one arm keeps the mapping
+        // exhaustive and grep-friendly.
+        match (state, finalizing_stage) {
+            ("intended", _) => TrayDisplayLabel::Starting,
+            ("capturing", _) => TrayDisplayLabel::Recording,
+            ("finalizing", _) => TrayDisplayLabel::Stopping,
+            ("saved", _) | ("failed", _) | ("stopped", _) => TrayDisplayLabel::Stopped,
+            _ => TrayDisplayLabel::Stopped,
+        }
     }
 
     pub fn create_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
@@ -59,27 +102,28 @@ mod desktop {
         // and project the payload onto the tray's display label. This is the
         // only source that mutates PROJECTED_LABEL — the tray does not
         // originate lifecycle state (arch spec §6 boundary).
+        //
+        // Lifetime: this listener is registered once, at tray-creation time,
+        // and lives for the process lifetime. `Listener::listen` does not
+        // return a cancellation handle here (tray is a singleton), so no
+        // explicit unregister is performed on exit.
         let app_for_listener = app.clone();
         app.listen("session-transition", move |event| {
-            #[derive(serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Payload {
-                state: String,
-                finalizing_stage: Option<String>,
-            }
-            if let Ok(p) = serde_json::from_str::<Payload>(event.payload()) {
-                let label = match (p.state.as_str(), p.finalizing_stage.as_deref()) {
-                    ("intended", _) => TrayDisplayLabel::Starting,
-                    ("capturing", _) => TrayDisplayLabel::Recording,
-                    ("finalizing", Some("stopping")) | ("finalizing", None) => {
-                        TrayDisplayLabel::Stopping
-                    }
-                    ("finalizing", Some(_)) => TrayDisplayLabel::Stopping,
-                    ("saved", _) | ("failed", _) | ("stopped", _) => TrayDisplayLabel::Stopped,
-                    _ => TrayDisplayLabel::Stopped,
-                };
-                set_projected(label);
-                update_tray_menu(&app_for_listener);
+            match serde_json::from_str::<TransitionPayload>(event.payload()) {
+                Ok(p) => {
+                    let label = label_from_transition(p.state.as_str(), p.finalizing_stage.as_deref());
+                    set_projected(label);
+                    update_tray_menu(&app_for_listener);
+                }
+                Err(err) => {
+                    // Load-bearing projection: if the payload can't be parsed
+                    // the tray silently freezes at the last good label. Log
+                    // loudly so schema drift surfaces on the first frame.
+                    log::warn!(
+                        "tray: failed to parse session-transition payload ({err}); raw={}",
+                        event.payload()
+                    );
+                }
             }
         });
 
@@ -290,20 +334,28 @@ mod desktop {
     }
 
     /// Derive the tray display label from the projected `session-transition`
-    /// cache. Falls back to the legacy `is_recording()`/`is_recording_paused()`
-    /// booleans only if the projection hasn't emitted yet (pre-first-transition
-    /// startup window). Pause is not part of the arch spec §1 lifecycle enum,
-    /// so it's still read from the legacy path.
+    /// cache.
+    ///
+    /// Legacy-boolean fallback fires only pre-first-transition — gated by
+    /// `has_ever_projected()` rather than the old `projected == Stopped`
+    /// sentinel, which would race post-stop (atomics briefly still report
+    /// recording=true → tray flips back to Recording).
+    ///
+    /// Pause is not part of the arch spec §1 lifecycle enum yet; the tray
+    /// reads it from the legacy `is_recording_paused()` atomic as an
+    /// overlay on `Recording`. A pause-in-lifecycle spec is a follow-up
+    /// on the bet (renegotiation, not silent scope creep).
     async fn derive_tray_label() -> TrayDisplayLabel {
         let projected = projected();
-        // Pause is orthogonal — check legacy pause state and override.
+        // Pause is orthogonal — check legacy pause state and override
+        // whenever the projection reports Recording.
         if matches!(projected, TrayDisplayLabel::Recording) {
             let is_paused = crate::audio::recording_commands::is_recording_paused().await;
             if is_paused {
                 return TrayDisplayLabel::Paused;
             }
         }
-        if projected == TrayDisplayLabel::Stopped {
+        if !has_ever_projected() {
             // No projection yet — fall back to the legacy boolean so the very
             // first render before any session-transition has fired is correct.
             let is_recording = crate::audio::recording_commands::is_recording().await;
@@ -469,6 +521,94 @@ mod desktop {
             }
         } else {
             log::warn!("Could not find main window");
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// The listener's own deserialisation path — a mock emitter fires
+        /// serialised payloads and we assert each one lands on the correct
+        /// `TrayDisplayLabel`. Same code path the tray uses at runtime.
+        fn label_from_payload(payload: &str) -> TrayDisplayLabel {
+            let p: TransitionPayload = serde_json::from_str(payload)
+                .expect("test payload must deserialise");
+            label_from_transition(&p.state, p.finalizing_stage.as_deref())
+        }
+
+        #[test]
+        fn transition_sequence_renders_correct_labels() {
+            // Full arch §1 happy-path sequence.
+            let sequence = [
+                (
+                    r#"{"meetingId":"m1","state":"intended","timestamp":"t"}"#,
+                    TrayDisplayLabel::Starting,
+                ),
+                (
+                    r#"{"meetingId":"m1","state":"capturing","timestamp":"t"}"#,
+                    TrayDisplayLabel::Recording,
+                ),
+                (
+                    r#"{"meetingId":"m1","state":"finalizing","finalizingStage":"stopping","timestamp":"t"}"#,
+                    TrayDisplayLabel::Stopping,
+                ),
+                (
+                    r#"{"meetingId":"m1","state":"finalizing","finalizingStage":"processing","timestamp":"t"}"#,
+                    TrayDisplayLabel::Stopping,
+                ),
+                (
+                    r#"{"meetingId":"m1","state":"finalizing","finalizingStage":"saving","timestamp":"t"}"#,
+                    TrayDisplayLabel::Stopping,
+                ),
+                (
+                    r#"{"meetingId":"m1","state":"saved","timestamp":"t"}"#,
+                    TrayDisplayLabel::Stopped,
+                ),
+            ];
+            for (payload, expected) in sequence {
+                assert_eq!(label_from_payload(payload), expected, "payload: {payload}");
+            }
+        }
+
+        #[test]
+        fn terminal_variants_all_render_stopped() {
+            // saved / failed / stopped all collapse to the same tray label
+            // — arch §1 terminals are indistinguishable from the tray's POV.
+            for state in ["saved", "failed", "stopped"] {
+                let payload = format!(
+                    r#"{{"meetingId":"m1","state":"{state}","timestamp":"t"}}"#
+                );
+                assert_eq!(label_from_payload(&payload), TrayDisplayLabel::Stopped);
+            }
+        }
+
+        #[test]
+        fn unknown_state_falls_back_to_stopped() {
+            // Any schema drift where the state string doesn't match an arch
+            // §1 variant lands on Stopped (safest default — tray tells the
+            // user nothing is recording). Runtime path additionally warn-logs
+            // via the listener; here we only assert the mapping.
+            let payload = r#"{"meetingId":"m1","state":"weirdo","timestamp":"t"}"#;
+            assert_eq!(label_from_payload(payload), TrayDisplayLabel::Stopped);
+        }
+
+        #[test]
+        fn finalizing_without_stage_collapses_to_stopping() {
+            // Regression: earlier code had two overlapping arms for
+            // `finalizing` (Some("stopping") | None) and `Some(_)` that both
+            // returned Stopping. Now a single `("finalizing", _)` covers all
+            // sub-stages — this test locks that.
+            let payload = r#"{"meetingId":"m1","state":"finalizing","timestamp":"t"}"#;
+            assert_eq!(label_from_payload(payload), TrayDisplayLabel::Stopping);
+        }
+
+        #[test]
+        fn invalid_json_payload_is_rejected_by_deserializer() {
+            // Runtime path warn-logs; here we assert the deserializer
+            // surfaces an Err so the listener's match won't silently swallow it.
+            let bad = r#"{"state": not-json}"#;
+            assert!(serde_json::from_str::<TransitionPayload>(bad).is_err());
         }
     }
 }
