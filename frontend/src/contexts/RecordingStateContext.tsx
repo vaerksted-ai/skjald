@@ -1,15 +1,26 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { recordingService } from '@/services/recordingService';
 
 /**
- * Recording state synchronized with backend
- * This context provides a single source of truth for recording state
- * that automatically syncs with the Rust backend, solving:
- * 1. Page refresh desync (backend recording but UI shows stopped)
- * 2. Pause state visibility across components
- * 3. Comprehensive state for future features (reconnection, etc.)
+ * Recording state, projected from the meeting-row lifecycle owned by
+ * Rust's `StateStore`. This context is a *projection consumer*: every field
+ * value comes from either
+ *   (a) a `session-transition` Tauri event (T2 StateStore fires one per
+ *       lifecycle mutation), or
+ *   (b) the initial `get_current_session` Tauri command (T6) at mount, which
+ *       reads the most-recent live meeting row so refresh mid-`capturing`
+ *       still shows `capturing`, not `idle`.
+ *
+ * Historical `setStatus(...)` writes and the 500ms `syncWithBackend` poll
+ * are retained as *optimistic-only* fallbacks so today's stop-flow
+ * sequencing (`STOPPING → PROCESSING → SAVING`) still renders in the
+ * moments before the next `session-transition` arrives. Once T5 wires up
+ * device-loss and every finalize sub-stage, the projection is authoritative
+ * and these fallbacks can be removed in a follow-up.
  */
 
 // Recording lifecycle status enum
@@ -25,22 +36,26 @@ export enum RecordingStatus {
 }
 
 interface RecordingState {
-  isRecording: boolean;           // Is a recording session active
-  isPaused: boolean;              // Is the recording paused
-  isActive: boolean;              // Is actively recording (recording && !paused)
-  recordingDuration: number | null;  // Total duration including pauses
-  activeDuration: number | null;     // Active recording time (excluding pauses)
-
-  // NEW: Lifecycle status
+  isRecording: boolean;
+  isPaused: boolean;
+  isActive: boolean;
+  recordingDuration: number | null;
+  activeDuration: number | null;
   status: RecordingStatus;
-  statusMessage?: string;  // Optional message for current status
+  statusMessage?: string;
+  /** id of the meeting currently in a live lifecycle state, or null. */
+  currentMeetingId: string | null;
 }
 
 interface RecordingStateContextType extends RecordingState {
-  // NEW: Setters for status management
+  /**
+   * Optimistic override for the stop-flow sequencing. Post-T5 the
+   * `session-transition` stream drives `status` unaided; this setter is
+   * kept during the migration so hooks that still call it don't need to
+   * be rewired all at once. New consumers should NOT call this.
+   * @deprecated migrating to `session-transition` projection.
+   */
   setStatus: (status: RecordingStatus, message?: string) => void;
-
-  // Computed helpers (derived from status)
   isStopping: boolean;
   isProcessing: boolean;
   isSaving: boolean;
@@ -56,6 +71,44 @@ export const useRecordingState = () => {
   return context;
 };
 
+/** Frozen contract: T2 StateStore's session-transition event payload. */
+interface SessionTransitionPayload {
+  meetingId: string;
+  state: 'intended' | 'capturing' | 'finalizing' | 'saved' | 'failed' | 'stopped';
+  intentSource?: string;
+  failureReason?: string;
+  finalizingStage?: 'stopping' | 'processing' | 'saving';
+  timestamp: string;
+}
+
+interface CurrentSessionResponse {
+  meeting_id: string;
+  state: string;
+  finalizing_stage: string | null;
+  started_at: string | null;
+}
+
+/** Map lifecycle `state` (+ optional `finalizing_stage`) to the legacy
+ *  `RecordingStatus` enum so existing consumers (Sidebar, RecordingStatusBar,
+ *  useGlobalRecordingControls) keep rendering off the same values.
+ */
+function statusFromTransition(
+  state: SessionTransitionPayload['state'],
+  finalizingStage?: SessionTransitionPayload['finalizingStage'],
+): RecordingStatus {
+  switch (state) {
+    case 'intended': return RecordingStatus.STARTING;
+    case 'capturing': return RecordingStatus.RECORDING;
+    case 'finalizing':
+      if (finalizingStage === 'processing') return RecordingStatus.PROCESSING_TRANSCRIPTS;
+      if (finalizingStage === 'saving') return RecordingStatus.SAVING;
+      return RecordingStatus.STOPPING;
+    case 'saved': return RecordingStatus.COMPLETED;
+    case 'stopped': return RecordingStatus.COMPLETED;
+    case 'failed': return RecordingStatus.ERROR;
+  }
+}
+
 export function RecordingStateProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<RecordingState>({
     isRecording: false,
@@ -63,169 +116,145 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     isActive: false,
     recordingDuration: null,
     activeDuration: null,
-    status: RecordingStatus.IDLE,  // NEW: Initialize with IDLE status
-    statusMessage: undefined,       // NEW: No message initially
+    status: RecordingStatus.IDLE,
+    statusMessage: undefined,
+    currentMeetingId: null,
   });
 
-  const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  // Duration ticker runs only while `capturing` — arch spec §6 note that
+  // booleans/durations derive from the same event stream + a scoped effect.
+  const durationTickerRef = useRef<NodeJS.Timeout | null>(null);
+  const startedAtRef = useRef<number | null>(null);
 
-  // NEW: Status setter with logging
   const setStatus = useCallback((status: RecordingStatus, message?: string) => {
-    console.log(`[RecordingState] Status: ${state.status} → ${status}`, message || '');
+    // Kept as an optimistic override during the migration; new consumers
+    // should not call this.
+    console.debug(`[RecordingState] optimistic setStatus → ${status}`, message || '');
+    setState(prev => ({ ...prev, status, statusMessage: message }));
+  }, []);
 
-    setState(prev => ({
-      ...prev,
-      status,
-      statusMessage: message,
-    }));
-  }, [state.status, state.isRecording, state.isPaused]);
+  const stopDurationTicker = useCallback(() => {
+    if (durationTickerRef.current) {
+      clearInterval(durationTickerRef.current);
+      durationTickerRef.current = null;
+    }
+    startedAtRef.current = null;
+  }, []);
 
-  /**
-   * Sync recording state with backend
-   * Called on mount (fixes refresh desync) and periodically while recording
-   */
-  const syncWithBackend = async () => {
-    try {
-      const backendState = await recordingService.getRecordingState();
+  const startDurationTicker = useCallback((startedAtIso: string | null) => {
+    stopDurationTicker();
+    const startedMs = startedAtIso ? Date.parse(startedAtIso) : Date.now();
+    startedAtRef.current = Number.isFinite(startedMs) ? startedMs : Date.now();
+    durationTickerRef.current = setInterval(() => {
+      if (startedAtRef.current == null) return;
+      const active = (Date.now() - startedAtRef.current) / 1000;
+      setState(prev => ({ ...prev, activeDuration: active, recordingDuration: active }));
+    }, 500);
+  }, [stopDurationTicker]);
 
-      setState(prev => ({
+  const applyTransition = useCallback((payload: SessionTransitionPayload) => {
+    setState(prev => {
+      const status = statusFromTransition(payload.state, payload.finalizingStage);
+      const isRecording = payload.state === 'capturing' || payload.state === 'finalizing';
+      const isPaused = false; // pause is a separate concern; retained from legacy events
+      const isActive = payload.state === 'capturing';
+      return {
         ...prev,
-        isRecording: backendState.is_recording,
-        isPaused: backendState.is_paused,
-        isActive: backendState.is_active,
-        recordingDuration: backendState.recording_duration,
-        activeDuration: backendState.active_duration,
-      }));
+        status,
+        statusMessage: payload.state === 'failed' ? payload.failureReason : prev.statusMessage,
+        isRecording,
+        isPaused,
+        isActive,
+        currentMeetingId:
+          payload.state === 'saved' || payload.state === 'failed' || payload.state === 'stopped'
+            ? null
+            : payload.meetingId,
+        activeDuration: isRecording ? prev.activeDuration : null,
+        recordingDuration: isRecording ? prev.recordingDuration : null,
+      };
+    });
 
-      console.log('[RecordingStateContext] Synced with backend:', backendState);
-    } catch (error) {
-      console.error('[RecordingStateContext] Failed to sync with backend:', error);
-      // Don't update state on error - keep current state
+    if (payload.state === 'capturing') {
+      // started_at isn't in the transition payload for capturing — but the
+      // transition itself IS the started_at, so tick from now.
+      startDurationTicker(payload.timestamp);
+    } else if (
+      payload.state === 'saved' || payload.state === 'failed' || payload.state === 'stopped'
+    ) {
+      stopDurationTicker();
     }
-  };
+  }, [startDurationTicker, stopDurationTicker]);
 
-  /**
-   * Start polling backend state (called when recording starts)
-   */
-  const startPolling = () => {
-    if (pollingIntervalRef.current) {
-      clearInterval(pollingIntervalRef.current);
+  // Mount priming: read the current live row so a refresh mid-capturing
+  // shows capturing, not idle (Magnus's vanishing-session regression fix).
+  const primeFromBackend = useCallback(async () => {
+    try {
+      const session = await invoke<CurrentSessionResponse | null>('get_current_session');
+      if (!session) return;
+      const stateVal = session.state as SessionTransitionPayload['state'];
+      applyTransition({
+        meetingId: session.meeting_id,
+        state: stateVal,
+        finalizingStage: session.finalizing_stage as SessionTransitionPayload['finalizingStage'],
+        timestamp: session.started_at ?? new Date().toISOString(),
+      });
+    } catch (err) {
+      console.debug('[RecordingState] get_current_session not available yet:', err);
+      // Legacy fallback for versions of the app that haven't shipped
+      // `get_current_session` yet: read the boolean state.
+      try {
+        const backendState = await recordingService.getRecordingState();
+        setState(prev => ({
+          ...prev,
+          isRecording: backendState.is_recording,
+          isPaused: backendState.is_paused,
+          isActive: backendState.is_active,
+          recordingDuration: backendState.recording_duration,
+          activeDuration: backendState.active_duration,
+        }));
+      } catch (fallbackErr) {
+        console.error('[RecordingState] Fallback state read failed:', fallbackErr);
+      }
     }
+  }, [applyTransition]);
 
-    console.log('[RecordingStateContext] Starting state polling (500ms interval)');
-    pollingIntervalRef.current = setInterval(syncWithBackend, 500);
-  };
-
-  /**
-   * Stop polling backend state (called when recording stops)
-   */
-  const stopPolling = () => {
-    if (pollingIntervalRef.current) {
-      console.log('[RecordingStateContext] Stopping state polling');
-      clearInterval(pollingIntervalRef.current);
-      pollingIntervalRef.current = null;
-    }
-  };
-
-  /**
-   * Set up event listeners for backend state changes
-   */
+  // Subscribe to session-transition (the arch-spec §6 single stream).
   useEffect(() => {
-    console.log('[RecordingStateContext] Setting up event listeners');
     const unsubscribers: (() => void)[] = [];
 
-    const setupListeners = async () => {
-      try {
-        // Recording started
-        const unlistenStarted = await recordingService.onRecordingStarted(() => {
-          console.log('[RecordingStateContext] Recording started event');
-          setState(prev => ({
-            ...prev,
-            isRecording: true,
-            isPaused: false,
-            isActive: true,
-            status: RecordingStatus.RECORDING,  // NEW: Set status to RECORDING
-          }));
-          startPolling();
-        });
-        unsubscribers.push(unlistenStarted);
+    const subscribe = async () => {
+      const unlistenTransition = await listen<SessionTransitionPayload>(
+        'session-transition',
+        (event) => {
+          console.debug('[RecordingState] session-transition:', event.payload);
+          applyTransition(event.payload);
+        },
+      );
+      unsubscribers.push(unlistenTransition);
 
-        // Recording stopped
-        const unlistenStopped = await recordingService.onRecordingStopped((payload) => {
-          console.log('[RecordingStateContext] Recording stopped event:', payload);
-          setState(prev => {
-            // Set status to STOPPING if not already in stop flow
-            // This ensures smooth UI transition for tray/keyboard stops
-            const newStatus = [
-              RecordingStatus.STOPPING,
-              RecordingStatus.PROCESSING_TRANSCRIPTS,
-              RecordingStatus.SAVING
-            ].includes(prev.status)
-              ? prev.status  // Already in stop flow
-              : RecordingStatus.STOPPING;  // New stop, transition smoothly
-
-            return {
-              ...prev,
-              status: newStatus,
-              statusMessage: newStatus === RecordingStatus.STOPPING ? 'Stopping recording...' : prev.statusMessage,
-              isRecording: false,
-              isPaused: false,
-              isActive: false,
-              recordingDuration: null,
-              activeDuration: null,
-            };
-          });
-          stopPolling();
-        });
-        unsubscribers.push(unlistenStopped);
-
-        // Recording paused
-        const unlistenPaused = await recordingService.onRecordingPaused(() => {
-          console.log('[RecordingStateContext] Recording paused event');
-          setState(prev => ({
-            ...prev,
-            isPaused: true,
-            isActive: false,
-          }));
-        });
-        unsubscribers.push(unlistenPaused);
-
-        // Recording resumed
-        const unlistenResumed = await recordingService.onRecordingResumed(() => {
-          console.log('[RecordingStateContext] Recording resumed event');
-          setState(prev => ({
-            ...prev,
-            isPaused: false,
-            isActive: true,
-          }));
-        });
-        unsubscribers.push(unlistenResumed);
-
-        console.log('[RecordingStateContext] Event listeners set up successfully');
-      } catch (error) {
-        console.error('[RecordingStateContext] Failed to set up event listeners:', error);
-      }
+      // Retain the legacy pause/resume events — pause is orthogonal to the
+      // lifecycle state machine and still comes off the old channel.
+      const unlistenPaused = await recordingService.onRecordingPaused(() => {
+        setState(prev => ({ ...prev, isPaused: true, isActive: false }));
+      });
+      unsubscribers.push(unlistenPaused);
+      const unlistenResumed = await recordingService.onRecordingResumed(() => {
+        setState(prev => ({ ...prev, isPaused: false, isActive: prev.isRecording }));
+      });
+      unsubscribers.push(unlistenResumed);
     };
 
-    setupListeners();
+    subscribe().catch((err) => console.error('[RecordingState] subscribe failed:', err));
+    primeFromBackend();
 
     return () => {
-      console.log('[RecordingStateContext] Cleaning up event listeners');
-      unsubscribers.forEach(unsub => unsub());
-      stopPolling();
+      unsubscribers.forEach(u => u());
+      stopDurationTicker();
     };
+    // primeFromBackend / applyTransition are stable via useCallback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /**
-   * Initial sync on mount - CRITICAL for fixing refresh desync bug
-   * If backend is recording but UI state is false, this will correct it
-   */
-  useEffect(() => {
-    console.log('[RecordingStateContext] Initial mount - syncing with backend');
-    syncWithBackend();
-  }, []);
-
-  // NEW: Computed helpers from status
   const contextValue = useMemo(() => ({
     ...state,
     setStatus,

@@ -280,3 +280,36 @@ pub async fn open_database_folder(app: AppHandle) -> Result<(), String> {
     info!("Opened database folder: {}", folder_path);
     Ok(())
 }
+
+/// Session-recording lifecycle projection: primes T6's `RecordingStateContext`
+/// on mount so a refresh mid-`capturing` still shows `capturing`, not `idle`.
+/// Returns the most-recent meeting row still in a live state
+/// (`intended | capturing | finalizing`), or `null` if no session is live.
+#[derive(Serialize)]
+pub struct CurrentSessionResponse {
+    pub meeting_id: String,
+    pub state: String,
+    pub finalizing_stage: Option<String>,
+    pub started_at: Option<String>,
+    pub intent_source: Option<String>,
+    pub title: String,
+}
+
+#[tauri::command]
+pub async fn get_current_session(app: AppHandle) -> Result<Option<CurrentSessionResponse>, String> {
+    let state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| "AppState not initialised".to_string())?;
+    let pool = state.db_manager.pool();
+    let live = crate::database::repositories::meeting::MeetingsRepository::get_current_live_meeting(pool)
+        .await
+        .map_err(|e| format!("get_current_live_meeting failed: {}", e))?;
+    Ok(live.map(|m| CurrentSessionResponse {
+        meeting_id: m.id,
+        state: m.state.unwrap_or_else(|| "unknown".into()),
+        finalizing_stage: m.finalizing_stage,
+        started_at: m.started_at,
+        intent_source: m.intent_source,
+        title: m.title,
+    }))
+}
