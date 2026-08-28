@@ -7,6 +7,7 @@ pub mod microsoft_calendar;
 pub mod setting;
 pub mod speaker;
 pub mod speaker_embeddings;
+pub mod state_store;
 pub mod summary;
 pub mod transcript;
 pub mod transcript_chunk;

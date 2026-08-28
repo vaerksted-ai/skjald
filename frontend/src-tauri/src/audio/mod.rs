@@ -2,6 +2,7 @@
 pub mod audio_processing;
 pub mod decoder;
 pub mod encode;
+pub mod failure_reason;
 #[cfg(not(target_os = "ios"))]
 pub mod encode_ffmpeg;
 #[cfg(target_os = "ios")]
