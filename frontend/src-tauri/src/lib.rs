@@ -112,12 +112,17 @@ async fn start_recording<R: Runtime>(
         return Err("Recording already in progress".to_string());
     }
 
-    // Call the actual audio recording system with meeting name
+    // Call the actual audio recording system with meeting name.
+    // No T10 intent handoff on this legacy `start_recording` entry point;
+    // both existing_meeting_id + intent_source are None (defaults to
+    // Manual on the internal side).
     match audio::recording_commands::start_recording_with_devices_and_meeting(
         app.clone(),
         mic_device_name,
         system_device_name,
         meeting_name.clone(),
+        None,
+        None,
     )
     .await
     {
@@ -279,43 +284,82 @@ async fn start_recording_with_devices<R: Runtime>(
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
 ) -> Result<(), String> {
-    start_recording_with_devices_and_meeting(app, mic_device_name, system_device_name, None).await
+    start_recording_with_devices_and_meeting(
+        app,
+        mic_device_name,
+        system_device_name,
+        None,
+        None,
+        None,
+    )
+    .await
 }
 
+/// T10 iOS notification-tap handoff params: when the frontend supplies
+/// `existing_meeting_id` (and typically `intent_source = "ios-notification"`),
+/// the manual toggle promotes the pre-written intent row via StateStore's
+/// same-source no-op branch, so `mark_capturing` / `mark_failed` targets the
+/// same row the notification handler wrote instead of a fresh Manual-source
+/// UUID (which would orphan the notification row on mic-denial). Both `None`
+/// on the desktop / plain-toggle path. Route through the device-explicit
+/// internal function whenever an existing id is supplied so the handoff
+/// isn't dropped by the (None, None) → `start_recording_with_meeting_name`
+/// branch (that helper doesn't accept the extras).
 #[tauri::command]
 async fn start_recording_with_devices_and_meeting<R: Runtime>(
     app: AppHandle<R>,
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
     meeting_name: Option<String>,
+    existing_meeting_id: Option<String>,
+    intent_source: Option<String>,
 ) -> Result<(), String> {
-    log_info!("🚀 CALLED start_recording_with_devices_and_meeting - Mic: {:?}, System: {:?}, Meeting: {:?}",
-             mic_device_name, system_device_name, meeting_name);
+    log_info!("🚀 CALLED start_recording_with_devices_and_meeting - Mic: {:?}, System: {:?}, Meeting: {:?}, existing_id: {:?}, intent_source: {:?}",
+             mic_device_name, system_device_name, meeting_name, existing_meeting_id, intent_source);
 
-    // Call the recording module functions that support meeting names
-    let recording_result = match (mic_device_name.clone(), system_device_name.clone()) {
-        (None, None) => {
-            log_info!(
-                "No devices specified, starting with defaults and meeting: {:?}",
-                meeting_name
-            );
-            audio::recording_commands::start_recording_with_meeting_name(app.clone(), meeting_name)
+    // Any T10 handoff → route through the device-explicit function so the
+    // intent row is promoted, not shadowed. Desktop no-devices without
+    // handoff → keep the preference-aware `start_recording_with_meeting_name`
+    // path so user-preferred devices are still honoured.
+    let has_intent_handoff = existing_meeting_id.is_some() || intent_source.is_some();
+
+    let recording_result = if has_intent_handoff {
+        audio::recording_commands::start_recording_with_devices_and_meeting(
+            app.clone(),
+            mic_device_name,
+            system_device_name,
+            meeting_name,
+            existing_meeting_id,
+            intent_source,
+        )
+        .await
+    } else {
+        match (mic_device_name.clone(), system_device_name.clone()) {
+            (None, None) => {
+                log_info!(
+                    "No devices specified, starting with defaults and meeting: {:?}",
+                    meeting_name
+                );
+                audio::recording_commands::start_recording_with_meeting_name(app.clone(), meeting_name)
+                    .await
+            }
+            _ => {
+                log_info!(
+                    "Starting with specified devices: mic={:?}, system={:?}, meeting={:?}",
+                    mic_device_name,
+                    system_device_name,
+                    meeting_name
+                );
+                audio::recording_commands::start_recording_with_devices_and_meeting(
+                    app.clone(),
+                    mic_device_name,
+                    system_device_name,
+                    meeting_name,
+                    None,
+                    None,
+                )
                 .await
-        }
-        _ => {
-            log_info!(
-                "Starting with specified devices: mic={:?}, system={:?}, meeting={:?}",
-                mic_device_name,
-                system_device_name,
-                meeting_name
-            );
-            audio::recording_commands::start_recording_with_devices_and_meeting(
-                app.clone(),
-                mic_device_name,
-                system_device_name,
-                meeting_name,
-            )
-            .await
+            }
         }
     };
 
