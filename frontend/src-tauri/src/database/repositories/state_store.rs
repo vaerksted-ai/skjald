@@ -31,7 +31,14 @@ pub struct SessionTransitionEvent {
     pub failure_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finalizing_stage: Option<String>,
-    /// RFC3339
+    /// The meeting row's `started_at` (RFC3339) — populated on the
+    /// `capturing` transition (StateStore writes both together), `None` on
+    /// every other transition. T6 anchors the duration rAF against this,
+    /// not against `timestamp`; on late-arriving in-session transitions
+    /// `timestamp` (event emit time) drifts from the true start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// RFC3339 emit time — event ordering only.
     pub timestamp: String,
 }
 
@@ -77,6 +84,20 @@ impl IntentSource {
             IntentSource::IosNotification => "ios-notification",
             IntentSource::MeetingStartT0 => "meeting-start-t=0",
             IntentSource::Manual => "manual",
+        }
+    }
+
+    /// Reverse of `as_str` — used when a Tauri command receives the source
+    /// as a JSON string from the frontend intent handoff (T10: iOS
+    /// notification tap → useRecordingStart → recording_commands). Returns
+    /// `None` for unknown slugs so the caller can fall back to `Manual`
+    /// rather than error on drift.
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        match slug {
+            "ios-notification" => Some(IntentSource::IosNotification),
+            "meeting-start-t=0" => Some(IntentSource::MeetingStartT0),
+            "manual" => Some(IntentSource::Manual),
+            _ => None,
         }
     }
 }
@@ -239,6 +260,7 @@ impl StateStore {
             intent_source: Some(init.source.as_str().into()),
             failure_reason: None,
             finalizing_stage: None,
+            started_at: None,
             timestamp: now_rfc,
         };
         debug!(
@@ -273,7 +295,19 @@ impl StateStore {
         .bind(meeting_id)
         .execute(pool)
         .await?;
-        emit_ok(emitter, meeting_id, "capturing", None, None, now_rfc)
+        // The `capturing` event is the one downstream consumers (T6 rAF
+        // duration tick, T9 Live Activity bloom) anchor to `started_at` —
+        // pass the just-written value so late-arriving events don't drift
+        // against event emit time.
+        emit_ok(
+            emitter,
+            meeting_id,
+            "capturing",
+            None,
+            None,
+            Some(now_rfc.clone()),
+            now_rfc,
+        )
     }
 
     pub async fn mark_finalizing<E: TransitionEmitter>(
@@ -311,6 +345,7 @@ impl StateStore {
             "finalizing",
             None,
             Some(stage.as_str().into()),
+            None,
             now_rfc,
         )
     }
@@ -338,7 +373,7 @@ impl StateStore {
         .bind(meeting_id)
         .execute(pool)
         .await?;
-        emit_ok(emitter, meeting_id, "saved", None, None, now_rfc)
+        emit_ok(emitter, meeting_id, "saved", None, None, None, now_rfc)
     }
 
     pub async fn mark_failed<E: TransitionEmitter>(
@@ -376,6 +411,7 @@ impl StateStore {
             "failed",
             Some(reason.to_string()),
             None,
+            None,
             now_rfc,
         )
     }
@@ -403,7 +439,7 @@ impl StateStore {
         .bind(meeting_id)
         .execute(pool)
         .await?;
-        emit_ok(emitter, meeting_id, "stopped", None, None, now_rfc)
+        emit_ok(emitter, meeting_id, "stopped", None, None, None, now_rfc)
     }
 }
 
@@ -425,6 +461,7 @@ fn emit_ok<E: TransitionEmitter>(
     state: &'static str,
     failure_reason: Option<String>,
     finalizing_stage: Option<String>,
+    started_at: Option<String>,
     timestamp: String,
 ) -> Result<(), TransitionError> {
     let event = SessionTransitionEvent {
@@ -433,6 +470,7 @@ fn emit_ok<E: TransitionEmitter>(
         intent_source: None,
         failure_reason,
         finalizing_stage,
+        started_at,
         timestamp,
     };
     debug!("state-store: {} → {}", meeting_id, state);
@@ -556,6 +594,7 @@ mod tests {
         assert_eq!(events[0].state, "intended");
         assert_eq!(events[0].intent_source.as_deref(), Some("manual"));
         assert_eq!(events[0].meeting_id, id);
+        assert!(events[0].started_at.is_none(), "intended has no started_at yet");
     }
 
     #[tokio::test]
@@ -599,6 +638,69 @@ mod tests {
 
         // Emit-once per successful transition (5 events for 5 transitions).
         assert_eq!(emitter.events().len(), 5);
+    }
+
+    /// Reviewer T6 blocker: the `capturing` event must carry `started_at`
+    /// (populated by StateStore in the same write) so T6's rAF anchor is
+    /// against the meeting-row start time, not against emit time.
+    #[tokio::test]
+    async fn capturing_event_carries_started_at_on_the_payload() {
+        let pool = test_pool().await;
+        let emitter = CapturingEmitter::default();
+        let id = StateStore::transition_to_intended(&pool, &emitter, intended_init(IntentSource::Manual).await)
+            .await
+            .unwrap();
+        StateStore::mark_capturing(&pool, &emitter, &id).await.unwrap();
+        let events = emitter.events();
+        let capturing_event = events
+            .iter()
+            .find(|e| e.state == "capturing")
+            .expect("mark_capturing must emit a capturing event");
+        assert!(
+            capturing_event.started_at.is_some(),
+            "capturing event must carry started_at so T6 anchors the duration tick to the real start"
+        );
+        // Row's `started_at` and the event's `started_at` must be the same
+        // RFC3339 string — StateStore writes them together.
+        let m = MeetingsRepository::get_meeting_metadata(&pool, &id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            capturing_event.started_at,
+            m.started_at,
+            "event.started_at must equal the meeting row's started_at"
+        );
+    }
+
+    /// Non-capturing transitions must NOT populate started_at on the event —
+    /// they don't touch the column, so a stale value on the payload would
+    /// give downstream projections false anchor data.
+    #[tokio::test]
+    async fn non_capturing_events_omit_started_at() {
+        let pool = test_pool().await;
+        let emitter = CapturingEmitter::default();
+        let id = StateStore::transition_to_intended(&pool, &emitter, intended_init(IntentSource::Manual).await)
+            .await
+            .unwrap();
+        StateStore::mark_capturing(&pool, &emitter, &id).await.unwrap();
+        StateStore::mark_finalizing(&pool, &emitter, &id, FinalizingStage::Stopping)
+            .await
+            .unwrap();
+        StateStore::mark_finalizing(&pool, &emitter, &id, FinalizingStage::Saving)
+            .await
+            .unwrap();
+        StateStore::mark_saved(&pool, &emitter, &id).await.unwrap();
+
+        for event in emitter.events() {
+            if event.state != "capturing" {
+                assert!(
+                    event.started_at.is_none(),
+                    "{} event must not populate started_at ({event:?})",
+                    event.state
+                );
+            }
+        }
     }
 
     #[tokio::test]
@@ -975,5 +1077,19 @@ mod tests {
             .unwrap();
         assert_eq!(m.finalizing_stage.as_deref(), Some("saving"));
         assert_eq!(m.state.as_deref(), Some("finalizing"));
+    }
+
+    #[test]
+    fn intent_source_from_slug_roundtrip() {
+        for source in [
+            IntentSource::IosNotification,
+            IntentSource::MeetingStartT0,
+            IntentSource::Manual,
+        ] {
+            let slug = source.as_str();
+            assert_eq!(IntentSource::from_slug(slug), Some(source));
+        }
+        assert_eq!(IntentSource::from_slug("some-typo"), None);
+        assert_eq!(IntentSource::from_slug(""), None);
     }
 }

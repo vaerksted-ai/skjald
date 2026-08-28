@@ -13,7 +13,6 @@ import {
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
   MEETING_REMINDER_ACTION_RECORD,
-  MEETING_REMINDER_EXTRA_T0,
 } from '@/lib/calendarReminders';
 
 /**
@@ -62,7 +61,7 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     });
     subscribeMeetingReminderActions((event) => {
       if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        // Session-recording lifecycle (T10 + T11): write the intent row
+        // Session-recording lifecycle (T10): write the intent row
         // synchronously so the ship metric always counts the tap, even
         // if capture starts slow. The `await` inside the async IIFE
         // holds the OS-scheduled work in-flight until the Rust command
@@ -70,56 +69,34 @@ export function IosShell({ children }: { children: React.ReactNode }) {
         // `beginBackgroundTaskWithName`, so this is the strongest
         // in-process hold we have. Cold-start Swift-side wiring is the
         // real background-task guard (see meeting_detector::notification::ios).
-        //
-        // Routing: t=0 firings go to `record_from_meeting_start`
-        // (IntentSource::MeetingStartT0, T11). All other reminder taps go
-        // to `record_from_ios_notification` (IntentSource::IosNotification,
-        // T10). When the same user taps both the 15-min reminder and the
-        // t=0 reminder for a single event, T10 mints an intent row and
-        // stashes its id in sessionStorage keyed by `eventStartMs`; T11
-        // reads it and passes as `existing_meeting_id` so StateStore
-        // promotes the same row instead of minting a second one.
         const extra = (event.notification?.extra ?? {}) as {
           title?: string;
           platform?: string;
-          eventStartMs?: string;
-          [k: string]: unknown;
         };
-        const isT0 = extra[MEETING_REMINDER_EXTRA_T0] === '1';
-        const command = isT0 ? 'record_from_meeting_start' : 'record_from_ios_notification';
-        const platform =
-          typeof extra.platform === 'string' && extra.platform !== ''
-            ? extra.platform
-            : null;
-        const stashKey = extra.eventStartMs
-          ? `sr:intent:${extra.eventStartMs}`
-          : null;
-        // T11 promote path: read T10's minted id (if any) for this event.
-        const existingMeetingId =
-          isT0 && stashKey ? sessionStorage.getItem(stashKey) : null;
         (async () => {
           let intendedMeetingId: string | null = null;
           try {
-            intendedMeetingId = await invoke<string>(command, {
-              meeting_title: extra.title ?? 'Meeting',
-              platform,
-              ...(isT0 ? { existing_meeting_id: existingMeetingId } : {}),
-            });
-            // T10 stash: remember the minted id so a follow-up T11 tap
-            // can promote the same row. Bounded lifetime — sessionStorage
-            // is cleared on app cold-start, so no long-term growth.
-            if (!isT0 && stashKey && intendedMeetingId) {
-              sessionStorage.setItem(stashKey, intendedMeetingId);
-            }
+            intendedMeetingId = await invoke<string>(
+              'record_from_ios_notification',
+              {
+                meeting_title: extra.title ?? 'Meeting',
+                platform: extra.platform && extra.platform !== '' ? extra.platform : null,
+              },
+            );
           } catch (err) {
-            console.warn(`[IosShell] ${command} failed:`, err);
+            console.warn('[IosShell] record_from_ios_notification failed:', err);
           }
-          // Hand the just-minted (or promoted) intent id to the toggle
-          // so downstream mark_capturing / mark_failed hits the same row.
-          // Falls back to a fresh toggle if the intent write failed
-          // (row was never created) so the user's tap isn't swallowed.
+          // Hand the intent id AND the source slug to the toggle so the
+          // downstream Rust `record_start_intent` promotes the pre-written
+          // row rather than mint a fresh Manual-source UUID (reviewer B4/M5:
+          // both id and source must be threaded through, else T2's
+          // source-mismatch check rejects the second transition_to_intended
+          // call and mark_failed lands on the wrong row on mic-denial).
+          // Falls back to a fresh toggle if the intent write failed (row
+          // was never created) so the user's tap isn't swallowed.
           handleRecordingToggleRef.current({
-            existingMeetingId: intendedMeetingId ?? existingMeetingId ?? undefined,
+            existingMeetingId: intendedMeetingId ?? undefined,
+            intentSource: intendedMeetingId ? 'ios-notification' : undefined,
           });
         })();
       }
