@@ -380,19 +380,40 @@ pub async fn start_recording_with_devices<R: Runtime>(
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
 ) -> Result<(), String> {
-    start_recording_with_devices_and_meeting(app, mic_device_name, system_device_name, None).await
+    start_recording_with_devices_and_meeting(
+        app,
+        mic_device_name,
+        system_device_name,
+        None,
+        None,
+        None,
+    )
+    .await
 }
 
-/// Start recording with specific devices and optional meeting name
+/// Start recording with specific devices and optional meeting name.
+///
+/// `existing_meeting_id` and `intent_source` are the T10 handoff: when the
+/// user tapped Record on an iOS calendar-reminder notification, the intent
+/// row was already written synchronously by `record_from_ios_notification`
+/// (see `meeting_detector::notification::ios_intent`). The frontend threads
+/// both the id and the original source string ("ios-notification") back
+/// into this command so the manual-toggle path promotes the pre-written row
+/// instead of minting a fresh `Manual`-source UUID — which would (a)
+/// orphan the notification row so `mark_failed` targets the wrong meeting,
+/// and (b) trip StateStore's source-mismatch rejection on the second
+/// `transition_to_intended` call. Both `None` on the desktop path.
 pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     app: AppHandle<R>,
     mic_device_name: Option<String>,
     system_device_name: Option<String>,
     meeting_name: Option<String>,
+    existing_meeting_id: Option<String>,
+    intent_source: Option<String>,
 ) -> Result<(), String> {
     info!(
-        "Starting recording with specific devices: mic={:?}, system={:?}, meeting={:?}",
-        mic_device_name, system_device_name, meeting_name
+        "Starting recording with specific devices: mic={:?}, system={:?}, meeting={:?}, existing_id={:?}, intent_source={:?}",
+        mic_device_name, system_device_name, meeting_name, existing_meeting_id, intent_source
     );
 
     let engine_lifecycle_guard = super::common::acquire_engine_lifecycle_lock().await;
@@ -486,12 +507,23 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     // Session-recording lifecycle: intent + capturing, mirrored from
     // start_recording_with_meeting_and_platform. Failure aborts — see the
     // reasoning at the sibling call site.
+    //
+    // Resolve intent_source from the caller's slug (T10 iOS notification
+    // handoff sends "ios-notification"); unknown/missing slugs fall back
+    // to Manual so a slug typo can't wedge the toggle path. On the
+    // notification tap flow, `existing_meeting_id` is Some and the same-
+    // source promote in StateStore::transition_to_intended is an idempotent
+    // no-op — no duplicate row minted, no double session_intended emit.
+    let resolved_source = intent_source
+        .as_deref()
+        .and_then(crate::database::repositories::state_store::IntentSource::from_slug)
+        .unwrap_or(crate::database::repositories::state_store::IntentSource::Manual);
     let lifecycle_meeting_id = super::lifecycle_adapter::record_start_intent(
         &app,
-        crate::database::repositories::state_store::IntentSource::Manual,
+        resolved_source,
         effective_meeting_name.clone(),
         None,
-        None,
+        existing_meeting_id,
     )
     .await
     .map_err(|e| format!("Failed to record session intent: {}", e))?;

@@ -41,12 +41,6 @@ export const MEETING_REMINDER_ACTION_TYPE_ROOM_ID = 'meeting-reminder-room';
 export const MEETING_REMINDER_ACTION_RECORD = 'record';
 export const MEETING_REMINDER_ACTION_DISMISS = 'dismiss';
 
-/** T=0 fired notification's `extra` marker so the JS action handler can
- *  route to `record_from_meeting_start` instead of the standard
- *  `record_from_ios_notification` path. See T11 of the
- *  session-recording-lifecycle bet. */
-export const MEETING_REMINDER_EXTRA_T0 = 'meeting-start-fired';
-
 /** How many events (soonest first) to consider from each connected calendar. */
 const FETCH_LIMIT = 20;
 
@@ -180,7 +174,7 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
   return [...toPendingEvents(google), ...toPendingEvents(microsoft)];
 }
 
-/** Mirrors the Rust side's `infer_platform` (`calendar_reminder/poller.rs`) - human label. */
+/** Human label for the reminder's body copy — surfaces on the lock screen. */
 function inferMeetingPlatformLabel(meetingLink: string): string {
   if (meetingLink.includes('zoom.us')) {
     return 'Zoom';
@@ -192,6 +186,26 @@ function inferMeetingPlatformLabel(meetingLink: string): string {
     return 'Microsoft Teams';
   }
   return 'Video call';
+}
+
+/** Machine slug for the `platform` column on `meetings`. Mirrors the shape
+ *  every other write of the column takes (Rust `PlatformValue::as_slug`)
+ *  so the T10 notification-tap intent write lands a value the rest of the
+ *  codebase can compare against. Reviewer flagged the previous drift where
+ *  `extra.platform` carried the label ("Zoom") into a column every other
+ *  writer stores as the slug ("zoom") — cross-pollution across analytics
+ *  buckets, tray/badge grouping, and per-platform diarization branching. */
+function inferMeetingPlatformSlug(meetingLink: string): string {
+  if (meetingLink.includes('zoom.us')) {
+    return 'zoom';
+  }
+  if (meetingLink.includes('meet.google.com')) {
+    return 'google-meet';
+  }
+  if (meetingLink.includes('teams.microsoft.com') || meetingLink.includes('teams.live.com')) {
+    return 'teams';
+  }
+  return 'video-call';
 }
 
 /**
@@ -296,15 +310,10 @@ export async function scheduleCalendarReminders(): Promise<void> {
       // Rust side lands a real title + platform on the intended row
       // instead of a placeholder "Meeting" / null (T10 review blocker).
       eventTitle: string;
+      // Machine slug (not human label) so the value stored in
+      // `meetings.platform` matches every other writer of the column
+      // (reviewer M drift fix).
       platform: string | null;
-      /** True for the `minutesBefore === 0` reminder — the t=0
-       *  meeting-start signal per shape spec Beat 3 (T11). */
-      isMeetingStart: boolean;
-      /** Event start in epoch-ms. Both the 15-min and t=0 reminders for
-       *  the same event carry the same value — IosShell keys a
-       *  sessionStorage entry off this so T11 can look up T10's minted
-       *  intent id and pass it as `existing_meeting_id` (T11 blocker). */
-      eventStartMs: number;
     }
   >();
   for (const event of events) {
@@ -319,10 +328,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
         meetingLink: event.meetingLink,
         eventTitle: event.summary,
         platform: event.meetingLink
-          ? inferMeetingPlatformLabel(event.meetingLink)
+          ? inferMeetingPlatformSlug(event.meetingLink)
           : null,
-        isMeetingStart: minutesBefore === 0,
-        eventStartMs: event.start.getTime(),
       });
     }
   }
@@ -344,11 +351,6 @@ export async function scheduleCalendarReminders(): Promise<void> {
     if (alreadyPendingIds.has(id)) {
       continue;
     }
-    // T=0 fired notifications carry a marker in `extra` so the tap
-    // handler in IosShell routes to `record_from_meeting_start`
-    // (IntentSource::MeetingStartT0) instead of the general
-    // `record_from_ios_notification` path. T11 of the
-    // session-recording-lifecycle bet.
     sendNotification({
       id,
       title: reminder.title,
@@ -359,10 +361,6 @@ export async function scheduleCalendarReminders(): Promise<void> {
         meetingLink: reminder.meetingLink ?? '',
         title: reminder.eventTitle,
         platform: reminder.platform ?? '',
-        eventStartMs: String(reminder.eventStartMs),
-        // Present on the t=0 reminder only. When absent the tap is a
-        // pre-meeting reminder; IosShell dispatches accordingly (T11).
-        ...(reminder.isMeetingStart ? { [MEETING_REMINDER_EXTRA_T0]: '1' } : {}),
       },
     });
   }
