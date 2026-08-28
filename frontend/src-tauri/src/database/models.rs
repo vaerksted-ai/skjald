@@ -24,6 +24,24 @@ pub struct MeetingModel {
     /// is what triggers the `transcription.completed` webhook dispatch -- see
     /// `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
     pub diarization_status: String,
+    /// Recording-lifecycle state: `intended | capturing | finalizing | saved |
+    /// failed | stopped`. Owned exclusively by `StateStore` (the sole writer;
+    /// see the session-recording-lifecycle bet). Nullable only for pre-migration
+    /// rows the backfill couldn't classify; new rows always populate it.
+    pub state: Option<String>,
+    /// Which entry point wrote the row: `ios-notification | meeting-start-t=0 |
+    /// manual`. NULL for pre-migration rows.
+    pub intent_source: Option<String>,
+    /// RFC3339 timestamp of when the intent was recorded (row entered `intended`),
+    /// distinct from `started_at` (first audio frame) and `created_at` (DB write).
+    pub intent_at: Option<String>,
+    /// One of the eight `FailureReason` snake_case values when `state='failed'`;
+    /// NULL otherwise.
+    pub failure_reason: Option<String>,
+    /// Sub-status while `state='finalizing'`: `stopping | processing | saving`.
+    /// NULL outside the finalizing window. Preserves today's frontend
+    /// `RecordingStatus` sequencing without exposing it as a top-level state.
+    pub finalizing_stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]

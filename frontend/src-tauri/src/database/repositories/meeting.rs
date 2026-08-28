@@ -63,7 +63,7 @@ impl MeetingsRepository {
 
         // Get meeting details
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, state, intent_source, intent_at, failure_reason, finalizing_stage FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -148,7 +148,7 @@ impl MeetingsRepository {
             .await?;
 
         let meetings = sqlx::query_as::<_, MeetingModel>(
-            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, state, intent_source, intent_at, failure_reason, finalizing_stage FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
         )
         .bind(limit)
         .bind(offset)
@@ -170,12 +170,46 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, state, intent_source, intent_at, failure_reason, finalizing_stage FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;
 
         Ok(meeting)
+    }
+
+    /// Read the current lifecycle state of a meeting. Returns the `state`
+    /// column exactly as stored (`intended | capturing | finalizing | saved |
+    /// failed | stopped`), or `None` if the row exists but the state column
+    /// is NULL (pre-migration row the backfill missed — treat as inconclusive).
+    /// Reader-only; `StateStore` (T2) owns writes.
+    pub async fn get_lifecycle_state(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<Option<String>, SqlxError> {
+        let row: Option<(Option<String>,)> =
+            sqlx::query_as("SELECT state FROM meetings WHERE id = ?")
+                .bind(meeting_id)
+                .fetch_optional(pool)
+                .await?;
+        Ok(row.and_then(|(state,)| state))
+    }
+
+    /// Read the most-recently-created meeting that is still in a live state
+    /// (`intended | capturing | finalizing`). Used by the frontend projection
+    /// to prime its `RecordingStatus` on mount so a refresh mid-`capturing`
+    /// doesn't silently reset to idle. Reader-only.
+    pub async fn get_current_live_meeting(
+        pool: &SqlitePool,
+    ) -> Result<Option<MeetingModel>, SqlxError> {
+        sqlx::query_as::<_, MeetingModel>(
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, state, intent_source, intent_at, failure_reason, finalizing_stage \
+             FROM meetings \
+             WHERE state IN ('intended', 'capturing', 'finalizing') \
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .fetch_optional(pool)
+        .await
     }
 
     /// Sets `diarization_status` unconditionally (`pending`/`running`/`unavailable`
@@ -503,5 +537,141 @@ mod tests {
 
         assert!(a);
         assert!(b);
+    }
+
+    async fn insert_bare_meeting(
+        pool: &SqlitePool,
+        id: &str,
+        started_at: Option<&str>,
+        ended_at: Option<&str>,
+    ) {
+        sqlx::query(
+            "INSERT INTO meetings (id, title, created_at, updated_at, diarization_status, started_at, ended_at) VALUES (?, ?, ?, ?, 'pending', ?, ?)",
+        )
+        .bind(id)
+        .bind(format!("meeting {id}"))
+        .bind(chrono::Utc::now())
+        .bind(chrono::Utc::now())
+        .bind(started_at)
+        .bind(ended_at)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn lifecycle_row(pool: &SqlitePool, id: &str) -> (Option<String>, Option<String>) {
+        sqlx::query_as::<_, (Option<String>, Option<String>)>(
+            "SELECT state, failure_reason FROM meetings WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    // The migration itself runs against the fresh in-memory pool, so we can
+    // only assert the *shape* of new rows through it. To exercise backfill we
+    // insert rows that look like each pre-migration shape and then re-run the
+    // three UPDATEs the migration performs on rows the ADD COLUMN left with
+    // NULL state.
+    async fn run_backfill(pool: &SqlitePool) {
+        sqlx::query(
+            "UPDATE meetings SET state = 'saved' WHERE state IS NULL AND ended_at IS NOT NULL",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE meetings SET state = 'failed', failure_reason = 'unknown' WHERE state IS NULL AND (ended_at IS NULL)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn backfill_covers_all_three_pre_migration_row_shapes() {
+        let pool = test_pool().await;
+
+        // Simulate rows that existed before the T1 migration by inserting them
+        // with state left NULL (which is what ADD COLUMN produces).
+        insert_bare_meeting(&pool, "ended", Some("2026-08-01T10:00:00Z"), Some("2026-08-01T11:00:00Z")).await;
+        insert_bare_meeting(&pool, "started-only", Some("2026-08-01T10:00:00Z"), None).await;
+        insert_bare_meeting(&pool, "neither", None, None).await;
+
+        run_backfill(&pool).await;
+
+        assert_eq!(lifecycle_row(&pool, "ended").await, (Some("saved".into()), None));
+        assert_eq!(
+            lifecycle_row(&pool, "started-only").await,
+            (Some("failed".into()), Some("unknown".into())),
+            "a row with started_at but no ended_at is a mid-recording abort — surface as failed/unknown, not silently drop"
+        );
+        assert_eq!(
+            lifecycle_row(&pool, "neither").await,
+            (Some("failed".into()), Some("unknown".into())),
+            "a row that never got off the ground still needs a state — Beat 2 forbids blank rows"
+        );
+    }
+
+    #[tokio::test]
+    async fn meeting_model_reads_new_lifecycle_columns_including_nulls() {
+        let pool = test_pool().await;
+        insert_bare_meeting(&pool, "row-1", None, None).await;
+
+        let m = MeetingsRepository::get_meeting_metadata(&pool, "row-1")
+            .await
+            .unwrap()
+            .expect("row exists");
+        // Fresh insert without lifecycle values: every new column reads back as None.
+        assert!(m.state.is_none());
+        assert!(m.intent_source.is_none());
+        assert!(m.intent_at.is_none());
+        assert!(m.failure_reason.is_none());
+        assert!(m.finalizing_stage.is_none());
+    }
+
+    #[tokio::test]
+    async fn get_lifecycle_state_reads_populated_state() {
+        let pool = test_pool().await;
+        insert_bare_meeting(&pool, "row-1", None, Some("2026-08-01T11:00:00Z")).await;
+        run_backfill(&pool).await;
+
+        let state = MeetingsRepository::get_lifecycle_state(&pool, "row-1")
+            .await
+            .unwrap();
+        assert_eq!(state, Some("saved".into()));
+
+        // Missing row surfaces as None (not an error).
+        let missing = MeetingsRepository::get_lifecycle_state(&pool, "does-not-exist")
+            .await
+            .unwrap();
+        assert!(missing.is_none());
+    }
+
+    #[tokio::test]
+    async fn get_current_live_meeting_picks_the_most_recent_live_row() {
+        let pool = test_pool().await;
+        // Two live rows and one terminal row: the projection must find the
+        // newest live row so a refresh mid-capturing sees `capturing`, not idle.
+        sqlx::query(
+            "INSERT INTO meetings (id, title, created_at, updated_at, diarization_status, state) VALUES ('older-live', 't', ?, ?, 'pending', 'intended'), ('newer-live', 't', ?, ?, 'pending', 'capturing'), ('terminal', 't', ?, ?, 'pending', 'saved')",
+        )
+        .bind(chrono::Utc::now() - chrono::Duration::seconds(60))
+        .bind(chrono::Utc::now() - chrono::Duration::seconds(60))
+        .bind(chrono::Utc::now())
+        .bind(chrono::Utc::now())
+        .bind(chrono::Utc::now() + chrono::Duration::seconds(60))
+        .bind(chrono::Utc::now() + chrono::Duration::seconds(60))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let live = MeetingsRepository::get_current_live_meeting(&pool)
+            .await
+            .unwrap()
+            .expect("a live meeting is available");
+        assert_eq!(live.id, "newer-live");
+        assert_eq!(live.state.as_deref(), Some("capturing"));
     }
 }

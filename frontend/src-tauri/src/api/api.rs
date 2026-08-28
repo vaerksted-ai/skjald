@@ -1345,7 +1345,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, state, intent_source, intent_at, failure_reason, finalizing_stage FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)
