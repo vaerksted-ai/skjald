@@ -1,6 +1,5 @@
 'use client';
 
-import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import Analytics from '@/lib/analytics';
@@ -20,18 +19,10 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
   const [, setTranscriptionErrors] = useState(0);
   const [, setSpeechDetected] = useState(false);
 
-  useEffect(() => {
-    const checkTauri = async () => {
-      try {
-        const result = await invoke('is_recording');
-        console.log('Tauri is initialized and ready, is_recording result:', result);
-      } catch (error) {
-        console.error('Tauri initialization error:', error);
-        alert('Failed to initialize recording. Please check the console for details.');
-      }
-    };
-    checkTauri();
-  }, []);
+  // Tauri readiness check retired alongside the `is_recording` IPC command
+  // (T5 lifecycle cutover). Recording readiness is now reflected in
+  // `useRecordingState()` from the projection; if Tauri isn't up, every
+  // subsequent invoke() surfaces its own error naturally.
 
   useEffect(() => {
     console.log('Setting up recording event listeners');

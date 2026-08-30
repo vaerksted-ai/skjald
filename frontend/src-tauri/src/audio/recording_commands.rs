@@ -246,7 +246,7 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
         let now = chrono::Local::now();
         format!("Meeting - {}", now.format("%b %-d, %H:%M"))
     });
-    manager.set_meeting_name(Some(effective_meeting_name));
+    manager.set_meeting_name(Some(effective_meeting_name.clone()));
     manager.set_platform(platform.map(|p| p.as_slug().to_string()));
     manager.set_app_data_dir(app.path().app_data_dir().ok());
 
@@ -256,11 +256,56 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
         let _ = app_for_error.emit("recording-error", error.user_message());
     });
 
+    // Session-recording lifecycle: record the intent before touching the mic.
+    // If this fails we abort — proceeding with an untracked capture is a
+    // silent invariant violation ("every capture emits `session_intended`",
+    // arch spec §5) and defeats the point of the bet.
+    let lifecycle_meeting_id = super::lifecycle_adapter::record_start_intent(
+        &app,
+        crate::database::repositories::state_store::IntentSource::Manual,
+        effective_meeting_name.clone(),
+        platform.map(|p| p.as_slug().to_string()),
+        None,
+    )
+    .await
+    .map_err(|e| format!("Failed to record session intent: {}", e))?;
+
     // Start recording with resolved devices (replaces start_recording_with_defaults_and_auto_save call)
-    let transcription_receiver = manager
+    let transcription_receiver = match manager
         .start_recording(microphone_device, system_device, auto_save)
         .await
-        .map_err(|e| format!("Failed to start recording: {}", e))?;
+    {
+        Ok(receiver) => {
+            if let Err(e) =
+                super::lifecycle_adapter::record_capturing(&app, &lifecycle_meeting_id).await
+            {
+                warn!("lifecycle: mark_capturing({lifecycle_meeting_id}) failed: {e}");
+            }
+            receiver
+        }
+        Err(e) => {
+            // Substring-classify the anyhow surface into the T3
+            // FailureReason enum (arch spec §4) — no more raw "unknown"
+            // literals bypassing the typed contract. Unmatched errors
+            // still fall back to FailureReason::Unknown, but through the
+            // classifier — one call site to tighten as we see new modes.
+            let reason =
+                super::lifecycle_adapter::classify_start_recording_error(&e.to_string());
+            if let Err(inner) = super::lifecycle_adapter::record_failed(
+                &app,
+                &lifecycle_meeting_id,
+                reason,
+            )
+            .await
+            {
+                warn!(
+                    "lifecycle: record_failed({lifecycle_meeting_id}, {}) discarded: {inner}",
+                    reason.as_str()
+                );
+            }
+            return Err(format!("Failed to start recording: {}", e));
+        }
+    };
 
     // Store the manager globally to keep it alive
     {
@@ -429,7 +474,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         let now = chrono::Local::now();
         format!("Meeting - {}", now.format("%b %-d, %H:%M"))
     });
-    manager.set_meeting_name(Some(effective_meeting_name));
+    manager.set_meeting_name(Some(effective_meeting_name.clone()));
     manager.set_app_data_dir(app.path().app_data_dir().ok());
 
     // Set up error callback
@@ -438,11 +483,50 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
         let _ = app_for_error.emit("recording-error", error.user_message());
     });
 
+    // Session-recording lifecycle: intent + capturing, mirrored from
+    // start_recording_with_meeting_and_platform. Failure aborts — see the
+    // reasoning at the sibling call site.
+    let lifecycle_meeting_id = super::lifecycle_adapter::record_start_intent(
+        &app,
+        crate::database::repositories::state_store::IntentSource::Manual,
+        effective_meeting_name.clone(),
+        None,
+        None,
+    )
+    .await
+    .map_err(|e| format!("Failed to record session intent: {}", e))?;
+
     // Start recording with specified devices and auto_save setting
-    let transcription_receiver = manager
+    let transcription_receiver = match manager
         .start_recording(mic_device, system_device, auto_save)
         .await
-        .map_err(|e| format!("Failed to start recording: {}", e))?;
+    {
+        Ok(receiver) => {
+            if let Err(e) =
+                super::lifecycle_adapter::record_capturing(&app, &lifecycle_meeting_id).await
+            {
+                warn!("lifecycle: mark_capturing({lifecycle_meeting_id}) failed: {e}");
+            }
+            receiver
+        }
+        Err(e) => {
+            let reason =
+                super::lifecycle_adapter::classify_start_recording_error(&e.to_string());
+            if let Err(inner) = super::lifecycle_adapter::record_failed(
+                &app,
+                &lifecycle_meeting_id,
+                reason,
+            )
+            .await
+            {
+                warn!(
+                    "lifecycle: record_failed({lifecycle_meeting_id}, {}) discarded: {inner}",
+                    reason.as_str()
+                );
+            }
+            return Err(format!("Failed to start recording: {}", e));
+        }
+    };
 
     // Store the manager globally to keep it alive
     {
@@ -528,6 +612,32 @@ pub async fn stop_recording<R: Runtime>(
         info!("Recording was not active");
         return Ok(());
     }
+
+    // Session-recording lifecycle: enter finalizing(stopping) before touching
+    // audio streams so the projection reflects "we're on the stop path" from
+    // the moment the user pressed Stop, not once the pipeline drains.
+    let lifecycle_meeting_id = super::lifecycle_adapter::current_lifecycle_id();
+    let mut stop_guard = if let Some(ref mid) = lifecycle_meeting_id {
+        if let Err(e) = super::lifecycle_adapter::record_finalizing(
+            &app,
+            mid,
+            crate::database::repositories::state_store::FinalizingStage::Stopping,
+        )
+        .await
+        {
+            warn!("lifecycle: mark_finalizing(stopping) for {mid} failed: {e}");
+        }
+        // Arm the terminal-once guard: any `?` early return between here and
+        // `mark_saved` will fire `spawn_mark_failed(transcription_pipeline_error)`
+        // on drop, so the row never gets stuck in `finalizing`.
+        Some(super::lifecycle_adapter::StopTerminalGuard::arm(
+            app.clone(),
+            mid.clone(),
+            super::failure_reason::FailureReason::TranscriptionPipelineError,
+        ))
+    } else {
+        None
+    };
 
     // Emit shutdown progress to frontend
     let _ = app.emit(
@@ -940,11 +1050,31 @@ pub async fn stop_recording<R: Runtime>(
     // Update tray menu to reflect stopped state
     crate::tray::update_tray_menu(&app);
 
+    // Session-recording lifecycle: mark the row `saved`. Guard is dismissed
+    // BEFORE the await so a panic between here and Ok(()) doesn't double-fire
+    // mark_failed on top of a successful mark_saved. Any `?` early return
+    // above this point falls to the guard's Drop → mark_failed.
+    if let Some(ref mid) = lifecycle_meeting_id {
+        if let Some(g) = stop_guard.as_mut() {
+            g.saved();
+        }
+        if let Err(e) = super::lifecycle_adapter::record_saved(&app, mid).await {
+            warn!("lifecycle: mark_saved({mid}) failed: {e}");
+        }
+    }
+    // Explicit drop to make the guard's lifetime obvious to readers.
+    drop(stop_guard);
+
     info!("🎉 Recording stopped successfully with ZERO transcript chunks lost");
     Ok(())
 }
 
-/// Check if recording is active
+/// Internal-only recording flag. Retained as a pipeline guard (auto-save
+/// entry, capture idempotency) for callers inside `audio::` / `lib.rs`; no
+/// longer exposed as an IPC command (arch spec §6, T5 acceptance: zero
+/// external readers of `recording_state.rs` atomics for lifecycle purposes).
+/// New consumers must subscribe to the `session-transition` event stream via
+/// the T6 `RecordingStateContext` projection instead.
 pub async fn is_recording() -> bool {
     IS_RECORDING.load(Ordering::SeqCst)
 }
@@ -1157,23 +1287,45 @@ pub struct DisconnectedDeviceInfo {
     pub device_type: String,
 }
 
-/// Poll for audio device events (disconnect/reconnect)
-/// Should be called periodically (every 1-2 seconds) by frontend during recording
+/// Poll for audio device events (disconnect/reconnect).
+///
+/// Frontend polls this every 1–2s during recording. This is also the site
+/// that maps `DeviceEvent::DeviceDisconnected` onto the lifecycle
+/// `mark_failed(mic_access_lost)` transition (arch spec §4): reason is
+/// observed *at the transition site*, not inferred later. Wired here rather
+/// than inside `monitor_loop` because the loop doesn't hold an `AppHandle`,
+/// and the lifecycle transition needs the app state to reach the
+/// SQLite pool + emitter.
 #[tauri::command]
-pub async fn poll_audio_device_events() -> Result<Option<DeviceEventResponse>, String> {
-    let mut manager_guard = RECORDING_MANAGER.lock().unwrap();
-
-    if let Some(manager) = manager_guard.as_mut() {
-        if let Some(event) = manager.poll_device_events() {
-            info!("📱 Device event polled: {:?}", event);
-            Ok(Some(event.into()))
-        } else {
-            Ok(None)
+pub async fn poll_audio_device_events<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<Option<DeviceEventResponse>, String> {
+    // Extract the raw event under the guard, then drop the guard before any
+    // async lifecycle work to keep the mutex hold time minimal.
+    let event = {
+        let mut manager_guard = RECORDING_MANAGER.lock().unwrap();
+        match manager_guard.as_mut() {
+            Some(manager) => manager.poll_device_events(),
+            None => return Ok(None),
         }
-    } else {
-        // Not recording, no events
-        Ok(None)
+    };
+
+    let Some(event) = event else {
+        return Ok(None);
+    };
+    info!("📱 Device event polled: {:?}", event);
+
+    if matches!(event, DeviceEvent::DeviceDisconnected { .. }) {
+        if let Some(mid) = super::lifecycle_adapter::current_lifecycle_id() {
+            super::lifecycle_adapter::spawn_mark_failed(
+                app,
+                mid,
+                super::failure_reason::FailureReason::MicAccessLost,
+            );
+        }
     }
+
+    Ok(Some(event.into()))
 }
 
 /// Get current reconnection status
