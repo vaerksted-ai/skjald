@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 
 
@@ -18,6 +19,11 @@ export interface CurrentMeeting {
   id: string;
   title: string;
   created_at?: string;
+  /** Session-recording lifecycle state (arch spec §1). Populated from the
+   *  meetings row and updated live via `session-transition` events. */
+  state?: string | null;
+  failure_reason?: string | null;
+  finalizing_stage?: string | null;
 }
 
 // Search result type for transcript search
@@ -107,6 +113,70 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     fetchMeetings();
   }, [serverAddress, fetchMeetings]);
+
+  // Live-update meeting rows off `session-transition` events so a row
+  // never disappears mid-lifecycle and always reflects the current state
+  // (Beat 2 of the shape spec). New `intended` transitions insert a
+  // placeholder row at position 0 so the user sees the row appear the
+  // instant they hit Record.
+  useEffect(() => {
+    interface SessionTransition {
+      meetingId: string;
+      state: string;
+      failureReason?: string;
+      finalizingStage?: string;
+      timestamp: string;
+    }
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen<SessionTransition>('session-transition', (event) => {
+      if (disposed) return;
+      const { meetingId, state, failureReason, finalizingStage, timestamp } = event.payload;
+      setMeetings((prev) => {
+        const idx = prev.findIndex((m) => m.id === meetingId);
+        if (idx >= 0) {
+          const next = prev.slice();
+          next[idx] = {
+            ...next[idx],
+            state,
+            failure_reason: failureReason ?? null,
+            finalizing_stage: finalizingStage ?? null,
+          };
+          return next;
+        }
+        // Only insert a placeholder for the initial `intended` transition;
+        // later transitions on an unknown id are ignored (the row will
+        // arrive via the next `fetchMeetings` refresh).
+        if (state === 'intended') {
+          return [
+            {
+              id: meetingId,
+              // Empty title — the badge owns the visible status copy
+              // ("Waiting…" for intended, "Recording…" for capturing).
+              // Prevents copy drift if Designer edits the badge later
+              // without noticing the sidebar hard-codes the same string.
+              title: '',
+              created_at: timestamp,
+              state,
+              failure_reason: null,
+              finalizing_stage: null,
+            },
+            ...prev,
+          ];
+        }
+        return prev;
+      });
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch((e) => console.error('SidebarProvider: session-transition listen failed:', e));
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     const fetchSettings = async () => {
