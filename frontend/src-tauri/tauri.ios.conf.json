@@ -8,7 +8,7 @@
             "frameworks": [
                 "Accelerate"
             ],
-            "minimumSystemVersion": "15.1"
+            "minimumSystemVersion": "16.1"
         }
     }
 }
