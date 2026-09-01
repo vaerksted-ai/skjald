@@ -41,6 +41,12 @@ export const MEETING_REMINDER_ACTION_TYPE_ROOM_ID = 'meeting-reminder-room';
 export const MEETING_REMINDER_ACTION_RECORD = 'record';
 export const MEETING_REMINDER_ACTION_DISMISS = 'dismiss';
 
+/** T=0 fired notification's `extra` marker so the JS action handler can
+ *  route to `record_from_meeting_start` instead of the standard
+ *  `record_from_ios_notification` path. See T11 of the
+ *  session-recording-lifecycle bet. */
+export const MEETING_REMINDER_EXTRA_T0 = 'meeting-start-fired';
+
 /** How many events (soonest first) to consider from each connected calendar. */
 const FETCH_LIMIT = 20;
 
@@ -314,6 +320,14 @@ export async function scheduleCalendarReminders(): Promise<void> {
       // `meetings.platform` matches every other writer of the column
       // (reviewer M drift fix).
       platform: string | null;
+      /** True for the `minutesBefore === 0` reminder — the t=0
+       *  meeting-start signal per shape spec Beat 3 (T11). */
+      isMeetingStart: boolean;
+      /** Event start in epoch-ms. Both the 15-min and t=0 reminders for
+       *  the same event carry the same value — IosShell keys a
+       *  sessionStorage entry off this so T11 can look up T10's minted
+       *  intent id and pass it as `existing_meeting_id` (T11 blocker). */
+      eventStartMs: number;
     }
   >();
   for (const event of events) {
@@ -330,6 +344,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
         platform: event.meetingLink
           ? inferMeetingPlatformSlug(event.meetingLink)
           : null,
+        isMeetingStart: minutesBefore === 0,
+        eventStartMs: event.start.getTime(),
       });
     }
   }
@@ -351,6 +367,11 @@ export async function scheduleCalendarReminders(): Promise<void> {
     if (alreadyPendingIds.has(id)) {
       continue;
     }
+    // T=0 fired notifications carry a marker in `extra` so the tap
+    // handler in IosShell routes to `record_from_meeting_start`
+    // (IntentSource::MeetingStartT0) instead of the general
+    // `record_from_ios_notification` path. T11 of the
+    // session-recording-lifecycle bet.
     sendNotification({
       id,
       title: reminder.title,
@@ -361,6 +382,10 @@ export async function scheduleCalendarReminders(): Promise<void> {
         meetingLink: reminder.meetingLink ?? '',
         title: reminder.eventTitle,
         platform: reminder.platform ?? '',
+        eventStartMs: String(reminder.eventStartMs),
+        // Present on the t=0 reminder only. When absent the tap is a
+        // pre-meeting reminder; IosShell dispatches accordingly (T11).
+        ...(reminder.isMeetingStart ? { [MEETING_REMINDER_EXTRA_T0]: '1' } : {}),
       },
     });
   }
