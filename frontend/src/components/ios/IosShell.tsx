@@ -13,6 +13,7 @@ import {
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
   MEETING_REMINDER_ACTION_RECORD,
+  MEETING_REMINDER_EXTRA_T0,
 } from '@/lib/calendarReminders';
 
 /**
@@ -59,46 +60,124 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     registerMeetingReminderActionType().catch((error) => {
       console.warn('[IosShell] Failed to register meeting reminder action types:', error);
     });
+
+    // Session-recording lifecycle (T10 + T11): shared handler for a Record
+    // notification-action tap. Writes the intent row synchronously so the
+    // ship metric always counts the tap, then hands the id to the sidebar
+    // toggle so the downstream Rust `record_start_intent` promotes the
+    // pre-written row instead of minting a fresh Manual-source UUID.
+    // Falls back to a fresh toggle if the intent write failed so the
+    // user's tap isn't swallowed.
+    //
+    // Routing: t=0 firings go to `record_from_meeting_start`
+    // (IntentSource::MeetingStartT0, T11). All other reminder taps go to
+    // `record_from_ios_notification` (IntentSource::IosNotification, T10).
+    // When the same user taps both the 15-min reminder and the t=0
+    // reminder for a single event, T10 mints an intent row and stashes
+    // its id in sessionStorage keyed by `eventStartMs`; T11 reads it and
+    // passes as `existing_meeting_id` so StateStore promotes the same
+    // row instead of minting a second one.
+    //
+    // Two entry points, one handler:
+    // - Foreground / background wake — `subscribeMeetingReminderActions`
+    //   below fires while the JS listener is live.
+    // - Cold start — the Rust listener installed from Tauri `setup()`
+    //   (see `meeting_detector::notification::ios`) buffered the tap
+    //   before the WebView mounted; the drain call below picks it up
+    //   before we subscribe, so the tap is handled exactly once through
+    //   this same path.
+    const handleRecordActionTap = async (extra: {
+      title?: string;
+      platform?: string;
+      eventStartMs?: string;
+      isT0?: boolean;
+    }) => {
+      const command = extra.isT0
+        ? 'record_from_meeting_start'
+        : 'record_from_ios_notification';
+      const platform =
+        typeof extra.platform === 'string' && extra.platform !== ''
+          ? extra.platform
+          : null;
+      const stashKey = extra.eventStartMs
+        ? `sr:intent:${extra.eventStartMs}`
+        : null;
+      // T11 promote path: read T10's minted id (if any) for this event.
+      // sessionStorage is per-WebView-session so a cold-start tap between
+      // the 15-min tap and t=0 will fall to null and mint a fresh row —
+      // the Rust promote-if-exists in `record_from_meeting_start` handles
+      // that acceptable degradation.
+      const existingMeetingId =
+        extra.isT0 && stashKey ? sessionStorage.getItem(stashKey) : null;
+      let intendedMeetingId: string | null = null;
+      try {
+        // The `await` inside the async caller holds the OS-scheduled work
+        // in-flight until the Rust command resolves — the WebView
+        // environment doesn't expose a native
+        // `beginBackgroundTaskWithName`, so this is the strongest
+        // in-process hold we have.
+        intendedMeetingId = await invoke<string>(command, {
+          meeting_title: extra.title ?? 'Meeting',
+          platform,
+          ...(extra.isT0 ? { existing_meeting_id: existingMeetingId } : {}),
+        });
+        // T10 stash: remember the minted id so a follow-up T11 t=0 tap
+        // in the same WebView session can promote the same row.
+        if (!extra.isT0 && stashKey && intendedMeetingId) {
+          sessionStorage.setItem(stashKey, intendedMeetingId);
+        }
+      } catch (err) {
+        console.warn(`[IosShell] ${command} failed:`, err);
+      }
+      handleRecordingToggleRef.current({
+        existingMeetingId: intendedMeetingId ?? existingMeetingId ?? undefined,
+      });
+    };
+
+    // Drain cold-start buffer FIRST — before subscribing to live events —
+    // so a tap forwarded from the plugin delegate during app launch (JS
+    // listener not yet installed) is dispatched. Non-iOS platforms don't
+    // register the command so this rejects harmlessly.
+    (async () => {
+      try {
+        const pending = await invoke<{
+          actionId: string;
+          meetingTitle: string | null;
+          platform: string | null;
+          meetingLink: string | null;
+          eventStartMs: string | null;
+          isMeetingStart: boolean;
+        } | null>('take_pending_ios_notification_tap');
+        if (pending && pending.actionId === MEETING_REMINDER_ACTION_RECORD) {
+          await handleRecordActionTap({
+            title: pending.meetingTitle ?? undefined,
+            platform: pending.platform ?? undefined,
+            eventStartMs: pending.eventStartMs ?? undefined,
+            isT0: pending.isMeetingStart,
+          });
+        }
+      } catch (err) {
+        // Silent on non-iOS or command-not-registered — the drain is a
+        // safety net; if the command doesn't exist, there's no buffered
+        // tap to drain either.
+        console.debug('[IosShell] cold-start drain skipped:', err);
+      }
+    })();
+
     subscribeMeetingReminderActions((event) => {
       if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        // Session-recording lifecycle (T10): write the intent row
-        // synchronously so the ship metric always counts the tap, even
-        // if capture starts slow. The `await` inside the async IIFE
-        // holds the OS-scheduled work in-flight until the Rust command
-        // resolves — the WebView environment doesn't expose a native
-        // `beginBackgroundTaskWithName`, so this is the strongest
-        // in-process hold we have. Cold-start Swift-side wiring is the
-        // real background-task guard (see meeting_detector::notification::ios).
         const extra = (event.notification?.extra ?? {}) as {
           title?: string;
           platform?: string;
+          eventStartMs?: string;
+          [k: string]: unknown;
         };
-        (async () => {
-          let intendedMeetingId: string | null = null;
-          try {
-            intendedMeetingId = await invoke<string>(
-              'record_from_ios_notification',
-              {
-                meeting_title: extra.title ?? 'Meeting',
-                platform: extra.platform && extra.platform !== '' ? extra.platform : null,
-              },
-            );
-          } catch (err) {
-            console.warn('[IosShell] record_from_ios_notification failed:', err);
-          }
-          // Hand the intent id AND the source slug to the toggle so the
-          // downstream Rust `record_start_intent` promotes the pre-written
-          // row rather than mint a fresh Manual-source UUID (reviewer B4/M5:
-          // both id and source must be threaded through, else T2's
-          // source-mismatch check rejects the second transition_to_intended
-          // call and mark_failed lands on the wrong row on mic-denial).
-          // Falls back to a fresh toggle if the intent write failed (row
-          // was never created) so the user's tap isn't swallowed.
-          handleRecordingToggleRef.current({
-            existingMeetingId: intendedMeetingId ?? undefined,
-            intentSource: intendedMeetingId ? 'ios-notification' : undefined,
-          });
-        })();
+        void handleRecordActionTap({
+          title: extra.title,
+          platform: extra.platform,
+          eventStartMs: extra.eventStartMs,
+          isT0: extra[MEETING_REMINDER_EXTRA_T0] === '1',
+        });
       }
     }).then((unsub) => {
       unsubscribe = unsub;
