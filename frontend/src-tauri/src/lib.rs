@@ -452,6 +452,17 @@ pub fn run() {
         .setup(|_app| {
             log::info!("Application setup complete");
 
+            // iOS cold-start notification-tap capture (T10): install the
+            // early event listener + shared buffer state before the
+            // WebView mounts, so a tap that launched the app from
+            // background/force-quit isn't dropped between the plugin
+            // delegate firing and IosShell subscribing to onAction.
+            // See `meeting_detector::notification::ios` module docs.
+            #[cfg(target_os = "ios")]
+            meeting_detector::notification::ios::install_cold_start_action_capture(
+                _app.handle(),
+            );
+
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
                 log::error!("Failed to create system tray: {}", e);
@@ -910,6 +921,10 @@ pub fn run() {
             database::commands::open_database_folder,
             database::commands::get_current_session,
             meeting_detector::notification::ios_intent::record_from_ios_notification,
+            // iOS cold-start deep-link drain (T10). Registered iOS-only so
+            // desktop invoke tables aren't polluted with an iOS-shaped shim.
+            #[cfg(target_os = "ios")]
+            meeting_detector::notification::ios::take_pending_ios_notification_tap,
             whisper_engine::commands::open_models_folder,
             // Onboarding commands
             onboarding::get_onboarding_status,
