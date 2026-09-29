@@ -417,3 +417,99 @@ describe('insert-below across leaving and returning mid-generation', () => {
     expect(wasInsertBelow('meeting-b', 'other-meeting')).toBe(true);
   });
 });
+
+describe('undoing a generation that replaced your text', () => {
+  type ToastAction = { label: string; onClick: () => void };
+  const undoAction = (): ToastAction | undefined => {
+    for (const call of [...notify.mock.calls].reverse()) {
+      const options = (call as unknown[])[1] as { action?: ToastAction } | undefined;
+      if (options?.action) return options.action;
+    }
+    return undefined;
+  };
+  const finish = async () => {
+    getSummary = async () => response({ status: 'completed', data: { markdown: 'Generated summary' } });
+    await tick();
+  };
+  const generate = async (options?: Parameters<typeof state.handleGenerateSummary>[1]) => {
+    await show(response({ status: 'idle', start: null }));
+    await act(async () => state.handleGenerateSummary('', options));
+    await finish();
+  };
+  const savedMarkdown = (call: number) => (persistSummary.mock.calls[call]![0] as { markdown: string }).markdown;
+
+  test('offers Undo, and Undo puts the previous text back and saves it', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'merge' });
+    expect(text()).toContain('Generated summary');
+
+    const action = undoAction();
+    expect(action?.label).toBe('Undo');
+    await act(async () => action!.onClick());
+
+    expect(text()).toContain('My notes');
+    expect(text()).not.toContain('Generated summary');
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('a plain regenerate over existing text is covered too', async () => {
+    notesGetter = async () => 'My notes';
+    await generate();
+    expect(undoAction()?.label).toBe('Undo');
+  });
+
+  test('insert-below keeps the text, so there is nothing to undo', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'insert-below', getCurrentNotesMarkdown: async () => 'My notes' });
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('no Undo when there was no text to lose', async () => {
+    notesGetter = async () => '   ';
+    await generate({ mode: 'merge' });
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('no Undo when the new summary is identical to the text it replaced', async () => {
+    notesGetter = async () => 'Generated summary';
+    await generate();
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('a generation resumed after returning can be undone from the row\'s saved text', async () => {
+    await show(response({ status: 'pending', start: 'attempt-a', data: { markdown: 'My notes' } }));
+    await finish();
+    const action = undoAction();
+    expect(action?.label).toBe('Undo');
+    await act(async () => action!.onClick());
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('Undo still restores the right meeting after you have moved on', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'merge' });
+    const action = undoAction();
+    await show(null); // left the meeting; the toast is still on screen
+
+    await act(async () => action!.onClick());
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('a failed restore says so instead of pretending it worked', async () => {
+    notesGetter = async () => 'My notes';
+    persistSummary.mockImplementation(async () => { throw new Error('disk full'); });
+    await generate({ mode: 'merge' });
+    await act(async () => undoAction()!.onClick());
+
+    expect(notify.mock.calls.some(call => String((call as unknown[])[0]).includes('Could not restore your previous text'))).toBe(true);
+  });
+
+  test('an editor that cannot be read does not break generation', async () => {
+    notesGetter = async () => { throw new Error('editor unmounted'); };
+    await generate({ mode: 'merge' });
+    expect(state.summaryStatus).toBe('completed');
+    expect(undoAction()).toBeUndefined();
+  });
+});
