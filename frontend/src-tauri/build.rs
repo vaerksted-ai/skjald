@@ -29,6 +29,8 @@ fn main() {
         _ => {}
     }
 
+    link_vulkan_sdk(&target_os);
+
     // Download and bundle the FFmpeg sidecar at build-time. Skipped on iOS: the sandbox
     // forbids spawning subprocesses, so a bundled ffmpeg executable is unusable there and
     // the download would fetch a macOS binary that can never run on the target anyway.
@@ -40,6 +42,27 @@ fn main() {
     onnxruntime::ensure_onnxruntime_runtime();
 
     tauri_build::build()
+}
+
+/// Adds the Vulkan SDK's import-library directory to the link search path on Windows.
+///
+/// transcribe-cpp-sys (Whisper) links `vulkan-1` by name only and leaves finding it to the
+/// consumer; whisper-rs used to add this search path itself. On Linux the loader lives on the
+/// system library path, so nothing is needed there.
+fn link_vulkan_sdk(target_os: &str) {
+    println!("cargo:rerun-if-env-changed=VULKAN_SDK");
+    if target_os != "windows" || std::env::var_os("CARGO_FEATURE_VULKAN").is_none() {
+        return;
+    }
+    match std::env::var_os("VULKAN_SDK") {
+        Some(sdk) => {
+            let lib_dir = std::path::Path::new(&sdk).join("Lib");
+            println!("cargo:rustc-link-search=native={}", lib_dir.display());
+        }
+        None => println!(
+            "cargo:warning=⚠️  VULKAN_SDK is not set; linking vulkan-1.lib will fail. Install the Vulkan SDK or set VULKAN_SDK."
+        ),
+    }
 }
 
 /// Detects GPU acceleration capabilities and provides build guidance
