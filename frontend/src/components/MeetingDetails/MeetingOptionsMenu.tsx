@@ -71,7 +71,7 @@ interface MeetingOptionsMenuProps {
   modelConfig: ModelConfig;
   setModelConfig: (config: ModelConfig | ((prev: ModelConfig) => ModelConfig)) => void;
   onSaveModelConfig: (config?: ModelConfig) => Promise<void>;
-  onGenerateSummary: (customPrompt: string) => Promise<void>;
+  onGenerateSummary: (customPrompt: string, mode?: 'merge' | 'insert-below') => Promise<void>;
   customPrompt: string;
   availableTemplates: Array<{ id: string, name: string, description: string }>;
   selectedTemplate: string;
@@ -304,6 +304,30 @@ export function MeetingOptionsMenu({
                           <Sparkles className="h-4 w-4" />
                         )}
                         Regenerate AI Summary
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        onClick={() => {
+                          Analytics.trackButtonClick('regenerate_summary_merge', 'meeting_details');
+                          generate('merge');
+                        }}
+                        disabled={isCheckingModels || isModelConfigLoading}
+                        title="AI takes your current text into account and replaces it with a unified summary"
+                      >
+                        <Sparkles className="h-4 w-4" />
+                        Regenerate using my text
+                      </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        onClick={() => {
+                          Analytics.trackButtonClick('regenerate_summary_insert_below', 'meeting_details');
+                          generate('insert-below');
+                        }}
+                        disabled={isCheckingModels || isModelConfigLoading}
+                        title="Keeps your current text and adds a new AI summary below it"
+                      >
+                        <Sparkles className="h-4 w-4" />
+                        Add summary below my text
                       </DropdownMenuItem>
 
                       <DropdownMenuItem

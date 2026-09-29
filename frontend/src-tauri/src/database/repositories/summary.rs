@@ -4,6 +4,10 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 use tracing::{error, info as log_info};
 
+/// Shown when an attempt was still pending as the app started, i.e. it never finished.
+pub const INTERRUPTED_ATTEMPT_ERROR: &str =
+    "Summary generation was interrupted when the app closed. Generate it again to retry.";
+
 pub struct SummaryProcessesRepository;
 
 impl SummaryProcessesRepository {
@@ -51,13 +55,18 @@ impl SummaryProcessesRepository {
         // Upsert: a meeting can have its summary hand-edited/drafted before any AI
         // generation ever ran, in which case no summary_processes row exists yet.
         // A plain UPDATE would silently match zero rows in that case.
+        // A user save supersedes a finished attempt, so a stale failed/cancelled status and its
+        // error are reset; a PENDING row is left alone so the running attempt's compare-and-set
+        // on completion still succeeds.
         sqlx::query(
             r#"
             INSERT INTO summary_processes (meeting_id, status, created_at, updated_at, result)
             VALUES (?, 'completed', ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 result = excluded.result,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                status = CASE WHEN LOWER(status) = 'pending' THEN status ELSE 'completed' END,
+                error = CASE WHEN LOWER(status) = 'pending' THEN error ELSE NULL END
             "#,
         )
         .bind(meeting_id)
@@ -164,6 +173,11 @@ impl SummaryProcessesRepository {
         Ok(update.rows_affected() == 1)
     }
 
+    // Cancelling and failing keep `result` as it is instead of restoring `result_backup`. While an
+    // attempt is pending `result` only ever holds text the user has seen or saved (generated
+    // text is written on completion), and the backup is a copy of it taken at the start, so
+    // restoring the backup is identical unless the user saved edits meanwhile, and then it
+    // would throw those edits away.
     pub async fn update_process_failed(
         pool: &SqlitePool,
         meeting_id: &str,
@@ -180,7 +194,6 @@ impl SummaryProcessesRepository {
                 error = ?,
                 updated_at = ?,
                 end_time = ?,
-                result = COALESCE(result_backup, result),
                 result_backup = NULL,
                 result_backup_timestamp = NULL
             WHERE meeting_id = ? AND start_time = ? AND LOWER(status) = 'pending'
@@ -211,7 +224,6 @@ impl SummaryProcessesRepository {
                 updated_at = ?,
                 end_time = ?,
                 error = 'Generation was cancelled by user',
-                result = COALESCE(result_backup, result),
                 result_backup = NULL,
                 result_backup_timestamp = NULL
             WHERE meeting_id = ? AND start_time = ? AND LOWER(status) = 'pending'
@@ -224,6 +236,34 @@ impl SummaryProcessesRepository {
         .execute(pool)
         .await?;
         Ok(update.rows_affected() == 1)
+    }
+
+    /// Fails every attempt still PENDING. Meant to run once at startup: nothing can be
+    /// generating then, so a PENDING row is an orphan of a job that died with the app. Left as
+    /// is, the UI polls that dead job for minutes on every open with nothing that can stop it.
+    ///
+    /// `result` is deliberately not touched (see the note on `update_process_failed`).
+    pub async fn fail_interrupted_attempts(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
+        let now = Utc::now();
+        let outcome = sqlx::query(
+            r#"
+            UPDATE summary_processes
+            SET
+                status = 'failed',
+                error = ?,
+                updated_at = ?,
+                end_time = ?,
+                result_backup = NULL,
+                result_backup_timestamp = NULL
+            WHERE LOWER(status) = 'pending'
+            "#,
+        )
+        .bind(INTERRUPTED_ATTEMPT_ERROR)
+        .bind(now)
+        .bind(now)
+        .execute(pool)
+        .await?;
+        Ok(outcome.rows_affected())
     }
 }
 
@@ -373,5 +413,203 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(status, "PENDING");
+    }
+
+    async fn seed_meeting(pool: &SqlitePool, meeting_id: &str) {
+        sqlx::query("CREATE TABLE IF NOT EXISTS meetings (id TEXT PRIMARY KEY, updated_at TEXT)")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO meetings (id) VALUES (?)")
+            .bind(meeting_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn row(pool: &SqlitePool, meeting_id: &str) -> (String, Option<String>, Option<String>, bool) {
+        let (status, result, error, has_start): (String, Option<String>, Option<String>, i64) =
+            sqlx::query_as(
+                "SELECT status, result, error, start_time IS NOT NULL
+                 FROM summary_processes WHERE meeting_id = ?",
+            )
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        (status, result, error, has_start == 1)
+    }
+
+    #[tokio::test]
+    async fn saving_notes_before_any_generation_creates_a_completed_row() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        assert!(
+            SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "notes"}))
+                .await
+                .unwrap()
+        );
+        let (status, result, error, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"notes"}"#));
+        assert_eq!(error, None);
+        assert!(!has_start);
+    }
+
+    #[tokio::test]
+    async fn saving_after_a_finished_attempt_resets_its_stale_status_and_error() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        let started = Utc::now();
+        seed_pending(&pool, "m", started, Some(r#"{"markdown":"old"}"#), None).await;
+        assert!(
+            SummaryProcessesRepository::update_process_failed(&pool, "m", started, "model exploded")
+                .await
+                .unwrap()
+        );
+        let (status, _, error, _) = row(&pool, "m").await;
+        assert_eq!((status.as_str(), error.as_deref()), ("failed", Some("model exploded")));
+
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "edited"}))
+            .await
+            .unwrap();
+        let (status, result, error, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"edited"}"#));
+        assert_eq!(error, None);
+        assert!(has_start, "the attempt's start token is kept");
+    }
+
+    #[tokio::test]
+    async fn saving_notes_while_generating_does_not_disturb_the_running_attempt() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        let started = Utc::now();
+        seed_pending(&pool, "m", started, Some(r#"{"markdown":"draft"}"#), Some(r#"{"markdown":"draft"}"#)).await;
+
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "typed meanwhile"}))
+            .await
+            .unwrap();
+        let (status, result, _, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "PENDING");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"typed meanwhile"}"#));
+        assert!(has_start);
+
+        assert!(
+            SummaryProcessesRepository::update_process_completed(
+                &pool,
+                "m",
+                started,
+                json!({"markdown": "generated"}),
+                1,
+                1.0,
+            )
+            .await
+            .unwrap(),
+            "the attempt must still be able to complete"
+        );
+    }
+
+    #[tokio::test]
+    async fn cleared_notes_can_be_saved_and_stay_saved() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "notes"}))
+            .await
+            .unwrap();
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": ""}))
+            .await
+            .unwrap();
+        let (status, result, _, _) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":""}"#));
+    }
+
+    async fn seed_finished(pool: &SqlitePool, meeting_id: &str, status: &str, result: Option<&str>, error: Option<&str>) {
+        let now = Utc::now();
+        sqlx::query(
+            "INSERT INTO summary_processes (meeting_id, status, created_at, updated_at, result, error)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(meeting_id)
+        .bind(status)
+        .bind(now)
+        .bind(now)
+        .bind(result)
+        .bind(error)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn backup_of(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+        sqlx::query_scalar("SELECT result_backup FROM summary_processes WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn attempts_left_pending_by_a_quit_are_failed_at_startup_and_keep_their_text() {
+        let pool = test_pool().await;
+        let started = Utc::now();
+        seed_pending(&pool, "orphan-with-edits", started, Some(r#"{"markdown":"edited"}"#), Some(r#"{"markdown":"old"}"#)).await;
+        seed_pending(&pool, "orphan-new", started + chrono::Duration::nanoseconds(1), None, None).await;
+        seed_finished(&pool, "orphan-lowercase", "pending", Some(r#"{"markdown":"kept"}"#), None).await;
+        seed_finished(&pool, "done", "completed", Some(r#"{"markdown":"summary"}"#), None).await;
+        seed_finished(&pool, "failed-before", "failed", Some(r#"{"markdown":"text"}"#), Some("boom")).await;
+        seed_finished(&pool, "cancelled-before", "cancelled", None, Some("Generation was cancelled by user")).await;
+
+        assert_eq!(SummaryProcessesRepository::fail_interrupted_attempts(&pool).await.unwrap(), 3);
+
+        for id in ["orphan-with-edits", "orphan-new", "orphan-lowercase"] {
+            let (status, _, error, _) = row(&pool, id).await;
+            assert_eq!(status, "failed", "{id}");
+            assert_eq!(error.as_deref(), Some(INTERRUPTED_ATTEMPT_ERROR), "{id}");
+            assert_eq!(backup_of(&pool, id).await, None, "{id}");
+        }
+        assert_eq!(row(&pool, "orphan-with-edits").await.1.as_deref(), Some(r#"{"markdown":"edited"}"#));
+        assert_eq!(row(&pool, "orphan-new").await.1, None);
+        assert_eq!(row(&pool, "orphan-lowercase").await.1.as_deref(), Some(r#"{"markdown":"kept"}"#));
+
+        // Finished attempts are left exactly as they were.
+        assert_eq!(row(&pool, "done").await.0, "completed");
+        let (status, result, error, _) = row(&pool, "failed-before").await;
+        assert_eq!((status.as_str(), result.as_deref(), error.as_deref()), ("failed", Some(r#"{"markdown":"text"}"#), Some("boom")));
+        assert_eq!(row(&pool, "cancelled-before").await.0, "cancelled");
+
+        // A second startup has nothing left to do.
+        assert_eq!(SummaryProcessesRepository::fail_interrupted_attempts(&pool).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn text_saved_while_generating_survives_cancel_and_failure() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "cancelled").await;
+        seed_meeting(&pool, "failed").await;
+        let started = Utc::now();
+        let old = r#"{"markdown":"old"}"#;
+        seed_pending(&pool, "cancelled", started, Some(old), Some(old)).await;
+        seed_pending(&pool, "failed", started + chrono::Duration::nanoseconds(1), Some(old), Some(old)).await;
+
+        for id in ["cancelled", "failed"] {
+            SummaryProcessesRepository::update_meeting_summary(&pool, id, &json!({"markdown": "typed meanwhile"}))
+                .await
+                .unwrap();
+        }
+        assert!(SummaryProcessesRepository::update_process_cancelled(&pool, "cancelled", started).await.unwrap());
+        assert!(
+            SummaryProcessesRepository::update_process_failed(&pool, "failed", started + chrono::Duration::nanoseconds(1), "model exploded")
+                .await
+                .unwrap()
+        );
+
+        for (id, status) in [("cancelled", "cancelled"), ("failed", "failed")] {
+            let (actual, result, _, _) = row(&pool, id).await;
+            assert_eq!(actual, status);
+            assert_eq!(result.as_deref(), Some(r#"{"markdown":"typed meanwhile"}"#), "{id} lost the text typed while it ran");
+            assert_eq!(backup_of(&pool, id).await, None, "{id}");
+        }
     }
 }

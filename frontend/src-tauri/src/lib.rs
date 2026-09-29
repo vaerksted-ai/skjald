@@ -592,6 +592,20 @@ pub fn run() {
                 webhooks::commands::spawn_startup_resume(app_state.db_manager.pool().clone());
             }
 
+            // A summary attempt still PENDING now belongs to a job that died with the previous run.
+            // Fail it here, before the UI can open the meeting and start polling a dead job. Runs
+            // to completion (one UPDATE) so it is settled before the first window loads.
+            if let Some(app_state) = _app.try_state::<state::AppState>() {
+                let pool = app_state.db_manager.pool().clone();
+                match tauri::async_runtime::block_on(
+                    database::repositories::summary::SummaryProcessesRepository::fail_interrupted_attempts(&pool),
+                ) {
+                    Ok(0) => {}
+                    Ok(count) => log::info!("Marked {} interrupted summary attempt(s) as failed on startup", count),
+                    Err(e) => log::error!("Failed to reconcile interrupted summary attempts: {}", e),
+                }
+            }
+
             // Reconcile any meeting left at diarization_status = running by a
             // crash or forced quit mid-diarization, so the column can never be stuck
             // forever -- mirrors the transient-file sweep above. Since the

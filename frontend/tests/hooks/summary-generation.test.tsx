@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from 'b
 import { useEffect, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { parseSummaryContent } from '../../src/lib/summary-content';
+import { rememberInsertBelow, wasInsertBelow } from '../../src/lib/summary-generation-mode';
 import type { MeetingSummary, SummaryProcessResponse } from '../../src/types';
 
 // Bun shares module mocks between test files; restore application modules after this suite.
@@ -48,6 +49,18 @@ const response = (overrides: Partial<SummaryProcessResponse> = {}): SummaryProce
   data: null, error: null, meetingName: 'Meeting A', ...overrides,
 });
 let configuredModel = 'test';
+let notesGetter: () => Promise<string | undefined> = async () => undefined;
+const persistSummary = mock(async (_summary: MeetingSummary) => {});
+// Bun has no DOM; the insert-below memory needs a localStorage.
+const localStore = new Map<string, string>();
+globalThis.localStorage = {
+  getItem: (key: string) => localStore.get(key) ?? null,
+  setItem: (key: string, value: string) => { localStore.set(key, value); },
+  removeItem: (key: string) => { localStore.delete(key); },
+  key: (index: number) => [...localStore.keys()][index] ?? null,
+  get length() { return localStore.size; },
+  clear: () => localStore.clear(),
+} as Storage;
 let state: ReturnType<typeof useSummaryGeneration>;
 function Status({ initialSummary, meetingId = 'meeting-a' }: {
   initialSummary: SummaryProcessResponse; meetingId?: string;
@@ -59,6 +72,8 @@ function Status({ initialSummary, meetingId = 'meeting-a' }: {
     transcripts: [], modelConfig: { provider: 'ollama', model: configuredModel, whisperModel: 'base' },
     isModelConfigLoading: false, selectedTemplate: 'daily_standup',
     setAiSummary, updateMeetingTitle, initialSummary,
+    getCurrentNotesMarkdown: () => notesGetter(),
+    onPersistSummary: persistSummary,
   });
   return <output>{state.summaryStatus}:{state.summaryError}:{title}:{JSON.stringify(summary)}</output>;
 }
@@ -71,6 +86,10 @@ const realClearInterval = globalThis.clearInterval;
 beforeEach(() => {
   renderer = undefined as unknown as ReactTestRenderer;
   configuredModel = 'test';
+  notesGetter = async () => undefined;
+  persistSummary.mockReset();
+  persistSummary.mockImplementation(async () => {});
+  localStore.clear();
   timers.clear(); notify.mockClear(); trackCompletion.mockClear(); invoke.mockClear();
   getSummary = async () => response();
   startProcess = async () => ({ process_id: 'attempt-a' });
@@ -297,5 +316,200 @@ describe('generating on top of existing notes', () => {
     await generate({ mode: 'merge', getCurrentNotesMarkdown: async () => 'My notes' });
     expect(text()).toContain('Generated summary');
     expect(text()).not.toContain('My notes');
+  });
+});
+
+describe('insert-below across leaving and returning mid-generation', () => {
+  const pendingWithNotes = () => response({ status: 'pending', start: 'attempt-a', data: { markdown: 'My notes' } });
+  const finish = async () => {
+    getSummary = async () => response({ status: 'completed', data: { markdown: 'Generated summary' } });
+    await tick();
+  };
+
+  test('a resumed insert-below generation is combined with the live editor content', async () => {
+    rememberInsertBelow('meeting-a', 'attempt-a');
+    notesGetter = async () => 'My edited notes';
+    await show(pendingWithNotes());
+    await finish();
+
+    expect(state.summaryStatus).toBe('completed');
+    const rendered = text();
+    expect(rendered).toContain('My edited notes');
+    expect(rendered).not.toContain('My notes');
+    expect(rendered.indexOf('My edited notes')).toBeLessThan(rendered.indexOf('Generated summary'));
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect((persistSummary.mock.calls[0]![0] as { markdown: string }).markdown).toBe('My edited notes\n\nGenerated summary');
+    expect(wasInsertBelow('meeting-a', 'attempt-a')).toBe(false);
+  });
+
+  test('falls back to the notes the pending row holds when the editor is not mounted yet', async () => {
+    rememberInsertBelow('meeting-a', 'attempt-a');
+    notesGetter = async () => undefined;
+    await show(pendingWithNotes());
+    await finish();
+
+    expect((persistSummary.mock.calls[0]![0] as { markdown: string }).markdown).toBe('My notes\n\nGenerated summary');
+  });
+
+  test('an empty editor is authoritative: cleared notes are not resurrected from the snapshot', async () => {
+    rememberInsertBelow('meeting-a', 'attempt-a');
+    notesGetter = async () => '';
+    await show(pendingWithNotes());
+    await finish();
+
+    expect((persistSummary.mock.calls[0]![0] as { markdown: string }).markdown).toBe('Generated summary');
+  });
+
+  test('without a remembered mode the resumed generation replaces the notes, as merge does', async () => {
+    notesGetter = async () => 'My edited notes';
+    await show(pendingWithNotes());
+    await finish();
+
+    expect(text()).toContain('Generated summary');
+    expect(text()).not.toContain('My edited notes');
+    expect(persistSummary).not.toHaveBeenCalled();
+  });
+
+  test('starting an insert-below generation remembers it until the attempt ends', async () => {
+    await show(response({ status: 'idle', start: null }));
+    await act(async () => state.handleGenerateSummary('', { mode: 'insert-below', getCurrentNotesMarkdown: async () => 'Typed notes' }));
+    expect(wasInsertBelow('meeting-a', 'attempt-a')).toBe(true);
+
+    await finish();
+    expect(wasInsertBelow('meeting-a', 'attempt-a')).toBe(false);
+    expect((persistSummary.mock.calls[0]![0] as { markdown: string }).markdown).toBe('Typed notes\n\nGenerated summary');
+  });
+
+  test('a merge generation never touches the memory or persists a combination', async () => {
+    await show(response({ status: 'idle', start: null }));
+    await act(async () => state.handleGenerateSummary('', { mode: 'merge' }));
+    expect(wasInsertBelow('meeting-a', 'attempt-a')).toBe(false);
+    await finish();
+    expect(persistSummary).not.toHaveBeenCalled();
+  });
+
+  test('a cancelled attempt forgets the remembered mode', async () => {
+    rememberInsertBelow('meeting-a', 'attempt-a');
+    await show(pendingWithNotes());
+    getSummary = async () => response({ status: 'cancelled' });
+    await tick();
+    expect(wasInsertBelow('meeting-a', 'attempt-a')).toBe(false);
+  });
+
+  test('a failed save of the combination warns but keeps the generated result on screen', async () => {
+    rememberInsertBelow('meeting-a', 'attempt-a');
+    notesGetter = async () => 'My edited notes';
+    persistSummary.mockImplementation(async () => { throw new Error('disk full'); });
+    await show(pendingWithNotes());
+    await finish();
+
+    expect(state.summaryStatus).toBe('completed');
+    expect(text()).toContain('Generated summary');
+    expect(notify.mock.calls.some(call => String((call as unknown[])[0]).includes('could not be saved together with your notes'))).toBe(true);
+  });
+
+  test('remembering a new attempt drops entries left by earlier attempts on the same meeting', () => {
+    rememberInsertBelow('meeting-a', 'old-attempt');
+    rememberInsertBelow('meeting-b', 'other-meeting');
+    rememberInsertBelow('meeting-a', 'new-attempt');
+    expect(wasInsertBelow('meeting-a', 'old-attempt')).toBe(false);
+    expect(wasInsertBelow('meeting-a', 'new-attempt')).toBe(true);
+    expect(wasInsertBelow('meeting-b', 'other-meeting')).toBe(true);
+  });
+});
+
+describe('undoing a generation that replaced your text', () => {
+  type ToastAction = { label: string; onClick: () => void };
+  const undoAction = (): ToastAction | undefined => {
+    for (const call of [...notify.mock.calls].reverse()) {
+      const options = (call as unknown[])[1] as { action?: ToastAction } | undefined;
+      if (options?.action) return options.action;
+    }
+    return undefined;
+  };
+  const finish = async () => {
+    getSummary = async () => response({ status: 'completed', data: { markdown: 'Generated summary' } });
+    await tick();
+  };
+  const generate = async (options?: Parameters<typeof state.handleGenerateSummary>[1]) => {
+    await show(response({ status: 'idle', start: null }));
+    await act(async () => state.handleGenerateSummary('', options));
+    await finish();
+  };
+  const savedMarkdown = (call: number) => (persistSummary.mock.calls[call]![0] as { markdown: string }).markdown;
+
+  test('offers Undo, and Undo puts the previous text back and saves it', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'merge' });
+    expect(text()).toContain('Generated summary');
+
+    const action = undoAction();
+    expect(action?.label).toBe('Undo');
+    await act(async () => action!.onClick());
+
+    expect(text()).toContain('My notes');
+    expect(text()).not.toContain('Generated summary');
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('a plain regenerate over existing text is covered too', async () => {
+    notesGetter = async () => 'My notes';
+    await generate();
+    expect(undoAction()?.label).toBe('Undo');
+  });
+
+  test('insert-below keeps the text, so there is nothing to undo', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'insert-below', getCurrentNotesMarkdown: async () => 'My notes' });
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('no Undo when there was no text to lose', async () => {
+    notesGetter = async () => '   ';
+    await generate({ mode: 'merge' });
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('no Undo when the new summary is identical to the text it replaced', async () => {
+    notesGetter = async () => 'Generated summary';
+    await generate();
+    expect(undoAction()).toBeUndefined();
+  });
+
+  test('a generation resumed after returning can be undone from the row\'s saved text', async () => {
+    await show(response({ status: 'pending', start: 'attempt-a', data: { markdown: 'My notes' } }));
+    await finish();
+    const action = undoAction();
+    expect(action?.label).toBe('Undo');
+    await act(async () => action!.onClick());
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('Undo still restores the right meeting after you have moved on', async () => {
+    notesGetter = async () => 'My notes';
+    await generate({ mode: 'merge' });
+    const action = undoAction();
+    await show(null); // left the meeting; the toast is still on screen
+
+    await act(async () => action!.onClick());
+    expect(persistSummary).toHaveBeenCalledTimes(1);
+    expect(savedMarkdown(0)).toBe('My notes');
+  });
+
+  test('a failed restore says so instead of pretending it worked', async () => {
+    notesGetter = async () => 'My notes';
+    persistSummary.mockImplementation(async () => { throw new Error('disk full'); });
+    await generate({ mode: 'merge' });
+    await act(async () => undoAction()!.onClick());
+
+    expect(notify.mock.calls.some(call => String((call as unknown[])[0]).includes('Could not restore your previous text'))).toBe(true);
+  });
+
+  test('an editor that cannot be read does not break generation', async () => {
+    notesGetter = async () => { throw new Error('editor unmounted'); };
+    await generate({ mode: 'merge' });
+    expect(state.summaryStatus).toBe('completed');
+    expect(undoAction()).toBeUndefined();
   });
 });

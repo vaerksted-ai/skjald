@@ -103,8 +103,10 @@ pub async fn api_save_meeting_summary<R: Runtime>(
         "api_save_meeting_summary (native) called for meeting_id: {}",
         meeting_id
     );
-    if !summary_is_renderable(&summary) {
-        return Err("Summary contains no visible content or model reasoning markers and was not saved.".into());
+    // Users may clear their notes, so empty content is a valid save. Only payloads that are
+    // malformed or carry model reasoning are rejected.
+    if !summary_is_saveable(&summary) {
+        return Err("Summary is malformed or contains model reasoning markers and was not saved.".into());
     }
     let pool = state.db_manager.pool();
 
@@ -318,6 +320,35 @@ fn summary_is_renderable(value: &serde_json::Value) -> bool {
         .any(|(_, value)| legacy_section_has_visible_text(value))
 }
 
+/// Whether a summary payload may be persisted. Unlike `summary_is_renderable`, empty content
+/// passes: the always-on notes editor saves an empty document when the user clears their notes.
+fn summary_is_saveable(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    !summary_contains_reasoning_marker(value)
+        && object.get("markdown").map_or(true, serde_json::Value::is_string)
+        && object.get("summary_json").map_or(true, serde_json::Value::is_array)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CompletedSummary {
+    /// Has content the UI can show.
+    Renderable,
+    /// A well-formed summary with nothing visible, e.g. the user cleared their notes.
+    Empty,
+    /// Missing, unparseable, or carrying reasoning markers.
+    Invalid,
+}
+
+fn classify_completed_summary(data: Option<&serde_json::Value>) -> CompletedSummary {
+    match data {
+        Some(value) if summary_is_renderable(value) => CompletedSummary::Renderable,
+        Some(value) if summary_is_saveable(value) => CompletedSummary::Empty,
+        _ => CompletedSummary::Invalid,
+    }
+}
+
 fn sanitize_markdown_value(value: Option<&mut serde_json::Value>) -> bool {
     let Some(serde_json::Value::String(markdown)) = value else {
         return false;
@@ -386,13 +417,23 @@ pub async fn api_get_summary<R: Runtime>(
             } else {
                 None
             };
-            if status == "completed" && !data.as_ref().is_some_and(summary_is_renderable) {
-                status = "error".to_string();
-                error = Some(
-                    "Stored summary data is missing or invalid. Generate the summary again."
-                        .to_string(),
-                );
-                data = None;
+            if status == "completed" {
+                match classify_completed_summary(data.as_ref()) {
+                    CompletedSummary::Renderable => {}
+                    // Cleared notes are not an error; there is simply no summary to show.
+                    CompletedSummary::Empty => {
+                        status = "idle".to_string();
+                        data = None;
+                    }
+                    CompletedSummary::Invalid => {
+                        status = "error".to_string();
+                        error = Some(
+                            "Stored summary data is missing or invalid. Generate the summary again."
+                                .to_string(),
+                        );
+                        data = None;
+                    }
+                }
             }
 
             // Fetch meeting title from database
@@ -646,6 +687,36 @@ mod tests {
         assert!(summary_is_renderable(&json!({
             "summary_json": [{"content": [{"type": "text", "text": "Visible"}]}]
         })));
+    }
+
+    #[test]
+    fn saving_allows_cleared_notes_but_not_malformed_or_reasoning_payloads() {
+        assert!(summary_is_saveable(&json!({"markdown": ""})));
+        assert!(summary_is_saveable(&json!({
+            "markdown": "  ",
+            "summary_json": [{"type": "paragraph", "content": []}]
+        })));
+        assert!(summary_is_saveable(&json!({"markdown": "Visible notes"})));
+        assert!(!summary_is_saveable(&json!("not an object")));
+        assert!(!summary_is_saveable(&json!({"markdown": 7})));
+        assert!(!summary_is_saveable(&json!({"summary_json": "nope"})));
+        assert!(!summary_is_saveable(&json!({"markdown": "a <think>private</think> b"})));
+        assert!(!summary_is_saveable(&json!({
+            "summary_json": [{"content": [{"type": "text", "text": "<think>private</think>"}]}]
+        })));
+    }
+
+    #[test]
+    fn completed_rows_with_cleared_notes_read_as_no_summary_not_as_errors() {
+        let visible = json!({"markdown": "Notes"});
+        let cleared = json!({"markdown": "", "summary_json": [{"type": "paragraph", "content": []}]});
+        let reasoning = json!({"markdown": "<think>private</think>"});
+        assert_eq!(classify_completed_summary(Some(&visible)), CompletedSummary::Renderable);
+        assert_eq!(classify_completed_summary(Some(&cleared)), CompletedSummary::Empty);
+        assert_eq!(classify_completed_summary(Some(&json!({}))), CompletedSummary::Empty);
+        assert_eq!(classify_completed_summary(Some(&reasoning)), CompletedSummary::Invalid);
+        assert_eq!(classify_completed_summary(Some(&json!("text"))), CompletedSummary::Invalid);
+        assert_eq!(classify_completed_summary(None), CompletedSummary::Invalid);
     }
 
     #[test]

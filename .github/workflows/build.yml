@@ -117,11 +117,17 @@ jobs:
         run: |
           $cmakeHook = (Join-Path $env:GITHUB_WORKSPACE ".github/force-portable-ggml.cmake").Replace('\', '/')
           "CMAKE_PROJECT_INCLUDE=$cmakeHook" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          # Two flag sets, because RUSTFLAGS replaces (does not merge with) rustflags from
+          # .cargo/config.toml and is global to every later cargo call:
+          #  - the llama-helper sidecar (llama.cpp, built by CMake as /MD) must NOT get crt-static;
+          #  - the app must (sherpa-onnx's prebuilt libs are /MT), and only gets it from that
+          #    config when RUSTFLAGS is unset. So the app build switches over separately.
+          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APP_RUSTFLAGS=-C target-cpu=x86-64-v2 -C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           # transcribe-cpp-sys (Whisper) ignores CMAKE_* env vars; pass the same portability
           # setting as configure args. This replaces the .cargo/config.toml default, so it
           # must carry the static MSVC runtime too.
           "TRANSCRIBE_CMAKE_ARGS=-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
           $buildDirectory = "target/$env:PORTABLE_BUILD_PROFILE"
           if ($env:PORTABLE_BUILD_ARGS -match '(?:^|\s)--target(?:=|\s+)([A-Za-z0-9_-]+)') {
@@ -604,6 +610,13 @@ jobs:
           path: frontend/src-tauri/binaries/onnxruntime
           key: ${{ runner.os }}-onnxruntime-${{ inputs.target }}-${{ hashFiles('frontend/src-tauri/build/onnxruntime.rs') }}
 
+
+      # Runs after the sidecar builds and before the app build; see the portable step above.
+      - name: Use the app's Rust flags (static CRT)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "RUSTFLAGS=$env:APP_RUSTFLAGS" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Build with Tauri
         id: tauri-build

@@ -393,7 +393,7 @@ By default, the application will be built with CPU-only processing. To enable GP
 
 ### Windows Distribution Builds
 
-The commands above create a local source build. Use the production Windows build workflow for an installer intended for other computers: it enables Vulkan. Rust targets `x86-64-v2`; native Whisper retains AVX2 with host-native specialization and AVX-512 disabled.
+The commands above create a local source build. Use the production Windows build workflow for an installer intended for other computers: it enables Vulkan. Rust targets `x86-64-v2`, and the app build adds `+crt-static` (needed by the prebuilt sherpa-onnx libraries); native Whisper retains AVX2 with host-native specialization and AVX-512 disabled.
 
 The distribution workflows (`build.yml`, `build-windows.yml`, and `build-devtest.yml`) set `TRANSCRIBE_CMAKE_ARGS=-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_NATIVE=OFF`, which configures Whisper's native C/C++ build (transcribe.cpp), and use `RUSTFLAGS=-C target-cpu=x86-64-v2`, which does not. They also keep `CMAKE_PROJECT_INCLUDE` pointing at `.github/force-portable-ggml.cmake` for CMake builds that read `CMAKE_*` environment variables; transcribe-cpp-sys is not one of them, so plain `CMAKE_*`/`GGML_*` environment variables are not replacements.
 

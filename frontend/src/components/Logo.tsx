@@ -9,7 +9,7 @@ interface LogoProps {
 function Logo({ isCollapsed, className }: LogoProps) {
   return isCollapsed ? (
     <div className={cn("flex items-center justify-start mb-2", className)}>
-      <Image src="/logo-collapsed.png" alt="Logo" width={40} height={32} />
+      <Image src="/logo-collapsed.png" alt="Skjald" width={32} height={32} />
     </div>
   ) : (
     <span className={cn("text-lg text-left font-semibold text-foreground mb-2 block", className)}>
