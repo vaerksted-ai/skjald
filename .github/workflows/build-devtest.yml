@@ -176,6 +176,31 @@ jobs:
           version: 1.4.309.0
           cache: true
 
+      - name: Install SPIRV-Headers into the Vulkan SDK
+        if: contains(matrix.platform, 'windows')
+        shell: pwsh
+        run: |
+          # transcribe.cpp's ggml Vulkan backend (Whisper) needs SPIRV-Headers: find_package(SPIRV-Headers)
+          # at configure time and spirv.hpp at compile time. The minimal SDK from install-vulkan-sdk
+          # ships neither. Install the tag matching the SDK into the SDK prefix: ggml adds VULKAN_SDK
+          # to CMAKE_PREFIX_PATH, and the SDK's include dir is already on the compiler path.
+          $sdk = $env:VULKAN_SDK
+          if (Test-Path "$sdk/share/cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake") {
+            Write-Host "SPIRV-Headers already present in $sdk"
+            exit 0
+          }
+          $src = Join-Path $env:RUNNER_TEMP "SPIRV-Headers"
+          git clone --depth 1 --branch vulkan-sdk-1.4.309.0 https://github.com/KhronosGroup/SPIRV-Headers.git $src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S $src -B "$src/build" "-DCMAKE_INSTALL_PREFIX=$sdk" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install "$src/build" --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$sdk/include/spirv/unified1/spirv.hpp")) {
+            Write-Error "spirv.hpp was not installed under $sdk"
+            exit 1
+          }
+
       - name: Install frontend dependencies
         run: |
           cd frontend

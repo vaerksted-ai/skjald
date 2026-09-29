@@ -158,14 +158,16 @@ Vulkan works on NVIDIA, AMD, and Intel GPUs. Good choice if CUDA/ROCm don't work
 
 ```bash
 # Ubuntu/Debian
-sudo apt install vulkan-sdk libopenblas-dev
+sudo apt install vulkan-sdk spirv-headers libopenblas-dev
 
 # Fedora
-sudo dnf install vulkan-devel openblas-devel
+sudo dnf install vulkan-devel spirv-headers-devel openblas-devel
 
 # Arch Linux
-sudo pacman -S vulkan-devel openblas
+sudo pacman -S vulkan-devel spirv-headers openblas
 ```
+
+The Whisper engine (transcribe.cpp) needs SPIRV-Headers for its Vulkan backend.
 
 ##### Step 2: Configure Environment
 
@@ -263,6 +265,14 @@ src-tauri/target/release/bundle/appimage/Skjald_<version>_amd64.AppImage
   export VULKAN_SDK=/usr
   export BLAS_INCLUDE_DIRS=/usr/include/x86_64-linux-gnu
   ```
+
+#### "Could not find a package configuration file provided by SPIRV-Headers"
+
+- **Cause:** the Vulkan backend of transcribe.cpp (Whisper) needs SPIRV-Headers, which some
+  Vulkan SDK installs leave out.
+- **Fix:** install your distribution's `spirv-headers` package, or build
+  [SPIRV-Headers](https://github.com/KhronosGroup/SPIRV-Headers) at the tag matching your SDK
+  (e.g. `vulkan-sdk-1.4.309.0`) and `cmake --install` it into the SDK prefix (`$VULKAN_SDK`), which is what the Windows CI does.
 
 #### "AppImage build stripping symbols"
 
