@@ -64,6 +64,9 @@ interface GenerateSummaryOptions {
 
 const TERMINAL_STATUSES = new Set(['cancelled', 'error', 'failed', 'completed']);
 
+// Long enough to notice that text was replaced and reach for Undo.
+const UNDO_TOAST_MS = 15000;
+
 function markdownOf(summary: MeetingSummary | null): string {
   return summary && 'markdown' in summary && typeof summary.markdown === 'string' ? summary.markdown : '';
 }
@@ -128,6 +131,9 @@ export function useSummaryGeneration({
   notesGetterRef.current = getCurrentNotesMarkdown;
   const persistSummaryRef = useRef(onPersistSummary);
   persistSummaryRef.current = onPersistSummary;
+  // What the user had in the editor when this attempt began. A successful generation clears the
+  // backend's copy of it, so this is the only way to offer "Undo" once the summary lands.
+  const undoSnapshotRef = useRef<{ generationId: number; markdown: string } | null>(null);
   const activeProcessIdRef = useRef<string | null>(null);
   const trackedAttemptRef = useRef<{
     generationId: number;
@@ -190,6 +196,33 @@ export function useSummaryGeneration({
     });
     await finishGeneration(generationId, outcome);
   }, [finishGeneration, meeting.id]);
+
+  const snapshotCurrentText = useCallback(async (generationId: number) => {
+    let markdown = '';
+    try {
+      markdown = (await notesGetterRef.current?.()) ?? '';
+    } catch {
+      // No snapshot means no Undo offer; generation itself is unaffected.
+    }
+    undoSnapshotRef.current = { generationId, markdown };
+  }, []);
+
+  const restorePreviousText = useCallback(async (markdown: string) => {
+    const previous = { markdown } as MeetingSummary;
+    // The toast can outlive the meeting: only touch the screen if it is still this one, but
+    // always save, since persisting is bound to this meeting's id.
+    if (mountedRef.current && visibleMeetingIdRef.current === meeting.id) {
+      setAiSummary(previous);
+    }
+    try {
+      await persistSummaryRef.current?.(previous);
+      toast.success('Restored your previous text');
+    } catch (error) {
+      toast.error('Could not restore your previous text', {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }, [meeting.id, setAiSummary]);
 
   const handlePollingResult = useCallback(async (
     pollingResult: SummaryProcessResponse,
@@ -291,16 +324,27 @@ export function useSummaryGeneration({
       setSummaryStatus('completed');
       activeProcessIdRef.current = null;
       setSummaryError(null);
+      // Insert-below keeps the user's text, so only a generation that replaced it gets an Undo.
+      const snapshot = undoSnapshotRef.current?.generationId === generationId ? undoSnapshotRef.current.markdown : '';
+      const replacedText = options?.mode !== 'insert-below'
+        && snapshot.trim().length > 0
+        && snapshot !== markdownOf(finalSummary);
+      const undo = replacedText
+        ? { label: 'Undo', onClick: () => void restorePreviousText(snapshot) }
+        : undefined;
       if (metadata.normalizationFallback) {
         toast.warning('Summary generated with fallback', {
           description: 'English normalization failed, so the original sanitized summary was kept.',
+          action: undo,
+          duration: undo ? UNDO_TOAST_MS : undefined,
         });
       } else {
         toast.success('Summary generated successfully!', {
           description: metadata.reasoningStripped
             ? 'Your meeting summary is ready. Model reasoning was filtered out of the notes.'
-            : 'Your meeting summary is ready',
-          duration: 4000,
+            : replacedText ? 'It replaced the text that was there. Undo to get it back.' : 'Your meeting summary is ready',
+          duration: undo ? UNDO_TOAST_MS : 4000,
+          action: undo,
         });
       }
       if (finalSummary !== summary) {
@@ -320,7 +364,7 @@ export function useSummaryGeneration({
         metadata.normalizationFallback ? 'fallback' : 'ok',
       );
     }
-  }, [failGeneration, finishGeneration, meeting.id, onMeetingUpdated, setAiSummary, updateMeetingTitle]);
+  }, [failGeneration, finishGeneration, meeting.id, onMeetingUpdated, restorePreviousText, setAiSummary, updateMeetingTitle]);
 
   // Keep polling attached across ordinary rerenders without retaining stale view callbacks.
   const pollingResultRef = useRef(handlePollingResult);
@@ -350,6 +394,7 @@ export function useSummaryGeneration({
     const restoredNotes = parseSummaryContent(initialSummary.data);
     const isRegeneration = !!restoredNotes;
     const snapshotNotes = markdownOf(restoredNotes);
+    undoSnapshotRef.current = { generationId, markdown: snapshotNotes };
     const restoredOptions: GenerateSummaryOptions | undefined = wasInsertBelow(meeting.id, initialSummary.start)
       ? {
           mode: 'insert-below',
@@ -383,6 +428,7 @@ export function useSummaryGeneration({
     activeProcessIdRef.current = null;
     setSummaryStatus(isRegeneration ? 'regenerating' : 'processing');
     setSummaryError(null);
+    await snapshotCurrentText(generationId);
 
     try {
       if (!transcriptText.trim()) {
@@ -450,6 +496,7 @@ export function useSummaryGeneration({
   }, [
     failGeneration,
     finishGeneration,
+    snapshotCurrentText,
     meeting.created_at,
     meeting.id,
     modelConfig,
