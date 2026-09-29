@@ -3,6 +3,7 @@
 import { Summary } from '@/types';
 import { EditableTitle } from '@/components/EditableTitle';
 import { BlockNoteSummaryView, BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
+import { SummaryStatusBanner } from '@/components/MeetingDetails/SummaryStatusBanner';
 import Analytics from '@/lib/analytics';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { RefObject } from 'react';
@@ -91,14 +92,11 @@ export function SummaryPanel({
             }}
           />
         </div>
-        {summaryStatus !== 'idle' && (
-          <div className={`mx-9 mt-4 mb-8 rounded-lg p-4 ${summaryStatus === 'error' ? 'bg-destructive/10 text-destructive' :
-            summaryStatus === 'completed' ? 'bg-success/10 text-success' :
-              'bg-accent/10 text-accent'
-            }`}>
-            <p className="text-sm font-medium">{getSummaryStatusMessage(summaryStatus)}</p>
-          </div>
-        )}
+        <SummaryStatusBanner
+          status={summaryStatus}
+          message={getSummaryStatusMessage(summaryStatus)}
+          error={summaryError}
+        />
       </div>
     </div>
   );

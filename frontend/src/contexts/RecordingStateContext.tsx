@@ -161,6 +161,17 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         });
         unsubscribers.push(unlistenStarting);
 
+        // Recording start failed. A start the frontend awaits reports its own failure, but one
+        // Rust began by itself (meeting-detector notification) has no caller, so without this
+        // the state would stay STARTING until the next successful start.
+        const unlistenStartFailed = await recordingService.onRecordingStartFailed((payload) => {
+          console.log('[RecordingStateContext] Recording start failed event:', payload);
+          setState(prev => prev.status === RecordingStatus.STARTING
+            ? { ...prev, status: RecordingStatus.ERROR, statusMessage: payload?.message ?? 'Recording failed to start' }
+            : prev);
+        });
+        unsubscribers.push(unlistenStartFailed);
+
         // Recording stopped
         const unlistenStopped = await recordingService.onRecordingStopped((payload) => {
           console.log('[RecordingStateContext] Recording stopped event:', payload);

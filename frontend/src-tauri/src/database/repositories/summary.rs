@@ -51,13 +51,18 @@ impl SummaryProcessesRepository {
         // Upsert: a meeting can have its summary hand-edited/drafted before any AI
         // generation ever ran, in which case no summary_processes row exists yet.
         // A plain UPDATE would silently match zero rows in that case.
+        // A user save supersedes a finished attempt, so a stale failed/cancelled status and its
+        // error are reset; a PENDING row is left alone so the running attempt's compare-and-set
+        // on completion still succeeds.
         sqlx::query(
             r#"
             INSERT INTO summary_processes (meeting_id, status, created_at, updated_at, result)
             VALUES (?, 'completed', ?, ?, ?)
             ON CONFLICT(meeting_id) DO UPDATE SET
                 result = excluded.result,
-                updated_at = excluded.updated_at
+                updated_at = excluded.updated_at,
+                status = CASE WHEN LOWER(status) = 'pending' THEN status ELSE 'completed' END,
+                error = CASE WHEN LOWER(status) = 'pending' THEN error ELSE NULL END
             "#,
         )
         .bind(meeting_id)
@@ -373,5 +378,115 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(status, "PENDING");
+    }
+
+    async fn seed_meeting(pool: &SqlitePool, meeting_id: &str) {
+        sqlx::query("CREATE TABLE IF NOT EXISTS meetings (id TEXT PRIMARY KEY, updated_at TEXT)")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO meetings (id) VALUES (?)")
+            .bind(meeting_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    async fn row(pool: &SqlitePool, meeting_id: &str) -> (String, Option<String>, Option<String>, bool) {
+        let (status, result, error, has_start): (String, Option<String>, Option<String>, i64) =
+            sqlx::query_as(
+                "SELECT status, result, error, start_time IS NOT NULL
+                 FROM summary_processes WHERE meeting_id = ?",
+            )
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        (status, result, error, has_start == 1)
+    }
+
+    #[tokio::test]
+    async fn saving_notes_before_any_generation_creates_a_completed_row() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        assert!(
+            SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "notes"}))
+                .await
+                .unwrap()
+        );
+        let (status, result, error, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"notes"}"#));
+        assert_eq!(error, None);
+        assert!(!has_start);
+    }
+
+    #[tokio::test]
+    async fn saving_after_a_finished_attempt_resets_its_stale_status_and_error() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        let started = Utc::now();
+        seed_pending(&pool, "m", started, Some(r#"{"markdown":"old"}"#), None).await;
+        assert!(
+            SummaryProcessesRepository::update_process_failed(&pool, "m", started, "model exploded")
+                .await
+                .unwrap()
+        );
+        let (status, _, error, _) = row(&pool, "m").await;
+        assert_eq!((status.as_str(), error.as_deref()), ("failed", Some("model exploded")));
+
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "edited"}))
+            .await
+            .unwrap();
+        let (status, result, error, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"edited"}"#));
+        assert_eq!(error, None);
+        assert!(has_start, "the attempt's start token is kept");
+    }
+
+    #[tokio::test]
+    async fn saving_notes_while_generating_does_not_disturb_the_running_attempt() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        let started = Utc::now();
+        seed_pending(&pool, "m", started, Some(r#"{"markdown":"draft"}"#), Some(r#"{"markdown":"draft"}"#)).await;
+
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "typed meanwhile"}))
+            .await
+            .unwrap();
+        let (status, result, _, has_start) = row(&pool, "m").await;
+        assert_eq!(status, "PENDING");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":"typed meanwhile"}"#));
+        assert!(has_start);
+
+        assert!(
+            SummaryProcessesRepository::update_process_completed(
+                &pool,
+                "m",
+                started,
+                json!({"markdown": "generated"}),
+                1,
+                1.0,
+            )
+            .await
+            .unwrap(),
+            "the attempt must still be able to complete"
+        );
+    }
+
+    #[tokio::test]
+    async fn cleared_notes_can_be_saved_and_stay_saved() {
+        let pool = test_pool().await;
+        seed_meeting(&pool, "m").await;
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": "notes"}))
+            .await
+            .unwrap();
+        SummaryProcessesRepository::update_meeting_summary(&pool, "m", &json!({"markdown": ""}))
+            .await
+            .unwrap();
+        let (status, result, _, _) = row(&pool, "m").await;
+        assert_eq!(status, "completed");
+        assert_eq!(result.as_deref(), Some(r#"{"markdown":""}"#));
     }
 }
