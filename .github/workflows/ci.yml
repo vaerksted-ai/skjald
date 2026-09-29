@@ -57,9 +57,13 @@ jobs:
         working-directory: frontend
         run: pnpm exec tsc --noEmit
 
+      # --isolate gives every test file a fresh global. Several suites mock the same modules
+      # (@tauri-apps/api/core, next/navigation) and snapshot the "original" with a dynamic
+      # import, so a mock left behind by one file breaks whichever file runs next, and file
+      # order differs between macOS and Linux.
       - name: Tests
         working-directory: frontend
-        run: bun test
+        run: bun run test
 
   rust:
     name: Rust (unit tests)
