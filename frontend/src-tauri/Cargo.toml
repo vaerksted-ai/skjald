@@ -1,6 +1,6 @@
 [package]
 name = "skjald"
-version = "0.4.0"
+version = "0.4.1"
 description = "A Tauri App for meeting minutes"
 authors = ["Sujith S"]
 license = "MIT"
@@ -67,6 +67,7 @@ which = "6.0.1"
 zip = "2.2"           # ZIP extraction (Windows, macOS)
 tar = "0.4"           # TAR extraction (Linux)
 xz2 = "0.1"           # XZ decompression (Linux)
+sha2 = "0.10"
 
 
 [dependencies]
@@ -238,6 +239,7 @@ transcribe-cpp = { version = "0.2.4", default-features = false, features = ["met
 #   --features vulkan   (AMD/Intel GPUs)
 #   --features openblas (OpenBLAS optimization, requires BLAS_INCLUDE_DIRS)
 [target.'cfg(target_os = "windows")'.dependencies]
+ort = { version = "2.0.0-rc.10", features = ["load-dynamic"] }
 futures-channel = "0.3.31"
 
 # Dictation HUD: apply WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW to the overlay window,

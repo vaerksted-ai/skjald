@@ -1,8 +1,10 @@
 <div align="center" style="border-bottom: none">
     <h1>
-        <img src="docs/Meetily-6.png" style="border-radius: 10px;" />
+        <img src="frontend/src-tauri/icons/128x128@2x.png" width="128" alt="Skjald" style="border-radius: 10px;" />
         <br>
-        Privacy-First AI Meeting Assistant
+        Skjald
+        <br>
+        <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
     <a href="https://github.com/vaerksted-ai/skjald/releases/"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
     <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/vaerksted-ai/skjald?style=flat">
@@ -27,8 +29,6 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 </p>
 
 <p align="center">
-    <img src="docs/meetily_demo.gif" width="650" alt="Skjald Demo" />
-    <br>
     <a href="https://youtu.be/6FnhSC_eSz8">View full Demo Video</a>
 </p>
 
@@ -59,6 +59,8 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 ## Introduction
 
 Skjald is a privacy-first AI meeting assistant that runs entirely on your local machine. It captures your meetings, transcribes them in real-time, and generates summaries, all without sending any data to the cloud. This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
+
+Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions), which is released under the MIT License. See [Acknowledgments](#acknowledgments).
 
 ## Why Skjald?
 
@@ -100,9 +102,11 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 1. Download the latest `x64-setup.exe` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
 2. Run the installer
 
+> **Windows compatibility:** The packaged installer uses a Vulkan-enabled Whisper build. It requires an AVX2-capable x64 CPU; AVX-512 is not required. CUDA acceleration requires a source build configured with a compatible NVIDIA CUDA toolchain.
+
 ### 🍎 **macOS**
 
-1. Download `skjald_0.4.0_aarch64.dmg` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
+1. Download `skjald_0.4.1_aarch64.dmg` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
 2. Open the downloaded `.dmg` file
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
@@ -119,7 +123,7 @@ Build from source following our detailed guides:
 ```bash
 git clone https://github.com/vaerksted-ai/skjald
 cd skjald/frontend
-pnpm install
+pnpm install --frozen-lockfile
 ./build-gpu.sh
 ```
 
@@ -138,10 +142,6 @@ Transcribe meetings entirely on your device using **Whisper** or **Parakeet** mo
 Import existing audio files to generate transcripts, or enhance to re-transcribe any recorded meeting with a different model or language, all processed locally.
 
 > Contributed by [Jeremi Joslin](https://github.com/jeremi), improved by [Vishnu P S](https://github.com/p-s-vishnu) and [Mohammed Safvan](https://github.com/mohammedsafvan)
-
-<p align="center">
-    <img src="docs/meetily-export.gif" width="650" style="border-radius: 10px;" alt="Import and Enhance" />
-</p>
 
 ### 🤖 AI-Powered Summaries
 
@@ -181,12 +181,13 @@ Capture microphone and system audio simultaneously with intelligent ducking and 
 
 ### ⚡ GPU Acceleration
 
-Built-in support for hardware acceleration across platforms:
+Acceleration depends on the platform and build you use:
 
-- **macOS**: Apple Silicon (Metal)
-- **Windows/Linux**: NVIDIA (CUDA), AMD/Intel (Vulkan)
+- **macOS packages:** Metal is enabled automatically.
+- **Windows packages:** Whisper is built with Vulkan support.
+- **Linux:** Build from source with the acceleration configuration appropriate for your system.
 
-Automatically enabled at build time - no configuration needed.
+CUDA is available through an appropriately configured NVIDIA source build; the standard Windows installer does not select it automatically.
 
 ## System Architecture
 
@@ -248,10 +249,11 @@ Thanks for all the contributions. Our community is what makes this project possi
 
 ## License
 
-MIT License - Feel free to use this project for your own purposes.
+MIT License - Feel free to use this project for your own purposes. Skjald is derived from Meetily (Copyright (c) 2024 Zackriya Solutions) and keeps its original license; see [LICENSE.md](LICENSE.md).
 
 ## Acknowledgments
 
+- Skjald is a fork of [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions). Thank you for building the foundation this project grew from.
 - We borrowed some code from [Whisper.cpp](https://github.com/ggerganov/whisper.cpp).
 - We borrowed some code from [Screenpipe](https://github.com/mediar-ai/screenpipe).
 - We borrowed some code from [transcribe-rs](https://crates.io/crates/transcribe-rs).

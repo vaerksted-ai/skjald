@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -8,11 +8,26 @@ import { recordingService } from '@/services/recordingService';
 import Analytics from '@/lib/analytics';
 import { showRecordingNotification } from '@/lib/recordingNotification';
 import { generateDefaultMeetingTitle } from '@/lib/utils';
+import {
+  getProviderCommands,
+  hasDownloadingModel,
+  type ModelWithStatus,
+} from '@/lib/transcription-model-readiness';
 import { toast } from 'sonner';
+
+const TRANSCRIPTION_RUNTIME_START_ERROR_CODE = 'TRANSCRIPTION_RUNTIME_INITIALIZATION_FAILED';
+const TRANSCRIPTION_RUNTIME_USER_MESSAGE = 'Speech recognition could not initialize. Restart Skjald. If the problem continues, repair or reinstall the app.';
+
+const isTranscriptionRuntimeStartError = (error: unknown) =>
+  String(error) === TRANSCRIPTION_RUNTIME_START_ERROR_CODE;
 
 interface UseRecordingStartReturn {
   handleRecordingStart: () => Promise<void>;
   isAutoStarting: boolean;
+}
+
+interface TranscriptConfig {
+  provider?: string;
 }
 
 /**
@@ -33,6 +48,10 @@ export function useRecordingStart(
 ): UseRecordingStartReturn {
   const [isAutoStarting, setIsAutoStarting] = useState(false);
 
+  // Synchronous latch: a rapid double-click re-enters handleRecordingStart
+  // before any state update lands, so an async/state guard can't stop it.
+  const isStartingRef = useRef(false);
+
   const { clearTranscripts, setMeetingTitle } = useTranscripts();
   const { setIsMeetingActive } = useSidebar();
   const { selectedDevices, transcriptModelConfig } = useConfig();
@@ -50,13 +69,10 @@ export function useRecordingStart(
   // Check if the currently configured transcription provider is ready to use
   const checkTranscriptionReady = useCallback(async (): Promise<boolean> => {
     try {
-      if (transcriptionProvider === 'parakeet') {
-        await invoke('parakeet_init');
-        return await invoke<boolean>('parakeet_has_available_models');
-      }
-      if (transcriptionProvider === 'localWhisper') {
-        await invoke('whisper_init');
-        return await invoke<boolean>('whisper_has_available_models');
+      const commands = getProviderCommands(transcriptionProvider);
+      if (commands) {
+        await invoke(commands.initialize);
+        return await invoke<boolean>(commands.hasAvailableModels);
       }
       // Cloud providers (Deepgram, ElevenLabs, Groq, OpenAI) don't need a local
       // model download - they're ready as soon as an API key is configured.
@@ -69,22 +85,13 @@ export function useRecordingStart(
 
   // Check if the currently configured local model is downloading
   const checkIfModelDownloading = useCallback(async (): Promise<boolean> => {
-    if (transcriptionProvider !== 'parakeet' && transcriptionProvider !== 'localWhisper') {
+    const commands = getProviderCommands(transcriptionProvider);
+    if (!commands) {
       return false; // Cloud providers never download a local model
     }
     try {
-      const command = transcriptionProvider === 'parakeet'
-        ? 'parakeet_get_available_models'
-        : 'whisper_get_available_models';
-      const models = await invoke<any[]>(command);
-      const isDownloading = models.some(m =>
-        m.status && (
-          typeof m.status === 'object'
-            ? 'Downloading' in m.status
-            : m.status === 'Downloading'
-        )
-      );
-      return isDownloading;
+      const models = await invoke<ModelWithStatus[]>(commands.getAvailableModels);
+      return hasDownloadingModel(models);
     } catch (error) {
       console.error('Failed to check model download status:', error);
       return false; // Default to not downloading (will show error + modal)
@@ -98,6 +105,11 @@ export function useRecordingStart(
 
   // Handle manual recording start (from button click)
   const handleRecordingStart = useCallback(async () => {
+    if (isStartingRef.current) {
+      console.log('handleRecordingStart ignored - start already in progress');
+      return;
+    }
+    isStartingRef.current = true;
     try {
       console.log(`handleRecordingStart called - checking ${transcriptionProvider} status`);
 
@@ -152,11 +164,34 @@ export function useRecordingStart(
       await showRecordingNotification();
     } catch (error) {
       console.error('Failed to start recording:', error);
-      setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Failed to start recording');
+      const errorMsg = error instanceof Error ? error.message : String(error);
+
+      // A racing second start that lost to a live recording must not clobber
+      // the running recording's state. The winning start is live, so reflect
+      // RECORDING here — leaving STARTING latched would keep the Stop button
+      // disabled forever, since it's gated on isStartingRecording.
+      if (errorMsg.includes('already in progress')) {
+        console.warn('Start rejected because recording is already active - leaving live recording state untouched');
+        setStatus(RecordingStatus.RECORDING);
+        Analytics.trackButtonClick('start_recording_error', 'home_page');
+        return;
+      }
+
+      const isRuntimeError = isTranscriptionRuntimeStartError(error);
+      if (errorMsg.includes('Recording start timed out')) {
+        toast.error('Recording start timed out — please try again');
+      }
+
+      setStatus(RecordingStatus.ERROR, isRuntimeError
+        ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
+        : errorMsg);
       setIsRecording(false); // Reset state on error
       Analytics.trackButtonClick('start_recording_error', 'home_page');
+      if (isRuntimeError) return;
       // Re-throw so RecordingControls can handle device-specific errors
       throw error;
+    } finally {
+      isStartingRef.current = false;
     }
   }, [generateMeetingTitle, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkTranscriptionReady, checkIfModelDownloading, notReadyDescription, transcriptionProvider, selectedDevices, showModal, setStatus]);
 
@@ -221,8 +256,19 @@ export function useRecordingStart(
             await showRecordingNotification();
           } catch (error) {
             console.error('Failed to auto-start recording:', error);
-            setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Failed to auto-start recording');
-            alert('Failed to start recording. Check console for details.');
+            const errorMsg = error instanceof Error ? error.message : String(error);
+            if (errorMsg.includes('already in progress')) {
+              // Benign race — another start won and is live; skip ERROR/alert.
+              setStatus(RecordingStatus.RECORDING);
+            } else {
+              const isRuntimeError = isTranscriptionRuntimeStartError(error);
+              setStatus(RecordingStatus.ERROR, isRuntimeError
+                ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
+                : errorMsg);
+              if (!isRuntimeError) {
+                alert(`Failed to start recording.\n\n${errorMsg}`);
+              }
+            }
             Analytics.trackButtonClick('start_recording_error', 'sidebar_auto');
           } finally {
             setIsAutoStarting(false);
@@ -310,8 +356,19 @@ export function useRecordingStart(
         await showRecordingNotification();
       } catch (error) {
         console.error('Failed to start recording from sidebar:', error);
-        setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Failed to start recording from sidebar');
-        alert('Failed to start recording. Check console for details.');
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        if (errorMsg.includes('already in progress')) {
+          // Benign race — another start won and is live; skip ERROR/alert.
+          setStatus(RecordingStatus.RECORDING);
+        } else {
+          const isRuntimeError = isTranscriptionRuntimeStartError(error);
+          setStatus(RecordingStatus.ERROR, isRuntimeError
+            ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
+            : errorMsg);
+          if (!isRuntimeError) {
+            alert(`Failed to start recording.\n\n${errorMsg}`);
+          }
+        }
         Analytics.trackButtonClick('start_recording_error', 'sidebar_direct');
       } finally {
         setIsAutoStarting(false);

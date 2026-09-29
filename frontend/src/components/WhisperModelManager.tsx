@@ -38,6 +38,7 @@ export function ModelManager({
   const [error, setError] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [downloadingModels, setDownloadingModels] = useState<Set<string>>(new Set());
+  const [cancellingModels, setCancellingModels] = useState<Set<string>>(new Set());
   const [hasUserSelection, setHasUserSelection] = useState(false);
   const [recommendedModelName, setRecommendedModelName] = useState<string | null>(null);
 
@@ -57,6 +58,8 @@ export function ModelManager({
 
   // Progress throttle map to prevent rapid updates
   const progressThrottleRef = useRef<Map<string, { progress: number; timestamp: number }>>(new Map());
+  const cancellationReconciliationModelsRef = useRef<Set<string>>(new Set());
+  const cancellationReconcileTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Update refs when props change
   useEffect(() => {
@@ -81,6 +84,70 @@ export function ModelManager({
       localStorage.setItem('downloading-models', JSON.stringify(Array.from(newSet)));
       return newSet;
     });
+  };
+
+  const clearCancellationReconciliation = (modelName: string) => {
+    cancellationReconciliationModelsRef.current.delete(modelName);
+    const timer = cancellationReconcileTimersRef.current.get(modelName);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      cancellationReconcileTimersRef.current.delete(modelName);
+    }
+    setCancellingModels(prev => {
+      const next = new Set(prev);
+      next.delete(modelName);
+      return next;
+    });
+  };
+
+  const reconcileCancellation = (modelName: string) => {
+    if (cancellationReconciliationModelsRef.current.has(modelName)) return;
+
+    cancellationReconciliationModelsRef.current.add(modelName);
+    setCancellingModels(prev => new Set([...prev, modelName]));
+
+    const scheduleNextCheck = () => {
+      if (!cancellationReconciliationModelsRef.current.has(modelName)) return;
+      const timer = setTimeout(() => {
+        cancellationReconcileTimersRef.current.delete(modelName);
+        void reconcile();
+      }, 1000);
+      cancellationReconcileTimersRef.current.set(modelName, timer);
+    };
+
+    const reconcile = async () => {
+      try {
+        const modelList = await WhisperAPI.getAvailableModels();
+        if (!cancellationReconciliationModelsRef.current.has(modelName)) return;
+
+        const model = modelList.find(candidate => candidate.name === modelName);
+
+        const isStillDownloading = typeof model?.status === 'object' && 'Downloading' in model.status;
+        if (model && !isStillDownloading) {
+          clearCancellationReconciliation(modelName);
+          updateDownloadingModels(prev => {
+            const next = new Set(prev);
+            next.delete(modelName);
+            return next;
+          });
+          setModels(modelList);
+          progressThrottleRef.current.delete(modelName);
+          toast.info(
+            model.status === 'Available'
+              ? `${getDisplayName(modelName)} download completed before cancellation`
+              : `${getDisplayName(modelName)} download cancelled`,
+            { duration: 3000 }
+          );
+          return;
+        }
+      } catch (err) {
+        console.warn('Failed to reconcile pending download cancellation:', err);
+      }
+
+      scheduleNextCheck();
+    };
+
+    void reconcile();
   };
 
   // Initialize models
@@ -112,7 +179,7 @@ export function ModelManager({
               });
               return model;
             } else {
-              return { ...model, status: { Downloading: 0 } as ModelStatus };
+              return { ...model, status: { Downloading: { progress: 0 } } as ModelStatus };
             }
           }
           return model;
@@ -164,7 +231,7 @@ export function ModelManager({
             setModels(prevModels =>
               prevModels.map(model =>
                 model.name === modelName
-                  ? { ...model, status: { Downloading: progress } as ModelStatus }
+                  ? { ...model, status: { Downloading: { progress } } as ModelStatus }
                   : model
               )
             );
@@ -180,6 +247,8 @@ export function ModelManager({
           const model = models.find(m => m.name === modelName);
           const displayName = getDisplayName(modelName);
 
+          clearCancellationReconciliation(modelName);
+
           setModels(prevModels =>
             prevModels.map(model =>
               model.name === modelName
@@ -188,7 +257,7 @@ export function ModelManager({
             )
           );
 
-          setDownloadingModels(prev => {
+          updateDownloadingModels(prev => {
             const newSet = new Set(prev);
             newSet.delete(modelName);
             return newSet;
@@ -219,6 +288,8 @@ export function ModelManager({
           const { modelName, error } = event.payload;
           const displayName = getDisplayName(modelName);
 
+          clearCancellationReconciliation(modelName);
+
           setModels(prevModels =>
             prevModels.map(model =>
               model.name === modelName
@@ -227,7 +298,7 @@ export function ModelManager({
             )
           );
 
-          setDownloadingModels(prev => {
+          updateDownloadingModels(prev => {
             const newSet = new Set(prev);
             newSet.delete(modelName);
             return newSet;
@@ -255,6 +326,11 @@ export function ModelManager({
       if (unlistenProgress) unlistenProgress();
       if (unlistenComplete) unlistenComplete();
       if (unlistenError) unlistenError();
+      for (const timer of cancellationReconcileTimersRef.current.values()) {
+        clearTimeout(timer);
+      }
+      cancellationReconcileTimersRef.current.clear();
+      cancellationReconciliationModelsRef.current.clear();
     };
   }, []); // Empty dependency array - listeners use refs for stable callbacks
 
@@ -274,28 +350,19 @@ export function ModelManager({
     const displayName = getDisplayName(modelName);
 
     try {
-      await WhisperAPI.cancelDownload(modelName);
+      const outcome = await WhisperAPI.cancelDownload(modelName);
+      if (outcome === 'pending') {
+        reconcileCancellation(modelName);
+        toast.info(`Cancelling ${displayName}...`, {
+          description: 'The download is still shutting down. Retry will be available when cleanup completes.',
+          duration: 4000
+        });
+        return;
+      }
 
-      updateDownloadingModels(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(modelName);
-        return newSet;
-      });
-
-      setModels(prevModels =>
-        prevModels.map(model =>
-          model.name === modelName
-            ? { ...model, status: 'Missing' as ModelStatus }
-            : model
-        )
-      );
-
-      // Clean up throttle data
-      progressThrottleRef.current.delete(modelName);
-
-      toast.info(`${displayName} download cancelled`, {
-        duration: 3000
-      });
+      // A worker can finish between the user's click and the cancellation command
+      // acquiring its owner. Reconcile instead of overwriting a valid Available state.
+      reconcileCancellation(modelName);
     } catch (err) {
       console.error('Failed to cancel download:', err);
       toast.error('Failed to cancel download', {
@@ -308,6 +375,8 @@ export function ModelManager({
   const downloadModel = async (modelName: string) => {
     if (downloadingModels.has(modelName)) return;
 
+    clearCancellationReconciliation(modelName);
+
     const displayName = getDisplayName(modelName);
 
     try {
@@ -316,7 +385,7 @@ export function ModelManager({
       setModels(prevModels =>
         prevModels.map(model =>
           model.name === modelName
-            ? { ...model, status: { Downloading: 0 } as ModelStatus }
+            ? { ...model, status: { Downloading: { progress: 0 } } as ModelStatus }
             : model
         )
       );
@@ -451,6 +520,7 @@ export function ModelManager({
               onCancel={() => cancelDownload(model.name)}
               onDelete={() => deleteModel(model.name)}
               isDownloading={downloadingModels.has(model.name)}
+              isCancelling={cancellingModels.has(model.name)}
               displayName={getDisplayName(model.name)}
             />
           );
@@ -484,6 +554,7 @@ export function ModelManager({
                       onCancel={() => cancelDownload(model.name)}
                       onDelete={() => deleteModel(model.name)}
                       isDownloading={downloadingModels.has(model.name)}
+                      isCancelling={cancellingModels.has(model.name)}
                       displayName={getDisplayName(model.name)}
                     />
                   ))}
@@ -526,6 +597,7 @@ interface ModelCardProps {
   onCancel: () => void;
   onDelete: () => void;
   isDownloading: boolean;
+  isCancelling: boolean;
   displayName: string;
 }
 
@@ -537,6 +609,7 @@ function ModelCard({
   onDownload,
   onCancel,
   onDelete,
+  isCancelling,
   displayName
 }: ModelCardProps) {
   const isAvailable = model.status === 'Available';
@@ -545,7 +618,7 @@ function ModelCard({
   const isCorrupted = typeof model.status === 'object' && 'Corrupted' in model.status;
   const downloadProgress =
     typeof model.status === 'object' && 'Downloading' in model.status
-      ? model.status.Downloading
+      ? model.status.Downloading.progress
       : null;
 
   return (
@@ -668,18 +741,26 @@ function ModelCard({
       {downloadProgress !== null && (
         <div className="mt-2 flex items-center gap-2 pl-7">
           <Progress value={downloadProgress} className="h-1.5 flex-1" />
-          <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
-            {Math.round(downloadProgress)}%
-          </span>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onCancel();
-            }}
-            className="flex-shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-red-600"
-          >
-            Cancel
-          </button>
+          {isCancelling ? (
+            <span className="flex-shrink-0 text-xs font-medium text-muted-foreground">
+              Cancelling…
+            </span>
+          ) : (
+            <>
+              <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
+                {Math.round(downloadProgress)}%
+              </span>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancel();
+                }}
+                className="flex-shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-red-600"
+              >
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       )}
     </motion.div>

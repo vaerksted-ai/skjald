@@ -9,8 +9,8 @@ rustflags = [
 ]
 
 # sherpa-onnx-sys (diarization) ships prebuilt Windows libs built with the
-# static MSVC runtime (/MT). whisper-rs-sys builds whisper.cpp via CMake,
-# which defaults to the dynamic runtime (/MD) unless told otherwise --
+# static MSVC runtime (/MT). transcribe-cpp-sys builds transcribe.cpp (Whisper)
+# via CMake, which defaults to the dynamic runtime (/MD) unless told otherwise --
 # mixing the two fails at link time with LNK2038/LNK1169. Forcing the
 # crt-static target feature makes cc-rs (which cmake-rs defers to) pick /MT
 # for the CMake build too, matching sherpa's prebuilt libs.
@@ -21,13 +21,11 @@ rustflags = ["-C", "target-feature=+crt-static"]
 MACOSX_DEPLOYMENT_TARGET = { value = "14.2", force = true }
 CMAKE_OSX_DEPLOYMENT_TARGET = "14.2"
 
-# whisper-rs-sys forwards any CMAKE_* env var straight into its CMake
-# configure call. On Windows, ggml's CUDA kernels are built by the Visual
-# Studio generator, whose .cu (nvcc) objects otherwise always compile with
-# /MD regardless of the crt-static flag above -- because whisper.cpp only
-# requires cmake_minimum_required(VERSION 3.5), so CMP0091 (which lets
-# CMAKE_MSVC_RUNTIME_LIBRARY control this) defaults to OLD and is ignored.
-# Forcing the policy NEW here makes CUDA objects honor /MT too, matching
-# both crt-static and sherpa-onnx-sys's static-CRT prebuilt libs.
-CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
-CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+# Under CMP0091 NEW (the default for transcribe.cpp's cmake_minimum_required 3.16) CMake
+# adds its own runtime flag from CMAKE_MSVC_RUNTIME_LIBRARY, /MD by default, on top of the
+# /MT that cmake-rs puts in CMAKE_C_FLAGS; CUDA objects only ever get CMake's flag. Pin it. Unlike the old
+# whisper-rs-sys, transcribe-cpp-sys does not forward CMAKE_* env vars; configure args go
+# through TRANSCRIBE_CMAKE_ARGS. Harmless on other platforms. An explicitly set
+# TRANSCRIBE_CMAKE_ARGS (CI, build-gpu.sh) replaces this, so Windows callers that set their
+# own must include the runtime flag themselves.
+TRANSCRIBE_CMAKE_ARGS = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"

@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
 import { invoke } from '@tauri-apps/api/core';
 import { RecordingControls } from '@/components/RecordingControls';
 import { TranscriptionLanguageSelector, languageName } from '@/components/TranscriptionLanguageSelector';
@@ -300,12 +299,7 @@ export default function Home() {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex flex-col h-screen bg-background"
-    >
+    <div className="flex flex-col h-screen bg-background">
       {/* All Modals supported*/}
       <SettingsModals
         modals={modals}
@@ -491,6 +485,6 @@ export default function Home() {
           contentOffset={contentOffset}
         />
       </div>
-    </motion.div>
+    </div>
   );
 }

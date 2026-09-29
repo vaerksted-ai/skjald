@@ -16,7 +16,7 @@ import { formatDuration } from '@/lib/utils';
 export function IosRecordBar() {
   const { handleRecordingToggle } = useSidebar();
   const { isRecording, isPaused, activeDuration } = useRecordingState();
-  const { isPausing, isResuming, isStopping, pauseRecording, resumeRecording, stopRecording } =
+  const { isPausing, isResuming, isStopping, isStartingRecording, pauseRecording, resumeRecording, stopRecording } =
     useGlobalRecordingControls();
 
   return (
@@ -46,7 +46,7 @@ export function IosRecordBar() {
           <button
             type="button"
             onClick={stopRecording}
-            disabled={isStopping}
+            disabled={isStopping || isStartingRecording}
             aria-label="Stop recording"
             className="flex h-10 w-10 items-center justify-center rounded-full bg-destructive text-destructive-foreground transition-transform active:scale-95 disabled:opacity-50"
           >
