@@ -200,6 +200,9 @@ pub async fn api_write_outcome<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     meeting_id: String,
+    // The meeting's summary language (its override, or the detected transcript
+    // language), resolved by the frontend; None lets the model follow the transcript.
+    summary_language: Option<String>,
 ) -> Result<crate::summary::commands::ProcessTranscriptResponse, String> {
     let pool = state.db_manager.pool().clone();
     let text = outcome_input_text(&pool, &meeting_id).await?;
@@ -221,7 +224,7 @@ pub async fn api_write_outcome<R: Runtime>(
         None,
         None,
         Some(OUTCOME_TEMPLATE.to_string()),
-        None,
+        summary_language,
         None,
     )
     .await
@@ -382,6 +385,10 @@ pub struct SessionView {
     /// The recording on disk, allowed for playback through the asset protocol.
     pub audio_path: Option<String>,
     pub audio_bytes: Option<u64>,
+    /// The session's folder (transcribe again, open in Finder).
+    pub folder_path: Option<String>,
+    /// Speaker separation is running for this session.
+    pub diarization_running: bool,
 }
 
 #[tauri::command]
@@ -507,6 +514,8 @@ pub async fn api_get_session<R: Runtime>(
         speakers,
         audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
         audio_path,
+        folder_path: meeting.folder_path.clone(),
+        diarization_running: meeting.diarization_status == "running",
     })
 }
 

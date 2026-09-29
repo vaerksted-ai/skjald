@@ -211,6 +211,33 @@ export async function detectTranscriptSummaryLanguage(
   };
 }
 
+/**
+ * The language to write a meeting's outcome in: its own override (Session › More ›
+ * Summary language), else the language detected from its transcript (cached per
+ * meeting), else null to let the model follow the transcript.
+ */
+export async function resolveSummaryLanguage(meetingId: string, transcriptTexts: string[]): Promise<string | null> {
+  try {
+    const perMeeting = await readMeetingSummaryLanguage(meetingId);
+    if (perMeeting.language) return perMeeting.language;
+  } catch (err) {
+    console.warn('Failed to load meeting summary language:', err);
+  }
+  try {
+    const cachedDetected = await readCachedDetectedSummaryLanguage(meetingId);
+    if (cachedDetected) return cachedDetected;
+  } catch (err) {
+    console.warn('Failed to load cached detected summary language:', err);
+  }
+  if (transcriptTexts.length === 0) return null;
+  try {
+    return (await detectAndCacheSummaryLanguage(meetingId, transcriptTexts)).language;
+  } catch (err) {
+    console.warn('Failed to detect transcript summary language:', err);
+    return null;
+  }
+}
+
 export async function detectAndCacheSummaryLanguage(
   meetingId: string,
   transcriptTexts: string[]

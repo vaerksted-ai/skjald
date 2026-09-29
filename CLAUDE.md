@@ -309,6 +309,12 @@ is no longer mounted; `SidebarProvider` still is, and remains the source of meet
   writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
 - The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
   model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
+  Its tools live on in Session › More (`DeskSessionMore.tsx`): the outcome's language and
+  "write it again", transcribe again, separate speakers again, and Show in Finder. The
+  pre-recording permission warning is the sidebar's `PermissionCard`.
+- The outcome is written in the meeting's summary language: `sessionService.writeOutcome`
+  resolves it like the old page did (the meeting's override, else the detected transcript
+  language) and passes it to `api_write_outcome`.
 
 **App icons.** Two separate defects here, and the second masked the first.
 

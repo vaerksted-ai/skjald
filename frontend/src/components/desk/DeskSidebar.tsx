@@ -9,6 +9,7 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { deviceKindNow } from '@/hooks/usePlatform';
+import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { sessionMeta, TimelineItem, TimelineSession } from '@/lib/timeline';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { BlipDot, formatClock, useRecordingClock } from '@/components/ios/recording/recordingUi';
@@ -297,6 +298,57 @@ function SidebarList({ query }: { query: string }) {
 }
 
 /**
+ * Shown above Record when it cannot work fully: no microphone at all, or (Mac)
+ * no system audio, so a call's far end would not be heard. Recheck after
+ * granting the permission; nothing is asked of the user otherwise.
+ */
+function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
+  const { hasMicrophone, hasSystemAudio, isChecking, checkPermissions } = usePermissionCheck();
+  // Coming back from System Settings: look again.
+  const recheck = useRef(checkPermissions);
+  recheck.current = checkPermissions;
+  useEffect(() => {
+    const onFocus = () => recheck.current();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  // Hide only until the first answer; a recheck keeps showing the last one.
+  const answered = useRef(false);
+  if (!isChecking) answered.current = true;
+  if (!answered.current) return null;
+  const noMic = !hasMicrophone;
+  const noSystem = kind === 'mac' && !hasSystemAudio;
+  if (!noMic && !noSystem) return null;
+  const pane = noMic ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
+  return (
+    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-record/30 bg-record/[0.06] px-3 py-2.5">
+      <div className="text-[13.5px] font-semibold text-ink">
+        {noMic ? 'No microphone available' : 'Calls will not be recorded'}
+      </div>
+      <p className="mt-0.5 text-[12.5px] leading-[1.45] text-ink-secondary">
+        {noMic
+          ? `Skjald cannot hear the room. Connect a microphone${kind === 'mac' ? ', or allow Skjald under Privacy › Microphone' : ''}.`
+          : 'Only the room mic is heard. Allow Screen Recording for Skjald to capture the other side of a call.'}
+      </p>
+      <div className="mt-2 flex gap-3">
+        {kind === 'mac' && (
+          <button
+            type="button"
+            onClick={() => invoke('open_system_settings', { preferencePane: pane }).catch(() => {})}
+            className="text-[12.5px] font-semibold text-accent hover:text-ink"
+          >
+            Open Settings
+          </button>
+        )}
+        <button type="button" onClick={() => checkPermissions()} className="text-[12.5px] font-semibold text-accent hover:text-ink">
+          Recheck
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The iPad/Mac sidebar (design handoff §15): the Home timeline in a 322 px
  * glass column. Header with search and tag chips; the list; Record and Import
  * at the foot, which become the running recording's timer, Pause and Stop.
@@ -442,6 +494,11 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
             </button>
           </div>
         ) : (
+          <>
+          {/* Linux has no permission prompts to point at. */}
+          {!(kind === 'other' && typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent)) && (
+            <PermissionCard kind={kind} />
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -463,6 +520,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               <Download className="h-[17px] w-[17px]" strokeWidth={1.9} />
             </button>
           </div>
+          </>
         )}
       </div>
     </aside>

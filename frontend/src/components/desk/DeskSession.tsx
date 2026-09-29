@@ -17,6 +17,9 @@ import { IosSendSheet } from '@/components/ios/session/IosSendSheet';
 import { EditResult, EditTarget, IosEditLineSheet } from '@/components/ios/session/IosEditLineSheet';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
 import { DeskExportPopover } from './DeskExportPopover';
+import { DeskSessionMore, DeskTranscribeAgainDialog } from './DeskSessionMore';
+import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
+import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
 import { DESK_EVENTS, deskToolbar, InspectorCard, Segmented, useDeskEvent } from './deskUi';
 
 type TabKey = 'outcome' | 'transcript';
@@ -431,6 +434,19 @@ function Inspector({
   );
 }
 
+/** A progress line under the toolbar (the prototype's "writing the outcome" banner). */
+function Banner({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mx-[26px] mt-5 flex items-center gap-3 rounded-[13px] border-[0.5px] border-accent/[0.28] bg-accent/10 px-4 py-[13px] text-[14px] text-ink animate-in fade-in duration-300">
+      <span
+        aria-hidden
+        className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-[2.4px] border-accent border-r-transparent motion-reduce:animate-none"
+      />
+      {children}
+    </div>
+  );
+}
+
 /**
  * The iPad/Mac Session (design handoff §15): toolbar with title, tag, Outcome
  * | Transcript, "Send to <destination>" and Export; the reading column; and
@@ -462,6 +478,8 @@ export function DeskSession({
   const [tagOpen, setTagOpen] = useState(false);
   const [send, setSend] = useState<{ to: string | null } | null>(openSend ? { to: null } : null);
   const [exportOpen, setExportOpen] = useState(openExport);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [transcribeAgainOpen, setTranscribeAgainOpen] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const wroteRef = useRef(false);
 
@@ -524,6 +542,25 @@ export function DeskSession({
   }, [session?.outcome.status, load, refreshHome]);
 
   const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
+
+  // Speaker separation, again (Session › More), and automatically after a new transcript.
+  const separation = useRerunDiarization({
+    meetingId,
+    onComplete: () => {
+      load();
+      refreshHome();
+    },
+  });
+  const transcription = useRetranscription({
+    meetingId,
+    meetingFolderPath: session?.folderPath ?? null,
+    onComplete: () => {
+      load();
+      refreshHome();
+      // A new transcript has no speakers yet.
+      separation.rerun();
+    },
+  });
 
   const jumpTo = (t: number) => {
     setTab('transcript');
@@ -590,6 +627,8 @@ export function DeskSession({
 
   const sendLabel = session.sendTarget ? `Send to ${session.sendTarget.name}` : 'Send the outcome';
   const writing = session.outcome.status === 'pending';
+  const separating = separation.isProcessing || session.diarizationRunning;
+  const busy = writing || transcription.isProcessing || separating;
   const markerCount = session.extras.markers.length;
 
   return (
@@ -639,10 +678,41 @@ export function DeskSession({
             <span className="max-w-[180px] truncate">{sendLabel}</span>
           </button>
           <DeskExportPopover meetingId={meetingId} open={exportOpen} onOpenChange={setExportOpen} />
+          <DeskSessionMore
+            meetingId={meetingId}
+            folderPath={session.folderPath}
+            open={moreOpen}
+            onOpenChange={setMoreOpen}
+            busy={busy}
+            onWriteAgain={writeOutcome}
+            onTranscribeAgain={() => {
+              audio.pause();
+              setTranscribeAgainOpen(true);
+            }}
+            onSeparateAgain={separation.rerun}
+          />
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pt-[62px]">
+        {transcription.isProcessing && (
+          <Banner>
+            <span className="flex-1">
+              Transcribing again on this {deviceWordNow()}
+              {transcription.progress
+                ? ` — ${transcription.progress.stage} · ${Math.round(transcription.progress.progress_percentage)}%`
+                : '…'}
+            </span>
+            <button
+              type="button"
+              onClick={transcription.cancel}
+              className="shrink-0 text-[13.5px] font-semibold text-accent hover:text-ink"
+            >
+              Cancel
+            </button>
+          </Banner>
+        )}
+        {separating && !transcription.isProcessing && <Banner>Separating speakers from the recording…</Banner>}
         {writing && (
           <div className="mx-[26px] mt-5 flex items-center gap-3 rounded-[13px] border-[0.5px] border-accent/[0.28] bg-accent/10 px-4 py-[13px] animate-in fade-in duration-300">
             <span
@@ -706,6 +776,11 @@ export function DeskSession({
           setSend(null);
           setExportOpen(true);
         }}
+      />
+      <DeskTranscribeAgainDialog
+        open={transcribeAgainOpen}
+        onClose={() => setTranscribeAgainOpen(false)}
+        onStart={transcription.start}
       />
       <IosEditLineSheet
         target={editing}

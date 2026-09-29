@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TimelineSession } from '@/lib/timeline';
 import type { ConsentRecord, Gap, TypedNote } from '@/lib/recordingSession';
+import { resolveSummaryLanguage } from '@/lib/summary-language-preferences';
 
 export interface Tag {
   name: string;
@@ -41,6 +42,8 @@ export interface SessionView {
   speakers: { id: string; name: string }[];
   audioPath: string | null;
   audioBytes: number | null;
+  folderPath: string | null;
+  diarizationRunning: boolean;
 }
 
 export interface Destination {
@@ -85,7 +88,20 @@ export const sessionService = {
     invoke<Tag | null>('api_set_meeting_tag', { meetingId, tag }),
   markOpened: (meetingId: string) => invoke<void>('api_mark_meeting_opened', { meetingId }),
   deleteMeeting: (meetingId: string) => invoke('api_delete_meeting', { meetingId }),
-  writeOutcome: (meetingId: string) => invoke('api_write_outcome', { meetingId }),
+  /** Writes (or rewrites) the outcome in the meeting's summary language. */
+  writeOutcome: async (meetingId: string) => {
+    let summaryLanguage: string | null = null;
+    try {
+      const session = await invoke<SessionView>('api_get_session', { meetingId });
+      summaryLanguage = await resolveSummaryLanguage(
+        meetingId,
+        session.lines.map((l) => l.text),
+      );
+    } catch (err) {
+      console.warn('Summary language unavailable; the model follows the transcript:', err);
+    }
+    return invoke('api_write_outcome', { meetingId, summaryLanguage });
+  },
   addNote: (meetingId: string, text: string) => invoke<TypedNote>('api_add_session_note', { meetingId, text }),
   /** A single-line correction (overlay). `speakerId` overrides only this line. */
   editLine: (meetingId: string, lineId: string, text: string | null, speakerId: string | null) =>

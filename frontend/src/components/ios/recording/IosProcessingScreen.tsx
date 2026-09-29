@@ -52,7 +52,7 @@ export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
     setError(null);
     requesting.current = true;
     try {
-      await invoke('api_write_outcome', { meetingId });
+      await sessionService.writeOutcome(meetingId);
     } catch (e) {
       setOutcome('failed');
       setError(e instanceof Error ? e.message : String(e));
