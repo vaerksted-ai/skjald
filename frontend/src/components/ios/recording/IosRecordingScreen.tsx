@@ -7,6 +7,7 @@ import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateCon
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { languageName } from '@/components/TranscriptionLanguageSelector';
 import { consentWordingFor, deviceRegion } from '@/lib/consentWording';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
@@ -69,6 +70,7 @@ export function IosRecordingScreen() {
   const { selectedLanguage } = useConfig();
   const { isPausing, isResuming, isStopping, pauseRecording, resumeRecording, stopRecording, discardRecording } =
     useGlobalRecordingControls();
+  const drain = useTranscriptionDrain();
   const session = useRecordingSession();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
 
@@ -88,7 +90,11 @@ export function IosRecordingScreen() {
         savedSeconds={seconds}
         title={meetingTitle || 'New session'}
         steps={[
-          { label: 'Transcribed on device', state: 'busy' },
+          {
+            label: 'Transcribed on device',
+            meta: drain.active && drain.completed !== null && drain.total > 0 ? `${drain.completed} of ${drain.total}` : undefined,
+            state: 'busy',
+          },
           {
             label: 'Writing the outcome',
             meta: `${session.markers.length} ${session.markers.length === 1 ? 'marker' : 'markers'}`,
@@ -97,6 +103,11 @@ export function IosRecordingScreen() {
           { label: 'Ready to send', meta: 'waits for you', state: 'wait' },
         ]}
         note={processingNote(seconds * (120 / (48 * 60)))}
+        secondaryAction={
+          drain.active && drain.total > 0 && !drain.skipping
+            ? { label: 'Skip transcription', onClick: drain.skip }
+            : undefined
+        }
       />
     );
   }

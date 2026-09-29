@@ -47,10 +47,12 @@ pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'st
     }
 }
 
-/// Recommends a transcript engine (provider, model) for the system this binary is running on,
-/// using `WhisperCompiledBackend` (the same compiled-backend signal the Whisper engine itself
-/// uses to decide `use_gpu`) so the recommendation matches whichever GPU backend
-/// (Metal/CUDA/Vulkan/HipBlas) this build actually shipped with, not just CUDA.
+/// Recommends a transcript engine (provider, model) for the system this binary is running on.
+///
+/// GPU availability comes from `whisper_gpu_usable`, which is the same decision the Whisper
+/// engine makes for `use_gpu`: the compiled backend (Metal/CUDA/Vulkan/HipBlas) *and* the
+/// hardware. The build alone is not enough: every macOS build is a Metal build, but an Intel
+/// Mac has no GPU Whisper can use and runs large-v3-turbo at ~35 s per chunk.
 ///
 /// iOS is Metal-accelerated like macOS, so Whisper runs fine there - but Parakeet is the
 /// better default on-device: it's a fraction of the download size and faster on battery,
@@ -61,9 +63,7 @@ pub fn recommend_transcript_engine_for_current_system() -> (&'static str, &'stat
         return ("parakeet", DEFAULT_PARAKEET_MODEL);
     }
 
-    use crate::whisper_engine::WhisperCompiledBackend;
-    let gpu_accelerated = WhisperCompiledBackend::current() != WhisperCompiledBackend::Cpu;
-    recommend_transcript_engine(gpu_accelerated)
+    recommend_transcript_engine(crate::whisper_engine::whisper_gpu_usable())
 }
 
 #[cfg(test)]

@@ -7,6 +7,8 @@ import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateCon
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
+import { DeskSavingView } from './DeskSavingView';
 import { deviceKindNow, hearsSystemAudioNow } from '@/hooks/usePlatform';
 import { languageName } from '@/components/TranscriptionLanguageSelector';
 import { consentWordingFor, deviceRegion } from '@/lib/consentWording';
@@ -33,9 +35,10 @@ const SAVING_STATES = new Set<RecordingStatus>([
  */
 export function DeskRecordingScreen() {
   const { status, isRecording, isPaused, activeDuration } = useRecordingState();
-  const { transcripts } = useTranscripts();
+  const { transcripts, meetingTitle } = useTranscripts();
   const { selectedLanguage } = useConfig();
   const { stopRecording, discardRecording } = useGlobalRecordingControls();
+  const drain = useTranscriptionDrain();
   const session = useRecordingSession();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
   const [justMarkedAt, setJustMarkedAt] = useState<number | null>(null);
@@ -82,6 +85,21 @@ export function DeskRecordingScreen() {
     recordingSession.addNote(seconds, note.trim());
     setNote('');
   };
+
+  // After Stop: a screen about finishing, not a frozen recording screen.
+  if (saving) {
+    return (
+      <DeskSavingView
+        status={status}
+        title={meetingTitle || 'New session'}
+        seconds={seconds}
+        markers={session.markers}
+        notes={session.notes}
+        transcripts={transcripts}
+        drain={drain}
+      />
+    );
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-[26px] overflow-y-auto bg-surface p-[60px] animate-in fade-in duration-300">

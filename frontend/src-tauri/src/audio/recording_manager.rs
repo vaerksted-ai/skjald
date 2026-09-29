@@ -201,6 +201,18 @@ pub struct RecordingManager {
     // `Some` only for an active online-meeting recording. Awaited in `stop_recording`
     // so both WAV files are guaranteed finalized on disk before this call returns.
     transient_writer_handles: Option<(JoinHandle<Result<()>>, JoinHandle<Result<()>>)>,
+    // Durations captured the moment streams are stopped. `RecordingState::cleanup()` clears
+    // its start time, so anything asked afterwards (the saved metadata, the analytics
+    // event) would otherwise see `None` / 0.
+    final_durations: Option<FinalDurations>,
+}
+
+/// Wall-clock, active (pause-free) and paused seconds of a finished recording.
+#[derive(Debug, Clone, Copy)]
+struct FinalDurations {
+    total: f64,
+    active: f64,
+    paused: f64,
 }
 
 // SAFETY: RecordingManager contains types that we've marked as Send
@@ -223,6 +235,7 @@ impl RecordingManager {
             device_event_receiver: Some(device_event_receiver),
             app_data_dir: None,
             transient_writer_handles: None,
+            final_durations: None,
         }
     }
 
@@ -419,6 +432,26 @@ impl RecordingManager {
     pub async fn stop_streams_and_force_flush(&mut self) -> Result<()> {
         info!("🚀 Stopping recording streams with IMMEDIATE pipeline flush");
 
+        // Capture durations and the end time now: everything below (device monitor,
+        // flush, and the transcription drain the caller does next) can take a while and
+        // must not count towards the meeting, and `cleanup()` erases the start time.
+        if let (Some(total), Some(active)) = (
+            self.state.get_recording_duration(),
+            self.state.get_active_recording_duration(),
+        ) {
+            let durations = FinalDurations {
+                total,
+                active,
+                paused: (total - active).max(0.0),
+            };
+            info!(
+                "Recording lasted {:.1}s ({:.1}s active, {:.1}s paused)",
+                durations.total, durations.active, durations.paused
+            );
+            self.final_durations = Some(durations);
+        }
+        self.recording_saver.mark_stopped();
+
         // CRITICAL: Stop device monitor FIRST to prevent continuous WASAPI polling on Windows
         // This fixes the slow shutdown issue where device enumeration runs for 90+ seconds
         if let Some(ref mut monitor) = self.device_monitor {
@@ -457,9 +490,13 @@ impl RecordingManager {
     pub async fn save_recording_only<R: tauri::Runtime>(&mut self, app: &tauri::AppHandle<R>) -> Result<()> {
         debug!("Saving recording with transcript chunks");
 
-        // Get actual recording duration from state
-        let recording_duration = self.state.get_active_recording_duration();
-        info!("Recording duration from state: {:?}s", recording_duration);
+        // Active recording duration. The state's own start time is already gone by now
+        // (`cleanup()` ran when the streams stopped), so this reads the value captured then.
+        let recording_duration = self.get_active_recording_duration();
+        match recording_duration {
+            Some(seconds) => info!("Recording duration: {:.1}s active", seconds),
+            None => warn!("Recording duration unavailable; metadata will fall back to the last transcript segment"),
+        }
 
         // Save the recording with actual duration
         match self.recording_saver.stop_and_save(app, recording_duration).await {
@@ -557,17 +594,24 @@ impl RecordingManager {
 
     /// Get recording duration
     pub fn get_recording_duration(&self) -> Option<f64> {
-        self.state.get_recording_duration()
+        self.state
+            .get_recording_duration()
+            .or_else(|| self.final_durations.map(|d| d.total))
     }
 
     /// Get active recording duration (excluding pauses)
     pub fn get_active_recording_duration(&self) -> Option<f64> {
-        self.state.get_active_recording_duration()
+        self.state
+            .get_active_recording_duration()
+            .or_else(|| self.final_durations.map(|d| d.active))
     }
 
     /// Get total pause duration
     pub fn get_total_pause_duration(&self) -> f64 {
-        self.state.get_total_pause_duration()
+        match self.final_durations {
+            Some(d) => d.paused,
+            None => self.state.get_total_pause_duration(),
+        }
     }
 
     /// Get current pause duration if paused
@@ -746,5 +790,30 @@ mod wake_tests {
         // Nonexistent device name fails at the `find` step — no audio hardware needed.
         // Asserts the wake is non-fatal (returns Err, does not panic).
         assert!(wake_audio_connection_sync("__no_such_device__").is_err());
+    }
+}
+
+#[cfg(test)]
+mod final_duration_tests {
+    use super::*;
+
+    // `RecordingState::cleanup()` clears the start time when the streams stop, so what the
+    // manager reports afterwards (saved metadata, analytics) must come from the values it
+    // captured at that moment.
+    #[test]
+    fn durations_survive_the_state_cleanup() {
+        let mut manager = RecordingManager::new();
+        manager.state.start_recording().unwrap();
+        assert!(manager.get_recording_duration().is_some());
+        assert_eq!(manager.get_total_pause_duration(), 0.0);
+
+        manager.state.cleanup();
+        assert_eq!(manager.get_recording_duration(), None);
+        assert_eq!(manager.get_active_recording_duration(), None);
+
+        manager.final_durations = Some(FinalDurations { total: 79.0, active: 12.6, paused: 66.4 });
+        assert_eq!(manager.get_recording_duration(), Some(79.0));
+        assert_eq!(manager.get_active_recording_duration(), Some(12.6));
+        assert_eq!(manager.get_total_pause_duration(), 66.4);
     }
 }

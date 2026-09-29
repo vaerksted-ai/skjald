@@ -5,7 +5,10 @@ use log::info;
 /// Hardware capabilities for audio processing optimization
 #[derive(Debug, Clone, PartialEq)]
 pub struct HardwareProfile {
+    /// Logical cores (hyper-threads included).
     pub cpu_cores: u8,
+    /// Physical cores: what CPU inference actually scales with.
+    pub physical_cores: u8,
     pub has_gpu_acceleration: bool,
     pub gpu_type: GpuType,
     pub memory_gb: u8,
@@ -61,12 +64,14 @@ impl HardwareProfile {
     /// Perform hardware detection
     fn detect_hardware() -> HardwareProfile {
         let cpu_cores = Self::detect_cpu_cores();
+        let physical_cores = Self::detect_physical_cores(cpu_cores);
         let (has_gpu_acceleration, gpu_type) = Self::detect_gpu();
         let memory_gb = Self::detect_memory_gb();
         let performance_tier = Self::calculate_performance_tier(cpu_cores, &gpu_type, memory_gb);
 
         HardwareProfile {
             cpu_cores,
+            physical_cores,
             has_gpu_acceleration,
             gpu_type,
             memory_gb,
@@ -79,6 +84,15 @@ impl HardwareProfile {
         std::thread::available_parallelism()
             .map(|n| n.get().min(255) as u8)
             .unwrap_or(4) // Default to 4 cores
+    }
+
+    /// Detect physical cores, falling back to the logical count when the OS won't say
+    fn detect_physical_cores(logical: u8) -> u8 {
+        sysinfo::System::new()
+            .physical_core_count()
+            .map(|n| n.clamp(1, 255) as u8)
+            .unwrap_or(logical)
+            .min(logical)
     }
 
     /// Detect GPU acceleration capabilities
@@ -105,15 +119,25 @@ impl HardwareProfile {
         (false, GpuType::None)
     }
 
-    /// Detect available system memory in GB
+    /// Detect installed system memory in GB (`MEMORY_GB` overrides the OS value)
     fn detect_memory_gb() -> u8 {
-        // Simple memory detection - could be enhanced with system-specific calls
-        match std::env::var("MEMORY_GB") {
-            Ok(mem_str) => mem_str.parse().unwrap_or(8),
-            Err(_) => {
-                // Default estimates based on common configurations
-                8 // Conservative default
-            }
+        if let Some(gb) = std::env::var("MEMORY_GB").ok().and_then(|v| v.parse().ok()) {
+            return gb;
+        }
+
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        Self::memory_gb_from_bytes(sys.total_memory())
+    }
+
+    /// Round to the nearest GB: a "16 GB" machine often reports 15.9 GiB, which would
+    /// otherwise floor to 15 and miss every `>= 16` threshold.
+    fn memory_gb_from_bytes(bytes: u64) -> u8 {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        match (bytes + GIB / 2) / GIB {
+            // sysinfo returns 0 when it cannot read memory; assume a modest machine
+            0 => 8,
+            gb => gb.min(255) as u8,
         }
     }
 
@@ -201,6 +225,19 @@ impl HardwareProfile {
         system_root.join("System32").join("vulkan-1.dll").is_file()
     }
 
+    /// Threads for Whisper inference. On the CPU the encoder scales with physical cores, so
+    /// use them, leaving one for audio capture, VAD and the UI (whisper's own default is
+    /// 4, which leaves half of an 8-core machine idle). With a GPU doing the work a few
+    /// threads are plenty.
+    pub fn whisper_threads(&self) -> usize {
+        let physical = self.physical_cores as usize;
+        if self.has_gpu_acceleration {
+            physical.clamp(2, 4)
+        } else {
+            physical.saturating_sub(1).clamp(2, 8)
+        }
+    }
+
     /// Generate adaptive Whisper configuration based on hardware
     pub fn get_whisper_config(&self) -> AdaptiveWhisperConfig {
         // Windows-specific override: Always use beam size 2 for stability
@@ -210,7 +247,7 @@ impl HardwareProfile {
                 beam_size: 2,
                 temperature: 0.2,
                 use_gpu: self.has_gpu_acceleration,
-                max_threads: Some(self.cpu_cores.min(8) as usize),
+                max_threads: Some(self.whisper_threads()),
                 chunk_size_preference: ChunkSizePreference::Balanced,
             };
         }
@@ -223,28 +260,28 @@ impl HardwareProfile {
                     beam_size: 5,  // Maximum quality
                     temperature: 0.1,
                     use_gpu: self.has_gpu_acceleration,
-                    max_threads: Some(self.cpu_cores.min(8) as usize),
+                    max_threads: Some(self.whisper_threads()),
                     chunk_size_preference: ChunkSizePreference::Quality,
                 },
                 PerformanceTier::High => AdaptiveWhisperConfig {
                     beam_size: 3,  // High quality
                     temperature: 0.2,
                     use_gpu: self.has_gpu_acceleration,
-                    max_threads: Some(self.cpu_cores.min(6) as usize),
+                    max_threads: Some(self.whisper_threads()),
                     chunk_size_preference: ChunkSizePreference::Balanced,
                 },
                 PerformanceTier::Medium => AdaptiveWhisperConfig {
                     beam_size: 2,  // Balanced
                     temperature: 0.3,
                     use_gpu: self.has_gpu_acceleration,
-                    max_threads: Some(self.cpu_cores.min(4) as usize),
+                    max_threads: Some(self.whisper_threads()),
                     chunk_size_preference: ChunkSizePreference::Balanced,
                 },
                 PerformanceTier::Low => AdaptiveWhisperConfig {
                     beam_size: 1,  // Fast processing
                     temperature: 0.4,
                     use_gpu: false, // Force CPU to avoid GPU overhead on weak hardware
-                    max_threads: Some(2),
+                    max_threads: Some(self.whisper_threads()),
                     chunk_size_preference: ChunkSizePreference::Fast,
                 },
             }
@@ -323,5 +360,48 @@ mod tests {
         let temp_dir = tempfile::tempdir().unwrap();
 
         assert!(!HardwareProfile::has_windows_vulkan_loader(temp_dir.path()));
+    }
+
+    fn profile(physical_cores: u8, has_gpu_acceleration: bool) -> HardwareProfile {
+        HardwareProfile {
+            cpu_cores: physical_cores * 2,
+            physical_cores,
+            has_gpu_acceleration,
+            gpu_type: if has_gpu_acceleration { GpuType::Metal } else { GpuType::None },
+            memory_gb: 16,
+            performance_tier: PerformanceTier::Medium,
+        }
+    }
+
+    #[test]
+    fn cpu_inference_uses_physical_cores_minus_one() {
+        assert_eq!(profile(8, false).whisper_threads(), 7);
+        assert_eq!(profile(16, false).whisper_threads(), 8);
+        assert_eq!(profile(2, false).whisper_threads(), 2);
+        assert_eq!(profile(1, false).whisper_threads(), 2);
+    }
+
+    #[test]
+    fn gpu_inference_needs_only_a_few_threads() {
+        assert_eq!(profile(8, true).whisper_threads(), 4);
+        assert_eq!(profile(2, true).whisper_threads(), 2);
+    }
+
+    #[test]
+    fn memory_is_rounded_to_the_nearest_gb() {
+        const GIB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(HardwareProfile::memory_gb_from_bytes(64 * GIB), 64);
+        assert_eq!(HardwareProfile::memory_gb_from_bytes(16 * GIB - GIB / 10), 16);
+        assert_eq!(HardwareProfile::memory_gb_from_bytes(0), 8);
+        assert_eq!(HardwareProfile::memory_gb_from_bytes(4096 * GIB), 255);
+    }
+
+    #[test]
+    fn a_big_cpu_only_machine_is_not_low_tier() {
+        // The i9-9880H / 64 GB Mac from the field report: no usable GPU, but plenty of CPU.
+        assert_eq!(
+            HardwareProfile::calculate_performance_tier(16, &GpuType::None, 64),
+            PerformanceTier::Medium
+        );
     }
 }

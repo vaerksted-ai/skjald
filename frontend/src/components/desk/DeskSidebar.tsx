@@ -458,7 +458,20 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
       <div
         className={`border-t-[0.5px] border-ink/[0.12] px-3.5 pt-3 ${kind === 'ipad' ? 'pb-[26px]' : 'pb-3.5'}`}
       >
-        {isRecording ? (
+        {[RecordingStatus.STOPPING, RecordingStatus.PROCESSING_TRANSCRIPTS, RecordingStatus.SAVING].includes(status) ? (
+          // After Stop: nothing to pause or stop any more; the detail pane shows the steps.
+          <button
+            type="button"
+            onClick={() => router.push('/')}
+            className="flex w-full items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
+          >
+            <span
+              aria-hidden
+              className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-[2.2px] border-accent border-r-transparent motion-reduce:animate-none"
+            />
+            <span className="flex-1 text-[14px] font-semibold text-ink">Saving the session…</span>
+          </button>
+        ) : isRecording ? (
           <div className="flex items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-[9px] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
             {/* The timer leads back to the recording view from a session or Settings. */}
             <button

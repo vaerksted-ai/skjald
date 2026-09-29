@@ -8,6 +8,7 @@
 
 use std::path::{PathBuf};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{watch, Mutex, RwLock};
@@ -70,6 +71,12 @@ pub enum CancelDownloadOutcome {
 }
 
 const CANCEL_DOWNLOAD_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// whisper.cpp abort callback: `user_data` is the `AtomicBool` behind the `Arc` the caller
+/// keeps alive for the whole `state.full` call.
+unsafe extern "C" fn abort_requested(user_data: *mut std::ffi::c_void) -> bool {
+    (*(user_data as *const AtomicBool)).load(Ordering::Relaxed)
+}
 
 pub struct WhisperEngine {
     models_dir: PathBuf,
@@ -555,6 +562,24 @@ impl WhisperEngine {
     
     /// Transcribe audio with streaming support for partial results and adaptive quality
     pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<(String, f32, bool)> {
+        self.transcribe_audio_with_confidence_abortable(audio_data, language, initial_prompt, None).await
+    }
+
+    /// Like `transcribe_audio_with_confidence`, but stops as soon as `abort` is set: whisper
+    /// polls it between ggml graph computations, so an encode that would take 30 s ends within
+    /// a moment. An aborted call returns `Ok` with empty text rather than an error.
+    pub async fn transcribe_audio_with_confidence_abortable(
+        &self,
+        audio_data: Vec<f32>,
+        language: Option<String>,
+        initial_prompt: Option<String>,
+        abort: Option<Arc<AtomicBool>>,
+    ) -> Result<(String, f32, bool)> {
+        let aborted = || abort.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed));
+        if aborted() {
+            return Ok((String::new(), 0.0, true));
+        }
+
         let ctx_lock = self.current_context.read().await;
         let ctx = ctx_lock.as_ref()
             .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
@@ -611,10 +636,20 @@ impl WhisperEngine {
         params.set_max_len(200);
         params.set_single_segment(false);
 
-        // Set thread count based on hardware (if supported by whisper.cpp)
-        if let Some(_max_threads) = adaptive_config.max_threads {
-            // Note: whisper.cpp may or may not expose thread control through params
-            // Removed debug log to reduce I/O overhead in transcription hot path
+        // Without this whisper.cpp uses min(4, cores), which leaves half of an 8-core CPU idle
+        // when there is no GPU to do the work.
+        if let Some(max_threads) = adaptive_config.max_threads {
+            params.set_n_threads(max_threads as i32);
+        }
+
+        // `abort_flag` must outlive `state.full` below: whisper reads it through a raw pointer.
+        // (whisper-rs 0.13's `set_abort_callback_safe` reads its closure back as the wrong type,
+        // so this uses the raw API.)
+        if let Some(flag) = abort.as_ref() {
+            unsafe {
+                params.set_abort_callback(Some(abort_requested));
+                params.set_abort_callback_user_data(Arc::as_ptr(flag) as *mut std::ffi::c_void);
+            }
         }
 
         let duration_seconds = audio_data.len() as f64 / 16000.0;
@@ -626,7 +661,12 @@ impl WhisperEngine {
             // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
 
             let mut state = ctx.create_state()?;
-            state.full(params, &audio_data)?;
+            if let Err(e) = state.full(params, &audio_data) {
+                if aborted() {
+                    return Ok((String::new(), 0.0, true));
+                }
+                return Err(e.into());
+            }
             let num_segments = state.full_n_segments();
 
             (num_segments, state)
@@ -688,6 +728,10 @@ impl WhisperEngine {
             beam_size: adaptive_config.beam_size as i32,
             patience: 1.0
         });
+
+        if let Some(max_threads) = adaptive_config.max_threads {
+            params.set_n_threads(max_threads as i32);
+        }
 
         // Configure for good quality
         // If language is "auto" or None, use automatic language detection (pass None)

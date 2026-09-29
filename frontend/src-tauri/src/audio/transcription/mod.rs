@@ -20,6 +20,7 @@ pub use engine::{
 };
 pub use worker::{
     start_transcription_task,
+    skip_pending_transcription,
     reset_speech_detected_flag,
     TranscriptUpdate
 };

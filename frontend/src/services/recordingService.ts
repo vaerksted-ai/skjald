@@ -22,6 +22,17 @@ export interface RecordingStoppedPayload {
   meeting_name?: string;
 }
 
+export interface TranscriptionFallingBehindPayload {
+  provider: string;
+  model: string;
+  /** Chunks queued but not yet transcribed. */
+  backlog: number;
+  /** How long the backlog would take to clear at the measured speed. */
+  est_seconds: number;
+  /** A provider that would keep up on this machine, if the backend has one to suggest. */
+  suggest_provider: string | null;
+}
+
 // Bound the start invoke: > ~40s Bluetooth mic cold-start and ~90s worst-case
 // Windows device enumeration, but still finite so a hung native start settles
 // the UI into ERROR instead of an eternal STARTING spinner.
@@ -203,6 +214,20 @@ export class RecordingService {
    */
   async onSpeechDetected(callback: () => void): Promise<UnlistenFn> {
     return listen('speech-detected', callback);
+  }
+
+  /**
+   * Listen for transcription-falling-behind (live transcription can't keep up: the
+   * queued chunks would take more than ~30s to clear). Emitted at most once per recording.
+   * @param callback - Function to call with the model, backlog and estimated catch-up time
+   * @returns Promise that resolves to unlisten function
+   */
+  async onTranscriptionFallingBehind(
+    callback: (payload: TranscriptionFallingBehindPayload) => void
+  ): Promise<UnlistenFn> {
+    return listen<TranscriptionFallingBehindPayload>('transcription-falling-behind', (event) => {
+      callback(event.payload);
+    });
   }
 
   /**

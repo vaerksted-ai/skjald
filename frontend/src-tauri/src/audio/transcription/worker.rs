@@ -8,9 +8,11 @@ use crate::audio::AudioChunk;
 use crate::dictionary;
 use crate::state::AppState;
 use log::{error, info, warn};
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Once};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 // Sequence counter for transcript updates
@@ -23,6 +25,67 @@ static PARAKEET_PROMPT_UNSUPPORTED_WARNED: Once = Once::new();
 
 // Speech detection flag - reset per recording session
 static SPEECH_DETECTED_EMITTED: AtomicBool = AtomicBool::new(false);
+
+// ---- The drain: transcribing what is still queued once the recording has stopped ----
+//
+// Chunks are VAD speech bursts and whisper pads each one to a 30 s window, so on a machine
+// without a GPU every chunk costs about the same (~35 s for large-v3-turbo on an Intel Mac)
+// however short it is. Stop waits for the queue to empty, so these are shared with the
+// frontend: progress while it drains, and a way to give up on it.
+
+/// Set by `skip_pending_transcription`: stop transcribing what is queued. An `Arc` because
+/// whisper polls it through a raw pointer for the length of the encode it is aborting.
+static TRANSCRIPTION_SKIP: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
+/// The recording has stopped and no more chunks are coming; only then is there a drain to skip.
+static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
+static CHUNKS_QUEUED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
+static CHUNKS_COMPLETED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
+static CHUNKS_SKIPPED: AtomicU64 = AtomicU64::new(0);
+/// `transcription-falling-behind` is sent once per recording.
+static FALLING_BEHIND_WARNED: AtomicBool = AtomicBool::new(false);
+/// Queued speech that would take longer than this to transcribe means live transcription
+/// has stopped being live.
+const FALLING_BEHIND_SECS: f64 = 30.0;
+
+/// Stop transcribing the chunks still queued after a stop. The chunk in flight is aborted
+/// mid-encode, so the stop finishes within a second or two. Returns how many chunks were
+/// still unfinished, or an error while the recording is still running (skipping then would
+/// silently drop the live transcript).
+pub fn skip_pending_transcription() -> Result<u64, &'static str> {
+    if !DRAIN_STARTED.load(Ordering::SeqCst) {
+        return Err("The recording is still running; there is no transcription backlog to skip");
+    }
+    let pending = CHUNKS_QUEUED
+        .load(Ordering::SeqCst)
+        .saturating_sub(CHUNKS_COMPLETED.load(Ordering::SeqCst));
+    TRANSCRIPTION_SKIP.store(true, Ordering::SeqCst);
+    info!("⏭️ Skipping transcription of {} unfinished chunk(s)", pending);
+    Ok(pending)
+}
+
+fn emit_transcription_progress<R: Runtime>(
+    app: &AppHandle<R>,
+    worker_id: usize,
+    completed: u64,
+    queued: u64,
+    avg_chunk_ms: Option<u64>,
+) {
+    let progress_percentage = if queued > 0 {
+        (completed as f64 / queued as f64 * 100.0) as u32
+    } else {
+        100
+    };
+
+    let _ = app.emit("transcription-progress", serde_json::json!({
+        "worker_id": worker_id,
+        "chunks_completed": completed,
+        "chunks_queued": queued,
+        "progress_percentage": progress_percentage,
+        "message": format!("Worker {} processing... ({}/{})", worker_id, completed, queued),
+        "avg_chunk_ms": avg_chunk_ms,
+        "chunks_skipped": CHUNKS_SKIPPED.load(Ordering::SeqCst),
+    }));
+}
 
 /// Reset the speech detected flag for a new recording session
 pub fn reset_speech_detected_flag() {
@@ -62,6 +125,13 @@ pub fn start_transcription_task<R: Runtime>(
     tokio::spawn(async move {
         info!("🚀 Starting optimized parallel transcription task - guaranteeing zero chunk loss");
 
+        TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+        DRAIN_STARTED.store(false, Ordering::SeqCst);
+        CHUNKS_SKIPPED.store(0, Ordering::SeqCst);
+        FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
+        CHUNKS_QUEUED.store(0, Ordering::SeqCst);
+        CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
+
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
             Ok(engine) => engine,
@@ -83,8 +153,8 @@ pub fn start_transcription_task<R: Runtime>(
         let work_receiver = Arc::new(tokio::sync::Mutex::new(work_receiver));
 
         // Track completion: AtomicU64 for chunks queued, AtomicU64 for chunks completed
-        let chunks_queued = Arc::new(AtomicU64::new(0));
-        let chunks_completed = Arc::new(AtomicU64::new(0));
+        let chunks_queued = CHUNKS_QUEUED.clone();
+        let chunks_completed = CHUNKS_COMPLETED.clone();
         let input_finished = Arc::new(AtomicBool::new(false));
 
         // Shared-dictionary prompt: refreshed periodically (rather than once at task start)
@@ -150,6 +220,11 @@ pub fn start_transcription_task<R: Runtime>(
                     warn!("⚠️ Worker {} pre-validation: {} model not loaded - chunks may be skipped", worker_id, engine_name);
                 }
 
+                // Wall time spent on chunks that ran to completion, for the queue-drain estimate
+                let mut processing_ms_total: u64 = 0;
+                let mut chunks_timed: u64 = 0;
+                let abort_flag = TRANSCRIPTION_SKIP.clone();
+
                 loop {
                     // Try to get a chunk to process
                     let chunk = {
@@ -159,6 +234,20 @@ pub fn start_transcription_task<R: Runtime>(
 
                     match chunk {
                         Some(chunk) => {
+                            // "Skip transcription" was pressed: count the rest as done, untranscribed
+                            if abort_flag.load(Ordering::SeqCst) {
+                                CHUNKS_SKIPPED.fetch_add(1, Ordering::SeqCst);
+                                let completed = chunks_completed_clone.fetch_add(1, Ordering::SeqCst) + 1;
+                                emit_transcription_progress(
+                                    &app_clone,
+                                    worker_id,
+                                    completed,
+                                    chunks_queued_clone.load(Ordering::SeqCst),
+                                    (chunks_timed > 0).then(|| processing_ms_total / chunks_timed),
+                                );
+                                continue;
+                            }
+
                             // PERFORMANCE OPTIMIZATION: Reduce logging in hot path
                             // Only log every 10th chunk per worker to reduce I/O overhead
                             let should_log_this_chunk = chunk.chunk_id % 10 == 0;
@@ -185,14 +274,29 @@ pub fn start_transcription_task<R: Runtime>(
 
                             // Transcribe with provider-agnostic approach
                             let prompt_snapshot = initial_prompt_clone.read().await.clone();
-                            match transcribe_chunk_with_provider(
+                            let started = Instant::now();
+                            let outcome = transcribe_chunk_with_provider(
                                 &engine_clone,
                                 chunk,
                                 &app_clone,
                                 prompt_snapshot,
+                                abort_flag.clone(),
                             )
-                            .await
-                            {
+                            .await;
+                            let took_ms = started.elapsed().as_millis() as u64;
+
+                            if abort_flag.load(Ordering::SeqCst) {
+                                // Cut short by "skip": empty text means it never finished, and
+                                // says nothing about how fast this machine is.
+                                if matches!(&outcome, Ok((text, _, _)) if text.is_empty()) {
+                                    CHUNKS_SKIPPED.fetch_add(1, Ordering::SeqCst);
+                                }
+                            } else {
+                                processing_ms_total += took_ms;
+                                chunks_timed += 1;
+                            }
+
+                            match outcome {
                                 Ok((transcript, confidence_opt, is_partial)) => {
                                     let confidence_str = match confidence_opt {
                                         Some(c) => format!("{:.2}", c),
@@ -300,20 +404,37 @@ pub fn start_transcription_task<R: Runtime>(
                                 );
                             }
 
-                            // Emit progress event for frontend
-                            let progress_percentage = if queued > 0 {
-                                (completed as f64 / queued as f64 * 100.0) as u32
-                            } else {
-                                100
-                            };
+                            let avg_chunk_ms = (chunks_timed > 0).then(|| processing_ms_total / chunks_timed);
 
-                            let _ = app_clone.emit("transcription-progress", serde_json::json!({
-                                "worker_id": worker_id,
-                                "chunks_completed": completed,
-                                "chunks_queued": queued,
-                                "progress_percentage": progress_percentage,
-                                "message": format!("Worker {} processing... ({}/{})", worker_id, completed, queued)
-                            }));
+                            // Emit progress event for frontend
+                            emit_transcription_progress(&app_clone, worker_id, completed, queued, avg_chunk_ms);
+
+                            // Still recording, but the queue would take a long time to clear: tell the
+                            // user now rather than when Stop hangs.
+                            if !input_finished_clone.load(Ordering::SeqCst) && chunks_timed > 0 {
+                                let backlog = queued.saturating_sub(completed);
+                                let est_seconds = backlog as f64
+                                    * (processing_ms_total as f64 / chunks_timed as f64)
+                                    / 1000.0;
+                                if backlog >= 2
+                                    && est_seconds > FALLING_BEHIND_SECS
+                                    && !FALLING_BEHIND_WARNED.swap(true, Ordering::SeqCst)
+                                {
+                                    warn!(
+                                        "🐢 Transcription is falling behind: {} chunk(s) queued, ~{:.0}s to clear ({} '{}')",
+                                        backlog, est_seconds, engine_name, current_model
+                                    );
+                                    let _ = app_clone.emit("transcription-falling-behind", serde_json::json!({
+                                        "provider": engine_name,
+                                        "model": current_model,
+                                        "backlog": backlog,
+                                        "est_seconds": est_seconds.round() as u64,
+                                        // Parakeet stays fast on CPU-only machines, Whisper large models do not
+                                        "suggest_provider": matches!(engine_clone, TranscriptionEngine::Whisper(_))
+                                            .then_some("parakeet"),
+                                    }));
+                                }
+                            }
                         }
                         None => {
                             // No more chunks available
@@ -364,6 +485,7 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Signal that input is finished
         input_finished.store(true, Ordering::SeqCst);
+        DRAIN_STARTED.store(true, Ordering::SeqCst);
         drop(work_sender); // Close the channel to signal workers
 
         let total_chunks_queued = chunks_queued.load(Ordering::SeqCst);
@@ -437,6 +559,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     chunk: AudioChunk,
     app: &AppHandle<R>,
     initial_prompt: Option<String>,
+    abort: Arc<AtomicBool>,
 ) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
     // Convert to 16kHz mono for transcription
     let transcription_data = if chunk.sample_rate != 16000 {
@@ -477,7 +600,12 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             let language = crate::get_language_preference_internal();
 
             match whisper_engine
-                .transcribe_audio_with_confidence(speech_samples, language, initial_prompt)
+                .transcribe_audio_with_confidence_abortable(
+                    speech_samples,
+                    language,
+                    initial_prompt,
+                    Some(abort),
+                )
                 .await
             {
                 Ok((text, confidence, is_partial)) => {
@@ -649,5 +777,23 @@ fn format_recording_time(seconds: f64) -> String {
         fn drops_empty_and_whitespace_only() {
             assert!(!should_emit_transcript(""));
             assert!(!should_emit_transcript("   "));
+        }
+
+        #[test]
+        fn skip_is_refused_while_recording_and_counts_the_backlog_after_stop() {
+            // Statics are shared, and this is the only test that touches them.
+            DRAIN_STARTED.store(false, Ordering::SeqCst);
+            TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+            assert!(skip_pending_transcription().is_err());
+            assert!(!TRANSCRIPTION_SKIP.load(Ordering::SeqCst), "a refused skip must not drop the live transcript");
+
+            CHUNKS_QUEUED.store(5, Ordering::SeqCst);
+            CHUNKS_COMPLETED.store(2, Ordering::SeqCst);
+            DRAIN_STARTED.store(true, Ordering::SeqCst);
+            assert_eq!(skip_pending_transcription(), Ok(3));
+            assert!(TRANSCRIPTION_SKIP.load(Ordering::SeqCst));
+
+            TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+            DRAIN_STARTED.store(false, Ordering::SeqCst);
         }
     }

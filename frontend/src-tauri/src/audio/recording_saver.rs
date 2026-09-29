@@ -55,6 +55,9 @@ pub struct RecordingSaver {
     metadata: Option<MeetingMetadata>,
     transcript_segments: Arc<Mutex<Vec<TranscriptSegment>>>,
     is_saving: Arc<Mutex<bool>>,
+    // When the user stopped recording (RFC 3339). Stamped as soon as the streams stop, so
+    // `completed_at` doesn't include the time spent draining transcription and saving.
+    stopped_at: Option<String>,
 }
 
 impl RecordingSaver {
@@ -67,6 +70,14 @@ impl RecordingSaver {
             metadata: None,
             transcript_segments: Arc::new(Mutex::new(Vec::new())),
             is_saving: Arc::new(Mutex::new(false)),
+            stopped_at: None,
+        }
+    }
+
+    /// Record that the recording has just been stopped (first call wins).
+    pub fn mark_stopped(&mut self) {
+        if self.stopped_at.is_none() {
+            self.stopped_at = Some(chrono::Utc::now().to_rfc3339());
         }
     }
 
@@ -430,7 +441,11 @@ impl RecordingSaver {
         // Update metadata to completed status with actual recording duration
         if let (Some(folder), Some(mut metadata)) = (&self.meeting_folder, self.metadata.clone()) {
             metadata.status = "completed".to_string();
-            metadata.completed_at = Some(chrono::Utc::now().to_rfc3339());
+            metadata.completed_at = Some(
+                self.stopped_at
+                    .clone()
+                    .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+            );
 
             // Use actual recording duration from RecordingState (more accurate than transcript segments)
             // Falls back to last transcript segment if duration not provided
@@ -517,5 +532,24 @@ impl RecordingSaver {
 impl Default for RecordingSaver {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod stop_time_tests {
+    use super::RecordingSaver;
+
+    #[test]
+    fn the_first_stop_time_wins() {
+        let mut saver = RecordingSaver::new();
+        assert!(saver.stopped_at.is_none());
+
+        saver.mark_stopped();
+        let first = saver.stopped_at.clone();
+        assert!(first.is_some());
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        saver.mark_stopped();
+        assert_eq!(saver.stopped_at, first);
     }
 }

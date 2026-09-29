@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { recordingService } from '@/services/recordingService';
 import { recordingSession } from '@/lib/recordingSession';
 import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 
 /**
  * Recording state synchronized with backend
@@ -339,6 +340,57 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
       unlistenFailed?.();
       unlistenMicUnavailable?.();
       unlistenExhausted?.();
+    };
+  }, []);
+
+  /**
+   * Live transcription can't keep up. The backend emits `transcription-falling-behind`
+   * once per recording when the queued chunks would take over ~30s to clear, which on a
+   * machine without a usable GPU is what a large Whisper model does. Mounted here so the
+   * toast shows whichever page the user is on; it can't change the model mid-recording,
+   * so the action goes to the model settings for the next one.
+   */
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlistenBehind: (() => void) | undefined;
+
+    const setup = async () => {
+      try {
+        const fn = await recordingService.onTranscriptionFallingBehind(
+          ({ model, est_seconds, suggest_provider }) => {
+            console.warn('[RecordingStateContext] transcription-falling-behind →', model, est_seconds);
+            const catchUp = est_seconds >= 90 ? `${Math.round(est_seconds / 60)} min` : `${Math.round(est_seconds)}s`;
+            const hint = suggest_provider === 'parakeet' ? ' Parakeet keeps up on CPU-only machines.' : '';
+            toast.warning('Transcription is running behind', {
+              // Fixed id: the toast replaces itself instead of stacking if it fires again.
+              id: 'transcription-falling-behind',
+              description: `${model} is too heavy for this computer to keep up live. The queue needs about ${catchUp} to clear.${hint}`,
+              duration: 15000,
+              action: {
+                label: 'Change model',
+                onClick: () => routerRef.current.push('/settings/models'),
+              },
+            });
+          }
+        );
+        if (cancelled) { fn(); return; }
+        unlistenBehind = fn;
+      } catch (e) {
+        console.error('[RecordingStateContext] Failed to set up transcription-falling-behind listener:', e);
+      }
+    };
+
+    setup();
+
+    return () => {
+      cancelled = true;
+      unlistenBehind?.();
     };
   }, []);
 
