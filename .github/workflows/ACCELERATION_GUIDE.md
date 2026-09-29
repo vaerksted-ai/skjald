@@ -257,17 +257,18 @@ pnpm run tauri build
 
 ## Technical Details
 
-### Whisper.cpp Features
+### transcribe.cpp Features
 
-The `whisper-rs` crate (which wraps whisper.cpp) supports these features:
+Whisper runs on the `transcribe-cpp` crate (transcribe.cpp), and the app features map to it:
 
 ```toml
 [features]
-metal = ["whisper-rs/metal"]       # macOS Metal
-cuda = ["whisper-rs/cuda"]          # NVIDIA CUDA
-vulkan = ["whisper-rs/vulkan"]      # Cross-platform Vulkan
-hipblas = ["whisper-rs/hipblas"]    # AMD ROCm
-openblas = ["whisper-rs/openblas"]  # Optimized CPU BLAS
+metal = ["transcribe-cpp/metal"]    # macOS/iOS Metal
+cuda = ["transcribe-cpp/cuda"]      # NVIDIA CUDA
+vulkan = ["transcribe-cpp/vulkan"]  # Cross-platform Vulkan
+hipblas = ["transcribe-cpp/rocm"]   # AMD ROCm
+coreml = []                         # no-op, kept for script compatibility
+openblas = []                       # no-op, kept for script compatibility
 ```
 
 ### Why Not CUDA?

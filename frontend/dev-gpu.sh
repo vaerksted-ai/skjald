@@ -20,6 +20,8 @@ if [[ "$OSTYPE" == "linux-gnu"* ]]; then
     export CMAKE_CUDA_ARCHITECTURES=75
     export CMAKE_CUDA_STANDARD=17
     export CMAKE_POSITION_INDEPENDENT_CODE=ON
+    # transcribe-cpp-sys (Whisper) does not read CMAKE_* env vars; it takes configure args here.
+    export TRANSCRIBE_CMAKE_ARGS="${TRANSCRIBE_CMAKE_ARGS:--DCMAKE_CUDA_ARCHITECTURES=75}"
 fi
 
 # Detect OS

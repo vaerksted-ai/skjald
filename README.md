@@ -183,7 +183,7 @@ Capture microphone and system audio simultaneously with intelligent ducking and 
 
 Built-in support for hardware acceleration across platforms:
 
-- **macOS**: Apple Silicon (Metal) + CoreML
+- **macOS**: Apple Silicon (Metal)
 - **Windows/Linux**: NVIDIA (CUDA), AMD/Intel (Vulkan)
 
 Automatically enabled at build time - no configuration needed.

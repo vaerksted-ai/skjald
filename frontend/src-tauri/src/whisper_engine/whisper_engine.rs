@@ -1,16 +1,17 @@
 // Commit name to recover the serial whisper engine processing for smaller meetings [Slower processing but dooes not fail] - "before parallel processing implementation"
 
-// This is the only file in whisper_engine/ that imports whisper_rs directly (see
-// Cargo.toml's iOS target section for the un-gated build attempt and its caveats).
-// If whisper-rs turns out not to build for iOS, this file is the sole place that
-// needs a desktop/iOS-stub split, following the pattern already used in tray.rs and
-// dictation/text_insert.rs - no other file in this module touches whisper_rs.
+// This is the only file in whisper_engine/ that talks to the inference library
+// directly. Whisper runs on transcribe.cpp (the `transcribe-cpp` crate), not
+// whisper-rs: both vendor their own static ggml, so they cannot be linked into one
+// binary (duplicate `ggml_*` symbols), and transcribe.cpp is also what runs the
+// non-Whisper model families. It loads whisper.cpp's legacy `ggml-*.bin` files
+// directly, so already-downloaded models keep working.
 
 use std::path::{PathBuf};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::RwLock;
-use whisper_rs::{WhisperContext, WhisperContextParameters, FullParams, SamplingStrategy};
+use transcribe_cpp::{Backend, Model, ModelOptions, RunExtension, RunOptions, Task, TimestampKind, WhisperRunOptions};
 use serde::{Serialize, Deserialize};
 use anyhow::{Result, anyhow};
 use reqwest::Client;
@@ -41,7 +42,7 @@ pub struct ModelInfo {
 
 pub struct WhisperEngine {
     models_dir: PathBuf,
-    current_context: Arc<RwLock<Option<WhisperContext>>>,
+    current_context: Arc<RwLock<Option<Model>>>,
     current_model: Arc<RwLock<Option<String>>>,
     available_models: Arc<RwLock<HashMap<String, ModelInfo>>>,
     // State tracking for smart logging
@@ -53,6 +54,52 @@ pub struct WhisperEngine {
     cancel_download_flag: Arc<RwLock<Option<String>>>, // Model name being cancelled
     // Active downloads tracking to prevent concurrent downloads
     active_downloads: Arc<RwLock<HashSet<String>>>, // Set of models currently being downloaded
+}
+
+/// Build Whisper run options from the app's language setting.
+///
+/// `language`: `None`/`"auto"` autodetects, `"auto-translate"` autodetects and
+/// translates to English, anything else is an ISO language code.
+fn whisper_run_options(language: Option<&str>, initial_prompt: Option<&str>, temperature: f32) -> RunOptions {
+    let (language, task, target_language) = match language {
+        Some("auto") | None => (None, Task::Transcribe, None),
+        Some("auto-translate") => (None, Task::Translate, Some("en".to_string())),
+        Some(lang) => (Some(lang.to_string()), Task::Transcribe, None),
+    };
+
+    RunOptions {
+        task,
+        language,
+        target_language,
+        // Text only. Timestamp tokens let whisper skip a chunk ending in a lone
+        // timestamp, which discarded complete, valid transcriptions.
+        timestamps: TimestampKind::None,
+        family: Some(RunExtension::Whisper(WhisperRunOptions {
+            initial_prompt: initial_prompt.filter(|p| !p.is_empty()).map(str::to_string),
+            // Each VAD chunk is transcribed on its own; carrying decoder context
+            // across chunks feeds earlier hallucinations into later ones.
+            condition_on_prev_tokens: Some(false),
+            temperature: Some(temperature),
+            compression_ratio_thold: Some(2.4),
+            logprob_thold: Some(-1.0),
+            // 0.55 rather than whisper's 0.6/0.75: higher values rejected quiet speech.
+            no_speech_thold: Some(0.55),
+            max_initial_timestamp: Some(1.0),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }
+}
+
+/// Run one Whisper decode and return the non-empty segment texts in order.
+fn run_whisper(model: &Model, audio: &[f32], options: &RunOptions) -> Result<Vec<String>> {
+    let transcript = model.session()?.run(audio, options)?;
+    let segments: Vec<String> = if transcript.segments.is_empty() {
+        vec![transcript.text]
+    } else {
+        transcript.segments.into_iter().map(|s| s.text).collect()
+    };
+    Ok(segments.into_iter().filter(|s| !s.trim().is_empty()).collect())
 }
 
 impl WhisperEngine {
@@ -89,11 +136,11 @@ impl WhisperEngine {
     /// Create a new WhisperEngine with optional custom models directory
     /// If models_dir is None, uses default location (app data dir for production, local for dev)
     pub fn new_with_models_dir(models_dir: Option<PathBuf>) -> Result<Self> {
-        // PERFORMANCE: Suppress verbose whisper.cpp and Metal logs
-        // These C library logs bypass Rust logging and clutter output
-        // Set environment variables to reduce C library verbosity
-        std::env::set_var("GGML_METAL_LOG_LEVEL", "1"); // 0=off, 1=error, 2=warn, 3=info
-        std::env::set_var("WHISPER_LOG_LEVEL", "1");    // Reduce whisper.cpp verbosity
+        // Route transcribe.cpp and ggml diagnostics into the `log` crate (so RUST_LOG
+        // filters them) instead of letting them write straight to stderr. The native
+        // hook is process-global, so install it once.
+        static NATIVE_LOGGING: std::sync::Once = std::sync::Once::new();
+        NATIVE_LOGGING.call_once(transcribe_cpp::init_logging);
 
         let models_dir = if let Some(dir) = models_dir {
             // Use provided directory (for production with app_data_dir)
@@ -291,35 +338,25 @@ impl WhisperEngine {
                 let acceleration = whisper_context_acceleration_for(
                     WhisperCompiledBackend::current(),
                     hardware_profile.gpu_type,
-                    hardware_profile.performance_tier,
                 );
 
-                let context_param = WhisperContextParameters {
-                    use_gpu: acceleration.use_gpu,
-                    gpu_device: acceleration.gpu_device,
-                    flash_attn: acceleration.flash_attn,
+                // transcribe.cpp picks the device and its flash-attention policy itself;
+                // the only decision left to us is whether a GPU backend may be used at all.
+                let model_options = ModelOptions {
+                    backend: if acceleration.use_gpu { Backend::Auto } else { Backend::Cpu },
                     ..Default::default()
                 };
 
                 log::info!(
-                    "Whisper acceleration decision: compiled_backend={} runtime_detected_gpu={:?} use_gpu={} flash_attn={} gpu_device={}",
+                    "Whisper acceleration decision: compiled_backend={} runtime_detected_gpu={:?} use_gpu={}",
                     acceleration.compiled_backend.as_str(),
                     acceleration.runtime_detected_gpu,
                     acceleration.use_gpu,
-                    acceleration.flash_attn,
-                    acceleration.gpu_device,
                 );
 
-                // PERFORMANCE: Suppress verbose C library logs during model loading
-                // This hides the excessive Metal/GGML initialization logs in release builds
-                let ctx = {
-                    // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
-
-                    // Load whisper context with hardware-optimized parameters
-                    WhisperContext::new_with_params(&model_info.path.to_string_lossy(), context_param)
-                        .map_err(|e| anyhow!("Failed to load model {}: {}", model_name, e))?
-                    // Suppressor dropped here, stderr restored
-                };
+                let ctx = Model::load_with(&model_info.path, &model_options)
+                    .map_err(|e| anyhow!("Failed to load model {}: {}", model_name, e))?;
+                log::info!("Whisper model {} running on backend: {}", model_name, ctx.backend());
 
                 // Update current context and model
                 *self.current_context.write().await = Some(ctx);
@@ -328,9 +365,9 @@ impl WhisperEngine {
                 // Enhanced acceleration status reporting
                 let acceleration_status = acceleration.status_label();
 
-                log::info!("Successfully loaded model: {} with {} (Performance Tier: {:?}, Beam Size: {}, Threads: {:?})",
+                log::info!("Successfully loaded model: {} with {} (Performance Tier: {:?}, Threads: {:?})",
                           model_name, acceleration_status, hardware_profile.performance_tier,
-                          adaptive_config.beam_size, adaptive_config.max_threads);
+                          adaptive_config.max_threads);
                 Ok(())
             },
             ModelStatus::Missing => {
@@ -524,89 +561,18 @@ impl WhisperEngine {
         let ctx = ctx_lock.as_ref()
             .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
 
-        // Get adaptive configuration based on hardware
-        let hardware_profile = crate::audio::HardwareProfile::detect();
-        let adaptive_config = hardware_profile.get_whisper_config();
-
-        // ADAPTIVE parameters - optimized for current hardware
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: adaptive_config.beam_size as i32,
-            patience: 1.0
-        });
-
-        // Configure with adaptive settings
-        // If language is "auto" or None, use automatic language detection (pass None)
-        // If language is "auto-translate", enable translation to English
-        // Otherwise, use the specified language code
-        let (language_code, should_translate) = match language.as_deref() {
-            Some("auto") | None => (None, false),
-            Some("auto-translate") => (None, true),
-            Some(lang) => (Some(lang), false),
-        };
-        params.set_language(language_code);
-        params.set_translate(should_translate);
-        if let Some(p) = initial_prompt.as_deref().filter(|p| !p.is_empty()) {
-            params.set_initial_prompt(p);
-        }
-
-        // CRITICAL: Disable timestamp tokens to prevent whisper.cpp chunking heuristics
-        // The "single timestamp ending - skip entire chunk" optimization incorrectly discards
-        // complete, valid transcriptions. Disabling timestamps forces whisper to return ALL text.
-        params.set_no_timestamps(true);     // Prevent timestamp-based segment skipping
-        params.set_token_timestamps(true);  // Keep for any timestamp-aware features
-
-        // PERFORMANCE: Disable ALL whisper.cpp internal printing
-        // This reduces C library log spam significantly
-        params.set_print_special(false);      // Don't print special tokens
-        params.set_print_progress(false);     // Don't print progress
-        params.set_print_realtime(false);     // Don't print realtime info
-        params.set_print_timestamps(false);   // Don't print timestamps
-
-        // Additional suppression to reduce C library verbosity
-        params.set_suppress_blank(true);
-        params.set_suppress_non_speech_tokens(true);
-        params.set_temperature(adaptive_config.temperature);
-        params.set_max_initial_ts(1.0);
-        params.set_entropy_thold(2.4);
-        params.set_logprob_thold(-1.0);
-        // BALANCED FIX: Lowered from 0.75 to 0.55 to allow quiet speech detection
-        // Previous value was too aggressive and rejected valid quiet speech
-        // 0.55 is balanced - prevents hallucinations while preserving quiet speech
-        params.set_no_speech_thold(0.55);
-        params.set_max_len(200);
-        params.set_single_segment(false);
-
-        // Set thread count based on hardware (if supported by whisper.cpp)
-        if let Some(_max_threads) = adaptive_config.max_threads {
-            // Note: whisper.cpp may or may not expose thread control through params
-            // Removed debug log to reduce I/O overhead in transcription hot path
-        }
+        let adaptive_config = crate::audio::HardwareProfile::detect().get_whisper_config();
+        let options = whisper_run_options(language.as_deref(), initial_prompt.as_deref(), adaptive_config.temperature);
 
         let duration_seconds = audio_data.len() as f64 / 16000.0;
         let is_partial = duration_seconds < 15.0; // Consider chunks under 15s as partial
 
-        // PERFORMANCE: Suppress verbose C library logs during transcription
-        // This hides whisper_full_with_state debug logs and beam search details
-        let (num_segments, state) = {
-            // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
-
-            let mut state = ctx.create_state()?;
-            state.full(params, &audio_data)?;
-            let num_segments = state.full_n_segments();
-
-            (num_segments, state)
-            // Suppressor dropped here, stderr restored
-        };
+        let segments = run_whisper(ctx, &audio_data, &options)?;
         let mut result = String::new();
         let mut total_confidence = 0.0;
         let mut segment_count = 0;
 
-        let num_segments = num_segments?;
-        for i in 0..num_segments {
-            let segment_text = match state.full_get_segment_text_lossy(i) {
-                Ok(text) => text,
-                Err(_) => continue,
-            };
+        for segment_text in segments {
 
             // Calculate confidence based on segment length and duration (simplified approach)
             let segment_length = segment_text.len() as f32;
@@ -644,62 +610,8 @@ impl WhisperEngine {
         let ctx = ctx_lock.as_ref()
             .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
 
-        // Get adaptive configuration based on hardware
-        let hardware_profile = crate::audio::HardwareProfile::detect();
-        let adaptive_config = hardware_profile.get_whisper_config();
+        let options = whisper_run_options(language.as_deref(), initial_prompt.as_deref(), 0.3);
 
-        // ADAPTIVE parameters - optimized for current hardware
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: adaptive_config.beam_size as i32,
-            patience: 1.0
-        });
-
-        // Configure for good quality
-        // If language is "auto" or None, use automatic language detection (pass None)
-        // If language is "auto-translate", enable translation to English
-        // Otherwise, use the specified language code
-        let (language_code, should_translate) = match language.as_deref() {
-            Some("auto") | None => (None, false),
-            Some("auto-translate") => (None, true),
-            Some(lang) => (Some(lang), false),
-        };
-        params.set_language(language_code);
-        params.set_translate(should_translate);
-        if let Some(p) = initial_prompt.as_deref().filter(|p| !p.is_empty()) {
-            params.set_initial_prompt(p);
-        }
-
-        // CRITICAL: Disable timestamp tokens to prevent whisper.cpp chunking heuristics
-        // The "single timestamp ending - skip entire chunk" optimization incorrectly discards
-        // complete, valid transcriptions. Disabling timestamps forces whisper to return ALL text.
-        params.set_no_timestamps(true);     // Prevent timestamp-based segment skipping
-        params.set_token_timestamps(true);  // Keep for any timestamp-aware features
-
-        params.set_print_special(false);
-        params.set_print_progress(false);
-        params.set_print_realtime(false);
-        params.set_print_timestamps(false);
-
-        // BALANCED settings - good quality with reasonable speed
-        params.set_suppress_blank(true);
-        params.set_suppress_non_speech_tokens(true);
-        params.set_temperature(0.3);             // Lower than 0.4 for consistency, higher than 0.0 for quality
-        params.set_max_initial_ts(1.0);
-        params.set_entropy_thold(2.4);
-        params.set_logprob_thold(-1.0);
-        // BALANCED FIX: Lowered from 0.75 to 0.55 to allow quiet speech detection
-        // Previous value was too aggressive and rejected valid quiet speech
-        // 0.55 is balanced - prevents hallucinations while preserving quiet speech
-        params.set_no_speech_thold(0.55);
-
-        // Reasonable length limits
-        params.set_max_len(200);                 // Reasonable length
-        params.set_single_segment(false);        // Allow multiple segments for better accuracy
-
-        // Note: compression_ratio_threshold would be ideal but not available in current whisper-rs
-        // This would help detect repetitive outputs: params.set_compression_ratio_threshold(2.4);
-
-        // Duration-based optimization is handled by beam search parameters
         let duration_seconds = audio_data.len() as f64 / 16000.0; // Assuming 16kHz
         let is_short_audio = duration_seconds < 1.0;
 
@@ -748,11 +660,8 @@ impl WhisperEngine {
             log::info!("Starting transcription #{} of {} samples ({:.1}s duration)",
                       transcription_count, audio_data.len(), duration_seconds);
         }
-        let mut state = ctx.create_state()?;
-        state.full(params, &audio_data)?;
-
-        // Extract text with improved segment handling
-        let num_segments = state.full_n_segments()?;
+        let segments = run_whisper(ctx, &audio_data, &options)?;
+        let num_segments = segments.len();
 
         // Performance optimization: reduce segment completion logging
         // Only log for significant transcriptions to avoid I/O overhead
@@ -761,21 +670,10 @@ impl WhisperEngine {
         }
         let mut result = String::new();
 
-        for i in 0..num_segments {
-            let segment_text = match state.full_get_segment_text_lossy(i) {
-                Ok(text) => text,
-                Err(_) => continue,
-            };
-
-            let _start_time = state.full_get_segment_t0(i).unwrap_or(0);
-            let _end_time = state.full_get_segment_t1(i).unwrap_or(0);
-
-            // Performance optimization: remove per-segment debug logging
-            // This was causing significant I/O overhead during transcription
+        for (i, segment_text) in segments.iter().enumerate() {
             // Only log segments for very long audio (>30s) or when explicitly debugging
             if duration_seconds > 30.0 {
-                perf_trace!("Segment {} ({:.2}s-{:.2}s): '{}'",
-                           i, _start_time as f64 / 100.0, _end_time as f64 / 100.0, segment_text);
+                perf_trace!("Segment {}: '{}'", i, segment_text);
             }
 
             // Clean and append segment text
@@ -1145,5 +1043,84 @@ impl WhisperEngine {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn whisper_ext(options: &RunOptions) -> &WhisperRunOptions {
+        match options.family.as_ref() {
+            Some(RunExtension::Whisper(w)) => w,
+            other => panic!("expected a whisper run extension, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn run_options_map_language_setting() {
+        let auto = whisper_run_options(Some("auto"), None, 0.3);
+        assert_eq!(auto.language, None);
+        assert_eq!(auto.task, Task::Transcribe);
+        assert_eq!(whisper_run_options(None, None, 0.3).language, None);
+
+        let translate = whisper_run_options(Some("auto-translate"), None, 0.3);
+        assert_eq!(translate.language, None);
+        assert_eq!(translate.task, Task::Translate);
+        assert_eq!(translate.target_language.as_deref(), Some("en"));
+
+        let danish = whisper_run_options(Some("da"), None, 0.3);
+        assert_eq!(danish.language.as_deref(), Some("da"));
+        assert_eq!(danish.task, Task::Transcribe);
+        assert_eq!(danish.timestamps, TimestampKind::None);
+    }
+
+    #[test]
+    fn run_options_drop_empty_initial_prompt() {
+        assert_eq!(whisper_ext(&whisper_run_options(None, Some(""), 0.3)).initial_prompt, None);
+        assert_eq!(
+            whisper_ext(&whisper_run_options(None, Some("Skjald, Værksted"), 0.3)).initial_prompt.as_deref(),
+            Some("Skjald, Værksted")
+        );
+        assert_eq!(whisper_ext(&whisper_run_options(None, None, 0.7)).temperature, Some(0.7));
+    }
+
+    /// End-to-end decode against a real model file. Skipped unless
+    /// SKJALD_WHISPER_TEST_MODEL points at a `ggml-*.bin` (or Whisper GGUF), e.g.
+    ///
+    ///   SKJALD_WHISPER_TEST_MODEL=~/Library/Application\ Support/<app>/models/ggml-tiny.bin \
+    ///   SKJALD_WHISPER_TEST_WAV=/path/to/16khz-mono.wav \
+    ///   cargo test -p skjald --lib whisper_engine::whisper_engine::tests -- --nocapture
+    ///
+    /// Without SKJALD_WHISPER_TEST_WAV it decodes 3 s of silence and only checks
+    /// that the run completes.
+    #[test]
+    fn transcribes_with_local_model() {
+        let Ok(model_path) = std::env::var("SKJALD_WHISPER_TEST_MODEL") else {
+            eprintln!("SKIP: SKJALD_WHISPER_TEST_MODEL not set");
+            return;
+        };
+        let audio: Vec<f32> = match std::env::var("SKJALD_WHISPER_TEST_WAV") {
+            Ok(wav) => {
+                let mut reader = hound::WavReader::open(&wav).expect("open wav");
+                let spec = reader.spec();
+                assert_eq!((spec.sample_rate, spec.channels), (16000, 1), "wav must be 16 kHz mono");
+                match spec.sample_format {
+                    hound::SampleFormat::Int => reader
+                        .samples::<i16>()
+                        .map(|s| s.expect("sample") as f32 / 32768.0)
+                        .collect(),
+                    hound::SampleFormat::Float => reader.samples::<f32>().map(|s| s.expect("sample")).collect(),
+                }
+            }
+            Err(_) => vec![0.0; 16000 * 3],
+        };
+
+        let model = Model::load_with(&model_path, &ModelOptions::default()).expect("load model");
+        eprintln!("backend: {}, arch: {}", model.backend(), model.arch());
+        let language = std::env::var("SKJALD_WHISPER_TEST_LANGUAGE").ok();
+        let options = whisper_run_options(language.as_deref(), Some("Skjald"), 0.0);
+        let segments = run_whisper(&model, &audio, &options).expect("run");
+        eprintln!("segments: {:?}", segments);
     }
 }

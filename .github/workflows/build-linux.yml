@@ -48,8 +48,9 @@ concurrency:
 env:
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
-  WHISPER_NO_AVX: ON
-  WHISPER_NO_AVX2: ON
+  # Portable x86-64 release binaries: no -march=native, no AVX/AVX2 (SIGILL-safe on older
+  # CPUs). Read by transcribe-cpp-sys, which builds the ggml used for Whisper.
+  TRANSCRIBE_CMAKE_ARGS: -DTRANSCRIBE_X86_CONSERVATIVE=ON
 
 jobs:
   build-linux:

@@ -4,13 +4,15 @@ Skjald supports GPU acceleration for transcription, which can significantly impr
 
 ## Supported Backends
 
-Skjald uses the `whisper-rs` library, which supports several GPU acceleration backends:
+Skjald runs Whisper on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the `transcribe-cpp` crate), which supports these backends:
 
 *   **CUDA:** For NVIDIA GPUs.
-*   **Metal:** For Apple Silicon and modern Intel-based Macs.
-*   **Core ML:** An additional acceleration layer for Apple Silicon.
+*   **Metal:** For Apple Silicon and modern Intel-based Macs (and iOS).
 *   **Vulkan:** A cross-platform solution for modern AMD and Intel GPUs.
-*   **OpenBLAS:** A CPU-based optimization that can provide a significant speed-up over standard CPU processing.
+*   **ROCm:** For AMD GPUs on Linux (the `hipblas` feature).
+*   **CPU:** ggml's own optimized CPU kernels.
+
+The `coreml` and `openblas` features still exist so older scripts keep working, but they do nothing.
 
 ## Automatic GPU Detection
 
@@ -37,7 +39,7 @@ default = ["cuda"]
 
 # ... other features
 
-cuda = ["whisper-rs/cuda"]
+cuda = ["transcribe-cpp/cuda"]
 ```
 
 Then, you would build the application using the standard `pnpm tauri:build` command.

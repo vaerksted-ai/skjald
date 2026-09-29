@@ -12,8 +12,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Key Technology Stack
 - **Desktop App**: Tauri 2.x (Rust) + Next.js 14 + React 18
-- **Audio Processing**: Rust (cpal, whisper-rs, professional audio mixing)
-- **Transcription**: Whisper.cpp / whisper-rs and Parakeet paths in the Tauri app
+- **Audio Processing**: Rust (cpal, transcribe.cpp, professional audio mixing)
+- **Transcription**: Whisper via transcribe.cpp (`transcribe-cpp` crate, loads whisper.cpp `ggml-*.bin` files) and Parakeet (ONNX) paths in the Tauri app
 - **App API Surface**: Tauri commands and events, not a separate FastAPI service
 - **LLM Integration**: Ollama (local), Claude, Groq, OpenRouter
 
@@ -207,7 +207,7 @@ Use `-sdk iphoneos`, not `-destination`. And the "Build Rust Code" phase must be
 options socket. The phase only produces `libapp.a`, so pre-staging it changes nothing about
 the link itself. For anything other than link debugging, prefer `tauri ios build`.
 
-**What works on iOS**: microphone capture (cpal), Whisper with Metal + CoreML, Silero VAD,
+**What works on iOS**: microphone capture (cpal), Whisper with Metal, Silero VAD,
 Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 
 **What does not, and why** - these are platform limits, not unfinished work:
@@ -329,10 +329,18 @@ any submission.
   eleven non-primary names are now empty `!<arch>` archives instead.
 - **The deployment target is pinned to iOS 15.1**, not Tauri's 14.0 default: the bundled
   ONNX Runtime is built `minos 15.1`, and linking it at 14.0 warns on every member.
-- `whisper-rs-sys` does not declare `rerun-if-env-changed` for `IPHONEOS_DEPLOYMENT_TARGET`,
-  so its cmake build keeps stale objects (targeting the SDK's 26.5) after the target
-  changes. `cargo clean -p whisper-rs-sys --target aarch64-apple-ios` to force it. Xcode
-  exports the variable itself, so this only bites hand-run cargo builds.
+- **Only one crate may vendor ggml.** Whisper runs on `transcribe-cpp` (transcribe.cpp), which
+  statically links its own ggml. Adding whisper-rs, llama-cpp-rs or any other crate that
+  vendors ggml *into the app binary* fails the link with hundreds of `duplicate symbol: ggml_*`
+  errors (verified on Linux; the same archives are linked on every platform). The
+  `llama-helper` sidecar is a separate process, so its ggml does not collide. New ggml model
+  families should go through transcribe.cpp.
+- The Whisper engine built on whisper-rs was verified on iOS; the transcribe.cpp replacement
+  has **not yet been built for iOS**. `transcribe-cpp-sys` treats `ios` as an Apple target and
+  enables Metal, but whether its CMake build picks the iOS sysroot correctly needs a real
+  `cargo build --target aarch64-apple-ios` on a Mac. If it keeps stale objects after
+  `IPHONEOS_DEPLOYMENT_TARGET` changes, `cargo clean -p transcribe-cpp-sys --target
+  aarch64-apple-ios`.
 - `build/ffmpeg.rs` verifies its download by **executing** it, which breaks any cross-compile
   where target arch differs from host arch. The sidecar is skipped entirely on iOS, so this
   is dormant there, but it remains a live bug for e.g. macOS-arm64 builds from an Intel Mac.
@@ -503,8 +511,9 @@ pub async fn load_model(&self, model_name: &str) -> Result<()> {
 ```
 
 **GPU Acceleration**:
-- **macOS**: Metal + CoreML (automatically enabled)
-- **Windows/Linux**: CUDA (NVIDIA), Vulkan (AMD/Intel), or CPU
+- **macOS / iOS**: Metal (automatically enabled). There is no CoreML encoder path: the
+  `coreml` and `openblas` Cargo features are kept only so existing scripts still run, and do nothing.
+- **Windows/Linux**: CUDA (NVIDIA), Vulkan (AMD/Intel), ROCm (`hipblas`), or CPU
 - Configure via Cargo features: `--features cuda`, `--features vulkan`
 
 ## Critical Development Patterns
@@ -641,7 +650,7 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
 
 ### macOS
 - **Audio Capture**: Uses ScreenCaptureKit for system audio (macOS 13+)
-- **GPU**: Metal + CoreML automatically enabled
+- **GPU**: Metal automatically enabled
 - **Permissions**: Requires microphone + screen recording permissions
 - **System Audio**: Requires virtual audio device (BlackHole) for system capture
 

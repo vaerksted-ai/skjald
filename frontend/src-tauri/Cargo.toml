@@ -20,18 +20,18 @@ name = "skjald-mcp"
 path = "src/bin/mcp_server.rs"
 
 
-# Hardware acceleration features for whisper-rs
+# Hardware acceleration features for the transcribe.cpp inference library (Whisper)
 # Cross-platform GPU acceleration with smart defaults
 #
 # BUILD INSTRUCTIONS:
 # ===================
-# macOS:     cargo build --release              (Metal GPU auto-enabledon)
+# macOS/iOS: cargo build --release              (Metal GPU, enabled by the target section below)
 #
-# Windows:   cargo build --release              (CPU with OpenBLAS)
+# Windows:   cargo build --release              (CPU)
 #            cargo build --release --features cuda    (NVIDIA GPU)
 #            cargo build --release --features vulkan  (AMD/Intel GPU)
 #
-# Linux:     cargo build --release              (CPU with OpenBLAS)
+# Linux:     cargo build --release              (CPU)
 #            cargo build --release --features cuda    (NVIDIA GPU)
 #            cargo build --release --features hipblas (AMD GPU with ROCm)
 #            cargo build --release --features vulkan  (Other GPUs)
@@ -47,15 +47,18 @@ default = ["platform-default"]  # Automatically enables best backend per platfor
 platform-default = []
 
 # Manual GPU acceleration options (for power users to override defaults)
-metal = ["whisper-rs/metal"]       # macOS: Apple Metal GPU (Auto-enabled on macOS)
-coreml = ["whisper-rs/coreml"]     # macOS: Apple CoreML acceleration
-cuda = ["whisper-rs/cuda"]         # Windows/Linux: NVIDIA CUDA GPU
-vulkan = ["whisper-rs/vulkan"]     # Windows/Linux: AMD/Intel Vulkan GPU
-hipblas = ["whisper-rs/hipblas"]   # Linux: AMD ROCm HIP
+metal = ["transcribe-cpp/metal"]   # macOS/iOS: Apple Metal GPU (always on for Apple targets)
+cuda = ["transcribe-cpp/cuda"]     # Windows/Linux: NVIDIA CUDA GPU
+vulkan = ["transcribe-cpp/vulkan"] # Windows/Linux: AMD/Intel Vulkan GPU
+hipblas = ["transcribe-cpp/rocm"]  # Linux: AMD ROCm HIP
+# No-ops kept so existing scripts (auto-detect-gpu.js picks `coreml` on Apple Silicon,
+# `openblas` on CPU-only machines) keep working. transcribe.cpp has no CoreML encoder
+# path; Metal covers Apple GPUs. Its CPU backend uses its own vendored BLAS kernels.
+coreml = []
 
 # CPU optimizations (fallback for systems without GPU)
-openblas = ["whisper-rs/openblas"] # Optimized BLAS (Auto-enabled on Windows/Linux)
-openmp = ["whisper-rs/openmp"]     # OpenMP parallel processing
+openblas = []                         # No-op, see `coreml` above
+openmp = ["transcribe-cpp/openmp"]    # OpenMP threadpool instead of ggml's native one
 
 [build-dependencies]
 tauri-build = { version = "2.3.0", features = [] }
@@ -111,9 +114,12 @@ ebur128 = "0.1"
 nnnoiseless = "0.5"
 
 # Speech recognition and async utilities
-# NOTE: whisper-rs is declared in platform-specific sections below (macOS/Windows/Linux/iOS)
-# to ensure correct GPU features are enabled per platform
 futures-util = "0.3"
+# Whisper inference (and the other ggml model families). Replaces whisper-rs: the two
+# vendor separate static copies of ggml and fail to link together (duplicate `ggml_*`
+# symbols). default-features = false keeps Metal off on non-Apple targets; the Apple
+# target sections below enable it.
+transcribe-cpp = { version = "0.2.4", default-features = false }
 silero_rs = { git = "https://github.com/emotechlab/silero-rs", rev = "26a6460", package = "silero" }
 
 # Parakeet (ONNX-based fast transcription) dependencies
@@ -222,9 +228,8 @@ futures-channel = "0.3.31"
 # Meeting detection: native macOS notification with Record/Ignore action buttons
 mac-notification-sys = "0.6"
 
-# PERFORMANCE: Enable Metal GPU + CoreML acceleration automatically on macOS
-# CoreML provides additional acceleration for Apple Silicon chips
-whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
+# PERFORMANCE: Enable Metal GPU acceleration automatically on macOS
+transcribe-cpp = { version = "0.2.4", default-features = false, features = ["metal"] }
 
 # Windows-specific dependencies
 # Default: CPU-only build (no BLAS)
@@ -233,7 +238,6 @@ whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 #   --features vulkan   (AMD/Intel GPUs)
 #   --features openblas (OpenBLAS optimization, requires BLAS_INCLUDE_DIRS)
 [target.'cfg(target_os = "windows")'.dependencies]
-whisper-rs = { version = "0.13.2", features = ["raw-api"] }
 futures-channel = "0.3.31"
 
 # Dictation HUD: apply WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW to the overlay window,
@@ -257,19 +261,13 @@ tauri-winrt-notification = "0.7"
 #   --features hipblas  (AMD ROCm)
 #   --features openblas (OpenBLAS optimization, requires BLAS_INCLUDE_DIRS)
 [target.'cfg(target_os = "linux")'.dependencies]
-whisper-rs = { version = "0.13.2", features = ["raw-api"] }
 futures-channel = "0.3.31"
 
 # iOS-specific dependencies.
-# Metal and CoreML are both native iOS frameworks (CoreML's primary use case is
-# on-device inference on iPhones), so this mirrors the macOS feature set above.
-# UNVERIFIED: whisper.cpp's build script has no documented iOS target support -
-# whether it correctly targets the iOS SDK/sysroot can only be confirmed by a
-# real `cargo check --target aarch64-apple-ios` on a Mac. If it doesn't compile,
-# whisper_engine.rs is the only file in whisper_engine/ that would need gating
-# (it's the sole file importing whisper_rs directly) - see comment there.
+# Metal is a native iOS framework; transcribe-cpp-sys treats `ios` as an Apple target
+# and forwards -DTRANSCRIBE_METAL=ON. UNVERIFIED on a real iOS build.
 [target.'cfg(target_os = "ios")'.dependencies]
-whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
+transcribe-cpp = { version = "0.2.4", default-features = false, features = ["metal"] }
 
 # Audio recording storage: AVAssetWriter (see audio/encode_ios.rs). iOS forbids spawning
 # the ffmpeg sidecar, so this is the in-process replacement for encode_ffmpeg.rs.
