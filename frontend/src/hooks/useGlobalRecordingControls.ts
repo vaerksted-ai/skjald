@@ -22,7 +22,7 @@ function extractErrorMessage(error: unknown): string {
 // Single implementation for pause/resume/stop, shared by every entry point (currently
 // just the Sidebar footer) now that recording controls no longer live inline per-page.
 export function useGlobalRecordingControls() {
-  const { isRecording, isPaused } = useRecordingState();
+  const { isRecording, isPaused, isStartingRecording } = useRecordingState();
   const pathname = usePathname();
   const router = useRouter();
 
@@ -78,7 +78,7 @@ export function useGlobalRecordingControls() {
   }, []);
 
   const stopRecording = useCallback(() => {
-    if (!isRecording || isStopping) return;
+    if (!isRecording || isStopping || isStartingRecording) return;
     Analytics.trackButtonClick('stop_recording', 'sidebar');
     setIsStopping(true);
     if (pathname !== '/') {
@@ -87,13 +87,14 @@ export function useGlobalRecordingControls() {
     } else {
       performStop();
     }
-  }, [isRecording, isStopping, pathname, router, performStop]);
+  }, [isRecording, isStopping, isStartingRecording, pathname, router, performStop]);
 
   return {
     isPaused,
     isPausing,
     isResuming,
     isStopping,
+    isStartingRecording,
     pauseRecording,
     resumeRecording,
     stopRecording,
