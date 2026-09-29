@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import type { Block } from '@blocknote/core';
 import { Transcript } from '@/types';
 import { useDebouncedCallback } from '@/hooks/useDebouncedCallback';
+import { useSaveOnUnmount } from '@/hooks/useSaveOnUnmount';
 import "@blocknote/shadcn/style.css";
 
 // Dynamically import BlockNote Editor to avoid SSR issues
@@ -227,6 +228,9 @@ export const TranscriptEditorView = forwardRef<TranscriptEditorViewRef, Transcri
     wait: AUTOSAVE_WAIT_MS,
     maxWait: AUTOSAVE_MAX_WAIT_MS,
   });
+
+  // Covers edits left dirty by a failed save, which the debounced flush above cannot see.
+  useSaveOnUnmount(isDirty, handleSave);
 
   useImperativeHandle(ref, () => ({
     saveEdits: handleSave,
