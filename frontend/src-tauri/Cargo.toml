@@ -2,7 +2,7 @@
 name = "skjald"
 version = "0.4.1"
 description = "A Tauri App for meeting minutes"
-authors = ["Sujith S"]
+authors = ["Vaerksted AI"]
 license = "MIT"
 repository = "https://github.com/vaerksted-ai/skjald"
 edition = "2021"

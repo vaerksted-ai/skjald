@@ -18,6 +18,7 @@ import {
   readCachedDetectedSummaryLanguage,
 } from '@/lib/summary-language-preferences';
 import { parseSummaryContent, readSummaryMetadata } from '@/lib/summary-content';
+import { forgetGenerationMode, rememberInsertBelow, wasInsertBelow } from '@/lib/summary-generation-mode';
 
 async function resolveSummaryLanguage(
   meetingId: string,
@@ -58,7 +59,13 @@ type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'c
 
 interface GenerateSummaryOptions {
   mode?: 'merge' | 'insert-below';
-  getCurrentNotesMarkdown?: () => Promise<string>;
+  getCurrentNotesMarkdown?: () => Promise<string | undefined>;
+}
+
+const TERMINAL_STATUSES = new Set(['cancelled', 'error', 'failed', 'completed']);
+
+function markdownOf(summary: MeetingSummary | null): string {
+  return summary && 'markdown' in summary && typeof summary.markdown === 'string' ? summary.markdown : '';
 }
 
 function restoredSummaryStatus(response?: SummaryProcessResponse | null): SummaryStatus {
@@ -84,6 +91,12 @@ interface UseSummaryGenerationProps {
   updateMeetingTitle: (title: string) => void;
   setAiSummary: (summary: MeetingSummary | null) => void;
   onOpenModelSettings?: () => void;
+  // Reads the notes currently in the editor; undefined when the editor is not mounted. Used to
+  // finish an "insert below" generation that was resumed after the user left and came back.
+  getCurrentNotesMarkdown?: () => Promise<string | undefined>;
+  // Saves the notes-plus-summary text that "insert below" produces. The backend only ever
+  // stores the generated summary, so without this a reopen would show the summary alone.
+  onPersistSummary?: (summary: MeetingSummary) => Promise<void>;
 }
 
 export function useSummaryGeneration({
@@ -97,6 +110,8 @@ export function useSummaryGeneration({
   updateMeetingTitle,
   setAiSummary,
   onOpenModelSettings,
+  getCurrentNotesMarkdown,
+  onPersistSummary,
 }: UseSummaryGenerationProps) {
   const restored = initialSummary?.meeting_id === meeting.id ? initialSummary : null;
   const [summaryStatus, setSummaryStatus] = useState<SummaryStatus>(() => restoredSummaryStatus(restored));
@@ -109,6 +124,10 @@ export function useSummaryGeneration({
   const visibleMeetingIdRef = useRef(meeting.id);
   visibleMeetingIdRef.current = meeting.id;
   const generationIdRef = useRef(0);
+  const notesGetterRef = useRef(getCurrentNotesMarkdown);
+  notesGetterRef.current = getCurrentNotesMarkdown;
+  const persistSummaryRef = useRef(onPersistSummary);
+  persistSummaryRef.current = onPersistSummary;
   const activeProcessIdRef = useRef<string | null>(null);
   const trackedAttemptRef = useRef<{
     generationId: number;
@@ -180,6 +199,9 @@ export function useSummaryGeneration({
   ) => {
     if (!mountedRef.current || visibleMeetingIdRef.current !== meeting.id || generationId !== generationIdRef.current) {
       return;
+    }
+    if (activeProcessIdRef.current && TERMINAL_STATUSES.has(pollingResult.status)) {
+      forgetGenerationMode(meeting.id, activeProcessIdRef.current);
     }
     if (pollingResult.status === 'cancelled') {
       let existing: SummaryProcessResponse;
@@ -281,6 +303,15 @@ export function useSummaryGeneration({
           duration: 4000,
         });
       }
+      if (finalSummary !== summary) {
+        try {
+          await persistSummaryRef.current?.(finalSummary);
+        } catch (error) {
+          toast.warning('Summary generated, but it could not be saved together with your notes', {
+            description: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       if (meetingName && onMeetingUpdated) {
         await onMeetingUpdated();
       }
@@ -316,9 +347,18 @@ export function useSummaryGeneration({
 
     const generationId = ++generationIdRef.current;
     activeProcessIdRef.current = initialSummary.start;
-    const isRegeneration = !!parseSummaryContent(initialSummary.data);
+    const restoredNotes = parseSummaryContent(initialSummary.data);
+    const isRegeneration = !!restoredNotes;
+    const snapshotNotes = markdownOf(restoredNotes);
+    const restoredOptions: GenerateSummaryOptions | undefined = wasInsertBelow(meeting.id, initialSummary.start)
+      ? {
+          mode: 'insert-below',
+          // Prefer what is in the editor now; fall back to the notes the pending row still holds.
+          getCurrentNotesMarkdown: async () => (await notesGetterRef.current?.()) ?? snapshotNotes,
+        }
+      : undefined;
     startSummaryPolling(meeting.id, initialSummary.start, result =>
-      pollingResultRef.current(result, generationId, isRegeneration));
+      pollingResultRef.current(result, generationId, isRegeneration, restoredOptions));
   }, [initialSummary, meeting.id, startSummaryPolling]);
 
   const processSummary = useCallback(async ({
@@ -398,6 +438,9 @@ export function useSummaryGeneration({
         return;
       }
       activeProcessIdRef.current = processId;
+      if (mode === 'insert-below') {
+        rememberInsertBelow(meeting.id, processId);
+      }
 
       startSummaryPolling(meeting.id, processId, result =>
         pollingResultRef.current(result, generationId, isRegeneration, { mode, getCurrentNotesMarkdown }));

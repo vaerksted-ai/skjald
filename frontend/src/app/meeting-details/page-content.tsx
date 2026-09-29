@@ -139,6 +139,8 @@ const PageContent = forwardRef<PageContentRef, {
     updateMeetingTitle: meetingData.updateMeetingTitle,
     setAiSummary: meetingData.setAiSummary,
     onOpenModelSettings: handleOpenModelSettings,
+    getCurrentNotesMarkdown: async () => meetingData.blockNoteSummaryRef.current?.getMarkdown(),
+    onPersistSummary: meetingData.handleSaveSummary,
   });
 
   // Resolve the user's live draft notes as AI context, then generate.

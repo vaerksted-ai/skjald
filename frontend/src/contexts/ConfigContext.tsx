@@ -53,6 +53,11 @@ interface ConfigContextType {
   selectedDevices: SelectedDevices;
   setSelectedDevices: (devices: SelectedDevices) => void;
 
+  // True once the saved transcription provider and device preferences have been read (or the
+  // read failed). Until then transcriptModelConfig and selectedDevices hold defaults, so
+  // anything that starts a recording as the app launches (e.g. from the tray) must wait.
+  isRecordingConfigLoaded: boolean;
+
   // Language preference
   selectedLanguage: string;
   setSelectedLanguage: (lang: string) => void;
@@ -107,6 +112,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     model: 'parakeet-tdt-0.6b-v3-int8',
     apiKey: null
   });
+
+  const [isTranscriptConfigSettled, setIsTranscriptConfigSettled] = useState(false);
+  const [areDevicePreferencesSettled, setAreDevicePreferencesSettled] = useState(false);
 
   // Provider-specific API keys (loaded once at startup)
   // Note: Gemini omitted for now - add when UI support is added
@@ -193,6 +201,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.error('[ConfigContext] Failed to load transcript config:', error);
+      } finally {
+        setIsTranscriptConfigSettled(true);
       }
     };
     loadTranscriptConfig();
@@ -350,6 +360,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.log('No device preferences found or failed to load:', error);
+      } finally {
+        setAreDevicePreferencesSettled(true);
       }
     };
     loadDevicePreferences();
@@ -472,6 +484,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     setTranscriptModelConfig,
     selectedDevices,
     setSelectedDevices,
+    isRecordingConfigLoaded: isTranscriptConfigSettled && areDevicePreferencesSettled,
     selectedLanguage,
     setSelectedLanguage: handleSetSelectedLanguage,
     showConfidenceIndicator,
@@ -493,6 +506,8 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     updateProviderApiKey,
     transcriptModelConfig,
     selectedDevices,
+    isTranscriptConfigSettled,
+    areDevicePreferencesSettled,
     selectedLanguage,
     handleSetSelectedLanguage,
     showConfidenceIndicator,
