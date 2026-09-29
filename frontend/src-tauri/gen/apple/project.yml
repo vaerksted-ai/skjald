@@ -68,8 +68,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.4.0
-        CFBundleVersion: "0.4.0"
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: "0.4.1"
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
     scheme:

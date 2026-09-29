@@ -29,8 +29,6 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 </p>
 
 <p align="center">
-    <img src="docs/meetily_demo.gif" width="650" alt="Skjald Demo" />
-    <br>
     <a href="https://youtu.be/6FnhSC_eSz8">View full Demo Video</a>
 </p>
 
@@ -108,7 +106,7 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 
 ### 🍎 **macOS**
 
-1. Download `skjald_0.4.0_aarch64.dmg` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
+1. Download `skjald_0.4.1_aarch64.dmg` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
 2. Open the downloaded `.dmg` file
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
@@ -144,10 +142,6 @@ Transcribe meetings entirely on your device using **Whisper** or **Parakeet** mo
 Import existing audio files to generate transcripts, or enhance to re-transcribe any recorded meeting with a different model or language, all processed locally.
 
 > Contributed by [Jeremi Joslin](https://github.com/jeremi), improved by [Vishnu P S](https://github.com/p-s-vishnu) and [Mohammed Safvan](https://github.com/mohammedsafvan)
-
-<p align="center">
-    <img src="docs/meetily-export.gif" width="650" style="border-radius: 10px;" alt="Import and Enhance" />
-</p>
 
 ### 🤖 AI-Powered Summaries
 
