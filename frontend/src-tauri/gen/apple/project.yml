@@ -53,6 +53,10 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      # LOCAL MODIFICATION (7th): the recording Live Activity's attributes and Stop intent,
+      # compiled into both this target and SkjaldLiveActivity below (ActivityKit matches an
+      # activity to its widget by this type).
+      - path: Shared
     info:
       path: skjald_iOS/Info.plist
       properties:
@@ -101,6 +105,15 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # LOCAL MODIFICATION (8th): llama.framework, the on-device outcome model (see
+        # SkjaldLlamaGenerator.swift and scripts/fetch-ios-llama-framework.sh). Linked by
+        # build setting rather than as a dependency because upstream ships no Simulator
+        # slice: device builds weak-link it (built for 16.4, app deploys to 15.1) and embed
+        # it in the "Embed llama.framework" phase below; Simulator builds leave the
+        # generator out, and the plugin then reports that there is no on-device model.
+        FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Frameworks
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -weak_framework llama
+        EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]: SkjaldLlamaGenerator.swift
       groups: [app]
     dependencies:
       - framework: libapp.a
@@ -117,7 +130,28 @@ targets:
       # See the "5th LOCAL MODIFICATION" packages: entry above.
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
+      # LOCAL MODIFICATION (7th): the Live Activity widget extension. ActivityKit and
+      # AppIntents are weak-linked because the app still deploys to iOS 15.1; every use is
+      # behind `#available`. (tauri-plugin-recording-session needs no entry here: its Swift
+      # is compiled by the plugin's build.rs and arrives inside libapp.a, like the
+      # notification plugin's. A second local package whose directory is also named `ios`
+      # would collide with TauriPluginWebAuth - SwiftPM derives a local package's identity
+      # from its directory name - and xcodebuild fails with "multiple references with the
+      # same GUID".)
+      - sdk: ActivityKit.framework
+        weak: true
+      - sdk: AppIntents.framework
+        weak: true
+      - target: SkjaldLiveActivity
+        embed: true
     preBuildScripts:
+      # LOCAL MODIFICATION (8th): stage llama.framework before anything compiles against it.
+      - script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          "$SRCROOT/../../../scripts/fetch-ios-llama-framework.sh"
+        name: Stage llama.framework
+        basedOnDependencyAnalysis: false
       # LOCAL MODIFICATION (not produced by `tauri ios init`): the staging block below is
       # hand-added. Re-apply it if gen/apple is ever regenerated from scratch.
       #
@@ -155,3 +189,49 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+    postBuildScripts:
+      # LOCAL MODIFICATION (8th): copy llama.framework into the app and sign it (it is not a
+      # dependency Xcode embeds itself - see FRAMEWORK_SEARCH_PATHS above). Runs before the
+      # app's own code signing, which follows the last build phase. Headers and module map
+      # are only needed to compile, so they stay out of the bundle.
+      - script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          DEST="${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}"
+          mkdir -p "$DEST"
+          rm -rf "$DEST/llama.framework"
+          rsync -a --exclude Headers --exclude Modules "$SRCROOT/Frameworks/llama.framework" "$DEST/"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
+          fi
+        name: Embed llama.framework
+        basedOnDependencyAnalysis: false
+  # LOCAL MODIFICATION (7th): widget extension drawing the recording Live Activity (lock
+  # screen + Dynamic Island: timer and Stop). iOS 17+, since its Stop button is a
+  # LiveActivityIntent. Its Info.plist is generated from `info:` below and gitignored, like
+  # skjald_iOS/Info.plist. Signing follows the app (APPLE_DEVELOPMENT_TEAM); the bundle id
+  # must stay prefixed with the app's.
+  SkjaldLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SkjaldLiveActivity
+      - path: Shared
+    info:
+      path: SkjaldLiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.4.0
+        CFBundleVersion: "0.4.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.LiveActivity
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

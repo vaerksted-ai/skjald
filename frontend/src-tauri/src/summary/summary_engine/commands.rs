@@ -20,6 +20,7 @@ pub(crate) fn summary_model_priority(model_name: &str) -> u8 {
     }
 }
 
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub(crate) fn recommend_summary_model(_is_macos: bool, system_ram_gb: u64) -> &'static str {
     if system_ram_gb >= QWEN35_4B_RECOMMENDED_RAM_GB {
         "qwen3.5:4b"
@@ -28,17 +29,42 @@ pub(crate) fn recommend_summary_model(_is_macos: bool, system_ram_gb: u64) -> &'
     }
 }
 
+/// iPhone and iPad: the model runs inside the app, whose memory ceiling is
+/// well under the device's RAM (jetsam), and next to the speech model. RAM is
+/// in MiB because devices report less than their marketed size: a "6 GB"
+/// iPhone has about 5.6 GiB.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn recommend_ios_summary_model(ram_mib: u64) -> &'static str {
+    if ram_mib >= 7 * 1024 {
+        "qwen3.5:4b" // 8 GB devices
+    } else if ram_mib >= 5 * 1024 {
+        "qwen3.5:2b" // 6 GB devices
+    } else {
+        "gemma3:1b" // 3-4 GB devices
+    }
+}
+
 pub(crate) fn get_recommended_summary_model_for_current_system() -> Result<&'static str, String> {
-    let system_ram_gb = get_system_ram_gb()?;
-    let is_macos = cfg!(target_os = "macos");
+    #[cfg(target_os = "ios")]
+    {
+        let ram_mib = get_system_ram_mib();
+        log::info!("Device RAM detected: {} MiB (iOS)", ram_mib);
+        Ok(recommend_ios_summary_model(ram_mib))
+    }
 
-    log::info!(
-        "System RAM detected: {} GB, Platform: {}",
-        system_ram_gb,
-        if is_macos { "macOS" } else { "other" }
-    );
+    #[cfg(not(target_os = "ios"))]
+    {
+        let system_ram_gb = get_system_ram_gb()?;
+        let is_macos = cfg!(target_os = "macos");
 
-    Ok(recommend_summary_model(is_macos, system_ram_gb))
+        log::info!(
+            "System RAM detected: {} GB, Platform: {}",
+            system_ram_gb,
+            if is_macos { "macOS" } else { "other" }
+        );
+
+        Ok(recommend_summary_model(is_macos, system_ram_gb))
+    }
 }
 
 // ============================================================================
@@ -394,7 +420,17 @@ pub async fn builtin_ai_get_recommended_model() -> Result<String, String> {
     Ok(recommended.to_string())
 }
 
+#[cfg(target_os = "ios")]
+fn get_system_ram_mib() -> u64 {
+    use sysinfo::System;
+
+    let mut sys = System::new();
+    sys.refresh_memory();
+    sys.total_memory() / (1024 * 1024)
+}
+
 /// Get total system RAM in gigabytes
+#[cfg(not(target_os = "ios"))]
 fn get_system_ram_gb() -> Result<u64, String> {
     use sysinfo::System;
 
@@ -421,6 +457,15 @@ mod tests {
     fn recommended_summary_model_uses_qwen4b_at_effective_16gb_floor() {
         assert_eq!(recommend_summary_model(true, 14), "qwen3.5:4b");
         assert_eq!(recommend_summary_model(false, 14), "qwen3.5:4b");
+    }
+
+    #[test]
+    fn ios_summary_model_follows_reported_ram() {
+        // Reported sizes, which run under the marketed ones.
+        assert_eq!(recommend_ios_summary_model(2_900), "gemma3:1b"); // iPhone SE 3 GB
+        assert_eq!(recommend_ios_summary_model(3_700), "gemma3:1b"); // 4 GB
+        assert_eq!(recommend_ios_summary_model(5_700), "qwen3.5:2b"); // 6 GB
+        assert_eq!(recommend_ios_summary_model(7_600), "qwen3.5:4b"); // 8 GB
     }
 
     #[test]

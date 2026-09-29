@@ -12,6 +12,8 @@ pub struct CalendarEvent {
     /// `conferenceData` video entry point (covers Meet/Zoom/etc. added via
     /// the conferencing picker) and falling back to the legacy `hangoutLink`.
     pub meeting_link: Option<String>,
+    /// Free-text location ("Room 2"), if the event has one.
+    pub location: Option<String>,
 }
 
 pub struct CalendarEventAttendee {
@@ -40,6 +42,8 @@ struct RawEvent {
     hangout_link: Option<String>,
     #[serde(rename = "conferenceData")]
     conference_data: Option<RawConferenceData>,
+    #[serde(default)]
+    location: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +146,7 @@ pub async fn list_events_in_window(
                     .collect(),
                 html_link: raw.html_link,
                 meeting_link,
+                location: raw.location.filter(|l| !l.trim().is_empty()),
             })
         })
         .collect();

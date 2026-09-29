@@ -781,9 +781,20 @@ pub async fn api_delete_meeting<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
+    // Delete promises "Recording, transcript, outcome and notes are removed from
+    // this phone", so the meeting's own folder (audio, transcript files) goes too.
+    let folder_path = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|m| m.folder_path);
+
     match MeetingsRepository::delete_meeting(pool, &meeting_id).await {
         Ok(true) => {
             log_info!("Successfully deleted meeting {}", meeting_id);
+            if let Some(folder) = folder_path {
+                remove_meeting_folder(&_app, std::path::Path::new(&folder)).await;
+            }
             Ok(serde_json::json!({
                 "status": "success",
                 "message": "Meeting deleted successfully"
@@ -801,6 +812,56 @@ pub async fn api_delete_meeting<R: Runtime>(
             Err(format!("Failed to delete meeting: {}", e))
         }
     }
+}
+
+/// Removes a deleted meeting's folder, but only one that lives inside a
+/// recordings folder Skjald manages (the configured one or the default) --
+/// never an arbitrary path that happens to be stored on the row.
+async fn remove_meeting_folder<R: Runtime>(app: &AppHandle<R>, folder: &std::path::Path) {
+    let Ok(folder) = folder.canonicalize() else {
+        return; // already gone
+    };
+    use tauri::Manager;
+    let app_data_dir = app.path().app_data_dir().ok();
+    let mut roots = vec![crate::audio::recording_preferences::get_default_recordings_folder(
+        app_data_dir.as_deref(),
+    )];
+    if let Ok(prefs) = crate::audio::recording_preferences::load_recording_preferences(app).await {
+        roots.push(prefs.save_folder);
+    }
+    let inside = roots
+        .iter()
+        .filter_map(|r| r.canonicalize().ok())
+        .any(|root| folder != root && folder.starts_with(&root));
+    if !inside {
+        log_warn!("Not removing meeting folder outside the recordings folder: {:?}", folder);
+        return;
+    }
+    if let Err(e) = std::fs::remove_dir_all(&folder) {
+        log_error!("Failed to remove meeting folder {:?}: {}", folder, e);
+    }
+}
+
+/// "Discard these 7 seconds": removes the folder a just-stopped, unsaved
+/// recording was written to. Refuses a folder any saved meeting still points
+/// at, and (like delete) anything outside the recordings folder.
+#[tauri::command]
+pub async fn api_discard_recording_folder<R: Runtime>(
+    app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    folder_path: String,
+) -> Result<(), String> {
+    let pool = state.db_manager.pool();
+    let referenced: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM meetings WHERE folder_path = ? LIMIT 1")
+        .bind(&folder_path)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("Failed to check the recording folder: {}", e))?;
+    if referenced.is_some() {
+        return Err("That recording belongs to a saved session".to_string());
+    }
+    remove_meeting_folder(&app, std::path::Path::new(&folder_path)).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1345,7 +1406,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)

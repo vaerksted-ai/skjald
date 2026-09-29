@@ -215,9 +215,37 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 | Area | Status |
 |---|---|
 | System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
-| `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds, but **nothing replaces them**: summarization needs a cloud LLM path and recording needs an in-process mux. |
+| `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds. **`llama-helper` is replaced in-process** (see "On-device outcome model" below); nothing replaces `ffmpeg` yet, so recording needs an in-process mux. |
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
 | Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
+
+**On-device outcome model.** On iOS, Built-in AI runs llama.cpp *in-process* instead of
+through the `llama-helper` sidecar. `summary_engine::client::generate_with_builtin` builds
+the same JSON `generate` request either way; on iOS it hands it to
+`tauri-plugin-recording-session`'s `generate`, which calls the app target's
+`gen/apple/Sources/skjald/SkjaldLlamaGenerator.swift` by name. That file ports the
+sidecar's loop (sampler chain, stop tokens, EOG) against llama.cpp's C API and answers with
+the sidecar's JSON response. The request's `context_size` is treated as a ceiling: n_ctx is
+sized to prompt + `max_tokens`, and the prompt is decoded in 512-token chunks, because a
+32k KV cache and a whole-prompt batch do not fit in an iPhone's memory budget. Cancelling
+stops it at the next token.
+
+- **llama.cpp is the upstream dynamic `llama.framework`, not a crate.** A static llama.cpp
+  would put a second ggml into `libapp.a` next to whisper-rs's, and the duplicate symbols
+  do not link. `frontend/scripts/fetch-ios-llama-framework.sh` downloads the release's
+  xcframework (pinned by build number + sha256), and stages its `ios-arm64` slice at
+  `gen/apple/Frameworks/llama.framework` (gitignored). The Xcode prebuild phase runs it.
+- **There is no Simulator slice upstream**, so the Simulator has no on-device model: the
+  framework is linked by sdk-conditional build settings (not an xcodegen dependency), and
+  `SkjaldLlamaGenerator.swift` is excluded from Simulator builds.
+- **The framework is built for iOS 16.4; the app deploys to 15.1.** It is weak-linked, and
+  the generator returns an error below 16.4 (`#available`). Expect the linker warning
+  `building for iOS-15.1, but linking with dylib ... built for newer version 16.4`.
+- **Model choice by device RAM** (`recommend_ios_summary_model`, used by onboarding's
+  recommendation): below ~5 GiB reported → `gemma3:1b`, ~6 GB devices → `qwen3.5:2b`,
+  8 GB → `qwen3.5:4b`. Devices report less than their marketed RAM, hence MiB thresholds.
+- On the Mac, the generator can be exercised against the xcframework's macOS slice with a
+  small `swiftc` harness (CPU only - Metal on Intel Macs gives garbage output).
 
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
@@ -239,8 +267,16 @@ Components live in `frontend/src/components/ios/`.
   utility) rather than editing each page.
 - `IosShell` appends `viewport-fit=cover` to the viewport meta on mount; without it
   `env(safe-area-inset-*)` is always 0 and the nav bar sits under the notch.
-- The top bar's calendar button is a **stub** (a toast) - the design's calendar screen does
-  not exist yet. Search has no route either, so it opens `IosSearchSheet` over the app.
+- **Home is the v2 one-timeline** (`components/ios/home/`, design handoff §2): its own glass
+  header (Today · Search · Plus · Settings + tag chips) overlays a list that scrolls under the
+  blur, padded by the header's measured height (`--ios-header-h`, set by `IosShell`). There is
+  no calendar screen any more - the calendar only feeds today's upcoming rows above the now
+  line. Home rows come from `api_get_timeline`; the pure grouping lives in `lib/timeline.ts`
+  (tested by `node tests/lib/timeline.test.mjs`). Every other route keeps `IosTopNav`. Search
+  has no route, so it opens `IosSearchSheet` over the app.
+- v2 design tokens (`surface`, `ink`, `hairline`, `record`, …) are CSS variables in
+  `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
+  self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.
 
 **App icons.** Two separate defects here, and the second masked the first.
 
@@ -290,8 +326,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards four hand-edits.
-- **`gen/apple/project.yml` carries four LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards eight hand-edits.
+- **`gen/apple/project.yml` carries eight LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -311,6 +347,29 @@ any submission.
      written, and iOS shows the blank default icon. Neither `tauri ios init` nor
      xcodegen sets it. The build succeeds either way, so the only symptom is a
      missing icon - verify with `ls <app>/Assets.car` after a build.
+  5. The in-house `tauri-plugin-web-auth` Swift package (`packages:` + dependency).
+  6. *(Retired.)* `tauri-plugin-recording-session` (AVAudioSession interruptions, the Live
+     Activity relay, the share sheet, the on-device model bridge) needs **no** `packages:`
+     entry: like the notification plugin, its Swift is compiled by the plugin's `build.rs`
+     and arrives inside `libapp.a`. Adding one breaks the build - both local packages sit in
+     a directory named `ios`, SwiftPM derives a local package's identity from that name,
+     and xcodebuild fails with `multiple references with the same GUID
+     'PACKAGE:.../tauri-plugin-web-auth/ios::MAINGROUP'`. Its events reach the webview by
+     long-poll - Rust calls `nextEvent` from a thread and re-emits `recording-session-event`
+     (`src/recording_session.rs`) - so no capability entry.
+  7. The **`SkjaldLiveActivity` widget extension** (iOS 17+, `gen/apple/SkjaldLiveActivity/`)
+     plus `gen/apple/Shared/SkjaldRecordingActivity.swift` (the ActivityAttributes and the
+     Stop `LiveActivityIntent`), compiled into both the app and the extension. The app side
+     is `Sources/skjald/SkjaldLiveActivityController.swift`, which the plugin instantiates by
+     name (`NSClassFromString`) because ActivityKit types can't live in the plugin package.
+     ActivityKit/AppIntents are weak-linked (app still deploys to 15.1). The extension's
+     Info.plist is generated and gitignored. `UIBackgroundModes: audio` and
+     `NSSupportsLiveActivities` live in the tracked `frontend/src-tauri/Info.plist`.
+  8. **`llama.framework`** (the on-device outcome model): the "Stage llama.framework"
+     prebuild phase, device-only `FRAMEWORK_SEARCH_PATHS` / `OTHER_LDFLAGS: -weak_framework
+     llama`, `EXCLUDED_SOURCE_FILE_NAMES` for the Simulator, and the "Embed llama.framework"
+     post-build phase that copies and signs it into the app. The app-side Swift is
+     `Sources/skjald/SkjaldLlamaGenerator.swift`.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

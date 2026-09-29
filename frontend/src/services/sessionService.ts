@@ -1,0 +1,101 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { TimelineSession } from '@/lib/timeline';
+import type { ConsentRecord, Gap, TypedNote } from '@/lib/recordingSession';
+
+export interface Tag {
+  name: string;
+  created_at: string;
+}
+
+export interface OutcomeItem {
+  t: number | null;
+  text: string;
+}
+
+export interface SessionView {
+  id: string;
+  title: string;
+  startedAt: string;
+  duration: number | null;
+  languages: string[];
+  tag: string | null;
+  ruleDestination: string | null;
+  sendTarget: { id: string; name: string } | null;
+  outcome: {
+    status: 'completed' | 'pending' | 'failed' | 'cancelled' | 'none' | string;
+    summary: string;
+    decisions: OutcomeItem[];
+    actions: OutcomeItem[];
+    error: string | null;
+  };
+  extras: { consent: ConsentRecord | null; markers: { t: number }[]; gaps: Gap[]; notes: TypedNote[] };
+  lines: {
+    id: string;
+    t: number | null;
+    end: number | null;
+    speakerId: string | null;
+    speakerName: string | null;
+    text: string;
+    edited: boolean;
+  }[];
+  speakers: { id: string; name: string }[];
+  audioPath: string | null;
+  audioBytes: number | null;
+}
+
+export interface Destination {
+  id: string;
+  name: string;
+  url: string;
+  send_transcript: boolean;
+  send_consent: boolean;
+  auto_tag: string | null;
+  enabled: boolean;
+  last_result: {
+    ok: boolean;
+    status: string;
+    response_status_code: number | null;
+    last_error: string | null;
+    attempt_count: number;
+    max_attempts: number;
+    at: string;
+  } | null;
+}
+
+export interface Delivery {
+  id: string;
+  webhook_id: string;
+  event_type: string;
+  status: 'pending' | 'success' | 'failed' | string;
+  attempt_count: number;
+  max_attempts: number;
+  last_error: string | null;
+  response_status_code: number | null;
+  updated_at: string;
+  delivered_at: string | null;
+  meeting_id: string | null;
+}
+
+/** Skjald v2 session commands (frontend/src-tauri/src/api/session_commands.rs, webhooks/commands.rs). */
+export const sessionService = {
+  getTimeline: () => invoke<TimelineSession[]>('api_get_timeline'),
+  getSession: (meetingId: string) => invoke<SessionView>('api_get_session', { meetingId }),
+  listTags: () => invoke<Tag[]>('api_list_tags'),
+  setMeetingTag: (meetingId: string, tag: string | null) =>
+    invoke<Tag | null>('api_set_meeting_tag', { meetingId, tag }),
+  markOpened: (meetingId: string) => invoke<void>('api_mark_meeting_opened', { meetingId }),
+  deleteMeeting: (meetingId: string) => invoke('api_delete_meeting', { meetingId }),
+  writeOutcome: (meetingId: string) => invoke('api_write_outcome', { meetingId }),
+  addNote: (meetingId: string, text: string) => invoke<TypedNote>('api_add_session_note', { meetingId, text }),
+  /** A single-line correction (overlay). `speakerId` overrides only this line. */
+  editLine: (meetingId: string, lineId: string, text: string | null, speakerId: string | null) =>
+    invoke('api_edit_transcript_line', { meetingId, lineId, text, speakerId }),
+  /** "Every line from this voice": renames the voice (merging into a same-named speaker). */
+  renameSpeaker: (meetingId: string, speakerId: string, displayName: string) =>
+    invoke('api_rename_speaker', { meetingId, speakerId, displayName }),
+  listDestinations: () => invoke<Destination[]>('api_list_destinations'),
+  /** Resolves after the first attempt (or ~15 s). */
+  sendOutcome: (meetingId: string, webhookId: string) => invoke<Delivery>('api_send_outcome', { meetingId, webhookId }),
+  listSends: (meetingId: string) => invoke<Delivery[]>('api_list_meeting_sends', { meetingId }),
+  retryDelivery: (deliveryId: string) => invoke<boolean>('api_retry_webhook_delivery', { deliveryId }),
+};

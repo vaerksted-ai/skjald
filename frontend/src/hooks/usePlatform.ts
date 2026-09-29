@@ -100,6 +100,17 @@ const IOS_SHELL_OVERRIDE_KEY = 'skjald.ios-shell';
  * iPad is intentionally excluded and keeps the desktop sidebar - its WKWebView reports
  * either "iPad" or, in the default desktop content mode, "Macintosh", and neither matches.
  */
+/** Non-hook form of useIsIOSPhone, for code that runs outside render (e.g. after a save). */
+export function isIOSPhoneNow(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  try {
+    if (window.localStorage.getItem(IOS_SHELL_OVERRIDE_KEY) === '1') return true;
+  } catch {
+    // Storage unavailable - fall through to UA detection.
+  }
+  return /iPhone|iPod/.test(navigator.userAgent);
+}
+
 export function useIsIOSPhone(): boolean {
   // Starts false so the statically exported HTML and the first client render agree;
   // the effect corrects it on mount, one frame later.

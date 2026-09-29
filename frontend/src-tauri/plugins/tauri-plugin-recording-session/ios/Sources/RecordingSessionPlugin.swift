@@ -1,0 +1,229 @@
+import AVFoundation
+import Tauri
+import UIKit
+
+struct StartActivityArgs: Decodable {
+  let startedAtMs: Double
+  let title: String
+}
+
+struct ShareFilesArgs: Decodable {
+  let paths: [String]
+}
+
+struct GenerateArgs: Decodable {
+  let request: String
+}
+
+struct UpdateActivityArgs: Decodable {
+  let paused: Bool
+  let startedAtMs: Double
+  let elapsedSeconds: Double
+}
+
+/// Notification names shared, by string, with the app target: its
+/// `SkjaldLiveActivityController` (gen/apple/Sources/skjald) listens for
+/// `command`, and the Live Activity's Stop button (`StopRecordingIntent`,
+/// gen/apple/Shared) posts `stopRequested`.
+///
+/// ActivityKit types cannot live in this package: an `ActivityAttributes` type
+/// must be compiled into both the app and the widget extension, and a Swift
+/// package linked into the app is not visible to the extension. So this plugin
+/// only relays, and the app target owns the Live Activity.
+enum SkjaldLiveActivityNotification {
+  static let command = Notification.Name("skjald.liveActivity.command")
+  static let stopRequested = Notification.Name("skjald.liveActivity.stopRequested")
+}
+
+/// iOS-only: audio-session interruptions and the recording Live Activity.
+///
+/// Events are delivered by long-poll: the app's Rust side calls `nextEvent`
+/// from a dedicated thread, and this plugin resolves that call with the next
+/// queued event. That keeps every call Rust-to-native, like the web-auth
+/// plugin, with no webview listener or capability entry to maintain.
+class RecordingSessionPlugin: Plugin {
+  private let lock = NSLock()
+  private var queue: [JsonObject] = []
+  private var waiting: Invoke?
+  /// The app target's Live Activity controller, created by name so this
+  /// package does not depend on the app target. Nil on a build without it.
+  private var liveActivityController: NSObject?
+
+  override init() {
+    super.init()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleInterruption(_:)),
+      name: AVAudioSession.interruptionNotification,
+      object: AVAudioSession.sharedInstance()
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleStopRequested(_:)),
+      name: SkjaldLiveActivityNotification.stopRequested,
+      object: nil
+    )
+    if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
+      liveActivityController = controllerClass.init()
+    }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Events
+
+  private func push(_ event: JsonObject) {
+    lock.lock()
+    defer { lock.unlock() }
+    if let invoke = waiting {
+      waiting = nil
+      invoke.resolve(event)
+    } else {
+      queue.append(event)
+    }
+  }
+
+  /// Resolves with the next event, now if one is queued, else when it happens.
+  /// There is exactly one poller (the app's event thread).
+  @objc public func nextEvent(_ invoke: Invoke) {
+    lock.lock()
+    defer { lock.unlock() }
+    if queue.isEmpty {
+      waiting = invoke
+    } else {
+      invoke.resolve(queue.removeFirst())
+    }
+  }
+
+  @objc private func handleInterruption(_ notification: Notification) {
+    guard
+      let info = notification.userInfo,
+      let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+      let type = AVAudioSession.InterruptionType(rawValue: rawType)
+    else { return }
+
+    switch type {
+    case .began:
+      push(["kind": "interruption_began"])
+    case .ended:
+      var shouldResume = false
+      if let rawOptions = info[AVAudioSessionInterruptionOptionKey] as? UInt {
+        shouldResume = AVAudioSession.InterruptionOptions(rawValue: rawOptions).contains(.shouldResume)
+      }
+      push(["kind": "interruption_ended", "shouldResume": shouldResume])
+    @unknown default:
+      break
+    }
+  }
+
+  @objc private func handleStopRequested(_ notification: Notification) {
+    push(["kind": "stop_requested"])
+  }
+
+  // MARK: Live Activity (relayed to the app target's controller)
+
+  private func postCommand(_ userInfo: [String: Any]) {
+    DispatchQueue.main.async {
+      NotificationCenter.default.post(name: SkjaldLiveActivityNotification.command, object: nil, userInfo: userInfo)
+    }
+  }
+
+  @objc public func startActivity(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(StartActivityArgs.self)
+    postCommand(["action": "start", "startedAtMs": args.startedAtMs, "title": args.title])
+    invoke.resolve([:])
+  }
+
+  @objc public func updateActivity(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(UpdateActivityArgs.self)
+    postCommand([
+      "action": "update",
+      "paused": args.paused,
+      "startedAtMs": args.startedAtMs,
+      "elapsedSeconds": args.elapsedSeconds,
+    ])
+    invoke.resolve([:])
+  }
+
+  @objc public func endActivity(_ invoke: Invoke) {
+    postCommand(["action": "end"])
+    invoke.resolve([:])
+  }
+
+  // MARK: Share sheet
+
+  /// Exported files (Settings › Export / Share as a file): the system share
+  /// sheet, from which the user saves to Files, mails, or AirDrops them.
+  @objc public func shareFiles(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ShareFilesArgs.self)
+    let urls = args.paths.map { URL(fileURLWithPath: $0) }
+    DispatchQueue.main.async {
+      guard let presenter = self.manager.viewController else {
+        invoke.reject("Nothing to present the share sheet from")
+        return
+      }
+      let sheet = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+      // iPad presents share sheets as popovers, which need an anchor.
+      sheet.popoverPresentationController?.sourceView = presenter.view
+      sheet.popoverPresentationController?.sourceRect = CGRect(
+        x: presenter.view.bounds.midX, y: presenter.view.bounds.maxY - 80, width: 1, height: 1)
+      presenter.present(sheet, animated: true)
+      invoke.resolve([:])
+    }
+  }
+
+  // MARK: On-device outcome model
+
+  /// The app target's `SkjaldLlamaGenerator` (gen/apple/Sources/skjald), which
+  /// links llama.framework. Looked up by name, like the Live Activity
+  /// controller, so this package does not depend on llama.
+  private var generatorClass: NSObject.Type? {
+    NSClassFromString("SkjaldLlamaGenerator") as? NSObject.Type
+  }
+
+  /// Runs the llama-helper sidecar's JSON `generate` request in-process and
+  /// resolves with its JSON response. Blocks a background queue for the whole
+  /// generation (minutes on a phone), never the main thread.
+  @objc public func generate(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(GenerateArgs.self)
+    guard let generator = generatorClass else {
+      invoke.reject("This build has no on-device model")
+      return
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let reply = generator.perform(NSSelectorFromString("generate:"), with: args.request)?
+        .takeUnretainedValue() as? String
+      if let reply = reply {
+        invoke.resolve(["response": reply])
+      } else {
+        invoke.reject("The on-device model returned nothing")
+      }
+    }
+  }
+
+  /// Stops a running `generate` at its next token.
+  @objc public func cancelGenerate(_ invoke: Invoke) {
+    _ = generatorClass?.perform(NSSelectorFromString("cancel"))
+    invoke.resolve([:])
+  }
+
+  // MARK: Audio session
+
+  /// After an interruption iOS leaves the session inactive; it has to be
+  /// reactivated before capture can resume.
+  @objc public func reactivateAudioSession(_ invoke: Invoke) {
+    do {
+      try AVAudioSession.sharedInstance().setActive(true)
+      invoke.resolve([:])
+    } catch {
+      invoke.reject(error.localizedDescription)
+    }
+  }
+}
+
+@_cdecl("init_plugin_recording_session")
+func initPlugin() -> Plugin {
+  return RecordingSessionPlugin()
+}

@@ -24,6 +24,9 @@ pub struct MeetingModel {
     /// is what triggers the `transcription.completed` webhook dispatch -- see
     /// `webhooks::dispatcher::dispatch_transcription_completed_webhook`.
     pub diarization_status: String,
+    /// Canonical name of the meeting's one tag (see `tags`), if any.
+    #[sqlx(default)]
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::Type)]
@@ -198,6 +201,19 @@ pub struct Webhook {
     pub payload_mode: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// User-facing destination name ("Maskin", "CRM webhook").
+    pub name: Option<String>,
+    /// Include the consent record in outcome payloads. The transcript flag
+    /// is `payload_mode == "full_content"` -- see [`Webhook::send_transcript`].
+    pub send_consent: bool,
+    /// The one tag this destination sends outcomes for on its own.
+    pub auto_tag: Option<String>,
+}
+
+impl Webhook {
+    pub fn send_transcript(&self) -> bool {
+        self.payload_mode == "full_content"
+    }
 }
 
 /// A single delivery attempt log entry for a webhook event, including retry
@@ -220,6 +236,28 @@ pub struct WebhookDelivery {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
     pub delivered_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Set for outcome deliveries; NULL for transcription.completed and test pings.
+    pub meeting_id: Option<String>,
+    /// Hex SHA-256 of `payload`.
+    pub payload_hash: Option<String>,
+}
+
+/// A free-text tag. `name` is unique case-insensitively (COLLATE NOCASE).
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct Tag {
+    pub name: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// One correction overlaid on a transcript line. `text` / `speaker_id` are
+/// `None` when that part of the line is unchanged.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct TranscriptEdit {
+    pub meeting_id: String,
+    pub line_id: String,
+    pub text: Option<String>,
+    pub speaker_id: Option<String>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 /// Single-row settings for the inbound local REST API (loopback-only, API-key

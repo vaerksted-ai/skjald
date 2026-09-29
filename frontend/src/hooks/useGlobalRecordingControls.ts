@@ -89,7 +89,37 @@ export function useGlobalRecordingControls() {
     }
   }, [isRecording, isStopping, pathname, router, performStop]);
 
+  /**
+   * Stops without saving and removes what was written ("Discard these 7
+   * seconds" on the consent card). The folder path arrives with the
+   * recording-stopped event, which useRecordingStop records in sessionStorage.
+   */
+  const discardRecording = useCallback(async () => {
+    if (!isRecording || isStopping) return;
+    setIsStopping(true);
+    try {
+      sessionStorage.removeItem('last_recording_folder_path');
+      const dataDir = await appDataDir();
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      await invoke('stop_recording', { args: { save_path: `${dataDir}/recording-${timestamp}.wav` } });
+      (window as any).handleRecordingStop?.(false);
+      for (let i = 0; i < 40; i++) {
+        const folderPath = sessionStorage.getItem('last_recording_folder_path');
+        if (folderPath) {
+          await invoke('api_discard_recording_folder', { folderPath });
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    } catch (error) {
+      console.error('Failed to discard recording:', error);
+    } finally {
+      setIsStopping(false);
+    }
+  }, [isRecording, isStopping]);
+
   return {
+    discardRecording,
     isPaused,
     isPausing,
     isResuming,

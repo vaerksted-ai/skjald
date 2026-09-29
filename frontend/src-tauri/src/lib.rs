@@ -48,6 +48,9 @@ pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
+pub mod recording_session;
+pub mod retention;
+pub mod export;
 pub mod ollama;
 pub mod onboarding;
 pub mod openai;
@@ -386,6 +389,8 @@ pub fn run() {
     #[cfg(target_os = "ios")]
     {
         builder = builder.plugin(tauri_plugin_web_auth::init());
+        // Call interruptions and the recording Live Activity - see recording_session.rs.
+        builder = builder.plugin(tauri_plugin_recording_session::init());
     }
 
     builder
@@ -405,6 +410,13 @@ pub fn run() {
         .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
             log::info!("Application setup complete");
+
+            // iOS: relay call interruptions and Live Activity Stop taps to the webview.
+            recording_session::start_event_relay(_app.handle());
+            // iOS: outcomes are written in-process (no sidecar).
+            recording_session::register_in_process_generator(_app.handle());
+            // Keep & delete: apply the retention schedule now and once a day.
+            retention::start_daily_sweep(_app.handle());
 
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
@@ -594,6 +606,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // "Outcome ready" only notifies when the app is not in front.
+            if let tauri::WindowEvent::Focused(focused) = event {
+                if window.label() == "main" {
+                    notifications::outcome_ready::set_foreground(*focused);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();
@@ -874,6 +892,47 @@ pub fn run() {
             webhooks::commands::api_send_test_webhook_ping,
             webhooks::commands::api_list_webhook_deliveries,
             webhooks::commands::api_retry_webhook_delivery,
+            webhooks::commands::api_list_destinations,
+            webhooks::commands::api_generate_webhook_secret,
+            webhooks::commands::api_create_destination,
+            webhooks::commands::api_update_destination,
+            webhooks::commands::api_set_destination_rule,
+            webhooks::commands::api_test_destination,
+            api::session_commands::api_list_tags,
+            api::session_commands::api_create_tag,
+            api::session_commands::api_rename_tag,
+            api::session_commands::api_delete_tag,
+            api::session_commands::api_set_meeting_tag,
+            api::session_commands::api_get_transcript_edits,
+            api::session_commands::api_edit_transcript_line,
+            api::session_commands::api_send_outcome,
+            api::session_commands::api_list_meeting_sends,
+            api::session_commands::api_get_timeline,
+            api::session_commands::api_mark_meeting_opened,
+            api::session_commands::api_save_recording_extras,
+            api::session_commands::api_get_recording_extras,
+            api::session_commands::api_write_outcome,
+            api::session_commands::api_get_processing_info,
+            api::session_commands::api_get_session,
+            api::session_commands::api_add_session_note,
+            api::session_commands::api_get_session_voices,
+            api::session_commands::api_list_voices,
+            api::session_commands::api_name_voice,
+            api::session_commands::api_search_moments,
+            api::api_discard_recording_folder,
+            notifications::outcome_ready::set_app_foreground,
+            recording_session::recording_session_start_activity,
+            recording_session::recording_session_update_activity,
+            recording_session::recording_session_end_activity,
+            recording_session::recording_session_reactivate_audio,
+            retention::api_get_retention,
+            retention::api_set_retention,
+            retention::api_set_hold,
+            retention::api_get_storage,
+            retention::api_free_up_audio,
+            export::api_export_session,
+            export::api_export_email,
+            export::export_deliver,
             // Local API commands
             local_api::commands::api_get_local_api_status,
             local_api::commands::api_enable_local_api,

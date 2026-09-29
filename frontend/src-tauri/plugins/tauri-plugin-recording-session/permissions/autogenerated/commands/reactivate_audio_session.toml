@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-reactivate-audio-session"
+description = "Enables the reactivate_audio_session command without any pre-configured scope."
+commands.allow = ["reactivate_audio_session"]
+
+[[permission]]
+identifier = "deny-reactivate-audio-session"
+description = "Denies the reactivate_audio_session command without any pre-configured scope."
+commands.deny = ["reactivate_audio_session"]

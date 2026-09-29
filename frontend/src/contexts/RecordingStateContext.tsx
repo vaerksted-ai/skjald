@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { recordingService } from '@/services/recordingService';
+import { recordingSession } from '@/lib/recordingSession';
 
 /**
  * Recording state synchronized with backend
@@ -139,6 +140,8 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // Recording started
         const unlistenStarted = await recordingService.onRecordingStarted(() => {
           console.log('[RecordingStateContext] Recording started event');
+          // A fresh consent card, markers and notes for this take.
+          recordingSession.begin();
           setState(prev => ({
             ...prev,
             isRecording: true,

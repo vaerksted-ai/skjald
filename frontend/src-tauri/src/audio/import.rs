@@ -708,8 +708,8 @@ async fn create_meeting_with_transcripts(
 
     // Insert meeting
     sqlx::query(
-        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, source)
+         VALUES (?, ?, ?, ?, ?, 'import')",
     )
     .bind(&meeting_id)
     .bind(title)
@@ -972,6 +972,9 @@ pub async fn start_import_audio_command<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    // Import page (v2): the session's tag, applied once the meeting exists.
+    // Never sends anything by itself.
+    tag: Option<String>,
 ) -> Result<ImportStarted, String> {
     // Check if import is already in progress (guard will be acquired in start_import)
     if IMPORT_IN_PROGRESS.load(Ordering::SeqCst) {
@@ -980,10 +983,26 @@ pub async fn start_import_audio_command<R: Runtime>(
 
     // Spawn import in background
     tauri::async_runtime::spawn(async move {
+        let tag_app = app.clone();
         let result = start_import(app, source_path, title, language, model, provider).await;
 
-        if let Err(e) = result {
-            error!("Import failed: {}", e);
+        match result {
+            Ok(done) => {
+                if let Some(tag) = tag.filter(|t| !t.trim().is_empty()) {
+                    if let Some(state) = tag_app.try_state::<AppState>() {
+                        if let Err(e) = crate::database::repositories::tag::TagsRepository::set_meeting_tag(
+                            state.db_manager.pool(),
+                            &done.meeting_id,
+                            Some(&tag),
+                        )
+                        .await
+                        {
+                            error!("Failed to tag imported session {}: {}", done.meeting_id, e);
+                        }
+                    }
+                }
+            }
+            Err(e) => error!("Import failed: {}", e),
         }
     });
 

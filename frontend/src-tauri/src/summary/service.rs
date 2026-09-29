@@ -581,6 +581,14 @@ impl SummaryService {
                         meeting_id
                     );
                     crate::meeting_markdown::regenerate_meeting_markdown(&pool, &meeting_id).await;
+                    // Tag rule auto-send + the one "outcome ready" notification.
+                    tauri::async_runtime::spawn(
+                        crate::notifications::outcome_ready::handle_outcome_written(
+                            _app.clone(),
+                            pool.clone(),
+                            meeting_id.clone(),
+                        ),
+                    );
                 }
             }
             Err(e) => {

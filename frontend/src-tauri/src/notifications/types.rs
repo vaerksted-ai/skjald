@@ -11,6 +11,17 @@ pub struct Notification {
     pub icon: Option<String>,
     pub sound: bool,
     pub actions: Vec<NotificationAction>,
+    /// Line under the title. Rendered as a real subtitle on iOS; on desktop,
+    /// where the plugin has none, it becomes the first line of the body.
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    /// Action-button category registered with the notification plugin
+    /// (`registerActionTypes`, iOS). Ignored on desktop.
+    #[serde(default)]
+    pub action_type_id: Option<String>,
+    /// String data handed back on tap / action (e.g. the meeting id).
+    #[serde(default)]
+    pub extra: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -21,6 +32,8 @@ pub enum NotificationType {
     MeetingReminder(u64), // Duration in minutes
     SystemError(String),
     Test, // For testing notifications
+    /// A meeting's outcome has been written while the app was not in front.
+    OutcomeReady,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -63,6 +76,9 @@ impl Notification {
             icon: None,
             sound: true,
             actions: vec![],
+            subtitle: None,
+            action_type_id: None,
+            extra: Default::default(),
         }
     }
 

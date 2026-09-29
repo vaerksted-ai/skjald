@@ -17,7 +17,8 @@ import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
 import { EmptyHomeView } from './_components/EmptyHomeView';
-import { IosSessionsList } from '@/components/ios/IosSessionsList';
+import { IosHomeTimeline } from '@/components/ios/home/IosHomeTimeline';
+import { IosRecordingScreen } from '@/components/ios/recording/IosRecordingScreen';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
@@ -325,10 +326,12 @@ export default function Home() {
       <div className="flex flex-1 overflow-hidden">
         {showIdleHomepage ? (
           isIOSPhone ? (
-            <IosSessionsList />
+            <IosHomeTimeline />
           ) : latestMeeting ? null : (
             <EmptyHomeView />
           )
+        ) : isIOSPhone ? (
+          <IosRecordingScreen />
         ) : (
           <Tabs
             value={activeTab}

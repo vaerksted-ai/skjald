@@ -9,6 +9,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { LoaderIcon } from "lucide-react";
 import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
+import { useIsIOSPhone } from "@/hooks/usePlatform";
+import { IosSessionScreen } from "@/components/ios/session/IosSessionScreen";
 
 interface MeetingDetailsResponse {
   id: string;
@@ -393,14 +395,31 @@ function MeetingDetailsContent() {
   />;
 }
 
+/** iPhone: the v2 Session screen. `?tab=outcome|transcript`, `?send=1` from the outcome-ready notification, `?line=` from search. */
+function IosMeetingDetails() {
+  const params = useSearchParams();
+  const meetingId = params.get('id');
+  if (!meetingId) return null;
+  return (
+    <IosSessionScreen
+      key={meetingId}
+      meetingId={meetingId}
+      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      openSend={params.get('send') === '1'}
+      focusLineId={params.get('line')}
+    />
+  );
+}
+
 export default function MeetingDetails() {
+  const isIOSPhone = useIsIOSPhone();
   return (
     <Suspense fallback={
       <div className="flex items-center justify-center h-screen">
         <LoaderIcon className="animate-spin size-6" />
       </div>
     }>
-      <MeetingDetailsContent />
+      {isIOSPhone ? <IosMeetingDetails /> : <MeetingDetailsContent />}
     </Suspense>
   );
 }

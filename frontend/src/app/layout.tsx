@@ -1,7 +1,7 @@
 'use client'
 
 import './globals.css'
-import { Schibsted_Grotesk, JetBrains_Mono, Newsreader } from 'next/font/google'
+import './fonts.css'
 import { usePathname } from 'next/navigation'
 import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
@@ -33,25 +33,6 @@ import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioF
 // (sidebar, onboarding flow, tray/drag-drop listeners, etc.), so it's routed around
 // MainAppShell entirely rather than just visually hidden.
 const DICTATION_HUD_PATH = '/dictation-hud'
-
-const schibstedGrotesk = Schibsted_Grotesk({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-schibsted-grotesk',
-})
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
-  variable: '--font-jetbrains-mono',
-})
-
-const newsreader = Newsreader({
-  subsets: ['latin'],
-  weight: ['400', '500'],
-  style: ['normal', 'italic'],
-  variable: '--font-newsreader',
-})
 
 // export { metadata } from './metadata'
 
@@ -221,8 +202,9 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                       <TooltipProvider>
                         <RecordingPostProcessingProvider>
                           <ImportDialogProvider onOpen={handleOpenImportDialog}>
-                            {/* Download progress toast provider - listens for background downloads */}
-                            <DownloadProgressToastProvider />
+                            {/* Download progress toasts for background downloads. On iPhone the
+                                Home timeline shows the speech model download as a card instead. */}
+                            {!isIOSPhone && <DownloadProgressToastProvider />}
 
                             {/* Show onboarding or main app */}
                             {showOnboarding ? (
@@ -270,7 +252,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${schibstedGrotesk.variable} ${jetbrainsMono.variable} ${newsreader.variable} font-sans antialiased${
+        className={`font-sans antialiased${
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >

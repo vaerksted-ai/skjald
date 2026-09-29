@@ -19,6 +19,9 @@ export interface UpcomingCalendarEvent {
   end: string;
   calendar_link: string | null;
   meeting_link: string | null;
+  location: string | null;
+  /** Other attendees' names (the user excluded). */
+  attendees: string[];
 }
 
 export class CalendarService {

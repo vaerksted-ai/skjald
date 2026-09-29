@@ -33,6 +33,7 @@ import {
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
+import { OUTCOME_READY_ACTION_TYPES } from '@/lib/outcomeReadyNotifications';
 
 /** Category for events with a joinable video link. */
 export const MEETING_REMINDER_ACTION_TYPE_CALL_ID = 'meeting-reminder-call';
@@ -87,7 +88,12 @@ export interface MeetingReminderActionEvent {
   notification?: { extra?: Record<string, unknown> };
 }
 
-/** Registers both lock-screen action-button categories. Call once, on app startup. */
+/**
+ * Registers every lock-screen action-button category the app uses. Call once, on app
+ * startup. iOS keeps only the categories from the latest registration
+ * (`setNotificationCategories` replaces the set), so the outcome-ready categories are
+ * registered here too rather than in a second call that would wipe these.
+ */
 export async function registerMeetingReminderActionType(): Promise<void> {
   // `foreground: true` on the record action makes iOS open the app UI on tap rather than
   // attempting a background-only handler, which is unverified territory for this plugin
@@ -107,6 +113,7 @@ export async function registerMeetingReminderActionType(): Promise<void> {
         { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Skip' },
       ],
     },
+    ...OUTCOME_READY_ACTION_TYPES,
   ]);
 }
 

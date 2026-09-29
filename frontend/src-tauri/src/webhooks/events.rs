@@ -41,7 +41,11 @@ pub struct TranscriptionCompletedPayload {
     pub speaker_segments: Option<Vec<DiarizedSegment>>,
 }
 
-/// The extensible event registry. Adding a future event (meeting.created,
+/// The extensible event registry for broadcast events (every enabled webhook
+/// subscribed to the type). `outcome.created` / `outcome.updated` are not in
+/// here: an outcome goes to one chosen destination, by tap or by tag rule, with
+/// a body shaped per destination -- see `webhooks::outcome`.
+/// Adding a future event (meeting.created,
 /// summary.completed, recording.started/stopped, ...) is one new variant +
 /// payload struct + one match arm in `event_type`/`to_json`.
 #[derive(Debug, Clone)]

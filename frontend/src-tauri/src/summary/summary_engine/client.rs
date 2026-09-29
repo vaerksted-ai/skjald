@@ -157,26 +157,6 @@ pub async fn generate_with_builtin(
     // Apply model-specific chat template
     let formatted_prompt =
         models::format_prompt(&model_def.template, system_prompt, user_prompt)?;
-    // Get or initialize sidecar manager
-    let manager = {
-        let mut global_manager = SIDECAR_MANAGER.lock().await;
-        if global_manager.is_none() {
-            log::info!("Initializing sidecar manager");
-            let new_manager = SidecarManager::new(app_data_dir.clone())?;
-            *global_manager = Some(Arc::new(new_manager));
-        }
-        global_manager.clone().unwrap()
-    };
-
-    // Ensure sidecar is running with this model
-    manager.ensure_running(model_path.clone()).await?;
-
-    // Check cancellation after sidecar startup
-    if let Some(token) = cancellation_token {
-        if token.is_cancelled() {
-            return Err(anyhow!("Generation cancelled during sidecar startup"));
-        }
-    }
 
     // Prepare generation request with model-specific sampling parameters
     let sampling = model_def.sampling.sanitize_for_llama_helper();
@@ -197,29 +177,10 @@ pub async fn generate_with_builtin(
 
     let request_json = serde_json::to_string(&request)?;
 
-    // Send request with timeout
-    let timeout = Duration::from_secs(models::GENERATION_TIMEOUT_SECS);
-
-    log::info!("Sending generation request to sidecar");
-
-    // Race between send_request and cancellation token
-    let response_json = if let Some(token) = cancellation_token {
-        tokio::select! {
-            result = manager.send_request(request_json, timeout) => {
-                result?
-            }
-            _ = token.cancelled() => {
-                log::warn!("Generation cancelled by user, shutting down sidecar");
-                // Shutdown sidecar to stop generation immediately
-                if let Err(e) = manager.shutdown().await {
-                    log::error!("Failed to shutdown sidecar during cancellation: {}", e);
-                }
-                return Err(anyhow!("Generation cancelled by user"));
-            }
-        }
-    } else {
-        manager.send_request(request_json, timeout).await?
-    };
+    #[cfg(target_os = "ios")]
+    let response_json = generate_in_process(request_json, cancellation_token).await?;
+    #[cfg(not(target_os = "ios"))]
+    let response_json = generate_with_sidecar(app_data_dir, model_path, request_json, cancellation_token).await?;
 
     // Check cancellation before parsing response
     if let Some(token) = cancellation_token {
@@ -243,6 +204,111 @@ pub async fn generate_with_builtin(
         }
         Response::Error { message } => Err(anyhow!("Sidecar error: {}", message)),
     }
+}
+
+/// Desktop: the llama-helper sidecar process, started (or reused) for this model.
+#[cfg(not(target_os = "ios"))]
+async fn generate_with_sidecar(
+    app_data_dir: &PathBuf,
+    model_path: PathBuf,
+    request_json: String,
+    cancellation_token: Option<&CancellationToken>,
+) -> Result<String> {
+    // Get or initialize sidecar manager
+    let manager = {
+        let mut global_manager = SIDECAR_MANAGER.lock().await;
+        if global_manager.is_none() {
+            log::info!("Initializing sidecar manager");
+            let new_manager = SidecarManager::new(app_data_dir.clone())?;
+            *global_manager = Some(Arc::new(new_manager));
+        }
+        global_manager.clone().unwrap()
+    };
+
+    // Ensure sidecar is running with this model
+    manager.ensure_running(model_path).await?;
+
+    // Check cancellation after sidecar startup
+    if let Some(token) = cancellation_token {
+        if token.is_cancelled() {
+            return Err(anyhow!("Generation cancelled during sidecar startup"));
+        }
+    }
+
+    // Send request with timeout
+    let timeout = Duration::from_secs(models::GENERATION_TIMEOUT_SECS);
+
+    log::info!("Sending generation request to sidecar");
+
+    // Race between send_request and cancellation token
+    if let Some(token) = cancellation_token {
+        tokio::select! {
+            result = manager.send_request(request_json, timeout) => result,
+            _ = token.cancelled() => {
+                log::warn!("Generation cancelled by user, shutting down sidecar");
+                // Shutdown sidecar to stop generation immediately
+                if let Err(e) = manager.shutdown().await {
+                    log::error!("Failed to shutdown sidecar during cancellation: {}", e);
+                }
+                Err(anyhow!("Generation cancelled by user"))
+            }
+        }
+    } else {
+        manager.send_request(request_json, timeout).await
+    }
+}
+
+/// iOS cannot spawn the sidecar, so generation runs in-process: the app's
+/// native `SkjaldLlamaGenerator` (llama.framework) takes the sidecar's JSON
+/// request and answers with its JSON response. Registered at startup by
+/// `recording_session::register_in_process_generator`.
+#[cfg(target_os = "ios")]
+pub struct InProcessGenerator {
+    /// Blocking; request JSON in, response JSON out.
+    pub generate: Box<dyn Fn(String) -> std::result::Result<String, String> + Send + Sync>,
+    /// Stops a running `generate` at its next token.
+    pub cancel: Box<dyn Fn() + Send + Sync>,
+}
+
+#[cfg(target_os = "ios")]
+static IN_PROCESS_GENERATOR: std::sync::OnceLock<InProcessGenerator> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "ios")]
+pub fn set_in_process_generator(generator: InProcessGenerator) {
+    let _ = IN_PROCESS_GENERATOR.set(generator);
+}
+
+#[cfg(target_os = "ios")]
+async fn generate_in_process(
+    request_json: String,
+    cancellation_token: Option<&CancellationToken>,
+) -> Result<String> {
+    let generator = IN_PROCESS_GENERATOR
+        .get()
+        .ok_or_else(|| anyhow!("On-device generation is not available in this build"))?;
+
+    log::info!("Generating in-process (llama.framework)");
+    let mut task = tokio::task::spawn_blocking(move || (generator.generate)(request_json));
+    let timeout = tokio::time::sleep(Duration::from_secs(models::GENERATION_TIMEOUT_SECS));
+    tokio::pin!(timeout);
+    let never = CancellationToken::new();
+    let token = cancellation_token.unwrap_or(&never);
+
+    let stopped = tokio::select! {
+        result = &mut task => {
+            return result
+                .map_err(|e| anyhow!("On-device generation panicked: {}", e))?
+                .map_err(|e| anyhow!("On-device generation failed: {}", e));
+        }
+        _ = token.cancelled() => "Generation cancelled by user",
+        _ = &mut timeout => "Generation timed out",
+    };
+    log::warn!("{}; stopping the on-device model", stopped);
+    (generator.cancel)();
+    // It stops at the next token; wait so the model's memory is released
+    // before anything else is attempted.
+    let _ = task.await;
+    Err(anyhow!(stopped))
 }
 
 /// Shutdown the global sidecar (graceful cleanup)

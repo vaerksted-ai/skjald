@@ -10,6 +10,8 @@ pub struct CalendarEvent {
     pub html_link: Option<String>,
     /// Link to join the video call (Teams), from `onlineMeeting.joinUrl`.
     pub meeting_link: Option<String>,
+    /// Free-text location ("Room 2"), from `location.displayName`.
+    pub location: Option<String>,
 }
 
 pub struct CalendarEventAttendee {
@@ -38,6 +40,14 @@ struct RawEvent {
     online_meeting: Option<RawOnlineMeeting>,
     #[serde(default, rename = "isAllDay")]
     is_all_day: bool,
+    #[serde(default)]
+    location: Option<RawLocation>,
+}
+
+#[derive(Deserialize)]
+struct RawLocation {
+    #[serde(default, rename = "displayName")]
+    display_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -141,6 +151,10 @@ pub async fn list_events_in_window(
                     .collect(),
                 html_link: raw.web_link,
                 meeting_link,
+                location: raw
+                    .location
+                    .and_then(|l| l.display_name)
+                    .filter(|l| !l.trim().is_empty()),
             })
         })
         .collect();

@@ -327,6 +327,9 @@ pub struct UpcomingCalendarEvent {
     pub calendar_link: Option<String>,
     /// "Join" link -- the video call, if the event has one.
     pub meeting_link: Option<String>,
+    pub location: Option<String>,
+    /// Other attendees' names (the user excluded), for suggesting a tag.
+    pub attendees: Vec<String>,
 }
 
 /// Lists the next `limit` events (default `UPCOMING_EVENTS_LIMIT`, the home page's teaser
@@ -363,6 +366,13 @@ pub async fn api_get_upcoming_calendar_events(
             end: event.end,
             calendar_link: event.html_link,
             meeting_link: event.meeting_link,
+            location: event.location,
+            attendees: event
+                .attendees
+                .into_iter()
+                .filter(|a| !a.is_self)
+                .map(|a| a.display_name.filter(|n| !n.trim().is_empty()).unwrap_or(a.email))
+                .collect(),
         })
         .collect())
 }

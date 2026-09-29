@@ -9,6 +9,8 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
+import { recordingSession } from '@/lib/recordingSession';
+import { isIOSPhoneNow } from '@/hooks/usePlatform';
 import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
@@ -294,6 +296,18 @@ export function useRecordingStop(
             setSavedMeetingFolderPath(folderPath);
           }
 
+          // Consent record, markers, typed notes and gaps from the v2 recording
+          // screen. A failure here must not lose the saved meeting.
+          const extras = recordingSession.toExtras();
+          if (extras) {
+            try {
+              await invokeTauri('api_save_recording_extras', { meetingId, extras });
+            } catch (extrasError) {
+              console.error('Failed to save recording notes/markers/consent:', extrasError);
+            }
+          }
+          recordingSession.reset();
+
           // api_save_transcript already triggers diarization itself and waits
           // briefly for a terminal status before returning (see backend), so
           // this is now only a fallback for the one case it can't handle:
@@ -381,28 +395,36 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
-          // Show success toast with navigation option
-          toast.success('Recording saved successfully!', {
-            description: `${freshTranscripts.length} transcript segments saved.`,
-            action: {
-              label: 'View Meeting',
-              onClick: () => {
-                router.push(`/meeting-details?id=${meetingId}`);
-                Analytics.trackButtonClick('view_meeting_from_toast', 'recording_complete');
-              }
-            },
-            duration: 10000,
-          });
-
-          // Auto-navigate after a short delay with source parameter
-          setTimeout(() => {
-            router.push(`/meeting-details?id=${meetingId}&source=recording`);
-            clearTranscripts()
-            Analytics.trackPageView('meeting_details');
-
-            // Reset to IDLE after navigation
+          // iPhone (v2): straight to Processing, which writes the outcome and
+          // reports progress; no toast, no detour through the session page.
+          if (isIOSPhoneNow()) {
+            router.push(`/processing?id=${meetingId}`);
+            clearTranscripts();
             setStatus(RecordingStatus.IDLE);
-          }, 2000);
+          } else {
+            // Show success toast with navigation option
+            toast.success('Recording saved successfully!', {
+              description: `${freshTranscripts.length} transcript segments saved.`,
+              action: {
+                label: 'View Meeting',
+                onClick: () => {
+                  router.push(`/meeting-details?id=${meetingId}`);
+                  Analytics.trackButtonClick('view_meeting_from_toast', 'recording_complete');
+                }
+              },
+              duration: 10000,
+            });
+
+            // Auto-navigate after a short delay with source parameter
+            setTimeout(() => {
+              router.push(`/meeting-details?id=${meetingId}&source=recording`);
+              clearTranscripts()
+              Analytics.trackPageView('meeting_details');
+
+              // Reset to IDLE after navigation
+              setStatus(RecordingStatus.IDLE);
+            }, 2000);
+          }
           // Track meeting completion analytics
           try {
             // Calculate meeting duration from transcript timestamps
@@ -464,6 +486,7 @@ export function useRecordingStop(
         }
       } else {
         // No save needed, go back to IDLE
+        recordingSession.reset();
         setStatus(RecordingStatus.IDLE);
       }
 

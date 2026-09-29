@@ -35,6 +35,19 @@ module.exports = {
   			]
   		},
   		colors: {
+  			// Skjald v2 tokens (light/dark pairs live in globals.css). `accent` is the
+  			// shared shadcn accent, whose values are the v2 accent pair.
+  			surface: {
+  				DEFAULT: 'rgb(var(--surface) / <alpha-value>)',
+  				raised: 'rgb(var(--surface-raised) / <alpha-value>)'
+  			},
+  			ink: {
+  				DEFAULT: 'rgb(var(--ink) / <alpha-value>)',
+  				secondary: 'rgb(var(--ink-secondary) / <alpha-value>)',
+  				muted: 'rgb(var(--ink-muted) / <alpha-value>)'
+  			},
+  			hairline: 'rgb(var(--hairline) / <alpha-value>)',
+  			record: 'rgb(var(--record) / <alpha-value>)',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			border: 'hsl(var(--border))',
@@ -85,12 +98,54 @@ module.exports = {
   				'5': 'hsl(var(--chart-5))'
   			}
   		},
+  		fontSize: {
+  			eyebrow: ['11px', { letterSpacing: '0.14em' }],
+  			meta: ['11.5px', { letterSpacing: '0.06em' }],
+  			'row-title': ['16.5px', { letterSpacing: '-0.01em', fontWeight: '600' }],
+  			'page-title': ['21px', { letterSpacing: '-0.025em', fontWeight: '700' }],
+  			'session-title': ['27px', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			onboarding: ['34px', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			timer: ['64px', { fontWeight: '600' }]
+  		},
+  		boxShadow: {
+  			'button-primary': '0 10px 26px rgba(17,17,16,0.22), inset 0 1px 0 rgba(255,255,255,0.24)',
+  			pill: '0 10px 26px rgba(17,17,16,0.22)',
+  			sheet: '0 -20px 60px rgba(17,17,16,0.22)',
+  			'row-selected': '0 2px 8px rgba(17,17,16,0.08)'
+  		},
+  		transitionTimingFunction: {
+  			sheet: 'cubic-bezier(.2,.8,.2,1)'
+  		},
+  		backgroundColor: {
+  			glass: 'var(--glass)',
+  			'glass-sheet': 'var(--glass-sheet)',
+  			scrim: 'var(--scrim)'
+  		},
+  		borderColor: {
+  			'glass-edge': 'var(--glass-edge)'
+  		},
   		borderRadius: {
+  			badge: '5px',
+  			icon: '10px',
+  			field: '14px',
+  			card: '16px',
+  			dialog: '24px',
+  			sheet: '34px',
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		keyframes: {
+  			// Prototype keyframes (Skjald iOS v2): recording dot, page rise. The waveform's
+  			// `wv` lives in globals.css because its bars set their animation inline.
+  			blip: {
+  				'0%, 100%': { opacity: '1' },
+  				'50%': { opacity: '0.25' }
+  			},
+  			rise: {
+  				from: { opacity: '0', transform: 'translateY(8px)' },
+  				to: { opacity: '1', transform: 'none' }
+  			},
   			'accordion-down': {
   				from: {
   					height: '0'
@@ -109,6 +164,8 @@ module.exports = {
   			}
   		},
   		animation: {
+  			blip: 'blip 1.6s ease-in-out infinite',
+  			rise: 'rise .3s ease',
   			'accordion-down': 'accordion-down 0.2s ease-out',
   			'accordion-up': 'accordion-up 0.2s ease-out'
   		}

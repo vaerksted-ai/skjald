@@ -54,10 +54,32 @@ A modern desktop application for recording, transcribing, and analyzing meetings
    
    # Install pnpm
    npm install -g pnpm
-   
-   # Install Xcode Command Line Tools
-   xcode-select --install
    ```
+
+   **Full Xcode is required — Command Line Tools alone are not enough.** The
+   `cidre` dependency (Core Audio system capture) runs `xcodebuild` in its build
+   script, which ships only with Xcode.app. A CLT-only machine fails partway
+   through the Rust compile with:
+
+   ```
+   xcode-select: error: tool 'xcodebuild' requires Xcode, but active developer
+   directory '/Library/Developer/CommandLineTools' is a command line tools instance
+   ```
+
+   Install Xcode.app from the App Store or [Apple's download
+   archive](https://developer.apple.com/download/all/), then point the toolchain
+   at it and accept the license:
+
+   ```bash
+   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+   sudo xcodebuild -license accept
+   xcodebuild -version   # verify
+   ```
+
+   On **Intel Macs**, Xcode 26.x is the last supported line (Xcode 27 is Apple
+   silicon only) and you must download the **Universal** `.xip` — Apple also
+   ships an arm64-only build, which fails on Intel with `bad CPU type in
+   executable`.
 
 2. Clone the repository and navigate to the frontend directory:
    ```bash
@@ -70,6 +92,10 @@ A modern desktop application for recording, transcribing, and analyzing meetings
    ```bash
    pnpm install
    ```
+
+   Only needed if you plan to run `pnpm`/`tauri` commands directly. Both
+   `clean_run.sh` and `clean_build.sh` start by deleting `node_modules` and
+   running `pnpm install` themselves, so running it first is wasted work.
 
 ### For Windows:
 

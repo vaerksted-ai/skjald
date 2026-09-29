@@ -11,6 +11,18 @@
     <key>com.apple.security.device.audio-input</key>
     <true/>
     <!--
+      iOS: keep recording (and writing the outcome) with the screen locked - design handoff
+      "Background: recording continues under the lock screen". Without the audio background
+      mode iOS suspends the app, and the capture stream, seconds after locking.
+    -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>audio</string>
+    </array>
+    <!-- iOS 17+: the recording Live Activity (lock screen / Dynamic Island timer + Stop). -->
+    <key>NSSupportsLiveActivities</key>
+    <true/>
+    <!--
       Microsoft Calendar's OAuth callback scheme for ASWebAuthenticationSession (see
       calendar/microsoft_commands.rs and plugins/tauri-plugin-web-auth). Not strictly
       required for ASWebAuthenticationSession to intercept the redirect (the session does
