@@ -1,5 +1,7 @@
 #[path = "build/ffmpeg.rs"]
 mod ffmpeg;
+#[path = "build/onnxruntime.rs"]
+mod onnxruntime;
 
 fn main() {
     // GPU Acceleration Detection and Build Guidance
@@ -35,6 +37,7 @@ fn main() {
     } else {
         println!("cargo:warning=⏭️  iOS target: skipping FFmpeg sidecar (no subprocess support)");
     }
+    onnxruntime::ensure_onnxruntime_runtime();
 
     tauri_build::build()
 }

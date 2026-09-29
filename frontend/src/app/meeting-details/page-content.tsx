@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import { motion } from 'framer-motion';
-import { Summary } from '@/types';
+import { MeetingSummary, SummaryProcessResponse } from '@/types';
 import Analytics from '@/lib/analytics';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
@@ -31,7 +31,8 @@ export interface PageContentRef {
 
 const PageContent = forwardRef<PageContentRef, {
   meeting: any;
-  summaryData: Summary | null;
+  summaryData: MeetingSummary | null;
+  initialSummary: SummaryProcessResponse | null;
   shouldAutoGenerate?: boolean;
   onAutoGenerateComplete?: () => void;
   onMeetingUpdated?: () => Promise<void>;
@@ -46,6 +47,7 @@ const PageContent = forwardRef<PageContentRef, {
 }>(function PageContent({
   meeting,
   summaryData,
+  initialSummary,
   shouldAutoGenerate = false,
   onAutoGenerateComplete,
   onMeetingUpdated,
@@ -76,9 +78,12 @@ const PageContent = forwardRef<PageContentRef, {
 
   // Ref to store the modal open function from SummaryGeneratorButtonGroup
   const openModelSettingsRef = useRef<(() => void) | null>(null);
+  const autoSwitchedSummaryMeetingIdsRef = useRef(new Set<string>());
+  const manuallySelectedTabMeetingIdsRef = useRef(new Set<string>());
+  const autoGenerationStartedMeetingIdRef = useRef<string | null>(null);
 
   // Get model config from ConfigContext
-  const { modelConfig, setModelConfig } = useConfig();
+  const { modelConfig, setModelConfig, isModelConfigLoading } = useConfig();
 
   // Custom hooks
   const meetingData = useMeetingData({ meeting, summaryData, onMeetingUpdated });
@@ -124,10 +129,11 @@ const PageContent = forwardRef<PageContentRef, {
   };
 
   const summaryGeneration = useSummaryGeneration({
+    initialSummary,
     meeting,
     transcripts: meetingData.transcripts,
     modelConfig: modelConfig,
-    isModelConfigLoading: false, // ConfigContext loads on mount
+    isModelConfigLoading,
     selectedTemplate: templates.selectedTemplate,
     onMeetingUpdated,
     updateMeetingTitle: meetingData.updateMeetingTitle,
@@ -173,29 +179,44 @@ const PageContent = forwardRef<PageContentRef, {
     Analytics.trackPageView('meeting_details');
   }, []);
 
-  // Auto-generate summary when flag is set
   useEffect(() => {
-    let cancelled = false;
+    if (
+      (meetingData.aiSummary || summaryGeneration.summaryStatus === 'completed')
+      && !autoSwitchedSummaryMeetingIdsRef.current.has(meeting.id)
+      && !manuallySelectedTabMeetingIdsRef.current.has(meeting.id)
+    ) {
+      autoSwitchedSummaryMeetingIdsRef.current.add(meeting.id);
+      setActiveTab('summary');
+    }
+  }, [meeting.id, meetingData.aiSummary, summaryGeneration.summaryStatus]);
 
-    const autoGenerate = async () => {
-      if (shouldAutoGenerate && meetingData.transcripts.length > 0 && !cancelled) {
-        console.log(`🤖 Auto-generating summary with ${modelConfig.provider}/${modelConfig.model}...`);
-        await summaryGeneration.handleGenerateSummary('');
+  // Auto-generate only after the model configuration has settled.
+  useEffect(() => {
+    if (
+      !shouldAutoGenerate
+      || summaryGeneration.summaryStatus !== 'idle'
+      || isModelConfigLoading
+      || meetingData.transcripts.length === 0
+      || autoGenerationStartedMeetingIdRef.current === meeting.id
+    ) {
+      return;
+    }
 
-        // Notify parent that auto-generation is complete (only if not cancelled)
-        if (onAutoGenerateComplete && !cancelled) {
-          onAutoGenerateComplete();
-        }
-      }
-    };
-
-    autoGenerate();
-
-    // Cleanup: cancel if component unmounts or meeting changes
-    return () => {
-      cancelled = true;
-    };
-  }, [shouldAutoGenerate, meeting.id]); // Re-run if meeting changes
+    autoGenerationStartedMeetingIdRef.current = meeting.id;
+    console.log(`🤖 Auto-generating summary with ${modelConfig.provider}/${modelConfig.model}...`);
+    onAutoGenerateComplete?.();
+    void summaryGeneration.handleGenerateSummary('');
+  }, [
+    shouldAutoGenerate,
+    meeting.id,
+    meetingData.transcripts.length,
+    isModelConfigLoading,
+    modelConfig.provider,
+    modelConfig.model,
+    summaryGeneration.handleGenerateSummary,
+    summaryGeneration.summaryStatus,
+    onAutoGenerateComplete,
+  ]);
 
   return (
     <motion.div
@@ -207,7 +228,10 @@ const PageContent = forwardRef<PageContentRef, {
       <div className="flex flex-1 overflow-hidden">
         <Tabs
           value={activeTab}
-          onValueChange={(v) => setActiveTab(v as 'summary' | 'transcript')}
+          onValueChange={(v) => {
+            manuallySelectedTabMeetingIdsRef.current.add(meeting.id);
+            setActiveTab(v as 'summary' | 'transcript');
+          }}
           className="flex-1 min-w-0 flex flex-col"
         >
           <div className="sticky top-0 z-20 flex h-[62px] shrink-0 items-center gap-3 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl">

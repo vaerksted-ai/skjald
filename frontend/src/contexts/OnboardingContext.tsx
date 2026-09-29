@@ -6,6 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { PermissionStatus, OnboardingPermissions } from '@/types/onboarding';
 import { resolveOnboardingSummaryModelStatus } from '@/lib/onboarding-summary-model';
 import { DEFAULT_PARAKEET_MODEL as PARAKEET_MODEL, DEFAULT_WHISPER_MODEL as WHISPER_MODEL } from '@/constants/modelDefaults';
+import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 
 type TranscriptProvider = 'parakeet' | 'localWhisper';
 
@@ -312,18 +313,19 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
 
   // Listen to Parakeet download progress
   useEffect(() => {
-    const unlistenProgress = listen<{
-      modelName: string;
-      progress: number;
-      downloaded_mb?: number;
-      total_mb?: number;
-      speed_mbps?: number;
-      status?: string;
-    }>(
+    const unlistenProgress = listen<ParakeetDownloadProgressEvent>(
       'parakeet-model-download-progress',
       (event) => {
         const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
         if (selectedTranscriptProvider === 'parakeet' && modelName === selectedTranscriptModel) {
+          if (status === 'cancelled') {
+            setIsBackgroundDownloading(false);
+            setTranscriptEngineDownloaded(false);
+            setTranscriptEngineProgress(0);
+            setTranscriptEngineProgressInfo({ percent: 0, downloadedMb: 0, totalMb: 0, speedMbps: 0 });
+            return;
+          }
+
           setTranscriptEngineProgress(progress);
           setTranscriptEngineProgressInfo({
             percent: progress,

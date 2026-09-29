@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { Transcript, Summary } from '@/types';
+import { MeetingSummary, Summary, Transcript } from '@/types';
 import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
 import { CurrentMeeting, useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
@@ -11,7 +11,7 @@ const AUTOSAVE_MAX_WAIT_MS = 8000;
 
 interface UseMeetingDataProps {
   meeting: any;
-  summaryData: Summary | null;
+  summaryData: MeetingSummary | null;
   onMeetingUpdated?: () => Promise<void>;
 }
 
@@ -23,7 +23,7 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isTitleDirty, setIsTitleDirty] = useState(false);
   const [isTitleSaving, setIsTitleSaving] = useState(false);
-  const [aiSummary, setAiSummary] = useState<Summary | null>(summaryData);
+  const [aiSummary, setAiSummary] = useState<MeetingSummary | null>(summaryData);
   const [, setError] = useState<string>('');
 
   // Ref for BlockNoteSummaryView

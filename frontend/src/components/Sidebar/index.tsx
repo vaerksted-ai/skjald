@@ -61,7 +61,7 @@ const Sidebar: React.FC = () => {
 
   // Get recording state from RecordingStateContext (single source of truth)
   const { isRecording, isPaused, activeDuration } = useRecordingState();
-  const { isPausing, isResuming, isStopping: isStoppingRecording, pauseRecording, resumeRecording, stopRecording } = useGlobalRecordingControls();
+  const { isPausing, isResuming, isStopping: isStoppingRecording, isStartingRecording, pauseRecording, resumeRecording, stopRecording } = useGlobalRecordingControls();
   // Live meeting title lives in TranscriptContext (not yet a saved DB row), so the
   // in-progress meeting can be surfaced in the sidebar before it exists in `meetings`.
   const { meetingTitle } = useTranscripts();
@@ -690,7 +690,7 @@ const Sidebar: React.FC = () => {
                 </button>
                 <button
                   onClick={stopRecording}
-                  disabled={isStoppingRecording}
+                  disabled={isStoppingRecording || isStartingRecording}
                   aria-label="Stop recording"
                   className="rounded-md p-1.5 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
                 >
@@ -764,7 +764,7 @@ const Sidebar: React.FC = () => {
                   <TooltipTrigger asChild>
                     <button
                       onClick={stopRecording}
-                      disabled={isStoppingRecording}
+                      disabled={isStoppingRecording || isStartingRecording}
                       className="p-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors duration-150 disabled:opacity-50"
                     >
                       <Square className="w-4 h-4" />
