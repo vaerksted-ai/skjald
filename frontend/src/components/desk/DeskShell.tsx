@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { recordingSession } from '@/lib/recordingSession';
@@ -155,8 +155,25 @@ function MacTitleBar() {
   );
 }
 
+/**
+ * A recording can start away from the recording screen (tray, meeting
+ * detector, a calendar reminder). Its consent card lives on that screen, so
+ * show it: the prototype puts the recording in the detail pane.
+ */
+function useShowRecordingWhenStarted() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const { isRecording } = useRecordingState();
+  const was = useRef(isRecording);
+  useEffect(() => {
+    if (isRecording && !was.current && pathname !== '/') router.push('/');
+    was.current = isRecording;
+  }, [isRecording, pathname, router]);
+}
+
 function DeskShellInner({ children }: { children: React.ReactNode }) {
   const searchRef = useRef<HTMLInputElement>(null);
+  useShowRecordingWhenStarted();
   const [mac, setMac] = useState(false);
   useEffect(() => setMac(deviceKindNow() === 'mac'), []);
   useDeskShortcuts(searchRef);
