@@ -140,13 +140,17 @@ else
     echo "🔍 Using cached archive: $ARCHIVE_PATH"
 fi
 
-if [ ! -d "$EXTRACT_DIR/build-ios" ]; then
+MERGED_LIB="$EXTRACT_DIR/build-ios/sherpa-onnx.xcframework/$XC_SLICE/libsherpa-onnx.a"
+
+# Key extraction on the file we need, not on the directory: an interrupted extraction, or a
+# restored CI cache that kept only the directory skeleton, leaves build-ios/ behind with
+# nothing in it, and a directory check would then skip extracting for good.
+if [ ! -f "$MERGED_LIB" ]; then
     echo "📂 Extracting..."
     mkdir -p "$EXTRACT_DIR"
     tar xjf "$ARCHIVE_PATH" -C "$EXTRACT_DIR"
 fi
 
-MERGED_LIB="$EXTRACT_DIR/build-ios/sherpa-onnx.xcframework/$XC_SLICE/libsherpa-onnx.a"
 if [ ! -f "$MERGED_LIB" ]; then
     echo "❌ Expected merged library not found: $MERGED_LIB" >&2
     echo "   The archive layout may have changed upstream." >&2
