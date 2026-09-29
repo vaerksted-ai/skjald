@@ -147,6 +147,16 @@ export class RecordingService {
   }
 
   /**
+   * Listen for recording-start-failed event (a start that Rust began, e.g. from a
+   * meeting-detector notification, gave up after recording-starting)
+   * @param callback - Function to call with the failure message
+   * @returns Promise that resolves to unlisten function
+   */
+  async onRecordingStartFailed(callback: (payload: { message?: string }) => void): Promise<UnlistenFn> {
+    return listen<{ message?: string }>('recording-start-failed', (event) => callback(event.payload));
+  }
+
+  /**
    * Listen for recording-stopped event (with metadata)
    * @param callback - Function to call when recording stops
    * @returns Promise that resolves to unlisten function

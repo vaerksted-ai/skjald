@@ -89,6 +89,33 @@ impl Drop for StoppingGuard {
     }
 }
 
+/// Runs `notify` if dropped before `disarm`, i.e. when a start attempt exits early.
+///
+/// `recording-starting` moves the frontend into its STARTING state. A start that no frontend
+/// `invoke` is awaiting (for example one triggered from a meeting-detector notification) has
+/// nobody to report the failure back, so without this the UI would stay in STARTING.
+struct StartFailureNotifier<F: FnMut()> {
+    notify: Option<F>,
+}
+
+impl<F: FnMut()> StartFailureNotifier<F> {
+    fn new(notify: F) -> Self {
+        Self { notify: Some(notify) }
+    }
+
+    fn disarm(mut self) {
+        self.notify = None;
+    }
+}
+
+impl<F: FnMut()> Drop for StartFailureNotifier<F> {
+    fn drop(&mut self) {
+        if let Some(mut notify) = self.notify.take() {
+            notify();
+        }
+    }
+}
+
 /// Shared start-path finalize. Both start commands MUST call this so a new
 /// start path can't silently ship with a per-session flag left unreset (e.g.
 /// the mic-recovery budget already exhausted).
@@ -364,6 +391,12 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     app.emit("recording-starting", serde_json::json!({
         "message": "Recording initialization started"
     })).map_err(|e| e.to_string())?;
+    let app_for_start_failure = app.clone();
+    let start_failure_notifier = StartFailureNotifier::new(move || {
+        let _ = app_for_start_failure.emit("recording-start-failed", serde_json::json!({
+            "message": "Recording failed to start"
+        }));
+    });
 
     // Belt-and-suspenders re-trigger of the app-startup diarization model
     // prefetch (idempotent, cheap no-op once already downloaded) -- covers
@@ -450,6 +483,8 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     // mic-recovery budget). Shared with the other start path — see helper.
     finalize_recording_start();
     drop(engine_lifecycle_guard);
+    // The recording is live from here on, so a later error is not a failed start.
+    start_failure_notifier.disarm();
 
     // Start optimized parallel transcription task and store handle
     let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
@@ -565,6 +600,12 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     app.emit("recording-starting", serde_json::json!({
         "message": "Recording initialization started"
     })).map_err(|e| e.to_string())?;
+    let app_for_start_failure = app.clone();
+    let start_failure_notifier = StartFailureNotifier::new(move || {
+        let _ = app_for_start_failure.emit("recording-start-failed", serde_json::json!({
+            "message": "Recording failed to start"
+        }));
+    });
 
     // Belt-and-suspenders re-trigger of the app-startup diarization model
     // prefetch (idempotent, cheap no-op once already downloaded) -- covers
@@ -648,6 +689,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     // mic-recovery budget). Shared with the other start path — see helper.
     finalize_recording_start();
     drop(engine_lifecycle_guard);
+    // The recording is live from here on, so a later error is not a failed start.
+    start_failure_notifier.disarm();
 
     // Start optimized parallel transcription task and store handle
     let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
@@ -1741,5 +1784,33 @@ async fn trigger_mic_fallback_to_default<R: Runtime>(
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod start_failure_notifier_tests {
+    use super::StartFailureNotifier;
+    use std::cell::Cell;
+
+    #[test]
+    fn notifies_when_the_start_attempt_exits_early() {
+        let notified = Cell::new(0);
+        fn fails_midway(notified: &Cell<u32>) -> Result<(), String> {
+            let _notifier = StartFailureNotifier::new(|| notified.set(notified.get() + 1));
+            Err::<(), String>("mic verification failed".into())?;
+            Ok(())
+        }
+        assert!(fails_midway(&notified).is_err());
+        assert_eq!(notified.get(), 1);
+    }
+
+    #[test]
+    fn stays_silent_once_the_recording_is_live() {
+        let notified = Cell::new(0);
+        {
+            let notifier = StartFailureNotifier::new(|| notified.set(notified.get() + 1));
+            notifier.disarm();
+        }
+        assert_eq!(notified.get(), 0);
     }
 }
