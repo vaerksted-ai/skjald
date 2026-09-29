@@ -301,8 +301,8 @@ is no longer mounted; `SidebarProvider` still is, and remains the source of meet
   and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
 - After Stop, iPad/Mac go straight to `/meeting-details?id=…&source=recording`; `DeskSession`
   writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
-- **The pre-v2 desktop meeting page is no longer routed** (`MeetingDetailsContent` in
-  `app/meeting-details/page.tsx`, with its BlockNote summary editor and template picker).
+- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
+  model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
 
 **App icons.** Two separate defects here, and the second masked the first.
 
@@ -403,6 +403,13 @@ any submission.
   `NSMicrophoneUsageDescription`**, and the app would be killed on first mic access - the
   next `tauri ios build` restores it. Never hand-edit the generated copy; edit
   `frontend/src-tauri/Info.plist`.
+- **`cidre` on iOS is built with `default-features = false`** (see its entry in
+  `src-tauri/Cargo.toml`). Its default `full` feature compiles every framework binding at the
+  iOS 18 API level, and the final Xcode link then failed with ~100 undefined symbols
+  (VideoToolbox, AVKit, WatchConnectivity, Security OIDs, its own UIKit shims) - invisible to
+  `cargo build`. Two symbols remain referenced by the AVFoundation bindings we do use but are
+  absent from the iOS SDK; `audio/encode_ios.rs` defines placeholders for them
+  (`link_shims`). Remove those when cidre is bumped past rev a9587fa. macOS keeps `full`.
 - **rustc cannot read Mach-O universal archives.** Three of the four upstream iOS archives
   are `cafebabe` wrappers - including the device ONNX Runtime, which is universal around a
   single arm64 slice - and building the staticlib fails with
