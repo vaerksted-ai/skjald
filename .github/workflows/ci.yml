@@ -1,0 +1,122 @@
+name: CI
+
+# Fast checks on every pull request. The build/release workflows produce installers; none of
+# them run tests or type-checking, so this is the only gate on code correctness.
+
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  frontend:
+    name: Frontend (types + tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Keep this equal to "packageManager" in frontend/package.json (tests/config guards it).
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # The frontend tests use bun:test.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check
+        working-directory: frontend
+        run: pnpm exec tsc --noEmit
+
+      - name: Tests
+        working-directory: frontend
+        run: bun test
+
+  rust:
+    name: Rust (unit tests)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ci-macos-latest
+
+      # tauri-build validates these at compile time; neither is in git. Empty stand-ins are
+      # enough for check/test builds (build.rs downloads the real ffmpeg itself).
+      - name: Stage build inputs that are not in git
+        run: |
+          mkdir -p frontend/out frontend/src-tauri/binaries
+          triple="$(rustc -vV | sed -n 's/^host: //p')"
+          touch "frontend/src-tauri/binaries/llama-helper-${triple}"
+
+      - name: Unit tests
+        run: cargo test -p skjald --lib
+
+      - name: Check every target (tests, bins)
+        run: cargo check -p skjald --all-targets
+
+  ios-compile:
+    name: iOS (compile)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ci-ios-aarch64
+
+      - name: Stage build inputs that are not in git
+        run: mkdir -p frontend/out
+
+      # tauri.ios.conf.json clears externalBin, so no sidecars are needed for this target.
+      # ort-sys / sherpa-onnx-sys have no iOS downloads; the script stages prebuilt libraries
+      # and prints the env vars that point the -sys crates at them.
+      - name: Compile the library for iOS
+        run: |
+          eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
+          export IPHONEOS_DEPLOYMENT_TARGET=15.1
+          cargo build -p skjald --lib --target aarch64-apple-ios
