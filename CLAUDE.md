@@ -231,8 +231,8 @@ sized to prompt + `max_tokens`, and the prompt is decoded in 512-token chunks, b
 stops it at the next token.
 
 - **llama.cpp is the upstream dynamic `llama.framework`, not a crate.** A static llama.cpp
-  would put a second ggml into `libapp.a` next to whisper-rs's, and the duplicate symbols
-  do not link. `frontend/scripts/fetch-ios-llama-framework.sh` downloads the release's
+  would put a second ggml into `libapp.a` next to the Whisper engine's (whisper-rs, or
+  transcribe.cpp once PR #57 lands), and the duplicate symbols do not link. `frontend/scripts/fetch-ios-llama-framework.sh` downloads the release's
   xcframework (pinned by build number + sha256), and stages its `ios-arm64` slice at
   `gen/apple/Frameworks/llama.framework` (gitignored). The Xcode prebuild phase runs it.
 - **There is no Simulator slice upstream**, so the Simulator has no on-device model: the
@@ -274,6 +274,12 @@ Components live in `frontend/src/components/ios/`.
   line. Home rows come from `api_get_timeline`; the pure grouping lives in `lib/timeline.ts`
   (tested by `node tests/lib/timeline.test.mjs`). Every other route keeps `IosTopNav`. Search
   has no route, so it opens `IosSearchSheet` over the app.
+- Home's "Speech model downloading" card follows **every** transcription engine's download
+  events through `lib/speechModelDownload.ts` (`SPEECH_MODEL_DOWNLOAD_EVENTS`; tested by
+  `node tests/lib/speechModelDownload.test.mjs`, which also checks the names against the Rust
+  emitters). A new engine adds one entry there. Whisper signals a cancel with
+  `model-download-cancelled`, not a `status: "cancelled"` progress event like Parakeet, because
+  the existing Whisper progress listeners would read that as "downloading, 0%".
 - v2 design tokens (`surface`, `ink`, `hairline`, `record`, …) are CSS variables in
   `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
   self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.

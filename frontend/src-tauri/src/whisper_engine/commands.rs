@@ -488,7 +488,7 @@ pub async fn whisper_download_model(
 }
 
 #[command]
-pub async fn whisper_cancel_download(model_name: String) -> Result<(), String> {
+pub async fn whisper_cancel_download(app_handle: AppHandle, model_name: String) -> Result<(), String> {
     let engine = {
         let guard = WHISPER_ENGINE.lock().unwrap();
         guard.as_ref().cloned()
@@ -498,7 +498,18 @@ pub async fn whisper_cancel_download(model_name: String) -> Result<(), String> {
         engine
             .cancel_download(&model_name)
             .await
-            .map_err(|e| format!("Failed to cancel download: {}", e))
+            .map_err(|e| format!("Failed to cancel download: {}", e))?;
+
+        // A terminal event for listeners that only track downloads (the iPhone Home
+        // card). Not a `model-download-progress` with a status, as Parakeet does: the
+        // Whisper progress listeners would read that as "downloading, 0%".
+        if let Err(e) = app_handle.emit(
+            "model-download-cancelled",
+            serde_json::json!({ "modelName": model_name }),
+        ) {
+            log::error!("Failed to emit download cancelled event: {}", e);
+        }
+        Ok(())
     } else {
         Err("Whisper engine not initialized".to_string())
     }

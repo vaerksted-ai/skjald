@@ -7,7 +7,8 @@
 # iOS cannot spawn the desktop's llama-helper sidecar, so on iOS the app target's
 # SkjaldLlamaGenerator (gen/apple/Sources/skjald) runs llama.cpp in-process. It has to be
 # llama.cpp's *dynamic* framework rather than a llama-cpp crate: a static llama.cpp brings
-# a second copy of ggml into libapp.a next to whisper-rs's, and the duplicate symbols do not
+# a second copy of ggml into libapp.a next to the one the Whisper engine links statically
+# (whisper-rs, or transcribe.cpp after its migration), and the duplicate symbols do not
 # link. A dynamic framework keeps its ggml private.
 #
 # Upstream publishes `llama-<build>-xcframework.zip` with each release. It is pinned here by

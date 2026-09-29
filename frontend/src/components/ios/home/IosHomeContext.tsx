@@ -8,6 +8,15 @@ import { calendarService, UpcomingCalendarEvent } from '@/services/calendarServi
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { sessionService, Tag } from '@/services/sessionService';
 import { buildTimeline, suggestTag, TimelineItem, TimelineSession, UpcomingEvent } from '@/lib/timeline';
+import {
+  applySpeechModelProgress,
+  currentSpeechModelDownload,
+  finishSpeechModelDownload,
+  SPEECH_MODEL_DOWNLOAD_EVENTS,
+  SpeechModelDownload,
+  SpeechModelDownloads,
+  SpeechModelProgressPayload,
+} from '@/lib/speechModelDownload';
 
 /** Per-device Home UI state that survives relaunch (design handoff: `UI`). */
 interface HomeUiState {
@@ -29,9 +38,7 @@ type HomeSheet =
   | { kind: 'send'; session: TimelineSession }
   | null;
 
-export interface ModelDownload {
-  percent: number;
-}
+export type ModelDownload = SpeechModelDownload;
 
 interface IosHomeContextValue {
   items: TimelineItem[];
@@ -96,7 +103,6 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
   const [ui, setUi] = useState<HomeUiState>(DEFAULT_UI);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<HomeSheet>(null);
-  const [download, setDownload] = useState<ModelDownload | null>(null);
 
   useEffect(() => setUi(loadUi()), []);
   const updateUi = useCallback((patch: Partial<HomeUiState>) => {
@@ -158,19 +164,22 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  // Background speech-model download (never blocks Record).
+  // Background speech-model download, from whichever engine (never blocks Record).
+  const [downloads, setDownloads] = useState<SpeechModelDownloads>({});
   useEffect(() => {
-    const unlisteners = [
-      listen<{ progress: number; status?: string }>('parakeet-model-download-progress', (e) => {
-        const { progress, status } = e.payload;
-        if (status === 'completed' || status === 'cancelled' || progress >= 100) setDownload(null);
-        else setDownload({ percent: Math.max(0, Math.min(99, Math.round(progress))) });
-      }),
-      listen('parakeet-model-download-complete', () => setDownload(null)),
-      listen('parakeet-model-download-error', () => setDownload(null)),
-    ];
+    const unlisteners = SPEECH_MODEL_DOWNLOAD_EVENTS.flatMap(({ engine, progress, complete, error, cancelled }) => [
+      listen<SpeechModelProgressPayload>(progress, (e) =>
+        setDownloads((d) => applySpeechModelProgress(d, engine, e.payload)),
+      ),
+      ...[complete, error, cancelled].filter((name): name is string => !!name).map((name) =>
+        listen<{ modelName?: string }>(name, (e) =>
+          setDownloads((d) => finishSpeechModelDownload(d, engine, e.payload?.modelName)),
+        ),
+      ),
+    ]);
     return () => unlisteners.forEach((p) => p.then((fn) => fn()));
   }, []);
+  const download = useMemo(() => currentSpeechModelDownload(downloads), [downloads]);
 
   const tagNames = useMemo(() => tags.map((t) => t.name), [tags]);
 
