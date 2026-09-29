@@ -15,6 +15,7 @@ import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
+import { closeInterruption } from '@/components/ios/recording/useRecordingSessionBridge';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
 
@@ -298,6 +299,9 @@ export function useRecordingStop(
 
           // Consent record, markers, typed notes and gaps from the v2 recording
           // screen. A failure here must not lose the saved meeting.
+          // A stop while a call still holds the microphone (any stop path, not just the
+          // interruption sheet's) still writes that call as a gap.
+          if (recordingSession.get().interruptedAt !== null) closeInterruption();
           const extras = recordingSession.toExtras();
           if (extras) {
             try {

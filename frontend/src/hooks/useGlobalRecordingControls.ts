@@ -6,6 +6,7 @@ import { appDataDir } from '@tauri-apps/api/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import Analytics from '@/lib/analytics';
+import { indexedDBService } from '@/services/indexedDBService';
 
 // window.handleRecordingStop (see useRecordingStop.ts) is only registered while
 // app/page.tsx is mounted. When Stop is triggered from another route, navigate home
@@ -103,6 +104,13 @@ export function useGlobalRecordingControls() {
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
       await invoke('stop_recording', { args: { save_path: `${dataDir}/recording-${timestamp}.wav` } });
       (window as any).handleRecordingStop?.(false);
+      // The crash-recovery copy of the transcript (IndexedDB) would otherwise offer to
+      // "recover" the take the user just threw away.
+      const recoveryId = sessionStorage.getItem('indexeddb_current_meeting_id');
+      if (recoveryId) {
+        await indexedDBService.deleteMeeting(recoveryId).catch((e) => console.warn('Failed to drop recovery copy:', e));
+        sessionStorage.removeItem('indexeddb_current_meeting_id');
+      }
       for (let i = 0; i < 40; i++) {
         const folderPath = sessionStorage.getItem('last_recording_folder_path');
         if (folderPath) {

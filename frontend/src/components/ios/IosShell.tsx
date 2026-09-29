@@ -184,6 +184,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
+    let unmounted = false;
     registerMeetingReminderActionType().catch((error) => {
       console.warn('[IosShell] Failed to register meeting reminder action types:', error);
     });
@@ -195,9 +196,14 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
         handleRecordingToggleRef.current();
       }
     }).then((unsub) => {
-      unsubscribe = unsub;
+      // Unmounted before the subscription resolved: drop it now, or it leaks.
+      if (unmounted) unsub();
+      else unsubscribe = unsub;
     });
-    return () => unsubscribe?.();
+    return () => {
+      unmounted = true;
+      unsubscribe?.();
+    };
   }, []);
 
   // No background execution on iOS (see CLAUDE.md's iOS section), so upcoming calendar

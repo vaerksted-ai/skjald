@@ -148,10 +148,38 @@ fn audio_files_in(folder: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// The recordings folders Skjald manages: the default one and the one set in
+/// Settings. File deletions are confined to session folders inside these.
+pub(crate) async fn recordings_roots<R: Runtime>(app: &AppHandle<R>) -> Vec<PathBuf> {
+    let app_data_dir = app.path().app_data_dir().ok();
+    let mut roots = vec![crate::audio::recording_preferences::get_default_recordings_folder(app_data_dir.as_deref())];
+    if let Ok(prefs) = crate::audio::recording_preferences::load_recording_preferences(app).await {
+        roots.push(prefs.save_folder);
+    }
+    roots
+}
+
+/// True for a folder strictly inside one of `roots` (never a root itself).
+/// A path read from the database is only ever deleted from if this holds.
+pub(crate) fn inside_roots(folder: &Path, roots: &[PathBuf]) -> bool {
+    let Ok(folder) = folder.canonicalize() else {
+        return false;
+    };
+    roots
+        .iter()
+        .filter_map(|r| r.canonicalize().ok())
+        .any(|root| folder != root && folder.starts_with(&root))
+}
+
 /// Removes what Skjald writes into a session folder (audio, transcript and
 /// metadata files, checkpoints), then the folder if nothing else is left. Never
-/// a blind recursive delete of a path read from the database.
-fn remove_session_files(folder: &Path) {
+/// a blind recursive delete of a path read from the database, and nothing
+/// outside the recordings folders.
+fn remove_session_files(folder: &Path, roots: &[PathBuf]) {
+    if !inside_roots(folder, roots) {
+        log::warn!("retention: not touching {:?}, outside the recordings folders", folder);
+        return;
+    }
     let ours = |p: &Path| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         AUDIO_EXTENSIONS.contains(&ext.as_str()) || matches!(ext.as_str(), "json" | "md")
@@ -168,7 +196,11 @@ fn remove_session_files(folder: &Path) {
     let _ = std::fs::remove_dir(folder); // only succeeds when empty
 }
 
-fn delete_audio(row: &Row) -> usize {
+fn delete_audio(row: &Row, roots: &[PathBuf]) -> usize {
+    match row.folder_path.as_deref() {
+        Some(folder) if inside_roots(Path::new(folder), roots) => {}
+        _ => return 0,
+    }
     let mut n = 0;
     for file in row.audio_files() {
         match std::fs::remove_file(&file) {
@@ -187,7 +219,7 @@ pub struct SweepReport {
 }
 
 /// Applies the schedule once. Held sessions are skipped.
-pub async fn sweep(pool: &SqlitePool, now: DateTime<Utc>) -> Result<SweepReport, sqlx::Error> {
+pub async fn sweep(pool: &SqlitePool, now: DateTime<Utc>, roots: &[PathBuf]) -> Result<SweepReport, sqlx::Error> {
     let settings = load_settings(pool).await;
     let mut report = SweepReport::default();
     for row in rows(pool).await? {
@@ -198,7 +230,7 @@ pub async fn sweep(pool: &SqlitePool, now: DateTime<Utc>) -> Result<SweepReport,
         if let Some(limit) = settings.text.duration() {
             if age > limit {
                 if let Some(folder) = row.folder_path.as_deref() {
-                    remove_session_files(Path::new(folder));
+                    remove_session_files(Path::new(folder), roots);
                 }
                 if crate::database::repositories::meeting::MeetingsRepository::delete_meeting(pool, &row.id).await? {
                     report.sessions_deleted += 1;
@@ -207,7 +239,7 @@ pub async fn sweep(pool: &SqlitePool, now: DateTime<Utc>) -> Result<SweepReport,
             }
         }
         if let Some(limit) = settings.audio.duration() {
-            if age > limit && delete_audio(&row) > 0 {
+            if age > limit && delete_audio(&row, roots) > 0 {
                 report.recordings_deleted += 1;
             }
         }
@@ -225,24 +257,52 @@ pub fn start_daily_sweep<R: Runtime>(app: &AppHandle<R>) {
                 tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                 continue;
             };
-            match sweep(state.db_manager.pool(), Utc::now()).await {
+            let roots = recordings_roots(&app).await;
+            match sweep(state.db_manager.pool(), Utc::now(), &roots).await {
                 Ok(r) if r != SweepReport::default() => log::info!("retention: {:?}", r),
                 Ok(_) => {}
                 Err(e) => log::error!("retention: sweep failed: {}", e),
             }
+            // Exported files are copies of sessions; do not let them outlive the schedule.
+            crate::export::clear_old_exports(&app, std::time::Duration::from_secs(60 * 60));
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }
     });
 }
 
+/// How long "Delete audio after the outcome" waits for speaker separation,
+/// which reads the recording and can outlast a fast (cloud) outcome.
+const DIARIZATION_WAIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 /// "Delete audio after the outcome": called once an outcome is written.
-pub async fn after_outcome_written(pool: &SqlitePool, meeting_id: &str) {
+pub async fn after_outcome_written(pool: &SqlitePool, meeting_id: &str, roots: &[PathBuf]) {
     if !load_settings(pool).await.delete_audio_after_outcome {
         return;
     }
+    // Never pull the audio out from under a diarization run still reading it.
+    let started = std::time::Instant::now();
+    loop {
+        let status: Option<(String,)> = sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = ?")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+        match status {
+            Some((s,)) if s == "running" => {
+                if started.elapsed() > DIARIZATION_WAIT {
+                    log::warn!("retention: diarization still running for {}; keeping its audio", meeting_id);
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+            }
+            Some(_) => break,
+            None => return, // deleted meanwhile
+        }
+    }
     if let Ok(rows) = rows(pool).await {
         if let Some(row) = rows.into_iter().find(|r| r.id == meeting_id && r.held_at.is_none()) {
-            delete_audio(&row);
+            delete_audio(&row, roots);
         }
     }
 }
@@ -306,7 +366,8 @@ pub async fn api_get_retention(state: State<'_, AppState>) -> Result<RetentionVi
 }
 
 #[tauri::command]
-pub async fn api_set_retention(
+pub async fn api_set_retention<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     audio: Option<String>,
     text: Option<String>,
@@ -325,8 +386,50 @@ pub async fn api_set_retention(
             .map_err(|e| e.to_string())?;
     }
     // A shorter schedule applies now, not tomorrow.
-    sweep(pool, Utc::now()).await.map_err(|e| e.to_string())?;
+    sweep(pool, Utc::now(), &recordings_roots(&app).await).await.map_err(|e| e.to_string())?;
     view(pool).await.map_err(|e| e.to_string())
+}
+
+/// What a change of schedule would delete right away, so the screen can ask
+/// before a single tap removes months of sessions.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionImpact {
+    /// Sessions whose transcript and outcome would go (and their audio).
+    pub sessions: usize,
+    /// Further sessions that would only lose their recording.
+    pub recordings: usize,
+}
+
+fn impact(rows: &[Row], settings: &RetentionSettings, now: DateTime<Utc>) -> RetentionImpact {
+    let mut out = RetentionImpact { sessions: 0, recordings: 0 };
+    for row in rows.iter().filter(|r| r.held_at.is_none()) {
+        let age = now - row.start();
+        if settings.text.duration().is_some_and(|limit| age > limit) {
+            out.sessions += 1;
+        } else if settings.audio.duration().is_some_and(|limit| age > limit) && !row.audio_files().is_empty() {
+            out.recordings += 1;
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn api_preview_retention(
+    state: State<'_, AppState>,
+    audio: Option<String>,
+    text: Option<String>,
+) -> Result<RetentionImpact, String> {
+    let pool = state.db_manager.pool();
+    let mut settings = load_settings(pool).await;
+    if let Some(a) = audio {
+        settings.audio = Period::parse(&a).ok_or_else(|| format!("Unknown period: {}", a))?;
+    }
+    if let Some(t) = text {
+        settings.text = Period::parse(&t).ok_or_else(|| format!("Unknown period: {}", t))?;
+    }
+    let rows = rows(pool).await.map_err(|e| e.to_string())?;
+    Ok(impact(&rows, &settings, Utc::now()))
 }
 
 #[tauri::command]
@@ -381,9 +484,10 @@ pub async fn api_get_storage(state: State<'_, AppState>) -> Result<StorageView, 
 
 /// "Free up": deletes every recording except held ones; keeps all text.
 #[tauri::command]
-pub async fn api_free_up_audio(state: State<'_, AppState>) -> Result<usize, String> {
+pub async fn api_free_up_audio<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> Result<usize, String> {
     let rows = rows(state.db_manager.pool()).await.map_err(|e| e.to_string())?;
-    Ok(rows.iter().filter(|r| r.held_at.is_none()).map(|r| (delete_audio(r) > 0) as usize).sum())
+    let roots = recordings_roots(&app).await;
+    Ok(rows.iter().filter(|r| r.held_at.is_none()).map(|r| (delete_audio(r, &roots) > 0) as usize).sum())
 }
 
 #[cfg(test)]
@@ -420,7 +524,7 @@ mod tests {
         assert_eq!(load_settings(&pool).await, RetentionSettings::default());
         let root = tmp("default");
         session(&pool, "ancient", 400, &root.join("ancient")).await;
-        assert_eq!(sweep(&pool, Utc::now()).await.unwrap(), SweepReport::default());
+        assert_eq!(sweep(&pool, Utc::now(), &[root.clone()]).await.unwrap(), SweepReport::default());
         assert!(root.join("ancient/audio.mp4").exists());
     }
 
@@ -432,7 +536,7 @@ mod tests {
         session(&pool, "old", 40, &root.join("old")).await;
         session(&pool, "new", 3, &root.join("new")).await;
 
-        let r = sweep(&pool, Utc::now()).await.unwrap();
+        let r = sweep(&pool, Utc::now(), &[root.clone()]).await.unwrap();
 
         assert_eq!(r, SweepReport { recordings_deleted: 1, sessions_deleted: 0 });
         assert!(!root.join("old/audio.mp4").exists());
@@ -449,13 +553,43 @@ mod tests {
         session(&pool, "held", 10, &root.join("held")).await;
         sqlx::query("UPDATE meetings SET held_at = 'x' WHERE id = 'held'").execute(&pool).await.unwrap();
 
-        let r = sweep(&pool, Utc::now()).await.unwrap();
+        let r = sweep(&pool, Utc::now(), &[root.clone()]).await.unwrap();
 
         assert_eq!(r.sessions_deleted, 1);
         assert!(!root.join("gone").exists());
         assert!(root.join("held/audio.mp4").exists());
         let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meetings").fetch_one(&pool).await.unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn nothing_outside_the_recordings_folders_is_touched() {
+        let pool = test_pool().await;
+        set_setting(&pool, "retention_text", "7d").await.unwrap();
+        set_setting(&pool, "retention_audio", "7d").await.unwrap();
+        let root = tmp("guard");
+        let elsewhere = tmp("elsewhere");
+        // A legacy row pointing at the recordings folder itself, and one outside it.
+        session(&pool, "root", 10, &root).await;
+        session(&pool, "outside", 10, &elsewhere).await;
+
+        sweep(&pool, Utc::now(), &[root.clone()]).await.unwrap();
+
+        assert!(root.join("audio.mp4").exists());
+        assert!(elsewhere.join("audio.mp4").exists());
+    }
+
+    #[tokio::test]
+    async fn preview_counts_what_a_shorter_schedule_deletes_now() {
+        let pool = test_pool().await;
+        let root = tmp("impact");
+        session(&pool, "old", 40, &root.join("old")).await;
+        session(&pool, "mid", 10, &root.join("mid")).await;
+        session(&pool, "new", 1, &root.join("new")).await;
+        let rows = rows(&pool).await.unwrap();
+        let settings = RetentionSettings { audio: Period::Days7, text: Period::Days30, delete_audio_after_outcome: false };
+        assert_eq!(impact(&rows, &settings, Utc::now()), RetentionImpact { sessions: 1, recordings: 1 });
+        assert_eq!(impact(&rows, &RetentionSettings::default(), Utc::now()), RetentionImpact { sessions: 0, recordings: 0 });
     }
 
     #[tokio::test]

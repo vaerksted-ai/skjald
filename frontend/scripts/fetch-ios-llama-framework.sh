@@ -16,8 +16,8 @@
 # Only the `ios-arm64` (device) slice is staged. The release has no iOS Simulator slice, so
 # Simulator builds do not link llama at all (see project.yml) and have no on-device model.
 #
-# The framework is built for iOS 16.4 while the app deploys to 15.1, so it is weak-linked
-# and SkjaldLlamaGenerator checks `#available(iOS 16.4, *)` before calling it.
+# The framework is built for iOS 16.4 (and imports Accelerate symbols that only exist from
+# 16.4), which is why the app's deployment target is 16.4.
 #
 # Usage: fetch-ios-llama-framework.sh        (idempotent; the Xcode prebuild phase runs it)
 

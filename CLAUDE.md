@@ -191,7 +191,7 @@ rest of the pipeline) needs two workarounds:
 
 ```bash
 eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
-export IPHONEOS_DEPLOYMENT_TARGET=15.1
+export IPHONEOS_DEPLOYMENT_TARGET=16.4
 cargo build -p skjald --lib --target aarch64-apple-ios
 cp target/aarch64-apple-ios/debug/libapp_lib.a \
    frontend/src-tauri/gen/apple/Externals/arm64/debug/libapp.a
@@ -238,9 +238,15 @@ stops it at the next token.
 - **There is no Simulator slice upstream**, so the Simulator has no on-device model: the
   framework is linked by sdk-conditional build settings (not an xcodegen dependency), and
   `SkjaldLlamaGenerator.swift` is excluded from Simulator builds.
-- **The framework is built for iOS 16.4; the app deploys to 15.1.** It is weak-linked, and
-  the generator returns an error below 16.4 (`#available`). Expect the linker warning
-  `building for iOS-15.1, but linking with dylib ... built for newer version 16.4`.
+- **The framework is built for iOS 16.4, so the app deploys to 16.4** (see below). It
+  imports Accelerate's new-LAPACK symbols (`cblas_sgemm$NEWLAPACK$ILP64`) non-weakly, and
+  those only exist from 16.4: on an older iOS dyld refuses the app at launch, before any
+  `#available` check could run. Weak-linking the framework does not help, because the
+  file is present. It is linked normally.
+- **Generation is serialized, and cancel is per request.** Each call loads its own copy of
+  the model, and two resident at once is enough for jetsam, so `SkjaldLlamaGenerator` runs
+  one at a time. Rust gives each request an id; `cancel_generate(id)` applies even if it
+  arrives before that request starts, and never stops another one.
 - **Model choice by device RAM** (`recommend_ios_summary_model`, used by onboarding's
   recommendation): below ~5 GiB reported → `gemma3:1b`, ~6 GB devices → `qwen3.5:2b`,
   8 GB → `qwen3.5:4b`. Devices report less than their marketed RAM, hence MiB thresholds.
@@ -388,11 +394,11 @@ any submission.
      Stop `LiveActivityIntent`), compiled into both the app and the extension. The app side
      is `Sources/skjald/SkjaldLiveActivityController.swift`, which the plugin instantiates by
      name (`NSClassFromString`) because ActivityKit types can't live in the plugin package.
-     ActivityKit/AppIntents are weak-linked (app still deploys to 15.1). The extension's
+     ActivityKit/AppIntents are weak-linked (Live Activity buttons need iOS 17). The extension's
      Info.plist is generated and gitignored. `UIBackgroundModes: audio` and
      `NSSupportsLiveActivities` live in the tracked `frontend/src-tauri/Info.plist`.
   8. **`llama.framework`** (the on-device outcome model): the "Stage llama.framework"
-     prebuild phase, device-only `FRAMEWORK_SEARCH_PATHS` / `OTHER_LDFLAGS: -weak_framework
+     prebuild phase, device-only `FRAMEWORK_SEARCH_PATHS` / `OTHER_LDFLAGS: -framework
      llama`, `EXCLUDED_SOURCE_FILE_NAMES` for the Simulator, and the "Embed llama.framework"
      post-build phase that copies and signs it into the app. The app-side Swift is
      `Sources/skjald/SkjaldLlamaGenerator.swift`.
@@ -419,8 +425,10 @@ any submission.
   Aliasing all twelve sherpa component names onto the one merged archive links fine (a
   linker pulls each member once) but put ~240 MB of duplicate objects into `libapp.a`; the
   eleven non-primary names are now empty `!<arch>` archives instead.
-- **The deployment target is pinned to iOS 15.1**, not Tauri's 14.0 default: the bundled
-  ONNX Runtime is built `minos 15.1`, and linking it at 14.0 warns on every member.
+- **The deployment target is iOS 16.4**, not Tauri's 14.0 default. `llama.framework` needs
+  16.4 (above); the bundled ONNX Runtime alone would need 15.1. It is set in
+  `gen/apple/project.yml`, `tauri.ios.conf.json` and CI's `IPHONEOS_DEPLOYMENT_TARGET`, and
+  `tests/config/ios-versions.test.ts` keeps them (and the app/extension versions) in step.
 - `whisper-rs-sys` does not declare `rerun-if-env-changed` for `IPHONEOS_DEPLOYMENT_TARGET`,
   so its cmake build keeps stale objects (targeting the SDK's 26.5) after the target
   changes. `cargo clean -p whisper-rs-sys --target aarch64-apple-ios` to force it. Xcode

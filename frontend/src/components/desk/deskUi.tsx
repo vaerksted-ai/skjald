@@ -81,11 +81,12 @@ export const DESK_EVENTS = {
   playPause: 'skjald:play-pause',
 } as const;
 
-export function useDeskEvent(name: string, handler: () => void) {
+/** Listens for a shortcut event. Call `event.preventDefault()` to report it handled. */
+export function useDeskEvent(name: string, handler: (event: CustomEvent) => void) {
   const ref = React.useRef(handler);
   ref.current = handler;
   React.useEffect(() => {
-    const fn = () => ref.current();
+    const fn = (event: Event) => ref.current(event as CustomEvent);
     window.addEventListener(name, fn);
     return () => window.removeEventListener(name, fn);
   }, [name]);

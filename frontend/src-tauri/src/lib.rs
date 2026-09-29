@@ -50,6 +50,7 @@ pub mod meeting_detector;
 pub mod notifications;
 pub mod recording_session;
 pub mod retention;
+pub mod app_menu;
 pub mod export;
 pub mod ollama;
 pub mod onboarding;
@@ -503,6 +504,10 @@ pub fn run() {
             recording_session::register_in_process_generator(_app.handle());
             // Keep & delete: apply the retention schedule now and once a day.
             retention::start_daily_sweep(_app.handle());
+            // macOS: the standard menu, minus Minimize's ⌘M (the app's Mark shortcut).
+            if let Err(e) = app_menu::install(_app.handle()) {
+                log::error!("Failed to install the application menu: {}", e);
+            }
 
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
@@ -1023,6 +1028,7 @@ pub fn run() {
             recording_session::recording_session_reactivate_audio,
             retention::api_get_retention,
             retention::api_set_retention,
+            retention::api_preview_retention,
             retention::api_set_hold,
             retention::api_get_storage,
             retention::api_free_up_audio,

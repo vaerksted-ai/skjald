@@ -122,5 +122,5 @@ jobs:
       - name: Compile the library for iOS
         run: |
           eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
-          export IPHONEOS_DEPLOYMENT_TARGET=15.1
+          export IPHONEOS_DEPLOYMENT_TARGET=16.4
           cargo build -p skjald --lib --target aarch64-apple-ios

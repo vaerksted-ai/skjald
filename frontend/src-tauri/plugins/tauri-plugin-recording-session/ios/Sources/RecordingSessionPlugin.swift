@@ -13,6 +13,11 @@ struct ShareFilesArgs: Decodable {
 
 struct GenerateArgs: Decodable {
   let request: String
+  let id: String
+}
+
+struct CancelGenerateArgs: Decodable {
+  let id: String
 }
 
 struct UpdateActivityArgs: Decodable {
@@ -193,7 +198,7 @@ class RecordingSessionPlugin: Plugin {
       return
     }
     DispatchQueue.global(qos: .userInitiated).async {
-      let reply = generator.perform(NSSelectorFromString("generate:"), with: args.request)?
+      let reply = generator.perform(NSSelectorFromString("generate:id:"), with: args.request, with: args.id)?
         .takeUnretainedValue() as? String
       if let reply = reply {
         invoke.resolve(["response": reply])
@@ -204,8 +209,9 @@ class RecordingSessionPlugin: Plugin {
   }
 
   /// Stops a running `generate` at its next token.
-  @objc public func cancelGenerate(_ invoke: Invoke) {
-    _ = generatorClass?.perform(NSSelectorFromString("cancel"))
+  @objc public func cancelGenerate(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(CancelGenerateArgs.self)
+    _ = generatorClass?.perform(NSSelectorFromString("cancel:"), with: args.id)
     invoke.resolve([:])
   }
 

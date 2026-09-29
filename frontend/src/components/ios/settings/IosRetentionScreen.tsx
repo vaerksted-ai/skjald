@@ -6,6 +6,7 @@ import { format } from 'date-fns';
 import { Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Eyebrow } from '../iosUi';
+import { IosDeleteDialog } from '../home/IosDeleteDialog';
 
 export type Period = '7d' | '30d' | '90d' | 'keep';
 
@@ -21,6 +22,24 @@ export interface RetentionView {
   nextCount: number;
   nextDate: string | null;
   holds: { id: string; title: string; heldAt: string | null }[];
+}
+
+interface Impact {
+  sessions: number;
+  recordings: number;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "Delete 12 sessions and 3 recordings now?" */
+function impactHeading({ sessions, recordings }: Impact): string {
+  const parts = [
+    sessions > 0 ? plural(sessions, 'session', 'sessions') : null,
+    recordings > 0 ? plural(recordings, 'recording', 'recordings') : null,
+  ].filter(Boolean);
+  return `Delete ${parts.join(' and ')} now?`;
 }
 
 /** "Recordings 30 days · text keep" (Settings row meta). */
@@ -72,15 +91,27 @@ function nextLine(v: RetentionView): string {
  */
 export function IosRetentionScreen() {
   const [view, setView] = useState<RetentionView | null>(null);
+  const [pending, setPending] = useState<{ patch: { audio?: Period; text?: Period }; impact: Impact } | null>(null);
 
   const load = useCallback(() => {
     invoke<RetentionView>('api_get_retention').then(setView).catch(console.error);
   }, []);
   useEffect(load, [load]);
 
-  const set = async (patch: { audio?: Period; text?: Period }) => {
+  const apply = async (patch: { audio?: Period; text?: Period }) => {
     try {
       setView(await invoke<RetentionView>('api_set_retention', patch));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // A shorter schedule deletes right away; say what, and ask, before it does.
+  const set = async (patch: { audio?: Period; text?: Period }) => {
+    try {
+      const impact = await invoke<Impact>('api_preview_retention', patch);
+      if (impact.sessions > 0 || impact.recordings > 0) setPending({ patch, impact });
+      else await apply(patch);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     }
@@ -138,6 +169,18 @@ export function IosRetentionScreen() {
       <p className="border-t border-hairline pt-5 text-[14.5px] leading-normal text-ink-secondary">
         A hold survives the schedule, a wipe and a restore. Use it when a session is evidence.
       </p>
+
+      <IosDeleteDialog
+        title={pending ? '' : null}
+        heading={pending ? impactHeading(pending.impact) : undefined}
+        body="This happens now and cannot be undone. Sessions on hold are skipped. Anything already sent stays where it went."
+        onKeep={() => setPending(null)}
+        onDelete={() => {
+          const p = pending;
+          setPending(null);
+          if (p) apply(p.patch);
+        }}
+      />
     </div>
   );
 }

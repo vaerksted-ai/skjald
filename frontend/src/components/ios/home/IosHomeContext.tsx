@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
@@ -88,6 +89,7 @@ async function fetchUpcoming(): Promise<UpcomingCalendarEvent[]> {
 
 export function IosHomeProvider({ children }: { children: React.ReactNode }) {
   const { meetings, currentMeeting, setCurrentMeeting } = useSidebar();
+  const router = useRouter();
   const [sessions, setSessions] = useState<TimelineSession[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [calendar, setCalendar] = useState<UpcomingCalendarEvent[]>([]);
@@ -203,6 +205,11 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     try {
       await sessionService.deleteMeeting(session.id);
       if (currentMeeting?.id === session.id) setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
+      // On iPad/Mac the deleted session may be the one open beside the sidebar.
+      const open =
+        window.location.pathname.startsWith('/meeting-details') &&
+        new URLSearchParams(window.location.search).get('id') === session.id;
+      if (open) router.replace('/');
     } catch (error) {
       toast.error('The session could not be deleted', {
         description: error instanceof Error ? error.message : String(error),
@@ -210,7 +217,7 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     } finally {
       refresh();
     }
-  }, [sheet, currentMeeting, setCurrentMeeting, refresh]);
+  }, [sheet, currentMeeting, setCurrentMeeting, refresh, router]);
 
   const value: IosHomeContextValue = {
     items,

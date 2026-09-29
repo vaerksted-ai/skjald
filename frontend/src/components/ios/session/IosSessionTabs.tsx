@@ -59,7 +59,10 @@ export function IosOutcomeTab({
   const { outcome, extras } = session;
   const { done, toggle } = useDoneActions(session.id);
 
-  if (outcome.status !== 'completed') {
+  // A rewrite that is running or failed keeps the earlier outcome (summary
+  // service); only show the "no outcome" states when there is nothing to show.
+  const hasContent = !!outcome.summary || outcome.decisions.length > 0 || outcome.actions.length > 0;
+  if (!hasContent) {
     const writing = outcome.status === 'pending';
     return (
       <div className="mt-[22px] animate-in fade-in duration-200">
@@ -89,6 +92,11 @@ export function IosOutcomeTab({
 
   return (
     <div className="animate-in fade-in duration-200">
+      {outcome.status === 'failed' && (
+        <p className="mt-[22px] text-[14px] leading-normal text-ink-muted">
+          Writing it again failed{outcome.error ? `: ${outcome.error}` : ''}. This is the earlier outcome.
+        </p>
+      )}
       {outcome.summary && (
         <p className="mt-[22px] whitespace-pre-line font-serif text-[19px] leading-normal text-ink-secondary">
           {outcome.summary}

@@ -758,13 +758,15 @@ struct TimelineRow {
     source: String,
     diarization_status: String,
     summary_status: Option<String>,
+    /// A written outcome is stored, even if the latest rewrite failed.
+    has_result: bool,
     last_line_end: Option<f64>,
     sent: bool,
 }
 
 /// Picks the Home row's status word. "Writing…" while the transcript or the
 /// outcome is still being produced; "Partial" when writing the outcome failed
-/// (audio and transcript are kept); "Sent" once any destination has it; "New"
+/// and there is no earlier outcome to fall back on (audio and transcript are kept); "Sent" once any destination has it; "New"
 /// for a written outcome nobody has opened yet; "Imported" for an imported
 /// file (in place of "New").
 fn status_word(row: &TimelineRow) -> Option<&'static str> {
@@ -772,7 +774,7 @@ fn status_word(row: &TimelineRow) -> Option<&'static str> {
     if matches!(summary, Some("PENDING")) || row.diarization_status == "running" {
         return Some("writing");
     }
-    if matches!(summary, Some("failed") | Some("cancelled")) {
+    if matches!(summary, Some("failed") | Some("cancelled")) && !row.has_result {
         return Some("partial");
     }
     if row.sent {
@@ -792,6 +794,7 @@ pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sq
         "SELECT m.id, m.title, m.created_at, m.started_at, m.ended_at, m.tag, m.opened_at,
                 m.source, m.diarization_status,
                 sp.status AS summary_status,
+                (sp.result IS NOT NULL AND sp.result != '') AS has_result,
                 (SELECT MAX(t.audio_end_time) FROM transcripts t WHERE t.meeting_id = m.id) AS last_line_end,
                 EXISTS (
                     SELECT 1 FROM webhook_deliveries d

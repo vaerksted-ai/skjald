@@ -21,6 +21,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
 import { cn } from '@/lib/utils';
+import { confirmAction } from '@/lib/confirmAction';
 
 interface TranscriptRecoveryProps {
   isOpen: boolean;
@@ -95,7 +96,7 @@ export function TranscriptRecovery({
   const handleDelete = async () => {
     if (!selectedMeetingId) return;
 
-    if (!confirm('Are you sure you want to delete this meeting? This cannot be undone.')) {
+    if (!(await confirmAction('Are you sure you want to delete this meeting? This cannot be undone.', { okLabel: 'Delete' }))) {
       return;
     }
 

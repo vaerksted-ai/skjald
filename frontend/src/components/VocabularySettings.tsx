@@ -7,6 +7,7 @@ import { Check, Pencil, Trash2, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
+import { confirmAction } from '@/lib/confirmAction';
 
 interface AppPreferences {
   launch_at_startup: boolean;
@@ -120,7 +121,7 @@ export function VocabularySettings() {
   };
 
   const deleteEntry = async (entry: DictionaryEntry) => {
-    if (!window.confirm(`Delete "${entry.term}" from the learned dictionary?`)) {
+    if (!(await confirmAction(`Delete "${entry.term}" from the learned dictionary?`, { okLabel: 'Delete' }))) {
       return;
     }
     setDeletingId(entry.id);

@@ -264,10 +264,10 @@ async fn generate_with_sidecar(
 /// `recording_session::register_in_process_generator`.
 #[cfg(target_os = "ios")]
 pub struct InProcessGenerator {
-    /// Blocking; request JSON in, response JSON out.
-    pub generate: Box<dyn Fn(String) -> std::result::Result<String, String> + Send + Sync>,
-    /// Stops a running `generate` at its next token.
-    pub cancel: Box<dyn Fn() + Send + Sync>,
+    /// Blocking; request JSON and a request id in, response JSON out.
+    pub generate: Box<dyn Fn(String, String) -> std::result::Result<String, String> + Send + Sync>,
+    /// Stops the `generate` with that id at its next token, or before it starts.
+    pub cancel: Box<dyn Fn(String) + Send + Sync>,
 }
 
 #[cfg(target_os = "ios")]
@@ -288,7 +288,9 @@ async fn generate_in_process(
         .ok_or_else(|| anyhow!("On-device generation is not available in this build"))?;
 
     log::info!("Generating in-process (llama.framework)");
-    let mut task = tokio::task::spawn_blocking(move || (generator.generate)(request_json));
+    let id = uuid::Uuid::new_v4().to_string();
+    let request_id = id.clone();
+    let mut task = tokio::task::spawn_blocking(move || (generator.generate)(request_json, request_id));
     let timeout = tokio::time::sleep(Duration::from_secs(models::GENERATION_TIMEOUT_SECS));
     tokio::pin!(timeout);
     let never = CancellationToken::new();
@@ -304,7 +306,7 @@ async fn generate_in_process(
         _ = &mut timeout => "Generation timed out",
     };
     log::warn!("{}; stopping the on-device model", stopped);
-    (generator.cancel)();
+    (generator.cancel)(id);
     // It stops at the next token; wait so the model's memory is released
     // before anything else is attempted.
     let _ = task.await;

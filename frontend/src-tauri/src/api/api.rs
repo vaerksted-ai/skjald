@@ -818,26 +818,15 @@ pub async fn api_delete_meeting<R: Runtime>(
 /// recordings folder Skjald manages (the configured one or the default) --
 /// never an arbitrary path that happens to be stored on the row.
 async fn remove_meeting_folder<R: Runtime>(app: &AppHandle<R>, folder: &std::path::Path) {
-    let Ok(folder) = folder.canonicalize() else {
+    if !folder.exists() {
         return; // already gone
-    };
-    use tauri::Manager;
-    let app_data_dir = app.path().app_data_dir().ok();
-    let mut roots = vec![crate::audio::recording_preferences::get_default_recordings_folder(
-        app_data_dir.as_deref(),
-    )];
-    if let Ok(prefs) = crate::audio::recording_preferences::load_recording_preferences(app).await {
-        roots.push(prefs.save_folder);
     }
-    let inside = roots
-        .iter()
-        .filter_map(|r| r.canonicalize().ok())
-        .any(|root| folder != root && folder.starts_with(&root));
-    if !inside {
+    let roots = crate::retention::recordings_roots(app).await;
+    if !crate::retention::inside_roots(folder, &roots) {
         log_warn!("Not removing meeting folder outside the recordings folder: {:?}", folder);
         return;
     }
-    if let Err(e) = std::fs::remove_dir_all(&folder) {
+    if let Err(e) = std::fs::remove_dir_all(folder) {
         log_error!("Failed to remove meeting folder {:?}: {}", folder, e);
     }
 }

@@ -4,6 +4,7 @@ import { Button } from './ui/button';
 import { SettingsRow } from './settings/SettingsGroup';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import { confirmAction } from '@/lib/confirmAction';
 
 type CalendarProvider = 'google' | 'microsoft';
 
@@ -56,7 +57,7 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
   };
 
   const handleDisconnect = async () => {
-    if (!confirm(`Disconnect ${label}? This removes the stored connection.`)) return;
+    if (!(await confirmAction(`Disconnect ${label}? This removes the stored connection.`, { okLabel: 'Disconnect' }))) return;
 
     setToggling(true);
     try {

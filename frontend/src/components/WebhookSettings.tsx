@@ -29,6 +29,7 @@ import {
   WebhookPayloadMode,
   WEBHOOK_EVENT_TYPES,
 } from '@/services/webhookService';
+import { confirmAction } from '@/lib/confirmAction';
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   'transcription.completed': 'Transcription completed',
@@ -154,7 +155,7 @@ export function WebhookSettings() {
   };
 
   const handleDelete = async (webhook: Webhook) => {
-    if (!confirm(`Delete webhook for ${webhook.url}? This cannot be undone.`)) return;
+    if (!(await confirmAction(`Delete webhook for ${webhook.url}? This cannot be undone.`, { okLabel: 'Delete' }))) return;
     try {
       await webhookService.deleteWebhook(webhook.id);
       toast.success('Webhook deleted');
@@ -178,9 +179,10 @@ export function WebhookSettings() {
 
   const handleRegenerateSecret = async (webhook: Webhook) => {
     if (
-      !confirm(
-        'Regenerate the signing secret for this webhook? Any existing integration using the old secret will need to be updated.'
-      )
+      !(await confirmAction(
+        'Regenerate the signing secret for this webhook? Any existing integration using the old secret will need to be updated.',
+        { okLabel: 'Regenerate' }
+      ))
     )
       return;
     try {

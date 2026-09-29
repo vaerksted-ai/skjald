@@ -12,8 +12,8 @@
 //
 // Created by name from tauri-plugin-recording-session (NSClassFromString), like
 // SkjaldLiveActivityController, so that package does not depend on llama.
-// The framework is weak-linked: it is built for iOS 16.4+, while the app
-// deploys to 15.1.
+// The framework is built for iOS 16.4, which is also the app's deployment
+// target (project.yml); the availability checks below cover the macOS harness.
 
 import Foundation
 import llama
@@ -45,29 +45,39 @@ final class SkjaldLlamaGenerator: NSObject {
   /// the difference between fitting and being killed by jetsam.
   private static let promptChunk: Int32 = 512
 
+  /// Cancelled request ids. Per request, so a cancel that arrives before its
+  /// `generate` starts still applies, and one never stops a different request.
   private static let cancelLock = NSLock()
-  private static var cancelRequested = false
+  private static var cancelled = Set<String>()
+  /// One generation at a time: each loads its own copy of the model, and two
+  /// resident at once is enough for iOS to kill the app.
+  private static let runLock = NSLock()
   private static let backendOnce: Void = { llama_backend_init() }()
 
-  /// Stops a running `generate` at its next token.
-  @objc static func cancel() {
+  /// Stops the `generate` with this id at its next token (or before it starts).
+  @objc static func cancel(_ id: String) {
     cancelLock.lock()
-    cancelRequested = true
+    cancelled.insert(id)
     cancelLock.unlock()
   }
 
-  private static func takeCancel() -> Bool {
+  private static func isCancelled(_ id: String) -> Bool {
     cancelLock.lock()
     defer { cancelLock.unlock() }
-    return cancelRequested
+    return cancelled.contains(id)
   }
 
   /// Blocking. `requestJSON` is the sidecar's `{"type":"generate",...}`; the
-  /// result is `{"type":"response","text":...,"error":...}`.
-  @objc static func generate(_ requestJSON: String) -> String {
-    cancelLock.lock()
-    cancelRequested = false
-    cancelLock.unlock()
+  /// result is `{"type":"response","text":...,"error":...}`. `id` names the
+  /// request for `cancel`.
+  @objc static func generate(_ requestJSON: String, id: String) -> String {
+    runLock.lock()
+    defer {
+      runLock.unlock()
+      cancelLock.lock()
+      cancelled.remove(id)
+      cancelLock.unlock()
+    }
 
     let reply: [String: Any]
     do {
@@ -75,7 +85,7 @@ final class SkjaldLlamaGenerator: NSObject {
         throw GenerateError("On-device outcomes need iOS 16.4 or later")
       }
       let request = try JSONDecoder().decode(Request.self, from: Data(requestJSON.utf8))
-      reply = ["type": "response", "text": try run(request), "error": NSNull()]
+      reply = ["type": "response", "text": try run(request, id: id), "error": NSNull()]
     } catch let error as GenerateError {
       reply = ["type": "response", "text": "", "error": error.message]
     } catch {
@@ -86,8 +96,10 @@ final class SkjaldLlamaGenerator: NSObject {
   }
 
   @available(iOS 16.4, macOS 13.3, *)
-  private static func run(_ request: Request) throws -> String {
+  private static func run(_ request: Request, id: String) throws -> String {
     _ = backendOnce
+    // Cancelled while queued behind another generation: do not load the model.
+    if isCancelled(id) { throw GenerateError("Generation cancelled") }
     guard let modelPath = request.model_path else { throw GenerateError("No model path in the request") }
     let maxTokens = max(1, request.max_tokens ?? 4096)
 
@@ -110,7 +122,10 @@ final class SkjaldLlamaGenerator: NSObject {
     // cache for an unused 32k window is most of a phone's memory budget.
     let wanted = UInt32(tokens.count) + UInt32(maxTokens) + 8
     let nCtx = min(request.context_size ?? wanted, wanted)
-    if UInt32(tokens.count) >= nCtx {
+    // A request context smaller than prompt + max_tokens shortens the output
+    // rather than failing mid-way and losing what was written.
+    let tokenBudget = Int32(nCtx) - Int32(tokens.count) - 8
+    if UInt32(tokens.count) >= nCtx || tokenBudget < 1 {
       throw GenerateError("The transcript is too long for this model (\(tokens.count) tokens)")
     }
     let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount / 2 + 2))
@@ -128,7 +143,7 @@ final class SkjaldLlamaGenerator: NSObject {
     // Prompt, in chunks; positions are tracked by llama_decode.
     var start = 0
     while start < tokens.count {
-      if takeCancel() { throw GenerateError("Generation cancelled") }
+      if isCancelled(id) { throw GenerateError("Generation cancelled") }
       let count = min(Int(promptChunk), tokens.count - start)
       let status = tokens.withUnsafeMutableBufferPointer { buffer in
         llama_decode(ctx, llama_batch_get_one(buffer.baseAddress! + start, Int32(count)))
@@ -146,8 +161,8 @@ final class SkjaldLlamaGenerator: NSObject {
     var generated: Int32 = 0
     var piece = [CChar](repeating: 0, count: 64)
 
-    while generated < maxTokens {
-      if takeCancel() { throw GenerateError("Generation cancelled") }
+    while generated < min(maxTokens, tokenBudget) {
+      if isCancelled(id) { throw GenerateError("Generation cancelled") }
       var token = llama_sampler_sample(sampler, ctx, -1)
       if llama_vocab_is_eog(vocab, token) { break }
 
@@ -166,7 +181,9 @@ final class SkjaldLlamaGenerator: NSObject {
       }
 
       generated += 1
-      let status = llama_decode(ctx, llama_batch_get_one(&token, 1))
+      let status = withUnsafeMutablePointer(to: &token) { pointer in
+        llama_decode(ctx, llama_batch_get_one(pointer, 1))
+      }
       if status != 0 { throw GenerateError("llama_decode() failed while generating (\(status))") }
     }
     return output

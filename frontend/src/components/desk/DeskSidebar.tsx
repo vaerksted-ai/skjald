@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { ChevronDown, Download, Lock, Pause, Play, Search, Settings, Square } from 'lucide-react';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -307,7 +307,14 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
   const { tags, ui, setTagFilter, setOpenRowId } = useIosHome();
   const { handleRecordingToggle } = useSidebar();
   const { openImportDialog } = useImportDialog();
-  const { isRecording, isPaused, activeDuration } = useRecordingState();
+  const { isRecording, isPaused, activeDuration, status } = useRecordingState();
+  // Starting, stopping or saving: another recording must not begin yet.
+  const busy = [
+    RecordingStatus.STARTING,
+    RecordingStatus.STOPPING,
+    RecordingStatus.PROCESSING_TRANSCRIPTS,
+    RecordingStatus.SAVING,
+  ].includes(status);
   const { pauseRecording, resumeRecording, stopRecording, isStopping, isPausing, isResuming, isStartingRecording } =
     useGlobalRecordingControls();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
@@ -439,7 +446,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
             <button
               type="button"
               onClick={handleRecordingToggle}
-              disabled={isStartingRecording}
+              disabled={isStartingRecording || busy}
               className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink disabled:opacity-60 text-[15px] font-semibold text-surface shadow-[0_8px_22px_rgba(17,17,16,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
             >
               <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-record" />

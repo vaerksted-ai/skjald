@@ -2,7 +2,10 @@ name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
   deploymentTarget:
-    iOS: 15.1
+    # 16.4, not 15.1: llama.framework (the on-device outcome model) is built minos 16.4
+    # and imports Accelerate's new-LAPACK symbols, which only exist from 16.4; on an older
+    # iOS dyld refuses the app at launch.
+    iOS: 16.4
 fileGroups: [../../src]
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
@@ -108,11 +111,11 @@ targets:
         # LOCAL MODIFICATION (8th): llama.framework, the on-device outcome model (see
         # SkjaldLlamaGenerator.swift and scripts/fetch-ios-llama-framework.sh). Linked by
         # build setting rather than as a dependency because upstream ships no Simulator
-        # slice: device builds weak-link it (built for 16.4, app deploys to 15.1) and embed
-        # it in the "Embed llama.framework" phase below; Simulator builds leave the
+        # slice: device builds link it and embed it in the "Embed llama.framework" phase
+        # below; Simulator builds leave the
         # generator out, and the plugin then reports that there is no on-device model.
         FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Frameworks
-        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -weak_framework llama
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -framework llama
         EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]: SkjaldLlamaGenerator.swift
       groups: [app]
     dependencies:
@@ -131,7 +134,7 @@ targets:
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
       # LOCAL MODIFICATION (7th): the Live Activity widget extension. ActivityKit and
-      # AppIntents are weak-linked because the app still deploys to iOS 15.1; every use is
+      # AppIntents are weak-linked (Live Activity buttons need iOS 17; the app deploys to 16.4); every use is
       # behind `#available`. (tauri-plugin-recording-session needs no entry here: its Swift
       # is compiled by the plugin's build.rs and arrives inside libapp.a, like the
       # notification plugin's. A second local package whose directory is also named `ios`
@@ -222,8 +225,10 @@ targets:
       path: SkjaldLiveActivity/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.0
-        CFBundleVersion: "0.4.0"
+        # Must equal the app's version above (skjald_iOS info), or the App Store rejects
+        # the upload (ITMS-90473). Bump both together with tauri.conf.json.
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: "0.4.1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

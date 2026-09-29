@@ -283,8 +283,8 @@ whisper-rs = { version = "0.13.2", features = ["raw-api", "metal", "coreml"] }
 # API level. Those objects reference symbols that are missing from the iOS SDK or from
 # the frameworks Xcode links, so the app fails at the final Xcode link (not at `cargo
 # build`) with ~100 undefined symbols. Only what encode_ios.rs uses, at the app's
-# deployment target (iOS 15.1 -> `ios_15_0`).
-cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", default-features = false, features = ["av", "cm", "cat", "dispatch", "blocks", "async", "ios_15_0"] }
+# deployment target (iOS 16.4 -> `ios_16_4`).
+cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", default-features = false, features = ["av", "cm", "cat", "dispatch", "blocks", "async", "ios_16_4"] }
 
 # In-house plugin: UIApplication.open + ASWebAuthenticationSession, replacing
 # open_external_url's subprocess dispatch and the desktop calendar OAuth loopback

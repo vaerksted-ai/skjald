@@ -51,14 +51,18 @@ export function DeskRecordingScreen() {
   }, []);
   const wording = useMemo(() => consentWordingFor(deviceRegion(), false), []);
 
-  const mark = () => {
-    if (!isRecording) return;
-    recordingSession.mark(seconds);
-    setJustMarkedAt(seconds);
+  const showMarked = (t: number) => {
+    setJustMarkedAt(t);
     clearTimeout(markTimer.current);
     markTimer.current = setTimeout(() => setJustMarkedAt(null), MARK_FEEDBACK_MS);
   };
-  useDeskEvent(DESK_EVENTS.mark, mark);
+  const mark = () => {
+    if (!isRecording) return;
+    recordingSession.mark(seconds);
+    showMarked(seconds);
+  };
+  // ⌘M is marked by the shell (so it works from any screen); here it only shows.
+  useDeskEvent(DESK_EVENTS.mark, (e) => showMarked((e.detail as { t: number } | null)?.t ?? seconds));
 
   const latestLine = transcripts.length ? transcripts[transcripts.length - 1].text : '';
   const hearing = selectedLanguage === 'auto' ? 'auto' : languageName(selectedLanguage);

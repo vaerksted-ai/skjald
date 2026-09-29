@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { IosDeleteDialog } from './home/IosDeleteDialog';
 import { Calendar } from 'lucide-react';
 import { toast } from 'sonner';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
@@ -59,9 +60,11 @@ function ProviderRow({ providerKey, onStatusChange }: ProviderRowProps) {
     }
   };
 
+  // In-app confirmation: WKWebView (wry) implements no JavaScript confirm panel,
+  // so window.confirm() returns false at once and Disconnect never ran.
+  const [confirming, setConfirming] = useState(false);
   const handleDisconnect = async () => {
-    if (!window.confirm(`Disconnect ${label}? This removes the stored connection.`)) return;
-
+    setConfirming(false);
     setWorking(true);
     try {
       await service.disconnect();
@@ -89,11 +92,19 @@ function ProviderRow({ providerKey, onStatusChange }: ProviderRowProps) {
       <button
         type="button"
         disabled={loading || working}
-        onClick={status ? handleDisconnect : handleConnect}
+        onClick={status ? () => setConfirming(true) : handleConnect}
         className="mono-label shrink-0 rounded-full px-3 py-[7px] text-accent active:bg-muted disabled:opacity-60"
       >
         {working ? 'Working…' : status ? 'Disconnect' : 'Connect'}
       </button>
+      <IosDeleteDialog
+        title={confirming ? label : null}
+        heading={`Disconnect ${label}?`}
+        body="This removes the stored connection. Upcoming meetings from it stop appearing on Home."
+        confirmLabel="Disconnect"
+        onKeep={() => setConfirming(false)}
+        onDelete={handleDisconnect}
+      />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { RefreshCw, Copy } from 'lucide-react';
 import { localApiService, LocalApiStatus } from '@/services/localApiService';
 import { cn } from '@/lib/utils';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
+import { confirmAction } from '@/lib/confirmAction';
 
 export function LocalApiSettings() {
   const isIOSPhone = useIsIOSPhone();
@@ -83,9 +84,10 @@ export function LocalApiSettings() {
 
   const handleRegenerateKey = async () => {
     if (
-      !confirm(
-        'Regenerate the local API key? Any script or tool using the current key will need to be updated.'
-      )
+      !(await confirmAction(
+        'Regenerate the local API key? Any script or tool using the current key will need to be updated.',
+        { okLabel: 'Regenerate' }
+      ))
     )
       return;
 

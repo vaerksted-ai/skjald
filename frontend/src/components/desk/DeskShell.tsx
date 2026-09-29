@@ -3,7 +3,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
+import { recordingSession } from '@/lib/recordingSession';
+import { useRecordingClock } from '@/components/ios/recording/recordingUi';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -22,77 +24,103 @@ function isEditable(target: EventTarget | null): boolean {
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
 
+/** A dialog or confirmation is open; shortcuts must not act behind it. */
+function dialogOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
+}
+
+/** A recording is being started or saved: Record must not begin another. */
+const BUSY = new Set<RecordingStatus>([
+  RecordingStatus.STARTING,
+  RecordingStatus.STOPPING,
+  RecordingStatus.PROCESSING_TRANSCRIPTS,
+  RecordingStatus.SAVING,
+]);
+
 /**
  * Keyboard (design handoff §15, Mac): ⌘R record/stop · ⌘M mark · ⌘F search ·
  * ⌘E export · ⌘↩ send to default · ⌘T tag · ⌘I import · ⌘, settings ·
  * Space pause/play. Ctrl stands in for ⌘ off the Mac.
+ *
+ * While typing only ⌘F and ⌘, act (⌘↩ in a note must never send the outcome),
+ * and nothing that opens or sends acts behind an open dialog. Space is only
+ * taken when something handles it, so it still scrolls and presses buttons.
  */
 function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
   const router = useRouter();
-  const { isRecording, isPaused } = useRecordingState();
+  const { isRecording, isPaused, status, activeDuration } = useRecordingState();
   const { handleRecordingToggle } = useSidebar();
   const { openImportDialog } = useImportDialog();
   const { stopRecording, pauseRecording, resumeRecording } = useGlobalRecordingControls();
-  const latest = useRef({ isRecording, isPaused, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router });
-  latest.current = { isRecording, isPaused, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router };
+  const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
+  const now = { isRecording, isPaused, status, seconds, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router };
+  const latest = useRef(now);
+  latest.current = now;
 
   useEffect(() => {
-    const mac = deviceKindNow() === 'mac' || deviceKindNow() === 'ipad';
+    const kind = deviceKindNow();
+    const apple = kind === 'mac' || kind === 'ipad';
     const onKey = (e: KeyboardEvent) => {
       const s = latest.current;
-      const mod = mac ? e.metaKey : e.ctrlKey;
-      const fire = (name: string) => window.dispatchEvent(new CustomEvent(name));
+      const mod = apple ? e.metaKey : e.ctrlKey;
+      const typing = isEditable(e.target);
 
       if (!mod) {
-        if (e.key === ' ' && !e.repeat && !isEditable(e.target) && !(e.target as HTMLElement)?.closest?.('button')) {
+        if (e.key !== ' ' || e.repeat || typing || dialogOpen()) return;
+        if ((e.target as HTMLElement)?.closest?.('button, a, [role="button"], [role="tab"], [role="switch"]')) return;
+        if (s.isRecording) {
           e.preventDefault();
-          if (s.isRecording) {
-            if (s.isPaused) s.resumeRecording();
-            else s.pauseRecording();
-          } else {
-            fire(DESK_EVENTS.playPause);
-          }
+          if (s.isPaused) s.resumeRecording();
+          else s.pauseRecording();
+          return;
         }
+        // The session's player takes Space when it has something to play.
+        const handledByPage = !window.dispatchEvent(new CustomEvent(DESK_EVENTS.playPause, { cancelable: true }));
+        if (handledByPage) e.preventDefault();
         return;
       }
       if (e.altKey || e.shiftKey) return;
       const key = e.key.toLowerCase();
-      const handled = () => e.preventDefault();
+      if (typing && key !== 'f' && key !== ',') return;
+      if (dialogOpen() && ['enter', 't', 'e', 'i', 'r'].includes(key)) return;
+      const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
       switch (key) {
         case 'r':
-          handled();
+          e.preventDefault();
           if (s.isRecording) s.stopRecording();
-          else s.handleRecordingToggle();
+          else if (!BUSY.has(s.status)) s.handleRecordingToggle();
           break;
         case 'm':
           if (s.isRecording) {
-            handled();
-            fire(DESK_EVENTS.mark);
+            e.preventDefault();
+            // Marked here, from any screen; the recording screen only shows feedback.
+            recordingSession.mark(s.seconds);
+            fire(DESK_EVENTS.mark, { t: s.seconds });
           }
           break;
         case 'f':
-          handled();
+          e.preventDefault();
           searchRef.current?.focus();
           searchRef.current?.select();
           break;
         case 'e':
-          handled();
+          e.preventDefault();
           fire(DESK_EVENTS.exportSession);
           break;
         case 'enter':
-          handled();
+          e.preventDefault();
           fire(DESK_EVENTS.sendDefault);
           break;
         case 't':
-          handled();
+          e.preventDefault();
           fire(DESK_EVENTS.tagSession);
           break;
         case 'i':
-          handled();
+          e.preventDefault();
           s.openImportDialog();
           break;
         case ',':
-          handled();
+          e.preventDefault();
           s.router.push('/settings');
           break;
       }

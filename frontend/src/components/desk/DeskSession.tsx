@@ -78,12 +78,14 @@ function OutcomeColumn({
   const { done, toggle } = useDoneActions(session.id);
   const notes = extras.notes;
   const consent = extras.consent;
+  // A rewrite that is running or failed keeps the earlier outcome (summary service).
+  const hasContent = !!outcome.summary || outcome.decisions.length > 0 || outcome.actions.length > 0;
 
   return (
     <div className="animate-in fade-in duration-200">
       <h1 className="text-[34px] font-bold leading-[1.1] tracking-[-0.032em] text-ink">{session.title}</h1>
 
-      {outcome.status !== 'completed' ? (
+      {!hasContent ? (
         outcome.status !== 'pending' && (
           <div className="mt-[18px]">
             <p className="font-serif text-[21px] leading-normal text-ink-secondary">
@@ -102,6 +104,11 @@ function OutcomeColumn({
         )
       ) : (
         <>
+          {outcome.status === 'failed' && (
+            <p className="mt-3 text-[14px] leading-normal text-ink-muted">
+              Writing it again failed{outcome.error ? `: ${outcome.error}` : ''}. This is the earlier outcome.
+            </p>
+          )}
           {outcome.summary && (
             <p className="mt-[18px] whitespace-pre-line font-serif text-[21px] leading-normal text-ink-secondary">
               {outcome.summary}
@@ -177,7 +184,7 @@ function OutcomeColumn({
         </>
       )}
 
-      {outcome.status === 'completed' && (
+      {hasContent && (
         <div className="mt-[30px] flex items-start gap-3 rounded-[14px] border border-hairline px-4 py-[15px]">
           <span className="shrink-0 rounded-badge bg-accent/[0.12] px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-accent">
             AI
@@ -529,8 +536,11 @@ export function DeskSession({
     audio.pause();
     setSend({ to: session?.sendTarget?.id ?? null });
   });
-  useDeskEvent(DESK_EVENTS.playPause, () => {
-    if (tab === 'transcript' && audio.available) audio.toggle();
+  // Space: plays or pauses the transcript's player; also stops audio left playing.
+  useDeskEvent(DESK_EVENTS.playPause, (e) => {
+    if (!audio.available || (tab !== 'transcript' && !audio.playing)) return;
+    e.preventDefault();
+    audio.toggle();
   });
 
   if (!session) {
@@ -608,6 +618,8 @@ export function DeskSession({
             onChange={(t) => {
               setTab(t);
               setExportOpen(false);
+              // The player lives on the Transcript tab; do not leave it playing unseen.
+              if (t !== 'transcript') audio.pause();
             }}
             options={[
               ['outcome', 'Outcome'],

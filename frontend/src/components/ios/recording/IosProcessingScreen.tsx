@@ -43,15 +43,21 @@ export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
   const [sent, setSent] = useState(false);
   const outcomeRef = useRef(outcome);
   outcomeRef.current = outcome;
+  // While the write request is in flight the summary row may still show the
+  // previous attempt ("failed"); the poll must not read that as this attempt.
+  const requesting = useRef(false);
 
   const write = useCallback(async () => {
     setOutcome('writing');
     setError(null);
+    requesting.current = true;
     try {
       await invoke('api_write_outcome', { meetingId });
     } catch (e) {
       setOutcome('failed');
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      requesting.current = false;
     }
   }, [meetingId]);
 
@@ -69,12 +75,16 @@ export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
     const poll = async () => {
       if (stopped) return;
       try {
-        if (outcomeRef.current === 'writing') {
+        if (outcomeRef.current === 'writing' && !requesting.current) {
           const summary = await invoke<{ status: string; error?: string | null }>('api_get_summary', { meetingId });
           if (summary.status === 'completed') setOutcome('written');
-          else if (summary.status === 'failed' || summary.status === 'cancelled') {
+          else if (['failed', 'cancelled', 'error'].includes(summary.status)) {
             setOutcome('failed');
             setError(summary.error ?? null);
+          } else if (summary.status === 'idle') {
+            // A completed attempt with nothing in it (api_get_summary reports it as idle).
+            setOutcome('failed');
+            setError('The model wrote nothing');
           }
         } else if (outcomeRef.current === 'written' && info?.ruleDestination && !sent) {
           const sends = await invoke<Delivery[]>('api_list_meeting_sends', { meetingId });

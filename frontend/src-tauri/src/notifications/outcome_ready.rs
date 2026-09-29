@@ -143,7 +143,8 @@ pub async fn handle_outcome_written<R: Runtime>(app: AppHandle<R>, pool: SqliteP
 
     let device = DeviceInfo::current(app.package_info().version.to_string());
     // "Delete audio after the outcome" (Settings): the outcome now exists.
-    crate::retention::after_outcome_written(&pool, &meeting_id).await;
+    let roots = crate::retention::recordings_roots(&app).await;
+    crate::retention::after_outcome_written(&pool, &meeting_id, &roots).await;
     let mut sent_to: Option<String> = None;
     if let Some(tag) = meeting.tag.as_deref() {
         match WebhooksRepository::find_by_auto_tag(&pool, tag).await {

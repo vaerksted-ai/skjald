@@ -92,20 +92,21 @@ struct OutcomePayload {
 }
 
 /// Loads the written outcome for a meeting, or `None` if none exists yet.
+///
+/// Reads the stored result whatever the process status: a rewrite that is
+/// running, failed or was cancelled keeps the previous result (summary
+/// service), and that earlier outcome is still the one to show and send.
 pub async fn load_outcome(pool: &SqlitePool, meeting_id: &str) -> Result<Option<OutcomeContent>, String> {
     let process = SummaryProcessesRepository::get_summary_data(pool, meeting_id)
         .await
         .map_err(|e| format!("Failed to load outcome: {}", e))?;
-    let Some(process) = process.filter(|p| p.status == "completed") else {
-        return Ok(None);
-    };
     let markdown = process
-        .result
+        .and_then(|p| p.result)
         .as_deref()
         .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
         .and_then(|v| v.get("markdown").and_then(|m| m.as_str()).map(str::to_owned))
-        .unwrap_or_default();
-    Ok(Some(parse_outcome_markdown(&markdown)))
+        .filter(|m| !m.trim().is_empty());
+    Ok(markdown.map(|m| parse_outcome_markdown(&m)))
 }
 
 /// Builds the JSON body for one destination. The transcript is included only
@@ -719,7 +720,7 @@ mod tests {
     async fn no_outcome_means_nothing_to_send() {
         let pool = test_pool().await;
         seed_meeting(&pool).await;
-        sqlx::query("UPDATE summary_processes SET status = 'processing' WHERE meeting_id = 'm1'")
+        sqlx::query("UPDATE summary_processes SET status = 'PENDING', result = NULL WHERE meeting_id = 'm1'")
             .execute(&pool)
             .await
             .unwrap();
@@ -727,5 +728,21 @@ mod tests {
             .await
             .unwrap();
         assert!(build_outcome_payload(&pool, "m1", &hook, &device()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_rewrite_keeps_the_earlier_outcome() {
+        let pool = test_pool().await;
+        seed_meeting(&pool).await;
+        // The summary service keeps `result` when a rewrite fails or is running.
+        for status in ["failed", "PENDING", "cancelled"] {
+            sqlx::query("UPDATE summary_processes SET status = ? WHERE meeting_id = 'm1'")
+                .bind(status)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let outcome = load_outcome(&pool, "m1").await.unwrap();
+            assert!(outcome.is_some_and(|o| !o.summary.is_empty()), "status {status}");
+        }
     }
 }

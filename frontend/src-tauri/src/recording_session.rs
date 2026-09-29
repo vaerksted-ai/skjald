@@ -63,11 +63,11 @@ pub fn register_in_process_generator<R: Runtime>(app: &AppHandle<R>) {
     let generate_app = app.clone();
     let cancel_app = app.clone();
     set_in_process_generator(InProcessGenerator {
-        generate: Box::new(move |request| {
-            generate_app.recording_session().generate(request).map_err(|e| e.to_string())
+        generate: Box::new(move |request, id| {
+            generate_app.recording_session().generate(request, id).map_err(|e| e.to_string())
         }),
-        cancel: Box::new(move || {
-            if let Err(e) = cancel_app.recording_session().cancel_generate() {
+        cancel: Box::new(move |id| {
+            if let Err(e) = cancel_app.recording_session().cancel_generate(id) {
                 log::error!("recording-session: cancelGenerate failed: {}", e);
             }
         }),

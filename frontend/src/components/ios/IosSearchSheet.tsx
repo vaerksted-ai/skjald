@@ -132,24 +132,28 @@ export function IosSearchSheet({ onClose }: { onClose: () => void }) {
       setSearched(false);
       return;
     }
+    // A slower, older query must not overwrite a newer one's results.
+    let current = true;
     const timer = setTimeout(async () => {
       try {
-        setResults(
-          await invoke<Moment[]>('api_search_moments', {
+        const found = await invoke<Moment[]>('api_search_moments', {
             query: q,
             speaker: person,
             tag,
             from: range?.from.toISOString() ?? null,
             to: range?.to.toISOString() ?? null,
-          }),
-        );
+          });
+        if (current) setResults(found);
       } catch (e) {
         console.error('[Search] failed:', e);
-        setResults([]);
+        if (current) setResults([]);
       }
-      setSearched(true);
+      if (current) setSearched(true);
     }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [query, person, tag, range]);
 
   const open = (m: Moment) => {

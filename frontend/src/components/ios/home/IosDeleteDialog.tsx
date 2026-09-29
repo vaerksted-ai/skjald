@@ -10,6 +10,8 @@ interface IosDeleteDialogProps {
   /** Override for other confirmations (defaults to the session delete copy). */
   heading?: string;
   body?: string;
+  /** The destructive button's label (default "Delete"). */
+  confirmLabel?: string;
   onKeep: () => void;
   onDelete: () => void;
 }
@@ -18,7 +20,7 @@ interface IosDeleteDialogProps {
  * Delete always confirms (design handoff "Interactions"). Drawn, as in the
  * prototype, as a centred card rising over the scrim.
  */
-export function IosDeleteDialog({ title, heading, body, onKeep, onDelete }: IosDeleteDialogProps) {
+export function IosDeleteDialog({ title, heading, body, confirmLabel = 'Delete', onKeep, onDelete }: IosDeleteDialogProps) {
   const open = title !== null;
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function IosDeleteDialog({ title, heading, body, onKeep, onDelete }: IosD
                 onClick={onDelete}
                 className="min-h-11 flex-1 rounded-[13px] bg-record p-[13px] text-[15px] font-semibold text-[#FAFAF8] transition-opacity active:opacity-90"
               >
-                Delete
+                {confirmLabel}
               </button>
             </div>
           </motion.div>

@@ -640,6 +640,32 @@ fn safe_file_name(title: &str) -> String {
 
 /// Writes the export into the app's cache (plus the recording, when included)
 /// and returns the files, for `export_deliver` to hand to the user.
+fn exports_dir<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+    Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("exports"))
+}
+
+/// Removes export folders older than `max_age`. Exports are copies of a
+/// session (outcome, transcript); they must not outlive the session, its
+/// deletion or the retention schedule. Each export gets its own folder, so
+/// only whole, finished exports are removed.
+pub fn clear_old_exports<R: Runtime>(app: &AppHandle<R>, max_age: std::time::Duration) {
+    let Ok(dir) = exports_dir(app) else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .map(|age| age >= max_age)
+            .unwrap_or(true);
+        if path.is_dir() && old {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn api_export_session<R: Runtime>(
     app: AppHandle<R>,
@@ -656,12 +682,9 @@ pub async fn api_export_session<R: Runtime>(
         "md" => ("md", markdown(&doc, include).into_bytes()),
         other => return Err(format!("Unknown export format: {}", other)),
     };
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("exports")
-        .join(uuid::Uuid::new_v4().to_string());
+    // Earlier exports have been handed to the share sheet or copied to Downloads by now.
+    clear_old_exports(&app, std::time::Duration::from_secs(10 * 60));
+    let dir = exports_dir(&app)?.join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{}.{}", safe_file_name(&doc.title), ext));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;

@@ -60,6 +60,13 @@ struct ShareFilesArgs {
 #[derive(Serialize)]
 struct GenerateArgs {
     request: String,
+    /// Names the request for `cancel_generate`.
+    id: String,
+}
+
+#[derive(Serialize)]
+struct CancelGenerateArgs {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -106,14 +113,15 @@ impl<R: Runtime> RecordingSession<R> {
 
     /// Blocks the calling thread for the whole generation. `request` is the
     /// sidecar's `{"type":"generate",...}` JSON; the result is its response JSON.
-    pub fn generate(&self, request: String) -> Result<String, PluginInvokeError> {
+    pub fn generate(&self, request: String, id: String) -> Result<String, PluginInvokeError> {
         self.0
-            .run_mobile_plugin::<GenerateReply>("generate", GenerateArgs { request })
+            .run_mobile_plugin::<GenerateReply>("generate", GenerateArgs { request, id })
             .map(|r| r.response)
     }
 
-    pub fn cancel_generate(&self) -> Result<(), PluginInvokeError> {
-        self.0.run_mobile_plugin::<Empty>("cancelGenerate", ()).map(|_| ())
+    /// Stops the generation with this id, including one that has not started yet.
+    pub fn cancel_generate(&self, id: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("cancelGenerate", CancelGenerateArgs { id }).map(|_| ())
     }
 
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).
