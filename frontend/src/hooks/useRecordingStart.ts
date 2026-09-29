@@ -54,7 +54,7 @@ export function useRecordingStart(
 
   const { clearTranscripts, setMeetingTitle } = useTranscripts();
   const { setIsMeetingActive } = useSidebar();
-  const { selectedDevices, transcriptModelConfig } = useConfig();
+  const { selectedDevices, transcriptModelConfig, isRecordingConfigLoaded } = useConfig();
   const { setStatus } = useRecordingState();
   const transcriptionProvider = transcriptModelConfig.provider;
   const isCloudTranscriptionProvider =
@@ -198,6 +198,9 @@ export function useRecordingStart(
   // Check for autoStartRecording flag and start recording automatically
   useEffect(() => {
     const checkAutoStartRecording = async () => {
+      // A start that comes with the app launch (tray) mounts before the saved provider and
+      // devices are read; leave the flag in place and try again once they are.
+      if (!isRecordingConfigLoaded) return;
       if (typeof window !== 'undefined') {
         const shouldAutoStart = sessionStorage.getItem('autoStartRecording');
         if (shouldAutoStart === 'true' && !isRecording && !isAutoStarting) {
@@ -281,6 +284,7 @@ export function useRecordingStart(
   }, [
     isRecording,
     isAutoStarting,
+    isRecordingConfigLoaded,
     selectedDevices,
     generateMeetingTitle,
     setMeetingTitle,
