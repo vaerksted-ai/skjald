@@ -8,8 +8,9 @@ import { useOnboarding } from '@/contexts/OnboardingContext';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
+import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 
-type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'error';
+type DownloadStatus = 'waiting' | 'downloading' | 'completed' | 'cancelled' | 'error';
 
 interface DownloadState {
   status: DownloadStatus;
@@ -215,16 +216,21 @@ export function DownloadProgressStep() {
   useEffect(() => {
     if (selectedTranscriptProvider !== 'parakeet') return;
 
-    const unlistenProgress = listen<{
-      modelName: string;
-      progress: number;
-      downloaded_mb?: number;
-      total_mb?: number;
-      speed_mbps?: number;
-      status?: string;
-    }>('parakeet-model-download-progress', (event) => {
+    const unlistenProgress = listen<ParakeetDownloadProgressEvent>('parakeet-model-download-progress', (event) => {
       const { modelName, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
       if (modelName === selectedTranscriptModel) {
+        if (status === 'cancelled') {
+          setTranscriptState((prev) => ({
+            ...prev,
+            status: 'cancelled',
+            progress: 0,
+            downloadedMb: 0,
+            speedMbps: 0,
+          }));
+          setTranscriptEngineDownloaded(false);
+          return;
+        }
+
         setTranscriptState((prev) => ({
           ...prev,
           status: status === 'completed' ? 'completed' : 'downloading',
@@ -413,7 +419,7 @@ export function DownloadProgressStep() {
           console.log('[DownloadProgressStep] Model available but state not updated');
           setTranscriptEngineDownloaded(true);
           setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
-        } else if (!actuallyAvailable && transcriptState.status === 'error') {
+        } else if (!actuallyAvailable && (transcriptState.status === 'error' || transcriptState.status === 'cancelled')) {
           toast.error('Transcription engine required', {
             description: 'Please retry the download before continuing.',
           });
@@ -427,7 +433,7 @@ export function DownloadProgressStep() {
           console.log('[DownloadProgressStep] Model available but state not updated');
           setTranscriptEngineDownloaded(true);
           setTranscriptState((prev) => ({ ...prev, status: 'completed', progress: 100 }));
-        } else if (!actuallyAvailable && transcriptState.status === 'error') {
+        } else if (!actuallyAvailable && (transcriptState.status === 'error' || transcriptState.status === 'cancelled')) {
           toast.error('Transcription engine required', {
             description: 'Please retry the download before continuing.',
           });
@@ -506,6 +512,9 @@ export function DownloadProgressStep() {
           {state.status === 'error' && (
             <span className="text-sm text-red-500">Failed</span>
           )}
+          {state.status === 'cancelled' && (
+            <span className="text-sm text-gray-500">Cancelled</span>
+          )}
         </div>
       </div>
 
@@ -536,10 +545,12 @@ export function DownloadProgressStep() {
         </div>
       )}
 
-      {state.status === 'error' && state.error && (
+      {(state.status === 'error' || state.status === 'cancelled') && (
         <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-md">
-          <p className="text-sm text-red-600 font-medium">Download Error</p>
-          <p className="text-xs text-red-500 mt-1">{state.error}</p>
+          <p className="text-sm text-red-600 font-medium">
+            {state.status === 'cancelled' ? 'Download cancelled' : 'Download Error'}
+          </p>
+          {state.error && <p className="text-xs text-red-500 mt-1">{state.error}</p>}
           {(title === 'Transcription Engine' || title === 'Summary Engine') && (
             <button
               onClick={title === 'Transcription Engine' ? handleRetryDownload : handleRetrySummaryDownload}

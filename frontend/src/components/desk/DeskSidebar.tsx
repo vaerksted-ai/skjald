@@ -308,7 +308,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
   const { handleRecordingToggle } = useSidebar();
   const { openImportDialog } = useImportDialog();
   const { isRecording, isPaused, activeDuration } = useRecordingState();
-  const { pauseRecording, resumeRecording, stopRecording, isStopping, isPausing, isResuming } =
+  const { pauseRecording, resumeRecording, stopRecording, isStopping, isPausing, isResuming, isStartingRecording } =
     useGlobalRecordingControls();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
   const [query, setQuery] = useState('');
@@ -427,7 +427,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
             <button
               type="button"
               onClick={stopRecording}
-              disabled={isStopping}
+              disabled={isStopping || isStartingRecording}
               aria-label="Stop"
               className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-ink text-surface hover:bg-ink/90 disabled:opacity-60"
             >
@@ -439,7 +439,8 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
             <button
               type="button"
               onClick={handleRecordingToggle}
-              className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink text-[15px] font-semibold text-surface shadow-[0_8px_22px_rgba(17,17,16,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
+              disabled={isStartingRecording}
+              className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink disabled:opacity-60 text-[15px] font-semibold text-surface shadow-[0_8px_22px_rgba(17,17,16,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
             >
               <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-record" />
               <span>Record</span>

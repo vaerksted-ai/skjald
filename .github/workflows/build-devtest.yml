@@ -67,7 +67,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 8
+          version: 10.34.5
           run_install: false
 
       - name: Setup Node
@@ -93,10 +93,38 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Configure portable Windows native build
+        id: windows-portability
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cmakeHook = (Join-Path $env:GITHUB_WORKSPACE ".github/force-portable-ggml.cmake").Replace('\', '/')
+          "CMAKE_PROJECT_INCLUDE=$cmakeHook" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          # Two flag sets, because RUSTFLAGS replaces (does not merge with) rustflags from
+          # .cargo/config.toml and is global to every later cargo call:
+          #  - the llama-helper sidecar (llama.cpp, built by CMake as /MD) must NOT get crt-static;
+          #  - the app must (sherpa-onnx's prebuilt libs are /MT), and only gets it from that
+          #    config when RUSTFLAGS is unset. So the app build switches over separately.
+          "RUSTFLAGS=-C target-cpu=x86-64-v2" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "APP_RUSTFLAGS=-C target-cpu=x86-64-v2 -C target-feature=+crt-static" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $buildDirectory = "target/x86_64-pc-windows-msvc/release"
+          $configPath = (Join-Path $env:RUNNER_TEMP "tauri.windows-portable.conf.json").Replace('\', '/')
+          @{
+            build = @{
+              beforeBundleCommand = @{
+                script = "node .github/verify-portable-ggml.cjs $buildDirectory"
+                cwd = $env:GITHUB_WORKSPACE
+              }
+            }
+          } | ConvertTo-Json -Depth 4 | Set-Content -Path $configPath -Encoding utf8
+          "args=--config `"$configPath`"" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: ". -> target"
+          prefix-key: ${{ runner.os == 'Windows' && 'windows-portable-v1' || 'v0-rust' }}
           key: ${{ matrix.platform }}-${{ matrix.target }}
 
       # Platform-specific dependencies
@@ -147,7 +175,7 @@ jobs:
       - name: Install frontend dependencies
         run: |
           cd frontend
-          pnpm install
+          pnpm install --frozen-lockfile
 
       # macOS signing setup
       - name: Import Apple Developer Certificate
@@ -368,6 +396,20 @@ jobs:
 
           echo "Copied llama-helper to frontend/src-tauri/binaries/llama-helper-${{ matrix.target }}${EXT}"
           ls -la frontend/src-tauri/binaries/
+      - name: Cache Windows ONNX Runtime
+        if: contains(matrix.platform, 'windows')
+        uses: actions/cache@v4
+        with:
+          path: frontend/src-tauri/binaries/onnxruntime
+          key: ${{ runner.os }}-onnxruntime-${{ matrix.target }}-${{ hashFiles('frontend/src-tauri/build/onnxruntime.rs') }}
+
+
+      # Runs after the sidecar builds and before the app build; see the portable step above.
+      - name: Use the app's Rust flags (static CRT)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "RUSTFLAGS=$env:APP_RUSTFLAGS" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       # Build step (with code signing)
       - name: Build Tauri app (with code signing)
@@ -393,7 +435,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: ${{ matrix.args }} ${{ steps.build-features.outputs.features }}
+          args: ${{ matrix.args }} ${{ steps.build-features.outputs.features }} ${{ steps.windows-portability.outputs.args }}
 
       # Build step (without code signing - updater signing only)
       - name: Build Tauri app (unsigned)
@@ -411,7 +453,7 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         with:
           projectPath: frontend
-          args: ${{ matrix.args }} ${{ steps.build-features.outputs.features }}
+          args: ${{ matrix.args }} ${{ steps.build-features.outputs.features }} ${{ steps.windows-portability.outputs.args }}
 
       # Linux post-build processing
       - name: Remove libwayland-client.so from AppImage
