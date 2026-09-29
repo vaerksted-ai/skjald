@@ -22,6 +22,7 @@ import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { useCopyOperations } from '@/hooks/meeting-details/useCopyOperations';
 import { useMeetingOperations } from '@/hooks/meeting-details/useMeetingOperations';
 import { useConfig } from '@/contexts/ConfigContext';
+import { showGenerateControl } from '@/lib/summary-generation-ui';
 
 export interface PageContentRef {
   // Flushes any pending debounced transcript edit before the caller unmounts
@@ -252,7 +253,7 @@ const PageContent = forwardRef<PageContentRef, {
               </TabsTrigger>
             </TabsList>
             <div className="ml-auto flex items-center gap-2">
-              {!meetingData.aiSummary && (
+              {showGenerateControl(!!meetingData.aiSummary, isSummaryLoading) && (
                 <SummaryGeneratorButtonGroup
                   modelConfig={modelConfig}
                   setModelConfig={setModelConfig}
@@ -302,7 +303,9 @@ const PageContent = forwardRef<PageContentRef, {
                 modelConfig={modelConfig}
                 setModelConfig={setModelConfig}
                 onSaveModelConfig={handleSaveModelConfig}
-                onGenerateSummary={summaryGeneration.handleGenerateSummary}
+                onGenerateSummary={(prompt, mode) => mode
+                  ? handleGenerateFromNotes(prompt, mode)
+                  : summaryGeneration.handleGenerateSummary(prompt)}
                 customPrompt={''}
                 availableTemplates={templates.availableTemplates}
                 selectedTemplate={templates.selectedTemplate}
