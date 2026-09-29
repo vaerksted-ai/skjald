@@ -19,6 +19,7 @@ import { IosTagPicker } from './session/IosTagPicker';
 import { IosSendSheet } from './session/IosSendSheet';
 import { Destination, sessionService } from '@/services/sessionService';
 import { toast } from 'sonner';
+import { isIOSPhoneNow } from '@/hooks/usePlatform';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
@@ -45,8 +46,11 @@ export function IosShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Home's sheets (Plus, Tag, Send) and delete confirmation, over the whole shell. */
-function IosHomeOverlays() {
+/**
+ * Home's sheets (Plus, Tag, Send) and delete confirmation, over the whole shell.
+ * The iPad/Mac shell reuses them as centred dialogs (components/desk).
+ */
+export function IosHomeOverlays() {
   const { sheet, closeSheet, confirmDelete, tags, refresh } = useIosHome();
   const [destinations, setDestinations] = useState<Destination[]>([]);
   useEffect(() => {
@@ -110,7 +114,13 @@ function IosHomeOverlays() {
         onShareFile={() => {
           const id = sheet?.kind === 'send' ? sheet.session.id : null;
           closeSheet();
-          if (id) router.push(`/export?id=${encodeURIComponent(id)}`);
+          // iPhone has an Export screen; iPad/Mac export from the session's toolbar.
+          if (id)
+            router.push(
+              isIOSPhoneNow()
+                ? `/export?id=${encodeURIComponent(id)}`
+                : `/meeting-details?id=${encodeURIComponent(id)}&export=1`,
+            );
         }}
       />
     </>

@@ -5,6 +5,8 @@ import { format } from 'date-fns';
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react';
 import { Delivery, Destination, sessionService } from '@/services/sessionService';
 import { IosSheet } from '../IosSheet';
+import { usePresentation } from '../presentation';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 type Step =
   | { kind: 'pick' }
@@ -64,16 +66,20 @@ export function IosSendSheet({
   onClose,
   onDone,
   onShareFile,
+  sendTo = null,
 }: {
   open: boolean;
   meetingId: string | null;
   tag: string | null;
+  /** Send straight to this destination id (⌘↩, "send to default") instead of asking. */
+  sendTo?: string | null;
   onClose: () => void;
   /** "Done" after a successful send (back to Home). */
   onDone: () => void;
   /** "Share as a file" (Export). */
   onShareFile: () => void;
 }) {
+  const dialog = usePresentation() === 'dialog';
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [step, setStep] = useState<Step>({ kind: 'pick' });
 
@@ -82,9 +88,16 @@ export function IosSendSheet({
     setStep({ kind: 'pick' });
     sessionService
       .listDestinations()
-      .then((list) => setDestinations(list.filter((d) => d.enabled)))
+      .then((list) => {
+        const enabled = list.filter((d) => d.enabled);
+        setDestinations(enabled);
+        const direct = sendTo ? enabled.find((d) => d.id === sendTo) : undefined;
+        if (direct) send(direct);
+      })
       .catch(console.error);
-  }, [open]);
+    // `send` is recreated each render; only a new opening should send.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, sendTo]);
 
   const settle = (d: Destination, delivery: Delivery) => {
     if (delivery.status === 'success') {
@@ -145,7 +158,7 @@ export function IosSendSheet({
         <>
           <h2 className="text-[21px] font-bold tracking-[-0.025em] text-ink">Send the outcome</h2>
           <p className="mt-1.5 text-[14px] leading-normal text-ink-secondary">
-            Summary, decisions, actions and your notes. The recording stays on this phone.
+            Summary, decisions, actions and your notes. The recording stays on this {deviceWordNow()}.
           </p>
           <div className="mt-3.5 flex flex-col">
             {destinations.map((d) => (
@@ -173,7 +186,9 @@ export function IosSendSheet({
               className="flex w-full items-center gap-3 border-y border-hairline py-[15px] text-left transition-colors active:bg-surface-raised"
             >
               <span className="min-w-0 flex-1">
-                <span className="block text-[16px] font-semibold text-ink">Share as a file</span>
+                <span className="block text-[16px] font-semibold text-ink">
+                  {dialog ? 'Export as a file' : 'Share as a file'}
+                </span>
                 <span className="mt-1 block font-mono text-meta uppercase text-ink-muted">
                   PDF · Word · Markdown · Email
                 </span>
@@ -197,16 +212,19 @@ export function IosSendSheet({
             One signed payload, received at{' '}
             {format(new Date(step.delivery.delivered_at ?? step.delivery.updated_at), 'HH:mm')}.{' '}
             {step.withTranscript
-              ? 'The recording stayed on this phone.'
-              : 'The recording and the transcript stayed on this phone.'}
+              ? `The recording stayed on this ${deviceWordNow()}.`
+              : `The recording and the transcript stayed on this ${deviceWordNow()}.`}
           </p>
           <div className="mt-6 flex flex-col gap-2.5">
             <button type="button" onClick={onClose} className={primary}>
               Back to the outcome
             </button>
-            <button type="button" onClick={onDone} className={secondary}>
-              Done
-            </button>
+            {/* iPad/Mac: the session stays beside the timeline, so there is no Home to go back to. */}
+            {!dialog && (
+              <button type="button" onClick={onDone} className={secondary}>
+                Done
+              </button>
+            )}
           </div>
         </>
       )}
@@ -223,7 +241,7 @@ export function IosSendSheet({
               : 'The endpoint did not answer.'}
           </h2>
           <p className="mt-3 font-serif text-[17px] leading-normal text-ink-secondary">
-            Nothing was lost. Skjald keeps the signed payload on this phone and retries every few minutes for 24 hours,
+            Nothing was lost. Skjald keeps the signed payload on this {deviceWordNow()} and retries every few minutes for 24 hours,
             then asks you.
           </p>
           <div className="mt-4 rounded-[13px] border border-hairline px-3.5 py-3 font-mono text-meta leading-[1.6] text-ink-secondary">
@@ -235,16 +253,16 @@ export function IosSendSheet({
             · {format(new Date(step.delivery.updated_at), 'HH:mm:ss')} · attempt{' '}
             {Math.max(1, step.delivery.attempt_count)} of {step.delivery.max_attempts}
           </div>
-          <div className="mt-[22px] flex flex-col gap-2.5">
+          <div className={`mt-[22px] flex gap-2.5 ${dialog ? '' : 'flex-col'}`}>
             <button
               type="button"
               onClick={retryNow}
               disabled={!step.delivery.id}
-              className={`${primary} disabled:opacity-50`}
+              className={`${primary} flex-1 disabled:opacity-50`}
             >
               Retry now
             </button>
-            <button type="button" onClick={onClose} className={secondary}>
+            <button type="button" onClick={onClose} className={`${secondary} ${dialog ? 'px-5' : ''}`}>
               Let it retry
             </button>
           </div>

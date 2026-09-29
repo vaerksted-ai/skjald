@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { DIALOG_CARD, usePresentation } from '../presentation';
 
 /** "12:41", or "1:02:41" past an hour. */
 export function formatClock(totalSeconds: number): string {
@@ -40,26 +41,36 @@ export function useRecordingClock(activeDuration: number | null, paused: boolean
 }
 
 /**
- * 46 ink bars (design prototype). Animated while recording; still while paused
- * and, under Reduce Motion, static at their full height.
+ * Ink bars (design prototypes): 46 on iPhone, 72 wider and taller on iPad/Mac.
+ * Animated while recording; still while paused and, under Reduce Motion,
+ * static at their full height.
  */
-export function Waveform({ running }: { running: boolean }) {
+export function Waveform({ running, variant = 'phone' }: { running: boolean; variant?: 'phone' | 'desk' }) {
+  const desk = variant === 'desk';
   const bars = useMemo(
     () =>
-      Array.from({ length: 46 }, (_, i) => {
-        const n = Math.abs(Math.sin(i * 1.37) * 0.62 + Math.sin(i * 0.41) * 0.38);
-        const edge = 1 - Math.abs(i - 22.5) / 30;
-        return {
-          h: Math.round(14 + n * 112 * edge),
-          o: 0.28 + n * 0.6,
-          s: 0.9 + (i % 5) * 0.22,
-          d: (i % 7) * 0.13,
-        };
-      }),
-    [],
+      desk
+        ? Array.from({ length: 72 }, (_, i) => {
+            const n = Math.abs(Math.sin(i * 1.21) * 0.6 + Math.sin(i * 0.37) * 0.4);
+            const edge = 1 - Math.abs(i - 35.5) / 46;
+            return { h: Math.round(16 + n * 128 * edge), o: 0.26 + n * 0.62, s: 0.9 + (i % 6) * 0.2, d: (i % 9) * 0.11 };
+          })
+        : Array.from({ length: 46 }, (_, i) => {
+            const n = Math.abs(Math.sin(i * 1.37) * 0.62 + Math.sin(i * 0.41) * 0.38);
+            const edge = 1 - Math.abs(i - 22.5) / 30;
+            return { h: Math.round(14 + n * 112 * edge), o: 0.28 + n * 0.6, s: 0.9 + (i % 5) * 0.22, d: (i % 7) * 0.13 };
+          }),
+    [desk],
   );
   return (
-    <div aria-hidden className="mt-11 flex h-[132px] items-center justify-center gap-[3px]">
+    <div
+      aria-hidden
+      className={
+        desk
+          ? 'flex h-[150px] w-full max-w-[760px] items-center justify-center gap-1'
+          : 'mt-11 flex h-[132px] items-center justify-center gap-[3px]'
+      }
+    >
       {bars.map((b, i) => (
         <div
           key={i}
@@ -91,6 +102,35 @@ export function BlipDot({ className = '', pulsing = true }: { className?: string
  * interruption): prototype radius 26, glass, over a light scrim.
  */
 export function RecordingCard({ open, label, children }: { open: boolean; label: string; children: React.ReactNode }) {
+  const presentation = usePresentation();
+  if (presentation === 'dialog') {
+    return (
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            className="absolute inset-0 z-[60] flex items-center justify-center bg-ink/[0.28]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label={label}
+              className={`${DIALOG_CARD} w-[540px]`}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              {children}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    );
+  }
   return (
     <AnimatePresence>
       {open && (

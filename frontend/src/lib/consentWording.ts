@@ -15,7 +15,8 @@ export interface ConsentWording {
   text: string;
 }
 
-const WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
+/** iPhone wordings (Skjald iOS v2 prototype). */
+const PHONE_WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
   DK: {
     label: 'Danmark',
     language: 'da',
@@ -33,11 +34,34 @@ const WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
   },
 };
 
-// PENDING LEGAL SIGN-OFF: not in the design prototype; drafted to match the
-// three reviewed wordings above.
-const FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
+/** iPad and Mac wordings (Skjald iPad and Mac v2 prototype). */
+const MACHINE_WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
+  DK: {
+    label: 'Danmark',
+    language: 'da',
+    text: 'Jeg optager det her møde. Optagelsen og referatet bliver på min maskine.',
+  },
+  DE: {
+    label: 'Deutschland',
+    language: 'de',
+    text: 'Ich zeichne dieses Gespräch auf. Aufnahme und Protokoll bleiben auf meinem Rechner. Ist das für alle in Ordnung?',
+  },
+  FR: {
+    label: 'France',
+    language: 'fr',
+    text: 'J’enregistre cette réunion. L’enregistrement et le compte rendu restent sur ma machine.',
+  },
+};
+
+// PENDING LEGAL SIGN-OFF: not in the design prototypes; drafted to match the
+// reviewed wordings above.
+const PHONE_FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
   language: 'en',
   text: 'I’m recording this meeting. The recording and the notes stay on my phone.',
+};
+const MACHINE_FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
+  language: 'en',
+  text: 'I’m recording this meeting. The recording and the notes stay on my computer.',
 };
 
 /** The device region ("DK"), from the webview locale (which follows the OS). */
@@ -57,8 +81,9 @@ export function deviceRegion(): string {
   return '';
 }
 
-export function consentWordingFor(region: string): ConsentWording {
-  const known = WORDINGS[region];
+/** `onPhone` picks the iPhone wording ("on my phone") over the iPad/Mac one ("on my machine"). */
+export function consentWordingFor(region: string, onPhone = true): ConsentWording {
+  const known = (onPhone ? PHONE_WORDINGS : MACHINE_WORDINGS)[region];
   if (known) return { region, ...known };
   let label = region;
   try {
@@ -66,5 +91,5 @@ export function consentWordingFor(region: string): ConsentWording {
   } catch {
     // Keep the bare code.
   }
-  return { region, label, ...FALLBACK };
+  return { region, label, ...(onPhone ? PHONE_FALLBACK : MACHINE_FALLBACK) };
 }

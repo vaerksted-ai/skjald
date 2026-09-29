@@ -8,6 +8,7 @@ import { useImportAudio } from '@/hooks/useImportAudio';
 import { Destination, sessionService } from '@/services/sessionService';
 import { IosProcessingView, processingNote } from '../recording/IosProcessingView';
 import { Eyebrow, TextField } from '../iosUi';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 /** Transcription speed for the "~3 min" estimate: about 3 minutes per 41 minutes of audio. */
 const IMPORT_SECONDS_PER_SECOND = 180 / (41 * 60);
@@ -151,7 +152,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
 
       <Eyebrow className="pb-0.5 pt-[26px]">What happens</Eyebrow>
       {[
-        ['01', 'Transcribed on this phone, speakers separated', `~${estimate} min`],
+        ['01', `Transcribed on this ${deviceWordNow()}, speakers separated`, `~${estimate} min`],
         ['02', 'Outcome written, file kept in the vault', ''],
         ['03', 'Nothing is sent until you choose', ''],
       ].map(([n, text, meta], i) => (

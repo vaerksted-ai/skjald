@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { shortUrl } from '../session/IosSendSheet';
 import { Eyebrow, IosSwitch, TextField } from '../iosUi';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 interface TestResult {
   ok: boolean;
@@ -57,8 +58,17 @@ function WhatRow({
  * New webhook (design handoff §13). The signing secret is generated here and
  * shown once; "Save destination" stays disabled until a test payload passes.
  */
-export function IosNewWebhookScreen() {
+export function IosNewWebhookScreen({
+  onDone,
+  inDialog = false,
+}: {
+  /** Saved or cancelled; defaults to going back (iPhone route). */
+  onDone?: () => void;
+  /** iPad/Mac: drawn inside the settings dialog, which supplies no header. */
+  inDialog?: boolean;
+} = {}) {
   const router = useRouter();
+  const finish = onDone ?? (() => router.back());
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
@@ -118,7 +128,7 @@ export function IosNewWebhookScreen() {
         sendTranscript: transcript,
         sendConsent: consent,
       });
-      router.back();
+      finish();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
       setSaving(false);
@@ -135,7 +145,15 @@ export function IosNewWebhookScreen() {
           : 'Send a test payload';
 
   return (
-    <div className="px-5 pb-16 pt-6">
+    <div className={inDialog ? '' : 'px-5 pb-16 pt-6'}>
+      {inDialog && (
+        <div className="mb-4 flex items-baseline justify-between">
+          <h2 className="text-[20px] font-bold tracking-[-0.025em] text-ink">New webhook</h2>
+          <button type="button" onClick={finish} className="text-[13.5px] font-semibold text-accent">
+            Cancel
+          </button>
+        </div>
+      )}
       <Eyebrow className="pb-2.5">Name</Eyebrow>
       <TextField label="Name" value={name} onChange={edit(setName)} placeholder="Zapier, n8n, your own server" />
 
@@ -176,7 +194,7 @@ export function IosNewWebhookScreen() {
         <span className="flex-1">
           <span className="block text-[16px] font-semibold text-ink-muted">The recording</span>
           <span className="mt-0.5 block text-[14px] leading-[1.45] text-ink-secondary">
-            Never. Audio does not leave the phone by webhook.
+            Never. Audio does not leave the {deviceWordNow()} by webhook.
           </span>
         </span>
         <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-muted">Locked</span>

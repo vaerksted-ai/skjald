@@ -278,6 +278,32 @@ Components live in `frontend/src/components/ios/`.
   `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
   self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.
 
+**iPad and Mac shell (v2).** Everything that is not an iPhone renders `components/desk/DeskShell`
+(`app/layout.tsx`): the Home timeline in a 322 px glass sidebar (`DeskSidebar`), and the
+session, recording or settings as the detail pane. The old `components/Sidebar/index.tsx` UI
+is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
+`handleRecordingToggle`.
+
+- **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
+  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `RecordingCard`
+  then draw the prototype's centred card instead of a bottom sheet. Tag picker, send, edit
+  line, consent and delete are therefore one implementation for all three devices. Home's
+  sheet state (`IosHomeProvider`) is shared too, which is how the sidebar's right-click
+  Tag · Send · Delete strip reaches the same dialogs.
+- **Copy says the device's name.** `deviceWordNow()` in `hooks/usePlatform.ts` gives
+  "phone" / "iPad" / "Mac" / "computer" ("The recording stays on this Mac"). The consent
+  wording has an iPad/Mac variant ("på min maskine") - see `consentWordingFor(region, onPhone)`.
+- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, and
+  Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
+  screen that owns the action listens. Ctrl replaces ⌘ off Apple devices.
+- **Mac window chrome**: `tauri.macos.conf.json` sets `titleBarStyle: Overlay` (traffic lights
+  over the app's own 44 px bar, `data-tauri-drag-region`, needs `core:window:allow-start-dragging`)
+  and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
+- After Stop, iPad/Mac go straight to `/meeting-details?id=…&source=recording`; `DeskSession`
+  writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
+- **The pre-v2 desktop meeting page is no longer routed** (`MeetingDetailsContent` in
+  `app/meeting-details/page.tsx`, with its BlockNote summary editor and template picker).
+
 **App icons.** Two separate defects here, and the second masked the first.
 
 `tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own

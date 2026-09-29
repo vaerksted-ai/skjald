@@ -402,28 +402,12 @@ export function useRecordingStop(
             clearTranscripts();
             setStatus(RecordingStatus.IDLE);
           } else {
-            // Show success toast with navigation option
-            toast.success('Recording saved successfully!', {
-              description: `${freshTranscripts.length} transcript segments saved.`,
-              action: {
-                label: 'View Meeting',
-                onClick: () => {
-                  router.push(`/meeting-details?id=${meetingId}`);
-                  Analytics.trackButtonClick('view_meeting_from_toast', 'recording_complete');
-                }
-              },
-              duration: 10000,
-            });
-
-            // Auto-navigate after a short delay with source parameter
-            setTimeout(() => {
-              router.push(`/meeting-details?id=${meetingId}&source=recording`);
-              clearTranscripts()
-              Analytics.trackPageView('meeting_details');
-
-              // Reset to IDLE after navigation
-              setStatus(RecordingStatus.IDLE);
-            }, 2000);
+            // iPad/Mac (v2): straight to the new session, which writes the
+            // outcome under a "writing the outcome" banner.
+            router.push(`/meeting-details?id=${meetingId}&source=recording`);
+            clearTranscripts();
+            Analytics.trackPageView('meeting_details');
+            setStatus(RecordingStatus.IDLE);
           }
           // Track meeting completion analytics
           try {

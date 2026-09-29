@@ -63,7 +63,7 @@ export function IosEditLineSheet({
   const save = () => onSave({ text, speakerId, everyLineFromVoice: everyLine });
 
   return (
-    <IosSheet open={target !== null} onClose={onCancel} label="Edit line">
+    <IosSheet open={target !== null} onClose={onCancel} label="Edit line" width={520}>
       <div className="flex items-baseline justify-between">
         <h2 className="text-[21px] font-bold tracking-[-0.025em] text-ink">Line at {formatClock(target?.t ?? 0)}</h2>
         <button type="button" onClick={onHear} className="min-h-11 text-[14.5px] font-semibold text-accent">

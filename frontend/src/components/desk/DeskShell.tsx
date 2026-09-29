@@ -1,0 +1,169 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { MotionConfig } from 'framer-motion';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useImportDialog } from '@/contexts/ImportDialogContext';
+import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { deviceKindNow } from '@/hooks/usePlatform';
+import { IosHomeProvider } from '@/components/ios/home/IosHomeContext';
+import { IosHomeOverlays } from '@/components/ios/IosShell';
+import { PresentationProvider } from '@/components/ios/presentation';
+import { useRecordingSessionBridge } from '@/components/ios/recording/useRecordingSessionBridge';
+import { DeskSidebar } from './DeskSidebar';
+import { DESK_EVENTS } from './deskUi';
+
+/** True while typing, so Space and the letter shortcuts stay with the field. */
+function isEditable(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
+}
+
+/**
+ * Keyboard (design handoff §15, Mac): ⌘R record/stop · ⌘M mark · ⌘F search ·
+ * ⌘E export · ⌘↩ send to default · ⌘T tag · ⌘I import · ⌘, settings ·
+ * Space pause/play. Ctrl stands in for ⌘ off the Mac.
+ */
+function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
+  const router = useRouter();
+  const { isRecording, isPaused } = useRecordingState();
+  const { handleRecordingToggle } = useSidebar();
+  const { openImportDialog } = useImportDialog();
+  const { stopRecording, pauseRecording, resumeRecording } = useGlobalRecordingControls();
+  const latest = useRef({ isRecording, isPaused, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router });
+  latest.current = { isRecording, isPaused, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router };
+
+  useEffect(() => {
+    const mac = deviceKindNow() === 'mac' || deviceKindNow() === 'ipad';
+    const onKey = (e: KeyboardEvent) => {
+      const s = latest.current;
+      const mod = mac ? e.metaKey : e.ctrlKey;
+      const fire = (name: string) => window.dispatchEvent(new CustomEvent(name));
+
+      if (!mod) {
+        if (e.key === ' ' && !e.repeat && !isEditable(e.target) && !(e.target as HTMLElement)?.closest?.('button')) {
+          e.preventDefault();
+          if (s.isRecording) {
+            if (s.isPaused) s.resumeRecording();
+            else s.pauseRecording();
+          } else {
+            fire(DESK_EVENTS.playPause);
+          }
+        }
+        return;
+      }
+      if (e.altKey || e.shiftKey) return;
+      const key = e.key.toLowerCase();
+      const handled = () => e.preventDefault();
+      switch (key) {
+        case 'r':
+          handled();
+          if (s.isRecording) s.stopRecording();
+          else s.handleRecordingToggle();
+          break;
+        case 'm':
+          if (s.isRecording) {
+            handled();
+            fire(DESK_EVENTS.mark);
+          }
+          break;
+        case 'f':
+          handled();
+          searchRef.current?.focus();
+          searchRef.current?.select();
+          break;
+        case 'e':
+          handled();
+          fire(DESK_EVENTS.exportSession);
+          break;
+        case 'enter':
+          handled();
+          fire(DESK_EVENTS.sendDefault);
+          break;
+        case 't':
+          handled();
+          fire(DESK_EVENTS.tagSession);
+          break;
+        case 'i':
+          handled();
+          s.openImportDialog();
+          break;
+        case ',':
+          handled();
+          s.router.push('/settings');
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [searchRef]);
+}
+
+/**
+ * Mac window chrome: with `titleBarStyle: Overlay` (tauri.macos.conf.json) the
+ * traffic lights sit on this 44 px glass bar, which also drags the window.
+ */
+function MacTitleBar() {
+  return (
+    <div
+      data-tauri-drag-region
+      className="relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-surface/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]"
+    >
+      <div data-tauri-drag-region className="text-[13px] font-semibold text-ink-secondary">
+        Skjald
+      </div>
+      <div
+        data-tauri-drag-region
+        className="ml-auto flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted"
+      >
+        <span data-tauri-drag-region>⌘R record</span>
+        <span data-tauri-drag-region>⌘I import</span>
+        <span data-tauri-drag-region>⌘, settings</span>
+      </div>
+    </div>
+  );
+}
+
+function DeskShellInner({ children }: { children: React.ReactNode }) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [mac, setMac] = useState(false);
+  useEffect(() => setMac(deviceKindNow() === 'mac'), []);
+  useDeskShortcuts(searchRef);
+  // iPad: call interruptions and the Live Activity (no-ops on the Mac).
+  useRecordingSessionBridge();
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
+      {mac && <MacTitleBar />}
+      <div className="flex min-h-0 flex-1">
+        <DeskSidebar searchRef={searchRef} />
+        {/* Dialogs render inside this pane, over the detail and not the sidebar
+            (design prototype). `desk-shell` re-points the pages' h-screen roots. */}
+        <main className="desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {children}
+          <IosHomeOverlays />
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * App shell for iPad and Mac (design handoff §15): the Home timeline in a
+ * glass sidebar, the session (or recording, or settings) as the detail. The
+ * iPhone's sheets are reused, presented as centred cards.
+ */
+export function DeskShell({ children }: { children: React.ReactNode }) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <PresentationProvider value="dialog">
+        <IosHomeProvider>
+          <DeskShellInner>{children}</DeskShellInner>
+        </IosHomeProvider>
+      </PresentationProvider>
+    </MotionConfig>
+  );
+}

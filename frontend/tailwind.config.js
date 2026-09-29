@@ -47,6 +47,7 @@ module.exports = {
   				muted: 'rgb(var(--ink-muted) / <alpha-value>)'
   			},
   			hairline: 'rgb(var(--hairline) / <alpha-value>)',
+  			lift: 'rgb(var(--lift) / <alpha-value>)',
   			record: 'rgb(var(--record) / <alpha-value>)',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',

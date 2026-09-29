@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
-import { isIOSPhoneNow } from '@/hooks/usePlatform';
+import { isIOSPhoneNow, deviceWordNow } from '@/hooks/usePlatform';
 import { sessionService } from '@/services/sessionService';
 import { Eyebrow, IosSwitch } from '../iosUi';
 
@@ -91,7 +91,7 @@ export function IosExportScreen({ meetingId }: { meetingId: string }) {
     ? 'Names become Speaker A, B, C. Sensible when the file leaves the building.'
     : include.recording
       ? 'The recording travels with the file. Consider whether it has to.'
-      : 'Nothing leaves the phone until you choose where the file goes.';
+      : `Nothing leaves this ${deviceWordNow()} until you choose where the file goes.`;
   const label = FORMATS.find((f) => f[0] === format)![1];
 
   return (

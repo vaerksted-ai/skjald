@@ -11,6 +11,7 @@ import { useConfig } from "@/contexts/ConfigContext";
 import { usePaginatedTranscripts } from "@/hooks/usePaginatedTranscripts";
 import { useIsIOSPhone } from "@/hooks/usePlatform";
 import { IosSessionScreen } from "@/components/ios/session/IosSessionScreen";
+import { DeskSession } from "@/components/desk/DeskSession";
 
 interface MeetingDetailsResponse {
   id: string;
@@ -411,6 +412,24 @@ function IosMeetingDetails() {
   );
 }
 
+/** iPad/Mac (v2): the session beside the sidebar timeline. */
+function DeskMeetingDetails() {
+  const params = useSearchParams();
+  const meetingId = params.get('id');
+  if (!meetingId) return null;
+  return (
+    <DeskSession
+      key={meetingId}
+      meetingId={meetingId}
+      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      openSend={params.get('send') === '1'}
+      openExport={params.get('export') === '1'}
+      focusLineId={params.get('line')}
+      writeOnOpen={params.get('source') === 'recording'}
+    />
+  );
+}
+
 export default function MeetingDetails() {
   const isIOSPhone = useIsIOSPhone();
   return (
@@ -419,7 +438,7 @@ export default function MeetingDetails() {
         <LoaderIcon className="animate-spin size-6" />
       </div>
     }>
-      {isIOSPhone ? <IosMeetingDetails /> : <MeetingDetailsContent />}
+      {isIOSPhone ? <IosMeetingDetails /> : <DeskMeetingDetails />}
     </Suspense>
   );
 }

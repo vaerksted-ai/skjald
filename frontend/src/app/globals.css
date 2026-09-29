@@ -135,6 +135,7 @@
     --ink-secondary: 90 87 81;       /* #5A5751 */
     --ink-muted: 107 101 95;         /* #6B655F */
     --hairline: 226 221 215;         /* #E2DDD7 */
+    --lift: 255 255 255;             /* white glass fills (fields, selected rows) */
     --record: 181 49 26;             /* #B5311A, both themes */
     --glass: rgba(250, 250, 248, 0.7);
     --glass-sheet: rgba(250, 250, 248, 0.9);
@@ -149,6 +150,7 @@
     --ink-secondary: 201 196 189;    /* #C9C4BD */
     --ink-muted: 168 162 154;        /* #A8A29A */
     --hairline: 42 41 37;            /* #2A2925 */
+    --lift: 37 36 33;
     --glass: rgba(17, 17, 16, 0.72);
     --glass-sheet: rgba(17, 17, 16, 0.9);
     --glass-edge: rgba(250, 250, 248, 0.16);
@@ -404,6 +406,16 @@
   }
 
   .ios-shell .min-h-screen {
+    min-height: 100%;
+  }
+
+  /* The iPad/Mac shell (components/desk) hosts pages beside its sidebar, under
+     the Mac title bar, so the same re-pointing applies there. */
+  .desk-shell .h-screen {
+    height: 100%;
+  }
+
+  .desk-shell .min-h-screen {
     min-height: 100%;
   }
 }

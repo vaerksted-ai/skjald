@@ -6,6 +6,7 @@ import type { SessionView } from '@/services/sessionService';
 import { consentWordingFor } from '@/lib/consentWording';
 import { formatClock } from '../recording/recordingUi';
 import type { SessionAudio } from './useSessionAudio';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 const eyebrow = 'mb-0.5 font-mono text-eyebrow uppercase text-ink-muted';
 
@@ -64,7 +65,7 @@ export function IosOutcomeTab({
       <div className="mt-[22px] animate-in fade-in duration-200">
         <p className="font-serif text-[19px] leading-normal text-ink-secondary">
           {writing
-            ? 'The outcome is being written on this phone. It appears here when it is ready.'
+            ? `The outcome is being written on this ${deviceWordNow()}. It appears here when it is ready.`
             : outcome.status === 'failed'
               ? `The outcome could not be written${outcome.error ? `: ${outcome.error}` : ''}. The recording and the transcript are kept.`
               : 'No outcome has been written for this session yet.'}
@@ -154,7 +155,7 @@ export function IosOutcomeTab({
           AI
         </span>
         <span className="flex-1 text-[14.5px] leading-normal text-ink-secondary">
-          Written by a model on this phone from {session.lines.length} {session.lines.length === 1 ? 'line' : 'lines'}{' '}
+          Written by a model on this {deviceWordNow()} from {session.lines.length} {session.lines.length === 1 ? 'line' : 'lines'}{' '}
           and your {notesCount} {notesCount === 1 ? 'note' : 'notes'}. The transcript is what was said; this is a
           reading of it.
         </span>
