@@ -38,7 +38,7 @@ args: --target x86_64-pc-windows-msvc --features vulkan
 
 A release installer is intentionally different from a build optimized for one local machine:
 
-- Rust targets `x86-64-v2` and keeps `+crt-static`. `RUSTFLAGS` overrides `frontend/src-tauri/.cargo/config.toml`, so the workflows must repeat it.
+- Rust targets `x86-64-v2`. The app build also needs `+crt-static` (sherpa-onnx's prebuilt libraries are `/MT`), but the llama-helper sidecar must not have it (llama.cpp is built `/MD`). `RUSTFLAGS` overrides `frontend/src-tauri/.cargo/config.toml` and is global, so the workflows export `RUSTFLAGS` without it and switch to `APP_RUSTFLAGS` (with it) just before the app build.
 - Native Whisper retains AVX2 with host-native specialization disabled.
 - `GGML_AVX512`, `GGML_AVX512_VBMI`, `GGML_AVX512_VNNI`, and `GGML_AVX512_BF16` must all be OFF.
 
@@ -104,7 +104,7 @@ The standalone Windows workflow uses the Vulkan feature and applies the same por
    - Windows build arguments include `--features vulkan`.
    - Vulkan SDK `1.4.309.0` is installed and validated.
    - `CMAKE_PROJECT_INCLUDE` uses the portable hook.
-   - Rust uses `-C target-cpu=x86-64-v2 -C target-feature=+crt-static`.
+   - Rust uses `-C target-cpu=x86-64-v2` (plus `-C target-feature=+crt-static` for the app build only).
 
 2. **Check native Whisper configuration**
    - `GGML_NATIVE` is OFF.
