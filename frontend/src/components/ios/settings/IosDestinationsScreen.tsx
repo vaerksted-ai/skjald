@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { Destination, sessionService } from '@/services/sessionService';
 import { shortUrl } from '../session/IosSendSheet';
 import { Eyebrow, IosSwitch } from '../iosUi';
+import { usePresentation } from '../presentation';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 interface LocalApiStatus {
   enabled: boolean;
@@ -38,7 +40,8 @@ function failureLine(d: Destination): string | null {
 }
 
 /** Destinations (design handoff §12). */
-export function IosDestinationsScreen() {
+export function IosDestinationsScreen({ onAdd }: { onAdd?: () => void } = {}) {
+  const desk = usePresentation() === 'dialog';
   const router = useRouter();
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [tags, setTags] = useState<string[]>([]);
@@ -88,8 +91,8 @@ export function IosDestinationsScreen() {
   return (
     <div className="px-5 pb-16 pt-6">
       <p className="font-serif text-[17px] leading-normal text-ink-secondary">
-        Where an outcome can go when you send it. A tag can send on its own; everything else waits for a tap. Audio
-        never travels.
+        Where an outcome can go when you send it. A tag can send on its own; everything else waits for a{' '}
+        {desk ? 'click' : 'tap'}. Audio never travels.
       </p>
 
       <Eyebrow className="pb-0.5 pt-6">Webhooks</Eyebrow>
@@ -130,7 +133,7 @@ export function IosDestinationsScreen() {
       })}
       <button
         type="button"
-        onClick={() => router.push('/settings/destinations/new')}
+        onClick={() => (onAdd ? onAdd() : router.push('/settings/destinations/new'))}
         className="flex min-h-11 w-full items-center gap-2 border-y border-hairline py-[15px] text-left text-[14.5px] font-semibold text-accent active:bg-surface-raised"
       >
         {destinations.length ? 'Add another webhook' : 'Add a webhook'}
@@ -149,7 +152,7 @@ export function IosDestinationsScreen() {
           <span className="mt-[3px] block text-[14.5px] leading-[1.45] text-ink-secondary">
             {api?.enabled
               ? `http://127.0.0.1:${api.port} · token required · bound to loopback`
-              : 'Off. Nothing on this phone answers requests.'}
+              : `Off. Nothing on this ${deviceWordNow()} answers requests.`}
           </span>
         </span>
         <IosSwitch on={!!api?.enabled} />

@@ -41,7 +41,7 @@ async function attendeeGuesses(meetingId: string, taken: string[]): Promise<stri
  * voices by talk time, with guesses from the calendar invite; without, every
  * voice across sessions. A name applies in every session the voice is in.
  */
-export function IosSpeakersScreen({ meetingId }: { meetingId: string | null }) {
+export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: string | null; hideDone?: boolean }) {
   const router = useRouter();
   const [voices, setVoices] = useState<Voice[]>([]);
   const [guesses, setGuesses] = useState<string[]>([]);
@@ -136,13 +136,15 @@ export function IosSpeakersScreen({ meetingId }: { meetingId: string | null }) {
       <p className="mt-0.5 border-t border-hairline pt-[22px] text-[14.5px] leading-normal text-ink-secondary">
         Voice prints stay in the app&apos;s own store and are never part of an export unless you ask for them.
       </p>
-      <button
-        type="button"
-        onClick={() => router.back()}
-        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90"
-      >
-        Done
-      </button>
+      {!hideDone && (
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90"
+        >
+          Done
+        </button>
+      )}
 
       <IosSheet open={naming !== null} onClose={() => setNaming(null)} label="Name this voice">
         <h2 className="text-[21px] font-bold tracking-[-0.025em] text-ink">Name {naming?.name}</h2>

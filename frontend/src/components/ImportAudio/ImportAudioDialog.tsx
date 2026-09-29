@@ -37,6 +37,7 @@ import { useRouter } from 'next/navigation';
 import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 
 interface ImportAudioDialogProps {
@@ -227,40 +228,40 @@ export function ImportAudioDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[500px]"
+        className="sm:max-w-[520px] rounded-dialog border-[0.5px] border-ink/[0.18] bg-surface/[0.94] p-[26px] shadow-[0_30px_80px_rgba(17,17,16,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center gap-2 text-[19px] font-bold tracking-[-0.025em] text-ink">
             {isProcessing ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
-                Importing Audio...
+                <Loader2 className="h-5 w-5 animate-spin text-accent" />
+                Importing audio
               </>
             ) : error ? (
               <>
                 <AlertCircle className="h-5 w-5 text-red-600" />
-                Import Failed
+                Import failed
               </>
             ) : status === 'complete' ? (
               <>
                 <CheckCircle2 className="h-5 w-5 text-green-600" />
-                Import Complete
+                Import complete
               </>
             ) : (
               <>
-                <Upload className="h-5 w-5 text-blue-600" />
-                Import Audio File
+                <Upload className="h-5 w-5 text-ink" />
+                Import audio file
               </>
             )}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-[14px] leading-normal text-ink-secondary">
             {isProcessing
-              ? progress?.message || 'Processing audio...'
+              ? `Transcribing on this ${deviceWordNow()}. You can keep working; this window can be cancelled.`
               : error
               ? 'An error occurred during import'
-              : 'Import an audio file to create a new meeting with transcripts'}
+              : 'Turn a recording you already have into a session with a transcript and an outcome.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -271,7 +272,7 @@ export function ImportAudioDialog({
               {fileInfo ? (
                 <div className="bg-muted rounded-lg p-4 space-y-3">
                   <div className="flex items-start gap-3">
-                    <FileAudio className="h-8 w-8 text-blue-600 flex-shrink-0" />
+                    <FileAudio className="h-8 w-8 text-accent flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-foreground truncate">{fileInfo.filename}</p>
                       <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
@@ -283,26 +284,26 @@ export function ImportAudioDialog({
                           <HardDrive className="h-3.5 w-3.5" />
                           {formatFileSize(fileInfo.size_bytes)}
                         </span>
-                        <span className="text-blue-600 font-medium">{fileInfo.format}</span>
+                        <span className="text-accent font-medium">{fileInfo.format}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Editable title */}
                   <div className="space-y-1">
-                    <label className="text-sm font-medium text-muted-foreground">Meeting Title</label>
+                    <label className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">Meeting title</label>
                     <Input
                       value={title}
                       onChange={(e) => {
                         setTitle(e.target.value);
                         setTitleModifiedByUser(true);
                       }}
-                      placeholder="Enter meeting title"
+                      placeholder="Name this meeting"
                     />
                   </div>
 
                   <Button variant="outline" size="sm" onClick={handleSelectFile} className="w-full">
-                    Choose Different File
+                    Change
                   </Button>
                 </div>
               ) : (
@@ -317,7 +318,7 @@ export function ImportAudioDialog({
                     ) : (
                       <>
                         <Upload className="h-4 w-4 mr-2" />
-                        Select Audio File
+                        Select audio file
                       </>
                     )}
                   </Button>
@@ -332,7 +333,7 @@ export function ImportAudioDialog({
                     onClick={() => setShowAdvanced(!showAdvanced)}
                     className="w-full flex items-center justify-between p-3 text-sm font-medium text-muted-foreground hover:bg-muted"
                   >
-                    <span>Advanced Options</span>
+                    <span>Advanced options</span>
                     {showAdvanced ? (
                       <ChevronUp className="h-4 w-4" />
                     ) : (
@@ -369,7 +370,7 @@ export function ImportAudioDialog({
                             <span className="text-sm font-medium">Language</span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Language selection isn't supported for Parakeet. It always uses automatic detection.
+                            Language selection isn't supported for Parakeet. It always detects automatically.
                           </p>
                         </div>
                       )}
@@ -415,7 +416,7 @@ export function ImportAudioDialog({
               <div className="relative">
                 <div className="w-full bg-muted rounded-full h-3">
                   <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
+                    className="bg-accent h-3 rounded-full transition-all duration-300 ease-out"
                     style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
                   />
                 </div>
@@ -444,18 +445,17 @@ export function ImportAudioDialog({
               </Button>
               <Button
                 onClick={handleStartImport}
-                className="bg-blue-600 hover:bg-blue-700"
+                className="bg-ink text-surface hover:bg-ink/90"
                 disabled={!fileInfo}
               >
-                <Upload className="h-4 w-4 mr-2" />
-                Import
+                {fileInfo ? 'Import and transcribe' : 'Choose a file first'}
               </Button>
             </>
           )}
           {isProcessing && (
             <Button variant="outline" onClick={handleCancel}>
               <X className="h-4 w-4 mr-2" />
-              Cancel
+              Cancel import
             </Button>
           )}
           {error && (
@@ -469,6 +469,11 @@ export function ImportAudioDialog({
             </>
           )}
         </DialogFooter>
+        {!error && (
+          <p className="border-t border-hairline pt-3 text-[12.5px] leading-[1.45] text-ink-secondary">
+            Transcription runs on this {deviceWordNow()}. The file is read where it sits — nothing is uploaded.
+          </p>
+        )}
       </DialogContent>
     </Dialog>
   );

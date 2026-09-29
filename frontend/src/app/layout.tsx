@@ -3,10 +3,9 @@
 import './globals.css'
 import './fonts.css'
 import { usePathname } from 'next/navigation'
-import Sidebar from '@/components/Sidebar'
 import { SidebarProvider } from '@/components/Sidebar/SidebarProvider'
-import MainContent from '@/components/MainContent'
 import { IosShell } from '@/components/ios/IosShell'
+import { DeskShell } from '@/components/desk/DeskShell'
 import { useIsIOSPhone } from '@/hooks/usePlatform'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
@@ -212,10 +211,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             ) : isIOSPhone ? (
                               <IosShell>{children}</IosShell>
                             ) : (
-                              <div className="flex">
-                                <Sidebar />
-                                <MainContent>{children}</MainContent>
-                              </div>
+                              <DeskShell>{children}</DeskShell>
                             )}
                             {/* Import audio overlay and dialog */}
                             <ImportDropOverlay visible={showDropOverlay} />

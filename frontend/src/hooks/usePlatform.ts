@@ -89,17 +89,6 @@ export function useIsLinux(): boolean {
 // browser (`pnpm run dev`), so the iOS navigation can be iterated on without a device.
 const IOS_SHELL_OVERRIDE_KEY = 'skjald.ios-shell';
 
-/**
- * True on iPhone-class devices, where the app swaps the desktop sidebar for the
- * top navigation bar (see components/ios/IosShell).
- *
- * Deliberately user-agent based rather than going through `@tauri-apps/plugin-os`:
- * the JS package is installed but the Rust `tauri-plugin-os` is never registered, so
- * `platform()` rejects and usePlatform() already falls back to the user agent anyway.
- *
- * iPad is intentionally excluded and keeps the desktop sidebar - its WKWebView reports
- * either "iPad" or, in the default desktop content mode, "Macintosh", and neither matches.
- */
 /** Non-hook form of useIsIOSPhone, for code that runs outside render (e.g. after a save). */
 export function isIOSPhoneNow(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -111,6 +100,17 @@ export function isIOSPhoneNow(): boolean {
   return /iPhone|iPod/.test(navigator.userAgent);
 }
 
+/**
+ * True on iPhone-class devices, where the app swaps the desktop sidebar for the
+ * top navigation bar (see components/ios/IosShell).
+ *
+ * Deliberately user-agent based rather than going through `@tauri-apps/plugin-os`:
+ * the JS package is installed but the Rust `tauri-plugin-os` is never registered, so
+ * `platform()` rejects and usePlatform() already falls back to the user agent anyway.
+ *
+ * iPad is intentionally excluded and keeps the desktop sidebar - its WKWebView reports
+ * either "iPad" or, in the default desktop content mode, "Macintosh", and neither matches.
+ */
 export function useIsIOSPhone(): boolean {
   // Starts false so the statically exported HTML and the first client render agree;
   // the effect corrects it on mount, one frame later.
@@ -132,4 +132,33 @@ export function useIsIOSPhone(): boolean {
   }, []);
 
   return isIOSPhone;
+}
+
+/** The device class the copy speaks about ("removed from this Mac"). */
+export type DeviceKind = 'iphone' | 'ipad' | 'mac' | 'other';
+
+/**
+ * User-agent based, like isIOSPhoneNow. An iPad in desktop content mode reports
+ * "Macintosh" but, unlike a Mac, has a touch screen.
+ */
+export function deviceKindNow(): DeviceKind {
+  if (typeof navigator === 'undefined') return 'other';
+  if (isIOSPhoneNow()) return 'iphone';
+  const ua = navigator.userAgent;
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ipad';
+  if (/Macintosh|Mac OS X/.test(ua)) return 'mac';
+  return 'other';
+}
+
+const DEVICE_WORD: Record<DeviceKind, string> = { iphone: 'phone', ipad: 'iPad', mac: 'Mac', other: 'computer' };
+
+/** "phone", "iPad", "Mac" or "computer", as in "The recording stays on this Mac." */
+export function deviceWordNow(): string {
+  return DEVICE_WORD[deviceKindNow()];
+}
+
+/** iPhone and iPad record the room only; the Mac (and other desktops) also the call. */
+export function hearsSystemAudioNow(): boolean {
+  const kind = deviceKindNow();
+  return kind === 'mac' || kind === 'other';
 }

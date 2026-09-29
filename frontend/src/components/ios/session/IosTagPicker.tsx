@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { IosSheet } from '../IosSheet';
+import { usePresentation } from '../presentation';
 
 export interface DestinationRuleInfo {
   name: string;
@@ -12,12 +13,12 @@ export interface DestinationRuleInfo {
  * The tag's rule sentence (design handoff §9). Rules live on destinations;
  * setting a tag never sends by itself.
  */
-export function tagRuleLine(tag: string | null, destinations: DestinationRuleInfo[]): string | null {
+export function tagRuleLine(tag: string | null, destinations: DestinationRuleInfo[], desk = false): string | null {
   if (!tag) return null;
   const rule = destinations.find((d) => d.autoTag && d.autoTag.toLowerCase() === tag.toLowerCase());
   return rule
-    ? `${tag} sends its outcome to ${rule.name} on its own. Change that under Destinations.`
-    : `Nothing is sent for ${tag} unless you tap Send. A new tag starts with no rule.`;
+    ? `${tag} sends its outcome to ${rule.name} on its own. Change that under ${desk ? 'Settings › ' : ''}Destinations.`
+    : `Nothing is sent for ${tag} unless you ${desk ? 'click' : 'tap'} Send. A new tag starts with no rule.`;
 }
 
 /**
@@ -50,10 +51,11 @@ export function IosTagPicker({
     const name = draft.trim();
     if (name) onPick(name);
   };
-  const rule = tagRuleLine(currentTag, destinations);
+  const desk = usePresentation() === 'dialog';
+  const rule = tagRuleLine(currentTag, destinations, desk);
 
   return (
-    <IosSheet open={open} onClose={onClose} label="Tag this session">
+    <IosSheet open={open} onClose={onClose} label="Tag this session" width={440}>
       <h2 className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">Tag “{sessionTitle}”</h2>
       {tags.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">

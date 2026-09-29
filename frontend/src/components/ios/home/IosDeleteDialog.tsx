@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 interface IosDeleteDialogProps {
   /** Title of the session being deleted; null when closed. */
@@ -48,7 +49,7 @@ export function IosDeleteDialog({ title, heading, body, onKeep, onDelete }: IosD
             aria-modal="true"
             aria-labelledby="ios-delete-title"
             aria-describedby="ios-delete-body"
-            className="relative w-full rounded-[22px] border-[0.5px] border-ink/[0.18] bg-surface/[0.94] px-5 pb-[18px] pt-[22px] shadow-[0_24px_60px_rgba(17,17,16,0.28),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
+            className="relative w-full max-w-[400px] rounded-[22px] border-[0.5px] border-ink/[0.18] bg-surface/[0.94] px-5 pb-[18px] pt-[22px] shadow-[0_24px_60px_rgba(17,17,16,0.28),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
@@ -59,7 +60,7 @@ export function IosDeleteDialog({ title, heading, body, onKeep, onDelete }: IosD
             </h2>
             <p id="ios-delete-body" className="mt-2.5 text-[14.5px] leading-normal text-ink-secondary">
               {body ??
-                'Recording, transcript, outcome and notes are removed from this phone. Anything already sent stays where it went.'}
+                `Recording, transcript, outcome and notes are removed from this ${deviceWordNow()}. Anything already sent stays where it went.`}
             </p>
             <div className="mt-5 flex gap-2.5">
               <button

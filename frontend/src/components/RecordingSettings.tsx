@@ -6,6 +6,8 @@ import { DeviceSelection, SelectedDevices } from '@/components/DeviceSelection';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useConfig } from '@/contexts/ConfigContext';
 
 export interface RecordingPreferences {
   save_folder: string;
@@ -29,6 +31,8 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const { isRecording } = useRecordingState();
+  const { setSelectedDevices } = useConfig();
 
   // Load recording preferences on component mount
   useEffect(() => {
@@ -71,6 +75,11 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
       preferred_system_device: devices.systemDevice
     };
     setPreferences(newPreferences);
+    // Sync the in-memory selection ConfigContext exposes to the start path.
+    // Without this, the picker only writes to disk (loaded into context once at
+    // app mount), so a newly-chosen mic isn't honored until the next launch —
+    // start keeps sending the stale launch-time device.
+    setSelectedDevices(devices);
     await savePreferences(newPreferences);
 
     // Track default device preference changes
@@ -167,13 +176,22 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
         description="Set your preferred microphone and system audio devices for recording. These will be automatically selected when starting new recordings."
       >
         <SettingsRow title="Devices" align="start">
+          {isRecording && (
+            <p
+              role="status"
+              aria-live="polite"
+              className="text-sm text-warning bg-warning/10 border border-warning/30 rounded-md p-2 mb-4"
+            >
+              Device selection is locked while a recording is in progress. Connecting a new device mid-recording will not switch to it. Stop the current meeting to change devices.
+            </p>
+          )}
           <DeviceSelection
             selectedDevices={{
               micDevice: preferences.preferred_mic_device,
               systemDevice: preferences.preferred_system_device
             }}
             onDeviceChange={handleDeviceChange}
-            disabled={saving}
+            disabled={saving || isRecording}
           />
         </SettingsRow>
       </SettingsGroup>

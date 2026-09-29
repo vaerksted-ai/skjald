@@ -347,3 +347,21 @@ pub async fn merge_audio_files(inputs: &[PathBuf], output: &Path) -> Result<()> 
         )),
     }
 }
+
+/// Link shims for two symbols cidre (rev a9587fa) references but the iOS SDK does not
+/// export: `AVVideoEncoderSpecificationKey` is macOS-only, and
+/// `kCAMediaTimingFunctionEaseInOut` does not exist anywhere (QuartzCore's constant is
+/// `...EaseInEaseOut`). Neither is reachable from this app - they sit in cidre object
+/// files that are pulled into the link for the AVFoundation bindings encode_ios.rs does
+/// use - but without a definition the final Xcode link fails with undefined symbols.
+/// These placeholders satisfy the linker; nothing reads them. Drop them once cidre is
+/// bumped past the fix.
+#[allow(non_upper_case_globals)]
+mod link_shims {
+    #[no_mangle]
+    #[used]
+    pub static AVVideoEncoderSpecificationKey: usize = 0;
+    #[no_mangle]
+    #[used]
+    pub static kCAMediaTimingFunctionEaseInOut: usize = 0;
+}

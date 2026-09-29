@@ -440,9 +440,12 @@ mod tests {
 
     #[test]
     fn test_builtin_mic_detection() {
-        let kind = InputDeviceKind::detect("MacBook Pro Microphone", 0, 0);
-        // Should fall through to Unknown (no Bluetooth pattern, no buffer size)
-        assert_eq!(kind, InputDeviceKind::Unknown);
+        // A plain built-in mic name matches no Bluetooth pattern, and a zero buffer gives no
+        // buffer-size verdict. `detect` itself is not asserted: on macOS its native CoreAudio
+        // layer answers first, so the result would depend on whether the host really has a
+        // device with this name (it is `Wired` on a MacBook Pro).
+        assert_eq!(InputDeviceKind::detect_by_name("MacBook Pro Microphone"), None);
+        assert_eq!(InputDeviceKind::detect_by_buffer_size(0, 0), None);
     }
 
     #[test]

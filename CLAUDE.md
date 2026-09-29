@@ -284,6 +284,32 @@ Components live in `frontend/src/components/ios/`.
   `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
   self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.
 
+**iPad and Mac shell (v2).** Everything that is not an iPhone renders `components/desk/DeskShell`
+(`app/layout.tsx`): the Home timeline in a 322 px glass sidebar (`DeskSidebar`), and the
+session, recording or settings as the detail pane. The old `components/Sidebar/index.tsx` UI
+is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
+`handleRecordingToggle`.
+
+- **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
+  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `RecordingCard`
+  then draw the prototype's centred card instead of a bottom sheet. Tag picker, send, edit
+  line, consent and delete are therefore one implementation for all three devices. Home's
+  sheet state (`IosHomeProvider`) is shared too, which is how the sidebar's right-click
+  Tag · Send · Delete strip reaches the same dialogs.
+- **Copy says the device's name.** `deviceWordNow()` in `hooks/usePlatform.ts` gives
+  "phone" / "iPad" / "Mac" / "computer" ("The recording stays on this Mac"). The consent
+  wording has an iPad/Mac variant ("på min maskine") - see `consentWordingFor(region, onPhone)`.
+- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, and
+  Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
+  screen that owns the action listens. Ctrl replaces ⌘ off Apple devices.
+- **Mac window chrome**: `tauri.macos.conf.json` sets `titleBarStyle: Overlay` (traffic lights
+  over the app's own 44 px bar, `data-tauri-drag-region`, needs `core:window:allow-start-dragging`)
+  and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
+- After Stop, iPad/Mac go straight to `/meeting-details?id=…&source=recording`; `DeskSession`
+  writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
+- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
+  model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
+
 **App icons.** Two separate defects here, and the second masked the first.
 
 `tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own
@@ -383,6 +409,13 @@ any submission.
   `NSMicrophoneUsageDescription`**, and the app would be killed on first mic access - the
   next `tauri ios build` restores it. Never hand-edit the generated copy; edit
   `frontend/src-tauri/Info.plist`.
+- **`cidre` on iOS is built with `default-features = false`** (see its entry in
+  `src-tauri/Cargo.toml`). Its default `full` feature compiles every framework binding at the
+  iOS 18 API level, and the final Xcode link then failed with ~100 undefined symbols
+  (VideoToolbox, AVKit, WatchConnectivity, Security OIDs, its own UIKit shims) - invisible to
+  `cargo build`. Two symbols remain referenced by the AVFoundation bindings we do use but are
+  absent from the iOS SDK; `audio/encode_ios.rs` defines placeholders for them
+  (`link_shims`). Remove those when cidre is bumped past rev a9587fa. macOS keeps `full`.
 - **rustc cannot read Mach-O universal archives.** Three of the four upstream iOS archives
   are `cafebabe` wrappers - including the device ONNX Runtime, which is universal around a
   single arm64 slice - and building the staticlib fails with
