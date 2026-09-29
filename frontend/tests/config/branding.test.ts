@@ -44,6 +44,13 @@ describe('branding', () => {
     expect(offenders).toEqual([]);
   });
 
+  test("the crate's authors are Skjald's, not upstream's", () => {
+    const cargo = readFileSync(join(repoRoot, 'frontend/src-tauri/Cargo.toml'), 'utf8');
+    const authors = cargo.match(/^authors\s*=\s*\[(.*)\]/m)?.[1] ?? '';
+    expect(authors).toContain('Vaerksted AI');
+    expect(authors).not.toContain('Sujith');
+  });
+
   test('every allowlist entry still needs its exemption', () => {
     const stale = Object.keys(allowed).filter(path => !mention.test(readFileSync(join(repoRoot, path), 'utf8')));
     expect(stale).toEqual([]);
