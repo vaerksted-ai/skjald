@@ -249,6 +249,15 @@ pub struct ProcessingInfo {
     pub rule_destination: Option<String>,
     /// Seconds writing the outcome should take on this device.
     pub estimate_seconds: f64,
+    /// Seconds of audio covered by the stored transcript (the last line's end);
+    /// null when there is no transcript.
+    pub transcribed_until: Option<f64>,
+    /// Seconds of the saved audio file; null when there is none or its length is unknown.
+    pub audio_duration: Option<f64>,
+    /// Why transcription stopped early. Only set when `partial`.
+    pub failure_reason: Option<String>,
+    /// The transcript ends more than 10 s before the audio does.
+    pub partial: bool,
 }
 
 /// Outcome-writing time per recorded second when this device has no history
@@ -309,6 +318,7 @@ pub async fn api_get_processing_info(
         None => None,
     };
     let duration = session.duration.unwrap_or(0.0);
+    let coverage = crate::record_flow::partial::load_coverage(pool, &meeting_id).await?;
     Ok(ProcessingInfo {
         title: session.title,
         duration,
@@ -317,6 +327,10 @@ pub async fn api_get_processing_info(
         tag: session.tag,
         rule_destination,
         estimate_seconds: duration * outcome_real_time_factor(pool).await,
+        transcribed_until: coverage.transcribed_until,
+        audio_duration: coverage.audio_duration,
+        failure_reason: coverage.failure_reason,
+        partial: coverage.partial,
     })
 }
 

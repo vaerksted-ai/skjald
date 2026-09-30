@@ -49,6 +49,8 @@ pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
 pub mod recording_session;
+pub mod record_flow;
+pub mod consent;
 pub mod retention;
 pub mod app_menu;
 pub mod export;
@@ -834,6 +836,10 @@ pub fn run() {
             // Recording pause/resume commands
             audio::recording_commands::skip_transcription_drain,
             audio::recording_commands::pause_recording,
+            audio::recording_commands::recording_arm_persistence_hold,
+            audio::recording_commands::recording_persistence_state,
+            audio::recording_commands::recording_release_persistence_hold,
+            audio::recording_commands::recording_discard_held,
             audio::recording_commands::resume_recording,
             audio::recording_commands::is_recording_paused,
             audio::recording_commands::get_recording_state,
@@ -976,6 +982,7 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            record_flow::transcribe_rest::api_transcribe_rest,
             // Speaker diarization command
             audio::diarization::start_diarization,
             // Import audio commands
@@ -1034,6 +1041,8 @@ pub fn run() {
             retention::api_set_hold,
             retention::api_get_storage,
             retention::api_free_up_audio,
+            consent::api_get_consent_settings,
+            consent::api_set_consent_settings,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,

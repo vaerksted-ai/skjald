@@ -18,7 +18,7 @@ pub struct RecordingExtras {
     pub notes: Vec<TypedNote>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsentRecord {
     /// RFC3339: when "I announced it — keep recording" was tapped.
@@ -29,6 +29,69 @@ pub struct ConsentRecord {
     pub language: String,
     /// The announcement exactly as shown.
     pub wording: String,
+    /// Everyone had to agree before anything was kept (see `consent::RULES`).
+    /// Absent in records written before v4, where it reads as false.
+    #[serde(default)]
+    pub strict: bool,
+    /// Who was asked, and whether they agreed. Empty where nobody is asked one by one.
+    #[serde(default)]
+    pub participants: Vec<ConsentParticipant>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ConsentParticipant {
+    pub name: String,
+    pub agreed: bool,
+}
+
+impl ConsentRecord {
+    /// "Everyone agreed: Mette, Jonas" when all did, else "Agreed: Mette (1 of 3)"
+    /// and who did not. `None` when no participants were recorded.
+    pub fn tally(&self) -> Option<String> {
+        if self.participants.is_empty() {
+            return None;
+        }
+        let names = |agreed: bool| {
+            self.participants.iter().filter(|p| p.agreed == agreed).map(|p| p.name.as_str()).collect::<Vec<_>>()
+        };
+        let (yes, no) = (names(true), names(false));
+        Some(if no.is_empty() {
+            format!("Everyone agreed: {}", yes.join(", "))
+        } else {
+            format!(
+                "Agreed: {} of {}{} · Did not agree: {}",
+                yes.len(),
+                self.participants.len(),
+                if yes.is_empty() { String::new() } else { format!(" ({})", yes.join(", ")) },
+                no.join(", ")
+            )
+        })
+    }
+}
+
+/// A `meeting_consent` row as stored: `participants` is JSON text.
+#[derive(FromRow)]
+struct ConsentRow {
+    announced_at: String,
+    region: String,
+    language: String,
+    wording: String,
+    strict: bool,
+    participants: String,
+}
+
+impl From<ConsentRow> for ConsentRecord {
+    fn from(r: ConsentRow) -> Self {
+        Self {
+            announced_at: r.announced_at,
+            region: r.region,
+            language: r.language,
+            wording: r.wording,
+            strict: r.strict,
+            // Unreadable JSON is treated as "not recorded" rather than losing the record.
+            participants: serde_json::from_str(&r.participants).unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow, PartialEq)]
@@ -75,14 +138,16 @@ impl RecordingExtrasRepository {
 
         if let Some(c) = &extras.consent {
             sqlx::query(
-                "INSERT INTO meeting_consent (meeting_id, announced_at, region, language, wording, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO meeting_consent (meeting_id, announced_at, region, language, wording, strict, participants, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(meeting_id)
             .bind(&c.announced_at)
             .bind(&c.region)
             .bind(&c.language)
             .bind(&c.wording)
+            .bind(c.strict)
+            .bind(serde_json::to_string(&c.participants).unwrap_or_else(|_| "[]".to_string()))
             .bind(now)
             .execute(&mut *tx)
             .await?;
@@ -137,12 +202,13 @@ impl RecordingExtrasRepository {
     }
 
     pub async fn load(pool: &SqlitePool, meeting_id: &str) -> Result<RecordingExtras, SqlxError> {
-        let consent = sqlx::query_as::<_, ConsentRecord>(
-            "SELECT announced_at, region, language, wording FROM meeting_consent WHERE meeting_id = ?",
+        let consent = sqlx::query_as::<_, ConsentRow>(
+            "SELECT announced_at, region, language, wording, strict, participants FROM meeting_consent WHERE meeting_id = ?",
         )
         .bind(meeting_id)
         .fetch_optional(pool)
-        .await?;
+        .await?
+        .map(ConsentRecord::from);
         let markers = sqlx::query_as::<_, Marker>("SELECT t FROM meeting_markers WHERE meeting_id = ? ORDER BY t")
             .bind(meeting_id)
             .fetch_all(pool)
@@ -184,6 +250,8 @@ mod tests {
                 region: "DK".into(),
                 language: "da".into(),
                 wording: "Jeg optager det her møde. Optagelsen og referatet bliver på min telefon.".into(),
+                strict: false,
+                participants: vec![],
             }),
             markers: vec![Marker { t: 1274.0 }, Marker { t: 1293.5 }],
             gaps: vec![Gap { t: 1280.0, duration: 100.0, reason: "call".into() }],
@@ -227,5 +295,67 @@ mod tests {
 
         let loaded = RecordingExtrasRepository::load(&pool, "m1").await.unwrap();
         assert_eq!(loaded, RecordingExtras::default());
+    }
+
+    fn participant(name: &str, agreed: bool) -> ConsentParticipant {
+        ConsentParticipant { name: name.into(), agreed }
+    }
+
+    #[tokio::test]
+    async fn strict_consent_and_participants_round_trip() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        let mut e = extras();
+        let c = e.consent.as_mut().unwrap();
+        c.region = "DE".into();
+        c.strict = true;
+        c.participants = vec![participant("Mette", true), participant("Jonas", true)];
+        RecordingExtrasRepository::save(&pool, "m1", &e).await.unwrap();
+
+        let loaded = RecordingExtrasRepository::load(&pool, "m1").await.unwrap().consent.unwrap();
+        assert!(loaded.strict);
+        assert_eq!(loaded.participants, vec![participant("Mette", true), participant("Jonas", true)]);
+    }
+
+    #[tokio::test]
+    async fn a_row_written_before_v4_reads_as_not_strict_with_nobody_listed() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        // The v2 insert: no strict, no participants.
+        sqlx::query(
+            "INSERT INTO meeting_consent (meeting_id, announced_at, region, language, wording, created_at)
+             VALUES ('m1', '2026-07-28T14:02:07+00:00', 'DK', 'da', 'Jeg optager', ?)",
+        )
+        .bind(Utc::now())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let loaded = RecordingExtrasRepository::load(&pool, "m1").await.unwrap().consent.unwrap();
+        assert!(!loaded.strict);
+        assert!(loaded.participants.is_empty());
+        assert_eq!(loaded.tally(), None);
+    }
+
+    #[test]
+    fn an_old_payload_without_the_new_fields_still_parses() {
+        let old = r#"{"announcedAt":"2026-07-28T14:02:07+00:00","region":"DK","language":"da","wording":"x"}"#;
+        let c: ConsentRecord = serde_json::from_str(old).unwrap();
+        assert!(!c.strict && c.participants.is_empty());
+        let round = serde_json::to_value(&c).unwrap();
+        assert_eq!(round["strict"], false);
+        assert_eq!(round["participants"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn the_tally_names_who_agreed() {
+        let mut c = ConsentRecord::default();
+        assert_eq!(c.tally(), None);
+        c.participants = vec![participant("Mette", true), participant("Jonas", true), participant("Anders", true)];
+        assert_eq!(c.tally().unwrap(), "Everyone agreed: Mette, Jonas, Anders");
+        c.participants[2].agreed = false;
+        assert_eq!(c.tally().unwrap(), "Agreed: 2 of 3 (Mette, Jonas) · Did not agree: Anders");
+        c.participants.iter_mut().for_each(|p| p.agreed = false);
+        assert_eq!(c.tally().unwrap(), "Agreed: 0 of 3 · Did not agree: Mette, Jonas, Anders");
     }
 }

@@ -213,12 +213,15 @@ pub fn start_transcription_task<R: Runtime>(
         FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
         CHUNKS_QUEUED.store(0, Ordering::SeqCst);
         CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
+        // A new session: forget why the previous one stopped early.
+        crate::record_flow::failure::reset();
 
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
             Ok(engine) => engine,
             Err(e) => {
                 error!("Failed to initialize transcription engine: {}", e);
+                crate::record_flow::failure::record_engine_unavailable(&e.to_string());
                 let _ = app.emit("transcription-error", serde_json::json!({
                     "error": e,
                     "userMessage": "Recording failed: Unable to initialize speech recognition. Please check your model settings.",
@@ -669,6 +672,8 @@ pub fn start_transcription_task<R: Runtime>(
                     MAX_VERIFICATION_ATTEMPTS, final_queued, final_completed
                 );
 
+                crate::record_flow::failure::record_chunk_loss((final_queued - final_completed) as u64);
+
                 // Emit critical error event
                 let _ = app.emit(
                     "transcript-chunk-loss-detected",
@@ -763,6 +768,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -809,6 +815,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -858,6 +865,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         e
                     );
 
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({

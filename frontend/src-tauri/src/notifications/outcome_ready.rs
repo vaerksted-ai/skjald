@@ -17,6 +17,7 @@
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::webhook::WebhooksRepository;
 use crate::notifications::commands::NotificationManagerState;
+use crate::record_flow::events;
 use crate::notifications::types::{Notification, NotificationPriority, NotificationTimeout, NotificationType};
 use crate::webhooks::outcome::{self, DeviceInfo};
 use log::{error, info, warn};
@@ -121,6 +122,15 @@ pub fn device_noun() -> &'static str {
     }
 }
 
+/// `(ok, statusCode)` for `send-complete`, from the delivery's first attempt.
+/// No attempt recorded in time (still retrying) reads as not ok, no status.
+pub fn send_result(first_attempt: Option<&crate::database::models::WebhookDelivery>) -> (bool, Option<i64>) {
+    match first_attempt {
+        Some(d) => (d.status == "success", d.response_status_code),
+        None => (false, None),
+    }
+}
+
 /// Call once an outcome has been saved. Never blocks the caller for long:
 /// spawn it.
 pub async fn handle_outcome_written<R: Runtime>(app: AppHandle<R>, pool: SqlitePool, meeting_id: String) {
@@ -150,15 +160,21 @@ pub async fn handle_outcome_written<R: Runtime>(app: AppHandle<R>, pool: SqliteP
         match WebhooksRepository::find_by_auto_tag(&pool, tag).await {
             Ok(Some(destination)) => {
                 let name = destination.name.clone().unwrap_or_else(|| destination.url.clone());
+                let destination_id = destination.id.clone();
                 match outcome::send_outcome(&pool, &meeting_id, destination, &device).await {
                     Ok(delivery) => {
                         info!("outcome_ready: {} sent automatically for tag {}", meeting_id, tag);
                         let first = outcome::wait_for_first_attempt(&pool, &delivery.id, AUTO_SEND_WAIT).await;
-                        if first.map(|d| d.status == "success").unwrap_or(false) {
+                        let (ok, status_code) = send_result(first.as_ref());
+                        events::emit_send_complete(&app, &meeting_id, &destination_id, ok, status_code);
+                        if ok {
                             sent_to = Some(name);
                         }
                     }
-                    Err(e) => warn!("outcome_ready: automatic send for {} failed to start: {}", meeting_id, e),
+                    Err(e) => {
+                        warn!("outcome_ready: automatic send for {} failed to start: {}", meeting_id, e);
+                        events::emit_send_complete(&app, &meeting_id, &destination_id, false, None);
+                    }
                 }
             }
             Ok(None) => {}
@@ -227,6 +243,35 @@ mod tests {
         let c = compose_copy("Roadmap review — Q3 scope", Some("Roadmap"), 3, 4, Some("Maskin"), "phone");
         assert_eq!(c.body, "3 decisions, 4 actions. Sent to Maskin as Roadmap asks.");
         assert_eq!(c.action_type_id, ACTION_TYPE_SENT);
+    }
+
+    #[test]
+    fn send_result_reads_the_first_attempt() {
+        use crate::database::models::WebhookDelivery;
+        let now = chrono::Utc::now();
+        let delivery = |status: &str, code: Option<i64>| WebhookDelivery {
+            id: "d".into(),
+            webhook_id: "w".into(),
+            event_type: "outcome.created".into(),
+            payload: "{}".into(),
+            payload_mode: "full_content".into(),
+            status: status.into(),
+            attempt_count: 1,
+            max_attempts: 5,
+            next_retry_at: None,
+            last_error: None,
+            response_status_code: code,
+            response_body_snippet: None,
+            created_at: now,
+            updated_at: now,
+            delivered_at: None,
+            meeting_id: Some("m".into()),
+            payload_hash: None,
+        };
+        assert_eq!(send_result(Some(&delivery("success", Some(204)))), (true, Some(204)));
+        assert_eq!(send_result(Some(&delivery("retrying", Some(503)))), (false, Some(503)));
+        assert_eq!(send_result(Some(&delivery("retrying", None))), (false, None));
+        assert_eq!(send_result(None), (false, None));
     }
 
     #[test]

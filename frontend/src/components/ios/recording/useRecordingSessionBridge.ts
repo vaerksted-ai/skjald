@@ -37,7 +37,8 @@ export function closeInterruption(): void {
 /**
  * iPhone recording glue, mounted once in IosShell so it works on any screen:
  * - a phone call taking the microphone pauses the recording and opens the
- *   interruption sheet; the call ending (with iOS's "should resume") resumes;
+ *   interruption card; the call ending (with iOS's "should resume") resumes;
+ * - a low battery opens the same card while the recording carries on;
  * - Stop on the Live Activity stops the recording;
  * - the Live Activity starts, follows pause/resume, and ends with the recording.
  */
@@ -67,6 +68,9 @@ export function useRecordingSessionBridge(): void {
           if (event.shouldResume && recordingSession.get().interruptedAt !== null) {
             await resumeAfterInterruption();
           }
+          break;
+        case 'low_battery':
+          if (now.isRecording && typeof event.level === 'number') recordingSession.batteryLow(event.level);
           break;
         case 'stop_requested':
           if (recordingSession.get().interruptedAt !== null) closeInterruption();

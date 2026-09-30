@@ -53,6 +53,14 @@ class RecordingSessionPlugin: Plugin {
   /// The app target's Live Activity controller, created by name so this
   /// package does not depend on the app target. Nil on a build without it.
   private var liveActivityController: NSObject?
+  /// True between `startActivity` and `endActivity`: a recording is running,
+  /// so battery level is watched. Touched on the main thread only.
+  private var recordingActive = false
+  /// True once `low_battery` has been sent for this dip. Re-armed when the
+  /// level climbs back above `batteryRearmLevel`, so one dip is one event.
+  private var lowBatteryReported = false
+  private static let lowBatteryLevel: Float = 0.10
+  private static let batteryRearmLevel: Float = 0.15
 
   override init() {
     super.init()
@@ -66,6 +74,12 @@ class RecordingSessionPlugin: Plugin {
       self,
       selector: #selector(handleStopRequested(_:)),
       name: SkjaldLiveActivityNotification.stopRequested,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleBatteryLevel(_:)),
+      name: UIDevice.batteryLevelDidChangeNotification,
       object: nil
     )
     if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
@@ -127,6 +141,38 @@ class RecordingSessionPlugin: Plugin {
     push(["kind": "stop_requested"])
   }
 
+  // MARK: Battery
+
+  /// Watching starts and stops with the recording (`startActivity` /
+  /// `endActivity`), so the battery is never monitored outside a recording.
+  private func setBatteryWatch(_ active: Bool) {
+    DispatchQueue.main.async {
+      self.recordingActive = active
+      UIDevice.current.isBatteryMonitoringEnabled = active
+      self.lowBatteryReported = false
+      if active { self.evaluateBattery() }
+    }
+  }
+
+  @objc private func handleBatteryLevel(_ notification: Notification) {
+    DispatchQueue.main.async { self.evaluateBattery() }
+  }
+
+  /// Emits `{kind: "low_battery", level: 0..1}` once when the level falls to
+  /// 10% or below; above 15% it re-arms. `level` is -1 when the OS cannot say
+  /// (Simulator), which is ignored.
+  private func evaluateBattery() {
+    guard recordingActive else { return }
+    let level = UIDevice.current.batteryLevel
+    guard level >= 0 else { return }
+    if level > RecordingSessionPlugin.batteryRearmLevel {
+      lowBatteryReported = false
+    } else if level <= RecordingSessionPlugin.lowBatteryLevel && !lowBatteryReported {
+      lowBatteryReported = true
+      push(["kind": "low_battery", "level": Double(level)])
+    }
+  }
+
   // MARK: Live Activity (relayed to the app target's controller)
 
   private func postCommand(_ userInfo: [String: Any]) {
@@ -138,6 +184,7 @@ class RecordingSessionPlugin: Plugin {
   @objc public func startActivity(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(StartActivityArgs.self)
     postCommand(["action": "start", "startedAtMs": args.startedAtMs, "title": args.title])
+    setBatteryWatch(true)
     invoke.resolve([:])
   }
 
@@ -154,6 +201,7 @@ class RecordingSessionPlugin: Plugin {
 
   @objc public func endActivity(_ invoke: Invoke) {
     postCommand(["action": "end"])
+    setBatteryWatch(false)
     invoke.resolve([:])
   }
 

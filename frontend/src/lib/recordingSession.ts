@@ -5,6 +5,13 @@
  * once the meeting is saved.
  */
 import { useSyncExternalStore } from 'react';
+import { addParticipant, removeParticipant, seedParticipants, toggleParticipant } from './consentFlow';
+import type { ConsentSettings } from '@/services/consentService';
+
+export interface ConsentParticipant {
+  name: string;
+  agreed: boolean;
+}
 
 export interface ConsentRecord {
   /** RFC3339. */
@@ -12,6 +19,10 @@ export interface ConsentRecord {
   region: string;
   language: string;
   wording: string;
+  /** Everyone had to agree (Germany). */
+  strict: boolean;
+  /** Who was in the room and whether they agreed; empty where agreement is not asked for. */
+  participants: ConsentParticipant[];
 }
 
 export interface TypedNote {
@@ -30,20 +41,36 @@ export interface RecordingSessionState {
   /** True until the consent card is confirmed (or the take discarded). */
   consentPending: boolean;
   consent: ConsentRecord | null;
+  /** The people the announcement card asks about while it is up (only where everyone must agree). */
+  participants: ConsentParticipant[];
+  /** Where you record, as the backend last said. Outlives a recording: it is a setting, not a take. */
+  consentSettings: ConsentSettings | null;
   markers: number[];
   notes: TypedNote[];
   gaps: Gap[];
   /** Set while a phone call holds the microphone: when it started (seconds in). */
   interruptedAt: number | null;
+  /** Battery level 0..1 while the low-battery warning is up (the recording carries on). */
+  lowBattery: number | null;
+  /**
+   * The take is being held until everyone agrees: the backend keeps its audio in memory
+   * (armed before the start) and the frontend keeps its own writes back too (`whenConsentAllows`).
+   * Cleared by confirming, and by the end of the take.
+   */
+  heldForConsent: boolean;
 }
 
 const EMPTY: RecordingSessionState = {
   consentPending: false,
   consent: null,
+  participants: [],
+  consentSettings: null,
   markers: [],
   notes: [],
   gaps: [],
   interruptedAt: null,
+  lowBattery: null,
+  heldForConsent: false,
 };
 
 let state: RecordingSessionState = EMPTY;
@@ -54,11 +81,56 @@ function set(patch: Partial<RecordingSessionState>) {
   listeners.forEach((l) => l());
 }
 
+/** A blank take that keeps the cached setting. */
+const fresh = (): RecordingSessionState => ({ ...EMPTY, consentSettings: state.consentSettings });
+
+type HeldWrite = () => unknown;
+/** Frontend writes (crash-recovery copies) waiting for consent, oldest first. */
+let heldWrites: HeldWrite[] = [];
+/** Every write runs after the one before it, so a transcript never lands before its meeting. */
+let writeChain: Promise<void> = Promise.resolve();
+
+/**
+ * Runs a write to disk now - or, while the take is held until everyone agrees, once they have.
+ * A take that is discarded first never writes it. Writes run one after another; a failing one is logged.
+ */
+export function whenConsentAllows(write: HeldWrite): void {
+  if (state.heldForConsent) heldWrites.push(write);
+  else runWrites([write]);
+}
+
+function runWrites(writes: HeldWrite[]): void {
+  writeChain = writeChain.then(async () => {
+    for (const write of writes) {
+      try {
+        await write();
+      } catch (error) {
+        console.warn('[recording] a write failed:', error);
+      }
+    }
+  });
+}
+
 export const recordingSession = {
   get: () => state,
   /** A new recording: the consent card shows first. */
-  begin: () => set({ ...EMPTY, consentPending: true }),
-  confirmConsent: (record: ConsentRecord) => set({ consentPending: false, consent: record }),
+  begin: () => set({ ...fresh(), consentPending: true, heldForConsent: state.heldForConsent }),
+  /** Set before a recording starts where everyone must agree (see consentService.armHoldForStart). */
+  holdForConsent: (held: boolean) => set({ heldForConsent: held }),
+  setConsentSettings: (consentSettings: ConsentSettings) => set({ consentSettings }),
+  addParticipant: (name: string) => set({ participants: addParticipant(state.participants, name) }),
+  removeParticipant: (name: string) => set({ participants: removeParticipant(state.participants, name) }),
+  toggleParticipant: (name: string) => set({ participants: toggleParticipant(state.participants, name) }),
+  /** Fills the list from the calendar invite, unless someone was already added by hand. */
+  seedParticipants: (names: string[]) => {
+    const next = seedParticipants(state.participants, names);
+    if (next !== state.participants) set({ participants: next });
+  },
+  /** Everyone agreed: the take is kept, and what was held back is written. */
+  confirmConsent: (record: ConsentRecord) => {
+    set({ consentPending: false, consent: record, participants: [], heldForConsent: false });
+    runWrites(heldWrites.splice(0));
+  },
   mark: (t: number) => set({ markers: [...state.markers, t] }),
   addNote: (t: number, text: string) => {
     const trimmed = text.trim();
@@ -73,7 +145,13 @@ export const recordingSession = {
     const gap: Gap = { t: state.interruptedAt, duration: Math.max(0, wallClockSecondsLost), reason: 'call' };
     set({ interruptedAt: null, gaps: [...state.gaps, gap] });
   },
-  reset: () => set(EMPTY),
+  batteryLow: (level: number) => set({ lowBattery: level }),
+  dismissBattery: () => set({ lowBattery: null }),
+  /** The take is over. What was held back for consent is dropped, unwritten. */
+  reset: () => {
+    heldWrites = [];
+    set(fresh());
+  },
   /** The payload for `api_save_recording_extras`, or null if nothing was collected. */
   toExtras: () => {
     const { consent, markers, notes, gaps } = state;

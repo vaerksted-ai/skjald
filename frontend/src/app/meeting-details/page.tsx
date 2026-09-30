@@ -37,7 +37,6 @@ function DeskMeetingDetails() {
       initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
       focusLineId={params.get('line')}
-      writeOnOpen={params.get('source') === 'recording'}
     />
   );
 }

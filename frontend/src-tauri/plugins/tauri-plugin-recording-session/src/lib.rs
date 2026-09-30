@@ -26,13 +26,17 @@ tauri::ios_plugin_binding!(init_plugin_recording_session);
 pub struct RecordingSession<R: Runtime>(PluginHandle<R>);
 
 /// A native event. `kind` is `interruption_began`, `interruption_ended`
-/// (with `should_resume`) or `stop_requested`.
+/// (with `should_resume`), `stop_requested`, or `low_battery` (with `level`,
+/// 0..1, sent once when the battery falls to 10% during a recording).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEvent {
     pub kind: String,
     #[serde(default)]
     pub should_resume: bool,
+    /// Battery level 0..1, on `low_battery` only.
+    #[serde(default)]
+    pub level: Option<f64>,
 }
 
 #[derive(Serialize)]

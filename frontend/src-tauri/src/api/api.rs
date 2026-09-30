@@ -1170,6 +1170,9 @@ pub async fn api_save_transcript<R: Runtime>(
                 meeting_id
             );
 
+            // Why the live transcriber stopped early, if it did (Transcription failed screen).
+            crate::record_flow::failure::persist_pending(pool, &meeting_id).await;
+
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 
             // Diarization always runs in the background (fire-and-forget, via

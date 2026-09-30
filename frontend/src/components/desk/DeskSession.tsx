@@ -5,7 +5,6 @@ import { format } from 'date-fns';
 import { useRouter } from 'next/navigation';
 import { Check, Pause, Play, PanelRight, Share, Tag as TagIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import { useConfig } from '@/contexts/ConfigContext';
 import { deviceWordNow } from '@/hooks/usePlatform';
 import { cn } from '@/lib/utils';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
@@ -378,21 +377,17 @@ export function DeskSession({
   initialTab = 'outcome',
   openSend = false,
   focusLineId = null,
-  writeOnOpen = false,
 }: {
   meetingId: string;
   initialTab?: TabKey;
   openSend?: boolean;
   focusLineId?: string | null;
-  /** Just recorded: write the outcome now (Settings: auto-summary). */
-  writeOnOpen?: boolean;
 }) {
   const router = useRouter();
   const kind = useDeskKind();
   const mac = kind === 'mac';
   const { refresh: refreshHome } = useIosHome();
   const { meetings } = useSidebar();
-  const { isAutoSummary } = useConfig();
   const [session, setSession] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>(initialTab);
@@ -405,7 +400,6 @@ export function DeskSession({
   const [moreOpen, setMoreOpen] = useState(false);
   const [transcribeAgainOpen, setTranscribeAgainOpen] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
-  const wroteRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
   const detailsButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -452,14 +446,6 @@ export function DeskSession({
     load();
     refreshHome();
   }, [meetingId, load, refreshHome]);
-
-  // Straight from a recording: write the outcome, unless the user turned that off.
-  useEffect(() => {
-    if (!writeOnOpen || !isAutoSummary || wroteRef.current || !session) return;
-    if (session.outcome.status !== 'none' || session.lines.length === 0) return;
-    wroteRef.current = true;
-    writeOutcome();
-  }, [writeOnOpen, isAutoSummary, session, writeOutcome]);
 
   // While the outcome is being written, pick it up when it lands.
   useEffect(() => {

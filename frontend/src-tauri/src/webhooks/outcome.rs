@@ -690,6 +690,8 @@ mod tests {
             region: "DK".into(),
             language: "da".into(),
             wording: "Jeg optager det her møde. Optagelsen og referatet bliver på min telefon.".into(),
+            strict: true,
+            participants: vec![ConsentParticipant { name: "Mette".into(), agreed: true }],
         };
         RecordingExtrasRepository::save(
             &pool,
@@ -709,6 +711,9 @@ mod tests {
         let v = build_outcome_payload(&pool, "m1", &with, &device()).await.unwrap();
         assert_eq!(v["consent"]["region"], "DK");
         assert_eq!(v["consent"]["announcedAt"], "2026-07-28T14:02:07+00:00");
+        assert_eq!(v["consent"]["strict"], true);
+        assert_eq!(v["consent"]["participants"][0]["name"], "Mette");
+        assert_eq!(v["consent"]["participants"][0]["agreed"], true);
         assert_eq!(v["outcome"]["notes"][0], "Typed live");
         assert_eq!(v["outcome"]["notes"].as_array().unwrap().len(), 3);
 

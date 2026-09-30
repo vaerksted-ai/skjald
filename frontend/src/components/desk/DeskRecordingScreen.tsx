@@ -1,22 +1,20 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { Bookmark, Globe } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { useHeardLanguages } from '@/hooks/useHeardLanguages';
 import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { DeskSavingView } from './DeskSavingView';
-import { deviceKindNow, hearsSystemAudioNow } from '@/hooks/usePlatform';
-import { languageName } from '@/components/TranscriptionLanguageSelector';
-import { consentWordingFor, deviceRegion } from '@/lib/consentWording';
+import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
-import { BlipDot, formatClock, useRecordingClock, Waveform } from '@/components/ios/recording/recordingUi';
-import { IosConsentCard, IosInterruptionSheet } from '@/components/ios/recording/IosRecordingOverlays';
+import { formatClock, RecordingFace, useRecordingClock } from '@/components/ios/recording/recordingUi';
+import { IosConsentCard, IosInterruptionCard, IosRecordingNotes } from '@/components/ios/recording/IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from '@/components/ios/recording/useRecordingSessionBridge';
-import { DESK_EVENTS, useDeskEvent } from './deskUi';
+import { useConsentFlow } from '@/components/ios/recording/useConsentFlow';
+import { DESK_EVENTS, useDeskEvent, useDeskKind } from './deskUi';
 
 const MARK_FEEDBACK_MS = 1400;
 
@@ -27,32 +25,31 @@ const SAVING_STATES = new Set<RecordingStatus>([
   RecordingStatus.COMPLETED,
 ]);
 
+const DEVICE_NAME = { mac: 'Mac', ipad: 'iPad', other: 'computer' } as const;
+
 /**
  * Recording in the iPad/Mac detail pane (design prototype): status, the big
  * timer, what is being heard and from where, the waveform, the latest line,
- * and Mark (⌘M). Pause and Stop live at the foot of the sidebar. The consent
- * card and a call interruption are the phone's, presented as centred cards.
+ * Mark (⌘M), Pause · Stop · Notes, and the notes rail beside it. The
+ * announcement and interruption cards are centred over the pane.
  */
 export function DeskRecordingScreen() {
   const { status, isRecording, isPaused, activeDuration } = useRecordingState();
   const { transcripts, meetingTitle } = useTranscripts();
   const { selectedLanguage } = useConfig();
-  const { stopRecording, discardRecording } = useGlobalRecordingControls();
+  const { isPausing, isResuming, isStopping, pauseRecording, resumeRecording, stopRecording, discardRecording } =
+    useGlobalRecordingControls();
   const drain = useTranscriptionDrain();
   const session = useRecordingSession();
+  const consent = useConsentFlow(discardRecording);
+  const languages = useHeardLanguages(transcripts, selectedLanguage);
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
+  const kind = useDeskKind();
+
+  const [notesOpen, setNotesOpen] = useState(true);
   const [justMarkedAt, setJustMarkedAt] = useState<number | null>(null);
-  const [note, setNote] = useState('');
   const markTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(markTimer.current), []);
-
-  const [mac, setMac] = useState(false);
-  const [systemAudio, setSystemAudio] = useState(true);
-  useEffect(() => {
-    setMac(deviceKindNow() === 'mac');
-    setSystemAudio(hearsSystemAudioNow());
-  }, []);
-  const wording = useMemo(() => consentWordingFor(deviceRegion(), false), []);
 
   const showMarked = (t: number) => {
     setJustMarkedAt(t);
@@ -67,27 +64,8 @@ export function DeskRecordingScreen() {
   // ⌘M is marked by the shell (so it works from any screen); here it only shows.
   useDeskEvent(DESK_EVENTS.mark, (e) => showMarked((e.detail as { t: number } | null)?.t ?? seconds));
 
-  const latestLine = transcripts.length ? transcripts[transcripts.length - 1].text : '';
-  const hearing = selectedLanguage === 'auto' ? 'auto' : languageName(selectedLanguage);
-  const saving = SAVING_STATES.has(status);
-  const running = isRecording && !isPaused && !saving;
-  const interrupted = session.interruptedAt !== null;
-
-  const markLabel =
-    justMarkedAt !== null
-      ? `Marked at ${formatClock(justMarkedAt)}`
-      : session.markers.length
-        ? `${session.markers.length} marked`
-        : 'Mark this moment';
-
-  const addNote = () => {
-    if (!note.trim()) return;
-    recordingSession.addNote(seconds, note.trim());
-    setNote('');
-  };
-
   // After Stop: a screen about finishing, not a frozen recording screen.
-  if (saving) {
+  if (SAVING_STATES.has(status)) {
     return (
       <DeskSavingView
         status={status}
@@ -101,114 +79,78 @@ export function DeskRecordingScreen() {
     );
   }
 
-  return (
-    <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-[26px] overflow-y-auto bg-paper p-[60px] animate-in fade-in duration-300">
-      <div
-        className={`flex items-center gap-[9px] font-mono text-[11px] uppercase tracking-[0.14em] ${
-          saving || isPaused ? 'text-ink-muted' : 'text-signal'
-        }`}
-      >
-        <BlipDot pulsing={running} />
-        <span>{saving ? 'Saving' : isPaused ? 'Paused' : 'Recording'} · on device</span>
-      </div>
-      <div
-        role="timer"
-        aria-label={`Recorded ${formatClock(seconds)}`}
-        className="font-mono text-[86px] leading-none tracking-[-0.04em] tabular-nums text-ink"
-      >
-        {formatClock(seconds)}
-      </div>
-      <div className="flex items-center gap-[9px] rounded-full border-[0.5px] border-ink/[0.16] bg-lift/60 px-4 py-2 text-[14px] text-ink-secondary shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-        <Globe aria-hidden className="h-3.5 w-3.5 text-ink-muted" strokeWidth={1.9} />
-        <span>
-          Hearing <strong className="font-semibold text-ink">{hearing}</strong> ·{' '}
-          {systemAudio ? 'room mic + system audio' : 'room mic · put calls on speaker'}
-        </span>
-      </div>
-      <Waveform running={running} variant="desk" />
-      <div className="min-h-[58px] max-w-[620px]" aria-live="polite">
-        <AnimatePresence mode="wait">
-          <motion.p
-            key={saving ? 'saving' : isPaused ? 'paused' : latestLine}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.6 }}
-            className="line-clamp-2 text-center font-serif text-[20px] leading-[1.45] text-ink-secondary"
-          >
-            {saving
-              ? 'Saving the recording and the last lines of the transcript.'
-              : isPaused
-                ? 'Paused — nothing is being written down.'
-                : latestLine}
-          </motion.p>
-        </AnimatePresence>
-      </div>
-      {!saving && (
-        <div className="flex flex-col items-center gap-3">
-          <button
-            type="button"
-            onClick={mark}
-            className={`flex items-center gap-[9px] rounded-full border-[0.5px] px-[22px] py-3 text-[14.5px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] hover:border-ink/40 ${
-              justMarkedAt !== null ? 'border-ink bg-ink text-paper' : 'border-ink/[0.18] bg-lift/60 text-ink'
-            }`}
-          >
-            <Bookmark
-              aria-hidden
-              className="h-3.5 w-3.5"
-              strokeWidth={2}
-              fill={session.markers.length ? 'currentColor' : 'none'}
-            />
-            <span>{markLabel}</span>
-            {mac && <span className="font-mono text-[10.5px] text-ink-muted">⌘M</span>}
-          </button>
-          {/* Not in the prototype's recording view: typed notes are part of the outcome,
-              and on a keyboard the natural place to take them is here. */}
-          <div className="flex h-10 w-[360px] max-w-full items-center rounded-[12px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3">
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') addNote();
-              }}
-              placeholder={
-                session.notes.length
-                  ? `${session.notes.length} ${session.notes.length === 1 ? 'note' : 'notes'} · type another`
-                  : 'Type a note'
-              }
-              aria-label="Type a note"
-              className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
-            />
-          </div>
-        </div>
-      )}
+  const markLabel =
+    justMarkedAt !== null
+      ? `Marked at ${formatClock(justMarkedAt)}`
+      : session.markers.length
+        ? `${session.markers.length} marked`
+        : 'Mark this moment';
 
-      <IosConsentCard
-        open={isRecording && session.consentPending}
+  const running = isRecording && !isPaused;
+  // A call outranks the battery warning, and neither shows over the announcement.
+  const cause = session.consentPending ? null : activeInterruption(session);
+  const stopAndKeep = () => {
+    if (cause === 'call') closeInterruption();
+    recordingSession.dismissBattery();
+    stopRecording();
+  };
+
+  return (
+    <div className="relative flex min-h-0 flex-1 animate-fade bg-paper motion-reduce:animate-none">
+      <RecordingFace
+        variant="desk"
         seconds={seconds}
-        wording={wording}
-        onConfirm={() =>
-          recordingSession.confirmConsent({
-            announcedAt: new Date().toISOString(),
-            region: wording.region,
-            language: wording.language,
-            wording: wording.text,
-          })
-        }
-        onDiscard={() => {
-          recordingSession.reset();
-          discardRecording();
+        running={running}
+        paused={isPaused}
+        languages={languages}
+        latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
+        mark={{
+          label: markLabel,
+          justMarked: justMarkedAt !== null,
+          hasMarkers: session.markers.length > 0,
+          onMark: mark,
+          shortcut: kind === 'mac' ? '⌘M' : undefined,
+        }}
+        transport={{
+          onTogglePause: isPaused ? resumeRecording : pauseRecording,
+          pauseDisabled: isPausing || isResuming || isStopping || session.interruptedAt !== null,
+          onStop: stopRecording,
+          stopDisabled: isStopping,
+          noteCount: session.notes.length,
+          notesOpen,
+          onToggleNotes: () => setNotesOpen((open) => !open),
         }}
       />
-      <IosInterruptionSheet
-        open={interrupted && !session.consentPending}
+
+      {notesOpen && (
+        <IosRecordingNotes
+          variant="rail"
+          seconds={seconds}
+          notes={session.notes}
+          onAdd={(text) => recordingSession.addNote(seconds, text)}
+        />
+      )}
+
+      {consent.wording && (
+        <IosConsentCard
+          open={consent.open}
+          seconds={seconds}
+          wording={consent.wording}
+          strict={consent.strict}
+          held={consent.held}
+          onConfirm={consent.confirm}
+          onDiscard={consent.discard}
+        />
+      )}
+
+      <IosInterruptionCard
+        cause={cause}
         seconds={seconds}
-        onResume={resumeAfterInterruption}
-        onStopAndKeep={() => {
-          closeInterruption();
-          stopRecording();
-        }}
+        mac={kind === 'mac'}
+        deviceName={DEVICE_NAME[kind]}
+        batteryLevel={session.lowBattery}
+        onPrimary={cause === 'call' ? resumeAfterInterruption : recordingSession.dismissBattery}
+        onStopAndKeep={stopAndKeep}
       />
     </div>
   );

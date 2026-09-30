@@ -6,6 +6,8 @@ import { appDataDir } from '@tauri-apps/api/path';
 import { usePathname, useRouter } from 'next/navigation';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import Analytics from '@/lib/analytics';
+import { recordingSession } from '@/lib/recordingSession';
+import { consentService } from '@/services/consentService';
 import { indexedDBService } from '@/services/indexedDBService';
 
 // Once a stop has begun, until the meeting is saved (or the stop fails).
@@ -110,29 +112,18 @@ export function useGlobalRecordingControls() {
     }
   }, [finishStop, setStatus]);
 
-  const stopRecording = useCallback(() => {
-    if (!isRecording || isStopping || isStartingRecording) return;
-    Analytics.trackButtonClick('stop_recording', 'sidebar');
-    setIsStoppingHere(true);
-    // Say so straight away. The backend stop finishes transcribing whatever is still
-    // queued, which can take a while on a long meeting, and until it answers nothing else
-    // shows that the click registered (the timer keeps running), which invites a second
-    // Stop from the tray.
-    setStatus(RecordingStatus.STOPPING, 'Stopping recording...');
-    // The recording screen (and its "Saving" state) lives at '/'.
-    if (pathname !== '/') router.push('/');
-    performStop();
-  }, [isRecording, isStopping, isStartingRecording, pathname, router, performStop, setStatus]);
-
   /**
-   * Stops without saving and removes what was written ("Discard these 7
-   * seconds" on the consent card). The folder path arrives with the
-   * recording-stopped event, which useRecordingStop records in sessionStorage.
+   * Stops without saving and removes what was written ("Discard" on the announcement
+   * card). What was held for consent is dropped first, and the take's consent state with it.
+   * The folder path arrives with the recording-stopped event, which useRecordingStop
+   * records in sessionStorage.
    */
   const discardRecording = useCallback(async () => {
     if (!isRecording || isStopping) return;
     setIsStoppingHere(true);
     try {
+      if (recordingSession.get().heldForConsent) await consentService.discardHeld();
+      recordingSession.reset();
       sessionStorage.removeItem('last_recording_folder_path');
       const dataDir = await appDataDir();
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -159,6 +150,26 @@ export function useGlobalRecordingControls() {
       setIsStoppingHere(false);
     }
   }, [isRecording, isStopping, finishStop]);
+
+  // Stop before everyone has agreed (Live Activity, a shortcut): nothing has been kept, so
+  // nothing is - the take is thrown away like a Discard.
+  const stopRecording = useCallback(() => {
+    if (!isRecording || isStopping || isStartingRecording) return;
+    if (recordingSession.get().heldForConsent) {
+      discardRecording();
+      return;
+    }
+    Analytics.trackButtonClick('stop_recording', 'sidebar');
+    setIsStoppingHere(true);
+    // Say so straight away. The backend stop finishes transcribing whatever is still
+    // queued, which can take a while on a long meeting, and until it answers nothing else
+    // shows that the click registered (the timer keeps running), which invites a second
+    // Stop from the tray.
+    setStatus(RecordingStatus.STOPPING, 'Stopping recording...');
+    // The recording screen (and its "Saving" state) lives at '/'.
+    if (pathname !== '/') router.push('/');
+    performStop();
+  }, [isRecording, isStopping, isStartingRecording, pathname, router, performStop, setStatus, discardRecording]);
 
   return {
     discardRecording,

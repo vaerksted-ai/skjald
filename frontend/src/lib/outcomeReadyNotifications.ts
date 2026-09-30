@@ -10,14 +10,14 @@ export const OUTCOME_READY_ACTION_TYPES = [
   {
     id: 'outcome-ready-send',
     actions: [
-      { id: 'open-outcome', title: 'Open outcome', foreground: true },
+      { id: 'open-outcome', title: 'Open', foreground: true },
       { id: 'send', title: 'Send…', foreground: true },
     ],
   },
   {
     id: 'outcome-ready-sent',
     actions: [
-      { id: 'open-outcome', title: 'Open outcome', foreground: true },
+      { id: 'open-outcome', title: 'Open', foreground: true },
       { id: 'read-transcript', title: 'Read transcript', foreground: true },
     ],
   },

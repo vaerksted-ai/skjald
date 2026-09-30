@@ -13,13 +13,22 @@ use tauri::{AppHandle, Runtime};
 /// Event name the webview listens for.
 pub const EVENT: &str = "recording-session-event";
 
-/// `kind`: `interruption_began` | `interruption_ended` | `stop_requested`.
+/// `kind`: `interruption_began` | `interruption_ended` | `stop_requested` |
+/// `low_battery`.
+///
+/// `low_battery` (iOS only, while a recording session is active, i.e. between
+/// `recording_session_start_activity` and `..._end_activity`) carries `level`
+/// (0..1) and fires once when the battery falls to 10% or less; it re-arms
+/// above 15%. There is no such event on other platforms.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingSessionEvent {
     pub kind: String,
     #[serde(default)]
     pub should_resume: bool,
+    /// Battery level 0..1; present on `low_battery` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f64>,
 }
 
 /// Starts relaying native events. Call once, after the plugin is registered.
@@ -34,7 +43,7 @@ pub fn start_event_relay<R: Runtime>(app: &AppHandle<R>) {
         .spawn(move || loop {
             match app.recording_session().next_event() {
                 Ok(event) => {
-                    let event = RecordingSessionEvent { kind: event.kind, should_resume: event.should_resume };
+                    let event = RecordingSessionEvent { kind: event.kind, should_resume: event.should_resume, level: event.level };
                     if let Err(e) = app.emit(EVENT, &event) {
                         log::error!("recording-session: failed to emit {:?}: {}", event, e);
                     }

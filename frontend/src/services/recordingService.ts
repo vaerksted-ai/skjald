@@ -7,6 +7,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { consentService } from './consentService';
 
 export interface RecordingState {
   is_recording: boolean;
@@ -103,11 +104,20 @@ export class RecordingService {
     systemDeviceName: string | null,
     meetingName: string
   ): Promise<void> {
-    return withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
-      micDeviceName,
-      systemDeviceName,
-      meetingName
-    }));
+    // Where everyone must agree, the take is held in memory from its first sample; that has to be
+    // armed before the start. Never fails: an unarmed start is reported by the announcement card.
+    await consentService.armHoldForStart();
+    try {
+      return await withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
+        micDeviceName,
+        systemDeviceName,
+        meetingName
+      }));
+    } catch (error) {
+      // A start that lost a race to a live recording says nothing about that recording's hold.
+      if (!String(error).includes('already in progress')) consentService.disarmHold();
+      throw error;
+    }
   }
 
   /**

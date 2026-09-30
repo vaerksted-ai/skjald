@@ -9,6 +9,7 @@ import { useRecordingClock } from '@/components/ios/recording/recordingUi';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { useOutcomeReadyNotifications } from '@/hooks/useOutcomeReadyNotifications';
 import { deviceKindNow } from '@/hooks/usePlatform';
 import { IosHomeProvider } from '@/components/ios/home/IosHomeContext';
 import { IosHomeOverlays } from '@/components/ios/IosShell';
@@ -190,6 +191,7 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
   useDeskShortcuts(searchRef);
   // iPad: call interruptions and the Live Activity (no-ops on the Mac).
   useRecordingSessionBridge();
+  useOutcomeReadyNotifications();
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-paper text-ink">

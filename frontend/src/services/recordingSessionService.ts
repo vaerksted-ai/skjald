@@ -3,8 +3,10 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 
 /** Native recording-session events (frontend/src-tauri/src/recording_session.rs). */
 export interface RecordingSessionEvent {
-  kind: 'interruption_began' | 'interruption_ended' | 'stop_requested';
+  kind: 'interruption_began' | 'interruption_ended' | 'stop_requested' | 'low_battery';
   shouldResume: boolean;
+  /** Battery level 0..1, on `low_battery` only. */
+  level?: number;
 }
 
 /**

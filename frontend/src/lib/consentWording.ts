@@ -1,10 +1,16 @@
 /**
- * The recording announcement shown on the consent card. LEGAL COPY: these
- * strings are reviewed, not translated - never edit or machine-translate them
- * in code (design handoff Open decision 3: sign-off owner still to be named).
+ * The recording announcement shown on the announcement card (design handoff v4,
+ * "Announce the recording"). LEGAL COPY: these strings are reviewed, not
+ * translated - never edit or machine-translate them in code.
  *
- * Release 1 ships one wording per device region, with no jurisdiction tabs
- * and no blocking behaviour: the card never holds recording back.
+ * PENDING LEGAL SIGN-OFF: the v4 prototype's strings for Danmark, Deutschland
+ * and France are quoted exactly, but who signs them off is still an open
+ * decision (handoff "Open decisions": "Who signs off the announcement
+ * strings? They are legal copy."). Until a name is on it, treat every string
+ * in this file as a draft.
+ *
+ * The prototype has one wording per country and no phone / iPad / Mac
+ * variants: all three say "min maskine", "meinem Rechner", "ma machine".
  */
 
 export interface ConsentWording {
@@ -15,27 +21,8 @@ export interface ConsentWording {
   text: string;
 }
 
-/** iPhone wordings (Skjald iOS v2 prototype). */
-const PHONE_WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
-  DK: {
-    label: 'Danmark',
-    language: 'da',
-    text: 'Jeg optager det her møde. Optagelsen og referatet bliver på min telefon.',
-  },
-  DE: {
-    label: 'Deutschland',
-    language: 'de',
-    text: 'Ich zeichne dieses Gespräch auf. Aufnahme und Protokoll bleiben auf meinem Telefon. Ist das für alle in Ordnung?',
-  },
-  FR: {
-    label: 'France',
-    language: 'fr',
-    text: 'J’enregistre cette réunion. L’enregistrement et le compte rendu restent sur mon téléphone.',
-  },
-};
-
-/** iPad and Mac wordings (Skjald iPad and Mac v2 prototype). */
-const MACHINE_WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
+// PENDING LEGAL SIGN-OFF (see the header): quoted from the v4 prototype's `JUR` table.
+const WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
   DK: {
     label: 'Danmark',
     language: 'da',
@@ -53,15 +40,11 @@ const MACHINE_WORDINGS: Record<string, Omit<ConsentWording, 'region'>> = {
   },
 };
 
-// PENDING LEGAL SIGN-OFF: not in the design prototypes; drafted to match the
-// reviewed wordings above.
-const PHONE_FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
+// PENDING LEGAL SIGN-OFF: not in the design prototype; drafted to match the
+// prototype's wording for the countries it does cover.
+const FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
   language: 'en',
-  text: 'I’m recording this meeting. The recording and the notes stay on my phone.',
-};
-const MACHINE_FALLBACK: Omit<ConsentWording, 'region' | 'label'> = {
-  language: 'en',
-  text: 'I’m recording this meeting. The recording and the notes stay on my computer.',
+  text: 'I’m recording this meeting. The recording and the notes stay on my machine.',
 };
 
 /** The device region ("DK"), from the webview locale (which follows the OS). */
@@ -81,9 +64,8 @@ export function deviceRegion(): string {
   return '';
 }
 
-/** `onPhone` picks the iPhone wording ("on my phone") over the iPad/Mac one ("on my machine"). */
-export function consentWordingFor(region: string, onPhone = true): ConsentWording {
-  const known = (onPhone ? PHONE_WORDINGS : MACHINE_WORDINGS)[region];
+export function consentWordingFor(region: string): ConsentWording {
+  const known = WORDINGS[region];
   if (known) return { region, ...known };
   let label = region;
   try {
@@ -91,5 +73,5 @@ export function consentWordingFor(region: string, onPhone = true): ConsentWordin
   } catch {
     // Keep the bare code.
   }
-  return { region, label, ...(onPhone ? PHONE_FALLBACK : MACHINE_FALLBACK) };
+  return { region, label, ...FALLBACK };
 }
