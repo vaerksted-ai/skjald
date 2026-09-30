@@ -11,12 +11,12 @@ import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useOutcomeReadyNotifications } from '@/hooks/useOutcomeReadyNotifications';
 import { deviceKindNow } from '@/hooks/usePlatform';
-import { IosHomeProvider } from '@/components/ios/home/IosHomeContext';
+import { IosHomeProvider, useIosHome } from '@/components/ios/home/IosHomeContext';
 import { IosHomeOverlays } from '@/components/ios/IosShell';
 import { PresentationProvider } from '@/components/ios/presentation';
 import { useRecordingSessionBridge } from '@/components/ios/recording/useRecordingSessionBridge';
 import { DeskSidebar } from './DeskSidebar';
-import { DESK_EVENTS, deskReducedTransparency, useDeskKind } from './deskUi';
+import { DESK_EVENTS, useDeskKind } from './deskUi';
 
 /** True while typing, so Space and the letter shortcuts stay with the field. */
 function isEditable(target: EventTarget | null): boolean {
@@ -54,7 +54,11 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
   const { openImportDialog } = useImportDialog();
   const { stopRecording, pauseRecording, resumeRecording } = useGlobalRecordingControls();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
-  const now = { isRecording, isPaused, status, seconds, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router };
+  const { search, setSearch } = useIosHome();
+  const openSearch = () => {
+    if (search === null) setSearch('');
+  };
+  const now = { isRecording, isPaused, status, seconds, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router, openSearch };
   const latest = useRef(now);
   latest.current = now;
 
@@ -113,8 +117,12 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
           break;
         case 'f':
           e.preventDefault();
-          searchRef.current?.focus();
-          searchRef.current?.select();
+          // The field is opened by this; a field that is already open just takes focus.
+          s.openSearch();
+          requestAnimationFrame(() => {
+            searchRef.current?.focus();
+            searchRef.current?.select();
+          });
           break;
         case 'e':
           e.preventDefault();
@@ -145,27 +153,11 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
 
 /**
  * Mac window chrome: with `titleBarStyle: Overlay` (tauri.macos.conf.json) the
- * traffic lights sit on this 44 px glass bar, which also drags the window.
+ * traffic lights sit on this 44 px bar, flat on the ground, which also drags the
+ * window. No shortcut hints: ⌘R is on the Record pill, the rest are unlabelled.
  */
 function MacTitleBar() {
-  return (
-    <div
-      data-tauri-drag-region
-      className={`relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8] ${deskReducedTransparency}`}
-    >
-      <div data-tauri-drag-region className="text-[13px] font-semibold text-ink-secondary">
-        Skjald
-      </div>
-      <div
-        data-tauri-drag-region
-        className="ml-auto flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted"
-      >
-        <span data-tauri-drag-region>⌘R record</span>
-        <span data-tauri-drag-region>⌘I import</span>
-        <span data-tauri-drag-region>⌘, settings</span>
-      </div>
-    </div>
-  );
+  return <div data-tauri-drag-region className="relative z-40 h-11 shrink-0 select-none" />;
 }
 
 /**
@@ -194,7 +186,7 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
   useOutcomeReadyNotifications();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-paper text-ink">
+    <div className="flex h-screen flex-col overflow-hidden bg-page text-fg">
       {kind === 'mac' && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">
         <DeskSidebar searchRef={searchRef} kind={kind} />
