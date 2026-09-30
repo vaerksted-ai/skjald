@@ -3,29 +3,27 @@
 import React, { useRef } from 'react';
 import * as PopoverPrimitive from '@radix-ui/react-popover';
 import { Popover, PopoverTrigger } from '@/components/ui/popover';
-import { SHARE_COPY_ATTR, ShareContent, shareSurface } from './ShareContent';
+import { SHARE_FIRST_ATTR, ShareContent, shareSurface } from './ShareContent';
 
 /**
- * Share on iPad and Mac (design handoff v4): a 330 px popover under the toolbar's
- * Share button, with the same contents as the phone's sheet. `children` is the
+ * Send on iPad and Mac (design handoff v5): a 250 px glass popover under the
+ * header's Send button, with the same rows as the phone's sheet. `children` is the
  * button. `sendTo` sends straight to that destination when it opens (⌘↩);
- * `focus="copy"` puts the keyboard on Save a copy (⌘E).
+ * `focus="first"` puts the keyboard on the first row (⌘E).
  */
 export function SharePopover({
   meetingId,
-  tag,
   open,
   onOpenChange,
   sendTo = null,
-  focus = 'destinations',
+  focus = 'default',
   children,
 }: {
   meetingId: string;
-  tag: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sendTo?: string | null;
-  focus?: 'destinations' | 'copy';
+  focus?: 'default' | 'first';
   children: React.ReactNode;
 }) {
   const content = useRef<HTMLDivElement>(null);
@@ -38,16 +36,17 @@ export function SharePopover({
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          aria-label="Share"
+          aria-label="Send"
           onOpenAutoFocus={(event) => {
-            const copy = focus === 'copy' ? content.current?.querySelector<HTMLElement>(`[${SHARE_COPY_ATTR}]`) : null;
-            if (!copy) return;
+            const first =
+              focus === 'first' ? content.current?.querySelector<HTMLElement>(`[${SHARE_FIRST_ATTR}]`) : null;
+            if (!first) return;
             event.preventDefault();
-            copy.focus();
+            first.focus();
           }}
-          className={`z-50 w-[330px] max-w-[calc(100vw-24px)] animate-rise rounded-card p-2 ${shareSurface}`}
+          className={`z-50 w-[250px] max-w-[calc(100vw-24px)] animate-rise rounded-card-lg p-2 motion-reduce:animate-none ${shareSurface}`}
         >
-          <ShareContent meetingId={meetingId} tag={tag} sendTo={sendTo} onNavigate={() => onOpenChange(false)} />
+          <ShareContent meetingId={meetingId} sendTo={sendTo} onDone={() => onOpenChange(false)} />
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </Popover>

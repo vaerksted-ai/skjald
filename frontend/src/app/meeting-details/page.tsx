@@ -5,10 +5,7 @@ import { LoaderIcon } from "lucide-react";
 import { useIsIOSPhone } from "@/hooks/usePlatform";
 import { IosSessionScreen } from "@/components/ios/session/IosSessionScreen";
 import { DeskSession } from "@/components/desk/DeskSession";
-
-function tabFrom(tab: string | null): 'outcome' | 'transcript' | 'ask' {
-  return tab === 'transcript' || tab === 'ask' ? tab : 'outcome';
-}
+import { tabFrom } from "@/components/session/useSessionScreen";
 
 function IosMeetingDetails() {
   const params = useSearchParams();

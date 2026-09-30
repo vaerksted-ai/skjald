@@ -43,16 +43,6 @@ export function Kbd({ children }: { children: React.ReactNode }) {
 
 export const deskEyebrow = 'font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted';
 
-/** Inspector card: glass, radius 16. */
-export function InspectorCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-card border-[0.5px] border-ink/[0.14] bg-surface/[0.66] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
-      <h3 className={deskEyebrow}>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
 /** The 62 px glass toolbar over the detail pane. */
 export const deskToolbar =
   'flex h-[62px] shrink-0 items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] px-[26px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]';

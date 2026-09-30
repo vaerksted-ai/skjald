@@ -1,79 +1,10 @@
 import type { Delivery, Destination } from '@/services/sessionService';
 
 /**
- * The Share menu's state and wording (design handoff v4, "Share"), kept free of
- * React so the row states and the copy can be tested on their own.
+ * The Send popover's rows and wording (design handoff v5, "Send popover"), kept
+ * free of React so they can be tested on their own. One tap on a row sends; the
+ * result is a toast, not a state on the row.
  */
-
-/** One destination row: nothing yet, in flight, delivered, or not delivered (the app keeps retrying for 24 h). */
-export type RowState =
-  | { kind: 'idle' }
-  | { kind: 'sending' }
-  | { kind: 'sent'; delivery: Delivery }
-  | { kind: 'failed'; delivery: Delivery };
-
-/** Rows by destination id. A destination that is not listed is idle. */
-export type Rows = Record<string, RowState>;
-
-export type RowAction =
-  | { type: 'load'; rows: Rows }
-  | { type: 'sending'; id: string }
-  | { type: 'settled'; id: string; delivery: Delivery };
-
-export const IDLE: RowState = { kind: 'idle' };
-
-export function rowOf(rows: Rows, id: string): RowState {
-  return rows[id] ?? IDLE;
-}
-
-/** What a send that has finished its first attempt (or its wait) shows. */
-export function settledRow(delivery: Delivery): RowState {
-  return delivery.status === 'success' ? { kind: 'sent', delivery } : { kind: 'failed', delivery };
-}
-
-export function rowsReducer(rows: Rows, action: RowAction): Rows {
-  switch (action.type) {
-    case 'load':
-      return action.rows;
-    case 'sending':
-      return { ...rows, [action.id]: { kind: 'sending' } };
-    case 'settled':
-      return { ...rows, [action.id]: settledRow(action.delivery) };
-  }
-}
-
-/**
- * The rows a session already has: each destination shows its newest send. A send
- * whose first attempt is still running shows as sending. `deliveries` is newest
- * first, as `api_list_meeting_sends` returns it.
- */
-export function rowsFromHistory(destinations: Destination[], deliveries: Delivery[]): Rows {
-  const rows: Rows = {};
-  for (const d of destinations) {
-    const latest = deliveries.find((delivery) => delivery.webhook_id === d.id);
-    if (!latest) continue;
-    rows[d.id] =
-      latest.status === 'pending' && latest.attempt_count === 0 ? { kind: 'sending' } : settledRow(latest);
-  }
-  return rows;
-}
-
-/** A send that never reached the delivery queue (`id` is empty), so "Retry" sends again instead of retrying it. */
-export function unsentDelivery(webhookId: string, meetingId: string, error: unknown, now: Date): Delivery {
-  return {
-    id: '',
-    webhook_id: webhookId,
-    event_type: '',
-    status: 'failed',
-    attempt_count: 0,
-    max_attempts: 0,
-    last_error: error instanceof Error ? error.message : String(error),
-    response_status_code: null,
-    updated_at: now.toISOString(),
-    delivered_at: null,
-    meeting_id: meetingId,
-  };
-}
 
 /** "hooks.pipedrive.com/v1/…/skjald" - host, first and last path segment. */
 export function shortUrl(url: string): string {
@@ -96,64 +27,81 @@ function hostOf(url: string): string {
   }
 }
 
+export type SendKind = 'mail' | 'pdf' | 'docx' | 'copy' | 'destination';
+
+/** One line in the popover. A destination row carries the destination it sends to. */
+export interface SendRow {
+  key: string;
+  kind: SendKind;
+  label: string;
+  /** The mono note at the row's right edge. */
+  sub: string;
+  destination?: Destination;
+}
+
+/** Notion and Slack are not integrations of ours: they are webhooks the person named so. Matched by name. */
+const KNOWN_DESTINATIONS = ['notion', 'slack'];
+
+function knownRank(d: Destination): number {
+  const name = d.name.toLowerCase();
+  const at = KNOWN_DESTINATIONS.findIndex((known) => name.includes(known));
+  return at < 0 ? KNOWN_DESTINATIONS.length : at;
+}
+
+/** A destination row: its name, and where it goes ("webhook" is the kind; the host is the note). */
+export function destinationRow(d: Destination): SendRow {
+  return { key: `destination:${d.id}`, kind: 'destination', label: d.name, sub: hostOf(d.url), destination: d };
+}
+
 /**
- * What the destination is, from its own data: "Outcome + transcript · hooks.pipedrive.com".
- * A Maskin destination is recognised by name and gets the product's line.
+ * The rows, in the prototype's order: Mail, the destinations (Notion and Slack first when
+ * the person has webhooks by those names), PDF, Word, Copy. Disabled destinations are left out.
  */
-export function destinationKind(d: Destination): string {
-  if (d.name.toLowerCase().includes('maskin')) return 'Actions become agent tasks';
-  return `${d.send_transcript ? 'Outcome + transcript' : 'Outcome'} · ${hostOf(d.url)}`;
+export function sendRows(destinations: readonly Destination[], hasConsent: boolean): SendRow[] {
+  const enabled = destinations
+    .filter((d) => d.enabled)
+    .map((d, i) => ({ d, i }))
+    .sort((a, b) => knownRank(a.d) - knownRank(b.d) || a.i - b.i)
+    .map(({ d }) => destinationRow(d));
+  return [
+    { key: 'mail', kind: 'mail', label: 'Mail', sub: 'recap' },
+    ...enabled,
+    { key: 'pdf', kind: 'pdf', label: 'PDF', sub: hasConsent ? 'consent record' : '' },
+    { key: 'docx', kind: 'docx', label: 'Word', sub: '' },
+    { key: 'copy', kind: 'copy', label: 'Copy', sub: 'text' },
+  ];
 }
 
-/** True when the session's tag is the one this destination sends on by itself. */
-function isAutomatic(d: Destination, tag: string): boolean {
-  return !!d.auto_tag && d.auto_tag.toLowerCase() === tag.toLowerCase();
+/** True when there is no Notion or Slack webhook, so the popover offers to add a destination. */
+export function offersAddDestination(destinations: readonly Destination[]): boolean {
+  return !destinations.some((d) => d.enabled && knownRank(d) < KNOWN_DESTINATIONS.length);
 }
 
-/** The row's second line: the kind (and the tag rule), or what went wrong and how to try again. */
-export function rowSubtitle(d: Destination, tag: string | null, row: RowState, touch: boolean): string {
-  if (row.kind === 'failed') {
-    const code = row.delivery.response_status_code;
-    return `Did not arrive${code ? ` (${code})` : ''}. ${touch ? 'Tap' : 'Click'} to try again.`;
-  }
-  const kind = destinationKind(d);
-  return tag && isAutomatic(d, tag) ? `${kind} · sends ${tag} automatically` : kind;
+/** The line while a destination's first attempt is running. */
+export function sendingMessage(row: SendRow): string {
+  return `Sending to ${row.label}…`;
 }
 
-/** The row's state word at its right edge. */
-export function rowStateLabel(row: RowState): string {
-  if (row.kind === 'sent') return 'Sent';
-  if (row.kind === 'failed') return 'Retry';
-  return '';
+/** The toast after a webhook's first attempt: delivered, or not yet (the app keeps trying for 24 h). */
+export function deliveryMessage(delivery: Delivery, name: string): { ok: boolean; text: string } {
+  return delivery.status === 'success'
+    ? { ok: true, text: `Sent to ${name}` }
+    : { ok: false, text: `${name} did not get it yet. I will keep trying.` };
 }
 
-/** A file to save: the Word/PDF/Markdown export, or the email draft. */
-export type CopyFormat = 'pdf' | 'docx' | 'md' | 'mail';
-
-export const COPY_FORMATS: { key: CopyFormat; label: string }[] = [
-  { key: 'pdf', label: 'PDF' },
-  { key: 'docx', label: 'Word' },
-  { key: 'md', label: 'Markdown' },
-  { key: 'mail', label: 'Email recap' },
-];
-
-/** The copy in flight or just made. Only one at a time; changing Names clears it. */
-export type CopyState = { format: CopyFormat; phase: 'busy' | 'done' } | null;
-
-/** "Saved" (or "Drafted" for the email) on the button that was pressed; empty on the others. */
-export function copyStateLabel(copy: CopyState, format: CopyFormat): string {
-  if (!copy || copy.format !== format || copy.phase !== 'done') return '';
-  return format === 'mail' ? 'Drafted' : 'Saved';
-}
-
-/** The line under the Save a copy buttons; `device` is "iPad", "Mac", "iPhone"… */
-export function shareNote(names: boolean, device: string): string {
-  return names
-    ? `Nothing leaves this ${device} until you choose where the file goes.`
-    : 'Names become Speaker A, B, C — sensible when the file leaves the building.';
-}
+/** A file to save: the Word or PDF export. */
+export type FileFormat = 'pdf' | 'docx';
 
 /** The toast after a file export: it went to Downloads, or to the system share sheet. */
 export function exportToast(savedFiles: number): string {
   return savedFiles > 0 ? 'Saved to Downloads' : 'Shared';
 }
+
+/** The toast after Mail: a draft was opened, nothing was sent. */
+export const MAIL_TOAST = 'Opened in Mail';
+
+/** The toast after Copy. */
+export const COPY_TOAST = 'Copied';
+
+/** How long the toast stays (README: 2.2 s). */
+export const TOAST_MS = 2200;
