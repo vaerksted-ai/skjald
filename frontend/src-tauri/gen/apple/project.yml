@@ -75,6 +75,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
+        CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.1
         CFBundleVersion: "1"
     entitlements:

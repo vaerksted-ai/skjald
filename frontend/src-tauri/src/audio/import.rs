@@ -138,7 +138,7 @@ pub async fn attach_recording_command<R: Runtime>(
             .await
             .map_err(|e| format!("File dialog task failed: {}", e))?;
             match picked {
-                Some(p) => p.to_string(),
+                Some(p) => picked_path(p)?,
                 None => return Ok(None),
             }
         }
@@ -151,6 +151,15 @@ pub async fn attach_recording_command<R: Runtime>(
             error!("Attaching a recording to {} failed: {:#}", meeting_id, e);
             e.to_string()
         })
+}
+
+/// The filesystem path of a file the picker returned. On iOS the picker hands back a
+/// `file://` URL, which `Path::new` cannot open; `into_path` resolves either form.
+fn picked_path(picked: tauri_plugin_dialog::FilePath) -> Result<String, String> {
+    picked
+        .into_path()
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|e| format!("Could not open the chosen file: {}", e))
 }
 
 async fn attach_recording<R: Runtime>(
@@ -1292,7 +1301,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
 
     match file_path {
         Some(path) => {
-            let path_str = path.to_string();
+            let path_str = picked_path(path)?;
             info!("User selected: {}", path_str);
 
             match validate_audio_file(Path::new(&path_str)) {
