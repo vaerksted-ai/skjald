@@ -1023,10 +1023,15 @@ pub async fn api_save_meeting_title<R: Runtime>(
         meeting_id,
         auth_token.is_some()
     );
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("A meeting needs a title".to_string());
+    }
     let pool = state.db_manager.pool();
     match MeetingsRepository::update_meeting_title(pool, &meeting_id, &title).await {
         Ok(true) => {
             log_info!("Successfully saved meeting title");
+            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
             Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
         }
         Ok(false) => {
