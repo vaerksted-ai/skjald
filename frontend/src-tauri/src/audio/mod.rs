@@ -57,6 +57,7 @@ pub mod retranscription;
 
 // Import module (import external audio files as new meetings)
 pub mod import;
+pub mod transcript_import;
 
 // Speaker diarization module (post-hoc batch job clustering "who said what")
 pub mod diarization;

@@ -34,7 +34,8 @@ import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import { deviceWordNow } from '@/hooks/usePlatform';
-import { getAudioFormatsDotList } from '@/constants/audioFormats';
+import { getAudioFormatsDotList, isTranscriptFormat } from '@/constants/audioFormats';
+import { importDateForCore, todayLocalISO } from '@/lib/importDate';
 
 
 interface ImportAudioDialogProps {
@@ -85,6 +86,7 @@ export function ImportAudioDialog({
   const { selectedLanguage, transcriptModelConfig } = useConfig();
 
   const [title, setTitle] = useState('');
+  const [date, setDate] = useState(todayLocalISO);
   const [selectedLang, setSelectedLang] = useState(selectedLanguage || 'auto');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [titleModifiedByUser, setTitleModifiedByUser] = useState(false);
@@ -105,7 +107,7 @@ export function ImportAudioDialog({
   } = useTranscriptionModels(transcriptModelConfig);
 
   const handleImportComplete = useCallback((result: ImportResult) => {
-    toast.success(`Import complete! ${result.segments_count} segments created.`);
+    toast.success(`Import complete. ${result.segments_count} segments created.`);
 
     // Refresh meetings list then navigate to the imported meeting
     refetchMeetings();
@@ -202,7 +204,9 @@ export function ImportAudioDialog({
       title || fileInfo.filename,
       isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang,
       selectedModel?.name || null,
-      selectedModel?.provider || null
+      selectedModel?.provider || null,
+      null,
+      importDateForCore(date)
     );
   };
 
@@ -258,7 +262,7 @@ export function ImportAudioDialog({
                 <Download aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
               )}
             </span>
-            {isProcessing ? 'Importing audio' : error ? 'Import failed' : status === 'complete' ? 'Import complete' : 'Import audio file'}
+            {isProcessing ? 'Importing audio' : error ? 'Import failed' : status === 'complete' ? 'Import complete' : 'Import a recording or transcript'}
           </DialogTitle>
           <DialogDescription className="text-pretty">
             {isProcessing
@@ -304,6 +308,19 @@ export function ImportAudioDialog({
                       className="h-11 rounded-[11px] border-[0.5px] border-ink/[0.16] bg-paper/80 text-[14.5px] shadow-none"
                     />
                   </div>
+
+                  {/* The day it took place */}
+                  <div className="space-y-1.5 pt-3">
+                    <label htmlFor="import-date" className={EYEBROW}>Date</label>
+                    <Input
+                      id="import-date"
+                      type="date"
+                      value={date}
+                      max={todayLocalISO()}
+                      onChange={(e) => setDate(e.target.value || todayLocalISO())}
+                      className="h-11 rounded-[11px] border-[0.5px] border-ink/[0.16] bg-paper/80 text-[14.5px] shadow-none"
+                    />
+                  </div>
                 </div>
               ) : (
                 <div className="rounded-card border-[1.5px] border-dashed border-line-strong bg-paper/50 px-5 py-8 text-center">
@@ -317,7 +334,7 @@ export function ImportAudioDialog({
                     ) : (
                       <>
                         <Download className="h-4 w-4" />
-                        Select audio file
+                        Select a recording or transcript
                       </>
                     )}
                   </Button>
@@ -328,7 +345,7 @@ export function ImportAudioDialog({
               )}
 
               {/* Advanced options (collapsible) */}
-              {fileInfo && (
+              {fileInfo && !isTranscriptFormat(fileInfo.format) && (
                 <div className="overflow-hidden rounded-card border-[0.5px] border-ink/[0.14] bg-paper/50">
                   <button
                     type="button"
@@ -440,7 +457,7 @@ export function ImportAudioDialog({
                 Cancel
               </Button>
               <Button onClick={handleStartImport} disabled={!fileInfo}>
-                {fileInfo ? 'Import and transcribe' : 'Choose a file first'}
+                {fileInfo ? (isTranscriptFormat(fileInfo.format) ? 'Import transcript' : 'Import and transcribe') : 'Choose a file first'}
               </Button>
             </>
           )}

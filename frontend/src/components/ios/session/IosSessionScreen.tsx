@@ -86,6 +86,8 @@ export function IosSessionScreen({
               folderPath={session.folderPath}
               busy={writing}
               tag={session.tag}
+              hasRecording={!!session.audioPath}
+              onAddRecording={screen.attachRecording}
               onWriteAgain={screen.writeOutcome}
               onTag={() => screen.setTagOpen(true)}
               onDelete={screen.deleteMeeting}

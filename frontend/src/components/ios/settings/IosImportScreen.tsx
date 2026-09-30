@@ -10,6 +10,8 @@ import { Reels } from '@/components/processing/Reels';
 import { formatClock } from '../recording/recordingUi';
 import { Eyebrow, TextField } from '../iosUi';
 import { deviceWordNow } from '@/hooks/usePlatform';
+import { isTranscriptFormat } from '@/constants/audioFormats';
+import { importDateForCore, todayLocalISO } from '@/lib/importDate';
 
 /** Transcription speed for the "~3 min" estimate: about 3 minutes per 41 minutes of audio. */
 const IMPORT_SECONDS_PER_SECOND = 180 / (41 * 60);
@@ -28,6 +30,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
   const { selectedLanguage, transcriptModelConfig } = useConfig();
   const [title, setTitle] = useState('');
   const [tag, setTag] = useState<string | null>(null);
+  const [date, setDate] = useState(todayLocalISO);
   const [tags, setTags] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const asked = useRef(false);
@@ -72,6 +75,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
       transcriptModelConfig.model || null,
       transcriptModelConfig.provider || null,
       tag,
+      importDateForCore(date),
     );
   };
 
@@ -82,6 +86,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
   const rule = tag ? destinations.find((d) => d.auto_tag && d.auto_tag.toLowerCase() === tag.toLowerCase()) : undefined;
   const minutes = fileInfo ? Math.max(1, Math.round(fileInfo.duration_seconds / 60)) : 0;
   const megabytes = fileInfo ? Math.max(1, Math.round(fileInfo.size_bytes / (1024 * 1024))) : 0;
+  const isText = isTranscriptFormat(fileInfo?.format);
   const estimate = fileInfo ? Math.max(1, Math.round((fileInfo.duration_seconds * IMPORT_SECONDS_PER_SECOND) / 60)) : 0;
 
   return (
@@ -94,7 +99,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15.5px] font-semibold text-ink">{fileInfo.filename}</span>
             <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-ink-muted">
-              {minutes} min · {megabytes} MB · Files
+              {isText ? 'Transcript' : `${minutes} min`} · {megabytes} MB · Files
             </span>
           </span>
           <button type="button" onClick={change} className="min-h-11 shrink-0 text-[14px] font-semibold text-accent">
@@ -106,6 +111,16 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
 
       <Eyebrow className="pb-2.5 pt-[26px]">Title</Eyebrow>
       <TextField label="Title" value={title} onChange={setTitle} placeholder="Name this session" />
+
+      <Eyebrow className="pb-2.5 pt-6">Date</Eyebrow>
+      <input
+        type="date"
+        aria-label="Date of the meeting"
+        value={date}
+        max={todayLocalISO()}
+        onChange={(e) => setDate(e.target.value || todayLocalISO())}
+        className="min-h-12 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[15.5px] text-ink"
+      />
 
       {tags.length > 0 && (
         <>
@@ -138,8 +153,10 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
 
       <Eyebrow className="pb-0.5 pt-[26px]">What happens</Eyebrow>
       {[
-        ['01', `Transcribed on this ${deviceWordNow()}, speakers separated`, `~${estimate} min`],
-        ['02', 'Outcome written, file kept in the vault', ''],
+        isText
+          ? ['01', 'Transcript read as it is, nothing is transcribed', '']
+          : ['01', `Transcribed on this ${deviceWordNow()}, speakers separated`, `~${estimate} min`],
+        ['02', isText ? 'Outcome written, add the recording later if you have it' : 'Outcome written, file kept in the vault', ''],
         ['03', 'Nothing is sent until you choose', ''],
       ].map(([n, text, meta], i) => (
         <div
@@ -158,7 +175,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
         disabled={!fileInfo}
         className="mt-[26px] w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90 disabled:opacity-40"
       >
-        Transcribe on device
+        {isText ? 'Import transcript' : 'Transcribe on device'}
       </button>
     </div>
   );

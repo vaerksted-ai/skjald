@@ -82,6 +82,8 @@ export function DeskSession({
           folderPath={session.folderPath}
           busy={session.outcome.status === 'pending'}
           tag={session.tag}
+          hasRecording={!!session.audioPath}
+          onAddRecording={screen.attachRecording}
           onWriteAgain={screen.writeOutcome}
           onTag={() => screen.setTagOpen(true)}
           onDelete={screen.deleteMeeting}

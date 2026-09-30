@@ -26,6 +26,8 @@ export function SessionMenu({
   folderPath,
   busy,
   tag,
+  hasRecording,
+  onAddRecording,
   onWriteAgain,
   onTag,
   onDelete,
@@ -35,6 +37,9 @@ export function SessionMenu({
   /** The outcome is being written, or something else is running on this meeting. */
   busy: boolean;
   tag: string | null;
+  /** The meeting has an audio file; when it has none, the menu offers to add one. */
+  hasRecording: boolean;
+  onAddRecording: () => void;
   onWriteAgain: () => void;
   onTag: () => void;
   onDelete: () => void;
@@ -64,6 +69,11 @@ export function SessionMenu({
             <span className="flex-1">{tag ? 'Change the tag' : 'Tag this meeting'}</span>
             {tag && <span className="max-w-[45%] truncate font-mono text-[10.5px] text-dim">{tag}</span>}
           </DropdownMenuPrimitive.Item>
+          {!hasRecording && (
+            <DropdownMenuPrimitive.Item onSelect={onAddRecording} className={item}>
+              Add the recording
+            </DropdownMenuPrimitive.Item>
+          )}
           {folderPath && folderLabel(deviceKindNow()) && (
             <DropdownMenuPrimitive.Item
               onSelect={() => {

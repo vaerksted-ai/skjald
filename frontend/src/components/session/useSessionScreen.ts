@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
@@ -179,6 +180,22 @@ export function useSessionScreen({
     }
   };
 
+  /**
+   * Adds a recording to a meeting that has none (a transcript import, or a lost file). The
+   * transcript is kept exactly as it is. The core opens the file picker; cancelling is silent.
+   */
+  const attachRecording = async () => {
+    try {
+      const info = await invoke<{ filename: string } | null>('attach_recording_command', { meetingId });
+      if (!info) return;
+      toast.success('Recording added', { description: info.filename });
+      await load();
+      refreshHome();
+    } catch (e) {
+      toast.error('The recording could not be added', { description: message(e) });
+    }
+  };
+
   /** Asks first, then deletes the meeting and leaves the screen. */
   const deleteMeeting = async () => {
     const title = session?.title ?? 'this meeting';
@@ -221,5 +238,6 @@ export function useSessionScreen({
     pickTag,
     saveEdit,
     deleteMeeting,
+    attachRecording,
   };
 }

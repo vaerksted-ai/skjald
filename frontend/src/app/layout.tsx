@@ -27,7 +27,7 @@ import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
-import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
+import { isImportableExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 
 // The dictation HUD is a separate, tiny always-on-top overlay window (see
 // frontend/src-tauri/src/dictation/hud.rs) - it must never mount the full app shell
@@ -104,7 +104,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     // Find the first audio file
     const audioFile = paths.find(p => {
       const ext = p.split('.').pop()?.toLowerCase();
-      return !!ext && isAudioExtension(ext);
+      return !!ext && isImportableExtension(ext);
     });
 
     if (audioFile) {
@@ -112,7 +112,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
       setImportFilePath(audioFile);
       setShowImportDialog(true);
     } else if (paths.length > 0) {
-      toast.error('Please drop an audio file', {
+      toast.error('Please drop an audio file or a transcript', {
         description: `Supported formats: ${getAudioFormatsDisplayList()}`
       });
     }
