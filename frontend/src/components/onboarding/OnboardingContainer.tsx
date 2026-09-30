@@ -1,103 +1,17 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { ProgressIndicator } from './shared/ProgressIndicator';
-import { useOnboarding } from '@/contexts/OnboardingContext';
-import type { OnboardingContainerProps } from '@/types/onboarding';
+import type { DeviceKind } from '@/hooks/usePlatform';
 
-export function OnboardingContainer({
-  title,
-  description,
-  children,
-  step,
-  totalSteps = 5,
-  stepOffset = 0,
-  hideProgress = false,
-  className,
-  showNavigation = false,
-  onNext,
-  onPrevious,
-  canGoNext = true,
-  canGoPrevious = true,
-}: OnboardingContainerProps) {
-  const { goToStep, goPrevious, goNext } = useOnboarding();
-
-  const handlePrevious = () => {
-    if (onPrevious) {
-      onPrevious();
-    } else {
-      goPrevious();
-    }
-  };
-
-  const handleNext = () => {
-    if (onNext) {
-      onNext();
-    } else {
-      goNext();
-    }
-  };
-
-  const handleStepClick = (s: number) => {
-    goToStep(s + stepOffset);
-  };
-
+/**
+ * The first-run canvas: solid paper over the whole window (nothing here is glass, so Reduce
+ * Transparency has nothing to swap), content centred, safe areas kept on iPhone and iPad. The
+ * Mac has no sidebar to carry its 44 px drag bar yet, so this draws one under the traffic lights.
+ */
+export function OnboardingContainer({ device, children }: { device: DeviceKind; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 bg-background flex items-center justify-center z-50 overflow-hidden">
-      <div className={cn('w-full max-w-2xl h-full max-h-screen flex flex-col px-6 py-6', className)}>
-        {/* Progress Indicator with Navigation - Fixed */}
-        {step && !hideProgress && (
-          <div className="mb-2 relative flex-shrink-0">
-            {/* Navigation Buttons */}
-            {showNavigation && (
-              <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 flex justify-between pointer-events-none">
-                <button
-                  onClick={handlePrevious}
-                  disabled={!canGoPrevious || step === 1}
-                  className={cn(
-                    'pointer-events-auto w-8 h-8 rounded-full bg-card border border-border shadow-sm flex items-center justify-center transition-all duration-200',
-                    canGoPrevious && step !== 1
-                      ? 'hover:bg-muted hover:shadow-md hover:scale-110 text-muted-foreground'
-                      : 'opacity-0 cursor-not-allowed'
-                  )}
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-
-                <button
-                  onClick={handleNext}
-                  disabled={!canGoNext || step === totalSteps}
-                  className={cn(
-                    'pointer-events-auto w-8 h-8 rounded-full bg-card border border-border shadow-sm flex items-center justify-center transition-all duration-200',
-                    canGoNext && step !== totalSteps
-                      ? 'hover:bg-muted hover:shadow-md hover:scale-110 text-muted-foreground'
-                      : 'opacity-0 cursor-not-allowed'
-                  )}
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Progress Indicator */}
-            <ProgressIndicator current={step} total={totalSteps} onStepClick={handleStepClick} />
-          </div>
-        )}
-
-        {/* Header - Fixed */}
-        <div className="mb-4 text-center space-y-3 flex-shrink-0">
-          <h1 className="text-4xl font-semibold text-foreground animate-fade-in-up">{title}</h1>
-          {description && (
-            <p className="text-base text-muted-foreground max-w-md mx-auto animate-fade-in-up delay-75">
-              {description}
-            </p>
-          )}
-        </div>
-
-        {/* Content - Scrollable */}
-        <div className="flex-1 overflow-y-auto pr-2">
-          <div className="space-y-6">{children}</div>
-        </div>
+    <div className="fixed inset-0 z-50 animate-fade overflow-y-auto bg-paper text-ink">
+      {device === 'mac' && <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-10 h-11" />}
+      <div className="flex min-h-full items-center justify-center px-6 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[max(3rem,env(safe-area-inset-top))] md:px-16">
+        {children}
       </div>
     </div>
   );

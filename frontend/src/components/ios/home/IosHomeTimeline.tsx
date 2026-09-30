@@ -2,48 +2,30 @@
 
 import React from 'react';
 import { useRouter } from 'next/navigation';
-import { Mic } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { sessionService } from '@/services/sessionService';
 import { TimelineSession } from '@/lib/timeline';
 import { IosSearchResults } from '../IosSearchResults';
 import { useIosHome } from './IosHomeContext';
 import { IosDownloadCard } from './IosDownloadCard';
+import { EmptyHome, EMPTY_SECONDARY } from '@/components/shared/EmptyHome';
+import { EMPTY_HOME } from '@/lib/firstRun';
 import { DayHeader, MonthHeader, NowLine, SessionRow, UpcomingRow } from './IosTimelineRows';
 
 /** Where the download card leads until the first-run Install page exists. */
 const MODEL_SETTINGS_ROUTE = '/settings/models';
 
-function EmptyHome() {
+function EmptyHomePhone() {
   const router = useRouter();
   const { download } = useIosHome();
 
+  // Record is the floating pill (IosRecordBar), so only Import is offered here.
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-[26px] pb-10 pt-10 text-center animate-in fade-in duration-200">
-      {download && (
-        <IosDownloadCard
-          percent={download.percent}
-          onOpen={() => router.push(MODEL_SETTINGS_ROUTE)}
-          className="mb-[34px]"
-        />
-      )}
-      <span className="flex h-[54px] w-[54px] items-center justify-center rounded-full border-[1.5px] border-hairline text-ink-muted">
-        <Mic aria-hidden className="h-[22px] w-[22px]" strokeWidth={1.8} />
-      </span>
-      <h2 className="mt-[22px] text-[27px] font-bold leading-[1.15] tracking-[-0.03em] text-ink">
-        Record your first meeting
-      </h2>
-      <p className="mt-[11px] font-serif text-[17px] leading-normal text-ink-secondary">
-        Put the phone on the table and press record. The first one takes about a minute to write up afterwards.
-      </p>
-      <button
-        type="button"
-        onClick={() => router.push('/import')}
-        className="mt-[22px] min-h-11 rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted hover:bg-surface active:bg-surface"
-      >
-        Import audio you already have
+    <EmptyHome device="iphone" download={download} onOpenDownload={() => router.push(MODEL_SETTINGS_ROUTE)}>
+      <button type="button" onClick={() => router.push('/import')} className={EMPTY_SECONDARY}>
+        {EMPTY_HOME.importLabel}
       </button>
-    </div>
+    </EmptyHome>
   );
 }
 
@@ -99,7 +81,7 @@ export function IosHomeTimeline() {
   if (loaded && sessions.length === 0) {
     return (
       <HomeScroll>
-        <EmptyHome />
+        <EmptyHomePhone />
       </HomeScroll>
     );
   }

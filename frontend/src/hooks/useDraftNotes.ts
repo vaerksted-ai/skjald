@@ -1,47 +1,16 @@
-import { useCallback, useRef, useState } from 'react';
-import { BlockNoteSummaryViewRef } from '@/components/AISummary/BlockNoteSummaryView';
+import { useCallback } from 'react';
 
 export interface DraftNotesData {
   markdown?: string;
-  summary_json?: any[];
 }
 
 /**
- * Local, non-persisted backing state for SummaryPanel during an active recording.
- * There's no saved meeting row yet to write to, so this just holds notes in
- * React state until the recording stops and a real meeting is created.
+ * Draft notes taken during an active recording. The notes editor that used to feed this was
+ * removed with the pre-v2 meeting page, so there is nothing to read back: the recording-stop
+ * flow still asks, and gets "no notes".
  */
 export function useDraftNotes() {
-  const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const blockNoteSummaryRef = useRef<BlockNoteSummaryViewRef>(null);
+  const getDraftNotes = useCallback(async (): Promise<DraftNotesData | null> => null, []);
 
-  const onStartEditTitle = useCallback(() => setIsEditingTitle(true), []);
-  const onFinishEditTitle = useCallback(() => setIsEditingTitle(false), []);
-
-  const onSaveSummary = useCallback(async (_summary: DraftNotesData) => {}, []);
-  const onSummaryChange = useCallback(() => {}, []);
-  const onDirtyChange = useCallback(() => {}, []);
-  const onRegenerateSummary = useCallback(async () => {}, []);
-  const getSummaryStatusMessage = useCallback(() => '', []);
-
-  // Reads the notes editor's current content directly, regardless of dirty
-  // state, so nothing typed during the meeting is lost once it's saved.
-  const getDraftNotes = useCallback(async (): Promise<DraftNotesData | null> => {
-    const markdown = await blockNoteSummaryRef.current?.getMarkdown();
-    if (!markdown || !markdown.trim()) return null;
-    return { markdown };
-  }, []);
-
-  return {
-    isEditingTitle,
-    onStartEditTitle,
-    onFinishEditTitle,
-    blockNoteSummaryRef,
-    onSaveSummary,
-    onSummaryChange,
-    onDirtyChange,
-    onRegenerateSummary,
-    getSummaryStatusMessage,
-    getDraftNotes,
-  };
+  return { getDraftNotes };
 }

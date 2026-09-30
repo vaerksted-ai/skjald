@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { ChevronDown, Pause, Play, Search, Settings, Square, Upload } from 'lucide-react';
@@ -9,6 +9,8 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
+import { callAudioRowState } from '@/lib/recordingSettings';
+import { permissionService, type CallAudioPermission } from '@/services/permissionService';
 import { sessionMeta, TimelineItem, TimelineSession } from '@/lib/timeline';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { BlipDot, formatClock, useRecordingClock } from '@/components/ios/recording/recordingUi';
@@ -299,15 +301,32 @@ function SidebarList({ query }: { query: string }) {
 }
 
 /**
- * Shown above Record when it cannot work fully: no microphone at all, or (Mac)
- * no system audio, so a call's far end would not be heard. Recheck after
- * granting the permission; nothing is asked of the user otherwise.
+ * Shown above Record when it cannot work fully: no microphone at all, or (Mac) no permission to
+ * record system audio, so a call's far end would not be heard. That permission is macOS's
+ * "System Audio Recording", read from the core, not Screen Recording. Both are read again when
+ * the window regains focus, because the answer is given in another window; nothing is asked of
+ * the person otherwise.
  */
 function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
-  const { hasMicrophone, hasSystemAudio, isChecking, checkPermissions } = usePermissionCheck();
+  const { hasMicrophone, isChecking, checkPermissions } = usePermissionCheck();
+  const [callAudio, setCallAudio] = useState<CallAudioPermission | null>(null);
+  const [asking, setAsking] = useState(false);
+  const readCallAudio = useCallback(() => {
+    if (kind !== 'mac') return;
+    permissionService
+      .getCallAudio()
+      .then(setCallAudio)
+      .catch((error) => console.error('Failed to read the call audio permission:', error));
+  }, [kind]);
+  useEffect(() => {
+    readCallAudio();
+  }, [readCallAudio]);
   // Coming back from System Settings: look again.
-  const recheck = useRef(checkPermissions);
-  recheck.current = checkPermissions;
+  const recheck = useRef(() => {});
+  recheck.current = () => {
+    void checkPermissions();
+    readCallAudio();
+  };
   useEffect(() => {
     const onFocus = () => recheck.current();
     window.addEventListener('focus', onFocus);
@@ -318,30 +337,52 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
   if (!isChecking) answered.current = true;
   if (!answered.current) return null;
   const noMic = !hasMicrophone;
-  const noSystem = kind === 'mac' && !hasSystemAudio;
+  const systemState = kind === 'mac' ? callAudioRowState(callAudio) : 'hidden';
+  const noSystem = systemState === 'allow' || systemState === 'open-settings';
   if (!noMic && !noSystem) return null;
-  const pane = noMic ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
+
+  const askSystemAudio = async () => {
+    setAsking(true);
+    try {
+      // Raises the system prompt; if it was refused before, opens System Settings instead.
+      setCallAudio(await permissionService.requestCallAudio());
+    } catch (error) {
+      console.error('Failed to request the call audio permission:', error);
+    } finally {
+      setAsking(false);
+    }
+  };
+  const linkButton =
+    'inline-flex min-h-11 items-center text-[12.5px] font-semibold text-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
   return (
-    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 py-2.5">
+    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 pb-0.5 pt-2.5">
       <div className="text-[13.5px] font-semibold text-ink">
         {noMic ? 'No microphone available' : 'Calls will not be recorded'}
       </div>
       <p className="mt-0.5 text-[12.5px] leading-[1.45] text-ink-secondary">
         {noMic
           ? `Skjald cannot hear the room. Connect a microphone${kind === 'mac' ? ', or allow Skjald under Privacy › Microphone' : ''}.`
-          : 'Only the room mic is heard. Allow Screen Recording for Skjald to capture the other side of a call.'}
+          : systemState === 'allow'
+            ? 'Only the room mic is heard. Allow system audio for Skjald to capture the other side of a call.'
+            : 'Only the room mic is heard. System audio is off for Skjald; turn it on in System Settings to capture the other side of a call.'}
       </p>
-      <div className="mt-2 flex gap-3">
-        {kind === 'mac' && (
+      <div className="mt-1 flex gap-4">
+        {noMic && kind === 'mac' && (
           <button
             type="button"
-            onClick={() => invoke('open_system_settings', { preferencePane: pane }).catch(() => {})}
-            className="text-[12.5px] font-semibold text-accent hover:text-ink"
+            onClick={() => invoke('open_system_settings', { preferencePane: 'Privacy_Microphone' }).catch(() => {})}
+            className={linkButton}
           >
-            Open Settings
+            Open System Settings
           </button>
         )}
-        <button type="button" onClick={() => checkPermissions()} className="text-[12.5px] font-semibold text-accent hover:text-ink">
+        {!noMic && (
+          <button type="button" onClick={() => void askSystemAudio()} disabled={asking} className={linkButton}>
+            {systemState === 'allow' ? 'Allow system audio' : 'Open System Settings'}
+          </button>
+        )}
+        <button type="button" onClick={() => recheck.current()} className={linkButton}>
           Recheck
         </button>
       </div>

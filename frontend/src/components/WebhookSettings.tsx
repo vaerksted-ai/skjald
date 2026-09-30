@@ -346,10 +346,10 @@ export function WebhookSettings() {
               <Label className="block mb-1">Events</Label>
               <div className="space-y-1.5">
                 {WEBHOOK_EVENT_TYPES.map((eventType) => (
-                  <label key={eventType} className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <label key={eventType} className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-input text-blue-600 focus:ring-blue-500"
+                      className="h-4 w-4 accent-accent"
                       checked={form.eventTypes.includes(eventType)}
                       onChange={() => toggleEventType(eventType)}
                     />
@@ -366,7 +366,7 @@ export function WebhookSettings() {
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 accent-accent"
                     checked={form.payloadMode === 'metadata_only'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'metadata_only' }))}
                   />
@@ -381,13 +381,13 @@ export function WebhookSettings() {
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 accent-accent"
                     checked={form.payloadMode === 'full_content'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'full_content' }))}
                   />
                   <span>
                     <span className="block font-medium">Full content</span>
-                    <span className="block text-xs text-amber-600">
+                    <span className="block text-xs font-medium text-accent">
                       Full content sends your meeting transcript text to this external URL over
                       the internet. Only enable this for endpoints you trust.
                     </span>
@@ -419,9 +419,9 @@ export function WebhookSettings() {
 function statusBadgeClass(status: WebhookDelivery['status']): string {
   switch (status) {
     case 'success':
-      return 'bg-green-50 text-green-700';
+      return 'bg-accent-soft text-accent';
     case 'failed':
-      return 'bg-red-50 text-red-700';
+      return 'bg-signal/10 text-signal';
     default:
       return 'bg-muted text-muted-foreground';
   }

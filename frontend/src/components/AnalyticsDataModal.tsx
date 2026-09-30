@@ -1,7 +1,16 @@
 'use client';
 
 import React from 'react';
-import { X, Info, Shield } from 'lucide-react';
+import { Info, Shield } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 interface AnalyticsDataModalProps {
   isOpen: boolean;
@@ -10,32 +19,25 @@ interface AnalyticsDataModalProps {
 }
 
 export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }: AnalyticsDataModalProps) {
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-card rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-[90vh] overflow-y-auto">
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-border">
-          <div className="flex items-center gap-3">
-            <Shield className="w-6 h-6 text-blue-600" />
-            <h2 className="text-xl font-semibold text-foreground">What Analytics Collects</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <DialogHeader className="border-b border-hairline p-[26px] pb-5">
+          <DialogTitle className="flex items-center gap-3">
+            <Shield aria-hidden className="h-6 w-6 shrink-0 text-accent" />
+            What Analytics Collects
+          </DialogTitle>
+          <DialogDescription className="sr-only">The anonymous usage data collected when analytics is enabled.</DialogDescription>
+        </DialogHeader>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div className="flex-1 space-y-6 overflow-y-auto p-[26px]">
           {/* Privacy Notice */}
-          <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+          <div className="rounded-card border-[0.5px] border-ink/[0.14] bg-accent-soft p-4">
             <div className="flex items-start gap-3">
-              <Info className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" />
-              <div className="text-sm text-green-800">
+              <Info aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
+              <div className="text-sm text-ink">
                 <p className="font-semibold mb-1">Your Privacy is Protected</p>
                 <p>Analytics is off by default. If you enable it, we collect <strong>anonymous usage data only</strong>. No meeting content, names, file paths, or personal information is ever collected.</p>
               </div>
@@ -44,69 +46,69 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
 
           {/* Data Categories */}
           <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-foreground">Data We Collect When Enabled:</h3>
+            <h3 className="text-lg font-semibold text-ink">Data We Collect When Enabled:</h3>
 
             {/* Model Preferences */}
-            <div className="border border-border rounded-lg p-4">
-              <h4 className="font-semibold text-foreground mb-2">1. Model Preferences</h4>
-              <ul className="text-sm text-muted-foreground space-y-1 ml-4">
+            <div className="rounded-card border border-hairline p-4">
+              <h4 className="font-semibold text-ink mb-2">1. Model Preferences</h4>
+              <ul className="text-sm text-ink-secondary space-y-1 ml-4">
                 <li>• Transcription model (e.g., "Whisper large-v3", "Parakeet")</li>
                 <li>• Summary model (e.g., "Llama 3.2", "Claude Sonnet")</li>
                 <li>• Model provider (e.g., "Local", "Ollama", "OpenRouter")</li>
               </ul>
-              <p className="text-xs text-muted-foreground mt-2 italic">Helps us understand which models users prefer</p>
+              <p className="text-xs text-ink-secondary mt-2 italic">Helps us understand which models users prefer</p>
             </div>
 
             {/* Meeting Metrics */}
-            <div className="border border-border rounded-lg p-4">
-              <h4 className="font-semibold text-foreground mb-2">2. Anonymous Meeting Metrics</h4>
-              <ul className="text-sm text-muted-foreground space-y-1 ml-4">
+            <div className="rounded-card border border-hairline p-4">
+              <h4 className="font-semibold text-ink mb-2">2. Anonymous Meeting Metrics</h4>
+              <ul className="text-sm text-ink-secondary space-y-1 ml-4">
                 <li>• Recording duration (e.g., "125 seconds")</li>
                 <li>• Pause duration (e.g., "5 seconds")</li>
                 <li>• Number of transcript segments</li>
                 <li>• Number of audio chunks processed</li>
               </ul>
-              <p className="text-xs text-muted-foreground mt-2 italic">Helps us optimize performance and understand usage patterns</p>
+              <p className="text-xs text-ink-secondary mt-2 italic">Helps us optimize performance and understand usage patterns</p>
             </div>
 
             {/* Device Types */}
-            <div className="border border-border rounded-lg p-4">
-              <h4 className="font-semibold text-foreground mb-2">3. Device Types (Not Names)</h4>
-              <ul className="text-sm text-muted-foreground space-y-1 ml-4">
+            <div className="rounded-card border border-hairline p-4">
+              <h4 className="font-semibold text-ink mb-2">3. Device Types (Not Names)</h4>
+              <ul className="text-sm text-ink-secondary space-y-1 ml-4">
                 <li>• Microphone type: "Bluetooth" or "Wired" or "Unknown"</li>
                 <li>• System audio type: "Bluetooth" or "Wired" or "Unknown"</li>
               </ul>
-              <p className="text-xs text-muted-foreground mt-2 italic">Helps us improve compatibility, NOT the actual device names</p>
+              <p className="text-xs text-ink-secondary mt-2 italic">Helps us improve compatibility, NOT the actual device names</p>
             </div>
 
             {/* Usage Patterns */}
-            <div className="border border-border rounded-lg p-4">
-              <h4 className="font-semibold text-foreground mb-2">4. App Usage Patterns</h4>
-              <ul className="text-sm text-muted-foreground space-y-1 ml-4">
+            <div className="rounded-card border border-hairline p-4">
+              <h4 className="font-semibold text-ink mb-2">4. App Usage Patterns</h4>
+              <ul className="text-sm text-ink-secondary space-y-1 ml-4">
                 <li>• App started/stopped events</li>
                 <li>• Session duration</li>
                 <li>• Feature usage (e.g., "settings changed")</li>
                 <li>• Error occurrences (helps us fix bugs)</li>
               </ul>
-              <p className="text-xs text-muted-foreground mt-2 italic">Helps us improve user experience</p>
+              <p className="text-xs text-ink-secondary mt-2 italic">Helps us improve user experience</p>
             </div>
 
             {/* Platform Info */}
-            <div className="border border-border rounded-lg p-4">
-              <h4 className="font-semibold text-foreground mb-2">5. Platform Information</h4>
-              <ul className="text-sm text-muted-foreground space-y-1 ml-4">
+            <div className="rounded-card border border-hairline p-4">
+              <h4 className="font-semibold text-ink mb-2">5. Platform Information</h4>
+              <ul className="text-sm text-ink-secondary space-y-1 ml-4">
                 <li>• Operating system (e.g., "macOS", "Windows")</li>
                 <li>• App version (automatically included in all events)</li>
                 <li>• Architecture (e.g., "x86_64", "aarch64")</li>
               </ul>
-              <p className="text-xs text-muted-foreground mt-2 italic">Helps us prioritize platform support</p>
+              <p className="text-xs text-ink-secondary mt-2 italic">Helps us prioritize platform support</p>
             </div>
           </div>
 
           {/* What We DON'T Collect */}
-          <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-            <h4 className="font-semibold text-red-900 mb-2">What We DON'T Collect:</h4>
-            <ul className="text-sm text-red-800 space-y-1 ml-4">
+          <div className="rounded-card border border-signal/[0.28] bg-signal/5 p-4">
+            <h4 className="mb-2 font-semibold text-ink">What We DON'T Collect:</h4>
+            <ul className="ml-4 space-y-1 text-sm text-ink-secondary">
               <li>• ❌ Meeting names or titles</li>
               <li>• ❌ File names, file paths, or meeting folders</li>
               <li>• ❌ Meeting transcripts or content</li>
@@ -118,9 +120,9 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
           </div>
 
           {/* Example Event */}
-          <div className="bg-muted border border-border rounded-lg p-4">
-            <h4 className="font-semibold text-foreground mb-2">Example Event:</h4>
-            <pre className="text-xs text-muted-foreground overflow-x-auto">
+          <div className="rounded-card border border-hairline bg-surface p-4">
+            <h4 className="font-semibold text-ink mb-2">Example Event:</h4>
+            <pre className="text-xs text-ink-secondary overflow-x-auto">
               {`{
   "event": "meeting_ended",
   "app_version": "0.4.1",
@@ -139,21 +141,15 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-4 p-6 border-t border-border bg-muted">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-muted-foreground bg-card border border-border rounded-md hover:bg-muted transition-colors"
-          >
+        <DialogFooter className="flex-row items-center justify-between gap-4 border-t border-hairline bg-surface/60 p-[26px] pt-5 sm:justify-between">
+          <Button variant="outline" onClick={onClose}>
             Keep Analytics Enabled
-          </button>
-          <button
-            onClick={onConfirmDisable}
-            className="px-4 py-2 text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors"
-          >
+          </Button>
+          <Button variant="destructive" onClick={onConfirmDisable}>
             Confirm: Disable Analytics
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

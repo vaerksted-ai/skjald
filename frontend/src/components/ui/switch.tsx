@@ -49,7 +49,7 @@ const Switch = React.forwardRef<
             : small
             ? "pointer-events-none block h-4 w-4 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.2)] ring-0 transition-transform data-[state=checked]:translate-x-3.5 data-[state=unchecked]:translate-x-0"
             : isIOSPhone
-            ? "pointer-events-none block h-6 w-6 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] ring-0 transition-transform data-[state=checked]:translate-x-[19px] data-[state=unchecked]:translate-x-0"
+            ? "pointer-events-none block h-6 w-6 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.25)] ring-0 transition-transform data-[state=checked]:translate-x-[19px] data-[state=unchecked]:translate-x-0"
             : "pointer-events-none block h-4 w-4 rounded-full bg-background shadow-lg ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
         )}
       />

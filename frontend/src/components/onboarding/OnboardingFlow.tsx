@@ -1,54 +1,27 @@
-import React, { useEffect } from 'react';
+import React, { useState } from 'react';
 import { useOnboarding } from '@/contexts/OnboardingContext';
-import {
-  WelcomeStep,
-  PermissionsStep,
-  DownloadProgressStep,
-  SetupOverviewStep,
-  TranscriptionEngineStep,
-  SummaryModelStep,
-} from './steps';
+import { deviceKindNow } from '@/hooks/usePlatform';
+import { firstRunStep } from '@/lib/firstRun';
+import { OnboardingContainer } from './OnboardingContainer';
+import { InstallStep, WelcomeStep } from './steps';
 
 interface OnboardingFlowProps {
   onComplete: () => void;
 }
 
-export function OnboardingFlow({ onComplete }: OnboardingFlowProps) {
+/**
+ * First run, in the order the design gives it: say what Skjald is and ask for the microphone
+ * (on a Mac also for call audio), then fetch the models. Finishing reloads the app, which
+ * then finds onboarding complete, so `onComplete` has nothing left to do here.
+ */
+export function OnboardingFlow(_props: OnboardingFlowProps) {
   const { currentStep } = useOnboarding();
-  const [isMac, setIsMac] = React.useState(false);
-
-  useEffect(() => {
-    // Check if running on macOS
-    const checkPlatform = async () => {
-      try {
-        // Dynamic import to avoid SSR issues if any
-        const { platform } = await import('@tauri-apps/plugin-os');
-        setIsMac(platform() === 'macos');
-      } catch (e) {
-        console.error('Failed to detect platform:', e);
-        // Fallback
-        setIsMac(navigator.userAgent.includes('Mac'));
-      }
-    };
-    checkPlatform();
-  }, []);
-
-  // Onboarding Flow (System-Recommended Models):
-  // Step 1: Welcome - Introduce Skjald features
-  // Step 2: Setup Overview - Database initialization + show recommended downloads
-  // Step 3: Transcription Engine - Choose Parakeet or Local Whisper (auto-selected based on platform/GPU)
-  // Step 4: Summary Model - Choose a local summary model, or skip and configure later in Settings
-  // Step 5: Download Progress - Download the selected transcription engine + Summary Model (if not skipped)
-  // Step 6: Permissions - Request mic + system audio (macOS only)
+  // Rendered only after the layout has asked the core whether onboarding is done, so on the client.
+  const [device] = useState(deviceKindNow);
 
   return (
-    <div className="onboarding-flow">
-      {currentStep === 1 && <WelcomeStep />}
-      {currentStep === 2 && <SetupOverviewStep />}
-      {currentStep === 3 && <TranscriptionEngineStep />}
-      {currentStep === 4 && <SummaryModelStep />}
-      {currentStep === 5 && <DownloadProgressStep />}
-      {currentStep === 6 && isMac && <PermissionsStep />}
-    </div>
+    <OnboardingContainer device={device}>
+      {firstRunStep(currentStep) === 'welcome' ? <WelcomeStep device={device} /> : <InstallStep device={device} />}
+    </OnboardingContainer>
   );
 }

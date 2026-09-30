@@ -39,3 +39,11 @@ export const AUDIO_FORMAT_DISPLAY_NAMES: Record<AudioExtension, string> = {
 export function getAudioFormatsDisplayList(): string {
   return AUDIO_EXTENSIONS.map(ext => AUDIO_FORMAT_DISPLAY_NAMES[ext]).join(', ');
 }
+
+/**
+ * The same list as a design-handoff format line ("MP4 · M4A · WAV · ..."), for the import
+ * dialog and the drop overlay.
+ */
+export function getAudioFormatsDotList(): string {
+  return AUDIO_EXTENSIONS.map(ext => AUDIO_FORMAT_DISPLAY_NAMES[ext]).join(' · ');
+}

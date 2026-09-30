@@ -97,7 +97,7 @@ function CopyButton({
       onClick={onPress}
       aria-busy={busy}
       {...(first ? { [SHARE_COPY_ATTR]: '' } : {})}
-      className={`relative flex items-center justify-between gap-1.5 rounded-[10px] border-[0.5px] border-ink/[0.14] bg-white/70 px-[11px] py-[9px] text-[13.5px] font-semibold text-ink transition-colors after:absolute after:-inset-y-[3.5px] after:inset-x-0 after:content-[''] hover:border-ink/40 active:border-ink/40 dark:bg-surface/70 ${focusRing}`}
+      className={`relative flex items-center justify-between gap-1.5 rounded-[10px] border-[0.5px] border-ink/[0.14] bg-lift/70 px-[11px] py-[9px] text-[13.5px] font-semibold text-ink transition-colors after:absolute after:-inset-y-[3.5px] after:inset-x-0 after:content-[''] hover:border-ink/40 active:border-ink/40 dark:bg-surface/70 ${focusRing}`}
     >
       <span>{label}</span>
       {busy ? (

@@ -1,0 +1,408 @@
+import type { DeviceKind } from '../hooks/usePlatform';
+import type { PermissionStatus } from '../types/onboarding';
+import type { CallAudioPermission } from '../services/permissionService';
+import { DEFAULT_PARAKEET_MODEL, DEFAULT_WHISPER_MODEL } from '../constants/modelDefaults';
+import { getSummaryModelSizeMb } from './onboarding-summary-model';
+
+/**
+ * First run (design handoff v4, "First run"): one screen that says what Skjald is and asks for
+ * the microphone, a plainer one for when it was refused, and an install screen that fetches the
+ * models. Everything that decides what those screens say is here, so it can be tested without a
+ * DOM. The screens themselves are components/onboarding.
+ */
+
+/** "iPhone", "iPad", "Mac", or "computer" where the design has no device. */
+export function firstRunDeviceName(device: DeviceKind): string {
+  switch (device) {
+    case 'iphone':
+      return 'iPhone';
+    case 'ipad':
+      return 'iPad';
+    case 'mac':
+      return 'Mac';
+    case 'other':
+      return 'computer';
+  }
+}
+
+/** The order of the first-run screens. The denied view is a state of the first, not a step. */
+export const FIRST_RUN_STEPS = ['welcome', 'install'] as const;
+export type FirstRunStep = (typeof FIRST_RUN_STEPS)[number];
+
+/**
+ * The screen for a step number saved by an earlier build. Those had six steps (welcome, overview,
+ * two model choices, download, permissions); anything past the first now means "install".
+ */
+export function firstRunStep(stepNumber: number): FirstRunStep {
+  return stepNumber <= 1 ? 'welcome' : 'install';
+}
+
+export type FirstRunPermission = 'microphone' | 'callAudio';
+
+/**
+ * What Allow asks for. Only a Mac has a second permission (System Audio Recording, for the far
+ * end of a call); iPhone and iPad record the room only, and other desktops need nothing more.
+ */
+export function permissionsToAsk(device: DeviceKind): FirstRunPermission[] {
+  return device === 'mac' ? ['microphone', 'callAudio'] : ['microphone'];
+}
+
+export interface WelcomeCopy {
+  eyebrow: string;
+  title: string;
+  body: string;
+  points: readonly { n: string; text: string }[];
+  allow: string;
+  notNow: string;
+}
+
+export function welcomeCopy(device: DeviceKind): WelcomeCopy {
+  const name = firstRunDeviceName(device);
+  const hearsCalls = device === 'mac' || device === 'other';
+  return {
+    eyebrow: 'Skjald',
+    title: `Nothing leaves this ${name}.`,
+    body: `Skjald records the room${hearsCalls ? ' and the call' : ''}, writes it down, and gives you the outcome. Transcription happens on this ${name}.`,
+    points: [
+      { n: '01', text: '24 official EU languages, detected as you speak' },
+      { n: '02', text: 'Works with no network and no calendar access' },
+      { n: '03', text: 'Sent to your tools only when you choose' },
+    ],
+    allow: permissionsToAsk(device).includes('callAudio') ? 'Allow microphone and system audio' : 'Allow microphone',
+    notNow: 'Not now',
+  };
+}
+
+/** Which first screen shows: the ask, or the plain explanation after a refusal or "Not now". */
+export type WelcomeView = 'ask' | 'denied';
+
+export function welcomeView(microphone: PermissionStatus, declined: boolean): WelcomeView {
+  return microphone === 'denied' || declined ? 'denied' : 'ask';
+}
+
+/** The core answers the microphone request with a boolean; anything else is a refusal. */
+export function microphoneAnswer(granted: boolean | null): PermissionStatus {
+  return granted === true ? 'authorized' : 'denied';
+}
+
+/** Only a granted System Audio Recording counts; the platforms that need none never ask. */
+export function callAudioAnswer(permission: CallAudioPermission | null): PermissionStatus {
+  if (!permission) return 'denied';
+  if (!permission.supported || permission.status === 'unsupported') return 'authorized';
+  return permission.status === 'granted' ? 'authorized' : 'denied';
+}
+
+export interface DeniedCopy {
+  title: string;
+  body: string;
+  pathLabel: string;
+  path: string;
+  /**
+   * What the second button does. Before Skjald has ever asked, the system has nothing to open
+   * (the app is not in the Microphone list yet), so it asks. After a refusal the Mac opens System
+   * Settings; iOS has no way to open the app's page from here, so it looks again once the person
+   * is back.
+   */
+  action: { kind: 'ask' | 'open-settings' | 'recheck'; label: string };
+  skip: string;
+}
+
+export function deniedCopy(device: DeviceKind, asked: boolean): DeniedCopy {
+  const path =
+    device === 'mac'
+      ? 'System Settings → Privacy & Security → Microphone → Skjald'
+      : device === 'iphone' || device === 'ipad'
+        ? 'Settings → Skjald → Microphone'
+        : 'Your system settings, under Privacy → Microphone → Skjald';
+  const action: DeniedCopy['action'] = !asked
+    ? { kind: 'ask', label: 'Allow microphone' }
+    : device === 'mac'
+      ? { kind: 'open-settings', label: 'Open System Settings' }
+      : { kind: 'recheck', label: 'Check again' };
+  return {
+    title: 'Skjald cannot hear anything.',
+    body: 'Microphone access is off, so there is nothing for Skjald to record. Everything else — saved sessions, search, export — still works.',
+    pathLabel: 'Where to turn it on',
+    path,
+    action,
+    skip: 'Continue without recording',
+  };
+}
+
+// --- Models -----------------------------------------------------------------------------
+
+export type TranscriptProvider = 'parakeet' | 'localWhisper';
+
+export interface EngineOption {
+  provider: TranscriptProvider;
+  model: string;
+  name: string;
+  description: string;
+  sizeMb: number;
+}
+
+/** The speech models onboarding offers; the system's recommendation is one of them. */
+export const ENGINE_OPTIONS: readonly EngineOption[] = [
+  {
+    provider: 'localWhisper',
+    model: DEFAULT_WHISPER_MODEL,
+    name: 'Whisper large-v3-turbo',
+    description: 'The most accurate transcription available, running fully on this device.',
+    sizeMb: 1600,
+  },
+  {
+    provider: 'parakeet',
+    model: DEFAULT_PARAKEET_MODEL,
+    name: 'Parakeet',
+    description: 'Fast, real-time transcription that runs well on any hardware, including CPU-only machines.',
+    sizeMb: 670,
+  },
+  {
+    provider: 'localWhisper',
+    model: 'large-v3',
+    name: 'Whisper large-v3',
+    description: 'Full precision, highest possible accuracy. Slower and larger than the default.',
+    sizeMb: 2900,
+  },
+  {
+    provider: 'localWhisper',
+    model: 'medium-q5_0',
+    name: 'Whisper medium',
+    description: 'Balanced accuracy and speed, with a smaller download.',
+    sizeMb: 514,
+  },
+  {
+    provider: 'localWhisper',
+    model: 'small',
+    name: 'Whisper small',
+    description: 'The fastest local option, with good quality for quick transcription.',
+    sizeMb: 466,
+  },
+];
+
+export interface SummaryOption {
+  model: string;
+  name: string;
+  description: string;
+  sizeMb: number;
+}
+
+const SUMMARY_MODELS: readonly Omit<SummaryOption, 'sizeMb'>[] = [
+  { model: 'qwen3.5:4b', name: 'Qwen 3.5 4B', description: 'High quality. The best local option in the current lineup.' },
+  { model: 'qwen3.5:2b', name: 'Qwen 3.5 2B', description: 'Balanced. Higher quality with modest requirements.' },
+  { model: 'gemma3:4b', name: 'Gemma 3 4B', description: 'A good quality and speed trade-off. Needs about 3.5 GB of RAM.' },
+  { model: 'gemma3:1b', name: 'Gemma 3 1B', description: 'The fastest. Runs on any hardware with about 1 GB of RAM.' },
+];
+
+/** The language models onboarding offers for outcomes. */
+export const SUMMARY_OPTIONS: readonly SummaryOption[] = SUMMARY_MODELS.map((option) => ({
+  ...option,
+  sizeMb: getSummaryModelSizeMb(option.model),
+}));
+
+/** The option for what is selected; a model this list does not know still gets a row. */
+export function engineOption(provider: TranscriptProvider, model: string): EngineOption {
+  const found = ENGINE_OPTIONS.find((option) => option.provider === provider && option.model === model);
+  if (found) return found;
+  const fallback = ENGINE_OPTIONS.find((option) => option.provider === provider) ?? ENGINE_OPTIONS[0];
+  return { ...fallback, model, name: model };
+}
+
+export function summaryOption(model: string): SummaryOption {
+  return SUMMARY_OPTIONS.find((option) => option.model === model) ?? { model, name: model, description: '', sizeMb: getSummaryModelSizeMb(model) };
+}
+
+/** Picker values carry the provider too: two providers can share a model name. */
+export function engineValue(option: Pick<EngineOption, 'provider' | 'model'>): string {
+  return `${option.provider}::${option.model}`;
+}
+
+export function parseEngineValue(value: string): { provider: TranscriptProvider; model: string } | null {
+  const [provider, ...rest] = value.split('::');
+  const model = rest.join('::');
+  if ((provider !== 'parakeet' && provider !== 'localWhisper') || !model) return null;
+  return { provider, model };
+}
+
+/** "670 MB" under a gigabyte, else "2.3 GB". Zero (unknown) is an empty string. */
+export function formatMb(mb: number): string {
+  if (mb <= 0) return '';
+  if (mb < 1000) return `${Math.round(mb)} MB`;
+  return `${(mb / 1000).toFixed(1)} GB`;
+}
+
+// --- Install ----------------------------------------------------------------------------
+
+/** Where one model stands. `skipped` is an outcome model the person chose to set up later. */
+export type PartStatus = 'idle' | 'downloading' | 'ready' | 'failed' | 'skipped';
+
+export type InstallPhase = 'idle' | 'downloading' | 'speech-ready' | 'ready' | 'failed';
+
+export interface InstallState {
+  /** The person pressed Download (or downloads were already running when the screen opened). */
+  started: boolean;
+  speech: PartStatus;
+  outcome: PartStatus;
+}
+
+/**
+ * The screen's phase. Skjald opens once the speech model is in; the language model may still
+ * be arriving then (`speech-ready`). A failed outcome model never blocks: it is retried from
+ * its own row or set up later in Settings.
+ */
+export function installPhase({ started, speech, outcome }: InstallState): InstallPhase {
+  if (speech === 'failed') return 'failed';
+  if (speech === 'ready') return outcome === 'ready' || outcome === 'skipped' ? 'ready' : 'speech-ready';
+  return started ? 'downloading' : 'idle';
+}
+
+export function installTitle(phase: InstallPhase): string {
+  switch (phase) {
+    case 'idle':
+      return 'One download, then never again.';
+    case 'downloading':
+    case 'speech-ready':
+      return 'Fetching the models.';
+    case 'failed':
+      return 'The download stopped.';
+    case 'ready':
+      return 'Ready, and offline from here.';
+  }
+}
+
+export function installBody(phase: InstallPhase, device: DeviceKind, totalMb: number, outcome: PartStatus): string {
+  const name = firstRunDeviceName(device);
+  const withOutcome = outcome !== 'skipped';
+  switch (phase) {
+    case 'idle': {
+      const size = formatMb(totalMb);
+      const models = withOutcome ? 'a speech model and a small language model' : 'a speech model';
+      const tail = size ? ` About ${size} once, and no network after that.` : ' After that it needs no network.';
+      return `Skjald needs ${models} on this ${name}.${tail}`;
+    }
+    case 'downloading':
+      return withOutcome
+        ? 'Skjald opens the moment the speech model is in place. The language model keeps downloading in the background.'
+        : 'Skjald opens the moment the speech model is in place.';
+    case 'speech-ready':
+      return outcome === 'failed'
+        ? 'The speech model is in place, so you can open Skjald now. The language model did not finish; try it again below or set it up later in Settings.'
+        : 'The speech model is in place, so you can open Skjald now. The language model keeps downloading in the background.';
+    case 'failed':
+      return 'The speech model did not finish downloading. Check the connection and try again.';
+    case 'ready':
+      return withOutcome
+        ? `Both models live on this ${name} now. Turn the network off for good if you like; transcription and outcomes do not need it.`
+        : `The speech model lives on this ${name} now. Turn the network off for good if you like; transcription does not need it.`;
+  }
+}
+
+export function installStage(phase: InstallPhase): string {
+  switch (phase) {
+    case 'idle':
+      return 'Not started';
+    case 'downloading':
+      return 'Downloading';
+    case 'speech-ready':
+      return 'Speech model ready';
+    case 'failed':
+      return 'Stopped';
+    case 'ready':
+      return 'On this device';
+  }
+}
+
+export interface InstallPart {
+  mb: number;
+  /** 0 to 100 as the core reports it. */
+  percent: number;
+  status: PartStatus;
+}
+
+const clampPercent = (value: number) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+
+/** Megabytes fetched so far, from each model's share; a ready model counts in full. */
+export function downloadedMb(parts: readonly InstallPart[]): number {
+  return parts.reduce((sum, part) => {
+    if (part.status === 'skipped') return sum;
+    return sum + (part.mb * (part.status === 'ready' ? 100 : clampPercent(part.percent))) / 100;
+  }, 0);
+}
+
+export function totalMb(parts: readonly InstallPart[]): number {
+  return parts.reduce((sum, part) => (part.status === 'skipped' ? sum : sum + part.mb), 0);
+}
+
+/** One percentage for the bar: the models weighted by size. */
+export function overallPercent(parts: readonly InstallPart[]): number {
+  const total = totalMb(parts);
+  if (total <= 0) return 0;
+  return Math.round((downloadedMb(parts) / total) * 100);
+}
+
+export function installSize(phase: InstallPhase, parts: readonly InstallPart[]): string {
+  const total = formatMb(totalMb(parts));
+  switch (phase) {
+    case 'idle':
+      return total;
+    case 'ready':
+      return total ? `${total} on disk` : '';
+    default:
+      return total ? `${formatMb(downloadedMb(parts)) || '0 MB'} of ${total}` : '';
+  }
+}
+
+export interface InstallButton {
+  label: string;
+  action: 'start' | 'wait' | 'open' | 'retry';
+}
+
+export function installButton(phase: InstallPhase, percent: number): InstallButton {
+  switch (phase) {
+    case 'idle':
+      return { label: 'Download and continue', action: 'start' };
+    case 'downloading':
+      return { label: `Downloading · ${clampPercent(percent)}%`, action: 'wait' };
+    case 'failed':
+      return { label: 'Try again', action: 'retry' };
+    case 'speech-ready':
+    case 'ready':
+      return { label: 'Open Skjald', action: 'open' };
+  }
+}
+
+/** The right-hand label of a model's row. */
+export function partLabel(kind: 'speech' | 'outcome', part: InstallPart): string {
+  switch (part.status) {
+    case 'ready':
+      return 'Ready';
+    case 'failed':
+      return 'Failed';
+    case 'skipped':
+      return 'Set up later';
+    case 'downloading': {
+      const of = formatMb(part.mb);
+      return of ? `${formatMb(downloadedMb([part])) || '0 MB'} / ${of}` : `${Math.round(clampPercent(part.percent))}%`;
+    }
+    case 'idle':
+      return kind === 'speech' ? 'Required to record' : 'Required for summaries';
+  }
+}
+
+// --- Empty Home -------------------------------------------------------------------------
+
+export const EMPTY_HOME = {
+  eyebrow: 'No sessions yet',
+  title: 'Your first meeting starts here.',
+  importLabel: 'Import an audio file',
+} as const;
+
+/**
+ * Under the title of an empty Home. The Mac drops files on the window; iPhone and iPad pick
+ * them from Files. The iPhone has one column, so its timeline is "here", not "on the left".
+ */
+export function emptyHomeBody(device: DeviceKind): string {
+  const bring = device === 'mac' || device === 'other' ? 'drop an audio file on this window' : 'import an audio file from Files';
+  const where = device === 'iphone' ? 'here' : 'in the timeline on the left';
+  return `Press Record when a meeting starts, or ${bring}. Sessions appear ${where}, newest first.`;
+}

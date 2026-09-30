@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Upload,
-  Globe,
+  Download,
   Loader2,
   AlertCircle,
   CheckCircle2,
   X,
-  Cpu,
   FileAudio,
-  Clock,
-  HardDrive,
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
@@ -38,6 +34,7 @@ import { useSidebar } from '../Sidebar/SidebarProvider';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import { deviceWordNow } from '@/hooks/usePlatform';
+import { getAudioFormatsDotList } from '@/constants/audioFormats';
 
 
 interface ImportAudioDialogProps {
@@ -57,6 +54,18 @@ function formatDuration(seconds: number): string {
   }
   return `${minutes}:${secs.toString().padStart(2, '0')}`;
 }
+
+/** The core's raw stage keys, said the way the design handoff says them. */
+const STAGE_LABELS: Record<string, string> = {
+  copying: 'Copying the file',
+  decoding: 'Decoding audio',
+  resampling: 'Decoding audio',
+  vad: 'Transcribing on device',
+  transcribing: 'Transcribing on device',
+  saving: 'Saving the session',
+};
+
+const EYEBROW = 'font-mono text-eyebrow uppercase text-ink-muted';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -228,35 +237,30 @@ export function ImportAudioDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[520px] rounded-dialog border-[0.5px] border-ink/[0.18] bg-paper/[0.94] p-[26px] shadow-[0_30px_80px_rgba(32,31,27,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]"
+        className="max-w-[520px] rounded-sheet"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-[19px] font-bold tracking-[-0.025em] text-ink">
-            {isProcessing ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin text-accent" />
-                Importing audio
-              </>
-            ) : error ? (
-              <>
-                <AlertCircle className="h-5 w-5 text-red-600" />
-                Import failed
-              </>
-            ) : status === 'complete' ? (
-              <>
-                <CheckCircle2 className="h-5 w-5 text-green-600" />
-                Import complete
-              </>
-            ) : (
-              <>
-                <Upload className="h-5 w-5 text-ink" />
-                Import audio file
-              </>
-            )}
+          <DialogTitle className="flex items-center gap-2.5 text-[19px]">
+            <span
+              className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${
+                error ? 'bg-signal/10 text-signal' : 'bg-ink text-paper'
+              }`}
+            >
+              {isProcessing ? (
+                <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
+              ) : error ? (
+                <AlertCircle aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
+              ) : status === 'complete' ? (
+                <CheckCircle2 aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
+              ) : (
+                <Download aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
+              )}
+            </span>
+            {isProcessing ? 'Importing audio' : error ? 'Import failed' : status === 'complete' ? 'Import complete' : 'Import audio file'}
           </DialogTitle>
-          <DialogDescription className="text-[14px] leading-normal text-ink-secondary">
+          <DialogDescription className="text-pretty">
             {isProcessing
               ? `Transcribing on this ${deviceWordNow()}. You can keep working; this window can be cancelled.`
               : error
@@ -270,124 +274,88 @@ export function ImportAudioDialog({
           {!isProcessing && !error && (
             <>
               {fileInfo ? (
-                <div className="bg-muted rounded-lg p-4 space-y-3">
+                <div className="space-y-1 rounded-card border-[0.5px] border-ink/[0.14] bg-surface/70 p-4">
                   <div className="flex items-start gap-3">
-                    <FileAudio className="h-8 w-8 text-accent flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-foreground truncate">{fileInfo.filename}</p>
-                      <div className="flex items-center gap-4 text-sm text-muted-foreground mt-1">
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3.5 w-3.5" />
-                          {formatDuration(fileInfo.duration_seconds)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <HardDrive className="h-3.5 w-3.5" />
-                          {formatFileSize(fileInfo.size_bytes)}
-                        </span>
-                        <span className="text-accent font-medium">{fileInfo.format}</span>
-                      </div>
+                    <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-icon bg-accent-soft text-accent">
+                      <FileAudio aria-hidden className="h-[17px] w-[17px]" strokeWidth={1.8} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14.5px] font-semibold text-ink">{fileInfo.filename}</p>
+                      <p className="mt-1 font-mono text-meta uppercase text-ink-muted">
+                        {[formatDuration(fileInfo.duration_seconds), formatFileSize(fileInfo.size_bytes), fileInfo.format].join(' · ')}
+                      </p>
                     </div>
+                    <Button variant="outline" size="sm" onClick={handleSelectFile} className="shrink-0">
+                      Change
+                    </Button>
                   </div>
 
                   {/* Editable title */}
-                  <div className="space-y-1">
-                    <label className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted">Meeting title</label>
+                  <div className="space-y-1.5 pt-3">
+                    <label htmlFor="import-title" className={EYEBROW}>Meeting title</label>
                     <Input
+                      id="import-title"
                       value={title}
                       onChange={(e) => {
                         setTitle(e.target.value);
                         setTitleModifiedByUser(true);
                       }}
                       placeholder="Name this meeting"
+                      className="h-11 rounded-[11px] border-[0.5px] border-ink/[0.16] bg-paper/80 text-[14.5px] shadow-none"
                     />
                   </div>
-
-                  <Button variant="outline" size="sm" onClick={handleSelectFile} className="w-full">
-                    Change
-                  </Button>
                 </div>
               ) : (
-                <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
-                  <FileAudio className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <Button onClick={handleSelectFile} disabled={status === 'validating'}>
+                <div className="rounded-card border-[1.5px] border-dashed border-line-strong bg-paper/50 px-5 py-8 text-center">
+                  <FileAudio aria-hidden className="mx-auto h-10 w-10 text-ink-muted" strokeWidth={1.4} />
+                  <Button onClick={handleSelectFile} disabled={status === 'validating'} className="mt-3.5">
                     {status === 'validating' ? (
                       <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        <Loader2 className="h-4 w-4 animate-spin" />
                         Validating...
                       </>
                     ) : (
                       <>
-                        <Upload className="h-4 w-4 mr-2" />
+                        <Download className="h-4 w-4" />
                         Select audio file
                       </>
                     )}
                   </Button>
-                  <p className="text-sm text-muted-foreground mt-2">MP4, WAV, MP3, FLAC, OGG, MKV, WebM, WMA</p>
+                  <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
+                    {getAudioFormatsDotList()}
+                  </p>
                 </div>
               )}
 
               {/* Advanced options (collapsible) */}
               {fileInfo && (
-                <div className="border rounded-lg">
+                <div className="overflow-hidden rounded-card border-[0.5px] border-ink/[0.14] bg-paper/50">
                   <button
+                    type="button"
                     onClick={() => setShowAdvanced(!showAdvanced)}
-                    className="w-full flex items-center justify-between p-3 text-sm font-medium text-muted-foreground hover:bg-muted"
+                    aria-expanded={showAdvanced}
+                    className="flex min-h-11 w-full items-center justify-between px-4 py-2 text-[13.5px] font-semibold text-ink-secondary transition-colors hover:bg-surface/80"
                   >
                     <span>Advanced options</span>
                     {showAdvanced ? (
-                      <ChevronUp className="h-4 w-4" />
+                      <ChevronUp aria-hidden className="h-4 w-4" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown aria-hidden className="h-4 w-4" />
                     )}
                   </button>
 
                   {showAdvanced && (
-                    <div className="p-3 pt-0 space-y-4 border-t">
-                      {/* Language selector */}
-                      {!isParakeetModel ? (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <Globe className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm font-medium">Language</span>
-                          </div>
-                          <Select value={selectedLang} onValueChange={setSelectedLang}>
-                            <SelectTrigger className="w-full">
-                              <SelectValue placeholder="Select language" />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-60">
-                              {LANGUAGES.map((lang) => (
-                                <SelectItem key={lang.code} value={lang.code}>
-                                  {lang.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <Globe className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm font-medium">Language</span>
-                          </div>
-                          <p className="text-xs text-muted-foreground">
-                            Language selection isn't supported for Parakeet. It always detects automatically.
-                          </p>
-                        </div>
-                      )}
-
+                    <div className="space-y-4 border-t border-hairline px-4 pb-4 pt-3.5">
                       {/* Model selector */}
                       {availableModels.length > 0 && (
                         <div className="space-y-2">
-                          <div className="flex items-center gap-2">
-                            <Cpu className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm font-medium">Model</span>
-                          </div>
+                          <span className={EYEBROW}>Model</span>
                           <Select
                             value={selectedModelKey}
                             onValueChange={setSelectedModelKey}
                             disabled={loadingModels}
                           >
-                            <SelectTrigger className="w-full">
+                            <SelectTrigger className="h-11 w-full rounded-[11px]">
                               <SelectValue placeholder={loadingModels ? 'Loading models...' : 'Select model'} />
                             </SelectTrigger>
                             <SelectContent>
@@ -403,6 +371,29 @@ export function ImportAudioDialog({
                           </Select>
                         </div>
                       )}
+
+                      {/* Language selector */}
+                      <div className="space-y-2">
+                        <span className={EYEBROW}>Language</span>
+                        {!isParakeetModel ? (
+                          <Select value={selectedLang} onValueChange={setSelectedLang}>
+                            <SelectTrigger className="h-11 w-full rounded-[11px]">
+                              <SelectValue placeholder="Select language" />
+                            </SelectTrigger>
+                            <SelectContent className="max-h-60">
+                              {LANGUAGES.map((lang) => (
+                                <SelectItem key={lang.code} value={lang.code}>
+                                  {lang.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <p className="text-pretty text-[12.5px] leading-[1.45] text-ink-secondary">
+                            Language selection isn't supported for Parakeet. It always detects automatically.
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -412,27 +403,32 @@ export function ImportAudioDialog({
 
           {/* Progress display */}
           {isProcessing && progress && (
-            <div className="space-y-2">
-              <div className="relative">
-                <div className="w-full bg-muted rounded-full h-3">
-                  <div
-                    className="bg-accent h-3 rounded-full transition-all duration-300 ease-out"
-                    style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
-                  />
-                </div>
-                <div className="flex justify-between text-xs text-muted-foreground mt-1">
-                  <span>{progress.stage}</span>
-                  <span>{Math.round(progress.progress_percentage)}%</span>
-                </div>
+            <div>
+              <div
+                role="progressbar"
+                aria-label="Import progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(Math.min(progress.progress_percentage, 100))}
+                className="h-2.5 w-full overflow-hidden rounded-full bg-hairline"
+              >
+                <div
+                  className="h-full rounded-full bg-accent transition-[width] duration-[400ms] ease-out"
+                  style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
+                />
               </div>
-              <p className="text-sm text-muted-foreground text-center">{progress.message}</p>
+              <div className="mt-2 flex items-baseline justify-between font-mono text-eyebrow uppercase tracking-[0.08em] text-ink-muted">
+                <span>{STAGE_LABELS[progress.stage] ?? progress.stage}</span>
+                <span>{Math.round(progress.progress_percentage)}%</span>
+              </div>
+              <p className="mt-3.5 text-pretty font-serif text-[17px] leading-normal text-ink-secondary">{progress.message}</p>
             </div>
           )}
 
           {/* Error display */}
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-              <p className="text-sm text-red-800">{error}</p>
+            <div role="alert" className="rounded-[13px] border border-signal/[0.28] bg-signal/5 px-3.5 py-3">
+              <p className="text-[13.5px] leading-[1.45] text-ink">{error}</p>
             </div>
           )}
         </div>
@@ -443,18 +439,14 @@ export function ImportAudioDialog({
               <Button variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button
-                onClick={handleStartImport}
-                className="bg-ink text-paper hover:bg-ink/90"
-                disabled={!fileInfo}
-              >
+              <Button onClick={handleStartImport} disabled={!fileInfo}>
                 {fileInfo ? 'Import and transcribe' : 'Choose a file first'}
               </Button>
             </>
           )}
           {isProcessing && (
             <Button variant="outline" onClick={handleCancel}>
-              <X className="h-4 w-4 mr-2" />
+              <X aria-hidden className="h-4 w-4" />
               Cancel import
             </Button>
           )}
