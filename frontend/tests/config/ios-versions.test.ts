@@ -13,9 +13,18 @@ const projectYml = read('frontend/src-tauri/gen/apple/project.yml');
 
 describe('iOS project versions', () => {
   test('the app and the Live Activity extension carry the tauri.conf.json version', () => {
-    const versions = [...projectYml.matchAll(/CFBundle(?:ShortVersionString|Version):\s*"?([\d.]+)"?/g)].map((m) => m[1]);
-    expect(versions.length).toBe(4);
-    for (const version of versions) expect(version).toBe(appVersion);
+    const shorts = [...projectYml.matchAll(/CFBundleShortVersionString:\s*"?([\d.]+)"?/g)].map((m) => m[1]);
+    expect(shorts.length).toBe(2);
+    for (const version of shorts) expect(version).toBe(appVersion);
+  });
+
+  // App Store Connect wants CFBundleVersion to rise on every upload, and ITMS-90473 wants the
+  // extension's to equal the app's. It is an integer build number, separate from the version.
+  test('the app and the extension share one integer build number', () => {
+    const builds = [...projectYml.matchAll(/CFBundleVersion:\s*"?([^"\s]+)"?/g)].map((m) => m[1]);
+    expect(builds.length).toBe(2);
+    expect(builds[0]).toBe(builds[1]);
+    expect(builds[0]).toMatch(/^\d+$/);
   });
 
   test('the deployment target agrees across project.yml, tauri.ios.conf.json and CI', () => {

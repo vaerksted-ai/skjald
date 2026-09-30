@@ -76,7 +76,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "0.4.1"
+        CFBundleVersion: "1"
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
     scheme:
@@ -236,7 +236,7 @@ targets:
         # Must equal the app's version above (skjald_iOS info), or the App Store rejects
         # the upload (ITMS-90473). Bump both together with tauri.conf.json.
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "0.4.1"
+        CFBundleVersion: "1"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

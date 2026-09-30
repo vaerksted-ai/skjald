@@ -37,6 +37,8 @@
       multi-tenant) - see calendar/oauth.rs's `ios_client_id`/`ios_callback_scheme` and
       frontend/src-tauri/ios-secrets.env for where that actually lives.
     -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
