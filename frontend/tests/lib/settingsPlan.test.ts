@@ -6,6 +6,7 @@ import {
   PAYWALL_CLOUD_ROWS,
   PAYWALL_FREE_ROWS,
   capCopy,
+  cancelAction,
   cloudOfferLine,
   costOfExtraWords,
   formatCycleDay,
@@ -14,11 +15,18 @@ import {
   formatWordsShort,
   hoursEstimate,
   nextCycleStart,
+  CLOUD_NOT_AVAILABLE_NOTE,
+  PAYWALL_LEGAL_LINKS,
   paywallEyebrow,
   paywallFootnote,
   planCards,
   planDescription,
+  priceLabel,
+  pricePerMonth,
+  purchaseNotice,
   renewalLine,
+  restoreNotice,
+  subscriptionDisclosure,
   wordsMeterCopy,
 } from '../../src/components/settings/plan';
 import { FREE_PLAN, planServiceFor, type PlanState } from '../../src/services/planService';
@@ -30,6 +38,7 @@ const cloud = (over: Partial<PlanState> = {}): PlanState => ({
   capAtLimit: true,
   wordsUsedThisCycle: 14_200,
   renewsOn: '2026-10-01',
+  autoRenews: true,
   ...over,
 });
 
@@ -39,13 +48,13 @@ describe('flag off is inert', () => {
 
   test('the Plan page shows the Free card and no Cloud card, whatever the plan is', () => {
     expect(planCards(off, null)).toEqual(['your-plan']);
-    expect(planCards(off, 'free')).toEqual(['your-plan']);
-    expect(planCards(off, 'cloud')).toEqual(['your-plan']);
+    expect(planCards(off, FREE_PLAN)).toEqual(['your-plan']);
+    expect(planCards(off, cloud())).toEqual(['your-plan']);
   });
 
   test('there is no plan service to reach', () => {
-    expect(planServiceFor(off)).toBeNull();
-    expect(planServiceFor(on)).not.toBeNull();
+    expect(planServiceFor(off, { device: 'ipad', native: true })).toBeNull();
+    expect(planServiceFor(on, { device: 'ipad', native: true })).not.toBeNull();
   });
 
   test('the Plan row in the list stays on Free', () => {
@@ -58,11 +67,16 @@ describe('planCards with Skjald Cloud on', () => {
   const on = { skjaldCloud: true };
 
   test('Free adds the optional Cloud card', () => {
-    expect(planCards(on, 'free')).toEqual(['your-plan', 'cloud-offer']);
+    expect(planCards(on, FREE_PLAN)).toEqual(['your-plan', 'cloud-offer']);
   });
 
   test('Cloud shows the plan, the meter, the switches and the limit', () => {
-    expect(planCards(on, 'cloud')).toEqual(['your-plan', 'this-month', 'use-the-cloud', 'at-the-limit']);
+    expect(planCards(on, cloud())).toEqual(['your-plan', 'this-month', 'use-the-cloud', 'at-the-limit']);
+  });
+
+  test('unknown usage drops the meter and the limit card, not a 0 meter', () => {
+    expect(planCards(on, cloud({ wordsUsedThisCycle: null }))).toEqual(['your-plan', 'use-the-cloud']);
+    expect(planCards(on, cloud({ wordsUsedThisCycle: 0 }))).toContain('this-month');
   });
 
   test('nothing is guessed before the service answers', () => {
@@ -79,6 +93,11 @@ describe('planDescription and the settings list', () => {
   test('Cloud shows the words used, as in the prototype', () => {
     expect(planDescription(cloud(), 'iPad')).toBe('Skjald Cloud · 14k of 100k words');
     expect(settingsGroups('ipad', cloud())[0].description).toBe('Skjald Cloud · 14k of 100k words');
+  });
+
+  test('Cloud with unknown usage names no count', () => {
+    expect(planDescription(cloud({ wordsUsedThisCycle: null }), 'iPhone')).toBe('Skjald Cloud');
+    expect(planDescription(cloud({ wordsUsedThisCycle: 0 }), 'iPhone')).toBe('Skjald Cloud · 0k of 100k words');
   });
 
   test('only the Plan row depends on the plan', () => {
@@ -183,8 +202,8 @@ describe('the limit row', () => {
 
 describe('plan copy', () => {
   test('renewal and offer lines', () => {
-    expect(renewalLine('2026-08-01')).toBe('39 kr a month · renews 1 August');
-    expect(cloudOfferLine()).toEqual({
+    expect(renewalLine('2026-08-01', true, '39 kr')).toBe('39 kr a month · renews 1 August');
+    expect(cloudOfferLine('39 kr')).toEqual({
       title: '39 kr a month',
       description: `100${NNBSP}000 words included, about 11 hours of meetings. Cancel any time.`,
     });
@@ -212,4 +231,93 @@ describe('plan copy', () => {
     expect(paywallEyebrow('sync')).toBe('Sync is part of Cloud');
     expect(paywallEyebrow('model')).toBe('The larger model is part of Cloud');
   });
+});
+
+describe("the price is the store's on the App Store and the prototype's elsewhere", () => {
+  test("through the App Store it is the store's string, or unknown", () => {
+    expect(priceLabel('app-store', { displayPrice: '$4.99' })).toBe('$4.99');
+    expect(priceLabel('app-store', null)).toBeNull();
+  });
+
+  test('the stand-in quotes 39 kr whatever an offer says', () => {
+    expect(priceLabel('local', null)).toBe('39 kr');
+    expect(priceLabel('local', { displayPrice: '$4.99' })).toBe('39 kr');
+  });
+
+  test("the store's price reaches every line that quotes one", () => {
+    const price = '39,00 kr.';
+    expect(pricePerMonth(price)).toBe('39,00 kr. a month');
+    expect(cloudOfferLine(price).title).toBe('39,00 kr. a month');
+    expect(renewalLine('2026-08-01', true, price)).toBe('39,00 kr. a month · renews 1 August');
+    expect(subscriptionDisclosure(price)[0]).toContain('39,00 kr. a month');
+  });
+
+  test('no price is never replaced by a made-up one', () => {
+    expect(pricePerMonth(null)).toBe('Price not available');
+    expect(cloudOfferLine(null).title).toBe('Price not available');
+    expect(renewalLine('2026-08-01', true, null)).not.toContain('kr');
+    expect(subscriptionDisclosure(null)[0]).not.toMatch(/\d/);
+  });
+});
+
+describe('a cancelled plan', () => {
+  test('says when it ends, and no price', () => {
+    expect(renewalLine('2026-08-01', false, '39 kr')).toBe('Cancelled · ends 1 August');
+    expect(renewalLine(null, false, '39 kr')).toBe('Cancelled · does not renew');
+  });
+});
+
+describe("Apple's subscription disclosure", () => {
+  const text = subscriptionDisclosure('39 kr').join(' ');
+
+  test('says what it is, when the Apple ID is charged, how it renews and where to cancel', () => {
+    expect(text).toContain('auto-renewing monthly subscription');
+    expect(text).toContain('charged to your Apple ID account when you confirm the purchase');
+    expect(text).toContain('renews automatically unless it is cancelled at least 24 hours before the end of the current period');
+    expect(text).toContain('Settings > Apple ID > Subscriptions');
+  });
+
+  test('the paywall links the Terms of Use and the Privacy Policy, still placeholders', () => {
+    expect(PAYWALL_LEGAL_LINKS.map((l) => l.label)).toEqual(['Terms of Use', 'Privacy Policy']);
+    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url).toContain('.invalid/TODO');
+  });
+});
+
+describe('purchase and restore notices', () => {
+  test('backing out and starting say nothing', () => {
+    expect(purchaseNotice('cancelled')).toBeNull();
+    expect(purchaseNotice('started')).toBeNull();
+  });
+
+  test('Ask to Buy waits for approval', () => {
+    expect(purchaseNotice('pending')).toContain('Waiting for approval');
+  });
+
+  test('an unverified purchase and a failure each say so plainly', () => {
+    expect(purchaseNotice('unverified')).toContain('could not confirm');
+    expect(purchaseNotice('failed')).toContain('Something went wrong');
+  });
+
+  test('restore says what it found', () => {
+    expect(restoreNotice('cloud', 'iPad')).toBe('Skjald Cloud is active on this iPad.');
+    expect(restoreNotice('free', 'iPad')).toBe('No Skjald Cloud subscription was found for this Apple ID.');
+    expect(restoreNotice('failed', 'iPad')).toContain('Could not reach the App Store');
+  });
+});
+
+describe('cancelling', () => {
+  test('the stand-in cancels in the app', () => {
+    expect(cancelAction('local', true)).toEqual({ label: 'Cancel plan', note: null });
+  });
+
+  test("through the App Store it opens Apple's management and says so", () => {
+    const action = cancelAction('app-store', true);
+    expect(action.label).toBe('Cancel plan');
+    expect(action.note).toContain('managed with Apple');
+    expect(cancelAction('app-store', false).label).toBe('Manage');
+  });
+});
+
+test('the honest line about what does not exist yet', () => {
+  expect(CLOUD_NOT_AVAILABLE_NOTE).toBe('Sync and the larger model are not available yet.');
 });

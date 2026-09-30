@@ -7,7 +7,17 @@ import { usePaywall, usePlan } from '../plan/PlanProvider';
 import { ButtonRow, SettingsCard, SettingsRow, SwitchRow, ValueRow, MeterRow } from '../rows';
 import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
-import { capCopy, cloudOfferLine, planCards, renewalLine, wordsMeterCopy, type PlanCardId } from '../plan';
+import {
+  CLOUD_NOT_AVAILABLE_NOTE,
+  cancelAction,
+  capCopy,
+  cloudOfferLine,
+  planCards,
+  renewalLine,
+  restoreNotice,
+  wordsMeterCopy,
+  type PlanCardId,
+} from '../plan';
 
 /**
  * Settings > Plan. Everything is free on the device: unlimited recording,
@@ -25,27 +35,61 @@ import { capCopy, cloudOfferLine, planCards, renewalLine, wordsMeterCopy, type P
  *     "Cancel plan"), "This month" (Words used MeterRow), "Use the cloud for"
  *     (Sync between devices, The larger model) and "At the limit" ("Stop at
  *     100 000 words", on by default).
+ * - Through the App Store (iPhone and iPad; the price is the store's, never a
+ *   hard-coded one): "Your plan" also has "Restore purchases" (App Review
+ *   requires it), "Cancel plan" opens Apple's subscription management, and
+ *   there is no meter and no "At the limit" card, because nothing measures
+ *   words. One line says sync and the larger model are not available yet.
  */
 export function PlanPage() {
   const { device } = useSettingsNav();
-  const { plan, cancelCloud, setFeature, setCapAtLimit } = usePlan();
+  const { plan, billing, price, cancelCloud, restorePurchases, setFeature, setCapAtLimit } = usePlan();
   const paywall = usePaywall();
   const [cancelling, setCancelling] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<string | null>(null);
   const deviceName = settingsDeviceName(device);
-  const cards = planCards(SETTINGS_FLAGS, plan?.plan ?? null);
+  const cards = planCards(SETTINGS_FLAGS, plan);
+  const appStore = billing === 'app-store';
+
+  const restore = async () => {
+    if (!restorePurchases) return;
+    setRestoring(true);
+    setRestoreResult(null);
+    setRestoreResult(restoreNotice(await restorePurchases(), deviceName));
+    setRestoring(false);
+  };
+
+  const restoreRow = restorePurchases && (
+    <ButtonRow
+      key="restore"
+      title="Restore purchases"
+      description={restoreResult ?? 'Subscribed with this Apple ID on another device? Get Skjald Cloud back here.'}
+      actionLabel={restoring ? 'Restoring…' : 'Restore'}
+      disabled={restoring}
+      onAction={() => void restore()}
+    />
+  );
 
   const card = (id: PlanCardId) => {
     switch (id) {
       case 'your-plan':
-        if (plan?.plan === 'cloud') {
+        if (plan?.plan === 'cloud' && billing) {
+          const cancel = cancelAction(billing, plan.autoRenews);
           return (
             <SettingsCard key={id} title="Your plan">
               <ButtonRow
                 title="Skjald Cloud"
-                description={renewalLine(plan.renewsOn)}
-                actionLabel="Cancel plan"
-                onAction={() => setCancelling(true)}
+                description={
+                  <>
+                    {renewalLine(plan.renewsOn, plan.autoRenews, price)}
+                    {cancel.note && <span className="mt-1 block">{cancel.note}</span>}
+                  </>
+                }
+                actionLabel={cancel.label}
+                onAction={() => (appStore ? void cancelCloud() : setCancelling(true))}
               />
+              {restoreRow}
             </SettingsCard>
           );
         }
@@ -56,10 +100,11 @@ export function PlanPage() {
               description={`Recording, transcription and outcomes on this ${deviceName}. Unlimited, no account.`}
               value="Current plan"
             />
+            {restoreRow}
           </SettingsCard>
         );
       case 'cloud-offer': {
-        const offer = cloudOfferLine();
+        const offer = cloudOfferLine(price);
         return (
           <SettingsCard
             key={id}
@@ -71,6 +116,7 @@ export function PlanPage() {
               description="Transcripts and outcomes, encrypted and stored in the EU. Audio stays on the device."
             />
             <SettingsRow title="A larger model for hard audio" description="Better with crosstalk, accents and noisy rooms." />
+            {appStore && <SettingsRow description={CLOUD_NOT_AVAILABLE_NOTE} />}
             <ButtonRow
               title={offer.title}
               description={offer.description}
@@ -82,6 +128,7 @@ export function PlanPage() {
       }
       case 'this-month': {
         if (plan?.plan !== 'cloud') return null;
+        if (plan.wordsUsedThisCycle === null) return null;
         const meter = wordsMeterCopy(plan.wordsUsedThisCycle, plan.capAtLimit, plan.renewsOn, deviceName);
         return (
           <SettingsCard key={id} title="This month">
@@ -111,6 +158,7 @@ export function PlanPage() {
               checked={plan.features.model}
               onCheckedChange={(on) => void setFeature('model', on)}
             />
+            {appStore && <SettingsRow description={CLOUD_NOT_AVAILABLE_NOTE} />}
           </SettingsCard>
         );
       case 'at-the-limit': {
@@ -134,7 +182,7 @@ export function PlanPage() {
     <>
       {SETTINGS_FLAGS.skjaldCloud && <PlanPreviewLabel className="mb-3" />}
       {cards.map(card)}
-      {SETTINGS_FLAGS.skjaldCloud && (
+      {SETTINGS_FLAGS.skjaldCloud && !appStore && (
         <ConfirmDialog
           open={cancelling}
           onOpenChange={setCancelling}

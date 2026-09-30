@@ -1,4 +1,4 @@
-import type { CloudFeature, PlanKind, PlanState } from '@/services/planService';
+import type { BillingKind, CloudFeature, CloudOffer, PlanKind, PlanState, StartOutcome } from '@/services/planService';
 import type { SettingsFlags } from './model';
 
 /**
@@ -95,6 +95,8 @@ export function nextCycleStart(from: Date): string {
  */
 export function planDescription(plan: PlanState | null, deviceName: string): string {
   if (plan?.plan !== 'cloud') return `Free · on this ${deviceName}`;
+  // Nothing measures the words on the App Store service: no count, not "0k".
+  if (plan.wordsUsedThisCycle === null) return 'Skjald Cloud';
   return `Skjald Cloud · ${formatWordsShort(plan.wordsUsedThisCycle)} of ${formatWordsShort(CLOUD_WORDS_INCLUDED)} words`;
 }
 
@@ -104,13 +106,17 @@ export type PlanCardId = 'your-plan' | 'cloud-offer' | 'this-month' | 'use-the-c
  * The cards Settings > Plan shows. With Skjald Cloud off that is the Free card
  * and nothing else, whatever `plan` says: no Cloud copy exists on the page.
  * `plan` is null until the service has answered, and nothing is guessed then.
+ * When nothing measures usage (`wordsUsedThisCycle` is null) there is no
+ * "This month" meter and no "At the limit" card: both talk about a count that
+ * does not exist.
  */
-export function planCards(flags: Pick<SettingsFlags, 'skjaldCloud'>, plan: PlanKind | null): PlanCardId[] {
+export function planCards(flags: Pick<SettingsFlags, 'skjaldCloud'>, plan: PlanState | null): PlanCardId[] {
   if (!flags.skjaldCloud) return ['your-plan'];
   if (plan === null) return [];
-  return plan === 'cloud'
-    ? ['your-plan', 'this-month', 'use-the-cloud', 'at-the-limit']
-    : ['your-plan', 'cloud-offer'];
+  if (plan.plan !== 'cloud') return ['your-plan', 'cloud-offer'];
+  return plan.wordsUsedThisCycle === null
+    ? ['your-plan', 'use-the-cloud']
+    : ['your-plan', 'this-month', 'use-the-cloud', 'at-the-limit'];
 }
 
 export interface WordsMeterCopy {
@@ -158,16 +164,34 @@ export function capCopy(
   };
 }
 
-/** The line under "Your plan" once on Cloud: "39 kr a month · renews 1 August". */
-export function renewalLine(renewsOn: string | null): string {
+/**
+ * The price to quote, or null when it is not known. Through the App Store it is
+ * the store's own localized string and nothing else (Apple's rule), so null
+ * until the store has answered; the stand-in quotes the prototype's 39 kr.
+ */
+export function priceLabel(billing: BillingKind, offer: CloudOffer | null): string | null {
+  return billing === 'app-store' ? (offer?.displayPrice ?? null) : formatKr(CLOUD_PRICE_KR);
+}
+
+/** "39 kr a month", or what stands in for it while the store's price is unknown. */
+export function pricePerMonth(price: string | null): string {
+  return price ? `${price} a month` : 'Price not available';
+}
+
+/**
+ * The line under "Your plan" once on Cloud: "39 kr a month · renews 1 August",
+ * or, once cancelled, "Ends 1 August" (the plan runs to the end of the paid month).
+ */
+export function renewalLine(renewsOn: string | null, autoRenews: boolean, price: string | null): string {
   const day = renewsOn ? formatCycleDay(renewsOn) : '';
-  return `${formatKr(CLOUD_PRICE_KR)} a month${day ? ` · renews ${day}` : ''}`;
+  if (!autoRenews) return day ? `Cancelled · ends ${day}` : 'Cancelled · does not renew';
+  return `${pricePerMonth(price)}${day ? ` · renews ${day}` : ''}`;
 }
 
 /** The offer row on the Free page: its title and note. */
-export function cloudOfferLine(): { title: string; description: string } {
+export function cloudOfferLine(price: string | null): { title: string; description: string } {
   return {
-    title: `${formatKr(CLOUD_PRICE_KR)} a month`,
+    title: pricePerMonth(price),
     description: `${formatWords(CLOUD_WORDS_INCLUDED)} words included, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours of meetings. Cancel any time.`,
   };
 }
@@ -200,4 +224,87 @@ export const PAYWALL_CLOUD_ROWS: readonly string[] = [
 /** The paywall's footnote, with the device's name ("iPad", "iPhone", "Mac", "computer"). */
 export function paywallFootnote(deviceName: string): string {
   return `Cancel any time and you are back on Free with nothing lost. Audio never leaves this ${deviceName}.`;
+}
+
+/**
+ * The App Store service is purchase plumbing only: sync, the larger model and
+ * word metering do not exist yet. Shown under the cloud switches, on the offer
+ * card and on the paywall while that is true.
+ * COPY PENDING PRODUCT SIGN-OFF.
+ */
+export const CLOUD_NOT_AVAILABLE_NOTE = 'Sync and the larger model are not available yet.';
+
+/*
+ * LEGAL COPY PENDING SIGN-OFF, and the two URLs below are PLACEHOLDERS on a
+ * reserved `.invalid` domain: they open nothing. The owner replaces them with
+ * the real Terms of Use (or Apple's standard EULA) and Privacy Policy pages
+ * before Skjald Cloud is turned on. Apple requires both to be reachable from
+ * the paywall of an app that sells an auto-renewing subscription.
+ */
+export const TERMS_OF_USE_URL = 'https://example.invalid/TODO-skjald-terms-of-use';
+export const PRIVACY_POLICY_URL = 'https://example.invalid/TODO-skjald-privacy-policy';
+
+export const PAYWALL_LEGAL_LINKS: readonly { label: string; url: string }[] = [
+  { label: 'Terms of Use', url: TERMS_OF_USE_URL },
+  { label: 'Privacy Policy', url: PRIVACY_POLICY_URL },
+];
+
+/**
+ * Apple's auto-renewing subscription disclosure, shown on the iOS paywall
+ * (App Review guideline 3.1.2): what it is, when the Apple ID is charged, how
+ * it renews and where it is cancelled. LEGAL COPY PENDING SIGN-OFF.
+ */
+export function subscriptionDisclosure(price: string | null): string[] {
+  return [
+    `Skjald Cloud is an auto-renewing monthly subscription${price ? ` at ${price} a month` : ''}.`,
+    'Payment is charged to your Apple ID account when you confirm the purchase.',
+    'The subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period. Your account is charged for the renewal within 24 hours before the period ends.',
+    'Manage or cancel it any time in Settings > Apple ID > Subscriptions.',
+  ];
+}
+
+/** How a start attempt went, for the paywall: the outcome, or `failed` when the store errored. */
+export type StartResult = StartOutcome | 'failed';
+
+/** What the paywall says after a start attempt; null when it says nothing (started, or backed out). */
+export function purchaseNotice(result: StartResult): string | null {
+  switch (result) {
+    case 'pending':
+      return 'Waiting for approval. Skjald Cloud starts as soon as it is approved.';
+    case 'unverified':
+      return 'The App Store could not confirm this purchase, so Skjald Cloud was not started.';
+    case 'failed':
+      return 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
+    case 'started':
+    case 'cancelled':
+      return null;
+  }
+}
+
+/** What the Plan page tells someone who tapped Restore purchases: the plan afterwards, or `failed`. */
+export function restoreNotice(result: PlanKind | 'failed', deviceName: string): string {
+  switch (result) {
+    case 'cloud':
+      return `Skjald Cloud is active on this ${deviceName}.`;
+    case 'free':
+      return 'No Skjald Cloud subscription was found for this Apple ID.';
+    case 'failed':
+      return 'Could not reach the App Store. Try again in a moment.';
+  }
+}
+
+/**
+ * The "Your plan" action while on Cloud. In-App Purchase cannot be cancelled
+ * from inside the app, so through the App Store it opens Apple's subscription
+ * management, and says so; the stand-in cancels locally.
+ */
+export function cancelAction(
+  billing: BillingKind,
+  autoRenews: boolean,
+): { label: string; note: string | null } {
+  if (billing === 'local') return { label: 'Cancel plan', note: null };
+  return {
+    label: autoRenews ? 'Cancel plan' : 'Manage',
+    note: 'Subscriptions bought in the app are managed with Apple, not here. This opens your subscriptions; Skjald Cloud stays until the end of the paid period.',
+  };
 }

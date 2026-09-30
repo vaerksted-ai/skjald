@@ -49,6 +49,7 @@ pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
 pub mod recording_session;
+pub mod storekit;
 pub mod record_flow;
 pub mod consent;
 pub mod retention;
@@ -451,6 +452,8 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_web_auth::init());
         // Call interruptions and the recording Live Activity - see recording_session.rs.
         builder = builder.plugin(tauri_plugin_recording_session::init());
+        // The Skjald Cloud subscription (In-App Purchase) - see storekit.rs.
+        builder = builder.plugin(tauri_plugin_storekit::init());
     }
 
     builder
@@ -504,6 +507,8 @@ pub fn run() {
             recording_session::start_event_relay(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
             recording_session::register_in_process_generator(_app.handle());
+            // iOS: relay StoreKit entitlement changes to the webview.
+            storekit::start_event_relay(_app.handle());
             // Keep & delete: apply the retention schedule now and once a day.
             retention::start_daily_sweep(_app.handle());
             // macOS: the standard menu, minus Minimize's ⌘M (the app's Mark shortcut).
@@ -1037,6 +1042,11 @@ pub fn run() {
             recording_session::recording_session_update_activity,
             recording_session::recording_session_end_activity,
             recording_session::recording_session_reactivate_audio,
+            storekit::storekit_products,
+            storekit::storekit_purchase,
+            storekit::storekit_restore,
+            storekit::storekit_entitlements,
+            storekit::storekit_manage_subscriptions,
             retention::api_get_retention,
             retention::api_set_retention,
             retention::api_preview_retention,

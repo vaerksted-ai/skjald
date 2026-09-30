@@ -296,6 +296,10 @@ tauri-plugin-web-auth = { path = "plugins/tauri-plugin-web-auth" }
 # recording Live Activity. See plugins/tauri-plugin-recording-session and recording_session.rs.
 tauri-plugin-recording-session = { path = "plugins/tauri-plugin-recording-session" }
 
+# In-house plugin: StoreKit 2 for the Skjald Cloud subscription (In-App Purchase). See
+# plugins/tauri-plugin-storekit and storekit.rs.
+tauri-plugin-storekit = { path = "plugins/tauri-plugin-storekit" }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"

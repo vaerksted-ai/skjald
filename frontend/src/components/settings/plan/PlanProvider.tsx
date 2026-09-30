@@ -1,23 +1,40 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { planServiceFor, type CloudFeature, type PlanService, type PlanState } from '@/services/planService';
+import {
+  planEnvironmentNow,
+  planServiceFor,
+  type BillingKind,
+  type CloudFeature,
+  type CloudOffer,
+  type PlanKind,
+  type PlanService,
+  type PlanState,
+} from '@/services/planService';
 import { SETTINGS_FLAGS } from '../model';
-import type { PaywallSource } from '../plan';
+import { priceLabel, type PaywallSource, type StartResult } from '../plan';
 import { PaywallDialog } from './PaywallDialog';
 
 /**
  * The plan and the paywall for Settings. With Skjald Cloud off there is no
- * service: `plan` stays null, every action resolves to false without doing
- * anything, the paywall cannot open and its dialog is never rendered.
+ * service: `plan` stays null, every action does nothing, the paywall cannot
+ * open, its dialog is never rendered and nothing asks the App Store anything.
  */
 
 export interface PlanController {
   /** Null while Skjald Cloud is off, and until the service has answered. */
   plan: PlanState | null;
-  /** Each resolves to whether the service accepted it. */
-  startCloud: () => Promise<boolean>;
+  /** How the plan is bought; null while Skjald Cloud is off. */
+  billing: BillingKind | null;
+  /** The price to quote (`priceLabel`); null while unknown. Through the App Store it is the store's own string. */
+  price: string | null;
+  /** How the attempt ended; the plan itself updates by `plan`. */
+  startCloud: () => Promise<StartResult>;
+  /** Through the App Store this opens Apple's subscription management. Resolves to whether the service accepted it. */
   cancelCloud: () => Promise<boolean>;
+  /** Null where nothing can be restored (only the App Store service can). Resolves to the plan afterwards, or `failed`. */
+  restorePurchases: (() => Promise<PlanKind | 'failed'>) | null;
+  /** Each of these resolves to whether the service accepted it. */
   setFeature: (key: CloudFeature, on: boolean) => Promise<boolean>;
   setCapAtLimit: (on: boolean) => Promise<boolean>;
 }
@@ -35,21 +52,54 @@ const PlanContext = createContext<PlanController | null>(null);
 const PaywallContext = createContext<PaywallController | null>(null);
 
 export function PlanProvider({ children }: { children: React.ReactNode }) {
-  const service = useMemo<PlanService | null>(() => planServiceFor(SETTINGS_FLAGS), []);
+  const service = useMemo<PlanService | null>(() => planServiceFor(SETTINGS_FLAGS, planEnvironmentNow()), []);
   const [plan, setPlan] = useState<PlanState | null>(null);
+  const [offer, setOffer] = useState<CloudOffer | null>(null);
   const [paywall, setPaywall] = useState<{ open: boolean; source: PaywallSource }>({ open: false, source: 'plan' });
 
-  useEffect(() => {
+  const refresh = useCallback(() => {
     if (!service) return;
-    let live = true;
     service
       .getPlan()
-      .then((state) => live && setPlan(state))
+      .then(setPlan)
       .catch((error: unknown) => console.error('[plan] could not read the plan', error));
+  }, [service]);
+
+  const loadOffer = useCallback(() => {
+    if (!service) return;
+    service
+      .getOffer()
+      .then(setOffer)
+      .catch((error: unknown) => console.error('[plan] could not read the offer', error));
+  }, [service]);
+
+  useEffect(() => {
+    refresh();
+    loadOffer();
+  }, [refresh, loadOffer]);
+
+  // A purchase finished outside the app, a renewal, a refund: the store says so.
+  useEffect(() => {
+    if (!service?.onChange) return;
+    let unsubscribe: (() => void) | null = null;
+    let live = true;
+    service
+      .onChange(refresh)
+      .then((off) => {
+        if (live) unsubscribe = off;
+        else off();
+      })
+      .catch((error: unknown) => console.error('[plan] could not listen for plan changes', error));
     return () => {
       live = false;
+      unsubscribe?.();
     };
-  }, [service]);
+  }, [service, refresh]);
+
+  // A purchase approved while the paywall is up (Ask to Buy) ends it.
+  useEffect(() => {
+    if (plan?.plan === 'cloud') setPaywall((p) => (p.open ? { ...p, open: false } : p));
+  }, [plan]);
 
   const run = useCallback(
     async (call: (s: PlanService) => Promise<PlanState>): Promise<boolean> => {
@@ -65,24 +115,60 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     [service],
   );
 
+  const startCloud = useCallback(async (): Promise<StartResult> => {
+    // Only the paywall calls this, and it does not exist with the flag off.
+    if (!service) return 'cancelled';
+    try {
+      const { outcome, plan: next } = await service.startCloud();
+      setPlan(next);
+      return outcome;
+    } catch (error) {
+      console.error('[plan] could not start Skjald Cloud', error);
+      // The store may have charged before it failed; the plan is whatever it now says.
+      refresh();
+      return 'failed';
+    }
+  }, [service, refresh]);
+
+  const restorePurchases = useMemo(() => {
+    const restore = service?.restorePurchases?.bind(service);
+    if (!restore) return null;
+    return async (): Promise<PlanKind | 'failed'> => {
+      try {
+        const next = await restore();
+        setPlan(next);
+        return next.plan;
+      } catch (error) {
+        console.error('[plan] could not restore purchases', error);
+        return 'failed';
+      }
+    };
+  }, [service]);
+
   const controller = useMemo<PlanController>(
     () => ({
       plan,
-      startCloud: () => run((s) => s.startCloud()),
+      billing: service?.billing ?? null,
+      price: service ? priceLabel(service.billing, offer) : null,
+      startCloud,
       cancelCloud: () => run((s) => s.cancelCloud()),
+      restorePurchases,
       setFeature: (key, on) => run((s) => s.setFeature(key, on)),
       setCapAtLimit: (on) => run((s) => s.setCapAtLimit(on)),
     }),
-    [plan, run],
+    [plan, offer, service, startCloud, restorePurchases, run],
   );
 
   const paywallController = useMemo<PaywallController>(
     () => ({
       open: (source) => {
-        if (service) setPaywall({ open: true, source });
+        if (!service) return;
+        // The price may have failed to load when the page opened; ask again.
+        if (!offer) loadOffer();
+        setPaywall({ open: true, source });
       },
     }),
-    [service],
+    [service, offer, loadOffer],
   );
 
   return (
@@ -94,7 +180,9 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
             open={paywall.open}
             source={paywall.source}
             onOpenChange={(open) => setPaywall((p) => ({ ...p, open }))}
-            onStart={controller.startCloud}
+            billing={service.billing}
+            price={controller.price}
+            onStart={startCloud}
           />
         )}
       </PaywallContext.Provider>

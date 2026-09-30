@@ -1,18 +1,26 @@
 'use client';
 
+import { useState } from 'react';
 import { Dialog } from 'radix-ui';
+import { invoke } from '@tauri-apps/api/core';
 import { Check } from 'lucide-react';
+import type { BillingKind } from '@/services/planService';
 import { deskReducedTransparency } from '@/components/desk/deskUi';
 import { settingsDeviceName } from '../model';
 import { useSettingsDevice } from '../nav';
 import {
+  CLOUD_NOT_AVAILABLE_NOTE,
   PAYWALL_CLOUD_ROWS,
   PAYWALL_FREE_ROWS,
-  CLOUD_PRICE_KR,
+  PAYWALL_LEGAL_LINKS,
   formatKr,
   paywallEyebrow,
   paywallFootnote,
+  pricePerMonth,
+  purchaseNotice,
+  subscriptionDisclosure,
   type PaywallSource,
+  type StartResult,
 } from '../plan';
 import { PlanPreviewLabel } from './PlanPreviewLabel';
 
@@ -34,22 +42,52 @@ function Rows({ rows }: { rows: readonly string[] }) {
  * Cloud side by side, then "Not now" and "Start Skjald Cloud". A centred card on
  * every device (the phone's is 24 px short of the screen's width). It only offers:
  * dismissing it, or never opening it, changes nothing on the device.
+ *
+ * Through the App Store (`billing`) the price is the store's own string, the
+ * button waits for it, and Apple's subscription disclosure and the Terms of
+ * Use and Privacy Policy links sit above the buttons. The disclosure and the
+ * links are LEGAL COPY PENDING SIGN-OFF (see plan.ts).
  */
 export function PaywallDialog({
   open,
   onOpenChange,
   source,
+  billing,
+  price,
   onStart,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   source: PaywallSource;
-  /** Resolves to whether Cloud was started; the paywall closes only then. */
-  onStart: () => Promise<boolean>;
+  billing: BillingKind;
+  /** The price to quote; null while the store has not said (the button waits). */
+  price: string | null;
+  /** Resolves to how the attempt ended; the paywall closes only on `started`. */
+  onStart: () => Promise<StartResult>;
 }) {
   const deviceName = settingsDeviceName(useSettingsDevice());
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const appStore = billing === 'app-store';
+
+  const changeOpen = (next: boolean) => {
+    // The payment sheet is up: leaving now would strand the result.
+    if (!next && busy) return;
+    if (!next) setNotice(null);
+    onOpenChange(next);
+  };
+
+  const start = async () => {
+    setBusy(true);
+    setNotice(null);
+    const result = await onStart();
+    setBusy(false);
+    if (result === 'started') changeOpen(false);
+    else setNotice(purchaseNotice(result));
+  };
+
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] animate-fade bg-scrim" />
         <Dialog.Content
@@ -81,10 +119,40 @@ export function PaywallDialog({
               <h3 id="paywall-cloud" className="text-[15px] font-bold text-ink">
                 Cloud
               </h3>
-              <div className="mt-0.5 text-[13px] text-ink-secondary">{formatKr(CLOUD_PRICE_KR)} a month</div>
+              <div className="mt-0.5 text-[13px] text-ink-secondary">{pricePerMonth(price)}</div>
               <Rows rows={PAYWALL_CLOUD_ROWS} />
             </section>
           </div>
+
+          {appStore && (
+            <div className="mt-4 flex flex-col gap-2 text-pretty text-[12px] leading-[1.5] text-ink-muted">
+              <p>{CLOUD_NOT_AVAILABLE_NOTE}</p>
+              {subscriptionDisclosure(price).map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+              <p className="flex gap-x-4">
+                {PAYWALL_LEGAL_LINKS.map(({ label, url }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() =>
+                      invoke('open_external_url', { url }).catch((error) =>
+                        console.error(`Failed to open ${label}:`, error),
+                      )
+                    }
+                    className="min-h-11 text-[12.5px] font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </p>
+            </div>
+          )}
+          {notice && (
+            <p role="status" className="mt-3 text-pretty text-[13px] leading-[1.5] text-ink">
+              {notice}
+            </p>
+          )}
 
           <div className="mt-[22px] flex flex-wrap items-center gap-x-2.5 gap-y-3.5">
             <p className="min-w-0 flex-1 basis-[220px] text-pretty text-[12.5px] leading-[1.5] text-ink-muted">
@@ -92,19 +160,19 @@ export function PaywallDialog({
             </p>
             <button
               type="button"
-              onClick={() => onOpenChange(false)}
-              className="press min-h-11 shrink-0 rounded-[12px] border-[1.5px] border-hairline px-4 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              onClick={() => changeOpen(false)}
+              disabled={busy}
+              className="press min-h-11 shrink-0 rounded-[12px] border-[1.5px] border-hairline px-4 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
             >
               Not now
             </button>
             <button
               type="button"
-              onClick={async () => {
-                if (await onStart()) onOpenChange(false);
-              }}
-              className="press min-h-11 shrink-0 rounded-[12px] bg-ink px-[18px] text-[14px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              onClick={() => void start()}
+              disabled={busy || (appStore && price === null)}
+              className="press min-h-11 shrink-0 rounded-[12px] bg-ink px-[18px] text-[14px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
             >
-              Start Skjald Cloud
+              {busy ? 'Working…' : 'Start Skjald Cloud'}
             </button>
           </div>
         </Dialog.Content>

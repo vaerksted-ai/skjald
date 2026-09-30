@@ -80,6 +80,14 @@ targets:
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
     scheme:
+      # LOCAL MODIFICATION (9th): the Run action uses Skjald.storekit, so a run from Xcode
+      # can buy the Skjald Cloud subscription against a local, fake App Store (no App Store
+      # Connect, no sandbox account). Applies only to runs launched from Xcode; an IPA
+      # installed with devicectl talks to the real (sandbox or production) App Store.
+      # The product id in Skjald.storekit must match SKJALD_CLOUD_PRODUCT_ID
+      # (src/services/storeKitPlanService.ts). Not validated: xcodegen was not installed
+      # when this was written, and this syntax is from its documentation.
+      storeKitConfiguration: Skjald.storekit
       environmentVariables:
         RUST_BACKTRACE: full
         RUST_LOG: info
