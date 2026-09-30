@@ -74,6 +74,30 @@ describe('design tokens', () => {
   });
 });
 
+describe('dark tokens (Handoff v4, section 2)', () => {
+  const dark = css.slice(css.indexOf('.dark {'));
+  const values: Record<string, string> = {
+    paper: '#201F1B',
+    surface: '#282622',
+    ink: '#F5F4F1',
+    'ink-secondary': '#BBB7AE',
+    'ink-muted': '#9E9A91',
+    hairline: '#33312C',
+    'accent-rgb': '#C9A27E',
+  };
+  for (const [token, expected] of Object.entries(values)) {
+    test(`.dark --${token} is ${expected}`, () => {
+      const match = dark.match(new RegExp(`--${token}:\\s*(\\d+ \\d+ \\d+);`));
+      expect(match).not.toBeNull();
+      expect(hex(match![1])).toBe(expected);
+    });
+  }
+
+  test('the record dot is not redefined for dark', () => {
+    expect(dark).not.toMatch(/--signal:/);
+  });
+});
+
 describe('the v2 palette is gone', () => {
   const old = /#FAFAF8|#F0EDE7|#111110|#B5311A|250 250 248|240 237 231|17 17 16|181 49 26|rgba\(17, ?17, ?16/i;
 
