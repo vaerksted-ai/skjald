@@ -11,7 +11,7 @@ import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
 import { Reels, ReelsAction } from '@/components/processing/Reels';
 import { formatClock, RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
-import { IosConsentCard, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
+import { IosConsentView, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
 import { useConsentFlow } from './useConsentFlow';
 
@@ -54,13 +54,32 @@ export function IosRecordingScreen() {
   }
 
   const running = isRecording && !isPaused;
-  // A call outranks the battery warning, and neither shows over the announcement.
-  const cause = session.consentPending ? null : activeInterruption(session);
+  // A call outranks the battery warning.
+  const cause = activeInterruption(session);
   const stopAndKeep = () => {
     if (cause === 'call') closeInterruption();
     recordingSession.dismissBattery();
     stopRecording();
   };
+
+  // The announcement takes the whole screen; until it is known whether there is one, a blank page.
+  if (session.consentPending) {
+    return (
+      <div className="relative min-h-0 flex-1 bg-page">
+        {consent.open && consent.wording && (
+          <IosConsentView
+            wording={consent.wording}
+            region={consent.region}
+            strict={consent.strict}
+            held={consent.held}
+            onConfirm={consent.confirm}
+            onDiscard={consent.discard}
+            onCycleRegion={consent.cycleRegion}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="relative h-full w-full flex-1">
@@ -104,18 +123,6 @@ export function IosRecordingScreen() {
           />
         )}
       </RecordingFace>
-
-      {consent.wording && (
-        <IosConsentCard
-          open={consent.open}
-          seconds={seconds}
-          wording={consent.wording}
-          strict={consent.strict}
-          held={consent.held}
-          onConfirm={consent.confirm}
-          onDiscard={consent.discard}
-        />
-      )}
     </div>
   );
 }

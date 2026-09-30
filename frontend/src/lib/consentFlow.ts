@@ -36,34 +36,74 @@ export function seedParticipants(list: ConsentParticipant[], names: string[]): C
 
 export interface ConfirmState {
   label: string;
-  /** Confirm does nothing until this is true. */
+  /** Record does nothing until this is true. */
   enabled: boolean;
 }
 
 /**
- * Elsewhere one button says "I announced it". Where everyone must agree
- * (`strict`) it waits on the people ticked off, and on someone being there at all.
+ * The Record button. Elsewhere it just says Record. Where everyone must agree (`strict`)
+ * it waits on the people ticked off ("2 of 4 agreed"), and on someone being there at all.
  */
 export function confirmState(strict: boolean, participants: ConsentParticipant[]): ConfirmState {
-  if (!strict) return { label: 'I announced it', enabled: true };
+  if (!strict) return { label: 'Record', enabled: true };
   if (!participants.length) return { label: 'Add who is in the room', enabled: false };
-  const waiting = participants.filter((p) => !p.agreed).length;
-  if (waiting) return { label: `Waiting on ${waiting} of ${participants.length}`, enabled: false };
-  return { label: 'Everyone agreed', enabled: true };
+  const agreed = participants.filter((p) => p.agreed).length;
+  if (agreed < participants.length) return { label: `${agreed} of ${participants.length} agreed`, enabled: false };
+  return { label: 'Record', enabled: true };
 }
 
-// The strict hint promises that nothing is kept; that is only true while the
-// backend is holding the audio in memory (see consentService.persistenceState).
-const HINT_ELSEWHERE = 'Already recording. Read this out, then confirm and it is kept with the announcement logged.';
-const HINT_STRICT_HELD = 'Everyone has to agree here, so nothing is kept until they do.';
-// Not in the prototype: a recording that began without the hold (started from a
-// notification, or the backend refused it) must not claim the guarantee.
-const HINT_STRICT_NOT_HELD =
-  'Everyone has to agree here. This recording was already running before it could be held, so what it has captured so far is being saved.';
+/**
+ * Whether the announcement screen comes up at all. It follows Settings > "Announce before
+ * recording", except where everyone must agree: there the law needs the agreement (and the
+ * held audio needs its release), so the screen stays whatever the toggle says.
+ */
+export function announcementRequired(announce: boolean, strict: boolean): boolean {
+  return announce || strict;
+}
 
-export function announcementHint(strict: boolean, held: boolean): string {
-  if (!strict) return HINT_ELSEWHERE;
-  return held ? HINT_STRICT_HELD : HINT_STRICT_NOT_HELD;
+// The strict rule promises that nothing is kept until they agree; that is only true while the
+// backend is holding the audio in memory (see consentService.persistenceState). A recording that
+// began without the hold (started from a notification, the backend refused it, or the region was
+// changed on this screen) must not claim the guarantee.
+const HOLD_WARNING =
+  'This recording was already running before it could be held, so what it has captured so far is being saved.';
+
+/** A line to add under the rule when the take is not really held; null when nothing needs saying. */
+export function holdWarning(strict: boolean, held: boolean): string | null {
+  return strict && !held ? HOLD_WARNING : null;
+}
+
+/** The regions the jurisdiction line cycles through. */
+const CYCLE = ['DK', 'DE', 'FR'];
+const REGION_NAMES: Record<string, string> = { DK: 'Denmark', DE: 'Germany', FR: 'France' };
+
+/** The next region in the cycle Denmark, Germany, France; anything else starts at Denmark. */
+export function nextRegion(region: string): string {
+  const at = CYCLE.indexOf(region);
+  return CYCLE[(at + 1) % CYCLE.length];
+}
+
+/** "Rules for Germany. Tap to change." */
+export function jurisdictionLine(region: string): string {
+  return `Rules for ${REGION_NAMES[region] ?? region}. Tap to change.`;
+}
+
+// PENDING LEGAL SIGN-OFF, like the announcements in consentWording.ts: the prototype's one-line
+// rules for Denmark, Germany and France, quoted exactly; the fallbacks are drafts in the same voice.
+const RULES: Record<string, string> = {
+  DK: 'In Denmark you may record a conversation you take part in. Saying so is courtesy, not law.',
+  DE: 'In Germany everyone has to agree first. Tap each person as they say yes.',
+  FR: 'In France people must be told and able to object. Skjald keeps the record that you told them.',
+};
+
+/** The one-line rule under the announcement. */
+export function ruleLine(region: string, strict: boolean): string {
+  return (
+    RULES[region] ??
+    (strict
+      ? 'Everyone has to agree first. Tap each person as they say yes.'
+      : 'Tell people you are recording. Skjald keeps the record that you told them.')
+  );
 }
 
 /** The consent record kept with the session: who agreed (where everyone must), when, in which language. */

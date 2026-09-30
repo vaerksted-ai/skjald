@@ -135,6 +135,8 @@ export const recordingSession = {
   addParticipant: (name: string) => set({ participants: addParticipant(state.participants, name) }),
   removeParticipant: (name: string) => set({ participants: removeParticipant(state.participants, name) }),
   toggleParticipant: (name: string) => set({ participants: toggleParticipant(state.participants, name) }),
+  /** The rules changed under them: everyone is asked again. */
+  clearAgreements: () => set({ participants: state.participants.map((p) => ({ ...p, agreed: false })) }),
   /** Fills the list from the calendar invite, unless someone was already added by hand. */
   seedParticipants: (names: string[]) => {
     const next = seedParticipants(state.participants, names);
@@ -145,6 +147,11 @@ export const recordingSession = {
     set({ consentPending: false, consent: record, participants: [], heldForConsent: false });
     runWrites(heldWrites.splice(0));
   },
+  /**
+   * The announcement is switched off (Settings > Announce before recording) and nobody has to agree:
+   * the take is kept as it is and no consent record is written.
+   */
+  skipConsent: () => set({ consentPending: false, consent: null, participants: [], heldForConsent: false }),
   mark: (t: number) => {
     set({ markers: [...state.markers, t] });
     journal?.marker(t);

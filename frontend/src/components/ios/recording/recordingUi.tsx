@@ -1,9 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlignLeft, Pause, Play } from 'lucide-react';
-import { deskReducedTransparency } from '@/components/desk/deskUi';
 import { deviceWordNow } from '@/hooks/usePlatform';
 import { ghostClock, hearingLabel, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
 import { recordingService } from '@/services/recordingService';
@@ -348,48 +346,5 @@ export function RecordingFace({
       </div>
       {children}
     </div>
-  );
-}
-
-/**
- * The centred card over the running recording (announcement): radius 22, paper at .96 with a
- * 30 px blur, over a light scrim. Radix Dialog gives it role=dialog and a focus trap. It is
- * drawn inside the recording pane (which must be `relative`), not the window, so the sidebar
- * stays in view. Reduce Transparency swaps the blur for plain paper.
- */
-export function RecordingDialog({
-  open,
-  width,
-  onEscape,
-  onOpenAutoFocus,
-  children,
-}: {
-  open: boolean;
-  /** The card's width on a screen wide enough for it, px. */
-  width: number;
-  /** Escape. Left out, Escape does nothing. */
-  onEscape?: () => void;
-  onOpenAutoFocus?: (event: Event) => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <DialogPrimitive.Root open={open}>
-      {open && (
-        <div className="absolute inset-0 z-[60] flex items-center justify-center p-3">
-          <DialogPrimitive.Overlay className="absolute inset-0 animate-fade bg-scrim motion-reduce:animate-none" />
-          <DialogPrimitive.Content
-            onEscapeKeyDown={(event) => {
-              event.preventDefault();
-              onEscape?.();
-            }}
-            onOpenAutoFocus={onOpenAutoFocus}
-            style={{ maxWidth: width }}
-            className={`relative max-h-full w-full animate-rise overflow-y-auto rounded-dialog border-[0.5px] border-ink/[0.16] bg-paper/[0.96] px-7 py-[26px] shadow-[0_24px_60px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none ${deskReducedTransparency}`}
-          >
-            {children}
-          </DialogPrimitive.Content>
-        </div>
-      )}
-    </DialogPrimitive.Root>
   );
 }

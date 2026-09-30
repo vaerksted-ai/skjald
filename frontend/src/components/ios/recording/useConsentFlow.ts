@@ -3,16 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
-import { buildConsentRecord, confirmState } from '@/lib/consentFlow';
+import { announcementRequired, buildConsentRecord, confirmState, nextRegion } from '@/lib/consentFlow';
 import { consentWordingFor } from '@/lib/consentWording';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
 import { consentService, type ConsentSettings } from '@/services/consentService';
 
 /**
- * The announcement card's behaviour, shared by the phone and the iPad/Mac
- * screens: which country's wording, whether everyone has to agree, who is
- * expected, and what Confirm and Discard do to the recording. Where everyone
- * must agree the backend holds the audio in memory until Confirm.
+ * The announcement screen's behaviour, shared by the phone and the iPad/Mac screens: which
+ * country's wording, whether everyone has to agree, who is expected, and what Record and
+ * Not now do to the recording. Where everyone must agree the backend holds the audio in
+ * memory until Record.
+ *
+ * The screen only comes up when Settings > "Announce before recording" is on, or where
+ * everyone must agree (see `announcementRequired`); otherwise the take is kept as it is and
+ * no consent record is written.
  *
  * `discardRecording` is the screen's own (see useGlobalRecordingControls); it also drops
  * what was held.
@@ -38,29 +42,48 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   const strict = settings?.strict ?? false;
   const wording = useMemo(() => (region === undefined ? null : consentWordingFor(region)), [region]);
 
-  // Whether the backend really holds this take. Unknown until asked, and the card waits for
-  // the answer so it never promises more than it did.
   const pending = isRecording && session.consentPending && settings !== null;
+
+  // Settings > Announce before recording. Where nobody has to agree and it is off, the take
+  // is simply kept: no screen, and no consent record.
+  const [announce, setAnnounce] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isRecording || !session.consentPending) return;
+    let live = true;
+    consentService.getAnnounce().then((a) => live && setAnnounce(a));
+    return () => {
+      live = false;
+      setAnnounce(null);
+    };
+  }, [isRecording, session.consentPending]);
+  const skip = pending && announce !== null && !announcementRequired(announce, strict);
+  useEffect(() => {
+    if (skip) recordingSession.skipConsent();
+  }, [skip]);
+
+  // Whether the backend really holds this take. Unknown until asked, and the screen waits for
+  // the answer so it never promises more than it did.
+  const show = pending && announce !== null && !skip;
   const [held, setHeld] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!pending || !strict) return;
+    if (!show) return;
     let live = true;
     consentService.isHeld().then((h) => live && setHeld(h));
     return () => {
       live = false;
       setHeld(null);
     };
-  }, [pending, strict]);
+  }, [show]);
 
   // Where everyone must agree, the meeting's invite is the starting list.
   useEffect(() => {
-    if (!pending || !strict) return;
+    if (!show || !strict) return;
     let live = true;
     consentService.expectedParticipants().then((names) => live && recordingSession.seedParticipants(names));
     return () => {
       live = false;
     };
-  }, [pending, strict]);
+  }, [show, strict]);
 
   const working = useRef(false);
 
@@ -80,7 +103,8 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
     if (!confirmState(strict, participants).enabled) return;
     working.current = true;
     try {
-      if (strict) {
+      // Whatever is held is released, whether or not the region changed on this screen since.
+      if (recordingSession.get().heldForConsent) {
         try {
           await consentService.releaseHold();
         } catch (error) {
@@ -95,6 +119,17 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
       working.current = false;
     }
   }, [strict, wording]);
+
+  // "Rules for Germany. Tap to change.": DK, DE, FR. Who has agreed is asked again for the new rule.
+  const cycleRegion = useCallback(async () => {
+    if (!region) return;
+    try {
+      await consentService.setRegion(nextRegion(region));
+      recordingSession.clearAgreements();
+    } catch (error) {
+      console.warn('[consent] could not change the region:', error);
+    }
+  }, [region]);
 
   // The held audio has a memory cap. Past it the backend drops what it held, so the take ends.
   const discardRef = useRef(discard);
@@ -113,12 +148,16 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   }, []);
 
   return {
-    /** The card is up: the setting is known, and so is whether the take is held. */
-    open: pending && (!strict || held !== null),
+    /** The screen is up: the setting is known, so is the toggle, and so is whether the take is held. */
+    open: show && held !== null,
+    /** The take is waiting on the announcement (or on knowing whether one is needed). */
+    pending: session.consentPending,
     wording,
+    region: region ?? '',
     strict,
     held: held === true,
     confirm,
     discard,
+    cycleRegion,
   };
 }
