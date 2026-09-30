@@ -300,6 +300,10 @@ tauri-plugin-recording-session = { path = "plugins/tauri-plugin-recording-sessio
 # plugins/tauri-plugin-storekit and storekit.rs.
 tauri-plugin-storekit = { path = "plugins/tauri-plugin-storekit" }
 
+# In-house plugin: receives recordings the Apple Watch app transfers (WatchConnectivity). See
+# plugins/tauri-plugin-watch-capture and watch_capture.rs.
+tauri-plugin-watch-capture = { path = "plugins/tauri-plugin-watch-capture" }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"

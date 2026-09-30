@@ -155,6 +155,10 @@ targets:
         weak: true
       - target: SkjaldLiveActivity
         embed: true
+      # The Apple Watch app (LOCAL MODIFICATION 10, below) is deliberately NOT a dependency
+      # here: `tauri ios build` passes `-sdk iphoneos`, which forces every target, the watch app
+      # included, onto the iOS SDK, so an embedded watch app fails to compile (WatchKit does
+      # not exist there). Build and install it on its own; see CLAUDE.md.
     preBuildScripts:
       # LOCAL MODIFICATION (8th): stage llama.framework before anything compiles against it.
       - script: |
@@ -248,3 +252,45 @@ targets:
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+  # LOCAL MODIFICATION (10th): the Apple Watch capture app (gen/apple/SkjaldWatch): records AAC
+  # chunks, queues them, sends them to the phone over WatchConnectivity. It never transcribes.
+  # A single-target watchOS app (WKApplication), companion of skjald_iOS (not embedded, see the note in its dependencies). Its bundle id is
+  # prefixed with the app's, and the companion id must equal the app's. Info.plist and
+  # the entitlements are generated and gitignored.
+  SkjaldWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: SkjaldWatch
+    info:
+      path: SkjaldWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: "0.4.1"
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
+        WKRunsIndependentlyOfCompanionApp: false
+        WKBackgroundModes: [workout-processing]
+        NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
+    entitlements:
+      path: SkjaldWatch/SkjaldWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        PRODUCT_NAME: SkjaldWatch
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "4"
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        SDKROOT: watchos
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: AVFoundation.framework
+      - sdk: WatchConnectivity.framework
+      - sdk: HealthKit.framework

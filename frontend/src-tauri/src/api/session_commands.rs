@@ -355,7 +355,7 @@ pub async fn api_get_processing_info(
         title: session.title,
         duration,
         marker_count: extras.markers.len(),
-        imported: session.status == Some("imported"),
+        imported: matches!(session.status, Some("imported") | Some("watch")),
         tag: session.tag,
         rule_destination,
         estimate_seconds: duration * outcome_real_time_factor(pool).await,
@@ -828,7 +828,7 @@ pub struct TimelineSession {
     /// ISO 639-1 codes, in order. Empty until per-line language is stored.
     pub languages: Vec<String>,
     pub tag: Option<String>,
-    /// The one status word, or none: "sent" | "imported" | "partial" | "writing" | "new".
+    /// The one status word, or none: "sent" | "watch" | "imported" | "partial" | "writing" | "new".
     pub status: Option<&'static str>,
 }
 
@@ -865,6 +865,9 @@ fn status_word(row: &TimelineRow) -> Option<&'static str> {
     }
     if row.sent {
         return Some("sent");
+    }
+    if row.source == crate::watch_capture::SOURCE_WATCH {
+        return Some("watch");
     }
     if row.source == "import" {
         return Some("imported");
@@ -1043,6 +1046,15 @@ mod tests {
         sqlx::query("UPDATE meetings SET source = 'import' WHERE id = 'i1'").execute(&pool).await.unwrap();
         summary(&pool, "i1", "completed").await;
         assert_eq!(load_timeline(&pool).await.unwrap()[0].status, Some("imported"));
+    }
+
+    #[tokio::test]
+    async fn a_watch_recording_reads_watch_until_sent() {
+        let pool = test_pool().await;
+        meeting(&pool, "w1", "2026-07-28T14:02:00+00:00", None).await;
+        sqlx::query("UPDATE meetings SET source = 'watch' WHERE id = 'w1'").execute(&pool).await.unwrap();
+        summary(&pool, "w1", "completed").await;
+        assert_eq!(load_timeline(&pool).await.unwrap()[0].status, Some("watch"));
     }
 
     async fn line_with_uncertain_word(pool: &SqlitePool) {

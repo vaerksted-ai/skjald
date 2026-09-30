@@ -103,6 +103,11 @@ export function HomeList({
               >
                 <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
+                  {item.fromWatch && (
+                    <span className="ml-2 rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-middle font-mono text-[10px] font-normal uppercase tracking-[0.08em] text-cyan">
+                      Watch
+                    </span>
+                  )}
                   {item.unfinished && (
                     <span className="font-mono text-[10px] font-normal uppercase tracking-[0.08em] text-pink">
                       {' '}

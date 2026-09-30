@@ -423,6 +423,26 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   price as above), its localized name and description, a review screenshot of the paywall, and
   the privacy policy URL.
 
+**Apple Watch capture (spike, branch `enhance/watch-capture`).** The watch records and queues
+audio and never transcribes (handoff README §7). `gen/apple/SkjaldWatch` is a native SwiftUI
+watchOS target (**LOCAL MODIFICATION 10** in `project.yml`, a companion, **not embedded**: `tauri ios build` passes `-sdk iphoneos`, which would compile the watch app against the iOS SDK; build and install it separately, `xcodebuild -project skjald.xcodeproj -target SkjaldWatch -sdk watchos -configuration debug` with `DEVELOPMENT_TEAM=... -allowProvisioningUpdates`, then `devicectl device install app` to the watch): it records
+AAC (16 kHz, mono, 32 kbps) in one-minute chunks, queues them, and sends each chunk with
+`WCSession.transferFile`. **watchOS has no `AVAssetWriter`/`AVAssetExportSession`**, so the
+watch cannot join chunks; the phone does. `tauri-plugin-watch-capture` receives the chunks,
+joins them into `WatchInbox/<id>.m4a`, and Rust (`watch_capture.rs`) imports the file through
+the ordinary import pipeline, sets `meetings.source = 'watch'`, stores the markers, and only
+then acknowledges (by `transferUserInfo`) so the watch deletes its copy. The watch's id is
+written with the meeting in the same transaction (`meetings.watch_id`, unique; `ImportOrigin`
+in `audio/import.rs`), so a repeat finds its session and only redoes the idempotent steps
+(markers, acknowledgement). A failure before the acknowledgement leaves the file for the next
+launch. Home shows a WATCH tag. **Verified:** iOS
+`cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
+Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
+background recording (nothing keeps the watch app alive with the wrist down yet; the usual
+route is a workout or extended runtime session, which is a decision, not done). Not in the
+spike: complication, Action button, Handoff, cloud upload from the watch, consent on the watch
+(such a session has no consent record, like an import).
+
 **App icons.** Two separate defects here, and the second masked the first.
 
 `tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own
@@ -479,8 +499,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards nine hand-edits.
-- **`gen/apple/project.yml` carries nine LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards ten hand-edits.
+- **`gen/apple/project.yml` carries ten LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting

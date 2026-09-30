@@ -3,3 +3,5 @@ build/
 Externals/
 SkjaldLiveActivity/Info.plist
 Frameworks/
+SkjaldWatch/Info.plist
+SkjaldWatch/SkjaldWatch.entitlements
