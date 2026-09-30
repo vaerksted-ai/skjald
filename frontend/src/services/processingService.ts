@@ -25,11 +25,6 @@ export interface SummaryState {
   error?: string | null;
 }
 
-export interface SendRecord {
-  status: string;
-  event_type: string;
-}
-
 /** Progress of `api_transcribe_rest`, on the same events a full re-transcription uses. */
 export interface RestProgress {
   stage: string;
@@ -63,14 +58,13 @@ function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
 export const processingService = {
   getInfo: (meetingId: string) => invoke<ProcessingInfo>('api_get_processing_info', { meetingId }),
   getSummary: (meetingId: string) => invoke<SummaryState>('api_get_summary', { meetingId }),
-  listSends: (meetingId: string) => invoke<SendRecord[]>('api_list_meeting_sends', { meetingId }),
   /** Transcribes only the audio after `transcribedUntil` and appends the lines. */
   transcribeRest: (meetingId: string, language: string | null) =>
     invoke<void>('api_transcribe_rest', { meetingId, language }),
 };
 
 /**
- * The outcome of one session and its automatic send, as the core reports them.
+ * The outcome of one session, as the core reports it.
  * These only make the screen prompt; it polls as well.
  */
 export function watchOutcome(
@@ -78,7 +72,6 @@ export function watchOutcome(
   handlers: {
     onWritten: () => void;
     onFailed: (error: string) => void;
-    onSendComplete: (ok: boolean) => void;
   },
 ): () => void {
   const offs = [
@@ -87,9 +80,6 @@ export function watchOutcome(
     }),
     subscribe<IdPayload & { error: string }>('outcome-failed', (p) => {
       if (idOf(p) === meetingId) handlers.onFailed(p.error);
-    }),
-    subscribe<IdPayload & { ok: boolean }>('send-complete', (p) => {
-      if (idOf(p) === meetingId) handlers.onSendComplete(p.ok);
     }),
   ];
   return () => offs.forEach((off) => off());

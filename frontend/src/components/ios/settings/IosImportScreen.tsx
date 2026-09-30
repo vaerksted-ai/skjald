@@ -6,7 +6,8 @@ import { AudioLines } from 'lucide-react';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useImportAudio } from '@/hooks/useImportAudio';
 import { Destination, sessionService } from '@/services/sessionService';
-import { IosProcessingView, processingNote } from '../recording/IosProcessingView';
+import { Reels } from '@/components/processing/Reels';
+import { formatClock } from '../recording/recordingUi';
 import { Eyebrow, TextField } from '../iosUi';
 import { deviceWordNow } from '@/hooks/usePlatform';
 
@@ -31,7 +32,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const asked = useRef(false);
 
-  const { fileInfo, progress, status, error, selectFile, validateFile, startImport } = useImportAudio({
+  const { fileInfo, status, error, selectFile, validateFile, startImport } = useImportAudio({
     onComplete: (result) => router.replace(`/processing?id=${encodeURIComponent(result.meeting_id)}`),
   });
 
@@ -75,22 +76,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
   };
 
   if (status === 'processing' && fileInfo) {
-    return (
-      <IosProcessingView
-        savedSeconds={fileInfo.duration_seconds}
-        title={title.trim() || stripExtension(fileInfo.filename)}
-        steps={[
-          {
-            label: 'Transcribed on device',
-            meta: progress ? `${Math.round(progress.progress_percentage)}%` : undefined,
-            state: 'busy',
-          },
-          { label: 'Writing the outcome', meta: 'from file', state: 'wait' },
-          { label: 'Ready to send', meta: 'waits for you', state: 'wait' },
-        ]}
-        note={processingNote(fileInfo.duration_seconds * IMPORT_SECONDS_PER_SECOND, true, fileInfo.duration_seconds)}
-      />
-    );
+    return <Reels line={0} length={formatClock(fileInfo.duration_seconds)} />;
   }
 
   const rule = tag ? destinations.find((d) => d.auto_tag && d.auto_tag.toLowerCase() === tag.toLowerCase()) : undefined;

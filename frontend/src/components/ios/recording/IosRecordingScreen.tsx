@@ -9,9 +9,9 @@ import { useHeardLanguages } from '@/hooks/useHeardLanguages';
 import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
-import { RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
+import { Reels, ReelsAction } from '@/components/processing/Reels';
+import { formatClock, RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
 import { IosConsentCard, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
-import { IosProcessingView, processingNote } from './IosProcessingView';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
 import { useConsentFlow } from './useConsentFlow';
 
@@ -30,7 +30,7 @@ const SAVING_STATES = new Set<RecordingStatus>([
  */
 export function IosRecordingScreen() {
   const { status, isRecording, isPaused, activeDuration } = useRecordingState();
-  const { transcripts, meetingTitle } = useTranscripts();
+  const { transcripts } = useTranscripts();
   const { selectedLanguage } = useConfig();
   const { isPausing, isResuming, isStopping, pauseRecording, resumeRecording, stopRecording, discardRecording } =
     useGlobalRecordingControls();
@@ -45,29 +45,11 @@ export function IosRecordingScreen() {
 
   if (SAVING_STATES.has(status)) {
     return (
-      <IosProcessingView
-        savedSeconds={seconds}
-        title={meetingTitle || 'New session'}
-        steps={[
-          {
-            label: 'Transcribed on device',
-            meta: drain.active && drain.completed !== null && drain.total > 0 ? `${drain.completed} of ${drain.total}` : undefined,
-            state: 'busy',
-          },
-          {
-            label: 'Writing the outcome',
-            meta: `${session.markers.length} ${session.markers.length === 1 ? 'marker' : 'markers'}`,
-            state: 'wait',
-          },
-          { label: 'Ready to send', meta: 'waits for you', state: 'wait' },
-        ]}
-        note={processingNote(seconds * (120 / (48 * 60)))}
-        secondaryAction={
-          drain.active && drain.total > 0 && !drain.skipping
-            ? { label: 'Skip transcription', onClick: drain.skip }
-            : undefined
-        }
-      />
+      <Reels line={0} length={formatClock(seconds)}>
+        {drain.active && drain.total > 0 && !drain.skipping && (
+          <ReelsAction label="Skip transcription" onClick={drain.skip} />
+        )}
+      </Reels>
     );
   }
 

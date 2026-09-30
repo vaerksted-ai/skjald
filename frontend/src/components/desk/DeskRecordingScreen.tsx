@@ -33,7 +33,7 @@ const DEVICE_NAME = { mac: 'Mac', ipad: 'iPad', other: 'computer' } as const;
  */
 export function DeskRecordingScreen() {
   const { status, isRecording, isPaused, activeDuration } = useRecordingState();
-  const { transcripts, meetingTitle } = useTranscripts();
+  const { transcripts } = useTranscripts();
   const { selectedLanguage } = useConfig();
   const { isPausing, isResuming, isStopping, pauseRecording, resumeRecording, stopRecording, discardRecording } =
     useGlobalRecordingControls();
@@ -49,17 +49,7 @@ export function DeskRecordingScreen() {
 
   // After Stop: a screen about finishing, not a frozen recording screen.
   if (SAVING_STATES.has(status)) {
-    return (
-      <DeskSavingView
-        status={status}
-        title={meetingTitle || 'New session'}
-        seconds={seconds}
-        markers={session.markers}
-        notes={session.notes}
-        transcripts={transcripts}
-        drain={drain}
-      />
-    );
+    return <DeskSavingView seconds={seconds} drain={drain} />;
   }
 
   const running = isRecording && !isPaused;
