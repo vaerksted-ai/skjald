@@ -1031,6 +1031,7 @@ pub async fn api_save_meeting_title<R: Runtime>(
     match MeetingsRepository::update_meeting_title(pool, &meeting_id, &title).await {
         Ok(true) => {
             log_info!("Successfully saved meeting title");
+            crate::meeting_markdown::sync_metadata_title(pool, &meeting_id, &title).await;
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
             Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
         }

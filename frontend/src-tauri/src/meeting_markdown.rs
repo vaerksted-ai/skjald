@@ -23,6 +23,39 @@ pub async fn regenerate_meeting_markdown(pool: &SqlitePool, meeting_id: &str) {
     }
 }
 
+/// Keeps `metadata.json`'s `meeting_name` in step with a renamed meeting. Best-effort like
+/// `meeting.md`: a folder without the file (or without a `folder_path`) is left alone.
+pub async fn sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &str) {
+    if let Err(e) = try_sync_metadata_title(pool, meeting_id, title).await {
+        error!("Failed to update metadata.json title for {}: {}", meeting_id, e);
+    }
+}
+
+async fn try_sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &str) -> Result<()> {
+    let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await? else {
+        return Ok(());
+    };
+    let Some(folder_path) = meeting.folder_path.filter(|p| !p.trim().is_empty()) else {
+        return Ok(());
+    };
+    let path = PathBuf::from(folder_path).join("metadata.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let mut value: serde_json::Value = serde_json::from_str(&raw).context("metadata.json is not valid JSON")?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(());
+    };
+    if !object.contains_key("meeting_name") {
+        return Ok(());
+    }
+    object.insert("meeting_name".to_string(), serde_json::Value::String(title.to_string()));
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&value)?)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
 async fn try_regenerate(pool: &SqlitePool, meeting_id: &str) -> Result<()> {
     let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await? else {
         return Ok(());
