@@ -2,104 +2,36 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { format } from 'date-fns';
-import { ArrowRight, ArrowUp, ChevronLeft, Share, Tag as TagIcon } from 'lucide-react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { ChevronDown, ChevronLeft, PanelRight, Share } from 'lucide-react';
 import { toast } from 'sonner';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
-import { sessionMeta } from '@/lib/timeline';
+import { GlassTabs } from '@/components/session/GlassTabs';
+import { SessionAsk, type AskCitationTarget } from '@/components/session/SessionAsk';
+import { SessionDetailsCards, SessionDetailsHeader, useSessionDetails } from '@/components/session/SessionDetails';
+import { SessionFacts } from '@/components/session/SessionFacts';
 import { useIosHome } from '../home/IosHomeContext';
-import { formatClock } from '../recording/recordingUi';
 import { IosTagPicker } from './IosTagPicker';
 import { IosSendSheet } from './IosSendSheet';
 import { EditResult, EditTarget, IosEditLineSheet } from './IosEditLineSheet';
 import { IosOutcomeTab, IosTranscriptTab } from './IosSessionTabs';
 import { useSessionAudio } from './useSessionAudio';
 
-type TabKey = 'outcome' | 'transcript';
+type TabKey = 'outcome' | 'transcript' | 'ask';
 
-/** "TUE 28 JULY · 14:02 · 48 MIN · DA, EN" (uppercased by style). */
-function headerMeta(s: SessionView): string {
-  const base = sessionMeta({ ...s, tag: null, status: null });
-  return `${format(new Date(s.startedAt), 'EEE d MMMM')} · ${base}`;
-}
-
-/** Notes added after the recording ("Add a note"). */
-function SessionNotes({
-  title,
-  notes,
-  onAdd,
-  onDone,
-}: {
-  title: string;
-  notes: SessionView['extras']['notes'];
-  onAdd: (text: string) => Promise<void>;
-  onDone: () => void;
-}) {
-  const [draft, setDraft] = useState('');
-  const commit = async () => {
-    if (!draft.trim()) return;
-    await onAdd(draft);
-    setDraft('');
-  };
-  return (
-    <div
-      className="absolute inset-0 z-50 flex animate-rise flex-col bg-paper px-5 motion-reduce:animate-none"
-      style={{ paddingTop: 'calc(env(safe-area-inset-top) + 18px)' }}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-[-0.015em] text-ink">{title}</div>
-        <button type="button" onClick={onDone} className="min-h-11 shrink-0 text-[14.5px] font-semibold text-accent">
-          Done
-        </button>
-      </div>
-      <div className="pb-1 pt-[22px] font-mono text-eyebrow uppercase text-ink-muted">Your notes</div>
-      <div className="flex flex-1 flex-col gap-0.5 overflow-auto">
-        {notes.map((n, i) => (
-          <div key={i} className="flex gap-3 border-t border-hairline py-[11px]">
-            {n.t >= 0 && (
-              <span className="shrink-0 pt-[3px] font-mono text-[11px] text-ink-muted">{formatClock(n.t)}</span>
-            )}
-            <span className="text-[16px] leading-[1.45] text-ink">{n.text}</span>
-          </div>
-        ))}
-        <div className="border-t border-hairline py-4 font-serif text-[16px] leading-normal text-ink-muted">
-          Type what matters. Skjald keeps your words separate from the transcript and merges both into the outcome.
-        </div>
-      </div>
-      <div
-        className="flex items-center gap-2.5 border-t border-hairline pt-3"
-        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
-      >
-        <div className="flex min-h-11 flex-1 items-center rounded-[13px] border-[0.5px] border-ink/[0.16] bg-white/60 px-[13px] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commit();
-            }}
-            placeholder="Add a note"
-            autoFocus
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-muted"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={commit}
-          aria-label="Save note"
-          className="flex h-11 w-11 items-center justify-center rounded-[13px] bg-ink text-paper active:opacity-90"
-        >
-          <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2} />
-        </button>
-      </div>
-    </div>
-  );
-}
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'outcome', label: 'Outcome' },
+  { key: 'transcript', label: 'Transcript' },
+  { key: 'ask', label: 'Ask' },
+];
 
 /**
- * The iPhone Session (design handoff §7): Outcome and Transcript, the tag,
- * and "Send to <destination>". `initialTab` / `openSend` come from the route
- * (the outcome-ready notification links straight to them).
+ * The iPhone Session (design handoff v4): a back button and the tag over a
+ * scroll-edge fade, the glass tabs (Outcome, Transcript, Ask) under it, and a
+ * floating glass capsule with Share and Details. Share opens the send sheet;
+ * Details is a bottom sheet with the session's facts. `initialTab` /
+ * `openSend` come from the route (the outcome-ready notification links
+ * straight to them).
  */
 export function IosSessionScreen({
   meetingId,
@@ -114,15 +46,18 @@ export function IosSessionScreen({
   focusLineId?: string | null;
 }) {
   const router = useRouter();
-  const { refresh: refreshHome } = useIosHome();
+  const { refresh: refreshHome, sessions: keptSessions } = useIosHome();
+  const details = useSessionDetails(meetingId);
   const [session, setSession] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>(initialTab);
+  const [focusLine, setFocusLine] = useState<string | null>(focusLineId);
   const [tags, setTags] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [tagOpen, setTagOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(openSend);
-  const [notesOpen, setNotesOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [askFocused, setAskFocused] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
 
   const load = useCallback(async () => {
@@ -154,6 +89,11 @@ export function IosSessionScreen({
     return () => clearInterval(timer);
   }, [session?.outcome.status, load]);
 
+  // A field that lost its tab never blurs; forget it so the capsule comes back.
+  useEffect(() => {
+    if (tab !== 'ask') setAskFocused(false);
+  }, [tab]);
+
   const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
 
   const goBack = () => {
@@ -174,6 +114,7 @@ export function IosSessionScreen({
       await sessionService.setMeetingTag(meetingId, tag);
       setTagOpen(false);
       await load();
+      details.reload();
       sessionService
         .listTags()
         .then((t) => setTags(t.map((x) => x.name)))
@@ -204,6 +145,7 @@ export function IosSessionScreen({
       }
       setEditing(null);
       await load();
+      details.reload();
     } catch (e) {
       toast.error('The correction could not be saved', {
         description: e instanceof Error ? e.message : String(e),
@@ -211,8 +153,32 @@ export function IosSessionScreen({
     }
   };
 
-  const status = session.ruleDestination ? `Sends to ${session.ruleDestination}` : 'Kept on this phone';
-  const sendLabel = session.sendTarget ? `Send to ${session.sendTarget.name}` : 'Send the outcome';
+  // Notes and voice names are edited inside the sheet; the Outcome's "What you typed"
+  // and the transcript's speaker names read this screen's own copy, so refresh it.
+  const setDetails = (open: boolean) => {
+    setDetailsOpen(open);
+    if (!open) load();
+  };
+
+  /** Opens a moment in the transcript and plays it. */
+  const jumpTo = (t: number) => {
+    if (detailsOpen) setDetails(false);
+    setTab('transcript');
+    audio.playFrom(t);
+  };
+
+  const openCitation = (citation: AskCitationTarget) => {
+    if (citation.meetingId === meetingId) {
+      setFocusLine(citation.lineId);
+      setTab('transcript');
+    } else {
+      router.push(
+        `/meeting-details?id=${encodeURIComponent(citation.meetingId)}&tab=transcript&line=${encodeURIComponent(citation.lineId)}`,
+      );
+    }
+  };
+
+  const capsuleHidden = tab === 'ask' && askFocused;
 
   return (
     <div className="relative flex h-full w-full flex-1 flex-col bg-paper">
@@ -221,74 +187,63 @@ export function IosSessionScreen({
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 130px)' }}
       >
         <header
-          className="sticky top-0 z-20 flex items-center gap-1.5 border-b-[0.5px] border-glass-edge bg-glass px-5 pb-3 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)] backdrop-blur-[26px] backdrop-saturate-[1.8]"
-          style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}
+          className="scroll-edge-top sticky top-0 z-20 px-4 pb-5"
+          style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
         >
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="-ml-2.5 flex h-11 w-11 items-center justify-center rounded-icon text-ink active:bg-ink/[0.06]"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <div className="min-w-0 truncate font-mono text-meta uppercase tracking-[0.1em] text-ink-muted">
-            {headerMeta(session)}
-          </div>
-        </header>
-
-        <div className="px-6 pt-6">
-          <h1 className="text-session-title-phone text-ink">{session.title}</h1>
-          <div className="mt-3 flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={goBack}
+              aria-label="Back"
+              className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-ink"
+            >
+              <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={1.9} />
+            </button>
             <button
               type="button"
               onClick={() => setTagOpen(true)}
-              className="relative flex items-center gap-1.5 rounded-full border-[1.5px] border-hairline px-3 py-1.5 text-[14px] font-semibold text-ink after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] active:bg-surface"
+              aria-label={session.tag ? `Tag: ${session.tag}. Change` : 'Tag this session'}
+              className="press flex min-h-11 min-w-0 items-center gap-1.5 text-left text-[16px] font-semibold tracking-[-0.015em] text-ink"
             >
-              <TagIcon aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
-              <span>{session.tag ?? 'Tag'}</span>
+              <span className="truncate">{session.tag ?? 'Session'}</span>
+              <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" strokeWidth={2} />
             </button>
-            <span className="font-mono text-meta uppercase tracking-[0.08em] text-ink-muted">{status}</span>
           </div>
-
-          <div
-            role="tablist"
-            className="mt-[18px] flex gap-1 rounded-[13px] border-[0.5px] border-ink/[0.14] bg-surface/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
-          >
-            {(['outcome', 'transcript'] as const).map((key) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={`min-h-9 flex-1 rounded-icon p-2 text-[14.5px] font-semibold transition-colors ${
-                  tab === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.10)]' : 'text-ink-secondary'
-                }`}
-              >
-                {key === 'outcome' ? 'Outcome' : 'Transcript'}
-              </button>
-            ))}
-          </div>
-
-          {tab === 'outcome' ? (
-            <IosOutcomeTab
-              session={session}
-              onJumpTo={(t) => {
-                setTab('transcript');
-                audio.playFrom(t);
-              }}
-              onAddNote={() => setNotesOpen(true)}
-              onWriteOutcome={async () => {
-                try {
-                  await sessionService.writeOutcome(meetingId);
-                } catch (e) {
-                  toast.error(e instanceof Error ? e.message : String(e));
-                }
-                load();
+          <div className="mt-2.5">
+            <GlassTabs
+              variant="phone"
+              label="Session"
+              items={TABS}
+              value={tab}
+              onValueChange={(next) => {
+                setFocusLine(null);
+                setTab(next);
               }}
             />
-          ) : (
+          </div>
+        </header>
+
+        <div className="px-5 pt-1">
+          {tab === 'outcome' && (
+            <>
+              <h1 className="text-pretty text-session-title-phone text-ink">{session.title}</h1>
+              <SessionFacts {...details.facts} onOpenDetails={() => setDetails(true)} />
+              <IosOutcomeTab
+                session={session}
+                onJumpTo={jumpTo}
+                onAddNote={() => setDetails(true)}
+                onWriteOutcome={async () => {
+                  try {
+                    await sessionService.writeOutcome(meetingId);
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : String(e));
+                  }
+                  load();
+                }}
+              />
+            </>
+          )}
+          {tab === 'transcript' && (
             <IosTranscriptTab
               session={session}
               audio={audio}
@@ -296,48 +251,74 @@ export function IosSessionScreen({
                 setEditing({ lineId: line.id, t: line.t, speakerId: line.speakerId, text: line.text })
               }
               onOpenSpeakers={() => router.push(`/speakers?id=${encodeURIComponent(meetingId)}`)}
-              focusLineId={focusLineId}
+              focusLineId={focusLine}
             />
+          )}
+          {tab === 'ask' && (
+            <div
+              onFocus={(e) => setAskFocused(e.target instanceof HTMLInputElement)}
+              onBlur={() => setAskFocused(false)}
+            >
+              <SessionAsk
+                variant="phone"
+                meetingId={meetingId}
+                sessionCount={Math.max(keptSessions.length, 1)}
+                allScopeAvailable
+                onOpenCitation={openCitation}
+              />
+            </div>
           )}
         </div>
       </div>
 
-      <div
-        className="absolute inset-x-0 bottom-0 z-20 flex gap-2.5 border-t-[0.5px] border-ink/[0.14] bg-glass px-5 pt-3.5 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)] backdrop-blur-[26px] backdrop-saturate-[1.8]"
-        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 16px)' }}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            audio.pause();
-            setSendOpen(true);
-          }}
-          className="flex h-[54px] flex-1 items-center justify-center gap-[9px] rounded-card bg-ink text-[15.5px] font-semibold text-paper shadow-[0_10px_26px_rgba(32,31,27,0.22),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] active:scale-[0.99]"
+      {/* Hidden while the Ask field has the keyboard: the capsule would sit on top of it. */}
+      {!capsuleHidden && (
+        <div
+          className="glass absolute inset-x-3.5 z-30 flex gap-1.5 p-[5px]"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 28px)' }}
         >
-          <ArrowRight aria-hidden className="h-[18px] w-[18px]" strokeWidth={2} />
-          <span className="truncate">{sendLabel}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => router.push(`/export?id=${encodeURIComponent(meetingId)}`)}
-          aria-label="Export this session"
-          className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-card border-[0.5px] border-ink/[0.18] bg-white/60 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[20px] active:bg-surface/85"
-        >
-          <Share className="h-5 w-5" strokeWidth={1.8} />
-        </button>
-      </div>
-
-      {notesOpen && (
-        <SessionNotes
-          title={session.title}
-          notes={session.extras.notes}
-          onAdd={async (text) => {
-            await sessionService.addNote(meetingId, text);
-            await load();
-          }}
-          onDone={() => setNotesOpen(false)}
-        />
+          <button
+            type="button"
+            onClick={() => {
+              audio.pause();
+              setSendOpen(true);
+            }}
+            className="press flex h-12 flex-1 items-center justify-center gap-[9px] rounded-full bg-ink text-[15.5px] font-semibold text-paper hover:bg-ink-hover"
+          >
+            <Share aria-hidden className="h-4 w-4" strokeWidth={2} />
+            <span>Share</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setDetails(true)}
+            aria-label="Details"
+            className="press flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-ink active:bg-surface/90"
+          >
+            <PanelRight aria-hidden className="h-[17px] w-[17px]" strokeWidth={1.9} />
+          </button>
+        </div>
       )}
+
+      <DialogPrimitive.Root open={detailsOpen} onOpenChange={setDetails}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 animate-fade bg-scrim" />
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            className="fixed inset-x-0 bottom-0 top-[110px] z-50 flex animate-rise flex-col overflow-y-auto rounded-t-sheet bg-glass-sheet pt-4 shadow-sheet outline-none backdrop-blur-[30px] backdrop-saturate-[1.8]"
+          >
+            <DialogPrimitive.Title className="sr-only">Session details</DialogPrimitive.Title>
+            <div className="px-4 pb-3">
+              <SessionDetailsHeader onClose={() => setDetails(false)} />
+            </div>
+            <div
+              className="flex flex-col gap-3 px-4"
+              style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 32px)' }}
+            >
+              <SessionDetailsCards details={details} onJumpTo={jumpTo} />
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <IosTagPicker
         open={tagOpen}

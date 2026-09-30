@@ -6,6 +6,10 @@ import { useIsIOSPhone } from "@/hooks/usePlatform";
 import { IosSessionScreen } from "@/components/ios/session/IosSessionScreen";
 import { DeskSession } from "@/components/desk/DeskSession";
 
+function tabFrom(tab: string | null): 'outcome' | 'transcript' | 'ask' {
+  return tab === 'transcript' || tab === 'ask' ? tab : 'outcome';
+}
+
 function IosMeetingDetails() {
   const params = useSearchParams();
   const meetingId = params.get('id');
@@ -14,7 +18,7 @@ function IosMeetingDetails() {
     <IosSessionScreen
       key={meetingId}
       meetingId={meetingId}
-      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
       focusLineId={params.get('line')}
     />
@@ -30,7 +34,7 @@ function DeskMeetingDetails() {
     <DeskSession
       key={meetingId}
       meetingId={meetingId}
-      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
       openExport={params.get('export') === '1'}
       focusLineId={params.get('line')}

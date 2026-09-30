@@ -39,11 +39,11 @@ const BUSY = new Set<RecordingStatus>([
 
 /**
  * Keyboard (design handoff §15, Mac): ⌘R record/stop · ⌘M mark · ⌘F search ·
- * ⌘E export · ⌘↩ send to default · ⌘T tag · ⌘I import · ⌘, settings ·
- * Space pause/play. Ctrl stands in for ⌘ off the Mac.
+ * ⌘E export · ⌘↩ send to default · ⇧⌘S share · ⌥⌘I details · ⌘T tag ·
+ * ⌘I import · ⌘, settings · Space pause/play. Ctrl stands in for ⌘ off the Mac.
  *
  * While typing only ⌘F and ⌘, act (⌘↩ in a note must never send the outcome),
- * and nothing that opens or sends acts behind an open dialog. Space is only
+ * and nothing that opens or sends acts behind an open dialog (⇧⌘S and ⌥⌘I too). Space is only
  * taken when something handles it, so it still scrolls and presses buttons.
  */
 function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
@@ -79,11 +79,23 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
         if (handledByPage) e.preventDefault();
         return;
       }
-      if (e.altKey || e.shiftKey) return;
+      if (e.altKey && e.shiftKey) return;
+      const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
+      if (e.altKey || e.shiftKey) {
+        // ⌥⌘I details, ⇧⌘S share. By key code: ⌥ changes the character a key types.
+        if (typing || dialogOpen()) return;
+        if (e.altKey && e.code === 'KeyI') {
+          e.preventDefault();
+          fire(DESK_EVENTS.details);
+        } else if (e.shiftKey && e.code === 'KeyS') {
+          e.preventDefault();
+          fire(DESK_EVENTS.share);
+        }
+        return;
+      }
       const key = e.key.toLowerCase();
       if (typing && key !== 'f' && key !== ',') return;
       if (dialogOpen() && ['enter', 't', 'e', 'i', 'r'].includes(key)) return;
-      const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
       switch (key) {
         case 'r':
           e.preventDefault();

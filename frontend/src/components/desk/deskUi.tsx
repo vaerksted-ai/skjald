@@ -53,55 +53,21 @@ export function InspectorCard({ title, children }: { title: string; children: Re
   );
 }
 
-/** Segmented control (Outcome | Transcript). */
-export function Segmented<K extends string>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: K;
-  options: [K, string][];
-  onChange: (key: K) => void;
-  label: string;
-}) {
-  return (
-    <div
-      role="tablist"
-      aria-label={label}
-      className="flex gap-[3px] rounded-[12px] border-[0.5px] border-ink/[0.14] bg-surface/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
-    >
-      {options.map(([key, text]) => (
-        <button
-          key={key}
-          type="button"
-          role="tab"
-          aria-selected={value === key}
-          onClick={() => onChange(key)}
-          className={`rounded-[9px] px-4 py-[7px] text-[13px] font-semibold ${
-            value === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.12)]' : 'text-ink-secondary'
-          }`}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** The 62 px glass toolbar over the detail pane. */
 export const deskToolbar =
   'flex h-[62px] shrink-0 items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] px-[26px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]';
 
 /**
  * Keyboard shortcuts (design handoff §15) are dispatched as window events so
- * the screen that owns the action handles it: the session page exports, sends
- * and tags; the recording screen marks.
+ * the screen that owns the action handles it: the session page exports, shares,
+ * sends, tags and toggles Details; the recording screen marks.
  */
 export const DESK_EVENTS = {
   mark: 'skjald:mark',
   exportSession: 'skjald:export',
   sendDefault: 'skjald:send-default',
+  share: 'skjald:share',
+  details: 'skjald:details',
   tagSession: 'skjald:tag',
   playPause: 'skjald:play-pause',
 } as const;

@@ -1,4 +1,5 @@
 pub mod api;
+pub mod ask;
 pub mod commands;
 pub mod session_commands;
 

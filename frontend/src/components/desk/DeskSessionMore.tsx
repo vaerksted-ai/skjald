@@ -22,7 +22,8 @@ const select =
 /**
  * Session › More (iPad/Mac): the pre-v2 meeting page's tools, kept in the v2
  * layout - write the outcome again, its language, transcribe again, separate
- * speakers again, and open the session's folder.
+ * speakers again, and open the session's folder. Its button sits at the foot of
+ * the Details panel, so the menu opens upward.
  */
 export function DeskSessionMore({
   meetingId,
@@ -81,14 +82,14 @@ export function DeskSessionMore({
         onClick={() => onOpenChange(!open)}
         aria-label="More"
         aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90 ${
+        className={`relative flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] after:absolute after:-inset-1 after:content-[''] hover:bg-surface/90 ${
           open ? 'bg-surface/95' : 'bg-lift/60'
         }`}
       >
         <MoreHorizontal className="h-[15px] w-[15px]" strokeWidth={1.9} />
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
+        <div className="absolute bottom-11 right-0 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
           <div className={`${deskEyebrow} px-2.5 pb-1.5 pt-2`}>Outcome</div>
           <div className="px-2.5 pb-2">
             <label className="mb-1 block text-[12px] text-ink-secondary" htmlFor="desk-summary-language">

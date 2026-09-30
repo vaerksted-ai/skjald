@@ -2,14 +2,25 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
-import { ArrowRight, Check, Lock, Pause, Play, Tag as TagIcon } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Check, Pause, Play, PanelRight, Share, Tag as TagIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
 import { deviceWordNow } from '@/hooks/usePlatform';
+import { cn } from '@/lib/utils';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
 import { sessionMeta } from '@/lib/timeline';
 import { consentWordingFor } from '@/lib/consentWording';
-import { languageName } from '@/components/TranscriptionLanguageSelector';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { GlassTab, GlassTabs } from '@/components/session/GlassTabs';
+import { SessionFacts } from '@/components/session/SessionFacts';
+import {
+  SessionDetails,
+  SessionDetailsCards,
+  SessionDetailsHeader,
+  useSessionDetails,
+} from '@/components/session/SessionDetails';
+import { AskCitationTarget, SessionAsk } from '@/components/session/SessionAsk';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { formatClock } from '@/components/ios/recording/recordingUi';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
@@ -20,12 +31,18 @@ import { DeskExportPopover } from './DeskExportPopover';
 import { DeskSessionMore, DeskTranscribeAgainDialog } from './DeskSessionMore';
 import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
-import { DESK_EVENTS, deskToolbar, InspectorCard, Segmented, useDeskEvent } from './deskUi';
+import { DESK_EVENTS, deskReducedTransparency, useDeskEvent, useDeskKind } from './deskUi';
 
-type TabKey = 'outcome' | 'transcript';
+type TabKey = 'outcome' | 'transcript' | 'ask';
 type Line = SessionView['lines'][number];
 
-const eyebrow = 'mb-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted';
+const TABS: GlassTab<TabKey>[] = [
+  { key: 'outcome', label: 'Outcome' },
+  { key: 'transcript', label: 'Transcript' },
+  { key: 'ask', label: 'Ask' },
+];
+
+const eyebrow = 'mb-0.5 font-mono text-eyebrow uppercase text-ink-muted';
 const rowHover = 'hover:bg-surface/70';
 
 /** "TUE 28 JULY · 14:02 · 48 MIN · DA, EN" (uppercased by style). */
@@ -38,10 +55,6 @@ function gapLength(seconds: number): string {
   const s = Math.round(seconds % 60);
   if (m === 0) return `${s} s`;
   return s ? `${m} min ${s}` : `${m} min`;
-}
-
-function megabytes(bytes: number): string {
-  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
 }
 
 /** Actions ticked off on this device (a per-device convenience, like the phone's). */
@@ -70,10 +83,14 @@ function useDoneActions(meetingId: string) {
 
 function OutcomeColumn({
   session,
+  facts,
+  onOpenDetails,
   onJumpTo,
   onWrite,
 }: {
   session: SessionView;
+  facts: SessionDetails['facts'];
+  onOpenDetails: () => void;
   onJumpTo: (t: number) => void;
   onWrite: () => void;
 }) {
@@ -85,13 +102,14 @@ function OutcomeColumn({
   const hasContent = !!outcome.summary || outcome.decisions.length > 0 || outcome.actions.length > 0;
 
   return (
-    <div className="animate-in fade-in duration-200">
-      <h1 className="text-[34px] font-bold leading-[1.1] tracking-[-0.032em] text-ink">{session.title}</h1>
+    <div className="animate-fade">
+      <h1 className="text-session-title text-ink">{session.title}</h1>
+      <SessionFacts {...facts} onOpenDetails={onOpenDetails} />
 
       {!hasContent ? (
         outcome.status !== 'pending' && (
           <div className="mt-[18px]">
-            <p className="font-serif text-[21px] leading-normal text-ink-secondary">
+            <p className="font-serif text-outcome text-ink-secondary">
               {outcome.status === 'failed'
                 ? `The outcome could not be written${outcome.error ? `: ${outcome.error}` : ''}. The recording and the transcript are kept.`
                 : 'No outcome has been written for this session yet.'}
@@ -113,7 +131,7 @@ function OutcomeColumn({
             </p>
           )}
           {outcome.summary && (
-            <p className="mt-[18px] whitespace-pre-line font-serif text-[21px] leading-normal text-ink-secondary">
+            <p className="mt-[18px] whitespace-pre-line font-serif text-outcome text-ink-secondary">
               {outcome.summary}
             </p>
           )}
@@ -154,8 +172,8 @@ function OutcomeColumn({
                     }`}
                   >
                     <span
-                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[1.5px] text-paper ${
-                        isDone ? 'border-accent bg-accent' : 'border-ink-muted'
+                      className={`mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] text-paper ${
+                        isDone ? 'border-accent bg-accent' : 'border-line-strong'
                       }`}
                     >
                       {isDone && <Check className="h-[13px] w-[13px]" strokeWidth={3} />}
@@ -189,7 +207,7 @@ function OutcomeColumn({
 
       {hasContent && (
         <div className="mt-[30px] flex items-start gap-3 rounded-[14px] border border-hairline px-4 py-[15px]">
-          <span className="shrink-0 rounded-badge bg-accent/[0.12] px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-accent">
+          <span className="shrink-0 rounded-[5px] bg-accent/[0.12] px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-accent">
             AI
           </span>
           <span className="flex-1 text-[14px] leading-normal text-ink-secondary">
@@ -244,7 +262,7 @@ function TranscriptColumn({
   const listening = audio.playing || audio.current > 0;
 
   return (
-    <div className="flex flex-col gap-3.5 animate-in fade-in duration-200">
+    <div className="flex animate-fade flex-col gap-3.5">
       {audio.available && (
         <div className="flex items-center gap-3.5 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-surface/[0.66] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
           <button
@@ -276,7 +294,7 @@ function TranscriptColumn({
         if (row.kind === 'gap') {
           return (
             <div key={row.key} className="flex items-center gap-3 py-1">
-              <span className="rounded-[5px] border border-hairline bg-surface px-2 py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-secondary">
+              <span className="rounded-[5px] bg-accent/[0.12] px-2 py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-accent">
                 {row.label}
               </span>
               <span aria-hidden className="h-px flex-1 bg-hairline" />
@@ -316,7 +334,7 @@ function TranscriptColumn({
                 audio.pause();
                 onEdit(line);
               }}
-              className="shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted hover:bg-surface/90 hover:text-ink"
+              className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted after:absolute after:-inset-x-2 after:-inset-y-2.5 after:content-[''] hover:bg-surface/90 hover:text-ink"
             >
               Edit
             </button>
@@ -327,110 +345,6 @@ function TranscriptColumn({
         <p className="font-serif text-[18px] leading-normal text-ink-muted">Nothing was transcribed in this session.</p>
       )}
     </div>
-  );
-}
-
-function Inspector({
-  session,
-  onAddNote,
-  onJumpTo,
-}: {
-  session: SessionView;
-  onAddNote: (text: string) => Promise<void>;
-  onJumpTo: (t: number) => void;
-}) {
-  const [draft, setDraft] = useState('');
-  const commit = async () => {
-    if (!draft.trim()) return;
-    await onAddNote(draft.trim());
-    setDraft('');
-  };
-  // Markers carry only a moment; show the line that was being said then.
-  const markers = session.extras.markers.map((m) => {
-    const line = [...session.lines].reverse().find((l) => l.t !== null && l.t <= m.t) ?? session.lines[0];
-    return { t: m.t, text: line?.text ?? 'Marked moment' };
-  });
-  const audioLine = session.audioPath
-    ? `The recording is kept here${session.audioBytes ? ` — ${megabytes(session.audioBytes)}` : ''}.`
-    : 'The recording has been dropped; the text is kept.';
-  const sendLine = session.ruleDestination
-    ? `${session.tag} sends the outcome to ${session.ruleDestination} on its own; the recording never goes.`
-    : 'Nothing is sent until you click Send; the recording never goes.';
-
-  return (
-    <aside className="hidden w-[284px] shrink-0 flex-col gap-3 min-[1180px]:flex">
-      {session.languages.length > 0 && (
-        <InspectorCard title="Languages heard">
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {session.languages.map((code) => (
-              <span key={code} className="rounded-full bg-ink px-[11px] py-[5px] text-[13px] font-semibold text-paper">
-                {languageName(code)}
-              </span>
-            ))}
-          </div>
-        </InspectorCard>
-      )}
-
-      <InspectorCard title="Your notes">
-        <div className="mt-1.5 flex flex-col">
-          {session.extras.notes.map((n, i) => (
-            <div key={i} className="flex items-baseline gap-2.5 border-t border-ink/10 py-[9px]">
-              {n.t >= 0 && <span className="shrink-0 font-mono text-[10.5px] text-accent">{formatClock(n.t)}</span>}
-              <span className="flex-1 text-[13.5px] leading-[1.4] text-ink">{n.text}</span>
-            </div>
-          ))}
-        </div>
-        <div className="mt-2.5 flex h-9 items-center gap-2 rounded-[10px] border-[0.5px] border-ink/[0.16] bg-lift/70 px-[11px]">
-          <input
-            type="text"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') commit();
-            }}
-            placeholder="Add a note"
-            aria-label="Add a note"
-            className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-muted"
-          />
-          <button
-            type="button"
-            onClick={commit}
-            aria-label="Save note"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-ink text-paper"
-          >
-            <ArrowRight className="h-[11px] w-[11px]" strokeWidth={2.4} />
-          </button>
-        </div>
-      </InspectorCard>
-
-      {markers.length > 0 && (
-        <InspectorCard title="Your markers">
-          <div className="mt-1.5 flex flex-col">
-            {markers.map((m, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => onJumpTo(m.t)}
-                className="flex w-full items-baseline gap-2.5 border-t border-ink/10 py-[9px] text-left hover:bg-lift/50"
-              >
-                <span className="font-mono text-[10.5px] text-ink-muted">{formatClock(m.t)}</span>
-                <span className="line-clamp-2 text-[13.5px] leading-[1.35] text-ink">{m.text}</span>
-              </button>
-            ))}
-          </div>
-        </InspectorCard>
-      )}
-
-      <InspectorCard title="Where it lives">
-        <div className="mt-2.5 flex items-center gap-[9px] text-[13.5px] text-ink">
-          <Lock aria-hidden className="h-3.5 w-3.5 text-accent" strokeWidth={2} />
-          <span>This {deviceWordNow()} only</span>
-        </div>
-        <p className="mt-2 text-[12.5px] leading-[1.45] text-ink-secondary">
-          {audioLine} {sendLine}
-        </p>
-      </InspectorCard>
-    </aside>
   );
 }
 
@@ -448,9 +362,9 @@ function Banner({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The iPad/Mac Session (design handoff §15): toolbar with title, tag, Outcome
- * | Transcript, "Send to <destination>" and Export; the reading column; and
- * the inspector rail with languages, notes, markers and where it lives.
+ * The iPad/Mac Session (design handoff v4): a transparent toolbar over the
+ * reading column (title, tag, Outcome | Transcript | Ask, Details, Share), the
+ * facts line under the title, and the Details panel that slides over the content.
  */
 export function DeskSession({
   meetingId,
@@ -468,11 +382,17 @@ export function DeskSession({
   /** Just recorded: write the outcome now (Settings: auto-summary). */
   writeOnOpen?: boolean;
 }) {
+  const router = useRouter();
+  const kind = useDeskKind();
+  const mac = kind === 'mac';
   const { refresh: refreshHome } = useIosHome();
+  const { meetings } = useSidebar();
   const { isAutoSummary } = useConfig();
   const [session, setSession] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>(initialTab);
+  const [focusLine, setFocusLine] = useState<string | null>(focusLineId);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [tagOpen, setTagOpen] = useState(false);
@@ -482,6 +402,12 @@ export function DeskSession({
   const [transcribeAgainOpen, setTranscribeAgainOpen] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const wroteRef = useRef(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const detailsButtonRef = useRef<HTMLButtonElement>(null);
+
+  // One load of the facts and the Details cards, shared by the facts line and the panel.
+  const details = useSessionDetails(meetingId);
+  const reloadDetails = details.reload;
 
   const load = useCallback(async () => {
     try {
@@ -502,6 +428,8 @@ export function DeskSession({
   useEffect(() => {
     setSession(null);
     setTab(initialTab);
+    setFocusLine(focusLineId);
+    setDetailsOpen(false);
     load();
     loadTags();
     sessionService.markOpened(meetingId).catch(() => {});
@@ -509,7 +437,7 @@ export function DeskSession({
       .listDestinations()
       .then(setDestinations)
       .catch(() => {});
-  }, [meetingId, initialTab, load, loadTags]);
+  }, [meetingId, initialTab, focusLineId, load, loadTags]);
 
   useEffect(() => setExportOpen(openExport), [openExport, meetingId]);
 
@@ -543,11 +471,12 @@ export function DeskSession({
 
   const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
 
-  // Speaker separation, again (Session › More), and automatically after a new transcript.
+  // Speaker separation, again (Details › More), and automatically after a new transcript.
   const separation = useRerunDiarization({
     meetingId,
     onComplete: () => {
       load();
+      reloadDetails();
       refreshHome();
     },
   });
@@ -556,19 +485,81 @@ export function DeskSession({
     meetingFolderPath: session?.folderPath ?? null,
     onComplete: () => {
       load();
+      reloadDetails();
       refreshHome();
       // A new transcript has no speakers yet.
       separation.rerun();
     },
   });
 
+  // The panel's own edits (a note, a voice's name) also change what this screen shows.
+  const panelDetails = useMemo<SessionDetails>(
+    () => ({
+      ...details,
+      addNote: async (text) => {
+        const ok = await details.addNote(text);
+        if (ok) load();
+        return ok;
+      },
+      nameVoice: async (voice, name) => {
+        const ok = await details.nameVoice(voice, name);
+        if (ok) load();
+        return ok;
+      },
+    }),
+    [details, load],
+  );
+
   const jumpTo = (t: number) => {
     setTab('transcript');
     audio.playFrom(t);
   };
 
+  const openCitation = (citation: AskCitationTarget) => {
+    if (citation.meetingId !== meetingId) {
+      router.push(
+        `/meeting-details?id=${encodeURIComponent(citation.meetingId)}&tab=transcript&line=${encodeURIComponent(citation.lineId)}`,
+      );
+      return;
+    }
+    setFocusLine(citation.lineId);
+    jumpTo(citation.t);
+  };
+
+  const closeDetails = useCallback(() => {
+    // Give focus back to the button that opened the panel, not to nothing.
+    if (panelRef.current?.contains(document.activeElement)) detailsButtonRef.current?.focus();
+    setDetailsOpen(false);
+  }, []);
+
+  // A panel that opens takes focus, so the keyboard lands in it.
+  useEffect(() => {
+    if (detailsOpen) panelRef.current?.focus({ preventScroll: true });
+  }, [detailsOpen]);
+
+  // Esc closes the panel, unless a dialog or a popover above it is the thing to close.
+  useEffect(() => {
+    if (!detailsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || moreOpen || exportOpen) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      closeDetails();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailsOpen, moreOpen, exportOpen, closeDetails]);
+
+  const toggleDetails = () => (detailsOpen ? closeDetails() : setDetailsOpen(true));
+  const openShare = () => {
+    audio.pause();
+    setExportOpen(false);
+    setSend({ to: null });
+  };
+
   useDeskEvent(DESK_EVENTS.exportSession, () => setExportOpen((o) => !o));
   useDeskEvent(DESK_EVENTS.tagSession, () => setTagOpen(true));
+  useDeskEvent(DESK_EVENTS.details, toggleDetails);
+  useDeskEvent(DESK_EVENTS.share, openShare);
   useDeskEvent(DESK_EVENTS.sendDefault, () => {
     audio.pause();
     setSend({ to: session?.sendTarget?.id ?? null });
@@ -593,6 +584,7 @@ export function DeskSession({
       await sessionService.setMeetingTag(meetingId, tag);
       setTagOpen(false);
       await load();
+      reloadDetails();
       loadTags();
       refreshHome();
     } catch (e) {
@@ -620,12 +612,12 @@ export function DeskSession({
       }
       setEditing(null);
       await load();
+      reloadDetails();
     } catch (e) {
       toast.error('The correction could not be saved', { description: e instanceof Error ? e.message : String(e) });
     }
   };
 
-  const sendLabel = session.sendTarget ? `Send to ${session.sendTarget.name}` : 'Send the outcome';
   const writing = session.outcome.status === 'pending';
   const separating = separation.isProcessing || session.diarizationRunning;
   const busy = writing || transcription.isProcessing || separating;
@@ -633,7 +625,7 @@ export function DeskSession({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-paper">
-      <div className={`absolute inset-x-0 top-0 z-30 ${deskToolbar}`}>
+      <div className="scroll-edge-top absolute inset-x-0 top-0 z-30 flex h-[74px] items-center gap-4 pl-[26px] pr-5">
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0">
             <div className="truncate text-[15.5px] font-semibold tracking-[-0.015em] text-ink">{session.title}</div>
@@ -644,57 +636,56 @@ export function DeskSession({
           <button
             type="button"
             onClick={() => setTagOpen(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-ink/20 bg-lift/60 px-[11px] py-[5px] text-[12px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90"
+            className="glass press relative flex shrink-0 items-center gap-1.5 px-[11px] py-[5px] text-[12px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] after:absolute after:-inset-y-2.5 after:inset-x-0 after:content-[''] hover:bg-surface/90"
           >
             <TagIcon aria-hidden className="h-[11px] w-[11px]" strokeWidth={2} />
             <span>{session.tag ?? 'Tag'}</span>
           </button>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          <Segmented
+          <GlassTabs
+            variant="toolbar"
             label="View"
+            items={TABS}
             value={tab}
-            onChange={(t) => {
+            onValueChange={(t) => {
               setTab(t);
               setExportOpen(false);
               // The player lives on the Transcript tab; do not leave it playing unseen.
               if (t !== 'transcript') audio.pause();
             }}
-            options={[
-              ['outcome', 'Outcome'],
-              ['transcript', 'Transcript'],
-            ]}
           />
           <button
+            ref={detailsButtonRef}
             type="button"
-            onClick={() => {
-              audio.pause();
-              setExportOpen(false);
-              setSend({ to: null });
-            }}
-            className="flex h-9 items-center gap-2 rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(32,31,27,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90"
+            onClick={toggleDetails}
+            aria-label="Details"
+            aria-pressed={detailsOpen}
+            title={mac ? 'Show details (⌥⌘I)' : 'Show details'}
+            className={cn(
+              "glass press relative flex h-9 w-9 shrink-0 items-center justify-center p-0 after:absolute after:-inset-1 after:content-[''] hover:border-ink/40",
+              detailsOpen ? 'bg-ink text-paper' : 'text-ink',
+            )}
           >
-            <ArrowRight aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
-            <span className="max-w-[180px] truncate">{sendLabel}</span>
+            <PanelRight aria-hidden className="h-[15px] w-[15px]" strokeWidth={1.9} />
           </button>
-          <DeskExportPopover meetingId={meetingId} open={exportOpen} onOpenChange={setExportOpen} />
-          <DeskSessionMore
-            meetingId={meetingId}
-            folderPath={session.folderPath}
-            open={moreOpen}
-            onOpenChange={setMoreOpen}
-            busy={busy}
-            onWriteAgain={writeOutcome}
-            onTranscribeAgain={() => {
-              audio.pause();
-              setTranscribeAgainOpen(true);
-            }}
-            onSeparateAgain={separation.rerun}
-          />
+          <div className="relative">
+            <button
+              type="button"
+              onClick={openShare}
+              aria-haspopup="dialog"
+              title={mac ? 'Share (⇧⌘S)' : 'Share'}
+              className="press relative flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(32,31,27,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:bg-ink/90"
+            >
+              <Share aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>Share</span>
+            </button>
+            <DeskExportPopover meetingId={meetingId} open={exportOpen} onOpenChange={setExportOpen} />
+          </div>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pt-[62px]">
+      <div className="min-h-0 flex-1 overflow-y-auto pt-[70px]">
         {transcription.isProcessing && (
           <Banner>
             <span className="flex-1">
@@ -714,40 +705,76 @@ export function DeskSession({
         )}
         {separating && !transcription.isProcessing && <Banner>Separating speakers from the recording…</Banner>}
         {writing && (
-          <div className="mx-[26px] mt-5 flex items-center gap-3 rounded-[13px] border-[0.5px] border-accent/[0.28] bg-accent/10 px-4 py-[13px] animate-in fade-in duration-300">
-            <span
-              aria-hidden
-              className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-[2.4px] border-accent border-r-transparent motion-reduce:animate-none"
-            />
-            <span className="text-[14px] text-ink">
-              Transcribed on device — writing the outcome from {markerCount}{' '}
-              {markerCount === 1 ? 'marker' : 'markers'}.
+          <Banner>
+            <span>
+              Transcribed on device — writing the outcome from {markerCount} {markerCount === 1 ? 'marker' : 'markers'}.
             </span>
-          </div>
+          </Banner>
         )}
-        <div className="flex items-start gap-[34px] px-[26px] pb-[60px] pt-[30px]">
-          <div className="min-w-0 max-w-[680px] flex-1">
-            {tab === 'outcome' ? (
-              <OutcomeColumn session={session} onJumpTo={jumpTo} onWrite={writeOutcome} />
-            ) : (
+        <div className="flex justify-center px-9 pb-[60px] pt-[30px]">
+          <div className="min-w-0 max-w-[720px] flex-1">
+            {tab === 'outcome' && (
+              <OutcomeColumn
+                session={session}
+                facts={details.facts}
+                onOpenDetails={() => setDetailsOpen(true)}
+                onJumpTo={jumpTo}
+                onWrite={writeOutcome}
+              />
+            )}
+            {tab === 'transcript' && (
               <TranscriptColumn
                 session={session}
                 audio={audio}
-                focusLineId={focusLineId}
+                focusLineId={focusLine}
                 onEdit={(line) => setEditing({ lineId: line.id, t: line.t, speakerId: line.speakerId, text: line.text })}
               />
             )}
+            {tab === 'ask' && (
+              <SessionAsk
+                meetingId={meetingId}
+                sessionCount={meetings.length}
+                allScopeAvailable
+                showReturnHint={mac}
+                onOpenCitation={openCitation}
+              />
+            )}
           </div>
-          <Inspector
-            session={session}
-            onJumpTo={jumpTo}
-            onAddNote={async (text) => {
-              await sessionService.addNote(meetingId, text);
-              await load();
-            }}
-          />
         </div>
       </div>
+
+      {detailsOpen && (
+        <aside
+          ref={panelRef}
+          tabIndex={-1}
+          aria-label="Details"
+          className={cn(
+            'absolute bottom-0 right-0 top-[62px] z-[25] flex w-[320px] animate-slidein flex-col border-l-[0.5px] border-ink/[0.16] bg-paper/90 shadow-[-18px_0_40px_rgba(32,31,27,0.08)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8]',
+            deskReducedTransparency,
+          )}
+        >
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <SessionDetailsHeader onClose={closeDetails} />
+            <SessionDetailsCards details={panelDetails} onJumpTo={jumpTo} />
+          </div>
+          {/* Outside the scrolling list, so the menu is not clipped by it. */}
+          <div className="flex shrink-0 justify-end border-t border-ink/10 px-4 py-2">
+            <DeskSessionMore
+              meetingId={meetingId}
+              folderPath={session.folderPath}
+              open={moreOpen}
+              onOpenChange={setMoreOpen}
+              busy={busy}
+              onWriteAgain={writeOutcome}
+              onTranscribeAgain={() => {
+                audio.pause();
+                setTranscribeAgainOpen(true);
+              }}
+              onSeparateAgain={separation.rerun}
+            />
+          </div>
+        </aside>
+      )}
 
       <IosTagPicker
         open={tagOpen}

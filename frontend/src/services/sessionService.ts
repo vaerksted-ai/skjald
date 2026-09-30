@@ -79,6 +79,45 @@ export interface Delivery {
   meeting_id: string | null;
 }
 
+/** One voice in a session (`api_get_session_voices`), most talk first. `share` is 0-1 of the session's talk time. */
+export interface SessionVoice {
+  id: string;
+  name: string;
+  named: boolean;
+  lines: number;
+  share: number;
+  sessions: number;
+}
+
+export type RetentionPeriod = '7d' | '30d' | '90d' | 'keep';
+
+/** What `api_get_retention` reports of the user's keep-and-delete schedule. */
+export interface RetentionSchedule {
+  audio: RetentionPeriod;
+  text: RetentionPeriod;
+  deleteAudioAfterOutcome: boolean;
+}
+
+/** A transcript line an answer rests on. `t` is seconds into that session's recording. */
+export interface AskCitation {
+  meetingId: string;
+  meetingTitle: string;
+  lineId: string;
+  t: number;
+  text: string;
+}
+
+/** `api_ask`: `found: false` means the sessions do not contain the answer, and `answer` says so. */
+export interface AskAnswer {
+  found: boolean;
+  answer: string;
+  citations: AskCitation[];
+}
+
+interface AttendeeSuggestions {
+  attendees: { name: string; email: string }[];
+}
+
 /** Skjald v2 session commands (frontend/src-tauri/src/api/session_commands.rs, webhooks/commands.rs). */
 export const sessionService = {
   getTimeline: () => invoke<TimelineSession[]>('api_get_timeline'),
@@ -109,6 +148,25 @@ export const sessionService = {
   /** "Every line from this voice": renames the voice (merging into a same-named speaker). */
   renameSpeaker: (meetingId: string, speakerId: string, displayName: string) =>
     invoke('api_rename_speaker', { meetingId, speakerId, displayName }),
+  getVoices: (meetingId: string) => invoke<SessionVoice[]>('api_get_session_voices', { meetingId }),
+  /** Names a voice in every session it appears in; an empty name clears it. Resolves to the stored name. */
+  nameVoice: (speakerId: string, name: string) => invoke<string>('api_name_voice', { speakerId, name }),
+  /** First names of this session's calendar invite (Google and Microsoft), for "Name Mette". */
+  attendeeGuesses: async (meetingId: string): Promise<string[]> => {
+    const settled = await Promise.allSettled([
+      invoke<AttendeeSuggestions | null>('api_get_calendar_attendee_suggestions', { meetingId }),
+      invoke<AttendeeSuggestions | null>('api_get_microsoft_calendar_attendee_suggestions', { meetingId }),
+    ]);
+    const names = settled
+      .flatMap((r) => (r.status === 'fulfilled' && r.value ? r.value.attendees : []))
+      .map((a) => (a.name || a.email.split('@')[0]).split(' ')[0])
+      .filter(Boolean);
+    return Array.from(new Set(names));
+  },
+  getRetention: async () => (await invoke<{ settings: RetentionSchedule }>('api_get_retention')).settings,
+  /** Answers from one session, or from every kept session when `meetingId` is null. Rejects with a plain message. */
+  ask: (meetingId: string | null, question: string, language?: string) =>
+    invoke<AskAnswer>('api_ask', { meetingId, question, language }),
   listDestinations: () => invoke<Destination[]>('api_list_destinations'),
   /** Resolves after the first attempt (or ~15 s). */
   sendOutcome: (meetingId: string, webhookId: string) => invoke<Delivery>('api_send_outcome', { meetingId, webhookId }),

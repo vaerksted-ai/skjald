@@ -65,8 +65,8 @@ export function IosOutcomeTab({
   if (!hasContent) {
     const writing = outcome.status === 'pending';
     return (
-      <div className="mt-[22px] animate-in fade-in duration-200">
-        <p className="font-serif text-[19px] leading-normal text-ink-secondary">
+      <div className="mt-[18px] animate-in fade-in duration-200">
+        <p className="font-serif text-outcome text-ink-secondary">
           {writing
             ? `The outcome is being written on this ${deviceWordNow()}. It appears here when it is ready.`
             : outcome.status === 'failed'
@@ -93,28 +93,28 @@ export function IosOutcomeTab({
   return (
     <div className="animate-in fade-in duration-200">
       {outcome.status === 'failed' && (
-        <p className="mt-[22px] text-[14px] leading-normal text-ink-muted">
+        <p className="mt-[18px] text-[14px] leading-normal text-ink-muted">
           Writing it again failed{outcome.error ? `: ${outcome.error}` : ''}. This is the earlier outcome.
         </p>
       )}
       {outcome.summary && (
-        <p className="mt-[22px] whitespace-pre-line font-serif text-[19px] leading-normal text-ink-secondary">
+        <p className="mt-[18px] whitespace-pre-line font-serif text-outcome text-ink-secondary">
           {outcome.summary}
         </p>
       )}
 
       {outcome.decisions.length > 0 && (
         <>
-          <div className={`${eyebrow} mt-[30px]`}>Decisions</div>
+          <div className={`${eyebrow} mt-[38px]`}>Decisions</div>
           {outcome.decisions.map((d, i) => (
             <button
               key={i}
               type="button"
               onClick={() => d.t !== null && onJumpTo(d.t)}
-              className="flex w-full gap-[11px] border-t border-hairline py-[13px] text-left text-[15.5px] leading-[1.4] text-ink active:bg-surface"
+              className="flex w-full gap-3.5 border-t border-hairline py-[15px] text-left text-[17px] leading-[1.4] text-ink active:bg-surface"
             >
               {d.t !== null && (
-                <span className="shrink-0 pt-[3px] font-mono text-[11px] text-ink-muted">{formatClock(d.t)}</span>
+                <span className="shrink-0 pt-1 font-mono text-[11.5px] text-ink-muted">{formatClock(d.t)}</span>
               )}
               <span>{d.text}</span>
             </button>
@@ -124,7 +124,7 @@ export function IosOutcomeTab({
 
       {outcome.actions.length > 0 && (
         <>
-          <div className={`${eyebrow} mt-[30px]`}>Actions</div>
+          <div className={`${eyebrow} mt-[34px]`}>Actions</div>
           {outcome.actions.map((a, i) => {
             const isDone = done.includes(i);
             return (
@@ -134,19 +134,19 @@ export function IosOutcomeTab({
                 role="checkbox"
                 aria-checked={isDone}
                 onClick={() => toggle(i)}
-                className={`flex w-full items-start gap-3 border-t border-hairline py-3.5 text-left active:bg-surface ${
+                className={`flex w-full items-start gap-3.5 border-t border-hairline py-[15px] text-left active:bg-surface ${
                   i === outcome.actions.length - 1 ? 'border-b' : ''
                 }`}
               >
                 <span
-                  className={`mt-px flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border-[1.5px] text-paper ${
-                    isDone ? 'border-ink bg-ink' : 'border-hairline'
+                  className={`mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] border-[1.5px] text-paper ${
+                    isDone ? 'border-ink bg-ink' : 'border-line-strong'
                   }`}
                 >
-                  {isDone && <Check className="h-3 w-3" strokeWidth={3} />}
+                  {isDone && <Check className="h-[13px] w-[13px]" strokeWidth={3} />}
                 </span>
                 <span
-                  className={`flex-1 text-[15.5px] leading-[1.4] ${isDone ? 'text-ink-muted line-through' : 'text-ink'}`}
+                  className={`flex-1 text-[17px] leading-[1.4] ${isDone ? 'text-ink-muted line-through' : 'text-ink'}`}
                 >
                   {a.text}
                 </span>
@@ -158,11 +158,11 @@ export function IosOutcomeTab({
 
       <Notes session={session} onAddNote={onAddNote} />
 
-      <div className="mt-[26px] flex items-start gap-[11px] rounded-[13px] border border-hairline p-[13px]">
+      <div className="mt-[30px] flex items-start gap-3 rounded-field border border-hairline px-4 py-[15px]">
         <span className="shrink-0 rounded-badge bg-accent/[0.12] px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-accent">
           AI
         </span>
-        <span className="flex-1 text-[14.5px] leading-normal text-ink-secondary">
+        <span className="flex-1 text-[14px] leading-[1.5] text-ink-secondary">
           Written by a model on this {deviceWordNow()} from {session.lines.length} {session.lines.length === 1 ? 'line' : 'lines'}{' '}
           and your {notesCount} {notesCount === 1 ? 'note' : 'notes'}. The transcript is what was said; this is a
           reading of it.
@@ -171,7 +171,7 @@ export function IosOutcomeTab({
 
       {consent && (
         <>
-          <div className={`${eyebrow} mt-[26px]`}>Provenance</div>
+          <div className={`${eyebrow} mt-[30px]`}>Provenance</div>
           <div className="flex w-full items-center gap-3 border-y border-hairline py-[15px]">
             <span className="flex-1">
               <span className="block text-[15.5px] font-semibold text-ink">Consent record</span>
@@ -190,11 +190,11 @@ export function IosOutcomeTab({
 function Notes({ session, onAddNote }: { session: SessionView; onAddNote: () => void }) {
   return (
     <>
-      <div className={`${eyebrow} mt-[30px]`}>What you typed</div>
+      <div className={`${eyebrow} mt-[34px]`}>What you typed</div>
       {session.extras.notes.map((n, i) => (
-        <div key={i} className="flex gap-[11px] border-t border-hairline py-[13px]">
-          {n.t >= 0 && <span className="shrink-0 pt-[3px] font-mono text-[11px] text-accent">{formatClock(n.t)}</span>}
-          <span className="flex-1 text-[15.5px] leading-[1.4] text-ink">{n.text}</span>
+        <div key={i} className="flex gap-3.5 border-t border-hairline py-3.5">
+          {n.t >= 0 && <span className="shrink-0 pt-1 font-mono text-[11.5px] text-accent">{formatClock(n.t)}</span>}
+          <span className="flex-1 text-[17px] leading-[1.45] text-ink">{n.text}</span>
         </div>
       ))}
       <button
@@ -333,7 +333,7 @@ export function IosTranscriptTab({
   const listening = audio.playing || audio.current > 0;
 
   return (
-    <div className="mt-[22px] flex flex-col gap-4 animate-in fade-in duration-200">
+    <div className="flex flex-col gap-4 animate-in fade-in duration-200">
       {session.speakers.length > 0 && (
         <div className="flex gap-2">
           <button

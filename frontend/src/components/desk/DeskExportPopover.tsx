@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Share } from 'lucide-react';
 import { toast } from 'sonner';
 import { deviceWordNow } from '@/hooks/usePlatform';
 import { IosSwitch } from '@/components/ios/iosUi';
@@ -18,9 +17,11 @@ const FORMATS: [Format, string, string][] = [
 ];
 
 /**
- * Export popover from the session toolbar (design prototype, iPad/Mac): a
+ * Export popover under the session's Share button (design prototype, iPad/Mac): a
  * format and Speaker names. Files go to Downloads (the iPad's share sheet on
- * iPad); the email recap opens a draft.
+ * iPad); the email recap opens a draft. It has no button of its own: the screen
+ * opens it (⌘E, or "Share as a file" in the send sheet) and positions it against
+ * the nearest relatively positioned ancestor.
  */
 export function DeskExportPopover({
   meetingId,
@@ -77,18 +78,7 @@ export function DeskExportPopover({
   const label = FORMATS.find((f) => f[0] === format)![1];
 
   return (
-    <div ref={root} className="relative">
-      <button
-        type="button"
-        onClick={() => onOpenChange(!open)}
-        aria-label="Export"
-        aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90 ${
-          open ? 'bg-surface/95' : 'bg-lift/60'
-        }`}
-      >
-        <Share className="h-[15px] w-[15px]" strokeWidth={1.9} />
-      </button>
+    <div ref={root}>
       {open && (
         <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
           <div className={`${deskEyebrow} px-2.5 pb-1.5 pt-2`}>Export</div>

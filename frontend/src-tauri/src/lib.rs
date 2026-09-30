@@ -1021,6 +1021,7 @@ pub fn run() {
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
             api::session_commands::api_search_moments,
+            api::ask::api_ask,
             api::api_discard_recording_folder,
             notifications::outcome_ready::set_app_foreground,
             recording_session::recording_session_start_activity,
