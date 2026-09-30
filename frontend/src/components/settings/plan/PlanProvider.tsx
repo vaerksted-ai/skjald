@@ -12,7 +12,8 @@ import {
   type PlanState,
 } from '@/services/planService';
 import { SETTINGS_FLAGS } from '../model';
-import { priceLabel, type PaywallSource, type StartResult } from '../plan';
+import { processOnService } from '@/services/processOnService';
+import { priceLabel, shouldResetProcessOn, type PaywallSource, type StartResult } from '../plan';
 import { PaywallDialog } from './PaywallDialog';
 
 /**
@@ -96,10 +97,15 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     };
   }, [service, refresh]);
 
-  // A purchase approved while the paywall is up (Ask to Buy) ends it.
+  // Cancelling (or losing) the plan puts "Process on" back to Device: Cloud cannot stay
+  // chosen without it. The card itself switches to its active state when the plan turns on.
   useEffect(() => {
-    if (plan?.plan === 'cloud') setPaywall((p) => (p.open ? { ...p, open: false } : p));
-  }, [plan]);
+    if (!service || plan === null || plan.plan === 'cloud') return;
+    processOnService
+      .get()
+      .then((setting) => (shouldResetProcessOn(plan, setting.chosen) ? processOnService.set('device') : null))
+      .catch((error: unknown) => console.error('[plan] could not reset Process on', error));
+  }, [service, plan]);
 
   const run = useCallback(
     async (call: (s: PlanService) => Promise<PlanState>): Promise<boolean> => {
@@ -182,7 +188,10 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
             onOpenChange={(open) => setPaywall((p) => ({ ...p, open }))}
             billing={service.billing}
             price={controller.price}
+            plan={plan}
             onStart={startCloud}
+            onManage={controller.cancelCloud}
+            onRestore={restorePurchases}
           />
         )}
       </PaywallContext.Provider>

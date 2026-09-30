@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { RadioListRows, RowButton, SettingsIntro, SettingsNote } from '../rows';
+import { RadioListRows, SettingsIntro, SettingsNote } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
@@ -67,6 +67,20 @@ export function ProcessOnPage() {
       <SettingsIntro>
         Choose where the recording is turned into a transcript and an outcome. Device keeps everything on this {deviceName}.
       </SettingsIntro>
+      {askedForCloud && !onCloudPlan && (
+        <div className="mb-4 flex items-center gap-3.5 rounded-[14px] border border-[color:var(--cyan-bd)] bg-[color:var(--cyan-fill)] px-4 py-3.5">
+          <p className="min-w-0 flex-1 text-[14px] leading-[1.45] text-fg [text-wrap:pretty]">
+            Cloud processing is part of Skjald Cloud.
+          </p>
+          <button
+            type="button"
+            onClick={() => paywall.open('plan')}
+            className="press relative h-[34px] shrink-0 rounded-full bg-sunset px-[18px] text-[13px] font-semibold text-on-sunset before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Start
+          </button>
+        </div>
+      )}
       <RadioListRows
         label="Process on"
         value={setting?.chosen}
@@ -87,12 +101,6 @@ export function ProcessOnPage() {
           },
         ]}
       />
-      {askedForCloud && !onCloudPlan && (
-        <div className="mt-3">
-          <SettingsNote>Cloud processing is part of Skjald Cloud.</SettingsNote>
-          <RowButton onClick={() => paywall.open('plan')}>Start</RowButton>
-        </div>
-      )}
       {onCloudPlan && setting && !setting.available && (
         <SettingsNote className="mt-3 text-pink">{CLOUD_PROCESSING_NOT_AVAILABLE}</SettingsNote>
       )}

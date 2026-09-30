@@ -172,13 +172,68 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
   return `${pricePerMonth(price)}${day ? ` · renews ${day}` : ''}`;
 }
 
-/** The four points of the offer (prototype `cloudPoints`), as the page and the paywall list them. */
+/** The five points of the offer on the Skjald Cloud page (prototype `cloudPoints`). */
 export const CLOUD_POINTS: readonly string[] = [
+  'Process on the cloud instead of the device, on the same infrastructure as Maskin',
   'Sync outcomes and transcripts between iPhone, iPad and Mac',
   'A larger model for hard audio',
   `${formatWords(CLOUD_WORDS_INCLUDED)} words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
   'Cancel any time, nothing lost',
 ];
+
+/** The four points on the purchase card (prototype `planPoints`). */
+export const PLAN_CARD_POINTS: readonly string[] = [
+  `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
+  'A larger model for hard audio',
+  'Sync between iPhone, iPad, Mac and Watch',
+  'Cloud processing on the same infrastructure as Maskin',
+];
+
+/** Purchase card copy (prototype plan sheet). */
+export const PLAN_CARD_EYEBROW = 'Skjald Cloud';
+export const PLAN_BILLING_NOTE =
+  'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.';
+export const PLAN_CONFIRMING = 'Confirming with the App Store…';
+export const PLAN_ACTIVE_NOTE =
+  'Cloud processing, the larger model and sync are now available in Settings. Past 100 000 words, processing goes back to the device. Nothing is billed extra.';
+export const PLAN_TEAM_LABEL = 'Team and Enterprise';
+/** PLACEHOLDER on a reserved domain, like the legal URLs below: the owner supplies the real page. */
+export const PLAN_TEAM_URL = 'https://example.invalid/TODO-skjald-team-and-enterprise';
+
+/** The price shown on the card: the store's own string, else the prototype's "39 kr". */
+export function cardPrice(price: string | null): string {
+  return price ?? formatKr(CLOUD_PRICE_KR);
+}
+
+/** "Subscribe · 39 kr a month". */
+export function subscribeLabel(price: string | null): string {
+  return `Subscribe · ${cardPrice(price)} a month`;
+}
+
+/** The active card's headline: "Renews 1 August for 39 kr." */
+export function activeHeadline(renewsOn: string | null, autoRenews: boolean, price: string | null): string {
+  const day = renewsOn ? formatCycleDay(renewsOn) : '';
+  if (!autoRenews) return day ? `Ends ${day}.` : 'Does not renew.';
+  return `${day ? `Renews ${day}` : 'Renews monthly'} for ${cardPrice(price)}.`;
+}
+
+/** Cloud page cloud rows (prototype `Skjald Cloud` section). */
+export const CLOUD_PAGE_COPY = {
+  planTitle: 'Skjald Cloud',
+  planOff: 'Not started.',
+  modelTitle: 'Larger model for hard audio',
+  modelNote: 'Used when the recording is noisy.',
+  syncTitle: 'Sync outcomes and transcripts',
+  syncNote: 'iPhone, iPad, Mac and Watch.',
+  wordsTitle: 'Words processed this month',
+  cloudNote:
+    'With cloud processing on, audio is uploaded to the same infrastructure as Maskin and kept for the retention period set in Privacy. Cancel any time and you are back on Free with nothing lost.',
+} as const;
+
+/** Where "Process on" stands once the plan is Free: Cloud cannot stay chosen without the plan. */
+export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 'cloud' | null): boolean {
+  return plan !== null && plan.plan !== 'cloud' && chosen === 'cloud';
+}
 
 /** What stays free, said under the points; names the device ("phone", "iPad", "Mac"). */
 export function cloudFreeNote(deviceWord: string): string {

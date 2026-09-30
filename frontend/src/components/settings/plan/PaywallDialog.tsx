@@ -3,72 +3,80 @@
 import { useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { invoke } from '@tauri-apps/api/core';
-import { Check } from 'lucide-react';
-import type { BillingKind } from '@/services/planService';
+import type { BillingKind, PlanKind, PlanState } from '@/services/planService';
 import { deskReducedTransparency } from '@/components/desk/deskUi';
 import { settingsDeviceName } from '../model';
 import { useSettingsDevice } from '../nav';
 import {
   CLOUD_NOT_AVAILABLE_NOTE,
-  PAYWALL_CLOUD_ROWS,
-  PAYWALL_FREE_ROWS,
+  CLOUD_WORDS_INCLUDED,
   PAYWALL_LEGAL_LINKS,
-  formatKr,
-  paywallEyebrow,
-  paywallFootnote,
-  pricePerMonth,
+  PLAN_ACTIVE_NOTE,
+  PLAN_BILLING_NOTE,
+  PLAN_CARD_EYEBROW,
+  PLAN_CARD_POINTS,
+  PLAN_CONFIRMING,
+  PLAN_TEAM_LABEL,
+  PLAN_TEAM_URL,
+  activeHeadline,
+  cardPrice,
+  formatWords,
   purchaseNotice,
+  restoreNotice,
+  subscribeLabel,
   subscriptionDisclosure,
   type PaywallSource,
   type StartResult,
 } from '../plan';
 import { PlanPreviewLabel } from './PlanPreviewLabel';
 
-function Rows({ rows }: { rows: readonly string[] }) {
-  return (
-    <ul className="mt-3.5 flex flex-col gap-2">
-      {rows.map((row) => (
-        <li key={row} className="flex gap-[9px] text-[14px] leading-[1.45] text-ink">
-          <Check aria-hidden className="mt-[3px] h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2.4} />
-          <span>{row}</span>
-        </li>
-      ))}
-    </ul>
-  );
+function openExternal(url: string, label: string) {
+  invoke('open_external_url', { url }).catch((error) => console.error(`Failed to open ${label}:`, error));
 }
 
+const LINK = 'min-h-11 text-[13px] text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 /**
- * The Skjald Cloud paywall (design handoff v4, "Plan: Skjald Cloud"): Free and
- * Cloud side by side, then "Not now" and "Start Skjald Cloud". A centred card on
- * every device (the phone's is 24 px short of the screen's width). It only offers:
- * dismissing it, or never opening it, changes nothing on the device.
+ * The plan and purchase card (design v5.1 "Plan and purchase"): one card with three states.
+ * Offer (price, the points, Subscribe, how Apple bills it, Restore purchases, Team and
+ * Enterprise), confirming with the App Store, and active (renews date, words, Manage in iOS
+ * Settings, Restore purchases). Start in Settings and the cloud-without-plan prompt both open
+ * it. The plan turns on only when the purchase completes: `plan` is what the service says,
+ * never what this card hopes.
  *
- * Through the App Store (`billing`) the price is the store's own string, the
- * button waits for it, and Apple's subscription disclosure and the Terms of
- * Use and Privacy Policy links sit above the buttons. The disclosure and the
- * links are LEGAL COPY PENDING SIGN-OFF (see plan.ts).
+ * Through the App Store the price is the store's own string and Subscribe waits for it; the
+ * "39 kr" shown meanwhile is the prototype's fallback and is never charged. Apple's
+ * subscription disclosure and the Terms / Privacy links stay under the card's copy
+ * (LEGAL COPY PENDING SIGN-OFF, see plan.ts).
  */
 export function PaywallDialog({
   open,
   onOpenChange,
-  source,
   billing,
   price,
+  plan,
   onStart,
+  onManage,
+  onRestore,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   source: PaywallSource;
   billing: BillingKind;
-  /** The price to quote; null while the store has not said (the button waits). */
+  /** The store's price; null while it has not said (Subscribe waits, the card shows the fallback). */
   price: string | null;
-  /** Resolves to how the attempt ended; the paywall closes only on `started`. */
+  plan: PlanState | null;
+  /** Resolves to how the attempt ended. */
   onStart: () => Promise<StartResult>;
+  /** Apple's subscription management through the App Store; cancels locally in the stand-in. */
+  onManage: () => Promise<boolean>;
+  onRestore: (() => Promise<PlanKind | 'failed'>) | null;
 }) {
   const deviceName = settingsDeviceName(useSettingsDevice());
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const appStore = billing === 'app-store';
+  const active = plan?.plan === 'cloud';
 
   const changeOpen = (next: boolean) => {
     // The payment sheet is up: leaving now would strand the result.
@@ -82,99 +90,148 @@ export function PaywallDialog({
     setNotice(null);
     const result = await onStart();
     setBusy(false);
-    if (result === 'started') changeOpen(false);
-    else setNotice(purchaseNotice(result));
+    setNotice(purchaseNotice(result));
   };
+
+  const restore = async () => {
+    if (!onRestore) return;
+    setBusy(true);
+    setNotice(null);
+    setNotice(restoreNotice(await onRestore(), deviceName));
+    setBusy(false);
+  };
+
+  const words = plan?.plan === 'cloud' ? (plan.wordsUsedThisCycle ?? 0) : 0;
 
   return (
     <Dialog.Root open={open} onOpenChange={changeOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] animate-fade bg-scrim" />
         <Dialog.Content
-          className={`fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-24px)] w-[calc(100%-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto rounded-[22px] border-[0.5px] border-ink/[0.16] bg-paper/[0.97] p-7 shadow-[0_24px_60px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[30px] backdrop-saturate-[1.8] focus-visible:outline-none ${deskReducedTransparency}`}
+          className={`glass-sheet fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-24px)] w-[calc(100%-24px)] max-w-[400px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto !rounded-[28px] p-7 focus-visible:outline-none ${deskReducedTransparency}`}
         >
+          <Dialog.Description className="sr-only">
+            The Skjald Cloud plan: what it costs, what it includes and how it is billed.
+          </Dialog.Description>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <div className="font-mono text-eyebrow uppercase text-accent">{paywallEyebrow(source)}</div>
+            <Dialog.Title className="font-mono text-eyebrow uppercase text-dim">
+              {active ? `${PLAN_CARD_EYEBROW} · Active` : PLAN_CARD_EYEBROW}
+            </Dialog.Title>
             <PlanPreviewLabel />
           </div>
-          <Dialog.Title className="mt-2.5 text-[28px] font-bold leading-[1.1] tracking-[-0.032em] text-ink">
-            Skjald Cloud
-          </Dialog.Title>
-          <Dialog.Description className="mt-2 text-pretty font-serif text-[17px] leading-[1.5] text-ink-secondary">
-            One plan, one price. Add it when one device is not enough.
-          </Dialog.Description>
 
-          <div className="mt-5 grid grid-cols-2 gap-2.5">
-            <section aria-labelledby="paywall-free" className="rounded-[15px] border border-hairline p-4">
-              <div className="flex items-baseline justify-between">
-                <h3 id="paywall-free" className="text-[15px] font-bold text-ink">
-                  Free
-                </h3>
-                <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-ink-muted">Current</span>
-              </div>
-              <div className="mt-0.5 text-[13px] text-ink-secondary">{formatKr(0)}</div>
-              <Rows rows={PAYWALL_FREE_ROWS} />
-            </section>
-            <section aria-labelledby="paywall-cloud" className="rounded-[15px] border-[1.5px] border-ink bg-lift p-4">
-              <h3 id="paywall-cloud" className="text-[15px] font-bold text-ink">
-                Cloud
-              </h3>
-              <div className="mt-0.5 text-[13px] text-ink-secondary">{pricePerMonth(price)}</div>
-              <Rows rows={PAYWALL_CLOUD_ROWS} />
-            </section>
-          </div>
-
-          {appStore && (
-            <div className="mt-4 flex flex-col gap-2 text-pretty text-[12px] leading-[1.5] text-ink-muted">
-              <p>{CLOUD_NOT_AVAILABLE_NOTE}</p>
-              {subscriptionDisclosure(price).map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-              <p className="flex gap-x-4">
-                {PAYWALL_LEGAL_LINKS.map(({ label, url }) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() =>
-                      invoke('open_external_url', { url }).catch((error) =>
-                        console.error(`Failed to open ${label}:`, error),
-                      )
-                    }
-                    className="min-h-11 text-[12.5px] font-semibold text-ink underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {label}
-                  </button>
-                ))}
-              </p>
+          {busy && !active ? (
+            <div role="status" className="flex flex-col items-center gap-4 py-[60px]">
+              <span aria-hidden className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#FF8A5B]" />
+              <div className="font-serif text-[20px] italic text-fg">{PLAN_CONFIRMING}</div>
             </div>
+          ) : active && plan ? (
+            <div className="mt-4 flex flex-col gap-4">
+              <div className="text-[24px] font-bold leading-[1.15] tracking-[-0.02em] text-fg">
+                {activeHeadline(plan.renewsOn, plan.autoRenews, price)}
+              </div>
+              <div>
+                <div className="flex items-baseline justify-between text-[14.5px] font-semibold text-fg">
+                  <span>Words this month</span>
+                  <span className="font-mono text-[12.5px] font-normal text-ink-muted">
+                    {formatWords(words)} of {formatWords(CLOUD_WORDS_INCLUDED)}
+                  </span>
+                </div>
+                <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-hairline">
+                  <div
+                    className="h-full rounded-full bg-sunset"
+                    style={{ width: `${Math.min(100, (words / CLOUD_WORDS_INCLUDED) * 100)}%` }}
+                  />
+                </div>
+              </div>
+              <p className="text-[13.5px] leading-[1.5] text-ink-muted">{PLAN_ACTIVE_NOTE}</p>
+              {appStore && <p className="text-[13px] leading-[1.5] text-pink">{CLOUD_NOT_AVAILABLE_NOTE}</p>}
+              <button
+                type="button"
+                onClick={() => void onManage()}
+                className="press h-12 rounded-full border-[0.5px] border-rule text-[15px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {appStore ? 'Manage in iOS Settings' : 'Cancel plan'}
+              </button>
+              <div className="flex items-center justify-between">
+                {onRestore ? (
+                  <button type="button" onClick={() => void restore()} className={LINK}>
+                    Restore purchases
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button type="button" onClick={() => changeOpen(false)} className={`${LINK} !text-dim`}>
+                  Close
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="mt-4 flex items-baseline gap-2">
+                <span className="text-[44px] font-bold leading-none tracking-[-0.04em] text-fg">
+                  {cardPrice(price)}
+                </span>
+                <span className="text-[14px] text-ink-muted">a month</span>
+              </div>
+              <ul className="mt-[22px] divide-y divide-rule border-t border-rule">
+                {PLAN_CARD_POINTS.map((point) => (
+                  <li key={point} className="py-3 text-[15px] leading-[1.4] text-fg">
+                    {point}
+                  </li>
+                ))}
+              </ul>
+              {appStore && <p className="mt-2 text-[13px] leading-[1.5] text-pink">{CLOUD_NOT_AVAILABLE_NOTE}</p>}
+              <button
+                type="button"
+                onClick={() => void start()}
+                disabled={appStore && price === null}
+                className="press mt-[22px] h-[54px] w-full rounded-full bg-sunset text-[16px] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+              >
+                {subscribeLabel(price)}
+              </button>
+              <p className="mt-4 text-pretty text-[12.5px] leading-[1.5] text-ink-muted">{PLAN_BILLING_NOTE}</p>
+              {appStore && (
+                <div className="mt-2 flex flex-col gap-2 text-pretty text-[12px] leading-[1.5] text-dim">
+                  {subscriptionDisclosure(price === null ? null : price).map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                  <p className="flex gap-x-4">
+                    {PAYWALL_LEGAL_LINKS.map(({ label, url }) => (
+                      <button key={label} type="button" onClick={() => openExternal(url, label)} className={`${LINK} underline underline-offset-2`}>
+                        {label}
+                      </button>
+                    ))}
+                  </p>
+                </div>
+              )}
+              <div className="mt-1 flex items-center justify-between">
+                {onRestore ? (
+                  <button type="button" onClick={() => void restore()} className={LINK}>
+                    Restore purchases
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button type="button" onClick={() => openExternal(PLAN_TEAM_URL, PLAN_TEAM_LABEL)} className={LINK}>
+                  {PLAN_TEAM_LABEL}
+                </button>
+              </div>
+              {notice && (
+                <p role="status" className="mt-2 text-pretty text-[13px] leading-[1.5] text-fg">
+                  {notice}
+                </p>
+              )}
+              <button type="button" onClick={() => changeOpen(false)} className={`${LINK} mt-1 w-full !text-dim`}>
+                Not now
+              </button>
+            </>
           )}
-          {notice && (
-            <p role="status" className="mt-3 text-pretty text-[13px] leading-[1.5] text-ink">
+          {active && notice && (
+            <p role="status" className="mt-2 text-pretty text-[13px] leading-[1.5] text-fg">
               {notice}
             </p>
           )}
-
-          <div className="mt-[22px] flex flex-wrap items-center gap-x-2.5 gap-y-3.5">
-            <p className="min-w-0 flex-1 basis-[220px] text-pretty text-[12.5px] leading-[1.5] text-ink-muted">
-              {paywallFootnote(deviceName)}
-            </p>
-            <button
-              type="button"
-              onClick={() => changeOpen(false)}
-              disabled={busy}
-              className="press min-h-11 shrink-0 rounded-[12px] border-[1.5px] border-hairline px-4 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
-            >
-              Not now
-            </button>
-            <button
-              type="button"
-              onClick={() => void start()}
-              disabled={busy || (appStore && price === null)}
-              className="press min-h-11 shrink-0 rounded-[12px] bg-ink px-[18px] text-[14px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
-            >
-              {busy ? 'Working…' : 'Start Skjald Cloud'}
-            </button>
-          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

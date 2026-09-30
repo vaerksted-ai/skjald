@@ -4,6 +4,12 @@ import { cloudValue, meterIsNearLimit } from '../../src/components/settings/mode
 import {
   CLOUD_WORDS_INCLUDED,
   PAYWALL_CLOUD_ROWS,
+  PLAN_BILLING_NOTE,
+  PLAN_CARD_POINTS,
+  activeHeadline,
+  cardPrice,
+  shouldResetProcessOn,
+  subscribeLabel,
   PAYWALL_FREE_ROWS,
   capCopy,
   cancelAction,
@@ -185,8 +191,9 @@ describe('plan copy', () => {
     expect(renewalLine('2026-08-01', true, '39 kr')).toBe('39 kr a month · renews 1 August');
   });
 
-  test('the offer is one price, four points, and says what stays free', () => {
+  test('the offer is one price, five points, and says what stays free', () => {
     expect(CLOUD_POINTS).toEqual([
+      'Process on the cloud instead of the device, on the same infrastructure as Maskin',
       'Sync outcomes and transcripts between iPhone, iPad and Mac',
       'A larger model for hard audio',
       `100${NNBSP}000 words a month, about 11 hours`,
@@ -307,4 +314,38 @@ describe('cancelling', () => {
 
 test('the honest line about what does not exist yet', () => {
   expect(CLOUD_NOT_AVAILABLE_NOTE).toBe('Sync and the larger model are not available yet.');
+});
+
+describe('the plan and purchase card', () => {
+  test('points and billing copy are the prototype\'s', () => {
+    expect(PLAN_CARD_POINTS).toEqual([
+      `100${NNBSP}000 cloud words a month, about 11 hours`,
+      'A larger model for hard audio',
+      'Sync between iPhone, iPad, Mac and Watch',
+      'Cloud processing on the same infrastructure as Maskin',
+    ]);
+    expect(PLAN_BILLING_NOTE).toBe(
+      'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.',
+    );
+  });
+
+  test('the price is the store\'s, with 39 kr only as a fallback', () => {
+    expect(cardPrice('39,00 kr.')).toBe('39,00 kr.');
+    expect(cardPrice(null)).toBe('39 kr');
+    expect(subscribeLabel(null)).toBe('Subscribe · 39 kr a month');
+  });
+
+  test('active headline', () => {
+    expect(activeHeadline('2026-11-01', true, null)).toBe('Renews 1 November for 39 kr.');
+    expect(activeHeadline('2026-11-01', false, null)).toBe('Ends 1 November.');
+  });
+
+  test('cancelling the plan resets Process on to Device', () => {
+    const free = { plan: 'free' } as never;
+    const cloud = { plan: 'cloud' } as never;
+    expect(shouldResetProcessOn(free, 'cloud')).toBe(true);
+    expect(shouldResetProcessOn(free, 'device')).toBe(false);
+    expect(shouldResetProcessOn(cloud, 'cloud')).toBe(false);
+    expect(shouldResetProcessOn(null, 'cloud')).toBe(false);
+  });
 });
