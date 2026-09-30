@@ -1,4 +1,4 @@
-// Types for whisper-rs integration
+// Types for the Whisper engine integration
 export interface ModelInfo {
   name: string;
   path: string;
@@ -278,7 +278,7 @@ export function getRecommendedModel(systemSpecs?: { ram: number; cores: number }
   return 'small'; // Lower-spec system
 }
 
-// Tauri command wrappers for whisper-rs backend
+// Tauri command wrappers for the Whisper engine backend
 import { invoke } from '@tauri-apps/api/core';
 
 export class WhisperAPI {

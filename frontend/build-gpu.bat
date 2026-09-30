@@ -36,7 +36,7 @@ for /f "tokens=5" %%a in ('netstat -aon ^| findstr :3118 2^>nul') do (
     taskkill /PID %%a /F >nul 2>&1
 )
 
-REM Set libclang path for whisper-rs-sys
+REM Set libclang path for the bindgen-based native crates (llama-cpp-sys-2)
 set "LIBCLANG_PATH=C:\Program Files\LLVM\bin"
 
 REM Try to find and setup Visual Studio environment
@@ -82,7 +82,7 @@ if not defined VCVARS (
     echo.
     echo    Install "Visual Studio 2022 Build Tools" with the "Desktop development
     echo    with C++" workload, which provides the MSVC toolset and Windows SDK
-    echo    that whisper-rs-sys and the other native crates need to compile:
+    echo    that the native crates (transcribe-cpp-sys, llama-cpp-sys-2, ...) need to compile:
     echo      https://visualstudio.microsoft.com/visual-cpp-build-tools/
     exit /b 1
 )
