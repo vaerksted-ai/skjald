@@ -8,11 +8,11 @@ import { useIsIOSPhone } from "@/hooks/usePlatform"
 
 // iPhone gets the design's native-sized toggle (48x29, 24px knob) instead of the
 // compact desktop one (h-5 w-9) - see the settings sub-page redesign in ios_design.
-// `size="sm"` is the v4 small toggle (34x20, 16px knob, bronze when on) on every
+// `size="sm"` is the v4 small toggle (34x20, 16px knob, cyan when on) on every
 // device, for inline switches such as Share's Names; its hit area is 44 px.
 // `size="md"` is the settings-row toggle (42x25, 21px knob, pink track when on, white knob
 // as in the v5 prototype) on every device; its hit area is 44 px too.
-// `size="dialog"` is the v4 dialog toggle (40x24, 20px knob, bronze when on), for the
+// `size="dialog"` is the v4 dialog toggle (40x24, 20px knob, cyan when on), for the
 // switch inside the Correct a line dialog; 44 px hit area as well.
 const Switch = React.forwardRef<
   React.ElementRef<typeof SwitchPrimitives.Root>,
@@ -45,7 +45,7 @@ const Switch = React.forwardRef<
           dialog
             ? "pointer-events-none block h-5 w-5 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.2)] ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
             : medium
-            ? "pointer-events-none block h-[21px] w-[21px] rounded-full bg-on-sunsetshadow-[0_1px_3px_rgba(0,0,0,0.22)] ring-0 transition-transform data-[state=checked]:translate-x-[17px] data-[state=unchecked]:translate-x-0"
+            ? "pointer-events-none block h-[21px] w-[21px] rounded-full bg-on-sunset shadow-[0_1px_3px_rgba(0,0,0,0.22)] ring-0 transition-transform data-[state=checked]:translate-x-[17px] data-[state=unchecked]:translate-x-0"
             : small
             ? "pointer-events-none block h-4 w-4 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.2)] ring-0 transition-transform data-[state=checked]:translate-x-3.5 data-[state=unchecked]:translate-x-0"
             : isIOSPhone
