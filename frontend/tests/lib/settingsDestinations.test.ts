@@ -3,6 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import type { Destination } from '../../src/services/sessionService';
 import {
   destinationDetail,
+  destinationKindLine,
+  NO_DESTINATIONS,
+  SEND_TO_INTRO,
   lastSendFailure,
   localApiAddress,
   localApiDescription,
@@ -154,5 +157,20 @@ describe('developer rows', () => {
     expect(localApiAddress(4757)).toBe('http://127.0.0.1:4757');
     expect(localApiDescription('mac')).toBe('A localhost API for scripts on this machine.');
     expect(localApiDescription('iphone')).toBe('A localhost API for other apps on this iPhone.');
+  });
+});
+
+describe('Send to copy', () => {
+  test('intro and empty state are the prototype\'s', () => {
+    expect(SEND_TO_INTRO).toBe('Every finished outcome goes to the places switched on. Audio is never sent to them.');
+    expect(NO_DESTINATIONS.title).toBe('No apps connected.');
+    expect(NO_DESTINATIONS.action).toBe('Add a webhook');
+  });
+
+  test('Maskin and Pipedrive get the prototype\'s line, others none', () => {
+    expect(destinationKindLine(destination({ name: 'Maskin' }))).toBe('Actions become agent tasks');
+    expect(destinationKindLine(destination({}))).toBe('Webhook, outcome and transcript');
+    expect(destinationKindLine(destination({ send_transcript: false }))).toBe('Webhook, outcome only');
+    expect(destinationKindLine(destination({ name: 'Zapier' }))).toBeNull();
   });
 });

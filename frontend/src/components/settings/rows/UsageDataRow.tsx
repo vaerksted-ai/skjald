@@ -120,8 +120,8 @@ export function UsageDataRow() {
   return (
     <>
       <SwitchRow
-        title="Share anonymous usage data"
-        description="Never audio, transcripts, outcomes or file names."
+        title="Share anonymous usage"
+        description="Never audio or text."
         checked={isAnalyticsOptedIn}
         onCheckedChange={handleToggle}
         disabled={isProcessing}

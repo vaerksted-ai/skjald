@@ -1,17 +1,22 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { localApiService, LocalApiStatus } from '@/services/localApiService';
+import { localApiAddress } from './settings/destinations';
 import { ConfirmDialog } from './settings/ConfirmDialog';
-import { localApiAddress, localApiDescription } from './settings/destinations';
+
 import { ButtonRow, InputRow, PathRow, SettingsCard, SettingsRow, SwitchRow } from './settings/rows';
 import { useSettingsDevice } from './settings/nav';
+import { settingsDeviceName } from './settings/model';
 
 /**
  * Settings > Connections > Webhooks and local API > "Local API" (prototype `advanced`): a REST
  * API on the loopback address for scripts and tools on the device. The key is stored hashed, so
  * it is shown once, when it is made; a lost one is regenerated, not read back.
+ *
+ * v5.1: the switch is one row of a top card ("Serves meetings on this Mac."), with `lead` (the
+ * Models row) under it; the address, port and token sit in their own card below while it is on.
  */
-export function LocalApiSettings() {
+export function LocalApiSettings({ lead }: { lead?: ReactNode }) {
   const device = useSettingsDevice();
   const [status, setStatus] = useState<LocalApiStatus | null>(null);
   const [portDraft, setPortDraft] = useState('');
@@ -110,19 +115,22 @@ export function LocalApiSettings() {
 
   return (
     <>
-      <SettingsCard title="Local API" description={localApiDescription(device)}>
+      <SettingsCard>
         <SwitchRow
-          title="Enable local API"
+          title="Local API"
           description={
             status?.enabled && !status.running
               ? 'On, but not listening. Check that the port is free.'
-              : 'Bound to 127.0.0.1, never exposed to the network'
+              : `Serves meetings on this ${settingsDeviceName(device)}.`
           }
           checked={!!status?.enabled}
           disabled={!status || toggling}
           onCheckedChange={handleToggle}
         />
-        {status?.enabled && (
+        {lead}
+      </SettingsCard>
+      {status?.enabled && (
+        <SettingsCard title="Local API" description="Bound to 127.0.0.1, never exposed to the network.">
           <>
             <PathRow
               title="Address"
@@ -163,8 +171,8 @@ export function LocalApiSettings() {
             )}
             <SettingsRow description="See docs/local-api.md in the Skjald repository for the full endpoint reference." />
           </>
-        )}
-      </SettingsCard>
+        </SettingsCard>
+      )}
 
       <ConfirmDialog
         open={confirmingKey}

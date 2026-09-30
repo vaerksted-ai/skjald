@@ -94,6 +94,11 @@ export function PrivacyPage() {
       <RetentionCards after={rows} />
       <SettingsCard title="Usage data">
         <UsageDataRow />
+        <ValueRow
+          title="Speaker names"
+          description="Names belong to one meeting. Voices are never matched across meetings."
+          value="Per meeting"
+        />
       </SettingsCard>
       <DeleteEverythingDialog open={deleting} onOpenChange={setDeleting} />
     </>

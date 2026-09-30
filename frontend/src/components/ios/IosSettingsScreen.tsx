@@ -1,14 +1,48 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { ChevronLeft } from 'lucide-react';
-import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
+import type { DeviceKind } from '@/hooks/usePlatform';
 import { SettingsCard, ValueRow } from '@/components/settings/rows';
 import { settingsParentOf, settingsSections, settingsTitle, type SettingsKey } from '@/components/settings/model';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
 import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
+import { usePlan } from '@/components/settings/plan/PlanProvider';
+import { settingsPlanLine } from '@/components/settings/plan';
 import { IosSheet } from './IosSheet';
+
+/**
+ * The sheet's header (v5.1): an avatar circle, the title and a mono plan line, "Free · 12
+ * meetings" or "Skjald Cloud · 12 meetings". There is no account, so the circle is the app's
+ * own initial rather than a person's, and the count is this device's.
+ */
+function SheetHeader() {
+  const { plan } = usePlan();
+  const [meetings, setMeetings] = useState<number | null>(null);
+  useEffect(() => {
+    invoke<{ sessions: number }>('api_get_storage')
+      .then((storage) => setMeetings(storage.sessions))
+      .catch(() => setMeetings(null));
+  }, []);
+  return (
+    <div className="flex items-center gap-3.5 pb-5">
+      <span
+        aria-hidden
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[18px] font-bold text-on-sunset"
+      >
+        S
+      </span>
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
+        <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">
+          {settingsPlanLine(plan?.plan ?? 'free', meetings)}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Settings on iPhone (design handoff v5, "More screens"): a glass sheet with the rows of the
@@ -50,10 +84,7 @@ export function IosSettingsScreen({
             className="max-h-[calc(100dvh-96px)] overflow-y-auto overflow-x-hidden overscroll-contain"
             style={{ scrollbarWidth: 'none' }}
           >
-            <div className="pb-5">
-              <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
-              <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">On this {deviceWordNow()}</div>
-            </div>
+            <SheetHeader />
             {sections.map(({ section, rows }) => (
               <div key={section} className="mb-4">
                 <div className="pb-1.5 font-mono text-eyebrow uppercase text-dim">{section}</div>

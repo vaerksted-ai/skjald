@@ -9,6 +9,7 @@ import {
   activeHeadline,
   cardPrice,
   shouldResetProcessOn,
+  settingsPlanLine,
   subscribeLabel,
   PAYWALL_FREE_ROWS,
   capCopy,
@@ -348,4 +349,10 @@ describe('the plan and purchase card', () => {
     expect(shouldResetProcessOn(cloud, 'cloud')).toBe(false);
     expect(shouldResetProcessOn(null, 'cloud')).toBe(false);
   });
+});
+
+test('the sheet header line names the plan and counts meetings', () => {
+  expect(settingsPlanLine('free', 12)).toBe('Free · 12 meetings');
+  expect(settingsPlanLine('cloud', 1)).toBe('Skjald Cloud · 1 meeting');
+  expect(settingsPlanLine('free', null)).toBe('Free');
 });

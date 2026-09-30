@@ -4,7 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { sessionService, type Destination } from '@/services/sessionService';
 import { webhookService } from '@/services/webhookService';
-import { destinationDetail, maskinDescription, maskinDestination } from '../destinations';
+import {
+  NO_DESTINATIONS,
+  SEND_TO_INTRO,
+  destinationDetail,
+  destinationKindLine,
+  maskinDescription,
+  maskinDestination,
+} from '../destinations';
 import { NewWebhookDialog } from '../NewWebhookDialog';
 import { ButtonRow, SettingsCard, SettingsIntro, SettingsNote, SwitchRow } from '../rows';
 
@@ -42,15 +49,15 @@ export function DestinationsPage() {
 
   return (
     <>
-      <SettingsIntro>
-        Places that are switched on can receive an outcome. A tag can send on its own; everything else waits until
-        you send it. Audio never goes anywhere.
-      </SettingsIntro>
+      <SettingsIntro>{SEND_TO_INTRO}</SettingsIntro>
 
       {destinations && destinations.length > 0 && (
         <SettingsCard>
           {destinations.map((d) => {
-            const { text, failed } = destinationDetail(d);
+            const detail = destinationDetail(d);
+            const kind = destinationKindLine(d);
+            const { failed } = detail;
+            const text = kind ? `${kind} · ${detail.text}` : detail.text;
             return (
               <SwitchRow
                 key={d.id}
@@ -64,7 +71,10 @@ export function DestinationsPage() {
         </SettingsCard>
       )}
       {destinations && destinations.length === 0 && (
-        <SettingsNote className="mb-6 mt-0">Nothing is set up yet, so an outcome stays on this device until you share it.</SettingsNote>
+        <div className="mb-6">
+          <div className="text-[17px] font-bold tracking-[-0.01em] text-fg">{NO_DESTINATIONS.title}</div>
+          <SettingsNote className="mt-1.5">{NO_DESTINATIONS.body}</SettingsNote>
+        </div>
       )}
 
       {destinations && !maskin && (

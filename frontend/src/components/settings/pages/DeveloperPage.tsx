@@ -3,7 +3,7 @@
 import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { DestinationsCard } from '../DestinationsCard';
-import { SettingsCard, SettingsIntro } from '../rows';
+import { SettingsCard, SettingsEyebrow, SettingsNote, ValueRow } from '../rows';
 import { FileLocationRow } from '../rows/FileLocationRow';
 import { ModelsPage } from './ModelsPage';
 import { RecordingPage } from './RecordingPage';
@@ -25,16 +25,18 @@ import { RecordingPage } from './RecordingPage';
 export function DeveloperPage() {
   return (
     <>
-      <SettingsIntro>
-        What Skjald keeps out of the way: the models, the audio devices, dictation, the local API and the raw
-        webhooks.
-      </SettingsIntro>
+      <LocalApiSettings lead={<ValueRow title="Models" description="Chosen automatically." value="Auto" />} />
+      <div className="mb-4 mt-2 border-t border-rule pt-4">
+        <SettingsEyebrow>Advanced</SettingsEyebrow>
+        <SettingsNote className="mt-0">
+          What Skjald keeps out of the way: the models, the audio devices, dictation and the raw webhooks.
+        </SettingsNote>
+      </div>
       <ModelsPage />
       <RecordingPage />
       <SettingsCard title="Storage">
         <FileLocationRow />
       </SettingsCard>
-      <LocalApiSettings />
       <DestinationsCard />
       <WebhookSettings />
     </>

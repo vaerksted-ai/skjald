@@ -355,3 +355,10 @@ export function cancelAction(
     note: 'Subscriptions bought in the app are managed with Apple, not here. This opens your subscriptions; Skjald Cloud stays until the end of the paid period.',
   };
 }
+
+/** The sheet header's mono line: "Free · 12 meetings", "Skjald Cloud · 1 meeting"; just the plan until the count is known. */
+export function settingsPlanLine(plan: PlanKind, meetings: number | null): string {
+  const name = plan === 'cloud' ? 'Skjald Cloud' : 'Free';
+  if (meetings === null) return name;
+  return `${name} · ${meetings} ${meetings === 1 ? 'meeting' : 'meetings'}`;
+}

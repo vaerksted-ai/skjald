@@ -36,7 +36,7 @@ function message(e: unknown): string {
 }
 
 /**
- * Privacy > "Keep recordings for" (the segmented control: audio only, README), `after` (the rows
+ * Privacy > "Keep audio for" (the segmented control: audio only, README), `after` (the rows
  * PrivacyPage puts under it), the recordings rows and "On hold · never auto-deleted". A schedule applies at once, so a shorter one first asks what it would delete
  * (`api_preview_retention`) and waits for a yes. The hold list is the backend's: held sessions,
  * then the next few due for deletion, each with its own Hold button; "Hold a session" reaches
@@ -98,15 +98,15 @@ export function RetentionCards({ after }: { after?: React.ReactNode }) {
   return (
     <>
       <div className="mb-6">
-        <SettingsEyebrow className="pt-1">Keep recordings for</SettingsEyebrow>
+        <SettingsEyebrow className="pt-1">Keep audio for</SettingsEyebrow>
         <SegmentedControl
-          label="Keep recordings for"
+          label="Keep audio for"
           options={RETENTION_OPTIONS}
           value={settings.audio}
           onValueChange={(audio) => void choose({ audio })}
         />
         {transcriptsKept ? (
-          <SettingsNote>Transcripts and outcomes stay. Only the audio is deleted.</SettingsNote>
+          <SettingsNote>Transcripts and outcomes stay until you delete them.</SettingsNote>
         ) : (
           // An older build could delete transcripts too. There is no control for it now, so say
           // it plainly and offer the way back to the prototype's rule.

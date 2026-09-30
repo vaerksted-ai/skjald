@@ -41,6 +41,28 @@ export function destinationDetail(d: Destination): { text: string; failed: boole
   return failure ? { text: `${base} · ${failure}`, failed: true } : { text: base, failed: false };
 }
 
+/**
+ * The prototype's short line for the destinations it names ("Actions become agent tasks" for
+ * Maskin, "Webhook, outcome and transcript" for a Pipedrive-style webhook); null for any other.
+ */
+export function destinationKindLine(d: Pick<Destination, 'name' | 'send_transcript'>): string | null {
+  const name = d.name.toLowerCase();
+  if (name.includes('maskin')) return 'Actions become agent tasks';
+  if (name.includes('pipedrive')) return d.send_transcript ? 'Webhook, outcome and transcript' : 'Webhook, outcome only';
+  return null;
+}
+
+/** Shown in Send to, and Send, when no destination exists: what is missing, why it is fine, the one next step. */
+export const NO_DESTINATIONS = {
+  title: 'No apps connected.',
+  body: 'Add a webhook or connect Maskin to send an outcome with one tap. Copy and PDF work without.',
+  action: 'Add a webhook',
+  secondary: 'Copy the outcome',
+} as const;
+
+/** Send to's intro (prototype). */
+export const SEND_TO_INTRO = 'Every finished outcome goes to the places switched on. Audio is never sent to them.';
+
 export interface RuleChoice {
   /** The tag, or '' for "Ask each time". */
   value: string;
