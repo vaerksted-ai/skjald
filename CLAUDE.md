@@ -425,7 +425,7 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
 
 **Apple Watch capture (spike, branch `enhance/watch-capture`).** The watch records and queues
 audio and never transcribes (handoff README §7). `gen/apple/SkjaldWatch` is a native SwiftUI
-watchOS target (**LOCAL MODIFICATION 10** in `project.yml`, a companion, **not embedded**: `tauri ios build` passes `-sdk iphoneos`, which would compile the watch app against the iOS SDK; build and install it separately, `xcodebuild -project skjald.xcodeproj -target SkjaldWatch -sdk watchos -configuration debug` with `DEVELOPMENT_TEAM=... -allowProvisioningUpdates`, then `devicectl device install app` to the watch): it records
+watchOS target (**LOCAL MODIFICATION 10** in `project.yml`): it records
 AAC (16 kHz, mono, 32 kbps) in one-minute chunks, queues them, and sends each chunk with
 `WCSession.transferFile`. **watchOS has no `AVAssetWriter`/`AVAssetExportSession`**, so the
 watch cannot join chunks; the phone does. `tauri-plugin-watch-capture` receives the chunks,
@@ -439,7 +439,15 @@ launch. Home shows a WATCH tag. **Verified:** iOS
 `cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
 Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
 background recording (nothing keeps the watch app alive with the wrist down yet; the usual
-route is a workout or extended runtime session, which is a decision, not done). Not in the
+route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
+"Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
+watchos` (clean environment, unsigned when the outer build is) and copies the result into the
+bundle's `Watch/` folder; device builds only. Verified: the archive contains a WATCHOS
+binary, and a signed IPA carries all three bundles under one team. **Run `xcodegen generate`
+with `APPLE_DEVELOPMENT_TEAM` set**: the extension and watch targets take their team from it
+at generate time (the tauri CLI only writes it into the app target), else signing fails with
+"requires a development team". Not in the
 spike: complication, Action button, Handoff, cloud upload from the watch, consent on the watch
 (such a session has no consent record, like an import).
 
