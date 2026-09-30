@@ -1,0 +1,125 @@
+'use client';
+
+import React from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { TimelineSession } from '@/lib/timeline';
+import { useIosHome } from './IosHomeContext';
+
+/**
+ * The Home list (design handoff v5): Today's upcoming events, then the groups. One
+ * implementation for the iPhone's page and the iPad/Mac sidebar; `compact` is the
+ * sidebar's slightly smaller type. Rows are flat on the ground, separated by rules.
+ */
+export function HomeList({
+  compact = false,
+  selectedId = null,
+  onOpen,
+}: {
+  compact?: boolean;
+  selectedId?: string | null;
+  onOpen: (session: TimelineSession) => void;
+}) {
+  const { items, toggleGroup } = useIosHome();
+  const { handleRecordingToggle } = useSidebar();
+  // The pill starts a recording; while one runs, the same call would stop it.
+  const { isRecording } = useRecordingState();
+  const rowPad = compact ? 'py-3' : 'py-[14px]';
+  const title = compact ? 'text-[15px]' : 'text-[16px]';
+
+  return (
+    <div className="shrink-0">
+      {items.map((item, index) => {
+        switch (item.kind) {
+          case 'group': {
+            // The first group sits a little lower, under the header.
+            const pad = index === 0 ? (compact ? 'pt-[34px]' : 'pt-11') : compact ? 'pt-7' : 'pt-[34px]';
+            const inner = (
+              <>
+                <span className="text-[10.5px] uppercase tracking-[0.14em] text-dim">{item.label}</span>
+                {item.count !== null && <span className="text-[10.5px] text-dimmer">{item.count}</span>}
+                {item.foldable && (
+                  <ChevronDown
+                    aria-hidden
+                    className={`ml-auto h-3 w-3 text-dim transition-transform duration-200 motion-reduce:transition-none ${
+                      item.folded ? '' : 'rotate-180'
+                    }`}
+                    strokeWidth={2.2}
+                  />
+                )}
+              </>
+            );
+            const cls = `flex w-full items-baseline gap-2 pb-2 text-left font-mono ${pad}`;
+            return item.foldable ? (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => toggleGroup(item.key)}
+                aria-expanded={!item.folded}
+                className={`${cls} min-h-11`}
+              >
+                {inner}
+              </button>
+            ) : (
+              <div key={item.key} className={cls}>
+                {inner}
+              </div>
+            );
+          }
+          case 'upcoming':
+            return (
+              <div key={item.key} className={`flex items-center gap-[14px] border-t border-rule ${rowPad}`}>
+                <span className="w-11 shrink-0 font-mono text-[12px] text-ink-muted">{item.time}</span>
+                <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
+                  {item.event.title}
+                </span>
+                {item.soon && !isRecording && (
+                  <button
+                    type="button"
+                    onClick={handleRecordingToggle}
+                    // 32 px as drawn; the pseudo-element lifts the hit area to 44.
+                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-colors before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-pink/20 ${
+                      compact ? 'h-[30px]' : 'h-8'
+                    }`}
+                  >
+                    <span aria-hidden className="h-[7px] w-[7px] animate-blip rounded-full bg-pink" />
+                    Record
+                  </button>
+                )}
+              </div>
+            );
+          case 'session': {
+            const selected = item.session.id === selectedId;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => onOpen(item.session)}
+                aria-current={selected ? 'page' : undefined}
+                className={`flex w-full animate-fade items-baseline gap-3 border-t border-rule text-left transition-colors hover:text-cyan ${rowPad} ${
+                  selected ? 'text-cyan' : 'text-fg'
+                }`}
+              >
+                <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
+                  {item.session.title}
+                  {item.unfinished && (
+                    <span className="font-mono text-[10px] font-normal uppercase tracking-[0.08em] text-pink">
+                      {' '}
+                      · unfinished
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`shrink-0 font-mono text-[10.5px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
+                >
+                  {item.when}
+                </span>
+              </button>
+            );
+          }
+        }
+      })}
+    </div>
+  );
+}

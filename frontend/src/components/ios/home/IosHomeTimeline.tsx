@@ -8,36 +8,21 @@ import { TimelineSession } from '@/lib/timeline';
 import { IosSearchResults } from '../IosSearchResults';
 import { useIosHome } from './IosHomeContext';
 import { IosDownloadCard } from './IosDownloadCard';
-import { EmptyHome, EMPTY_SECONDARY } from '@/components/shared/EmptyHome';
-import { EMPTY_HOME } from '@/lib/firstRun';
-import { DayHeader, MonthHeader, NowLine, SessionRow, UpcomingRow } from './IosTimelineRows';
+import { HomeList } from './HomeList';
+import { EmptyHome } from '@/components/shared/EmptyHome';
 
 /** Where the download card leads until the first-run Install page exists. */
 const MODEL_SETTINGS_ROUTE = '/settings/models';
 
-function EmptyHomePhone() {
-  const router = useRouter();
-  const { download } = useIosHome();
-
-  // Record is the floating pill (IosRecordBar), so only Import is offered here.
-  return (
-    <EmptyHome device="iphone" download={download} onOpenDownload={() => router.push(MODEL_SETTINGS_ROUTE)}>
-      <button type="button" onClick={() => router.push('/import')} className={EMPTY_SECONDARY}>
-        {EMPTY_HOME.importLabel}
-      </button>
-    </EmptyHome>
-  );
-}
-
 /**
  * Home's own scroll area. It starts at the top of the screen so the list scrolls
- * under the glass header, padded by the header's measured height
- * (`--ios-header-h`, set by IosShell) and 150 px at the bottom for the Record pill.
+ * under the header, padded by the header's measured height (`--ios-header-h`, set by
+ * IosShell) and 170 px at the bottom for the floating Record pill and its fade.
  */
 function HomeScroll({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-[150px]"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-7 pb-[170px]"
       style={{ paddingTop: 'var(--ios-header-h, 150px)' }}
     >
       {children}
@@ -46,34 +31,27 @@ function HomeScroll({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * The iPhone Home: one timeline (design handoff §2). Replaces the v1 sessions
- * list and the separate calendar screen -- the calendar now only feeds the
- * upcoming rows above the now line.
+ * The iPhone Home (design handoff v5): Today's upcoming events, then the groups of
+ * sessions. Search replaces it while the inline field has text.
  */
 export function IosHomeTimeline() {
   const router = useRouter();
-  const { currentMeeting, setCurrentMeeting, handleRecordingToggle } = useSidebar();
-  const {
-    items,
-    sessions,
-    loaded,
-    ui,
-    search,
-    openRowId,
-    setOpenRowId,
-    markSwiped,
-    toggleMonth,
-    askDelete,
-    openTag,
-    openSend,
-    download,
-  } = useIosHome();
+  const { currentMeeting, setCurrentMeeting } = useSidebar();
+  const { sessions, loaded, search, download } = useIosHome();
 
-  // Typing in Home's search field replaces the timeline with matching moments.
-  if (search?.trim()) {
+  // Typing in Home's search field replaces the list with matching moments.
+  if (search !== null && search.trim()) {
     return (
       <HomeScroll>
         <IosSearchResults query={search} />
+      </HomeScroll>
+    );
+  }
+  if (search !== null) {
+    // An empty open field shows the idle line, as drawn.
+    return (
+      <HomeScroll>
+        <IosSearchResults query="" />
       </HomeScroll>
     );
   }
@@ -81,13 +59,12 @@ export function IosHomeTimeline() {
   if (loaded && sessions.length === 0) {
     return (
       <HomeScroll>
-        <EmptyHomePhone />
+        <EmptyHome download={download} onOpenDownload={() => router.push(MODEL_SETTINGS_ROUTE)} />
       </HomeScroll>
     );
   }
 
   const openSession = (s: TimelineSession) => {
-    setOpenRowId(null);
     setCurrentMeeting({ id: s.id, title: s.title });
     sessionService.markOpened(s.id).catch(() => {});
     router.push(`/meeting-details?id=${s.id}`);
@@ -95,64 +72,12 @@ export function IosHomeTimeline() {
 
   return (
     <HomeScroll>
-      {/* shrink-0: rows are overflow-hidden, so as flex items they would collapse. */}
-      <div className="shrink-0">
-        {download && (
-          <div className="px-3 pt-4">
-            <IosDownloadCard percent={download.percent} onOpen={() => router.push(MODEL_SETTINGS_ROUTE)} />
-          </div>
-        )}
-        {items.map((item) => {
-          switch (item.kind) {
-            case 'day':
-              return <DayHeader key={item.key} label={item.label} />;
-            case 'now':
-              return <NowLine key={item.key} label={item.label} />;
-            case 'month':
-              return (
-                <MonthHeader
-                  key={item.key}
-                  label={item.label}
-                  count={item.count}
-                  folded={item.folded}
-                  onToggle={() => toggleMonth(item.monthKey)}
-                />
-              );
-            case 'upcoming':
-              return (
-                <UpcomingRow
-                  key={item.key}
-                  title={item.event.title}
-                  meta={item.meta}
-                  // Consent comes first once the v2 recording screen lands (step 3).
-                  onRecord={handleRecordingToggle}
-                />
-              );
-            case 'session':
-              return (
-                <SessionRow
-                  key={item.key}
-                  session={item.session}
-                  meta={item.meta}
-                  selected={currentMeeting?.id === item.session.id}
-                  isOpen={openRowId === item.session.id}
-                  anyOpen={openRowId !== null}
-                  setOpen={(open) => setOpenRowId(open ? item.session.id : null)}
-                  onSwiped={markSwiped}
-                  onOpenSession={() => openSession(item.session)}
-                  onTag={() => openTag(item.session)}
-                  onSend={() => openSend(item.session)}
-                  onDelete={() => askDelete(item.session)}
-                />
-              );
-          }
-        })}
-        {!ui.hasSwiped && sessions.length > 0 && (
-          <div className="px-3 pt-[22px] text-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted">
-            Swipe a session left · tag, send, delete
-          </div>
-        )}
-      </div>
+      {download && (
+        <div className="shrink-0 pt-4">
+          <IosDownloadCard percent={download.percent} onOpen={() => router.push(MODEL_SETTINGS_ROUTE)} />
+        </div>
+      )}
+      <HomeList selectedId={currentMeeting?.id ?? null} onOpen={openSession} />
     </HomeScroll>
   );
 }

@@ -391,18 +391,7 @@ export function partLabel(kind: 'speech' | 'outcome', part: InstallPart): string
 
 // --- Empty Home -------------------------------------------------------------------------
 
+/** v5 has one line for an empty Home; Record and Import are already on screen. */
 export const EMPTY_HOME = {
-  eyebrow: 'No sessions yet',
-  title: 'Your first meeting starts here.',
-  importLabel: 'Import an audio file',
+  line: 'Nothing yet. Press Record when you are ready.',
 } as const;
-
-/**
- * Under the title of an empty Home. The Mac drops files on the window; iPhone and iPad pick
- * them from Files. The iPhone has one column, so its timeline is "here", not "on the left".
- */
-export function emptyHomeBody(device: DeviceKind): string {
-  const bring = device === 'mac' || device === 'other' ? 'drop an audio file on this window' : 'import an audio file from Files';
-  const where = device === 'iphone' ? 'here' : 'in the timeline on the left';
-  return `Press Record when a meeting starts, or ${bring}. Sessions appear ${where}, newest first.`;
-}

@@ -44,7 +44,7 @@ export function IosSheet({ open, onClose, label, width = 460, children }: IosShe
               type="button"
               aria-label="Dismiss"
               onClick={onClose}
-              className="absolute inset-0 cursor-default bg-ink/[0.28]"
+              className="absolute inset-0 cursor-default bg-scrim"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -87,7 +87,7 @@ export function IosSheet({ open, onClose, label, width = 460, children }: IosShe
             role="dialog"
             aria-modal="true"
             aria-label={label}
-            className="relative rounded-t-sheet bg-glass-sheet px-5 pt-3 shadow-sheet backdrop-blur-[40px] backdrop-saturate-[1.8]"
+            className="glass-sheet relative rounded-t-sheet border-x-0 border-b-0 px-5 pt-3 shadow-sheet"
             style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
@@ -100,7 +100,7 @@ export function IosSheet({ open, onClose, label, width = 460, children }: IosShe
               if (info.offset.y > DISMISS_DRAG) onClose();
             }}
           >
-            <div aria-hidden className="mx-auto mb-[18px] h-1 w-[38px] rounded-full bg-ink/[0.18]" />
+            <div aria-hidden className="mx-auto mb-[18px] h-1 w-[38px] rounded-full bg-fg/25" />
             {children}
           </motion.div>
         </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
@@ -13,10 +13,7 @@ import { IosDeleteDialog } from './home/IosDeleteDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
 import { useRecordingSessionBridge } from './recording/useRecordingSessionBridge';
-import { IosTagPicker } from './session/IosTagPicker';
 import { ShareSheet } from '@/components/session/ShareSheet';
-import { Destination, sessionService } from '@/services/sessionService';
-import { toast } from 'sonner';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
@@ -44,43 +41,18 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Home's sheets (Tag, Share) and delete confirmation, over the whole shell.
- * The iPad/Mac shell reuses them as centred dialogs (components/desk).
+ * Share and delete confirmation for a session, over the whole shell (opened from the
+ * outcome screen through `useIosHome`; Home rows have no actions). The iPad/Mac shell
+ * reuses them as centred dialogs (components/desk).
  */
 export function IosHomeOverlays() {
-  const { sheet, closeSheet, confirmDelete, tags, refresh } = useIosHome();
-  const [destinations, setDestinations] = useState<Destination[]>([]);
-  useEffect(() => {
-    if (sheet?.kind === 'tag')
-      sessionService
-        .listDestinations()
-        .then(setDestinations)
-        .catch(() => {});
-  }, [sheet?.kind]);
+  const { sheet, closeSheet, confirmDelete, refresh } = useIosHome();
   return (
     <>
       <IosDeleteDialog
         title={sheet?.kind === 'delete' ? sheet.session.title : null}
         onKeep={closeSheet}
         onDelete={confirmDelete}
-      />
-      <IosTagPicker
-        open={sheet?.kind === 'tag'}
-        sessionTitle={sheet?.kind === 'tag' ? sheet.session.title : ''}
-        currentTag={sheet?.kind === 'tag' ? (sheet.session.tag ?? null) : null}
-        tags={tags.map((t) => t.name)}
-        destinations={destinations.map((d) => ({ name: d.name, autoTag: d.auto_tag }))}
-        onPick={async (tag) => {
-          if (sheet?.kind !== 'tag') return;
-          try {
-            await sessionService.setMeetingTag(sheet.session.id, tag);
-          } catch (e) {
-            toast.error(e instanceof Error ? e.message : String(e));
-          }
-          closeSheet();
-          refresh();
-        }}
-        onClose={closeSheet}
       />
       <ShareSheet
         open={sheet?.kind === 'send'}

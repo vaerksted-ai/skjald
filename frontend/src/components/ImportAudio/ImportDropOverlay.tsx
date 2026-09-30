@@ -1,28 +1,26 @@
 import React from 'react';
-import { Download } from 'lucide-react';
 import { getAudioFormatsDotList } from '@/constants/audioFormats';
+import { deviceWordNow } from '@/hooks/usePlatform';
 
 interface ImportDropOverlayProps {
   visible: boolean;
 }
 
 /**
- * The scrim shown while an audio file is dragged over the window (design handoff: scrim
- * 0.4 with a 6 px blur, a dashed bronze card at radius 24). It only paints; the drop itself
- * is handled by the window's drag-drop listener in the layout.
+ * Drop-anywhere (design handoff v5): shown while an audio file is dragged over the
+ * window. A glass sheet inset 16 px, radius 28, with a dashed cyan edge. It only
+ * paints; the drop itself is handled by the window's drag-drop listener in the layout.
  */
 export function ImportDropOverlay({ visible }: ImportDropOverlayProps) {
   if (!visible) return null;
 
   return (
-    <div
-      className="pointer-events-none fixed inset-0 z-[80] flex animate-fade items-center justify-center bg-ink/40 backdrop-blur-[6px] motion-reduce:animate-none [@media(prefers-reduced-transparency:reduce)]:[backdrop-filter:none] [html[data-reduce-transparency='true']_&]:[backdrop-filter:none]"
-    >
-      <div className="flex flex-col items-center gap-3 rounded-sheet border-2 border-dashed border-accent/75 bg-paper/90 px-[60px] py-11 shadow-[0_30px_80px_rgba(14,13,28,0.28)]">
-        <Download aria-hidden className="h-[46px] w-[46px] text-accent" strokeWidth={1.6} />
-        <p className="text-[21px] font-semibold tracking-[-0.02em] text-ink">Drop audio file to import</p>
-        <p className="font-mono text-eyebrow uppercase tracking-[0.08em] text-ink-muted">{getAudioFormatsDotList()}</p>
-      </div>
+    <div className="glass-sheet pointer-events-none fixed inset-4 z-[80] flex animate-fade flex-col items-center justify-center gap-3.5 rounded-[28px] border-[1.5px] border-dashed border-cyan/50 motion-reduce:animate-none">
+      <p className="text-[40px] font-bold tracking-[-0.04em] text-fg">Drop it anywhere.</p>
+      <p className="max-w-[380px] text-center font-serif text-[17px] leading-[1.5] text-ink-muted [text-wrap:pretty]">
+        Any audio file. It is read here on this {deviceWordNow()} and written up.
+      </p>
+      <p className="font-mono text-eyebrow uppercase tracking-[0.08em] text-dim">{getAudioFormatsDotList()}</p>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   callAudioAnswer,
   deniedCopy,
   downloadedMb,
-  emptyHomeBody,
   engineOption,
   engineValue,
   firstRunDeviceName,
@@ -246,24 +245,7 @@ describe('install progress', () => {
 });
 
 describe('empty Home', () => {
-  test('has the design\'s eyebrow and headline', () => {
-    expect(EMPTY_HOME.eyebrow).toBe('No sessions yet');
-    expect(EMPTY_HOME.title).toBe('Your first meeting starts here.');
-    expect(EMPTY_HOME.importLabel).toBe('Import an audio file');
-  });
-
-  test('the Mac drops a file on the window; iPhone and iPad pick one from Files', () => {
-    expect(emptyHomeBody('mac')).toBe(
-      'Press Record when a meeting starts, or drop an audio file on this window. Sessions appear in the timeline on the left, newest first.',
-    );
-    expect(emptyHomeBody('ipad')).toBe(
-      'Press Record when a meeting starts, or import an audio file from Files. Sessions appear in the timeline on the left, newest first.',
-    );
-  });
-
-  test('the iPhone has one column, so nothing is "on the left"', () => {
-    expect(emptyHomeBody('iphone')).toBe(
-      'Press Record when a meeting starts, or import an audio file from Files. Sessions appear here, newest first.',
-    );
+  test('is the one line the design draws', () => {
+    expect(EMPTY_HOME.line).toBe('Nothing yet. Press Record when you are ready.');
   });
 });

@@ -32,26 +32,7 @@ export function useDeskKind(): DeskKind {
 export const deskReducedTransparency =
   "[@media(prefers-reduced-transparency:reduce)]:bg-paper/[0.96] [@media(prefers-reduced-transparency:reduce)]:[backdrop-filter:none] [@media(prefers-contrast:more)]:bg-paper/[0.96] [@media(prefers-contrast:more)]:[backdrop-filter:none] [html[data-reduce-transparency='true']_&]:bg-paper/[0.96] [html[data-reduce-transparency='true']_&]:[backdrop-filter:none]";
 
-/** A shortcut hint: "⌘F". */
-export function Kbd({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="rounded-[5px] border-[0.5px] border-ink/[0.16] px-[5px] py-0.5 font-mono text-[10.5px] text-ink-muted">
-      {children}
-    </span>
-  );
-}
-
 export const deskEyebrow = 'font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-muted';
-
-/** Inspector card: glass, radius 16. */
-export function InspectorCard({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-card border-[0.5px] border-ink/[0.14] bg-surface/[0.66] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
-      <h3 className={deskEyebrow}>{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 /** The 62 px glass toolbar over the detail pane. */
 export const deskToolbar =
