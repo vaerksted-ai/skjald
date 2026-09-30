@@ -91,7 +91,7 @@ export function PaywallDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] animate-fade bg-scrim" />
         <Dialog.Content
-          className={`fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-24px)] w-[calc(100%-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto rounded-[22px] border-[0.5px] border-ink/[0.16] bg-paper/[0.97] p-7 shadow-[0_24px_60px_rgba(32,31,27,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[30px] backdrop-saturate-[1.8] focus-visible:outline-none ${deskReducedTransparency}`}
+          className={`fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-24px)] w-[calc(100%-24px)] max-w-[540px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto rounded-[22px] border-[0.5px] border-ink/[0.16] bg-paper/[0.97] p-7 shadow-[0_24px_60px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[30px] backdrop-saturate-[1.8] focus-visible:outline-none ${deskReducedTransparency}`}
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <div className="font-mono text-eyebrow uppercase text-accent">{paywallEyebrow(source)}</div>

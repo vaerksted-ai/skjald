@@ -26,7 +26,7 @@ export function SettingsDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[70] animate-fade bg-scrim" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-48px)] w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto rounded-[22px] border-[0.5px] border-ink/[0.18] bg-paper p-[22px] shadow-[0_30px_80px_rgba(32,31,27,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] focus-visible:outline-none"
+          className="fixed left-1/2 top-1/2 z-[71] max-h-[calc(100%-48px)] w-[calc(100%-32px)] max-w-[440px] -translate-x-1/2 -translate-y-1/2 animate-rise overflow-y-auto rounded-[22px] border-[0.5px] border-ink/[0.18] bg-paper p-[22px] shadow-[0_30px_80px_rgba(14,13,28,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] focus-visible:outline-none"
         >
           <Dialog.Title className="text-[20px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">{title}</Dialog.Title>
           {description ? (

@@ -89,7 +89,7 @@ export function DeskSessionMore({
         <MoreHorizontal className="h-[15px] w-[15px]" strokeWidth={1.9} />
       </button>
       {open && (
-        <div className="absolute bottom-11 right-0 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
+        <div className="absolute bottom-11 right-0 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(14,13,28,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
           <div className={`${deskEyebrow} px-2.5 pb-1.5 pt-2`}>Outcome</div>
           <div className="px-2.5 pb-2">
             <label className="mb-1 block text-[12px] text-ink-secondary" htmlFor="desk-summary-language">

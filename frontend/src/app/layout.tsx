@@ -13,6 +13,8 @@ import "sonner/dist/styles.css"
 import { useState, useEffect, useCallback } from 'react'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import { ThemeProvider } from '@/components/ThemeProvider'
+import { THEME_BOOT_SCRIPT } from '@/lib/theme'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -246,13 +248,19 @@ export default function RootLayout({
   const isDictationHud = pathname === DICTATION_HUD_PATH
 
   return (
-    <html lang="en">
+    // `dark` is the default look; the boot script swaps it to `light` before first paint.
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body
         className={`font-sans antialiased${
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >
-        {isDictationHud ? children : <MainAppShell>{children}</MainAppShell>}
+        <ThemeProvider>
+          {isDictationHud ? children : <MainAppShell>{children}</MainAppShell>}
+        </ThemeProvider>
       </body>
     </html>
   )

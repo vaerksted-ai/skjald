@@ -58,7 +58,7 @@ export function IosRecordBar() {
           type="button"
           onClick={handleRecordingToggle}
           aria-label="Record"
-          className="pointer-events-auto flex h-14 w-full max-w-[240px] items-center justify-center gap-[9px] rounded-full bg-ink px-[22px] text-[16px] font-semibold text-paper shadow-[0_10px_28px_rgba(32,31,27,0.3),inset_0_1px_0_rgba(255,255,255,0.25)] transition-[transform,background-color] hover:bg-ink-hover active:scale-[0.97]"
+          className="pointer-events-auto flex h-14 w-full max-w-[240px] items-center justify-center gap-[9px] rounded-full bg-ink px-[22px] text-[16px] font-semibold text-paper shadow-[0_10px_28px_rgba(14,13,28,0.3),inset_0_1px_0_rgba(255,255,255,0.25)] transition-[transform,background-color] hover:bg-ink-hover active:scale-[0.97]"
         >
           <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-signal" />
           <span>Record</span>

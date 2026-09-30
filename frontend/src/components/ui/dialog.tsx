@@ -43,7 +43,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100%-32px)] w-[calc(100%-32px)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-dialog border-[0.5px] border-ink/[0.18] bg-paper/[0.94] p-[26px] text-ink shadow-[0_30px_80px_rgba(32,31,27,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8] duration-200 focus-visible:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 motion-reduce:animate-none",
+        "fixed left-[50%] top-[50%] z-50 grid max-h-[calc(100%-32px)] w-[calc(100%-32px)] max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-dialog border-[0.5px] border-ink/[0.18] bg-paper/[0.94] p-[26px] text-ink shadow-[0_30px_80px_rgba(14,13,28,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8] duration-200 focus-visible:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 motion-reduce:animate-none",
         reducedTransparency,
         className
       )}

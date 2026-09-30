@@ -481,7 +481,7 @@ export function MeterRow({
   );
 }
 
-/** The accent "‹ Parent" link at the top of a sub-page on iPad and Mac (hover #5F3F24). */
+/** The accent "‹ Parent" link at the top of a sub-page on iPad and Mac. */
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button

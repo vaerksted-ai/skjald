@@ -280,7 +280,7 @@ export function IosRecordingNotes({
       aria-label="Your notes"
       className={
         sheet
-          ? 'absolute inset-x-0 bottom-0 z-40 flex h-[58%] animate-fade flex-col rounded-t-sheet border-t-[0.5px] border-ink/[0.16] bg-paper/[0.97] shadow-[0_-18px_40px_rgba(32,31,27,0.14)] motion-reduce:animate-none'
+          ? 'absolute inset-x-0 bottom-0 z-40 flex h-[58%] animate-fade flex-col rounded-t-sheet border-t-[0.5px] border-ink/[0.16] bg-paper/[0.97] shadow-[0_-18px_40px_rgba(14,13,28,0.14)] motion-reduce:animate-none'
           : 'flex w-[292px] shrink-0 animate-fade flex-col border-l-[0.5px] border-ink/[0.12] bg-surface/45 motion-reduce:animate-none'
       }
     >

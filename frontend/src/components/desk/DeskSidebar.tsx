@@ -115,7 +115,7 @@ function SessionButton({
       aria-current={selected ? 'page' : undefined}
       className={`mb-0.5 block w-full select-none rounded-[11px] border-[0.5px] px-3 py-[11px] text-left [-webkit-touch-callout:none] ${
         selected
-          ? 'border-ink/[0.14] bg-lift/[0.78] shadow-[0_2px_8px_rgba(32,31,27,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
+          ? 'border-ink/[0.14] bg-lift/[0.78] shadow-[0_2px_8px_rgba(14,13,28,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
           : 'border-transparent hover:bg-lift/50'
       }`}
     >
@@ -600,7 +600,7 @@ export function DeskSidebar({
                 type="button"
                 onClick={handleRecordingToggle}
                 disabled={isStartingRecording || busy}
-                className="flex h-12 w-full items-center justify-center gap-2.5 rounded-[14px] bg-ink text-[15px] font-semibold text-paper shadow-[0_8px_22px_rgba(32,31,27,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink-hover active:scale-[0.99] disabled:opacity-60"
+                className="flex h-12 w-full items-center justify-center gap-2.5 rounded-[14px] bg-ink text-[15px] font-semibold text-paper shadow-[0_8px_22px_rgba(14,13,28,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink-hover active:scale-[0.99] disabled:opacity-60"
               >
                 <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-signal" />
                 <span>Record</span>

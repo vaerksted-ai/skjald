@@ -35,8 +35,23 @@ module.exports = {
   			]
   		},
   		colors: {
-  			// Skjald v4 tokens (values and README names in globals.css). `accent` is the
-  			// shadcn accent, whose value is the v4 bronze; its README variants are below.
+  			// Skjald v5 tokens (values in globals.css). The v4 names below are aliases onto
+  			// the v5 palette; `accent` is the shadcn accent and resolves to cyan. README
+  			// names are added for new code: page, fg, lede, dim, dimmer, pink, cyan.
+  			// Pure white text on the sunset gradients (the palette test bans text-white).
+  			'on-sunset': '#FFFFFF',
+  			page: 'rgb(var(--page) / <alpha-value>)',
+  			fg: 'rgb(var(--fg) / <alpha-value>)',
+  			lede: 'rgb(var(--lede) / <alpha-value>)',
+  			dim: 'rgb(var(--dim) / <alpha-value>)',
+  			dimmer: 'rgb(var(--dimmer) / <alpha-value>)',
+  			pink: 'rgb(var(--pink) / <alpha-value>)',
+  			cyan: 'rgb(var(--cyan) / <alpha-value>)',
+  			rule: 'var(--rule)',
+  			'seg-on': 'var(--seg-on)',
+  			track: 'var(--track)',
+  			sheen: 'var(--sheen)',
+  			hover: 'var(--hover)',
   			paper: 'rgb(var(--paper) / <alpha-value>)',
   			surface: {
   				DEFAULT: 'rgb(var(--surface) / <alpha-value>)',
@@ -126,10 +141,10 @@ module.exports = {
   			'timer-phone': ['60px', { fontWeight: '600' }]
   		},
   		boxShadow: {
-  			'button-primary': '0 10px 26px rgba(32,31,27,0.22), inset 0 1px 0 rgba(255,255,255,0.24)',
-  			pill: '0 10px 26px rgba(32,31,27,0.22)',
-  			sheet: '0 -20px 60px rgba(32,31,27,0.22)',
-  			'row-selected': '0 2px 8px rgba(32,31,27,0.08)',
+  			'button-primary': '0 14px 34px rgba(255,79,163,0.3), inset 0 1px 0 rgba(255,255,255,0.24)',
+  			pill: '0 10px 30px rgba(255,79,163,0.35)',
+  			sheet: '0 -20px 60px var(--shadow)',
+  			'row-selected': '0 2px 8px var(--shadow)',
   			glass: 'var(--glass-shadow)'
   		},
   		transitionTimingFunction: {
@@ -138,7 +153,12 @@ module.exports = {
   		backgroundColor: {
   			glass: 'var(--glass)',
   			'glass-sheet': 'var(--glass-sheet)',
-  			scrim: 'var(--scrim)'
+  			scrim: 'var(--scrim)',
+  			'glass-fill': 'var(--glass)'
+  		},
+  		backgroundImage: {
+  			sunset: 'var(--sunset)',
+  			'sunset-deep': 'var(--sunset-deep)'
   		},
   		borderColor: {
   			'glass-edge': 'var(--glass-edge)'
@@ -150,10 +170,11 @@ module.exports = {
   			icon: '10px',
   			button: '12px',
   			field: '14px',
-  			card: '16px',
+  			card: '18px',
+  			'card-lg': '22px',
   			dialog: '22px',
   			panel: '22px',
-  			sheet: '24px',
+  			sheet: '30px',
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
@@ -170,7 +191,7 @@ module.exports = {
   				to: { opacity: '1' }
   			},
   			rise: {
-  				from: { opacity: '0', transform: 'translateY(8px)' },
+  				from: { opacity: '0', transform: 'translateY(14px)' },
   				to: { opacity: '1', transform: 'none' }
   			},
   			slidein: {
@@ -179,6 +200,28 @@ module.exports = {
   			},
   			spinner: {
   				to: { transform: 'rotate(360deg)' }
+  			},
+  			// Vice prototype (README section 2). Also declared in globals.css for inline use.
+  			sheet: {
+  				from: { transform: 'translateY(100%)' },
+  				to: { transform: 'none' }
+  			},
+  			crt: {
+  				'0%': { transform: 'scaleY(0.006) scaleX(1.08)', opacity: '0.7' },
+  				'45%': { transform: 'scaleY(1.02) scaleX(1.01)', opacity: '1' },
+  				'100%': { transform: 'none' }
+  			},
+  			scan: {
+  				from: { top: '-12%', opacity: '0.9' },
+  				to: { top: '112%', opacity: '0' }
+  			},
+  			ripple: {
+  				from: { transform: 'scale(0.3)', opacity: '0.95' },
+  				to: { transform: 'scale(3)', opacity: '0' }
+  			},
+  			tracking: {
+  				from: { top: '-8%' },
+  				to: { top: '108%' }
   			},
   			'accordion-down': {
   				from: {
@@ -203,6 +246,12 @@ module.exports = {
   			rise: 'rise .25s ease',
   			slidein: 'slidein .22s ease',
   			spinner: 'spinner .8s linear infinite',
+  			sheet: 'sheet .3s cubic-bezier(.2,.8,.2,1)',
+  			crt: 'crt .55s cubic-bezier(.2,.8,.2,1)',
+  			scan: 'scan .8s ease-out .25s both',
+  			ripple: 'ripple .9s ease-out both',
+  			tracking: 'tracking 2.4s linear infinite',
+  			'spin-reel': 'spinner 2.6s linear infinite',
   			'accordion-down': 'accordion-down 0.2s ease-out',
   			'accordion-up': 'accordion-up 0.2s ease-out'
   		}

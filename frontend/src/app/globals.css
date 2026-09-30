@@ -60,16 +60,94 @@
   }
 }
 
-/* Recording waveform bar (Skjald v2 prototype). Bars set per-bar duration and
-   delay inline; Reduce Motion turns them off (static bars). */
+/* Skjald v5 motion (design_handoff_skjald_v5, "Vice" prototype). Each is under 900 ms
+   except the ones that loop by design (wv, blip, tracking, spin, glow). Reduce Motion
+   swaps every one of them for a 200 ms fade, see the media query below. */
 @keyframes wv {
   0%,
   100% {
-    transform: scaleY(0.28);
+    transform: scaleY(0.2);
   }
 
   50% {
     transform: scaleY(1);
+  }
+}
+
+@keyframes crt {
+  0% {
+    transform: scaleY(0.006) scaleX(1.08);
+    opacity: 0.7;
+  }
+
+  45% {
+    transform: scaleY(1.02) scaleX(1.01);
+    opacity: 1;
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes scan {
+  from {
+    top: -12%;
+    opacity: 0.9;
+  }
+
+  to {
+    top: 112%;
+    opacity: 0;
+  }
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 0.95;
+  }
+
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+@keyframes tracking {
+  from {
+    top: -8%;
+  }
+
+  to {
+    top: 108%;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow: 0 10px 30px rgba(255, 79, 163, 0.35);
+  }
+
+  50% {
+    box-shadow: 0 10px 40px rgba(255, 79, 163, 0.6);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: none;
   }
 }
 
@@ -90,118 +168,200 @@
 }
 
 @layer base {
+  /* Skjald v5 "Night edition" tokens (design_handoff_skjald_v5/README.md, section 2).
+     RGB channels so Tailwind can apply alpha: bg-ink/40.
+
+     :root is Dark, the default. `html.light` overrides it. ThemeProvider
+     (components/ThemeProvider.tsx) puts `dark` or `light` on <html> from the user's
+     choice, else the system appearance; a script in layout.tsx does it before first
+     paint so there is no flash.
+
+     The v4 names (paper, surface, ink, hairline, accent, signal, lift) are kept as
+     aliases so the ~900 existing class usages follow the new palette without a diff in
+     every component. Colour has three jobs: sunset = the primary action and recording,
+     pink = live signal / labels / warnings (`signal`, `destructive`), cyan = links,
+     search, secondary emphasis (`accent`). tests/config/design-tokens.test.ts pins
+     every value here. */
   :root {
     /* Self-hosted families, declared in fonts.css. */
     --font-schibsted-grotesk: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
     --font-source-serif: 'Source Serif 4', Georgia, serif;
     --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    color-scheme: dark;
 
-    /* Skjald v4 design tokens (design_handoff_skjald_v4/README.md, "Colour"). RGB
-       channels so Tailwind can apply alpha: bg-ink/40. Hex values are the README's;
-       the README's token name is in each comment where ours differs. The palette is
-       deliberately bronze-on-warm-grey. It must not drift back to the cream
-       (#FAFAF8 / #F0EDE7) or the blue accent of v2; tests/config/design-tokens.test.ts
-       fails if it does.
+    /* README names (dark). */
+    --page: 14 13 28;                /* #0E0D1C  outer canvas */
+    --bg: 21 19 40;                  /* #151328  app background */
+    --fg: 243 238 246;               /* #F3EEF6 */
+    --lede: 217 211 230;             /* #D9D3E6 */
+    --muted: 169 163 188;            /* #A9A3BC */
+    --dim: 111 104 144;              /* #6F6890 */
+    --dimmer: 74 68 102;             /* #4A4466 */
+    --pink: 255 79 163;              /* #FF4FA3 */
+    --cyan: 92 230 255;              /* #5CE6FF */
+    --rule: rgba(243, 238, 246, 0.1);
+    --border-a: rgba(243, 238, 246, 0.2);
+    --glass: rgba(243, 238, 246, 0.08);
+    --seg-on: rgba(243, 238, 246, 0.16);
+    --track: rgba(243, 238, 246, 0.12);
+    --sheet: rgba(30, 27, 52, 0.8);
+    --scrim: rgba(14, 13, 28, 0.5);
+    --sheen: rgba(255, 255, 255, 0.18);
+    --hover: rgba(255, 255, 255, 0.08);
+    /* Prototype extras the README omits. */
+    --bg-a: rgba(21, 19, 40, 0.96);
+    --bg-0: rgba(21, 19, 40, 0);
+    --grab: rgba(243, 238, 246, 0.25);
+    --shadow: rgba(14, 13, 28, 0.5);
+    --pink-bd: rgba(255, 79, 163, 0.55);
+    --pink-fill: rgba(255, 79, 163, 0.1);
+    --pink-fill-2: rgba(255, 79, 163, 0.2);
+    --cyan-bd: rgba(92, 230, 255, 0.5);
+    --cyan-fill: rgba(92, 230, 255, 0.06);
 
-       Dark is a straight token swap (the "Handoff v4" page, section 2, lists 8 values).
-       It is dormant for now: the window theme is forced Light in tauri*.conf.json and
-       nothing applies .dark yet. */
-    --paper: 245 244 241;            /* #F5F4F1  app background, on-ink text */
-    --surface: 235 233 228;          /* #EBE9E4  sidebar, cards, segmented track (0.62-0.9 alpha) */
-    --surface-2: 239 237 233;        /* #EFEDE9  selected tier row, subtle fills */
-    --ink: 32 31 27;                 /* #201F1B  text, primary buttons, selected segments */
-    --ink-hover: 51 49 44;           /* #33312C */
-    --ink-deep: 40 38 34;            /* #282622  dark surfaces */
-    --ink-secondary: 85 82 75;       /* #55524B  README text-2 */
-    --ink-muted: 105 101 93;         /* #69655D  README text-3: eyebrows, timestamps */
-    --ink-disabled: 158 154 145;     /* #9E9A91  README muted */
-    --ink-faint: 145 141 132;        /* #918D84  README muted (alternate) */
-    --hairline: 218 215 208;         /* #DAD7D0  README line: dividers, 1.5px borders */
-    --line-strong: 203 199 191;      /* #CBC7BF  radio rings */
-    --line-stronger: 187 183 174;    /* #BBB7AE  placeholder rings */
-    --accent-rgb: 122 82 48;         /* #7A5230  links, switches on, chips, "Sent" */
-    --accent-hover: 95 63 36;        /* #5F3F24 */
-    --signal: 214 69 43;             /* #D6452B  recording dot, destructive, failure */
-    --lift: 255 255 255;             /* white glass fills (fields, selected rows) */
+    --sunset: linear-gradient(135deg, #ff8a5b 0%, rgb(var(--pink)) 60%, #7a4bff 100%);
+    --sunset-deep: linear-gradient(160deg, #b8336e 0%, #7a2e8f 55%, #3d2a8f 100%);
 
-    /* Liquid Glass (README "Liquid Glass recipe"). Composed by .glass below. */
-    --glass: rgba(255, 255, 255, 0.58);
-    --glass-edge: rgba(32, 31, 27, 0.16);
-    --glass-border: rgba(255, 255, 255, 0.75);
-    --glass-blur: blur(22px) saturate(190%);
-    --glass-shadow: 0 10px 28px rgba(32, 31, 27, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95),
-      inset 0 -1px 0 rgba(32, 31, 27, 0.06);
-    --glass-sheet: rgba(245, 244, 241, 0.9);
-    --scrim: rgba(32, 31, 27, 0.28);
+    /* v4 aliases, opaque channels for the ones that take alpha. */
+    --paper: 21 19 40;               /* bg */
+    --surface: 30 27 52;             /* sheet, opaque */
+    --surface-2: 38 34 64;
+    --ink: 243 238 246;              /* fg */
+    --ink-hover: 255 250 255;
+    --ink-deep: 30 27 52;
+    --ink-secondary: 217 211 230;    /* lede */
+    --ink-muted: 169 163 188;        /* muted */
+    --ink-disabled: 111 104 144;     /* dim */
+    --ink-faint: 111 104 144;
+    --hairline: 43 41 61;            /* rule over bg, opaque */
+    --line-strong: 65 63 81;         /* border over bg, opaque */
+    --line-stronger: 74 68 102;      /* dimmer */
+    --accent-rgb: 92 230 255;        /* cyan */
+    --accent-hover: 140 240 255;
+    --signal: 255 79 163;            /* pink */
+    --lift: 44 40 74;                /* raised field fill (used at .5-.85 alpha) */
 
-    /* shadcn tokens (HSL channels), mapped onto the v4 palette. */
-    --background: 45 16.7% 95.3%;            /* paper */
-    --foreground: 48 8.5% 11.6%;             /* ink */
-    --card: 42.9 14.9% 90.8%;                /* surface */
-    --card-foreground: 48 8.5% 11.6%;
-    --popover: 45 16.7% 95.3%;
-    --popover-foreground: 48 8.5% 11.6%;
-    --primary: 48 8.5% 11.6%;                /* ink */
-    --primary-foreground: 45 16.7% 95.3%;    /* paper */
-    --secondary: 42.9 14.9% 90.8%;
-    --secondary-foreground: 48 8.5% 11.6%;
-    --muted: 42.9 14.9% 90.8%;
-    --muted-foreground: 40 6.1% 38.8%;       /* text-3 */
-    --accent: 27.6 43.5% 33.3%;              /* bronze #7A5230 */
-    --accent-foreground: 45 16.7% 95.3%;
-    --destructive: 9.1 67.6% 50.4%;          /* signal #D6452B */
-    --destructive-foreground: 45 16.7% 95.3%;
+    /* Liquid Glass (README recipe). Composed by .glass below. */
+    --glass-edge: rgba(243, 238, 246, 0.2);
+    --glass-border: rgba(243, 238, 246, 0.2);
+    --glass-blur: blur(24px) saturate(160%);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    --glass-sheet: rgba(30, 27, 52, 0.8);
+    --sheet-blur: blur(40px) saturate(160%);
+    --glass-solid: rgba(243, 238, 246, 0.08);
+
+    /* shadcn tokens (HSL channels). */
+    --background: 245.7 35.6% 11.6%;         /* bg */
+    --foreground: 277.5 30.8% 94.9%;         /* fg */
+    --card: 247.2 31.6% 15.5%;
+    --card-foreground: 277.5 30.8% 94.9%;
+    --popover: 247.2 31.6% 15.5%;
+    --popover-foreground: 277.5 30.8% 94.9%;
+    --primary: 277.5 30.8% 94.9%;
+    --primary-foreground: 245.7 35.6% 11.6%;
+    --secondary: 247.2 31.6% 15.5%;
+    --secondary-foreground: 277.5 30.8% 94.9%;
+    --muted: 247.2 31.6% 15.5%;
+    --muted-foreground: 254.4 15.7% 68.8%;   /* muted */
+    --accent: 189.2 100% 68%;                /* cyan #5CE6FF */
+    --accent-foreground: 245.7 35.6% 11.6%;
+    --destructive: 331.4 100% 65.5%;         /* pink #FF4FA3 */
+    --destructive-foreground: 245.7 35.6% 11.6%;
     --success: 142 76% 36%;
     --success-foreground: 0 0% 98%;
     --warning: 32 95% 44%;
     --warning-foreground: 0 0% 98%;
-    --border: 42 11.9% 83.5%;                /* line */
-    --input: 42 11.9% 83.5%;
-    --ring: 27.6 43.5% 33.3%;
+    --border: 246.7 12.5% 20%;
+    --input: 246.7 12.5% 20%;
+    --ring: 189.2 100% 68%;
     --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-1: 331 100% 65%;
+    --chart-2: 189 100% 68%;
+    --chart-3: 262 100% 65%;
+    --chart-4: 18 100% 68%;
+    --chart-5: 250 16% 69%;
   }
 
-  /* Dark values are the Handoff v4 page's; the README and the prototype define none.
-     Not specified there, so left as the light values: accent-hover, surface-2,
-     line-strong(er), ink-disabled/faint, and the glass fills and shadows. The record
-     dot (signal) stays the same red in both themes. */
-  .dark {
-    --paper: 32 31 27;             /* #201F1B */
-    --surface: 40 38 34;           /* #282622 */
-    --ink: 245 244 241;           /* #F5F4F1 */
-    --ink-secondary: 187 183 174;    /* #BBB7AE */
-    --ink-muted: 158 154 145;      /* #9E9A91 */
-    --hairline: 51 49 44;          /* #33312C */
-    --accent-rgb: 201 162 126;       /* #C9A27E */
+  :root.light {
+    color-scheme: light;
 
-    --background: 48.0 8.5% 11.6%;
-    --foreground: 45.0 16.7% 95.3%;
-    --card: 40.0 8.1% 14.5%;
-    --card-foreground: 45.0 16.7% 95.3%;
-    --popover: 48.0 8.5% 11.6%;
-    --popover-foreground: 45.0 16.7% 95.3%;
-    --primary: 45.0 16.7% 95.3%;
-    --primary-foreground: 48.0 8.5% 11.6%;
-    --secondary: 40.0 8.1% 14.5%;
-    --secondary-foreground: 45.0 16.7% 95.3%;
-    --muted: 40.0 8.1% 14.5%;
-    --muted-foreground: 41.5 6.3% 59.4%;
-    --accent: 28.8 41.0% 64.1%;
-    --accent-foreground: 48.0 8.5% 11.6%;
-    --border: 42.9 7.4% 18.6%;
-    --input: 42.9 7.4% 18.6%;
-    --ring: 28.8 41.0% 64.1%;
+    --page: 236 233 243;             /* #ECE9F3 */
+    --bg: 247 245 251;               /* #F7F5FB */
+    --fg: 27 23 48;                  /* #1B1730 */
+    --lede: 44 39 69;                /* #2C2745 */
+    --muted: 94 88 120;              /* #5E5878 */
+    --dim: 138 132 163;              /* #8A84A3 */
+    --dimmer: 185 180 204;           /* #B9B4CC */
+    --pink: 224 52 138;              /* #E0348A */
+    --cyan: 11 147 181;              /* #0B93B5 */
+    --rule: rgba(27, 23, 48, 0.1);
+    --border-a: rgba(27, 23, 48, 0.14);
+    --glass: rgba(255, 255, 255, 0.6);
+    --seg-on: rgba(255, 255, 255, 0.95);
+    --track: rgba(27, 23, 48, 0.1);
+    --sheet: rgba(247, 245, 251, 0.82);
+    --scrim: rgba(27, 23, 48, 0.25);
+    --sheen: rgba(255, 255, 255, 0.95);
+    --hover: rgba(27, 23, 48, 0.06);
+    --bg-a: rgba(247, 245, 251, 0.96);
+    --bg-0: rgba(247, 245, 251, 0);
+    --grab: rgba(27, 23, 48, 0.2);
+    --shadow: rgba(27, 23, 48, 0.18);
+    --pink-bd: rgba(224, 52, 138, 0.5);
+    --pink-fill: rgba(224, 52, 138, 0.08);
+    --pink-fill-2: rgba(224, 52, 138, 0.16);
+    --cyan-bd: rgba(11, 147, 181, 0.5);
+    --cyan-fill: rgba(11, 147, 181, 0.06);
+
+    --paper: 247 245 251;
+    --surface: 236 233 243;
+    --surface-2: 228 224 238;
+    --ink: 27 23 48;
+    --ink-hover: 44 39 69;
+    --ink-deep: 44 39 69;
+    --ink-secondary: 44 39 69;
+    --ink-muted: 94 88 120;
+    --ink-disabled: 138 132 163;
+    --ink-faint: 138 132 163;
+    --hairline: 225 223 231;
+    --line-strong: 203 201 210;
+    --line-stronger: 185 180 204;
+    --accent-rgb: 11 147 181;
+    --accent-hover: 8 116 143;
+    --signal: 224 52 138;
+    --lift: 255 255 255;
+
+    --glass-edge: rgba(27, 23, 48, 0.14);
+    --glass-border: rgba(27, 23, 48, 0.14);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --glass-sheet: rgba(247, 245, 251, 0.82);
+    --glass-solid: rgba(255, 255, 255, 0.6);
+
+    --background: 260 42.9% 97.3%;
+    --foreground: 249.6 35.2% 13.9%;
+    --card: 258 29.4% 93.3%;
+    --card-foreground: 249.6 35.2% 13.9%;
+    --popover: 260 42.9% 97.3%;
+    --popover-foreground: 249.6 35.2% 13.9%;
+    --primary: 249.6 35.2% 13.9%;
+    --primary-foreground: 260 42.9% 97.3%;
+    --secondary: 258 29.4% 93.3%;
+    --secondary-foreground: 249.6 35.2% 13.9%;
+    --muted: 258 29.4% 93.3%;
+    --muted-foreground: 251.2 15.4% 40.8%;
+    --accent: 192 88.5% 37.6%;               /* cyan #0B93B5 */
+    --accent-foreground: 260 42.9% 97.3%;
+    --destructive: 330 73.5% 54.1%;          /* pink #E0348A */
+    --destructive-foreground: 260 42.9% 97.3%;
+    --border: 253.3 9.1% 86%;
+    --input: 253.3 9.1% 86%;
+    --ring: 192 88.5% 37.6%;
   }
 }
 
-/* Liquid Glass: every floating control (README "Liquid Glass recipe"). Defaults to a
-   pill; a rounded-* utility overrides the radius (22 for the iPad sidebar, Details
-   panel and dialogs). */
+/* Liquid Glass: every floating thing (README "Glass recipe"): sheets, popovers, the
+   segmented control, the Ask bar, round icon buttons. Text on the page is flat, no glass.
+   Defaults to a pill; a rounded-* utility overrides the radius. */
 @layer components {
   .glass {
     background: var(--glass);
@@ -212,25 +372,39 @@
     border-radius: 999px;
   }
 
+  /* Sheets and popovers: the `sheet` fill and a heavier blur. */
+  .glass-sheet {
+    background: var(--sheet);
+    -webkit-backdrop-filter: var(--sheet-blur);
+    backdrop-filter: var(--sheet-blur);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* Primary action and the recording state: the sunset gradient. Text on it is white. */
+  .bg-sunset {
+    background: var(--sunset);
+  }
+
+  .bg-sunset-deep {
+    background: var(--sunset-deep);
+  }
+
+  /* The Record key is the only thing that breathes at rest. */
+  .animate-glow {
+    animation: glow 3.2s ease-in-out infinite;
+  }
+
   /* Scroll-edge fade under a top bar: no bottom border. On iPhone put it *below* the
      status bar (z-index under it). */
   .scroll-edge-top {
-    background: linear-gradient(
-      to bottom,
-      rgba(245, 244, 241, 0.94) 0,
-      rgba(245, 244, 241, 0.8) 60%,
-      rgba(245, 244, 241, 0)
-    );
+    background: linear-gradient(to bottom, var(--bg-a) 0, var(--bg-0));
   }
 
-  /* The same fade, mirrored, for a list that scrolls under a floating Record button. */
+  /* The same fade, mirrored, for a list that scrolls under a floating Record button
+     (README: a 40 % fade). */
   .scroll-edge-bottom {
-    background: linear-gradient(
-      to top,
-      rgba(245, 244, 241, 0.94) 0,
-      rgba(245, 244, 241, 0.8) 60%,
-      rgba(245, 244, 241, 0)
-    );
+    background: linear-gradient(to top, var(--bg-a) 0, var(--bg-0));
   }
 
   /* Press feedback (README "Motion": scale 0.96-0.99). */
@@ -243,17 +417,23 @@
   }
 }
 
-/* Reduce Transparency / Increase Contrast (README): swap glass for paper at 0.96 with a
-   line border. WKWebView honours prefers-contrast; prefers-reduced-transparency is not
-   universal yet, so html[data-reduce-transparency="true"] is the hook a native bridge
-   can set from the system accessibility setting. */
+/* Reduce Transparency / Increase Contrast (README): drop the blur, raise glass alpha to
+   .92. WKWebView honours prefers-contrast; prefers-reduced-transparency is not universal
+   yet, so html[data-reduce-transparency="true"] is the hook a native bridge can set
+   from the system accessibility setting. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root {
-    --glass: rgba(245, 244, 241, 0.96);
-    --glass-sheet: rgba(245, 244, 241, 0.96);
-    --glass-border: rgb(218, 215, 208);
+    --glass: rgba(30, 27, 52, 0.92);
+    --glass-sheet: rgba(30, 27, 52, 0.92);
+    --sheet: rgba(30, 27, 52, 0.92);
     --glass-blur: none;
-    --glass-shadow: none;
+    --sheet-blur: none;
+  }
+
+  :root.light {
+    --glass: rgba(255, 255, 255, 0.92);
+    --glass-sheet: rgba(247, 245, 251, 0.92);
+    --sheet: rgba(247, 245, 251, 0.92);
   }
 
   .frosted-card {
@@ -262,20 +442,50 @@
 }
 
 html[data-reduce-transparency='true'] {
-  --glass: rgba(245, 244, 241, 0.96);
-  --glass-sheet: rgba(245, 244, 241, 0.96);
-  --glass-border: rgb(218, 215, 208);
+  --glass: rgba(30, 27, 52, 0.92);
+  --glass-sheet: rgba(30, 27, 52, 0.92);
+  --sheet: rgba(30, 27, 52, 0.92);
   --glass-blur: none;
-  --glass-shadow: none;
+  --sheet-blur: none;
 }
 
-/* Reduce Motion: no decorative animation (the waveform bars stay static). */
+html.light[data-reduce-transparency='true'] {
+  --glass: rgba(255, 255, 255, 0.92);
+  --glass-sheet: rgba(247, 245, 251, 0.92);
+  --sheet: rgba(247, 245, 251, 0.92);
+}
+
+/* Reduce Motion (README): every animation becomes a 200 ms fade. The waveform bars stay
+   static, and looping ones (blip, spin, tracking, glow) stop rather than fade. */
+@keyframes reduced-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-blip,
   .animate-fade,
   .animate-rise,
   .animate-slidein,
-  .animate-spinner {
+  .animate-fade-in,
+  .animate-fade-in-up,
+  .animate-sheet,
+  .animate-crt,
+  .animate-ripple {
+    animation: reduced-fade 0.2s ease both;
+  }
+
+  .animate-blip,
+  .animate-spinner,
+  .animate-spin-reel,
+  .animate-tracking,
+  .animate-scan,
+  .animate-glow,
+  .animate-vibrate {
     animation: none;
   }
 
@@ -318,18 +528,18 @@ html[data-reduce-transparency='true'] {
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #d1d5db;
+    background: rgb(var(--line-stronger));
     border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #9ca3af;
+    background: rgb(var(--dim));
   }
 
   /* Firefox scrollbar */
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #d1d5db transparent;
+    scrollbar-color: rgb(var(--line-stronger)) transparent;
   }
 
   /* Hidden scrollbar, still scrollable */
@@ -440,7 +650,7 @@ html[data-reduce-transparency='true'] {
   .summary-reading .bn-block-content[data-content-type="bulletListItem"],
   .summary-reading .bn-block-content[data-content-type="numberedListItem"],
   .summary-reading .bn-block-content[data-content-type="checkListItem"] {
-    border-top: 0.5px solid rgba(32, 31, 27, 0.1) !important;
+    border-top: 0.5px solid var(--rule) !important;
     padding-top: 10px !important;
     padding-bottom: 10px !important;
     font-size: 15px !important;
@@ -460,7 +670,7 @@ html[data-reduce-transparency='true'] {
   /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
      prefix restyled as a small muted mono label. */
   .transcript-editor .bn-block-content[data-content-type="paragraph"] {
-    border-top: 0.5px solid rgba(32, 31, 27, 0.08) !important;
+    border-top: 0.5px solid var(--rule) !important;
     padding-top: 12px !important;
     padding-bottom: 12px !important;
     font-size: 17px !important;
@@ -478,10 +688,10 @@ html[data-reduce-transparency='true'] {
   }
 
   .frosted-card {
-    border: 0.5px solid rgba(32, 31, 27, 0.14);
-    border-radius: 16px;
+    border: 0.5px solid var(--border-a);
+    border-radius: 18px;
     background: rgb(var(--surface) / 0.66);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    box-shadow: inset 0 1px 0 var(--sheen);
     backdrop-filter: blur(20px);
   }
 

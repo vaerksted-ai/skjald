@@ -48,7 +48,7 @@ function ScopeSegment({
           className={cn(
             'press rounded-[9px] px-4 py-[7px] text-[13px] font-semibold',
             hitArea,
-            scope === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.12)]' : 'text-ink-secondary',
+            scope === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(14,13,28,0.12)]' : 'text-ink-secondary',
           )}
         >
           {label}

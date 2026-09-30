@@ -66,7 +66,7 @@ function DownloadToastContent({
   return (
     <div
       role={hasError ? 'alert' : 'status'}
-      className="flex w-full max-w-sm items-center gap-3 rounded-card border-[0.5px] border-ink/[0.14] bg-paper py-2 pl-3 pr-1 shadow-[0_16px_44px_rgba(32,31,27,0.22),inset_0_1px_0_rgba(255,255,255,0.9)]"
+      className="flex w-full max-w-sm items-center gap-3 rounded-card border-[0.5px] border-ink/[0.14] bg-paper py-2 pl-3 pr-1 shadow-[0_16px_44px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)]"
     >
       <span
         aria-hidden

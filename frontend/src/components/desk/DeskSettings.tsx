@@ -82,7 +82,7 @@ export function DeskSettings({
                 aria-current={on ? 'page' : undefined}
                 className={`mb-[3px] block w-full rounded-[11px] border-[0.5px] px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   on
-                    ? 'border-ink/[0.14] bg-lift/[0.82] shadow-[0_2px_8px_rgba(32,31,27,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
+                    ? 'border-ink/[0.14] bg-lift/[0.82] shadow-[0_2px_8px_rgba(14,13,28,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
                     : 'border-transparent hover:bg-lift/[0.55]'
                 }`}
               >

@@ -685,7 +685,7 @@ export function DeskSession({
             <button
               type="button"
               title={mac ? 'Share (⇧⌘S)' : 'Share'}
-              className="press relative flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(32,31,27,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:bg-ink/90"
+              className="press relative flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(14,13,28,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:bg-ink/90"
             >
               <Share aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Share</span>
@@ -758,7 +758,7 @@ export function DeskSession({
           tabIndex={-1}
           aria-label="Details"
           className={cn(
-            'absolute bottom-0 right-0 top-[62px] z-[25] flex w-[320px] animate-slidein flex-col border-l-[0.5px] border-ink/[0.16] bg-paper/90 shadow-[-18px_0_40px_rgba(32,31,27,0.08)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8]',
+            'absolute bottom-0 right-0 top-[62px] z-[25] flex w-[320px] animate-slidein flex-col border-l-[0.5px] border-ink/[0.16] bg-paper/90 shadow-[-18px_0_40px_rgba(14,13,28,0.08)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8]',
             deskReducedTransparency,
           )}
         >

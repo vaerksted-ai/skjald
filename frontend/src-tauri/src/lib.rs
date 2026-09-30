@@ -695,6 +695,7 @@ pub fn run() {
                 dictation::hud::show_idle(&_app.handle());
             }
             app_preferences::apply_show_in_dock(&_app.handle(), app_prefs.show_in_dock);
+            app_preferences::apply_saved_theme(&_app.handle());
             // Background window-polling meeting detection has no iOS equivalent (no
             // background access to other apps' windows in the sandbox).
             #[cfg(not(target_os = "ios"))]
@@ -755,6 +756,8 @@ pub fn run() {
             // App preferences commands (autostart, always-show-HUD, show-in-dock, auto-add-to-dictionary)
             app_preferences::get_app_preferences,
             app_preferences::set_app_preferences,
+            app_preferences::get_theme_preference,
+            app_preferences::set_theme_preference,
             app_preferences::set_show_in_dock,
             app_preferences::set_always_show_hud,
             app_preferences::set_auto_detect_meetings,

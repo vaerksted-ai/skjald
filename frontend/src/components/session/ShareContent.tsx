@@ -29,7 +29,7 @@ export const SHARE_COPY_ATTR = 'data-share-copy';
  * Share's surface: the popover and the sheet. `paper` at .97 with the blur; solid
  * paper under Reduce Transparency (as the other desk glass surfaces).
  */
-export const shareSurface = `border-[0.5px] border-ink/[0.16] bg-paper/[0.97] text-ink shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] outline-none ${deskReducedTransparency}`;
+export const shareSurface = `border-[0.5px] border-ink/[0.16] bg-paper/[0.97] text-ink shadow-[0_20px_50px_rgba(14,13,28,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] outline-none ${deskReducedTransparency}`;
 
 function DestinationRow({
   d,

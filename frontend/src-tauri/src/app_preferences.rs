@@ -169,3 +169,84 @@ pub async fn set_auto_detect_meetings<R: Runtime>(
     }
     Ok(())
 }
+
+
+/// Appearance: `"system"` follows the OS, `"dark"` (the design's default look) and `"light"`
+/// force one. Kept out of `AppPreferences` so older frontends that write the whole struct
+/// cannot drop it. Stored under its own key in the same store.
+pub fn normalize_theme(value: &str) -> &'static str {
+    match value {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    }
+}
+
+pub fn load_theme_preference<R: Runtime>(app: &AppHandle<R>) -> String {
+    app.store("app_preferences.json")
+        .ok()
+        .and_then(|store| store.get("theme"))
+        .and_then(|v| v.as_str().map(|s| normalize_theme(s).to_string()))
+        .unwrap_or_else(|| "system".to_string())
+}
+
+/// Pushes the choice to the native window so title bars and system controls match. iOS
+/// has no per-window theme; the webview follows `<html class>` alone there.
+#[cfg(not(target_os = "ios"))]
+fn apply_window_theme<R: Runtime>(app: &AppHandle<R>, theme: &str) {
+    use tauri::Manager;
+    let native = match theme {
+        "light" => Some(tauri::Theme::Light),
+        "dark" => Some(tauri::Theme::Dark),
+        _ => None,
+    };
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window.set_theme(native) {
+            warn!("AppPreferences: failed to set window theme: {}", e);
+        }
+    }
+}
+
+#[cfg(target_os = "ios")]
+fn apply_window_theme<R: Runtime>(_app: &AppHandle<R>, _theme: &str) {}
+
+/// Applies the saved choice at startup.
+pub fn apply_saved_theme<R: Runtime>(app: &AppHandle<R>) {
+    apply_window_theme(app, &load_theme_preference(app));
+}
+
+#[tauri::command]
+pub async fn get_theme_preference<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    Ok(load_theme_preference(&app))
+}
+
+#[tauri::command]
+pub async fn set_theme_preference<R: Runtime>(
+    app: AppHandle<R>,
+    theme: String,
+) -> Result<String, String> {
+    let theme = normalize_theme(&theme).to_string();
+    let store = app
+        .store("app_preferences.json")
+        .map_err(|e| format!("Failed to access preferences store: {}", e))?;
+    store.set("theme", serde_json::Value::String(theme.clone()));
+    store
+        .save()
+        .map_err(|e| format!("Failed to persist theme: {}", e))?;
+    apply_window_theme(&app, &theme);
+    let _ = app.emit("theme-changed", &theme);
+    Ok(theme)
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::normalize_theme;
+
+    #[test]
+    fn unknown_values_fall_back_to_system() {
+        assert_eq!(normalize_theme("light"), "light");
+        assert_eq!(normalize_theme("dark"), "dark");
+        assert_eq!(normalize_theme("sepia"), "system");
+        assert_eq!(normalize_theme(""), "system");
+    }
+}

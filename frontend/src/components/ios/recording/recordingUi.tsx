@@ -247,7 +247,7 @@ export function RecordingFace({
           aria-label="Stop"
           onClick={transport.onStop}
           disabled={transport.stopDisabled}
-          className="flex h-[76px] w-[76px] items-center justify-center rounded-full bg-ink text-paper shadow-[0_12px_32px_rgba(32,31,27,0.24)] transition-[transform,background-color] hover:bg-ink-hover active:scale-[0.96] disabled:opacity-60"
+          className="flex h-[76px] w-[76px] items-center justify-center rounded-full bg-ink text-paper shadow-[0_12px_32px_rgba(14,13,28,0.24)] transition-[transform,background-color] hover:bg-ink-hover active:scale-[0.96] disabled:opacity-60"
         >
           <Square aria-hidden className="h-6 w-6" fill="currentColor" strokeWidth={0} />
         </button>
@@ -298,7 +298,7 @@ export function RecordingDialog({
             }}
             onOpenAutoFocus={onOpenAutoFocus}
             style={{ maxWidth: width }}
-            className={`relative max-h-full w-full animate-rise overflow-y-auto rounded-dialog border-[0.5px] border-ink/[0.16] bg-paper/[0.96] px-7 py-[26px] shadow-[0_24px_60px_rgba(32,31,27,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none ${deskReducedTransparency}`}
+            className={`relative max-h-full w-full animate-rise overflow-y-auto rounded-dialog border-[0.5px] border-ink/[0.16] bg-paper/[0.96] px-7 py-[26px] shadow-[0_24px_60px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)] outline-none backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none ${deskReducedTransparency}`}
           >
             {children}
           </DialogPrimitive.Content>
