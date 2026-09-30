@@ -29,19 +29,6 @@ interface Result {
   lineId?: string;
 }
 
-/** The hit line with the first match in bold cyan. */
-function Highlighted({ text, query }: { text: string; query: string }) {
-  const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
-  if (at < 0) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, at)}
-      <span className="font-semibold not-italic text-cyan">{text.slice(at, at + query.length)}</span>
-      {text.slice(at + query.length)}
-    </>
-  );
-}
-
 /**
  * Home search results (design handoff v5): one row per match with the session's
  * title, its date and the matching line in italic serif. The query is typed in Home's
@@ -135,13 +122,13 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
             <span className={`flex-1 font-semibold leading-[1.3] ${compact ? 'text-[15px]' : 'text-[16px]'}`}>
               {r.title}
             </span>
-            <span className="shrink-0 font-mono text-[12px] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
+            <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.12em] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
           </span>
           {r.hit && (
             <span
-              className={`font-serif italic leading-[1.4] text-ink-muted ${compact ? 'text-[15px]' : 'text-[16px]'}`}
+              className={`font-serif leading-[1.4] text-ink-muted ${compact ? 'text-[15px]' : 'text-[16px]'}`}
             >
-              <Highlighted text={r.hit} query={q} />
+              {r.hit}
             </span>
           )}
         </button>

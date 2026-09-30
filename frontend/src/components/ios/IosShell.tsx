@@ -154,7 +154,8 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   const showRecordBar = (isHome || (isRecording && !fullBleed));
 
   return (
-    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-paper">
+    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-ground">
+      {isHome && <div aria-hidden className="ambient-glow" />}
       {isHome ? (
         <IosHomeHeader ref={homeHeaderRef} />
       ) : fullBleed ? null : (

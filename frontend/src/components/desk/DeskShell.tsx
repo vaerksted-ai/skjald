@@ -182,7 +182,8 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
   useOutcomeReadyNotifications();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-ground text-fg">
+    <div className="relative flex h-screen flex-col overflow-hidden bg-ground text-fg">
+      <div aria-hidden className="ambient-glow ambient-glow-desk" />
       {kind === 'mac' && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">
         <DeskSidebar searchRef={searchRef} kind={kind} />

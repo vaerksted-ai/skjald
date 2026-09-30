@@ -77,7 +77,8 @@ export function IosSessionScreen({
               type="button"
               onClick={() => screen.openShare()}
               aria-label="Send"
-              className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-on-sunset shadow-pill"
+              aria-expanded={screen.share.open}
+              className={`press flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${screen.share.open ? 'bg-fg text-ground' : 'glass text-cyan'}`}
             >
               <Share aria-hidden className="h-4 w-4" strokeWidth={2} />
             </button>

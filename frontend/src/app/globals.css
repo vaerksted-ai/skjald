@@ -321,7 +321,7 @@
     --ink-deep: 44 39 69;
     --ink-secondary: 44 39 69;
     --ink-muted: 94 88 120;
-    --ink-disabled: 138 132 163;
+    --ink-disabled: 106 100 132;
     --ink-faint: 138 132 163;
     --hairline: 225 223 231;
     --line-strong: 203 201 210;
@@ -405,6 +405,25 @@
      (README: a 40 % fade). */
   .scroll-edge-bottom {
     background: linear-gradient(to top, var(--bg-a) 40%, var(--bg-0));
+  }
+
+  /* The violet-pink light under Home (v5 prototype): 420 px, bottom centre. */
+  .ambient-glow {
+    position: absolute;
+    left: -80px;
+    right: -80px;
+    bottom: -200px;
+    height: 420px;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 100%, var(--pink-fill-2) 0%, rgba(122, 75, 255, 0.14) 40%, var(--bg-0) 72%);
+  }
+  .ambient-glow-desk {
+    left: 0;
+    right: auto;
+    width: 340px;
+    bottom: 0;
+    height: 420px;
+    background: radial-gradient(ellipse at 30% 100%, var(--pink-fill-2) 0%, rgba(122, 75, 255, 0.14) 40%, var(--bg-0) 72%);
   }
 
   /* Visible focus (v5.1 accessibility pass): 2 px cyan. */

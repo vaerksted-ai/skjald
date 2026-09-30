@@ -90,19 +90,23 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
   const estimate = fileInfo ? Math.max(1, Math.round((fileInfo.duration_seconds * IMPORT_SECONDS_PER_SECOND) / 60)) : 0;
 
   return (
-    <div className="px-5 pb-12 pt-6">
+    <div className="px-7 pb-12 pt-6">
+      <h1 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">Bring a recording.</h1>
+      <p className="mt-2 font-serif text-[17px] leading-[1.5] text-muted">
+        {`It is read here on this ${deviceWordNow()} and never uploaded.`}
+      </p>
       {fileInfo && (
-        <div className="flex items-center gap-3.5 rounded-card border border-hairline p-4">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-paper">
+        <div className="glass mt-6 flex items-center gap-3.5 !rounded-[22px] p-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sunset text-on-sunset">
             <AudioLines aria-hidden className="h-5 w-5" strokeWidth={1.8} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15.5px] font-semibold text-ink">{fileInfo.filename}</span>
-            <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-ink-muted">
+            <span className="block truncate text-[17px] font-semibold text-fg">{fileInfo.filename}</span>
+            <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-dim">
               {isText ? 'Transcript' : `${minutes} min`} · {megabytes} MB · Files
             </span>
           </span>
-          <button type="button" onClick={change} className="min-h-11 shrink-0 text-[14px] font-semibold text-accent">
+          <button type="button" onClick={change} className="min-h-11 shrink-0 text-[14px] font-semibold text-cyan">
             Change
           </button>
         </div>
@@ -119,7 +123,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
         value={date}
         max={todayLocalISO()}
         onChange={(e) => setDate(e.target.value || todayLocalISO())}
-        className="min-h-12 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[15.5px] text-ink"
+        className="glass min-h-[50px] w-full !rounded-[14px] px-3.5 text-[16px] text-fg"
       />
 
       {tags.length > 0 && (
@@ -135,7 +139,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
                   aria-pressed={on}
                   onClick={() => setTag(on ? null : t)}
                   className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[14px] font-semibold ${
-                    on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'
+                    on ? 'border-pink bg-pink/15 text-pink' : 'border-border text-lede'
                   }`}
                 >
                   {t}
@@ -143,7 +147,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
               );
             })}
           </div>
-          <p className="mt-3 text-[14.5px] leading-normal text-ink-secondary">
+          <p className="mt-3 text-[14.5px] leading-normal text-muted">
             {rule
               ? `${tag} sends its outcome to ${rule.name} automatically. Untag to keep it here.`
               : 'No automatic sending for this tag. You choose afterwards.'}
@@ -173,9 +177,9 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
         type="button"
         onClick={start}
         disabled={!fileInfo}
-        className="mt-[26px] w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90 disabled:opacity-40"
+        className="press mt-[26px] h-14 w-full rounded-full bg-sunset text-[16px] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] disabled:opacity-40"
       >
-        {isText ? 'Import transcript' : 'Transcribe on device'}
+        {isText ? 'Import transcript' : 'Write it up'}
       </button>
     </div>
   );

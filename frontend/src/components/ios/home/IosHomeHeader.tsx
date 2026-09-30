@@ -2,7 +2,8 @@
 
 import React, { forwardRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Settings } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { SlidersIcon } from '@/components/brand/SlidersIcon';
 import Analytics from '@/lib/analytics';
 import { Wordmark } from '@/components/brand/Logo';
 import { useIosHome } from './IosHomeContext';
@@ -55,7 +56,7 @@ export const IosHomeHeader = forwardRef<HTMLElement>(function IosHomeHeader(_pro
                 }}
                 className="glass press flex h-11 w-11 items-center justify-center text-fg transition-colors hover:border-cyan"
               >
-                <Settings aria-hidden className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                <SlidersIcon className="h-[18px] w-[18px]" />
               </button>
             </span>
           </>

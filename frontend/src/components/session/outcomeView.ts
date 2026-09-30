@@ -68,7 +68,7 @@ export function shareLabel(share: number): string {
 }
 
 /** The dot colour on a "Who spoke" chip, by talk order: pink, cyan, then the sunset gradient. */
-export const VOICE_TONES = ['bg-pink', 'bg-cyan', 'bg-sunset'] as const;
+export const VOICE_TONES = ['bg-pink', 'bg-[#7A4BFF]', 'bg-cyan'] as const;
 export function voiceTone(index: number): (typeof VOICE_TONES)[number] {
   return VOICE_TONES[index % VOICE_TONES.length];
 }

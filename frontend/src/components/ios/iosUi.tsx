@@ -26,7 +26,7 @@ export function TextField({
   onEnter?: () => void;
 }) {
   return (
-    <div className="flex min-h-12 items-center rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+    <div className="glass flex min-h-[50px] items-center !rounded-[14px] px-3.5">
       <input
         type="text"
         value={value}

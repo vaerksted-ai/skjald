@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
-import { Pause, Play, Search, Settings, Square, Upload } from 'lucide-react';
+import { Pause, Play, Search, Square, Upload } from 'lucide-react';
+import { SlidersIcon } from '@/components/brand/SlidersIcon';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
@@ -211,7 +212,7 @@ export function DeskSidebar({
                   settingsOpen ? 'border-cyan' : ''
                 }`}
               >
-                <Settings aria-hidden className="h-[17px] w-[17px]" strokeWidth={1.9} />
+                <SlidersIcon className="h-[17px] w-[17px]" />
               </button>
             </span>
           </>

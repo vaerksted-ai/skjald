@@ -109,8 +109,8 @@ describe('Who spoke', () => {
     expect(shareLabel(1.4)).toBe('100%');
   });
 
-  test('dots cycle pink, cyan, sunset', () => {
-    expect([0, 1, 2, 3].map(voiceTone)).toEqual(['bg-pink', 'bg-cyan', 'bg-sunset', 'bg-pink']);
+  test('dots cycle pink, violet, cyan', () => {
+    expect([0, 1, 2, 3].map(voiceTone)).toEqual(['bg-pink', 'bg-[#7A4BFF]', 'bg-cyan', 'bg-pink']);
   });
 
   test('calendar guesses skip names already given, and stop at three', () => {
