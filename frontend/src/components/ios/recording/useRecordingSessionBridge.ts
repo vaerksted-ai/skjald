@@ -2,6 +2,12 @@
 
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useRouter } from 'next/navigation';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useSystemActions } from '@/hooks/useSystemActions';
+import { useWatchSync } from '@/hooks/useWatchSync';
+import { sessionService } from '@/services/sessionService';
+import { watchService } from '@/services/watchService';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -47,8 +53,37 @@ export function useRecordingSessionBridge(): void {
   const { meetingTitle } = useTranscripts();
   const { stopRecording } = useGlobalRecordingControls();
 
+  const { handleRecordingToggle } = useSidebar();
+  const router = useRouter();
+
   const live = useRef({ isRecording, isPaused, activeDuration, stopRecording });
   live.current = { isRecording, isPaused, activeDuration, stopRecording };
+
+  // The Watch's two webview-only facts (announcement line, next meeting), and what the Lock
+  // Screen, Control Center, Shortcuts and the Action button ask for.
+  useWatchSync();
+  useSystemActions({
+    isRecording,
+    onMark: () => recordingSession.mark(live.current.activeDuration ?? 0),
+    onStart: () => {
+      if (!live.current.isRecording) handleRecordingToggle();
+    },
+    // "Send the last outcome": open the newest session with its Send popover.
+    onSendLast: () => {
+      void sessionService.getTimeline().then((sessions) => {
+        const newest = [...sessions].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
+        if (newest) router.push(`/meeting-details?id=${encodeURIComponent(newest.id)}&tab=outcome&send=1`);
+      });
+    },
+  });
+
+  // "Open on iPhone" on the watch (Handoff) opens that session.
+  useEffect(() => {
+    const unlisten = watchService.onOpenSession((id) => router.push(`/meeting-details?id=${encodeURIComponent(id)}`));
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [router]);
 
   useEffect(() => {
     const unlisten = recordingSessionService.onEvent(async (event) => {

@@ -18,6 +18,7 @@ export type SettingsGroupKey =
   | 'destinations'
   | 'cloud'
   | 'privacy'
+  | 'watch'
   | 'developer';
 
 /**
@@ -48,6 +49,8 @@ export const ENABLE_SKJALD_CLOUD = process.env.NEXT_PUBLIC_SKJALD_CLOUD === '1';
 export interface SettingsFlags {
   privacyTools: boolean;
   skjaldCloud: boolean;
+  /** True while a watch is paired (known only at runtime, so not part of `SETTINGS_FLAGS`). */
+  appleWatch?: boolean;
 }
 
 export const SETTINGS_FLAGS: SettingsFlags = { privacyTools: ENABLE_PRIVACY_TOOLS, skjaldCloud: ENABLE_SKJALD_CLOUD };
@@ -125,6 +128,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'destinations', section: 'Connections', label: 'Send to' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
+  { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch' },
   { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
 
@@ -195,7 +199,7 @@ export function isSettingsPageAvailable(
   device: DeviceKind | null = null,
 ): boolean {
   const sub = SUB_BY_KEY.get(key);
-  if (sub) return !sub.flag || flags[sub.flag];
+  if (sub) return !sub.flag || !!flags[sub.flag];
   const group = GROUP_BY_KEY.get(key);
   return !group || groupAvailable(group, flags, device);
 }

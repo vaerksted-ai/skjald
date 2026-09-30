@@ -26,6 +26,7 @@ import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgr
 import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
+import { WatchConsentCard } from '@/components/recording/WatchConsentCard'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { ImportJobProvider } from '@/contexts/ImportJobContext'
 import { isImportableExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
@@ -226,6 +227,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                               onOpenChange={handleImportDialogClose}
                               preselectedFile={importFilePath}
                             />
+                            <WatchConsentCard />
                           </ImportJobProvider>
                           </ImportDialogProvider>
                         </RecordingPostProcessingProvider>

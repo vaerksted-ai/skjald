@@ -13,6 +13,7 @@ import {
 } from '@/components/settings/model';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
+import { useSettingsFlags } from '@/components/settings/useSettingsFlags';
 import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
 import { deskReducedTransparency, deskToolbar } from './deskUi';
 
@@ -45,7 +46,8 @@ export function DeskSettings({
   device: DeviceKind;
 }) {
   const summary = useSettingsSummary(page);
-  const sections = settingsSections(device);
+  const flags = useSettingsFlags();
+  const sections = settingsSections(device, flags);
   const parent = settingsParentOf(page);
 
   useEffect(() => {

@@ -8,6 +8,7 @@ import { SettingsCard, ValueRow } from '@/components/settings/rows';
 import { settingsParentOf, settingsSections, settingsTitle, type SettingsKey } from '@/components/settings/model';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
+import { useSettingsFlags } from '@/components/settings/useSettingsFlags';
 import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
 import { usePlan } from '@/components/settings/plan/PlanProvider';
 import { settingsPlanLine } from '@/components/settings/plan';
@@ -68,7 +69,8 @@ export function IosSettingsScreen({
   device: DeviceKind;
 }) {
   const summary = useSettingsSummary(page);
-  const sections = settingsSections(device);
+  const flags = useSettingsFlags();
+  const sections = settingsSections(device, flags);
   const root = useRef<HTMLDivElement>(null);
 
   // The shell's <main> scrolls; a new page starts at its top.

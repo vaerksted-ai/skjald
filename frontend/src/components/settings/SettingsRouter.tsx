@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation';
 import { DeskSettings } from '@/components/desk/DeskSettings';
 import { IosSettingsScreen } from '@/components/ios/IosSettingsScreen';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
-import { DEFAULT_SETTINGS_KEY, SETTINGS_FLAGS, isSettingsPageAvailable, resolveSettingsKey, type SettingsKey } from './model';
+import { DEFAULT_SETTINGS_KEY, isSettingsPageAvailable, resolveSettingsKey, type SettingsKey } from './model';
 import { SettingsNavProvider, useSettingsDevice } from './nav';
 import { PlanProvider } from './plan/PlanProvider';
+import { useSettingsFlags } from './useSettingsFlags';
 
 /**
  * Settings for every device: one model (./model), one set of pages
@@ -31,6 +32,7 @@ export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
   const router = useRouter();
   const phone = useIsIOSPhone();
   const device = useSettingsDevice();
+  const flags = useSettingsFlags();
   // null is the phone's list of groups.
   const [page, setPage] = useState<SettingsKey | null>(initial ? resolveSettingsKey(initial) : null);
 
@@ -42,7 +44,7 @@ export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
   }, [router]);
 
   const nav = useMemo(() => ({ device, open: setPage }), [device]);
-  const shown = page && isSettingsPageAvailable(page, SETTINGS_FLAGS, device) ? page : null;
+  const shown = page && isSettingsPageAvailable(page, flags, device) ? page : null;
 
   return (
     <SettingsNavProvider value={nav}>

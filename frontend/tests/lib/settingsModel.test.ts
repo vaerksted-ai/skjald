@@ -78,6 +78,14 @@ describe('settingsRows', () => {
   });
 });
 
+describe('Apple Watch row', () => {
+  test('shows under Devices only while a watch is paired', () => {
+    expect(settingsRows('iphone', ON).map((r) => r.key)).not.toContain('watch');
+    const paired = settingsRows('iphone', { ...ON, appleWatch: true });
+    expect(paired.find((r) => r.key === 'watch')).toEqual({ key: 'watch', label: 'Apple Watch', section: 'Devices' });
+  });
+});
+
 describe('labels and titles', () => {
   test('General is General, and the outcome language opens from it', () => {
     expect(settingsLabel('general')).toBe('General');

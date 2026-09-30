@@ -2,6 +2,7 @@
 
 import type { ComponentType } from 'react';
 import { CalendarSettings } from '@/components/CalendarSettings';
+import { AppleWatchPage } from './pages/AppleWatchPage';
 import { CloudPage } from './pages/CloudPage';
 import { DestinationsPage } from './pages/DestinationsPage';
 import { DeveloperPage } from './pages/DeveloperPage';
@@ -20,6 +21,7 @@ const PAGES: Record<SettingsKey, ComponentType> = {
   destinations: DestinationsPage,
   calendar: CalendarSettings,
   general: GeneralPage,
+  watch: AppleWatchPage,
   notifications: NotificationsPage,
   privacy: PrivacyPage,
   cloud: CloudPage,
