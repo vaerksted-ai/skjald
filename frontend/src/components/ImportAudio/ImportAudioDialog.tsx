@@ -1,42 +1,19 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import {
-  Download,
-  Loader2,
-  AlertCircle,
-  CheckCircle2,
-  X,
-  FileAudio,
-  ChevronDown,
-  ChevronUp,
-} from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '../ui/dialog';
-import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '../ui/select';
-import { toast } from 'sonner';
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useConfig } from '@/contexts/ConfigContext';
-import { useImportAudio, ImportResult } from '@/hooks/useImportAudio';
-import { useRouter } from 'next/navigation';
-import { useSidebar } from '../Sidebar/SidebarProvider';
+import { useImportJob } from '@/contexts/ImportJobContext';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
-import { deviceWordNow } from '@/hooks/usePlatform';
-import { getAudioFormatsDotList, isTranscriptFormat } from '@/constants/audioFormats';
+import { deviceWordNow, useIsIOSPhone } from '@/hooks/usePlatform';
+import { isTranscriptFormat } from '@/constants/audioFormats';
 import { importDateForCore, todayLocalISO } from '@/lib/importDate';
-
+import { stripExtension } from '@/lib/importJob';
+import { sessionService } from '@/services/sessionService';
+import { IosSheet } from '../ios/IosSheet';
+import { PresentationProvider } from '../ios/presentation';
 
 interface ImportAudioDialogProps {
   open: boolean;
@@ -45,445 +22,275 @@ interface ImportAudioDialogProps {
   onComplete?: () => void;
 }
 
-function formatDuration(seconds: number): string {
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
+const EYEBROW = 'font-mono text-[12px] uppercase tracking-[0.12em] text-dim';
 
-  if (hours > 0) {
-    return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  }
-  return `${minutes}:${secs.toString().padStart(2, '0')}`;
+function formatMeta(seconds: number, bytes: number, format: string): string {
+  const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
+  const time = isTranscriptFormat(format) ? 'Transcript' : `${Math.max(1, Math.round(seconds / 60))} min`;
+  return `${time} · ${mb} MB`;
 }
 
-/** The core's raw stage keys, said the way the design handoff says them. */
-const STAGE_LABELS: Record<string, string> = {
-  copying: 'Copying the file',
-  decoding: 'Decoding audio',
-  resampling: 'Decoding audio',
-  vad: 'Transcribing on device',
-  transcribing: 'Transcribing on device',
-  saving: 'Saving the session',
-};
-
-const EYEBROW = 'font-mono text-eyebrow uppercase text-ink-muted';
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-export function ImportAudioDialog({
-  open,
-  onOpenChange,
-  preselectedFile,
-  onComplete,
-}: ImportAudioDialogProps) {
-  const router = useRouter();
-  const { refetchMeetings } = useSidebar();
+/**
+ * Import (design handoff v5 and v5.1): "Bring a recording." as a bottom sheet on the
+ * iPhone and a centred card on iPad and Mac. Sources, then the picked file with a title,
+ * then "Write it up". Start closes the sheet; the progress row on Home carries on.
+ */
+export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onComplete }: ImportAudioDialogProps) {
+  const phone = useIsIOSPhone();
   const { selectedLanguage, transcriptModelConfig } = useConfig();
+  const { fileInfo, status, error, isProcessing, selectFile, validateFile, reset, begin, clearDone } = useImportJob();
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(todayLocalISO);
+  const [tags, setTags] = useState<string[]>([]);
+  const [tag, setTag] = useState<string | null>(null);
   const [selectedLang, setSelectedLang] = useState(selectedLanguage || 'auto');
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [titleModifiedByUser, setTitleModifiedByUser] = useState(false);
-
-  // Always start as false — represents "dialog has not yet been opened".
-  // Do NOT initialize from the `open` prop: if the component mounts with open=true
-  // (e.g. drag-drop path), we still need the initialization effect to run.
+  // Always false at mount: "the sheet has not yet been opened" (a drop can mount it open).
   const prevOpenRef = useRef(false);
 
-  // Use centralized model fetching hook
-  const {
-    availableModels,
-    selectedModelKey,
-    setSelectedModelKey,
-    loadingModels,
-    fetchModels,
-    resetSelection,
-  } = useTranscriptionModels(transcriptModelConfig);
+  const { availableModels, selectedModelKey, setSelectedModelKey, loadingModels, fetchModels, resetSelection } =
+    useTranscriptionModels(transcriptModelConfig);
 
-  const handleImportComplete = useCallback((result: ImportResult) => {
-    toast.success(`Import complete. ${result.segments_count} segments created.`);
-
-    // Refresh the list, then on to Processing, which writes the outcome (Settings > auto-summary on Mac)
-    refetchMeetings();
-    onComplete?.();
-    onOpenChange(false);
-    router.push(`/processing?id=${encodeURIComponent(result.meeting_id)}`);
-  }, [router, refetchMeetings, onComplete, onOpenChange]);
-
-  const handleImportError = useCallback((error: string) => {
-    toast.error('Import failed', { description: error });
-  }, []);
-
-  const {
-    status,
-    fileInfo,
-    progress,
-    error,
-    isProcessing,
-    isBusy,
-    selectFile,
-    validateFile,
-    startImport,
-    cancelImport,
-    reset,
-  } = useImportAudio({
-    onComplete: handleImportComplete,
-    onError: handleImportError,
-  });
-
-  // Reset state only when dialog transitions from closed to open
-  // This prevents re-initialization when config changes while dialog is already open (Bug #4 & #5)
+  // Start fresh only on the closed -> open transition, unless an import is still running.
   useEffect(() => {
     const wasOpen = prevOpenRef.current;
     prevOpenRef.current = open;
-
-    // Only initialize when transitioning from closed (false) to open (true)
-    if (open && !wasOpen) {
-      reset();
-      resetSelection();
-      setTitle('');
-      setTitleModifiedByUser(false);
-      setSelectedLang(selectedLanguage || 'auto');
-      setShowAdvanced(false);
-
-      // Validate preselected file if provided
-      if (preselectedFile) {
-        validateFile(preselectedFile).then((info) => {
-          if (info) {
-            setTitle(info.filename);
-          }
-        });
-      }
-
-      // Fetch available models using centralized hook
-      fetchModels();
+    if (!open || wasOpen) return;
+    clearDone();
+    if (isProcessing) return;
+    reset();
+    resetSelection();
+    setTitle('');
+    setTag(null);
+    setDate(todayLocalISO());
+    setSelectedLang(selectedLanguage || 'auto');
+    setShowAdvanced(false);
+    sessionService
+      .listTags()
+      .then((t) => setTags(t.map((x) => x.name)))
+      .catch(() => {});
+    if (preselectedFile) {
+      validateFile(preselectedFile).then((info) => info && setTitle(stripExtension(info.filename)));
     }
-  }, [open, preselectedFile, selectedLanguage, transcriptModelConfig, reset, resetSelection, validateFile, fetchModels]);
-
-  // Update title when fileInfo changes
-  useEffect(() => {
-    if (fileInfo && !title && !titleModifiedByUser) {
-      setTitle(fileInfo.filename);
-    }
-  }, [fileInfo, title, titleModifiedByUser]);
+    fetchModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const selectedModel = useMemo((): ModelOption | undefined => {
-    if (!selectedModelKey) return undefined;
-    const colonIndex = selectedModelKey.indexOf(':');
-    if (colonIndex === -1) return undefined;
-    const provider = selectedModelKey.slice(0, colonIndex);
-    const name = selectedModelKey.slice(colonIndex + 1);
+    const i = selectedModelKey?.indexOf(':') ?? -1;
+    if (!selectedModelKey || i === -1) return undefined;
+    const provider = selectedModelKey.slice(0, i);
+    const name = selectedModelKey.slice(i + 1);
     return availableModels.find((m) => m.provider === provider && m.name === name);
   }, [selectedModelKey, availableModels]);
-  const isParakeetModel = selectedModel?.provider === 'parakeet';
+  const parakeet = (selectedModel?.provider ?? transcriptModelConfig.provider) === 'parakeet';
 
-  useEffect(() => {
-    if (isParakeetModel && selectedLang !== 'auto') {
-      setSelectedLang('auto');
-    }
-  }, [isParakeetModel, selectedLang]);
-
-  const handleSelectFile = async () => {
+  const pick = useCallback(async () => {
     const info = await selectFile();
-    if (info) {
-      setTitle(info.filename);
-    }
-  };
+    if (info) setTitle(stripExtension(info.filename));
+  }, [selectFile]);
 
-  const handleStartImport = async () => {
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+
+  const start = async () => {
     if (!fileInfo) return;
-
-    await startImport(
+    const name = title.trim() || stripExtension(fileInfo.filename);
+    const model = selectedModel?.name ?? transcriptModelConfig.model ?? null;
+    const provider = selectedModel?.provider ?? transcriptModelConfig.provider ?? null;
+    // Closes now; the progress row on Home shows the rest.
+    close();
+    onComplete?.();
+    await begin(
       fileInfo.path,
-      title || fileInfo.filename,
-      isParakeetModel ? null : selectedLang === 'auto' ? null : selectedLang,
-      selectedModel?.name || null,
-      selectedModel?.provider || null,
-      null,
-      importDateForCore(date)
+      name,
+      parakeet || selectedLang === 'auto' ? null : selectedLang,
+      model,
+      provider,
+      tag,
+      importDateForCore(date),
     );
   };
 
-  const handleCancel = async () => {
-    if (isProcessing) {
-      await cancelImport();
-      toast.info('Import cancelled');
-    }
-    onOpenChange(false);
-  };
+  const isText = isTranscriptFormat(fileInfo?.format);
+  const picked = !!fileInfo && !isProcessing;
 
-  // Prevent closing during processing
-  const handleOpenChange = (newOpen: boolean) => {
-    if (!newOpen && isProcessing) {
-      return;
-    }
-    onOpenChange(newOpen);
-  };
-
-  const handleEscapeKeyDown = (event: KeyboardEvent) => {
-    if (isProcessing) {
-      event.preventDefault();
-    }
-  };
-
-  const handleInteractOutside = (event: Event) => {
-    if (isProcessing) {
-      event.preventDefault();
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent
-        className="max-w-[520px] rounded-sheet"
-        onEscapeKeyDown={handleEscapeKeyDown}
-        onInteractOutside={handleInteractOutside}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2.5 text-[19px]">
-            <span
-              className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${
-                error ? 'bg-signal/10 text-signal' : 'bg-ink text-paper'
-              }`}
+  const body = (
+    <div className={phone ? 'px-2' : ''}>
+      {isProcessing ? (
+        <>
+          <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">One at a time.</h2>
+          <p className="mt-2.5 font-serif text-[17px] leading-[1.5] text-muted [text-wrap:pretty]">
+            An import is still running. Its progress is at the top of Home.
+          </p>
+          <button
+            type="button"
+            onClick={close}
+            className="mt-6 h-12 w-full rounded-full border-[0.5px] border-border text-[15px] font-medium text-fg"
+          >
+            Close
+          </button>
+        </>
+      ) : !picked ? (
+        <>
+          <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">Bring a recording.</h2>
+          <p className="mt-2.5 font-serif text-[17px] leading-[1.5] text-muted [text-wrap:pretty]">
+            {`It is read here on the ${deviceWordNow()} and never uploaded.`}
+          </p>
+          {error && <p role="alert" className="mt-3 text-[14.5px] leading-normal text-signal">{error}</p>}
+          <div className="mt-6 flex flex-col">
+            <button
+              type="button"
+              onClick={pick}
+              disabled={status === 'validating'}
+              className="flex min-h-11 w-full items-center gap-3.5 border-t border-rule py-4 text-left text-fg transition-colors hover:text-cyan disabled:opacity-60"
             >
-              {isProcessing ? (
-                <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-              ) : error ? (
-                <AlertCircle aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
-              ) : status === 'complete' ? (
-                <CheckCircle2 aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
-              ) : (
-                <Download aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
-              )}
-            </span>
-            {isProcessing ? 'Importing audio' : error ? 'Import failed' : status === 'complete' ? 'Import complete' : 'Import a recording or transcript'}
-          </DialogTitle>
-          <DialogDescription className="text-pretty">
-            {isProcessing
-              ? `Transcribing on this ${deviceWordNow()}. You can keep working; this window can be cancelled.`
-              : error
-              ? 'An error occurred during import'
-              : 'Turn a recording you already have into a session with a transcript and an outcome.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4 py-4">
-          {/* File selection / info */}
-          {!isProcessing && !error && (
-            <>
-              {fileInfo ? (
-                <div className="space-y-1 rounded-card border-[0.5px] border-ink/[0.14] bg-surface/70 p-4">
-                  <div className="flex items-start gap-3">
-                    <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-icon bg-accent-soft text-accent">
-                      <FileAudio aria-hidden className="h-[17px] w-[17px]" strokeWidth={1.8} />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14.5px] font-semibold text-ink">{fileInfo.filename}</p>
-                      <p className="mt-1 font-mono text-meta uppercase text-ink-muted">
-                        {[formatDuration(fileInfo.duration_seconds), formatFileSize(fileInfo.size_bytes), fileInfo.format].join(' · ')}
-                      </p>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={handleSelectFile} className="shrink-0">
-                      Change
-                    </Button>
-                  </div>
-
-                  {/* Editable title */}
-                  <div className="space-y-1.5 pt-3">
-                    <label htmlFor="import-title" className={EYEBROW}>Meeting title</label>
-                    <Input
-                      id="import-title"
-                      value={title}
-                      onChange={(e) => {
-                        setTitle(e.target.value);
-                        setTitleModifiedByUser(true);
-                      }}
-                      placeholder="Name this meeting"
-                      className="h-11 rounded-[11px] border-[0.5px] border-ink/[0.16] bg-paper/80 text-[14.5px] shadow-none"
-                    />
-                  </div>
-
-                  {/* The day it took place */}
-                  <div className="space-y-1.5 pt-3">
-                    <label htmlFor="import-date" className={EYEBROW}>Date</label>
-                    <Input
-                      id="import-date"
-                      type="date"
-                      value={date}
-                      max={todayLocalISO()}
-                      onChange={(e) => setDate(e.target.value || todayLocalISO())}
-                      className="h-11 rounded-[11px] border-[0.5px] border-ink/[0.16] bg-paper/80 text-[14.5px] shadow-none"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-card border-[1.5px] border-dashed border-line-strong bg-paper/50 px-5 py-8 text-center">
-                  <FileAudio aria-hidden className="mx-auto h-10 w-10 text-ink-muted" strokeWidth={1.4} />
-                  <Button onClick={handleSelectFile} disabled={status === 'validating'} className="mt-3.5">
-                    {status === 'validating' ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Validating...
-                      </>
-                    ) : (
-                      <>
-                        <Download className="h-4 w-4" />
-                        Select a recording or transcript
-                      </>
-                    )}
-                  </Button>
-                  <p className="mt-3 font-mono text-[12px] uppercase tracking-[0.08em] text-ink-muted">
-                    {getAudioFormatsDotList()}
-                  </p>
-                </div>
-              )}
-
-              {/* Advanced options (collapsible) */}
-              {fileInfo && !isTranscriptFormat(fileInfo.format) && (
-                <div className="overflow-hidden rounded-card border-[0.5px] border-ink/[0.14] bg-paper/50">
+              <span className="flex-1">
+                <span className="block text-[16px] font-semibold">Files</span>
+                <span className="mt-0.5 block text-[13px] text-muted">Audio, video or a transcript</span>
+              </span>
+              <ChevronRight aria-hidden className="h-3.5 w-3.5 text-dim" strokeWidth={2} />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="animate-fade">
+          <p className={`${EYEBROW} !text-cyan`}>Files</p>
+          <h2 className="mt-2.5 truncate text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">
+            {fileInfo.filename}
+          </h2>
+          <p className="mt-1.5 font-mono text-[12px] text-dim">
+            {formatMeta(fileInfo.duration_seconds, fileInfo.size_bytes, fileInfo.format)}
+          </p>
+          <div className="glass mt-[26px] flex h-[50px] items-center !rounded-[14px] px-4">
+            <input
+              type="text"
+              aria-label="Title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="What was this meeting?"
+              className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim"
+            />
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <label htmlFor="import-date" className={EYEBROW}>
+              Date
+            </label>
+            <input
+              id="import-date"
+              type="date"
+              aria-label="Date of the meeting"
+              value={date}
+              max={todayLocalISO()}
+              onChange={(e) => setDate(e.target.value || todayLocalISO())}
+              className="glass min-h-11 flex-1 !rounded-[14px] px-3.5 text-[16px] text-fg"
+            />
+          </div>
+          {tags.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {tags.map((t) => {
+                const on = tag?.toLowerCase() === t.toLowerCase();
+                return (
                   <button
+                    key={t}
                     type="button"
-                    onClick={() => setShowAdvanced(!showAdvanced)}
-                    aria-expanded={showAdvanced}
-                    className="flex min-h-11 w-full items-center justify-between px-4 py-2 text-[13.5px] font-semibold text-ink-secondary transition-colors hover:bg-surface/80"
+                    aria-pressed={on}
+                    onClick={() => setTag(on ? null : t)}
+                    className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[14px] font-semibold ${
+                      on ? 'border-pink bg-pink/15 text-pink' : 'border-border text-lede'
+                    }`}
                   >
-                    <span>Advanced options</span>
-                    {showAdvanced ? (
-                      <ChevronUp aria-hidden className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown aria-hidden className="h-4 w-4" />
-                    )}
+                    {t}
                   </button>
-
-                  {showAdvanced && (
-                    <div className="space-y-4 border-t border-hairline px-4 pb-4 pt-3.5">
-                      {/* Model selector */}
-                      {availableModels.length > 0 && (
-                        <div className="space-y-2">
-                          <span className={EYEBROW}>Model</span>
-                          <Select
-                            value={selectedModelKey}
-                            onValueChange={setSelectedModelKey}
-                            disabled={loadingModels}
-                          >
-                            <SelectTrigger className="h-11 w-full rounded-[11px]">
-                              <SelectValue placeholder={loadingModels ? 'Loading models...' : 'Select model'} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {availableModels.map((model) => (
-                                <SelectItem
-                                  key={`${model.provider}:${model.name}`}
-                                  value={`${model.provider}:${model.name}`}
-                                >
-                                  {model.displayName} ({Math.round(model.size_mb)} MB)
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
-
-                      {/* Language selector */}
-                      <div className="space-y-2">
-                        <span className={EYEBROW}>Language</span>
-                        {!isParakeetModel ? (
-                          <Select value={selectedLang} onValueChange={setSelectedLang}>
-                            <SelectTrigger className="h-11 w-full rounded-[11px]">
-                              <SelectValue placeholder="Select language" />
-                            </SelectTrigger>
-                            <SelectContent className="max-h-60">
-                              {LANGUAGES.map((lang) => (
-                                <SelectItem key={lang.code} value={lang.code}>
-                                  {lang.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : (
-                          <p className="text-pretty text-[12.5px] leading-[1.45] text-ink-secondary">
-                            Language selection isn't supported for Parakeet. It always detects automatically.
-                          </p>
-                        )}
-                      </div>
+                );
+              })}
+            </div>
+          )}
+          {!phone && !isText && (
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                aria-expanded={showAdvanced}
+                className="flex min-h-11 items-center gap-1.5 text-[14px] font-semibold text-muted hover:text-fg"
+              >
+                Advanced options
+                <ChevronDown
+                  aria-hidden
+                  className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${showAdvanced ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {showAdvanced && (
+                <div className="space-y-3.5 pb-1 pt-1.5">
+                  {availableModels.length > 0 && (
+                    <div className="space-y-2">
+                      <span className={EYEBROW}>Model</span>
+                      <Select value={selectedModelKey} onValueChange={setSelectedModelKey} disabled={loadingModels}>
+                        <SelectTrigger className="h-11 w-full rounded-[11px]">
+                          <SelectValue placeholder={loadingModels ? 'Loading models...' : 'Select model'} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {availableModels.map((m) => (
+                            <SelectItem key={`${m.provider}:${m.name}`} value={`${m.provider}:${m.name}`}>
+                              {m.displayName} ({Math.round(m.size_mb)} MB)
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   )}
+                  <div className="space-y-2">
+                    <span className={EYEBROW}>Language</span>
+                    {!parakeet ? (
+                      <Select value={selectedLang} onValueChange={setSelectedLang}>
+                        <SelectTrigger className="h-11 w-full rounded-[11px]">
+                          <SelectValue placeholder="Select language" />
+                        </SelectTrigger>
+                        <SelectContent className="max-h-60">
+                          {LANGUAGES.map((l) => (
+                            <SelectItem key={l.code} value={l.code}>
+                              {l.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <p className="text-[13px] leading-[1.45] text-muted">
+                        Parakeet always detects the language automatically.
+                      </p>
+                    )}
+                  </div>
                 </div>
               )}
-            </>
-          )}
-
-          {/* Progress display */}
-          {isProcessing && progress && (
-            <div>
-              <div
-                role="progressbar"
-                aria-label="Import progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round(Math.min(progress.progress_percentage, 100))}
-                className="h-2.5 w-full overflow-hidden rounded-full bg-hairline"
-              >
-                <div
-                  className="h-full rounded-full bg-accent transition-[width] duration-[400ms] ease-out"
-                  style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
-                />
-              </div>
-              <div className="mt-2 flex items-baseline justify-between font-mono text-eyebrow uppercase tracking-[0.08em] text-ink-muted">
-                <span>{STAGE_LABELS[progress.stage] ?? progress.stage}</span>
-                <span>{Math.round(progress.progress_percentage)}%</span>
-              </div>
-              <p className="mt-3.5 text-pretty font-serif text-[17px] leading-normal text-ink-secondary">{progress.message}</p>
             </div>
           )}
-
-          {/* Error display */}
-          {error && (
-            <div role="alert" className="rounded-[13px] border border-signal/[0.28] bg-signal/5 px-3.5 py-3">
-              <p className="text-[13.5px] leading-[1.45] text-ink">{error}</p>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={start}
+            className="press mt-4 h-14 w-full rounded-full bg-sunset text-[16px] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] active:scale-[0.98]"
+          >
+            {isText ? 'Import transcript' : 'Write it up'}
+          </button>
+          <button
+            type="button"
+            onClick={pick}
+            className="mt-1.5 h-11 w-full text-[15px] font-medium text-muted hover:text-fg"
+          >
+            Pick another
+          </button>
         </div>
+      )}
+    </div>
+  );
 
-        <DialogFooter>
-          {!isProcessing && !error && (
-            <>
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleStartImport} disabled={!fileInfo}>
-                {fileInfo ? (isTranscriptFormat(fileInfo.format) ? 'Import transcript' : 'Import and transcribe') : 'Choose a file first'}
-              </Button>
-            </>
-          )}
-          {isProcessing && (
-            <Button variant="outline" onClick={handleCancel}>
-              <X aria-hidden className="h-4 w-4" />
-              Cancel import
-            </Button>
-          )}
-          {error && (
-            <>
-              <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Close
-              </Button>
-              <Button onClick={reset} variant="outline">
-                Try Again
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-        {!error && (
-          <p className="border-t border-hairline pt-3 text-[12.5px] leading-[1.45] text-ink-secondary">
-            Transcription runs on this {deviceWordNow()}. The file is read where it sits — nothing is uploaded.
-          </p>
-        )}
-      </DialogContent>
-    </Dialog>
+  // The layout mounts this outside the shells, so it brings its own layer and presentation.
+  return (
+    <PresentationProvider value={phone ? 'sheet' : 'dialog'}>
+      <div className="pointer-events-none fixed inset-0 z-[70] [&>*]:pointer-events-auto">
+        <IosSheet open={open} onClose={close} label="Bring a recording" width={460}>
+          {body}
+        </IosSheet>
+      </div>
+    </PresentationProvider>
   );
 }

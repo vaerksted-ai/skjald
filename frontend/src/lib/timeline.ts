@@ -19,6 +19,11 @@ export interface TimelineSession {
   languages: string[];
   tag?: string | null;
   status?: SessionStatus | null;
+  /**
+   * Where the session came from ('watch' for one handed over by the Watch). The core's
+   * timeline does not send this yet; Home shows the WATCH tag once it does.
+   */
+  source?: string | null;
 }
 
 /** A calendar event later today. */

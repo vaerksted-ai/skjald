@@ -27,6 +27,7 @@ import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
 import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
+import { ImportJobProvider } from '@/contexts/ImportJobContext'
 import { isImportableExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 
 // The dictation HUD is a separate, tiny always-on-top overlay window (see
@@ -205,6 +206,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                       <TooltipProvider>
                         <RecordingPostProcessingProvider>
                           <ImportDialogProvider onOpen={handleOpenImportDialog}>
+                          <ImportJobProvider>
                             {/* Download progress toasts for background downloads. On iPhone the
                                 Home timeline shows the speech model download as a card instead. */}
                             {!isIOSPhone && <DownloadProgressToastProvider />}
@@ -218,12 +220,13 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                               <DeskShell>{children}</DeskShell>
                             )}
                             {/* Import audio overlay and dialog */}
-                            <ImportDropOverlay visible={showDropOverlay} />
+                            <ImportDropOverlay visible={showDropOverlay} onClose={() => setShowDropOverlay(false)} />
                             <ImportAudioDialog
                               open={showImportDialog}
                               onOpenChange={handleImportDialogClose}
                               preselectedFile={importFilePath}
                             />
+                          </ImportJobProvider>
                           </ImportDialogProvider>
                         </RecordingPostProcessingProvider>
                       </TooltipProvider>
@@ -236,7 +239,8 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         </RecordingStateProvider>
       </AnalyticsProvider>
 
-      <Toaster position="bottom-center" richColors closeButton />
+      {/* The Send toast is a top pill: 120 px down on the phone (design handoff v5). */}
+      <Toaster position="bottom-center" richColors closeButton offset={{ top: isIOSPhone ? 120 : 32 }} />
     </>
   )
 }

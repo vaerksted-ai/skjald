@@ -1,14 +1,22 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { IosImportScreen } from '@/components/ios/settings/IosImportScreen';
+import { Suspense, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useImportDialog } from '@/contexts/ImportDialogContext';
 
+/** A file handed over lands here; the import itself is the sheet (v5), so open it and go back Home. */
 function ImportPage() {
-  return <IosImportScreen preselectedPath={useSearchParams().get('path')} />;
+  const router = useRouter();
+  const path = useSearchParams().get('path');
+  const { openImportDialog } = useImportDialog();
+  useEffect(() => {
+    openImportDialog(path);
+    router.replace('/');
+  }, [path, openImportDialog, router]);
+  return null;
 }
 
-/** Import audio (iPhone page). Query: optional `?path=` for a file handed over. */
+/** Import (phone): query `?path=` for a file handed over. */
 export default function Page() {
   return (
     <Suspense fallback={null}>

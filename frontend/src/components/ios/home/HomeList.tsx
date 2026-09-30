@@ -5,6 +5,8 @@ import { ChevronDown } from 'lucide-react';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { TimelineSession } from '@/lib/timeline';
+import { ImportProgressRow } from '@/components/ImportAudio/ImportProgressRow';
+import { isWatchSource } from '@/lib/importJob';
 import { useIosHome } from './IosHomeContext';
 
 /**
@@ -30,6 +32,7 @@ export function HomeList({
 
   return (
     <div className="shrink-0">
+      <ImportProgressRow compact={compact} />
       {items.map((item, index) => {
         switch (item.kind) {
           case 'group': {
@@ -103,6 +106,12 @@ export function HomeList({
               >
                 <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
+                  {isWatchSource(item.session.source) && (
+                    // v5.1: the session came from the Watch. 12 px minimum (accessibility).
+                    <span className="ml-2 inline-block rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[12px] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
+                      Watch
+                    </span>
+                  )}
                   {item.unfinished && (
                     <span className="font-mono text-[12px] font-normal uppercase tracking-[0.08em] text-pink">
                       {' '}

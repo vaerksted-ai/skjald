@@ -1,9 +1,9 @@
 'use client';
 
 import React from 'react';
-import { useRouter } from 'next/navigation';
 import { Pause, Play, Square, Upload } from 'lucide-react';
 import Analytics from '@/lib/analytics';
+import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -18,7 +18,7 @@ import { formatDuration } from '@/lib/utils';
  * On desktop these controls live in the sidebar foot, which the phone shell drops.
  */
 export function IosRecordBar() {
-  const router = useRouter();
+  const { openImportDialog } = useImportDialog();
   const { handleRecordingToggle } = useSidebar();
   const { isRecording, isPaused, activeDuration } = useRecordingState();
   const { isPausing, isResuming, isStopping, isStartingRecording, pauseRecording, resumeRecording, stopRecording } =
@@ -77,7 +77,7 @@ export function IosRecordBar() {
         type="button"
         onClick={() => {
           Analytics.trackButtonClick('import', 'ios_home');
-          router.push('/import');
+          openImportDialog();
         }}
         aria-label="Bring a recording"
         className="glass pointer-events-auto flex h-[60px] w-[60px] items-center justify-center text-cyan transition-colors hover:border-cyan"
