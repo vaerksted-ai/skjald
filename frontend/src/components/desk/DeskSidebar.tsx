@@ -295,7 +295,7 @@ export function DeskSidebar({
                 >
                   <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-on-sunset" />
                   <span>Record</span>
-                  {mac && <span className="font-mono text-[11px] opacity-70">⌘R</span>}
+                  {mac && <span className="font-mono text-[12px] opacity-70">⌘R</span>}
                 </button>
                 <button
                   type="button"

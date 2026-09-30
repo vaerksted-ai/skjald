@@ -37,8 +37,8 @@ export function HomeList({
             const pad = index === 0 ? (compact ? 'pt-[34px]' : 'pt-11') : compact ? 'pt-7' : 'pt-[34px]';
             const inner = (
               <>
-                <span className="text-[10.5px] uppercase tracking-[0.14em] text-dim">{item.label}</span>
-                {item.count !== null && <span className="text-[10.5px] text-dimmer">{item.count}</span>}
+                <span className="text-[12px] uppercase tracking-[0.14em] text-dim">{item.label}</span>
+                {item.count !== null && <span className="text-[12px] text-dimmer">{item.count}</span>}
                 {item.foldable && (
                   <ChevronDown
                     aria-hidden
@@ -79,7 +79,7 @@ export function HomeList({
                     type="button"
                     onClick={handleRecordingToggle}
                     // 32 px as drawn; the pseudo-element lifts the hit area to 44.
-                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-colors before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-pink/20 ${
+                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-colors before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
                       compact ? 'h-[30px]' : 'h-8'
                     }`}
                   >
@@ -104,14 +104,14 @@ export function HomeList({
                 <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
                   {item.unfinished && (
-                    <span className="font-mono text-[10px] font-normal uppercase tracking-[0.08em] text-pink">
+                    <span className="font-mono text-[12px] font-normal uppercase tracking-[0.08em] text-pink">
                       {' '}
                       · unfinished
                     </span>
                   )}
                 </span>
                 <span
-                  className={`shrink-0 font-mono text-[10.5px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
+                  className={`shrink-0 font-mono text-[12px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
                 >
                   {item.when}
                 </span>

@@ -18,7 +18,7 @@ export function IosDownloadCard({ percent, onOpen, className = '' }: IosDownload
     <>
       <div className="flex items-center justify-between gap-2.5">
         <span className="text-[14.5px] font-semibold text-ink">Speech model downloading</span>
-        <span className="font-mono text-[11px] tabular-nums text-ink-muted">{percent}%</span>
+        <span className="font-mono text-[12px] tabular-nums text-ink-muted">{percent}%</span>
       </div>
       <div
         className="mt-[9px] h-[5px] overflow-hidden rounded-full bg-hairline"

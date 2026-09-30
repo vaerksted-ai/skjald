@@ -40,7 +40,7 @@ export function NotesTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-dim">Notes · {session.title}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Notes · {session.title}</div>
       <div className="mt-4 flex flex-col">
         {notes.map((n, i) => (
           <div key={i} className="flex items-start gap-3 border-t border-rule py-3.5">

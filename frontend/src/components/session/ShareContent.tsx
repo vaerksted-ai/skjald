@@ -48,7 +48,7 @@ export function ShareContent({
         >
           <span className="min-w-0 flex-1 truncate">{row.label}</span>
           {row.sub && (
-            <span className="max-w-[45%] truncate font-mono text-[10.5px] tracking-[0.06em] text-dim">{row.sub}</span>
+            <span className="max-w-[45%] truncate font-mono text-[12px] tracking-[0.06em] text-dim">{row.sub}</span>
           )}
         </button>
       ))}

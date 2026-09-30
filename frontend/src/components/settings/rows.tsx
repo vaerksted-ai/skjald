@@ -439,7 +439,7 @@ export function PathRow({
         ) : undefined
       }
     >
-      <div className="mt-2 break-all font-mono text-[11px] leading-[1.45] text-ink-muted">{path}</div>
+      <div className="mt-2 break-all font-mono text-[12px] leading-[1.45] text-ink-muted">{path}</div>
     </SettingsRow>
   );
 }

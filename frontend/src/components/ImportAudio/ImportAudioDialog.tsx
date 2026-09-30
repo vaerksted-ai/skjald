@@ -338,7 +338,7 @@ export function ImportAudioDialog({
                       </>
                     )}
                   </Button>
-                  <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
+                  <p className="mt-3 font-mono text-[12px] uppercase tracking-[0.08em] text-ink-muted">
                     {getAudioFormatsDotList()}
                   </p>
                 </div>

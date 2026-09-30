@@ -61,7 +61,7 @@ function TypedAnswer({ text, desk }: { text: string; desk: boolean }) {
 }
 
 const chip =
-  'press relative rounded-full border-[0.5px] border-fg/20 px-[11px] py-1.5 font-mono text-[11px] text-fg after:absolute after:-inset-y-2 after:inset-x-0 after:content-[""] hover:border-cyan hover:text-cyan';
+  'press relative rounded-full border-[0.5px] border-fg/20 px-[11px] py-1.5 font-mono text-[12px] text-fg after:absolute after:-inset-y-2 after:inset-x-0 after:content-[""] hover:border-cyan hover:text-cyan';
 
 /**
  * Ask (design handoff v5): a glass bar at the foot of every tab, and above it the
@@ -111,7 +111,7 @@ export function AskBar({
       <div className={cn('mx-auto', desk && 'max-w-[640px]')}>
         {hasCard && (
           <div className="glass-sheet pointer-events-auto mb-2.5 animate-rise rounded-[22px] px-5 py-[18px] motion-reduce:animate-none">
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-cyan">{ask.question}</div>
+            <div className="font-mono text-[12px] uppercase tracking-[0.1em] text-cyan">{ask.question}</div>
 
             {ask.status === 'loading' && (
               <p role="status" className="mt-2 min-h-[52px] font-serif text-[17px] italic leading-[1.5] text-ink-muted">

@@ -426,7 +426,7 @@ export default function DictationHudPage() {
                   {dictationLanguage === 'auto' ? (
                     <Globe className="h-4 w-4" />
                   ) : (
-                    <span className="text-[11px] font-bold">{dictationLanguage}</span>
+                    <span className="text-[12px] font-bold">{dictationLanguage}</span>
                   )}
                 </span>
               </button>

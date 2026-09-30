@@ -119,7 +119,7 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
 
   return (
     <div className="shrink-0 animate-fade">
-      <div className={`font-mono text-[10.5px] uppercase tracking-[0.12em] text-dim ${compact ? 'pb-1 pt-[22px]' : 'pb-1.5 pt-7'}`}>
+      <div className={`font-mono text-[12px] uppercase tracking-[0.12em] text-dim ${compact ? 'pb-1 pt-[22px]' : 'pb-1.5 pt-7'}`}>
         {resultLine}
       </div>
       {results.map((r) => (
@@ -135,7 +135,7 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
             <span className={`flex-1 font-semibold leading-[1.3] ${compact ? 'text-[15px]' : 'text-[16px]'}`}>
               {r.title}
             </span>
-            <span className="shrink-0 font-mono text-[10.5px] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
+            <span className="shrink-0 font-mono text-[12px] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
           </span>
           {r.hit && (
             <span

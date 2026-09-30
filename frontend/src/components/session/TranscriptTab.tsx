@@ -10,7 +10,7 @@ import { formatMoment } from './sessionFormat';
 import { transcriptRows } from './transcriptRows';
 
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
-export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[11px] text-cyan';
+export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[12px] text-cyan';
 
 const LONG_PRESS_MS = 450;
 const TAP_SLOP = 8;
@@ -95,7 +95,7 @@ function TranscriptLine({
       <button
         type="button"
         onClick={onEdit}
-        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
+        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[12px] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
       >
         {lineAction(line)}
       </button>
@@ -133,7 +133,7 @@ export function TranscriptTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
+      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
 
       {audio.available && (
         <div className="mt-4 flex items-center gap-3">
@@ -156,7 +156,7 @@ export function TranscriptTab({
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="flex justify-between font-mono text-[10.5px] tabular-nums text-dim">
+            <div className="flex justify-between font-mono text-[12px] tabular-nums text-dim">
               <span>{formatMoment(audio.current) || '00:00'}</span>
               <span>{formatMoment(audio.duration) || '00:00'}</span>
             </div>
@@ -168,7 +168,7 @@ export function TranscriptTab({
         {rows.map((row) =>
           row.kind === 'gap' ? (
             <div key={row.key} className="flex items-center gap-2.5 border-t border-rule py-3.5">
-              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-dim">{row.label}</span>
+              <span className="font-mono text-[12px] uppercase tracking-[0.1em] text-dim">{row.label}</span>
             </div>
           ) : (
             <TranscriptLine

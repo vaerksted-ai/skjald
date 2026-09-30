@@ -85,7 +85,7 @@ export function DeskSettings({
     <div className="relative flex min-h-0 flex-1 flex-col bg-paper animate-in fade-in duration-200">
       <div className={`${deskToolbar} ${deskReducedTransparency}`}>
         <div className="text-[15.5px] font-semibold tracking-[-0.015em] text-fg">Settings</div>
-        <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-dim">{settingsCrumb(page)}</div>
+        <div className="font-mono text-[12px] uppercase tracking-[0.1em] text-dim">{settingsCrumb(page)}</div>
         <button
           type="button"
           onClick={onClose}

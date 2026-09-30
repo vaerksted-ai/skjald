@@ -64,7 +64,7 @@ export function DeskRecordingScreen() {
   // The announcement takes the whole screen; until it is known whether there is one, a blank page.
   if (session.consentPending) {
     return (
-      <div className="relative min-h-0 flex-1 bg-page">
+      <div className="relative min-h-0 flex-1 bg-ground">
         {consent.open && consent.wording && (
           <IosConsentView
             wording={consent.wording}

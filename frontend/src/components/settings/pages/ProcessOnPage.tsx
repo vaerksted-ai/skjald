@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { RadioListRows, SettingsIntro, SettingsNote } from '../rows';
+import { RadioListRows, RowButton, SettingsIntro, SettingsNote } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
@@ -25,6 +25,7 @@ export function ProcessOnPage() {
   const { plan } = usePlan();
   const paywall = usePaywall();
   const [setting, setSetting] = useState<ProcessOnSetting | null>(null);
+  const [askedForCloud, setAskedForCloud] = useState(false);
   const deviceName = settingsDeviceName(device);
   const onCloudPlan = plan?.plan === 'cloud';
 
@@ -42,7 +43,7 @@ export function ProcessOnPage() {
   const choose = useCallback(
     async (mode: ProcessOn) => {
       if (mode === 'cloud' && !onCloudPlan) {
-        paywall.open('plan');
+        setAskedForCloud(true);
         return;
       }
       if (mode === 'cloud' && setting && !setting.available) {
@@ -58,7 +59,7 @@ export function ProcessOnPage() {
         });
       }
     },
-    [onCloudPlan, paywall, setting],
+    [onCloudPlan, setting],
   );
 
   return (
@@ -86,6 +87,12 @@ export function ProcessOnPage() {
           },
         ]}
       />
+      {askedForCloud && !onCloudPlan && (
+        <div className="mt-3">
+          <SettingsNote>Cloud processing is part of Skjald Cloud.</SettingsNote>
+          <RowButton onClick={() => paywall.open('plan')}>Start</RowButton>
+        </div>
+      )}
       {onCloudPlan && setting && !setting.available && (
         <SettingsNote className="mt-3 text-pink">{CLOUD_PROCESSING_NOT_AVAILABLE}</SettingsNote>
       )}

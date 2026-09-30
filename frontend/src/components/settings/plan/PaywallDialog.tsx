@@ -110,7 +110,7 @@ export function PaywallDialog({
                 <h3 id="paywall-free" className="text-[15px] font-bold text-ink">
                   Free
                 </h3>
-                <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">Current</span>
+                <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-ink-muted">Current</span>
               </div>
               <div className="mt-0.5 text-[13px] text-ink-secondary">{formatKr(0)}</div>
               <Rows rows={PAYWALL_FREE_ROWS} />

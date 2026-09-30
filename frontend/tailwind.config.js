@@ -124,8 +124,8 @@ module.exports = {
   		},
   		fontSize: {
   			// README "Typography". Eyebrow is mono, UPPERCASE (apply `uppercase font-mono`).
-  			eyebrow: ['10.5px', { letterSpacing: '0.14em' }],
-  			meta: ['11.5px', { letterSpacing: '0.06em' }],
+  			eyebrow: ['12px', { letterSpacing: '0.14em' }],
+  			meta: ['12px', { letterSpacing: '0.06em' }],
   			'row-title': ['16px', { letterSpacing: '-0.01em', fontWeight: '600' }],
   			'row-title-sm': ['14.5px', { letterSpacing: '-0.01em', fontWeight: '600' }],
   			'page-title': ['30px', { letterSpacing: '-0.025em', fontWeight: '700' }],

@@ -25,7 +25,7 @@ import { formatMoment, speakerInitial } from './sessionFormat';
 const ME_SPEAKER_ID = 'speaker-me';
 
 /** A section label: pink mono, 10.5 px, 0.12em. */
-export const sectionLabel = 'font-mono text-[10.5px] uppercase tracking-[0.12em] text-pink';
+export const sectionLabel = 'font-mono text-[12px] uppercase tracking-[0.12em] text-pink';
 
 /** Actions ticked off on this device (a per-device convenience). */
 function useDoneActions(meetingId: string) {
@@ -129,7 +129,7 @@ function RenameVoiceDialog({
                   key={g}
                   type="button"
                   onClick={() => setDraft(g)}
-                  className="press min-h-9 rounded-full border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg hover:border-cyan hover:text-cyan"
+                  className="press relative min-h-9 rounded-full before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg hover:border-cyan hover:text-cyan"
                 >
                   {g}
                 </button>
@@ -222,7 +222,7 @@ function WhoSpoke({
               <span
                 aria-hidden
                 className={cn(
-                  'flex h-[22px] w-[22px] items-center justify-center rounded-full text-[11px] font-semibold text-on-sunset',
+                  'flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-semibold text-on-sunset',
                   voiceTone(i),
                 )}
               >
@@ -384,7 +384,7 @@ export function OutcomeTab({
           className="flex w-full items-baseline gap-3 border-t border-rule py-3.5 text-left text-[16px] leading-[1.45] text-fg enabled:hover:bg-hover"
         >
           <span className="flex-1 text-pretty">{d.text}</span>
-          {d.t !== null && <span className="shrink-0 font-mono text-[11px] text-cyan">{formatMoment(d.t)}</span>}
+          {d.t !== null && <span className="shrink-0 font-mono text-[12px] text-cyan">{formatMoment(d.t)}</span>}
         </button>
       ))}
     </section>
@@ -428,7 +428,7 @@ export function OutcomeTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-dim">
+      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">
         {outcomeWhen(session.startedAt, session.duration)}
       </div>
       <h1

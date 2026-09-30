@@ -40,7 +40,7 @@ export function SettingsFooter({
   return (
     <div className={className}>
       {promise && <p className="text-[13px] leading-[1.5] text-ink-muted [text-wrap:pretty]">{promise}</p>}
-      <div className={cn('font-mono text-[10px] uppercase tracking-[0.1em] text-dim', promise && 'mt-3')}>
+      <div className={cn('font-mono text-[12px] uppercase tracking-[0.1em] text-dim', promise && 'mt-3')}>
         {['Skjald', version, OS_NAME[device], 'on-device build'].filter(Boolean).join(' · ')}
       </div>
     </div>

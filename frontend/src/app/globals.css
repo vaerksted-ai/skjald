@@ -195,7 +195,7 @@
     --fg: 243 238 246;               /* #F3EEF6 */
     --lede: 217 211 230;             /* #D9D3E6 */
     --muted: 169 163 188;            /* #A9A3BC */
-    --dim: 111 104 144;              /* #6F6890 */
+    --dim: 145 137 176;             /* #9189B0 (5:1, v5.1) */
     --dimmer: 74 68 102;             /* #4A4466 */
     --pink: 255 79 163;              /* #FF4FA3 */
     --cyan: 92 230 255;              /* #5CE6FF */
@@ -231,7 +231,7 @@
     --ink-deep: 30 27 52;
     --ink-secondary: 217 211 230;    /* lede */
     --ink-muted: 169 163 188;        /* muted */
-    --ink-disabled: 111 104 144;     /* dim */
+    --ink-disabled: 145 137 176;     /* dim */
     --ink-faint: 111 104 144;
     --hairline: 43 41 61;            /* rule over bg, opaque */
     --line-strong: 65 63 81;         /* border over bg, opaque */
@@ -290,7 +290,7 @@
     --fg: 27 23 48;                  /* #1B1730 */
     --lede: 44 39 69;                /* #2C2745 */
     --muted: 94 88 120;              /* #5E5878 */
-    --dim: 138 132 163;              /* #8A84A3 */
+    --dim: 106 100 132;             /* #6A6484 (5:1, v5.1) */
     --dimmer: 185 180 204;           /* #B9B4CC */
     --pink: 224 52 138;              /* #E0348A */
     --cyan: 11 147 181;              /* #0B93B5 */
@@ -398,13 +398,19 @@
   /* Scroll-edge fade under a top bar: no bottom border. On iPhone put it *below* the
      status bar (z-index under it). */
   .scroll-edge-top {
-    background: linear-gradient(to bottom, var(--bg-a) 0, var(--bg-0));
+    background: linear-gradient(to bottom, var(--bg-a) 40%, var(--bg-0));
   }
 
   /* The same fade, mirrored, for a list that scrolls under a floating Record button
      (README: a 40 % fade). */
   .scroll-edge-bottom {
-    background: linear-gradient(to top, var(--bg-a) 0, var(--bg-0));
+    background: linear-gradient(to top, var(--bg-a) 40%, var(--bg-0));
+  }
+
+  /* Visible focus (v5.1 accessibility pass): 2 px cyan. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--cyan));
+    outline-offset: 2px;
   }
 
   /* Press feedback (README "Motion": scale 0.96-0.99). */
