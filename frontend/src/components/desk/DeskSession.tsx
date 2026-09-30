@@ -24,7 +24,16 @@ import { AskCitationTarget, SessionAsk } from '@/components/session/SessionAsk';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { formatClock } from '@/components/ios/recording/recordingUi';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
-import { EditResult, EditTarget, IosEditLineSheet } from '@/components/ios/session/IosEditLineSheet';
+import { EditLineDialog } from '@/components/session/EditLineDialog';
+import {
+  editTargetFor,
+  type EditResult,
+  type EditTarget,
+  isFlagged,
+  lineAction,
+  lineLabel,
+  planCorrection,
+} from '@/components/session/lineCorrection';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
 import { DeskSessionMore, DeskTranscribeAgainDialog } from './DeskSessionMore';
 import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
@@ -310,13 +319,14 @@ function TranscriptColumn({
         const { line, next } = row;
         const active =
           listening && line.t !== null && audio.current >= line.t && (next === null || audio.current < next);
-        const who = [line.speakerName, line.edited ? 'edited' : null].filter(Boolean).join(' · ');
+        const who = lineLabel(line);
+        const flagged = isFlagged(line);
         return (
           <div
             key={line.id}
             id={`line-${line.id}`}
             className={`-mx-2.5 flex items-start gap-2.5 rounded-[10px] px-2.5 py-1.5 ${
-              active || line.id === focusLineId ? 'bg-accent/[0.08]' : ''
+              active || line.id === focusLineId ? 'bg-accent/[0.08]' : flagged ? 'bg-signal/[0.06]' : ''
             }`}
           >
             <button
@@ -340,9 +350,9 @@ function TranscriptColumn({
                 audio.pause();
                 onEdit(line);
               }}
-              className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted after:absolute after:-inset-x-2 after:-inset-y-2.5 after:content-[''] hover:bg-surface/90 hover:text-ink"
+              className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:bg-surface/90 hover:text-ink"
             >
-              Edit
+              {lineAction(line)}
             </button>
           </div>
         );
@@ -592,19 +602,18 @@ export function DeskSession({
   const saveEdit = async (target: EditTarget, result: EditResult) => {
     const original = session.lines.find((l) => l.id === target.lineId);
     if (!original) return;
-    const textChanged = result.text.trim() !== original.text.trim() && result.text.trim() !== '';
-    const speakerChanged = result.speakerId !== null && result.speakerId !== original.speakerId;
+    const plan = planCorrection(original, result, session.speakers);
     try {
-      if (speakerChanged && result.everyLineFromVoice && original.speakerId) {
-        const name = session.speakers.find((s) => s.id === result.speakerId)?.name;
-        if (name) await sessionService.renameSpeaker(meetingId, original.speakerId, name);
-        if (textChanged) await sessionService.editLine(meetingId, original.id, result.text, null);
-      } else if (speakerChanged || textChanged) {
+      if (plan.renameVoice) {
+        await sessionService.renameSpeaker(meetingId, plan.renameVoice.speakerId, plan.renameVoice.name);
+      }
+      if (plan.edit) {
         await sessionService.editLine(
           meetingId,
           original.id,
-          textChanged ? result.text : null,
-          speakerChanged ? result.speakerId : null,
+          plan.edit.text,
+          plan.edit.speakerId,
+          plan.edit.addToVocabulary,
         );
       }
       setEditing(null);
@@ -727,7 +736,7 @@ export function DeskSession({
                 session={session}
                 audio={audio}
                 focusLineId={focusLine}
-                onEdit={(line) => setEditing({ lineId: line.id, t: line.t, speakerId: line.speakerId, text: line.text })}
+                onEdit={(line) => setEditing(editTargetFor(line))}
               />
             )}
             {tab === 'ask' && (
@@ -790,7 +799,8 @@ export function DeskSession({
         onClose={() => setTranscribeAgainOpen(false)}
         onStart={transcription.start}
       />
-      <IosEditLineSheet
+      <EditLineDialog
+        meetingId={meetingId}
         target={editing}
         speakers={session.speakers}
         onHear={() => editing?.t != null && audio.playFrom(editing.t)}

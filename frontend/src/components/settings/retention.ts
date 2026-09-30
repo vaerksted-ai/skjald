@@ -27,7 +27,7 @@ function periodLabel(period: RetentionPeriod): string {
   return RETENTION_OPTIONS.find((o) => o.value === period)?.label ?? period;
 }
 
-function plural(n: number, one: string, many: string): string {
+export function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 

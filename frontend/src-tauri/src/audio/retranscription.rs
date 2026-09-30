@@ -2,7 +2,8 @@
 
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
-use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::transcription::confidence::{score_key, ScoreMap};
 use super::constants::AUDIO_EXTENSIONS;
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
@@ -306,7 +307,7 @@ async fn run_retranscription<R: Runtime>(
         return Err(anyhow!("No speech detected in audio file"));
     }
 
-    let all_transcripts = transcribe_vad_segments(
+    let transcribed = transcribe_vad_segments(
         &app,
         &meeting_id,
         &speech_segments,
@@ -315,6 +316,7 @@ async fn run_retranscription<R: Runtime>(
         use_parakeet,
     )
     .await?;
+    let all_transcripts = transcribed.lines;
 
     // Check for cancellation
     if RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst) {
@@ -324,7 +326,7 @@ async fn run_retranscription<R: Runtime>(
     emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
 
     // Create transcript segments with proper timestamps from VAD
-    let segments = create_transcript_segments(&all_transcripts);
+    let segments = create_scored_transcript_segments(&all_transcripts, &transcribed.scores);
 
     // Save to database
     let app_state = app
@@ -346,8 +348,9 @@ async fn run_retranscription<R: Runtime>(
 
     for segment in &segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)"
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
+                                      confidence, uncertain_word, uncertain_start, uncertain_end)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -356,6 +359,10 @@ async fn run_retranscription<R: Runtime>(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(segment.confidence)
+        .bind(&segment.uncertain_word)
+        .bind(segment.uncertain_start)
+        .bind(segment.uncertain_end)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -403,10 +410,18 @@ async fn run_retranscription<R: Runtime>(
     })
 }
 
-/// Transcribes VAD speech segments with the chosen engine and returns
-/// `(text, start_ms, end_ms)` per non-empty segment, timestamps relative to
-/// the audio the segments were cut from. Shared by full retranscription and
-/// "Transcribe the rest". Reports progress over 25-80 %.
+/// What transcribing a set of speech segments produced: `(text, start_ms, end_ms)`
+/// per non-empty segment (timestamps relative to the audio the segments were cut
+/// from), and how sure the engine was of each line, keyed by `score_key(start_ms)`.
+/// A line with no entry in `scores` has no known confidence.
+pub(crate) struct TranscribedSegments {
+    pub lines: Vec<(String, f64, f64)>,
+    pub scores: ScoreMap,
+}
+
+/// Transcribes VAD speech segments with the chosen engine.
+/// Shared by full retranscription and "Transcribe the rest". Reports progress
+/// over 25-80 %.
 pub(crate) async fn transcribe_vad_segments<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
@@ -414,7 +429,7 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
     language: Option<String>,
     model: Option<&str>,
     use_parakeet: bool,
-) -> Result<Vec<(String, f64, f64)>> {
+) -> Result<TranscribedSegments> {
     emit_progress(app, meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
@@ -456,7 +471,9 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
 
     // Process each speech segment with progress updates
     let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new(); // (text, start_ms, end_ms)
+    let mut scores = ScoreMap::new();
     let mut total_confidence = 0.0f32;
+    let mut scored_count = 0usize;
 
     for (i, segment) in processable_segments.iter().enumerate() {
         // Check for cancellation before each segment
@@ -487,50 +504,54 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, conf) = if use_parakeet {
+        let (text, line_confidence) = if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
-            let text = engine
-                .transcribe_audio(segment.samples.clone())
+            engine
+                .transcribe_audio_scored(segment.samples.clone())
                 .await
-                .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?;
-            (text, 0.9f32)
+                .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?
         } else {
             let engine = whisper_engine.as_ref().unwrap();
-            let (text, conf, _) = engine
-                .transcribe_audio_with_confidence(segment.samples.clone(), language.clone(), None)
+            let scored = engine
+                .transcribe_audio_scored(segment.samples.clone(), language.clone(), None)
                 .await
                 .map_err(|e| anyhow!("Whisper transcription failed on segment {}: {}", i, e))?;
-            (text, conf)
+            (scored.text, scored.confidence)
         };
 
         // Skip empty transcripts
         let trimmed = text.trim();
         if !trimmed.is_empty() {
             debug!(
-                "Segment {}/{}: {:.1}s, conf={:.2}, text='{}'",
-                i + 1, processable_count, segment_duration_sec, conf,
+                "Segment {}/{}: {:.1}s, conf={}, text='{}'",
+                i + 1, processable_count, segment_duration_sec,
+                line_confidence.as_ref().map_or("N/A".to_string(), |c| format!("{:.2}", c.confidence)),
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
+            if let Some(known) = line_confidence {
+                total_confidence += known.confidence;
+                scored_count += 1;
+                scores.insert(score_key(segment.start_timestamp_ms), known);
+            }
             all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
-            total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
         }
     }
 
     let transcribed_count = all_transcripts.len();
-    let avg_confidence = if transcribed_count > 0 {
-        total_confidence / transcribed_count as f32
+    let avg_confidence = if scored_count > 0 {
+        format!("{:.2}", total_confidence / scored_count as f32)
     } else {
-        0.0
+        "N/A".to_string()
     };
 
     info!(
-        "Transcription complete: {} segments transcribed out of {}, avg confidence: {:.2}",
+        "Transcription complete: {} segments transcribed out of {}, avg confidence: {}",
         transcribed_count, processable_count, avg_confidence
     );
 
-    Ok(all_transcripts)
+    Ok(TranscribedSegments { lines: all_transcripts, scores })
 }
 
 /// Emit progress event
@@ -866,6 +887,7 @@ pub async fn is_retranscription_in_progress_command() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::common::create_transcript_segments;
 
     #[test]
     fn test_create_transcript_segments_empty() {

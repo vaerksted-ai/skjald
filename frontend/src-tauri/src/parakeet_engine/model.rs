@@ -25,6 +25,28 @@ pub struct TimestampedResult {
     pub text: String,
     pub timestamps: Vec<f32>,
     pub tokens: Vec<String>,
+    /// The model's own probability for each of `tokens` (softmax over the vocabulary
+    /// logits at the step it was emitted), same length and order as `tokens`.
+    pub token_probs: Vec<f32>,
+}
+
+/// Probability of `index` under a softmax over `logits` (numerically stable).
+/// 0.0 when `index` is out of range or the logits are not finite. Any NaN logit counts:
+/// `f32::max` skips NaN, so the maximum alone would not catch it.
+pub fn softmax_probability(logits: &[f32], index: usize) -> f32 {
+    let Some(&chosen) = logits.get(index) else { return 0.0 };
+    if logits.iter().any(|l| l.is_nan()) {
+        return 0.0;
+    }
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    if !max.is_finite() || !chosen.is_finite() {
+        return 0.0;
+    }
+    let denom: f32 = logits.iter().map(|&l| (l - max).exp()).sum();
+    if !denom.is_finite() || denom <= 0.0 {
+        return 0.0;
+    }
+    ((chosen - max).exp() / denom).clamp(0.0, 1.0)
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -337,9 +359,9 @@ impl ParakeetModel {
         // Decode for each batch item
         let mut results = Vec::new();
         for (encodings, &encodings_len) in encoder_out.outer_iter().zip(encoder_out_lens.iter()) {
-            let (tokens, timestamps) =
+            let (tokens, timestamps, probs) =
                 self.decode_sequence(&encodings.view(), encodings_len as usize)?;
-            let result = self.decode_tokens(tokens, timestamps);
+            let result = self.decode_tokens(tokens, timestamps, probs);
             results.push(result);
         }
 
@@ -350,10 +372,11 @@ impl ParakeetModel {
         &mut self,
         encodings: &ArrayViewD<f32>, // [time_steps, 1024]
         encodings_len: usize,
-    ) -> Result<(Vec<i32>, Vec<usize>), ParakeetError> {
+    ) -> Result<(Vec<i32>, Vec<usize>, Vec<f32>), ParakeetError> {
         let mut prev_state = self.create_decoder_state()?;
         let mut tokens = Vec::new();
         let mut timestamps = Vec::new();
+        let mut emitted_probs = Vec::new();
 
         let mut t = 0;
         let mut emitted_tokens = 0;
@@ -394,6 +417,7 @@ impl ParakeetModel {
                 prev_state = new_state;
                 tokens.push(token);
                 timestamps.push(t);
+                emitted_probs.push(softmax_probability(vocab_logits, token as usize));
                 emitted_tokens += 1;
             }
 
@@ -433,21 +457,22 @@ impl ParakeetModel {
             );
         }
 
-        Ok((tokens, timestamps))
+        Ok((tokens, timestamps, emitted_probs))
     }
 
-    fn decode_tokens(&self, ids: Vec<i32>, timestamps: Vec<usize>) -> TimestampedResult {
-        let tokens: Vec<String> = ids
+    fn decode_tokens(&self, ids: Vec<i32>, timestamps: Vec<usize>, probs: Vec<f32>) -> TimestampedResult {
+        let (tokens, token_probs): (Vec<String>, Vec<f32>) = ids
             .iter()
-            .filter_map(|&id| {
+            .zip(probs.iter())
+            .filter_map(|(&id, &prob)| {
                 let idx = id as usize;
                 if idx < self.vocab.len() {
-                    Some(self.vocab[idx].clone())
+                    Some((self.vocab[idx].clone(), prob))
                 } else {
                     None
                 }
             })
-            .collect();
+            .unzip();
 
         let text = match &*DECODE_SPACE_RE {
             Ok(regex) => regex
@@ -471,6 +496,7 @@ impl ParakeetModel {
             text,
             timestamps: float_timestamps,
             tokens,
+            token_probs,
         }
     }
 
@@ -499,5 +525,36 @@ impl ParakeetModel {
         })?;
 
         Ok(timestamped_result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::softmax_probability;
+
+    #[test]
+    fn softmax_probabilities_sum_to_one_and_favour_the_largest() {
+        let logits = [2.0f32, 1.0, 0.1];
+        let total: f32 = (0..3).map(|i| softmax_probability(&logits, i)).sum();
+        assert!((total - 1.0).abs() < 1e-5);
+        assert!(softmax_probability(&logits, 0) > softmax_probability(&logits, 1));
+    }
+
+    #[test]
+    fn a_dominant_logit_is_near_certain_and_a_tie_is_even() {
+        assert!(softmax_probability(&[20.0, 0.0, 0.0], 0) > 0.999);
+        assert!((softmax_probability(&[1.0, 1.0], 0) - 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn large_logits_do_not_overflow() {
+        assert!(softmax_probability(&[1000.0, 999.0], 0) > 0.7);
+    }
+
+    #[test]
+    fn bad_input_is_zero_not_a_panic() {
+        assert_eq!(softmax_probability(&[], 0), 0.0);
+        assert_eq!(softmax_probability(&[1.0], 3), 0.0);
+        assert_eq!(softmax_probability(&[f32::NAN, 1.0], 1), 0.0);
     }
 }

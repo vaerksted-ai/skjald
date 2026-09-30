@@ -21,7 +21,9 @@ pub struct TranscriptSegment {
     pub audio_end_time: f64,   // Seconds from recording start
     pub duration: f64,          // Segment duration in seconds
     pub display_time: String,   // Formatted time for display like "[02:15]"
-    pub confidence: f32,
+    /// 0..1 from the engine's own word probabilities; null when it gave none.
+    #[serde(default)]
+    pub confidence: Option<f32>,
     pub sequence_id: u64,
 }
 
@@ -176,7 +178,7 @@ impl RecordingSaver {
             audio_end_time: 0.0,
             duration: 0.0,
             display_time: "[00:00]".to_string(),
-            confidence: 1.0,
+            confidence: None,
             sequence_id: 0,
         };
         self.add_transcript_segment(segment);

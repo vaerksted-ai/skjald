@@ -8,8 +8,8 @@ import { useSettingsNav } from '../nav';
 import { RetentionCards } from './RetentionCards';
 
 /**
- * Settings > Privacy & data. Opens "Someone asked to be removed" and "Processing record" once
- * `ENABLE_PRIVACY_TOOLS` is on (step 8).
+ * Settings > Privacy & data. Opens "Someone asked to be removed" (`ErasePage`) and "Processing
+ * record" (`ProcessingRecordPage`) while `ENABLE_PRIVACY_TOOLS` is on.
  *
  * Design rows (prototype `privacy`):
  * - "Keep & delete" ("Skjald forgets on the schedule you set."): ChipsRow "Delete audio after" and
@@ -20,7 +20,7 @@ import { RetentionCards } from './RetentionCards';
  *   when a session is evidence."): one ButtonRow per session ("Held since ..." / "Follows the
  *   schedule", Lift hold / Hold). (RetentionCards)
  * - "Requests and records": ButtonRow "Someone asked to be removed" (Start) opens `erase`;
- *   ButtonRow "Processing record" (Open) opens `record`. Rendered only when the pages exist.
+ *   ButtonRow "Processing record" (Open) opens `record`. Rendered only while the flag is on.
  * - "On this <device>": PathRow "Where files live" (Open / Show in Finder); SwitchRow "Share
  *   anonymous usage data" ("Never audio, transcripts, outcomes or file names."). (FileLocationRow,
  *   UsageDataRow)

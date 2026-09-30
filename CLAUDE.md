@@ -273,48 +273,136 @@ Components live in `frontend/src/components/ios/`.
   utility) rather than editing each page.
 - `IosShell` appends `viewport-fit=cover` to the viewport meta on mount; without it
   `env(safe-area-inset-*)` is always 0 and the nav bar sits under the notch.
-- **Home is the v2 one-timeline** (`components/ios/home/`, design handoff §2): its own glass
-  header (Today · Search · Plus · Settings + tag chips) overlays a list that scrolls under the
-  blur, padded by the header's measured height (`--ios-header-h`, set by `IosShell`). There is
-  no calendar screen any more - the calendar only feeds today's upcoming rows above the now
-  line. Home rows come from `api_get_timeline`; the pure grouping lives in `lib/timeline.ts`
-  (tested by `node tests/lib/timeline.test.mjs`). Every other route keeps `IosTopNav`. Search
-  has no route, so it opens `IosSearchSheet` over the app.
-- v2 design tokens (`surface`, `ink`, `hairline`, `record`, …) are CSS variables in
-  `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
-  self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.
+- **Home is the one-timeline** (`components/ios/home/`): the large title "Skjald" and one glass
+  capsule of Search · Import · Settings, then the tag chips, overlay a list that scrolls under a
+  scroll-edge fade, padded by the header's measured height (`--ios-header-h`, set by
+  `IosShell`). There is no calendar screen - the calendar only feeds today's upcoming rows
+  above the now line. Home rows come from `api_get_timeline`; the pure grouping lives in
+  `lib/timeline.ts` (tested by `tests/lib/timeline.test.mjs`). Search is an inline glass field
+  under the title (state in `IosHomeContext`); its results (`IosSearchResults`) replace the
+  timeline. Import goes straight to `/import`; **Record lives only in the floating pill**
+  (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings, which has its own
+  shell (below).
+- **Design tokens are v4** (see "Skjald v4 design" below): CSS variables in `globals.css`,
+  exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk, Source Serif 4,
+  JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from
+  Google at runtime.
 
 **iPad and Mac shell (v2).** Everything that is not an iPhone renders `components/desk/DeskShell`
 (`app/layout.tsx`): the Home timeline in a 322 px glass sidebar (`DeskSidebar`), and the
-session, recording or settings as the detail pane. The old `components/Sidebar/index.tsx` UI
-is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
+session, recording or settings as the detail pane. On iPad the sidebar floats inset (8 px,
+radius 22); on Mac it runs full height under a 44 px title bar with the keyboard hints. The old
+`components/Sidebar/index.tsx` UI is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
 `handleRecordingToggle`.
 
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
-  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `RecordingCard`
-  then draw the prototype's centred card instead of a bottom sheet. Tag picker, send, edit
-  line, consent and delete are therefore one implementation for all three devices. Home's
-  sheet state (`IosHomeProvider`) is shared too, which is how the sidebar's right-click
-  Tag · Send · Delete strip reaches the same dialogs.
+  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
+  `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
+  picker, share, correct-a-line, consent and delete are therefore one implementation for all
+  three devices. Home's sheet state (`IosHomeProvider`) is shared too, which is how the
+  sidebar's right-click Tag · Send · Delete strip reaches the same dialogs.
 - **Copy says the device's name.** `deviceWordNow()` in `hooks/usePlatform.ts` gives
   "phone" / "iPad" / "Mac" / "computer" ("The recording stays on this Mac"). The consent
-  wording has an iPad/Mac variant ("på min maskine") - see `consentWordingFor(region, onPhone)`.
-- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, and
-  Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
+  wording lives in `lib/consentWording.ts` (the prototype's copy for Danmark, Deutschland and
+  France, **pending legal sign-off** - every string is marked); the region and whether everyone
+  must agree come from the core (`api_get_consent_settings`).
+- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, ⇧⌘S
+  (Share) ⌥⌘I (Details) and Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
   screen that owns the action listens. Ctrl replaces ⌘ off Apple devices.
 - **Mac window chrome**: `tauri.macos.conf.json` sets `titleBarStyle: Overlay` (traffic lights
   over the app's own 44 px bar, `data-tauri-drag-region`, needs `core:window:allow-start-dragging`)
   and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
-- After Stop, iPad/Mac go straight to `/meeting-details?id=…&source=recording`; `DeskSession`
-  writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
+- After Stop, **every device goes to `/processing?id=…`** (three steps, then "See the outcome").
+  If the transcript stopped early (`api_get_processing_info` says `partial`) it shows the
+  transcription-failed view with "Transcribe the rest" instead. iPad/Mac write the outcome
+  respecting Settings › auto-summary; the iPhone always writes it.
 - The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
   model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
-  Its tools live on in Session › More (`DeskSessionMore.tsx`): the outcome's language and
-  "write it again", transcribe again, separate speakers again, and Show in Finder. The
-  pre-recording permission warning is the sidebar's `PermissionCard`.
+  Its tools live on in the Details panel's footer (`DeskSessionMore.tsx`): the outcome's
+  language and "write it again", transcribe again, separate speakers again, and Show in
+  Finder. The pre-recording
+  permission warning is the sidebar's `PermissionCard`.
 - The outcome is written in the meeting's summary language: `sessionService.writeOutcome`
   resolves it like the old page did (the meeting's override, else the detected transcript
   language) and passes it to `api_write_outcome`.
+
+**Skjald v4 design** (handoff in `design_handoff_skjald_v4/`; the prototype wins over the README
+and screenshots on exact values). What to know before extending it:
+
+- **Tokens** are bronze on warm grey: `paper` (app background), `surface` (cards, sidebar),
+  `ink`, `ink-secondary`/`-muted`/`-disabled`, `hairline`, `accent` (bronze `#7A5230`), `signal`
+  (recording, destructive). Hex values are pinned by `tests/config/design-tokens.test.ts`,
+  which also fails if the v2 cream palette (`#FAFAF8` / `#F0EDE7`) returns. `.dark` pairs come
+  from the Handoff page and are dormant (the window theme is forced Light). `.glass` is the
+  Liquid Glass recipe; Reduce Transparency / Increase Contrast swap it for paper at 0.96 via
+  media queries and an `html[data-reduce-transparency="true"]` hook (no native bridge sets it
+  yet). Other utilities: `.scroll-edge-top/-bottom`, `.press`, `animate-rise/fade/slidein/spinner`.
+- **Session** (`components/session/`): `GlassTabs` (Outcome · Transcript · Ask, Radix Tabs),
+  `SessionFacts`, `SessionDetails` (one hook, five cards; the iPad/Mac overlay panel and the
+  iPhone sheet share it), `SessionAsk`, `ShareContent`/`SharePopover`/`ShareSheet` (Share is one
+  action: one-tap destinations show Sent or Retry in place, plus Save a copy with a Names
+  switch), `EditLineDialog` (correct a line). Desk and phone screens own only their chrome.
+- **Ask** is real: `api_ask` (`src-tauri/src/api/ask.rs`) answers from one session or all kept
+  sessions with the model configured for outcomes, requires citations that are validated
+  against the stored lines, and says so when the answer is not there. With a cloud provider
+  the question and the selected lines leave the device; Settings › Models says so.
+- **Consent and the persistence gate.** Region and the strict rule ("everyone must agree",
+  Germany) live in `src-tauri/src/consent.rs` (`RULES` is data; flipping `strict` is one line).
+  When strict, `recording_arm_persistence_hold` runs before start: audio is held in RAM (10
+  minute cap) and nothing reaches checkpoints until `recording_release_persistence_hold`;
+  `recording_discard_held` drops it. **Still on disk before consent: the meeting folder and
+  `metadata.json`.** The frontend holds its own IndexedDB writes the same way
+  (`lib/recordingSession.ts`). The consent record carries `strict` and `participants`.
+- **Record flow events** (frontend subscribes and keeps polling as a fallback): `outcome-written`,
+  `outcome-failed`, `send-complete`, `retranscription-*` (payload has `meetingId`),
+  `recording-persistence-hold-overflow`, and `recording-session-event` kinds `low_battery` (iOS,
+  <= 10%) and the existing interruption kinds. `api_get_processing_info` reports
+  `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
+  only the missing audio and never touches existing lines or corrections.
+- **Settings** (`components/settings/`): one model (`model.ts`) and one set of row primitives
+  (`rows.tsx`) for every device; iPad/Mac render nav + pane, iPhone renders list -> page. Platform
+  differences are data (`settingsFeature`). Flags in `model.ts`: `ENABLE_SKJALD_CLOUD` (off),
+  `ENABLE_PRIVACY_TOOLS` (on). **Call audio on Mac is gated by macOS "System Audio Recording"
+  (a Core Audio process tap), not Screen Recording** as the design says;
+  `api_get_call_audio_permission` reads it through a private TCC call (a risk for App Store
+  distribution of a Mac build; the current Mac builds are ad-hoc DMGs).
+- **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
+  (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
+  the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
+- **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
+  overlay, and honours legal holds; the receipt never stores the searched name. The app does
+  **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at
+  rest" when the OS is verified to (FileVault on Mac).
+
+**In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
+sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
+**purchase plumbing only**: there is no Cloud backend (accounts, sync, larger model, word
+metering). **`ENABLE_SKJALD_CLOUD` stays off until one exists** - turning it on sells a plan
+whose features are not there. Off, the webview asks StoreKit for nothing (the plugin's
+`Transaction.updates` listener still starts at launch, harmlessly).
+
+- `tauri-plugin-storekit` (Swift compiled by its `build.rs`, no `packages:` entry, like
+  `tauri-plugin-recording-session`), `src/storekit.rs` (commands `storekit_*`, `storekit-event`,
+  `{ supported: false }` off iOS) and `src/services/storeKit*.ts`. iPhone and iPad only; the Mac
+  DMG has no payment route and uses the dev stand-in under the flag.
+- Entitlement is StoreKit's on-device JWS verification only; nothing is checked server-side. A
+  refund or revocation is seen when StoreKit reports it, i.e. while the app runs.
+- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (a placeholder) and
+  must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
+  placeholders in `components/settings/plan.ts`.
+- **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
+  configuration (LOCAL MODIFICATION 9) supplies a 39 DKK monthly product, and Xcode's Debug >
+  StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
+  use a Sandbox Apple Account (App Store Connect > Users and Access > Sandbox).
+- **Personal Team**: the local `.storekit` route needs no App Store Connect. What we do not
+  know: whether a free Personal Team build can talk to the sandbox or real store on a device.
+  Products only exist once the owner has set them up in App Store Connect, which needs the paid
+  Apple Developer Program, and Apple's capability table lists In-App Purchase as a paid-program
+  capability; not verified on the iPhone SE.
+- **Owner, in App Store Connect**: the Paid Applications agreement (with tax and banking), the
+  app record for `skjald.vaerksted.ai`, a subscription group with the monthly product (id and
+  price as above), its localized name and description, a review screenshot of the paywall, and
+  the privacy policy URL.
 
 **App icons.** Two separate defects here, and the second masked the first.
 
@@ -364,8 +452,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards eight hand-edits.
-- **`gen/apple/project.yml` carries eight LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards nine hand-edits.
+- **`gen/apple/project.yml` carries nine LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -408,6 +496,13 @@ any submission.
      llama`, `EXCLUDED_SOURCE_FILE_NAMES` for the Simulator, and the "Embed llama.framework"
      post-build phase that copies and signs it into the app. The app-side Swift is
      `Sources/skjald/SkjaldLlamaGenerator.swift`.
+  9. **`storeKitConfiguration: Skjald.storekit`** on the app target's `scheme:`, so a run
+     from Xcode buys the Skjald Cloud subscription against Xcode's local fake App Store (see
+     "In-App Purchase (Skjald Cloud)"). The file is `gen/apple/Skjald.storekit` (tracked, not
+     in `sources:`, so it is not bundled). It does not apply to an IPA installed with
+     `devicectl`. XcodeGen was not installed when this was added, so the `scheme:` key is
+     from its docs and unvalidated; if `xcodegen generate` rejects it, set the file by hand
+     under Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

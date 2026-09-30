@@ -2,8 +2,6 @@
 
 import React from 'react';
 
-export { IosSwitch } from './session/IosEditLineSheet';
-
 /** Mono uppercase section label (design token: eyebrow). */
 export function Eyebrow({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return <div className={`font-mono text-eyebrow uppercase text-ink-muted ${className}`}>{children}</div>;

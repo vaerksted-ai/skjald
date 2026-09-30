@@ -80,8 +80,8 @@ describe('sub-pages', () => {
 });
 
 describe('the Privacy tools flag', () => {
-  test('is off until step 8', () => {
-    expect(ENABLE_PRIVACY_TOOLS).toBe(false);
+  test('is on: the erasure request and the processing record exist', () => {
+    expect(ENABLE_PRIVACY_TOOLS).toBe(true);
   });
 
   test('gates only erase and record', () => {

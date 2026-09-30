@@ -24,10 +24,10 @@ export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
 
 /**
- * Step 8 (erasure request, processing record) flips this. Until then Privacy
- * shows only rows that work, and the two sub-pages do not exist.
+ * Step 8: the erasure request and the processing record. When off, Privacy shows
+ * only its other rows and the two sub-pages do not exist.
  */
-export const ENABLE_PRIVACY_TOOLS = false;
+export const ENABLE_PRIVACY_TOOLS = true;
 
 /**
  * Step 7 (Skjald Cloud: the paywall, the plan card, the cloud switches). Off by

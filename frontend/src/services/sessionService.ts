@@ -13,6 +13,29 @@ export interface OutcomeItem {
   text: string;
 }
 
+/** One line of a session's transcript (`api_get_session`), corrections applied. */
+export interface SessionLine {
+  id: string;
+  t: number | null;
+  end: number | null;
+  speakerId: string | null;
+  speakerName: string | null;
+  text: string;
+  edited: boolean;
+  /** 0 to 1. Null when the engine gave none (Parakeet, and sessions from before it was kept). */
+  confidence: number | null;
+  /** True only when the engine was unsure and the line has not been corrected. Never true on a null confidence. */
+  lowConfidence: boolean;
+  /** The word the engine was least sure of, when it is known. */
+  uncertainWord: string | null;
+}
+
+/** `api_line_suggestions`: what the engine heard and up to three alternatives. Either may be missing. */
+export interface LineSuggestions {
+  heard: string | null;
+  options: string[];
+}
+
 export interface SessionView {
   id: string;
   title: string;
@@ -30,15 +53,7 @@ export interface SessionView {
     error: string | null;
   };
   extras: { consent: ConsentRecord | null; markers: { t: number }[]; gaps: Gap[]; notes: TypedNote[] };
-  lines: {
-    id: string;
-    t: number | null;
-    end: number | null;
-    speakerId: string | null;
-    speakerName: string | null;
-    text: string;
-    edited: boolean;
-  }[];
+  lines: SessionLine[];
   speakers: { id: string; name: string }[];
   audioPath: string | null;
   audioBytes: number | null;
@@ -142,9 +157,21 @@ export const sessionService = {
     return invoke('api_write_outcome', { meetingId, summaryLanguage });
   },
   addNote: (meetingId: string, text: string) => invoke<TypedNote>('api_add_session_note', { meetingId, text }),
-  /** A single-line correction (overlay). `speakerId` overrides only this line. */
-  editLine: (meetingId: string, lineId: string, text: string | null, speakerId: string | null) =>
-    invoke('api_edit_transcript_line', { meetingId, lineId, text, speakerId }),
+  /**
+   * A single-line correction (overlay). `speakerId` overrides only this line. `addToVocabulary`
+   * true or false overrides the "learn corrected words" preference for this correction; leave it
+   * out to follow the preference.
+   */
+  editLine: (
+    meetingId: string,
+    lineId: string,
+    text: string | null,
+    speakerId: string | null,
+    addToVocabulary?: boolean,
+  ) => invoke('api_edit_transcript_line', { meetingId, lineId, text, speakerId, addToVocabulary }),
+  /** Alternatives for a low-confidence line: what was heard, and 0 to 3 words it may have meant. */
+  lineSuggestions: (meetingId: string, lineId: string) =>
+    invoke<LineSuggestions>('api_line_suggestions', { meetingId, lineId }),
   /** "Every line from this voice": renames the voice (merging into a same-named speaker). */
   renameSpeaker: (meetingId: string, speakerId: string, displayName: string) =>
     invoke('api_rename_speaker', { meetingId, speakerId, displayName }),

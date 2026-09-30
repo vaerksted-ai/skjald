@@ -6,14 +6,15 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ChevronDown, ChevronLeft, PanelRight, Share } from 'lucide-react';
 import { toast } from 'sonner';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
+import { EditLineDialog } from '@/components/session/EditLineDialog';
 import { GlassTabs } from '@/components/session/GlassTabs';
+import { editTargetFor, type EditResult, type EditTarget, planCorrection } from '@/components/session/lineCorrection';
 import { SessionAsk, type AskCitationTarget } from '@/components/session/SessionAsk';
 import { SessionDetailsCards, SessionDetailsHeader, useSessionDetails } from '@/components/session/SessionDetails';
 import { SessionFacts } from '@/components/session/SessionFacts';
 import { ShareSheet } from '@/components/session/ShareSheet';
 import { useIosHome } from '../home/IosHomeContext';
 import { IosTagPicker } from './IosTagPicker';
-import { EditResult, EditTarget, IosEditLineSheet } from './IosEditLineSheet';
 import { IosOutcomeTab, IosTranscriptTab } from './IosSessionTabs';
 import { useSessionAudio } from './useSessionAudio';
 
@@ -128,19 +129,18 @@ export function IosSessionScreen({
   const saveEdit = async (target: EditTarget, result: EditResult) => {
     const original = session.lines.find((l) => l.id === target.lineId);
     if (!original) return;
-    const textChanged = result.text.trim() !== original.text.trim() && result.text.trim() !== '';
-    const speakerChanged = result.speakerId !== null && result.speakerId !== original.speakerId;
+    const plan = planCorrection(original, result, session.speakers);
     try {
-      if (speakerChanged && result.everyLineFromVoice && original.speakerId) {
-        const name = session.speakers.find((s) => s.id === result.speakerId)?.name;
-        if (name) await sessionService.renameSpeaker(meetingId, original.speakerId, name);
-        if (textChanged) await sessionService.editLine(meetingId, original.id, result.text, null);
-      } else if (speakerChanged || textChanged) {
+      if (plan.renameVoice) {
+        await sessionService.renameSpeaker(meetingId, plan.renameVoice.speakerId, plan.renameVoice.name);
+      }
+      if (plan.edit) {
         await sessionService.editLine(
           meetingId,
           original.id,
-          textChanged ? result.text : null,
-          speakerChanged ? result.speakerId : null,
+          plan.edit.text,
+          plan.edit.speakerId,
+          plan.edit.addToVocabulary,
         );
       }
       setEditing(null);
@@ -247,9 +247,7 @@ export function IosSessionScreen({
             <IosTranscriptTab
               session={session}
               audio={audio}
-              onEditLine={(line) =>
-                setEditing({ lineId: line.id, t: line.t, speakerId: line.speakerId, text: line.text })
-              }
+              onEditLine={(line) => setEditing(editTargetFor(line))}
               onOpenSpeakers={() => router.push(`/speakers?id=${encodeURIComponent(meetingId)}`)}
               focusLineId={focusLine}
             />
@@ -339,7 +337,8 @@ export function IosSessionScreen({
           refreshHome();
         }}
       />
-      <IosEditLineSheet
+      <EditLineDialog
+        meetingId={meetingId}
         target={editing}
         speakers={session.speakers}
         onHear={() => editing?.t != null && audio.playFrom(editing.t)}

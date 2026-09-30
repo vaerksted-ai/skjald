@@ -7,7 +7,8 @@
 
 use super::events;
 use super::partial::{self, dedupe_appended, Line};
-use crate::audio::common::{create_transcript_segments, unload_engine_after_batch, write_transcripts_json};
+use crate::audio::common::{create_scored_transcript_segments, unload_engine_after_batch, write_transcripts_json};
+use crate::audio::transcription::confidence::{score_key, ScoreMap};
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::retranscription::{
     emit_progress, find_audio_file, is_retranscription_cancelled, reset_retranscription_cancel,
@@ -62,6 +63,27 @@ pub async fn append_lines(
     audio_duration: f64,
     new_lines: Vec<Line>,
 ) -> Result<Appended> {
+    append_scored_lines(
+        pool,
+        meeting_id,
+        covered_until_seconds,
+        audio_duration,
+        new_lines,
+        &ScoreMap::new(),
+    )
+    .await
+}
+
+/// [`append_lines`] that also stores each new line's confidence (`scores` is keyed by
+/// the line's start in ms, after the resume offset; see `confidence::score_key`).
+pub async fn append_scored_lines(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    covered_until_seconds: f64,
+    audio_duration: f64,
+    new_lines: Vec<Line>,
+    scores: &ScoreMap,
+) -> Result<Appended> {
     let covered_ms = covered_until_seconds * 1000.0;
     let tail_rows: Vec<(String, f64, f64)> = sqlx::query_as(
         "SELECT transcript, audio_start_time, audio_end_time FROM transcripts
@@ -78,7 +100,7 @@ pub async fn append_lines(
         .collect();
 
     let fresh = dedupe_appended(&tail, new_lines, covered_ms);
-    let segments = create_transcript_segments(&fresh);
+    let segments = create_scored_transcript_segments(&fresh, scores);
 
     let mut tx = pool
         .begin()
@@ -86,8 +108,9 @@ pub async fn append_lines(
         .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
     for segment in &segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
+                                      confidence, uncertain_word, uncertain_start, uncertain_end)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&segment.id)
         .bind(meeting_id)
@@ -96,6 +119,10 @@ pub async fn append_lines(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(segment.confidence)
+        .bind(&segment.uncertain_word)
+        .bind(segment.uncertain_start)
+        .bind(segment.uncertain_end)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -136,6 +163,10 @@ async fn rewrite_transcripts_json(pool: &SqlitePool, meeting_id: &str, folder: &
                     audio_start_time: start,
                     audio_end_time: end,
                     duration,
+                    confidence: None,
+                    uncertain_word: None,
+                    uncertain_start: None,
+                    uncertain_end: None,
                 })
                 .collect();
             if let Err(e) = write_transcripts_json(folder, &segments) {
@@ -193,6 +224,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, job: Run) -> Result<usize> {
     );
 
     let mut new_lines: Vec<Line> = Vec::new();
+    let mut scores = ScoreMap::new();
     if slice.len() >= 1600 {
         emit_progress(app, meeting_id, "vad", 20, "Detecting speech segments...");
         let app_for_vad = app.clone();
@@ -218,7 +250,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, job: Run) -> Result<usize> {
 
         if !segments.is_empty() {
             let model = None;
-            let lines = transcribe_vad_segments(
+            let transcribed = transcribe_vad_segments(
                 app,
                 meeting_id,
                 &segments,
@@ -228,7 +260,14 @@ async fn run<R: Runtime>(app: &AppHandle<R>, job: Run) -> Result<usize> {
             )
             .await?;
             let offset_ms = resume_seconds * 1000.0;
-            new_lines = lines
+            // The scores follow their lines to the shifted start times.
+            for (_, start, _) in &transcribed.lines {
+                if let Some(known) = transcribed.scores.get(&score_key(*start)) {
+                    scores.insert(score_key(start + offset_ms), known.clone());
+                }
+            }
+            new_lines = transcribed
+                .lines
                 .into_iter()
                 .map(|(text, start, end)| (text, start + offset_ms, end + offset_ms))
                 .collect();
@@ -245,7 +284,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, job: Run) -> Result<usize> {
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;
     let pool = state.db_manager.pool();
-    let appended = append_lines(pool, meeting_id, covered_until, job.audio_duration, new_lines).await?;
+    let appended = append_scored_lines(pool, meeting_id, covered_until, job.audio_duration, new_lines, &scores).await?;
     info!("Appended {} line(s) to {}", appended.lines, meeting_id);
 
     emit_progress(app, meeting_id, "saving", 90, "Writing transcript files...");
@@ -404,6 +443,39 @@ mod tests {
                 .unwrap();
         assert_eq!(meeting.0, None, "the failure reason is cleared");
         assert_eq!(meeting.1, Some(110.0));
+    }
+
+    #[tokio::test]
+    async fn appended_lines_keep_the_confidence_the_engine_gave_them() {
+        use crate::audio::transcription::confidence::{LineConfidence, UncertainWord};
+        let pool = test_pool().await;
+        seed(&pool).await;
+        let mut scores = ScoreMap::new();
+        scores.insert(
+            score_key(101_000.0),
+            LineConfidence {
+                confidence: 0.42,
+                uncertain: Some(UncertainWord { text: "topic".into(), start: 5, end: 10, probability: 0.2 }),
+            },
+        );
+        let new_lines = vec![
+            ("Next topic then".to_string(), 101_000.0, 106_000.0),
+            ("And finally".to_string(), 107_000.0, 110_000.0), // no score: stays NULL
+        ];
+        append_scored_lines(&pool, "m1", 100.0, 110.0, new_lines, &scores).await.unwrap();
+
+        let rows: Vec<(String, Option<f64>, Option<String>, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT transcript, confidence, uncertain_word, uncertain_start, uncertain_end FROM transcripts
+             WHERE meeting_id = 'm1' AND audio_start_time > 100 ORDER BY audio_start_time",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!((rows[0].1.unwrap() - 0.42).abs() < 1e-6);
+        assert_eq!((rows[0].2.as_deref(), rows[0].3, rows[0].4), (Some("topic"), Some(5), Some(10)));
+        assert_eq!(rows[1].1, None);
+        assert_eq!(rows[1].2, None);
     }
 
     #[tokio::test]

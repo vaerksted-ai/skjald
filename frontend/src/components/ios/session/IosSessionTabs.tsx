@@ -2,7 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Pause, Play, Users } from 'lucide-react';
-import type { SessionView } from '@/services/sessionService';
+import type { SessionLine, SessionView } from '@/services/sessionService';
+import { isFlagged, lineAction, lineLabel } from '@/components/session/lineCorrection';
 import { consentWordingFor } from '@/lib/consentWording';
 import { formatClock } from '../recording/recordingUi';
 import type { SessionAudio } from './useSessionAudio';
@@ -213,7 +214,7 @@ function Notes({ session, onAddNote }: { session: SessionView; onAddNote: () => 
 // ---------------------------------------------------------------------------
 
 type Row =
-  | { kind: 'line'; line: SessionView['lines'][number]; next: number | null }
+  | { kind: 'line'; line: SessionLine; next: number | null }
   | { kind: 'gap'; key: string; label: string };
 
 /** Lines with gaps ("Gap · 1 min 40 · call") placed where they happened. */
@@ -243,13 +244,14 @@ function TranscriptLine({
   active,
   focused,
   onTap,
-  onLongPress,
+  onEdit,
 }: {
-  line: SessionView['lines'][number];
+  line: SessionLine;
   active: boolean;
   focused: boolean;
   onTap: () => void;
-  onLongPress: () => void;
+  /** Check or Edit, and a long press on the line. */
+  onEdit: () => void;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -260,53 +262,67 @@ function TranscriptLine({
     start.current = null;
   };
 
+  const who = lineLabel(line);
+  const flagged = isFlagged(line);
+
   return (
-    <button
-      type="button"
+    <div
       id={`line-${line.id}`}
-      onPointerDown={(e) => {
-        fired.current = false;
-        start.current = { x: e.clientX, y: e.clientY };
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => {
-          fired.current = true;
-          onLongPress();
-        }, LONG_PRESS_MS);
-      }}
-      onPointerMove={(e) => {
-        const s = start.current;
-        if (s && (Math.abs(e.clientX - s.x) > TAP_SLOP || Math.abs(e.clientY - s.y) > TAP_SLOP)) cancel();
-      }}
-      onPointerUp={() => {
-        const wasTap = start.current !== null && !fired.current;
-        cancel();
-        if (wasTap) onTap();
-      }}
-      onPointerLeave={cancel}
-      onPointerCancel={cancel}
-      onContextMenu={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onTap();
-        }
-      }}
-      className={`-mx-2 flex w-[calc(100%+16px)] select-none gap-3 rounded-icon px-2 py-1.5 text-left [-webkit-touch-callout:none] ${
-        active || focused ? 'bg-accent/[0.08]' : 'active:bg-surface'
+      className={`-mx-2 flex w-[calc(100%+16px)] items-start gap-1 rounded-icon px-2 py-1.5 ${
+        active || focused ? 'bg-accent/[0.08]' : flagged ? 'bg-signal/[0.06]' : ''
       }`}
     >
-      <span className={`shrink-0 pt-1 font-mono text-[11px] ${active ? 'text-accent' : 'text-ink-muted'}`}>
-        {line.t !== null ? formatClock(line.t) : ''}
-      </span>
-      <span className="flex-1">
-        {(line.speakerName || line.edited) && (
-          <span className="mb-[3px] block font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted">
-            {[line.speakerName, line.edited ? 'edited' : null].filter(Boolean).join(' · ')}
-          </span>
-        )}
-        <span className="block text-[16px] leading-normal text-ink">{line.text}</span>
-      </span>
-    </button>
+      <button
+        type="button"
+        onPointerDown={(e) => {
+          fired.current = false;
+          start.current = { x: e.clientX, y: e.clientY };
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => {
+            fired.current = true;
+            onEdit();
+          }, LONG_PRESS_MS);
+        }}
+        onPointerMove={(e) => {
+          const s = start.current;
+          if (s && (Math.abs(e.clientX - s.x) > TAP_SLOP || Math.abs(e.clientY - s.y) > TAP_SLOP)) cancel();
+        }}
+        onPointerUp={() => {
+          const wasTap = start.current !== null && !fired.current;
+          cancel();
+          if (wasTap) onTap();
+        }}
+        onPointerLeave={cancel}
+        onPointerCancel={cancel}
+        onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onTap();
+          }
+        }}
+        className="flex min-w-0 flex-1 select-none gap-3 text-left [-webkit-touch-callout:none]"
+      >
+        <span className={`shrink-0 pt-1 font-mono text-[11px] ${active ? 'text-accent' : 'text-ink-muted'}`}>
+          {line.t !== null ? formatClock(line.t) : ''}
+        </span>
+        <span className="flex-1">
+          {who && (
+            <span className="mb-[3px] block font-mono text-[10.5px] uppercase tracking-[0.12em] text-ink-muted">
+              {who}
+            </span>
+          )}
+          <span className="block text-[16px] leading-normal text-ink">{line.text}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] active:bg-surface active:text-ink"
+      >
+        {lineAction(line)}
+      </button>
+    </div>
   );
 }
 
@@ -319,7 +335,7 @@ export function IosTranscriptTab({
 }: {
   session: SessionView;
   audio: SessionAudio;
-  onEditLine: (line: SessionView['lines'][number]) => void;
+  onEditLine: (line: SessionLine) => void;
   onOpenSpeakers: () => void;
   focusLineId?: string | null;
 }) {
@@ -371,7 +387,7 @@ export function IosTranscriptTab({
             </div>
             <div className="flex justify-between font-mono text-meta tabular-nums text-ink-muted">
               <span>{formatClock(audio.current)}</span>
-              <span>Tap a line to hear it</span>
+              <span className="px-2 text-center">Tap a line to hear it · Edit fixes a word or the speaker</span>
               <span>{formatClock(audio.duration)}</span>
             </div>
           </div>
@@ -399,7 +415,7 @@ export function IosTranscriptTab({
                 (row.next === null || audio.current < row.next)
               }
               onTap={() => row.line.t !== null && audio.playFrom(row.line.t)}
-              onLongPress={() => {
+              onEdit={() => {
                 audio.pause();
                 onEditLine(row.line);
               }}

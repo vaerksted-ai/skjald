@@ -48,6 +48,7 @@ pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
+pub mod privacy;
 pub mod recording_session;
 pub mod storekit;
 pub mod record_flow;
@@ -758,6 +759,8 @@ pub fn run() {
             app_preferences::set_always_show_hud,
             app_preferences::set_auto_detect_meetings,
             dictionary::commands::list_dictionary_terms,
+            dictionary::commands::api_create_dictionary_term,
+            dictionary::commands::api_line_suggestions,
             dictionary::commands::update_dictionary_term,
             dictionary::commands::delete_dictionary_term,
             dictation::commands::start_dictation_from_hud,
@@ -1048,6 +1051,11 @@ pub fn run() {
             storekit::storekit_entitlements,
             storekit::storekit_manage_subscriptions,
             retention::api_get_retention,
+            privacy::erasure::api_erasure_search,
+            privacy::erasure::api_erasure_apply,
+            privacy::erasure::api_list_erasure_receipts,
+            privacy::record::api_get_processing_record,
+            privacy::audit::api_get_audit_trail,
             retention::api_set_retention,
             retention::api_preview_retention,
             retention::api_set_hold,

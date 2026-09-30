@@ -63,9 +63,31 @@ pub(crate) fn create_transcript_segments(transcripts: &[(String, f64, f64)]) -> 
                 audio_start_time: Some(start_seconds),
                 audio_end_time: Some(end_seconds),
                 duration: Some(duration),
+                confidence: None,
+                uncertain_word: None,
+                uncertain_start: None,
+                uncertain_end: None,
             }
         })
         .collect()
+}
+
+/// Like [`create_transcript_segments`], with each line's confidence attached from
+/// `scores` (keyed by the line's start in ms, see `confidence::score_key`). A line
+/// without a score keeps a NULL confidence.
+pub(crate) fn create_scored_transcript_segments(
+    transcripts: &[(String, f64, f64)],
+    scores: &crate::audio::transcription::confidence::ScoreMap,
+) -> Vec<TranscriptSegment> {
+    use crate::audio::transcription::confidence::{sanitize, score_key};
+    let mut segments = create_transcript_segments(transcripts);
+    for (segment, (_, start_ms, _)) in segments.iter_mut().zip(transcripts) {
+        if let Some(score) = scores.get(&score_key(*start_ms)) {
+            score.apply_to(segment);
+            sanitize(segment);
+        }
+    }
+    segments
 }
 
 /// Write transcripts.json to a meeting folder (atomic write with temp file)
@@ -214,6 +236,39 @@ pub(crate) fn split_segment_at_silence(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scored_segments_take_their_line_confidence_and_others_stay_null() {
+        use crate::audio::transcription::confidence::{score_key, LineConfidence, ScoreMap, UncertainWord};
+        let lines = vec![
+            ("met Bergmann".to_string(), 1_000.0, 2_000.0),
+            ("all good".to_string(), 3_000.0, 4_000.0),
+        ];
+        let mut scores = ScoreMap::new();
+        scores.insert(
+            score_key(1_000.0),
+            LineConfidence {
+                confidence: 0.3,
+                uncertain: Some(UncertainWord { text: "Bergmann".into(), start: 4, end: 12, probability: 0.1 }),
+            },
+        );
+        // A word that is not where it says is dropped, the confidence stays.
+        scores.insert(
+            score_key(3_000.0),
+            LineConfidence {
+                confidence: 0.9,
+                uncertain: Some(UncertainWord { text: "Nowhere".into(), start: 0, end: 7, probability: 0.1 }),
+            },
+        );
+        let segments = create_scored_transcript_segments(&lines, &scores);
+        assert_eq!(segments[0].confidence, Some(0.3));
+        assert_eq!(segments[0].uncertain_word.as_deref(), Some("Bergmann"));
+        assert_eq!(segments[1].confidence, Some(0.9));
+        assert_eq!(segments[1].uncertain_word, None);
+
+        let unscored = create_scored_transcript_segments(&lines, &ScoreMap::new());
+        assert!(unscored.iter().all(|s| s.confidence.is_none() && s.uncertain_word.is_none()));
+    }
 
     #[tokio::test]
     async fn test_engine_lifecycle_lock_serializes_acquirers() {
