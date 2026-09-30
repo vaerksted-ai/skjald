@@ -123,6 +123,34 @@ pub async fn api_get_consent_settings(state: State<'_, AppState>) -> Result<Cons
     Ok(load_settings(state.db_manager.pool()).await)
 }
 
+/// Settings › "Announce before recording". On by default, which is what the app did
+/// before the setting existed: the consent screen is shown ahead of every recording.
+pub const ANNOUNCE_KEY: &str = "announce_before_recording";
+
+pub fn parse_announce(stored: Option<&str>) -> bool {
+    !matches!(stored.map(str::trim), Some("false") | Some("0") | Some("off"))
+}
+
+pub async fn load_announce(pool: &SqlitePool) -> bool {
+    parse_announce(get_setting(pool, ANNOUNCE_KEY).await.as_deref())
+}
+
+#[tauri::command]
+pub async fn api_get_announce_before_recording(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(load_announce(state.db_manager.pool()).await)
+}
+
+#[tauri::command]
+pub async fn api_set_announce_before_recording(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<bool, String> {
+    set_setting(state.db_manager.pool(), ANNOUNCE_KEY, if enabled { "true" } else { "false" })
+        .await
+        .map_err(|e| format!("Failed to save the announcement setting: {e}"))?;
+    Ok(enabled)
+}
+
 #[tauri::command]
 pub async fn api_set_consent_settings(
     state: State<'_, AppState>,
@@ -135,6 +163,15 @@ pub async fn api_set_consent_settings(
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn announcing_is_on_unless_switched_off() {
+        assert!(parse_announce(None));
+        assert!(parse_announce(Some("true")));
+        assert!(parse_announce(Some("garbage")));
+        assert!(!parse_announce(Some("false")));
+        assert!(!parse_announce(Some(" 0 ")));
+    }
 
     #[test]
     fn only_germany_is_strict() {

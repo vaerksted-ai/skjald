@@ -64,6 +64,19 @@ export const consentService = {
     }
   },
 
+  /** Settings › "Announce before recording". On unless the user switched it off. */
+  getAnnounce: async (): Promise<boolean> => {
+    try {
+      return await invoke<boolean>('api_get_announce_before_recording');
+    } catch (error) {
+      console.warn('[consent] announce setting unavailable, announcing:', error);
+      return true;
+    }
+  },
+
+  setAnnounce: (enabled: boolean): Promise<boolean> =>
+    invoke<boolean>('api_set_announce_before_recording', { enabled }),
+
   /** Sets where you record; resolves to the settings that now apply. */
   setRegion: async (region: string): Promise<ConsentSettings> => {
     await invoke('api_set_consent_settings', { region });

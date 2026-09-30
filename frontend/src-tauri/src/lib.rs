@@ -1066,6 +1066,8 @@ pub fn run() {
             retention::api_free_up_audio,
             consent::api_get_consent_settings,
             consent::api_set_consent_settings,
+            consent::api_get_announce_before_recording,
+            consent::api_set_announce_before_recording,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,
