@@ -362,20 +362,39 @@ extending it:
   <= 10%) and the existing interruption kinds. `api_get_processing_info` reports
   `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
   only the missing audio and never touches existing lines or corrections.
-- **Settings** (`components/settings/`, v5): ONE level, six rows on every device (a seventh, Process on, while the Cloud flag is on): Language,
-  Where outcomes go, Calendar, Announce before recording (a switch; its page "General" also holds
-  Appearance and the two reminders), Privacy and Skjald Cloud (only while `ENABLE_SKJALD_CLOUD`).
-  Desktop adds a "Developer" row (models, audio devices, dictation, local API, raw webhooks); iPhone
-  and iPad have no model pickers. `model.ts` is the model, `rows.tsx` the flat row primitives;
-  iPhone renders a glass sheet -> page, iPad/Mac nav + pane. The footer promise ("Audio never
-  leaves the phone...") is shown only when the processing record says the outcome model is on the
-  device. Transcription language is auto only (the Language page resets an old default to auto).
+- **Settings** (`components/settings/`, v5.1): grouped rows, one level, same on every device under
+  mono headings: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud
+  while `ENABLE_SKJALD_CLOUD`), Data (Privacy), Devices (Mac, desktop only: what v5 hides, i.e.
+  models, audio devices, dictation, local API, raw webhooks). General holds Theme, Outcome language
+  (a sub-page, `language`) and Announce before recording; Meetings is the calendar page; Process on
+  is a sub-page of Skjald Cloud. **Account, the Apple Watch section and OAuth connections (Notion,
+  Slack, Maskin) are not built: there is no backend or pairing detection behind them.** iPhone and
+  iPad have no model pickers. `model.ts` is the model (`settingsSections`), `rows.tsx` the flat row
+  primitives; iPhone renders a glass sheet -> page, iPad/Mac nav (210 px) + pane. The footer promise
+  ("Audio never leaves the phone...") is shown only when the processing record says the outcome
+  model is on the device. Transcription language is auto only per session, except the recording
+  screen's "Language of this meeting" menu (`set_recording_language`, later chunks only, resets each
+  recording; Whisper only, Parakeet ignores it).
   `api_delete_everything` (`privacy/wipe.rs`) needs the typed phrase, keeps sessions on legal hold
   and reports them. **Call audio on Mac is gated by macOS "System Audio Recording"
   (a Core Audio process tap), not Screen Recording** as the design says, and is asked on the first
   Record (sidebar permission card), not in onboarding;
   `api_get_call_audio_permission` reads it through a private TCC call (a risk for App Store
   distribution of a Mac build; the current Mac builds are ad-hoc DMGs).
+- **v5.1 additions** (handoff `design_handoff_skjald_v5/`, README "v5.1 additions"): import is a
+  sheet that closes on Start, with a progress row at the top of the Home list
+  (`contexts/ImportJobContext.tsx`, `ImportProgressRow.tsx`); the outcome write happens in the
+  background. Recovery of a crashed recording is a card (`TranscriptRecovery`). Recording shows
+  storage, hard-to-hear and two-hours notices (`recording_health.rs`, thresholds are guesses).
+  Notifications: meeting reminder lead is Off / 5 / 10 / 15 min; on iOS reminders are local
+  notifications **scheduled ahead** (48 h, cap 60) from the connected Google/Outlook calendars and
+  refreshed on open, foreground, calendar change and setting change (`lib/calendarReminders.ts`);
+  there is no EventKit and no background refresh, so an event added while the app is closed is
+  picked up only at the next open. Mac: banner with Record / Not now, template menu-bar icon
+  (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
+  items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
+  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
+  done (the UI is px-based).
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
