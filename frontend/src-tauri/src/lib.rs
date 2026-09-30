@@ -50,6 +50,7 @@ pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
 pub mod privacy;
+pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
 pub mod record_flow;
@@ -963,6 +964,8 @@ pub fn run() {
             audio::recording_preferences::get_audio_backend_info,
             // Language preference commands
             set_language_preference,
+            recording_health::set_recording_language,
+            recording_health::recording_storage_status,
             transcript_language_preferences::get_transcript_language_preferences,
             transcript_language_preferences::set_transcript_default_language,
             transcript_language_preferences::set_transcript_quick_select_languages,

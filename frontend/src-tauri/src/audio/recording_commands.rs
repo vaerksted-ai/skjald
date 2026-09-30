@@ -424,6 +424,7 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
     if !IS_RECORDING.load(Ordering::SeqCst) {
         super::recording_extras::reset();
+        crate::recording_health::reset_recording_language();
     }
     info!(
         "Starting recording with default devices, meeting: {:?}, platform: {:?}",
@@ -619,6 +620,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
     if !IS_RECORDING.load(Ordering::SeqCst) {
         super::recording_extras::reset();
+        crate::recording_health::reset_recording_language();
     }
     info!(
         "Starting recording with specific devices: mic={:?}, system={:?}, meeting={:?}",

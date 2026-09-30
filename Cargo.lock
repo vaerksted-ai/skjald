@@ -6184,6 +6184,7 @@ dependencies = [
  "hound",
  "infer 0.15.0",
  "lazy_static",
+ "libc",
  "log",
  "mac-notification-sys",
  "memory-stats",

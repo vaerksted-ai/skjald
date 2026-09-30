@@ -755,7 +755,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     match engine {
         TranscriptionEngine::Whisper(whisper_engine) => {
             // Get language preference from global state
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match whisper_engine
                 .transcribe_audio_scored_abortable(
@@ -853,7 +853,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
         }
         TranscriptionEngine::Provider(provider) => {
             // NEW: Trait-based provider (clean, unified interface)
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match provider.transcribe(speech_samples, language).await {
                 Ok(result) => {

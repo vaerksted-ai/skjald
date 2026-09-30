@@ -2,9 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignLeft, Pause, Play } from 'lucide-react';
-import { deviceWordNow } from '@/hooks/usePlatform';
-import { ghostClock, hearingLabel, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
+import { ghostClock, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
 import { recordingService } from '@/services/recordingService';
+import type { MeetingLanguage } from '@/lib/meetingLanguage';
+import { MeetingLanguageControl } from './MeetingLanguageMenu';
 
 /** "12:41", or "1:02:41" past an hour. */
 export function formatClock(totalSeconds: number): string {
@@ -135,7 +136,7 @@ function MarkerWave({
             />
             <span
               aria-hidden
-              className="pointer-events-none absolute -top-3.5 h-10 w-10 animate-ripple rounded-full border-[1.5px] border-cyan shadow-[0_0_16px_currentColor] text-cyan motion-reduce:hidden"
+              className="pointer-events-none absolute -top-3.5 h-10 w-10 animate-ripple rounded-full border-[1.5px] border-cyan shadow-[0_0_16px_currentColor] text-cyan"
               style={{ left: `calc(${x}% - 17px)` }}
             />
           </React.Fragment>
@@ -169,7 +170,7 @@ function RoundButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-on-sunset/40 text-on-sunset backdrop-blur-[20px] transition-colors active:scale-[0.96] disabled:opacity-50 ${
+      className={`relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-on-sunset/40 text-on-sunset shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-[20px] transition-colors active:scale-[0.96] disabled:opacity-50 ${
         pressed ? 'bg-on-sunset/[0.28]' : 'bg-on-sunset/[0.14] hover:bg-on-sunset/25'
       }`}
     >
@@ -197,6 +198,7 @@ export function RecordingFace({
   paused,
   interrupted,
   languages,
+  language,
   latestLine,
   markers,
   onMark,
@@ -213,6 +215,8 @@ export function RecordingFace({
   interrupted: boolean;
   /** Languages heard so far. */
   languages: string[];
+  /** "Language of this meeting": the choice, how to change it, and "on device" / "cloud". */
+  language: { choice: MeetingLanguage; onChange: (next: MeetingLanguage) => void; where: string };
   latestLine: string;
   /** Seconds at which each marker was dropped. */
   markers: number[];
@@ -238,19 +242,19 @@ export function RecordingFace({
   const line = paused ? '' : latestLine;
   return (
     <div
-      className="bg-sunset-deep text-on-sunset absolute inset-0 flex animate-crt flex-col overflow-hidden motion-reduce:animate-none"
+      className="bg-sunset-deep text-on-sunset absolute inset-0 flex animate-crt flex-col overflow-hidden"
       style={{ transformOrigin: 'center' }}
     >
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 h-[14%] animate-scan bg-gradient-to-b from-transparent via-on-sunset/[0.28] to-transparent motion-reduce:hidden"
+        className="pointer-events-none absolute inset-x-0 h-[14%] animate-scan bg-gradient-to-b from-transparent via-on-sunset/[0.28] to-transparent"
       />
       {paused && (
         <>
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 h-[3px] animate-tracking bg-on-sunset/35 motion-reduce:hidden" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 h-[3px] animate-tracking bg-on-sunset/35" />
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 h-[9px] animate-tracking bg-on-sunset/[0.12] motion-reduce:hidden"
+            className="pointer-events-none absolute inset-x-0 h-[9px] animate-tracking bg-on-sunset/[0.12]"
             style={{ animationDelay: '-1.1s' }}
           />
         </>
@@ -264,9 +268,13 @@ export function RecordingFace({
           <BlipDot className="bg-on-sunset" pulsing={running} />
           <span role="status">{recordingStatusLabel(paused, interrupted)}</span>
         </div>
-        <span className="min-w-0 truncate font-mono text-eyebrow uppercase text-on-sunset/90">
-          {hearingLabel(languages, phone ? 'on device' : `on this ${deviceWordNow()}`)}
-        </span>
+        <MeetingLanguageControl
+          choice={language.choice}
+          onChange={language.onChange}
+          heard={languages}
+          where={language.where}
+          phone={phone}
+        />
       </div>
       {playbackNotice && (
         <p className={`mt-2 text-[13px] leading-[1.4] text-on-sunset/90 ${phone ? 'px-7' : 'px-8'}`}>{playbackNotice}</p>
@@ -287,13 +295,19 @@ export function RecordingFace({
           <span aria-hidden className="pointer-events-none absolute inset-0 opacity-10">
             {ghostClock(clock)}
           </span>
-          <span className="relative [text-shadow:0_0_22px_currentColor]">{clock}</span>
+          <span
+            className={`relative ${
+              phone ? '[text-shadow:0_0_22px_rgba(255,255,255,0.45)]' : '[text-shadow:0_0_26px_rgba(255,255,255,0.45)]'
+            }`}
+          >
+            {clock}
+          </span>
         </div>
         <MarkerWave running={running} wide={!phone} markers={markers} onMark={onMark} />
         <p
           key={line}
           aria-live="polite"
-          className={`animate-fade text-center font-serif leading-[1.45] [text-wrap:pretty] motion-reduce:animate-none ${
+          className={`animate-fade text-center font-serif leading-[1.45] [text-wrap:pretty] motion-safe:[animation-duration:.5s] ${
             phone ? 'min-h-[62px] max-w-[320px] text-[21px]' : 'min-h-[72px] max-w-[560px] text-[26px]'
           }`}
         >
@@ -301,7 +315,7 @@ export function RecordingFace({
         </p>
         <p
           aria-live="polite"
-          className={`font-mono text-eyebrow uppercase text-on-sunset/85 ${phone ? '-mt-[18px]' : '-mt-6'}`}
+          className={`font-mono text-eyebrow uppercase tracking-[0.1em] text-on-sunset/85 ${phone ? '-mt-[18px]' : '-mt-6'}`}
         >
           {markHint(markers.length)}
         </p>
@@ -329,7 +343,7 @@ export function RecordingFace({
           aria-label="Done"
           onClick={transport.onDone}
           disabled={transport.doneDisabled}
-          className={`h-16 rounded-full bg-on-sunset text-[17px] font-semibold text-pink shadow-xl transition-transform active:scale-[0.96] disabled:opacity-60 ${
+          className={`h-16 rounded-full bg-on-sunset text-[17px] font-semibold text-pink shadow-[0_16px_40px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.96] disabled:opacity-60 ${
             phone ? 'px-9' : 'px-10'
           }`}
         >

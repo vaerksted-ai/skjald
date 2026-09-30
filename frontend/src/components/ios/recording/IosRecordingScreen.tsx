@@ -6,6 +6,9 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useHeardLanguages } from '@/hooks/useHeardLanguages';
+import { useMeetingLanguage, useProcessingWhere, useRecordingHealth } from '@/hooks/useRecordingHealth';
+import { deviceWordNow } from '@/hooks/usePlatform';
+import { useRouter } from 'next/navigation';
 import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
@@ -13,6 +16,7 @@ import { Reels, ReelsAction } from '@/components/processing/Reels';
 import { formatClock, RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
 import { IosConsentView, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
+import { RecordingHealthNotice } from './RecordingHealthNotice';
 import { useConsentFlow } from './useConsentFlow';
 
 const SAVING_STATES = new Set<RecordingStatus>([
@@ -37,9 +41,19 @@ export function IosRecordingScreen() {
   const drain = useTranscriptionDrain();
   const session = useRecordingSession();
   const consent = useConsentFlow(discardRecording);
+  const [meetingLanguage, setMeetingLanguage] = useMeetingLanguage(isRecording);
   const languages = useHeardLanguages(transcripts, selectedLanguage);
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
 
+  const router = useRouter();
+  const where = useProcessingWhere('on device');
+  const health = useRecordingHealth({
+    isRecording,
+    seconds,
+    transcripts,
+    device: deviceWordNow(),
+    batteryLevel: session.lowBattery,
+  });
   const [notesOpen, setNotesOpen] = useState(false);
   const playbackNotice = useBluetoothPlaybackNotice(isRecording);
 
@@ -90,6 +104,7 @@ export function IosRecordingScreen() {
         paused={isPaused}
         interrupted={session.interruptedAt !== null}
         languages={languages}
+        language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
         latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
         markers={session.markers}
         onMark={() => recordingSession.mark(seconds)}
@@ -104,6 +119,7 @@ export function IosRecordingScreen() {
           onToggleNotes: () => setNotesOpen((open) => !open),
         }}
         notice={
+          cause ? (
           <IosInterruptionNotice
             cause={cause}
             seconds={seconds}
@@ -112,6 +128,21 @@ export function IosRecordingScreen() {
             batteryLevel={session.lowBattery}
             onPrimary={cause === 'call' ? resumeAfterInterruption : recordingSession.dismissBattery}
           />
+          ) : (
+            <RecordingHealthNotice
+              notice={health.notice}
+              onPrimary={() => {
+                if (!health.notice) return;
+                health.dismiss(health.notice.kind);
+                if (health.notice.kind === 'storage') router.push('/settings');
+              }}
+              onSecondary={() => {
+                if (!health.notice) return;
+                health.dismiss(health.notice.kind);
+                if (health.notice.kind === 'long') stopAndKeep();
+              }}
+            />
+          )
         }
       >
         {notesOpen && (

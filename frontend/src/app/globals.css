@@ -481,13 +481,26 @@ html.light[data-reduce-transparency='true'] {
 }
 
 /* Reduce Motion (README): every animation becomes a 200 ms fade. The waveform bars stay
-   static, and looping ones (blip, spin, tracking, glow) stop rather than fade. */
+   static, and looping ones (blip, spin, glow) stop rather than fade. The recording screen's
+   scan and tracking bars and the marker ripple fade in over the same 200 ms instead of
+   vanishing (the scan line flashes once and goes; the tracking bars and the ring stay). */
 @keyframes reduced-fade {
   from {
     opacity: 0;
   }
 
   to {
+    opacity: 1;
+  }
+}
+
+@keyframes reduced-flash {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
     opacity: 1;
   }
 }
@@ -500,15 +513,18 @@ html.light[data-reduce-transparency='true'] {
   .animate-fade-in-up,
   .animate-sheet,
   .animate-crt,
-  .animate-ripple {
+  .animate-ripple,
+  .animate-tracking {
     animation: reduced-fade 0.2s ease both;
+  }
+
+  .animate-scan {
+    animation: reduced-flash 0.2s ease both;
   }
 
   .animate-blip,
   .animate-spinner,
   .animate-spin-reel,
-  .animate-tracking,
-  .animate-scan,
   .animate-glow,
   .animate-vibrate {
     animation: none;
