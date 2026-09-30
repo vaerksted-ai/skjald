@@ -6225,6 +6225,7 @@ dependencies = [
  "tauri-plugin-recording-session",
  "tauri-plugin-single-instance",
  "tauri-plugin-store",
+ "tauri-plugin-storekit",
  "tauri-plugin-updater",
  "tauri-plugin-web-auth",
  "tauri-winrt-notification",
@@ -7267,6 +7268,16 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "tauri-plugin-storekit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]
