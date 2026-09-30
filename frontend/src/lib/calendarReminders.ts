@@ -31,7 +31,13 @@ import {
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
-import { OUTCOME_READY_ACTION_TYPES } from '@/lib/outcomeReadyNotifications';
+import { webhookService } from '@/services/webhookService';
+import { reminderLeadMinutes } from '@/lib/notificationPrefs';
+import {
+  OUTCOME_READY_ACTION_TYPES,
+  outcomeReadySendActionTypes,
+  type OutcomeDestination,
+} from '@/lib/outcomeReadyNotifications';
 
 /** Category for events with a joinable video link. */
 export const MEETING_REMINDER_ACTION_TYPE_CALL_ID = 'meeting-reminder-call';
@@ -93,6 +99,13 @@ export interface MeetingReminderActionEvent {
  * registered here too rather than in a second call that would wipe these.
  */
 export async function registerMeetingReminderActionType(): Promise<void> {
+  installRescheduleTriggers();
+  // The outcome notification's "Send to <Destination>" button is one category per enabled
+  // destination; no destinations (or a read failure) leaves the Open-only category.
+  const destinations = await webhookService
+    .listWebhooks()
+    .then((list) => list as unknown as OutcomeDestination[])
+    .catch(() => [] as OutcomeDestination[]);
   // `foreground: true` on the record action makes iOS open the app UI on tap rather than
   // attempting a background-only handler, which is unverified territory for this plugin
   // version - the user lands in-app and hits the same Record path as the IosRecordBar button.
@@ -112,6 +125,7 @@ export async function registerMeetingReminderActionType(): Promise<void> {
       ],
     },
     ...OUTCOME_READY_ACTION_TYPES,
+    ...outcomeReadySendActionTypes(destinations),
   ]);
 }
 
@@ -125,7 +139,7 @@ export async function subscribeMeetingReminderActions(
   };
 }
 
-interface PendingEvent {
+export interface PendingEvent {
   summary: string;
   start: Date;
   /** `null` for events with no video link on the invite - the "record the room" case. */
@@ -209,7 +223,7 @@ function reminderId(startMs: number, minutesBefore: number): number {
   return hash >>> 1;
 }
 
-interface MeetingReminderContent {
+export interface MeetingReminderContent {
   title: string;
   body: string;
   actionTypeId: string;
@@ -253,18 +267,95 @@ export function meetingReminderContent(
   };
 }
 
+/** How far ahead reminders are scheduled. Events beyond it are picked up on a later refresh. */
+export const SCHEDULE_HORIZON_MS = 48 * 60 * 60_000;
+
 /**
- * Fetches upcoming calendar events and (re)schedules local notifications for each one, at
- * each configured lead time plus the meeting's start itself - events with a video link get
- * the "record it" prompt, events without get the "record the room" prompt. Safe to call
- * repeatedly (e.g. on every foreground) - already-scheduled reminders are left alone, and
- * reminders for events that no longer appear (past, moved, deleted) are canceled.
+ * iOS keeps at most 64 pending local notifications per app, dropping the rest without a
+ * word, so stay under it and keep the soonest ones.
+ */
+export const MAX_SCHEDULED_REMINDERS = 60;
+
+export interface PlannedReminder extends MeetingReminderContent {
+  id: number;
+  fireAt: Date;
+  meetingLink: string | null;
+}
+
+/**
+ * The reminders that should be pending: one per event at the chosen lead time, for events
+ * starting within the horizon, soonest first, capped. Pure: no plugin, no clock.
+ */
+export function planReminders(
+  events: readonly PendingEvent[],
+  leadMinutes: number,
+  now: number,
+  horizonMs: number = SCHEDULE_HORIZON_MS,
+  cap: number = MAX_SCHEDULED_REMINDERS,
+): PlannedReminder[] {
+  const planned: PlannedReminder[] = [];
+  const seen = new Set<number>();
+  for (const event of events) {
+    const startMs = event.start.getTime();
+    const fireAt = new Date(startMs - leadMinutes * 60_000);
+    if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) continue;
+    if (fireAt.getTime() > now + horizonMs) continue;
+    const id = reminderId(startMs, leadMinutes);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    planned.push({
+      ...meetingReminderContent(event.summary, leadMinutes, event.meetingLink),
+      id,
+      fireAt,
+      meetingLink: event.meetingLink,
+    });
+  }
+  planned.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
+  return planned.slice(0, cap);
+}
+
+let inFlight: Promise<void> | null = null;
+let rerun = false;
+
+/**
+ * Fetches upcoming calendar events and (re)schedules one local notification per event, at
+ * the lead time chosen in Settings (Off / 5 / 10 / 15 minutes), for everything starting in
+ * the next 48 hours - events with a video link get the "record it" prompt, events without
+ * get the "record the room" prompt. The notifications are the OS's, so they fire with the app
+ * closed. Safe to call repeatedly: already-scheduled reminders are left alone, and reminders
+ * for events that no longer appear (past, moved, deleted, reminders turned off or a different
+ * lead chosen) are canceled. Calls that overlap are folded into one follow-up run.
+ *
+ * What this cannot do: the events come from the connected Google / Outlook calendars over
+ * the network, and iOS gives the app no background refresh here, so the list is only
+ * refreshed when the app opens, returns to the front, a calendar is connected or
+ * disconnected, or the reminder setting changes. An event added to the calendar while
+ * Skjald has not been opened gets no reminder until the next time it is. Apple's own
+ * Calendar (EventKit) is not read at all.
  *
  * This app doesn't schedule any other kind of notification today, so every currently
  * `pending()` notification is assumed to belong to this scheduler - if that changes, this
  * dedupe/cancel logic will need to filter by id namespace instead.
  */
-export async function scheduleCalendarReminders(): Promise<void> {
+export function scheduleCalendarReminders(): Promise<void> {
+  if (inFlight) {
+    rerun = true;
+    return inFlight;
+  }
+  inFlight = (async () => {
+    try {
+      do {
+        rerun = false;
+        await runSchedule();
+      } while (rerun);
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+async function runSchedule(): Promise<void> {
   installUnhandledRejectionLogger();
 
   const settings = await notificationSettingsService.getSettings().catch((error) => {
@@ -274,7 +365,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
   if (!settings) {
     return;
   }
-  if (!settings.notification_preferences.show_meeting_reminders) {
+  const leadMinutes = reminderLeadMinutes(settings.notification_preferences);
+  if (leadMinutes === null) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
@@ -282,30 +374,8 @@ export async function scheduleCalendarReminders(): Promise<void> {
     return;
   }
 
-  const leadMinutes = Array.from(
-    new Set([...settings.notification_preferences.meeting_reminder_minutes, 0])
-  );
-
   const events = await fetchPendingEvents();
-  const now = Date.now();
-
-  const desired = new Map<
-    number,
-    MeetingReminderContent & { fireAt: Date; meetingLink: string | null }
-  >();
-  for (const event of events) {
-    for (const minutesBefore of leadMinutes) {
-      const fireAt = new Date(event.start.getTime() - minutesBefore * 60_000);
-      if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) {
-        continue;
-      }
-      desired.set(reminderId(event.start.getTime(), minutesBefore), {
-        ...meetingReminderContent(event.summary, minutesBefore, event.meetingLink),
-        fireAt,
-        meetingLink: event.meetingLink,
-      });
-    }
-  }
+  const desired = new Map(planReminders(events, leadMinutes, Date.now()).map((r) => [r.id, r]));
 
   const alreadyPending = await pending().catch((error) => {
     console.warn('[calendarReminders] failed to read pending notifications:', error);
@@ -333,4 +403,28 @@ export async function scheduleCalendarReminders(): Promise<void> {
       extra: { meetingLink: reminder.meetingLink ?? '' },
     });
   }
+}
+
+/** Fired by the calendar services after a calendar is connected or disconnected. */
+export const CALENDAR_CHANGED_EVENT = 'skjald:calendar-changed';
+
+let rescheduleTriggersInstalled = false;
+
+/**
+ * Re-runs the scheduler when a calendar is connected or disconnected and whenever the app
+ * comes back to the front (iPhone's shell does the latter itself; this covers the iPad,
+ * which has no shell). Idempotent.
+ */
+function installRescheduleTriggers(): void {
+  if (rescheduleTriggersInstalled || typeof window === 'undefined') return;
+  rescheduleTriggersInstalled = true;
+  const run = () => {
+    scheduleCalendarReminders().catch((error) => {
+      console.warn('[calendarReminders] reschedule failed:', error);
+    });
+  };
+  window.addEventListener(CALENDAR_CHANGED_EVENT, run);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') run();
+  });
 }

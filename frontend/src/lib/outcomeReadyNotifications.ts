@@ -6,22 +6,40 @@
  */
 
 /** Must match ACTION_TYPE_* / ACTION_* in notifications/outcome_ready.rs. */
+export const OUTCOME_READY_OPEN_TYPE = 'outcome-ready-open';
+export const OUTCOME_READY_SEND_TYPE_PREFIX = 'outcome-ready-send:';
+
+/** Open only: nothing to send to, or a tag rule already sent it. */
 export const OUTCOME_READY_ACTION_TYPES = [
   {
-    id: 'outcome-ready-send',
-    actions: [
-      { id: 'open-outcome', title: 'Open', foreground: true },
-      { id: 'send', title: 'Send', foreground: true },
-    ],
-  },
-  {
-    id: 'outcome-ready-sent',
-    actions: [
-      { id: 'open-outcome', title: 'Open', foreground: true },
-      { id: 'read-transcript', title: 'Read transcript', foreground: true },
-    ],
+    id: OUTCOME_READY_OPEN_TYPE,
+    actions: [{ id: 'open-outcome', title: 'Open', foreground: true }],
   },
 ];
+
+export interface OutcomeDestination {
+  id: string;
+  name: string | null;
+  url: string;
+  enabled: boolean;
+}
+
+/**
+ * One category per enabled destination - a category's button titles are fixed, so "Send to
+ * Notion" needs its own. The core picks one of these ids when it posts the notification
+ * (the newest enabled destination, `send_action` in outcome_ready.rs).
+ */
+export function outcomeReadySendActionTypes(destinations: readonly OutcomeDestination[]) {
+  return destinations
+    .filter((d) => d.enabled)
+    .map((d) => ({
+      id: `${OUTCOME_READY_SEND_TYPE_PREFIX}${d.id}`,
+      actions: [
+        { id: 'open-outcome', title: 'Open', foreground: true },
+        { id: 'send', title: `Send to ${d.name?.trim() || d.url}`, foreground: true },
+      ],
+    }));
+}
 
 /**
  * The route for a tap on an outcome-ready notification, or null if the event
@@ -37,8 +55,6 @@ export function outcomeReadyRoute(event: {
   switch (event.actionId) {
     case 'send':
       return `${base}&tab=outcome&send=1`;
-    case 'read-transcript':
-      return `${base}&tab=transcript`;
     default:
       return `${base}&tab=outcome`;
   }

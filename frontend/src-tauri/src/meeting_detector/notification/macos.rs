@@ -8,10 +8,10 @@ use mac_notification_sys::{send_notification, MainButton, Notification, Notifica
 use tauri::{AppHandle, Runtime};
 
 use crate::audio::recording_commands::start_recording_with_meeting_and_platform;
-use crate::meeting_detector::types::{DetectedMeeting, TrackedRecording, TrackedRecordingState};
+use crate::meeting_detector::types::{DetectedMeeting, MeetingPlatform, TrackedRecording, TrackedRecordingState};
 
 const RECORD_LABEL: &str = "Record";
-const IGNORE_LABEL: &str = "Ignore";
+const IGNORE_LABEL: &str = "Not now";
 
 /// Shows a native macOS notification with two independently-clickable buttons via
 /// `MainButton::SingleAction` + `.close_button` (NOT `MainButton::DropdownActions`, which
@@ -34,11 +34,35 @@ pub async fn show_meeting_notification<R: Runtime>(
         meeting.platform.label(),
         meeting.meeting_name
     );
-
     let title = format!("{} meeting detected", meeting.platform.label());
     let body = meeting.meeting_name.clone();
+    show_banner(app, title, body, meeting.meeting_name, Some(meeting.platform), tracked_recording).await
+}
+
+/// The calendar reminder banner (design v5.1): "Standup starts in 5 minutes" with Record and
+/// Not now. Works with the main window closed: Record starts the recording in the core, not
+/// through the webview. `platform` is `None` for an event with no video link.
+pub async fn show_calendar_reminder<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: String,
+    meeting_name: String,
+    platform: Option<MeetingPlatform>,
+    tracked_recording: TrackedRecordingState,
+) -> Result<()> {
+    info!("Calendar reminder (macOS): \"{}\"", title);
+    show_banner(app, title, body, meeting_name, platform, tracked_recording).await
+}
+
+async fn show_banner<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: String,
+    meeting_name: String,
+    platform: Option<MeetingPlatform>,
+    tracked_recording: TrackedRecordingState,
+) -> Result<()> {
     let notification_body = body.clone();
-    let platform = meeting.platform;
 
     let response = tokio::task::spawn_blocking(move || {
         let mut notification = Notification::new();
@@ -59,16 +83,18 @@ pub async fn show_meeting_notification<R: Runtime>(
     if clicked_record {
         match start_recording_with_meeting_and_platform(
             app,
-            Some(meeting.meeting_name),
-            Some(platform),
+            Some(meeting_name.clone()),
+            platform,
         )
         .await
         {
             Ok(()) => {
-                *tracked_recording.lock().await = Some(TrackedRecording {
-                    platform,
-                    meeting_name: body,
-                });
+                if let Some(platform) = platform {
+                    *tracked_recording.lock().await = Some(TrackedRecording {
+                        platform,
+                        meeting_name,
+                    });
+                }
             }
             Err(e) => {
                 warn!(

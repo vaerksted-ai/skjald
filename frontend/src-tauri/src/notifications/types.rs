@@ -34,6 +34,8 @@ pub enum NotificationType {
     Test, // For testing notifications
     /// A meeting's outcome has been written while the app was not in front.
     OutcomeReady,
+    /// An imported recording finished while the app was not in front.
+    ImportFinished,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

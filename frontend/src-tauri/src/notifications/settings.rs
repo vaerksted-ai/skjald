@@ -54,6 +54,39 @@ pub struct NotificationPreferences {
 
     /// Minutes before meeting to show reminder (0 = disabled)
     pub meeting_reminder_minutes: Vec<u64>,
+
+    /// Show "<name> is written up" style notification when an import finishes while the
+    /// app is not in front (Settings > Notifications > Import finished).
+    #[serde(default = "default_true")]
+    pub show_import_finished: bool,
+
+    /// Desktop: keep firing calendar reminders while the main window is closed (the menu
+    /// bar icon keeps the app alive). Off: reminders only while the window is showing.
+    #[serde(default = "default_true")]
+    pub show_reminders_when_window_closed: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// The lead times Settings offers: Off, 5, 10 or 15 minutes.
+pub const REMINDER_LEAD_OPTIONS: [u64; 3] = [5, 10, 15];
+
+/// Minutes before a meeting to remind, or `None` when meeting reminders are off. Settings
+/// stores exactly one lead time; older files that stored several (`[15, 5]`) resolve to the
+/// shortest that is an offered option, so the choice the UI shows is the one that fires.
+pub fn reminder_lead_minutes(prefs: &NotificationPreferences) -> Option<u64> {
+    if !prefs.show_meeting_reminders {
+        return None;
+    }
+    prefs
+        .meeting_reminder_minutes
+        .iter()
+        .copied()
+        .filter(|m| REMINDER_LEAD_OPTIONS.contains(m))
+        .min()
+        .or(Some(REMINDER_LEAD_OPTIONS[0]))
 }
 
 impl Default for NotificationSettings {
@@ -80,7 +113,9 @@ impl Default for NotificationPreferences {
             show_transcription_complete: true,
             show_meeting_reminders: true,
             show_system_errors: true,
-            meeting_reminder_minutes: vec![15, 5], // 15 minutes and 5 minutes before
+            meeting_reminder_minutes: vec![5],
+            show_import_finished: true,
+            show_reminders_when_window_closed: true,
         }
     }
 }
@@ -265,5 +300,31 @@ pub fn merge_with_defaults(partial: NotificationSettings) -> NotificationSetting
         consent_given: partial.consent_given,
         manual_dnd_mode: partial.manual_dnd_mode,
         notification_preferences: partial.notification_preferences,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_lead_time_is_resolved_from_the_stored_list() {
+        let mut p = NotificationPreferences::default();
+        assert_eq!(reminder_lead_minutes(&p), Some(5));
+        p.meeting_reminder_minutes = vec![15, 5];
+        assert_eq!(reminder_lead_minutes(&p), Some(5));
+        p.meeting_reminder_minutes = vec![10];
+        assert_eq!(reminder_lead_minutes(&p), Some(10));
+        p.meeting_reminder_minutes = vec![];
+        assert_eq!(reminder_lead_minutes(&p), Some(5));
+        p.show_meeting_reminders = false;
+        assert_eq!(reminder_lead_minutes(&p), None);
+    }
+
+    #[test]
+    fn old_settings_files_load_with_the_new_switches_on() {
+        let json = r#"{"show_recording_paused":true,"show_recording_resumed":true,"show_transcription_complete":true,"show_meeting_reminders":true,"show_system_errors":true,"meeting_reminder_minutes":[15,5]}"#;
+        let p: NotificationPreferences = serde_json::from_str(json).unwrap();
+        assert!(p.show_import_finished && p.show_reminders_when_window_closed);
     }
 }

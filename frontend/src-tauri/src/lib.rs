@@ -738,6 +738,10 @@ pub fn run() {
             #[cfg(not(target_os = "ios"))]
             calendar_reminder::start(&_app.handle().clone());
 
+            // "Import finished" and "Recording paused by a call" notifications, raised from
+            // events other modules already emit.
+            notifications::events::listen(&_app.handle().clone());
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -780,6 +784,8 @@ pub fn run() {
             app_preferences::get_theme_preference,
             app_preferences::set_theme_preference,
             app_preferences::set_show_in_dock,
+            tray::get_menu_bar_icon,
+            tray::set_menu_bar_icon,
             app_preferences::set_always_show_hud,
             app_preferences::set_auto_detect_meetings,
             dictionary::commands::list_dictionary_terms,

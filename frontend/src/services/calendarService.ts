@@ -24,6 +24,11 @@ export interface UpcomingCalendarEvent {
   attendees: string[];
 }
 
+/** Tells the reminder scheduler (`lib/calendarReminders.ts`) the set of calendars changed. */
+function notifyCalendarChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('skjald:calendar-changed'));
+}
+
 export class CalendarService {
   async getStatus(): Promise<CalendarConnectionStatus | null> {
     return invoke<CalendarConnectionStatus | null>('api_get_calendar_connection_status');
@@ -36,11 +41,14 @@ export class CalendarService {
 
   /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */
   async connect(): Promise<string> {
-    return invoke<string>('api_connect_google_calendar');
+    const email = await invoke<string>('api_connect_google_calendar');
+    notifyCalendarChanged();
+    return email;
   }
 
   async disconnect(): Promise<void> {
-    return invoke<void>('api_disconnect_google_calendar');
+    await invoke<void>('api_disconnect_google_calendar');
+    notifyCalendarChanged();
   }
 }
 

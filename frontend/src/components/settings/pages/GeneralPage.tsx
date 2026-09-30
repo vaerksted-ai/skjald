@@ -18,6 +18,8 @@ import { useSettingsSummary } from '../useSettingsSummary';
 import { settingsDeviceName, settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
 import { useAnnounce } from '../useAnnounce';
+import { scheduleCalendarReminders } from '@/lib/calendarReminders';
+import { REMINDER_OPTIONS, reminderChoice, withReminderChoice, type ReminderChoice } from '@/lib/notificationPrefs';
 
 interface AppPreferences {
   launch_at_startup: boolean;
@@ -71,16 +73,19 @@ export function ThemeCard() {
 }
 
 /**
- * Settings > Notifications. "Meeting reminders" is one switch over two signals (calendar-time
- * reminders and in-app detection of Zoom, Meet and Teams windows) that both end in a one-tap
- * Record notification; it sets both together. "Write-up is ready" is the notification's own
- * preference (`show_transcription_complete`, which the core also applies to the outcome-ready
- * notification).
+ * Settings > Notifications (v5.1). "Meeting reminders" is Off / 5 / 10 / 15 minutes over two
+ * signals (calendar-time reminders and, on desktop, in-app detection of Zoom, Meet and Teams
+ * windows) that both end in a one-tap Record notification; Off turns both off, a minute
+ * count turns both on. The rest are the core's own preferences, which the notification code
+ * reads: "Write-up is ready" (`show_transcription_complete`, also the outcome notification),
+ * "Import finished", "Recording paused by a call" (iOS interruptions, `show_recording_paused`)
+ * and, on desktop, "when the window is closed" (`show_reminders_when_window_closed`).
  */
 export function NotificationCards() {
   const { device } = useSettingsNav();
   const { notificationSettings, loadPreferences, updateNotificationSettings } = useConfig();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
+  const desktop = settingsFeature('menuBar', device);
   const deviceName = settingsDeviceName(device);
 
   useEffect(() => {
@@ -97,66 +102,100 @@ export function NotificationCards() {
     };
   }, []);
 
-  const changeMeetingStarting = useCallback(
-    async (checked: boolean) => {
+  const changeReminder = useCallback(
+    async (choice: ReminderChoice) => {
       if (!notificationSettings || !appPreferences) return;
       const previous = appPreferences;
-      setAppPreferences({ ...appPreferences, auto_detect_meetings: checked });
+      const on = choice !== 'off';
+      // Turning reminders on from Off also turns detection on (as the old switch did);
+      // moving between minute counts leaves it as it is.
+      const wasOff = reminderChoice(notificationSettings.notification_preferences) === 'off';
+      const detect = on && (wasOff || appPreferences.auto_detect_meetings);
+      setAppPreferences({ ...appPreferences, auto_detect_meetings: detect });
       try {
         await Promise.all([
-          updateNotificationSettings({
-            ...notificationSettings,
-            notification_preferences: { ...notificationSettings.notification_preferences, show_meeting_reminders: checked },
-          }),
-          invoke('set_auto_detect_meetings', { enabled: checked }),
+          updateNotificationSettings(withReminderChoice(notificationSettings, choice)),
+          invoke('set_auto_detect_meetings', { enabled: detect }),
         ]);
-        Analytics.trackSettingsChanged('meeting_reminders', checked.toString()).catch(() => {});
+        Analytics.trackSettingsChanged('meeting_reminders', choice).catch(() => {});
+        // iPhone and iPad: the reminders are local notifications scheduled ahead, so the new
+        // lead time (or Off) has to be applied to the ones already pending.
+        if (!desktop) void scheduleCalendarReminders().catch(() => {});
       } catch (error) {
         setAppPreferences(previous);
         failed('the reminder', error);
       }
     },
-    [notificationSettings, appPreferences, updateNotificationSettings],
+    [notificationSettings, appPreferences, updateNotificationSettings, desktop],
   );
 
-  const changeOutcomeReady = useCallback(
-    async (checked: boolean) => {
+  const changePreference = useCallback(
+    async (
+      key: 'show_transcription_complete' | 'show_import_finished' | 'show_recording_paused' | 'show_reminders_when_window_closed',
+      checked: boolean,
+    ) => {
       if (!notificationSettings) return;
       try {
         await updateNotificationSettings({
           ...notificationSettings,
-          notification_preferences: { ...notificationSettings.notification_preferences, show_transcription_complete: checked },
+          notification_preferences: { ...notificationSettings.notification_preferences, [key]: checked },
         });
-        Analytics.trackSettingsChanged('outcome_ready_notification', checked.toString()).catch(() => {});
+        Analytics.trackSettingsChanged(`notification_${key}`, checked.toString()).catch(() => {});
       } catch (error) {
-        failed('the outcome notification', error);
+        failed('the notification', error);
       }
     },
     [notificationSettings, updateNotificationSettings],
   );
 
+  const prefs = notificationSettings?.notification_preferences;
   return (
-    <>
-      <SettingsCard>
-        <SwitchRow
-          title="Meeting reminders"
-          description={`A prompt to record when a calendar event or a call is about to start. Detection stays on this ${deviceName}.`}
-          checked={
-            (notificationSettings?.notification_preferences.show_meeting_reminders ?? false) ||
-            (appPreferences?.auto_detect_meetings ?? false)
-          }
-          onCheckedChange={changeMeetingStarting}
+    <SettingsCard>
+      <div className="py-[15px]">
+        <div className="text-row-title text-fg">Meeting reminders</div>
+        <div className="mb-3 mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]">
+          Before a calendar meeting, with a Record button. Detection stays on this {deviceName}.
+        </div>
+        <SegmentedControl
+          label="Meeting reminders"
+          options={REMINDER_OPTIONS}
+          value={prefs ? reminderChoice(prefs) : undefined}
+          onValueChange={changeReminder}
           disabled={!notificationSettings || !appPreferences}
         />
+      </div>
+      <SwitchRow
+        title="Write-up is ready"
+        description="With Open and Send buttons."
+        checked={prefs?.show_transcription_complete ?? false}
+        onCheckedChange={(checked) => void changePreference('show_transcription_complete', checked)}
+        disabled={!notificationSettings}
+      />
+      <SwitchRow
+        title="Import finished"
+        checked={prefs?.show_import_finished ?? true}
+        onCheckedChange={(checked) => void changePreference('show_import_finished', checked)}
+        disabled={!notificationSettings}
+      />
+      {!desktop && (
         <SwitchRow
-          title="Write-up is ready"
-          description="With Open and Send buttons."
-          checked={notificationSettings?.notification_preferences.show_transcription_complete ?? false}
-          onCheckedChange={changeOutcomeReady}
+          title="Recording paused by a call"
+          description="So you can resume it."
+          checked={prefs?.show_recording_paused ?? true}
+          onCheckedChange={(checked) => void changePreference('show_recording_paused', checked)}
           disabled={!notificationSettings}
         />
-      </SettingsCard>
-    </>
+      )}
+      {desktop && (
+        <SwitchRow
+          title={`On ${deviceName}, when the window is closed`}
+          description={device === 'mac' ? 'Reminders come from the menu bar icon.' : 'Reminders come from the tray icon.'}
+          checked={prefs?.show_reminders_when_window_closed ?? true}
+          onCheckedChange={(checked) => void changePreference('show_reminders_when_window_closed', checked)}
+          disabled={!notificationSettings}
+        />
+      )}
+    </SettingsCard>
   );
 }
 
@@ -234,6 +273,27 @@ export function GeneralPage() {
   };
 
   const mac = platform === 'macos';
+
+  // Mac only: the menu bar icon (the core's `get/set_menu_bar_icon`; it refuses Off while the
+  // Dock icon is also off, so the app stays reachable).
+  const [menuBarIcon, setMenuBarIcon] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!mac) return;
+    invoke<boolean>('get_menu_bar_icon')
+      .then(setMenuBarIcon)
+      .catch((error) => console.error('Failed to load the menu bar icon setting:', error));
+  }, [mac]);
+  const changeMenuBarIcon = async (checked: boolean) => {
+    const previous = menuBarIcon;
+    setMenuBarIcon(checked);
+    try {
+      await invoke('set_menu_bar_icon', { enabled: checked });
+      Analytics.trackSettingsChanged('menu_bar_icon', checked.toString()).catch(() => {});
+    } catch (error) {
+      setMenuBarIcon(previous);
+      failed('the menu bar icon', error);
+    }
+  };
   return (
     <>
       <ThemeCard />
@@ -264,6 +324,15 @@ export function GeneralPage() {
             onCheckedChange={changeShowInDock}
             disabled={!appPreferences}
           />
+          {mac && (
+            <SwitchRow
+              title="Menu bar icon"
+              description="The ring in the menu bar. While recording it shows a dot, and a click stops the recording."
+              checked={menuBarIcon ?? true}
+              onCheckedChange={changeMenuBarIcon}
+              disabled={menuBarIcon === null}
+            />
+          )}
         </SettingsCard>
       )}
     </>

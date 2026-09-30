@@ -36,6 +36,10 @@ export interface NotificationSettings {
     show_meeting_reminders: boolean;
     show_system_errors: boolean;
     meeting_reminder_minutes: number[];
+    /** "Import finished" (core default on; absent in files saved before v5.1). */
+    show_import_finished?: boolean;
+    /** Desktop: keep reminding while the main window is closed. */
+    show_reminders_when_window_closed?: boolean;
   };
 }
 
