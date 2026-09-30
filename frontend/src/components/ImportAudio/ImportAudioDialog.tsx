@@ -109,11 +109,11 @@ export function ImportAudioDialog({
   const handleImportComplete = useCallback((result: ImportResult) => {
     toast.success(`Import complete. ${result.segments_count} segments created.`);
 
-    // Refresh meetings list then navigate to the imported meeting
+    // Refresh the list, then on to Processing, which writes the outcome (Settings > auto-summary on Mac)
     refetchMeetings();
     onComplete?.();
     onOpenChange(false);
-    router.push(`/meeting-details?id=${result.meeting_id}`);
+    router.push(`/processing?id=${encodeURIComponent(result.meeting_id)}`);
   }, [router, refetchMeetings, onComplete, onOpenChange]);
 
   const handleImportError = useCallback((error: string) => {
