@@ -2,7 +2,7 @@
 
 import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-/** Settings › Connections › Webhooks and local API (Destinations before v4). */
+/** Settings › Where outcomes go (the route kept from before v5). */
 export default function Page() {
-  return <SettingsRouter initial="webhooks" />;
+  return <SettingsRouter initial="destinations" />;
 }

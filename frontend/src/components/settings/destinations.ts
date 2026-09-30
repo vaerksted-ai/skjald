@@ -88,12 +88,6 @@ export function maskinDescription(d: Destination | null): string {
   return failure ? `${line} ${failure[0].toUpperCase()}${failure.slice(1)}.` : line;
 }
 
-/** "2 webhooks · local API on": the Connections row that leads to the sub-page. */
-export function developerSummary(webhookCount: number, localApiOn: boolean): string {
-  const webhooks = `${webhookCount} ${webhookCount === 1 ? 'webhook' : 'webhooks'}`;
-  return `${webhooks} · local API ${localApiOn ? 'on' : 'off'}`;
-}
-
 /** The local API's address, always loopback. */
 export function localApiAddress(port: number): string {
   return `http://127.0.0.1:${port}`;

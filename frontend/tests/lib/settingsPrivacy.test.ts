@@ -1,24 +1,30 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  DELETE_EVERYTHING_PHRASE,
   ERASE_NO_MATCH,
   applyLabel,
   auditSentence,
   auditTime,
   canApplyErasure,
+  deleteEverythingBody,
   erasureConfirmCopy,
   erasureCounts,
   erasureModes,
   heldSentence,
   outcomeModelLabel,
+  phraseMatches,
+  privacyStatusLine,
   processingRecordRows,
   progressFraction,
   receiptSentence,
   receiptSkippedLine,
   searchResultLine,
+  settingsPromiseLine,
   storageSentence,
   transcriptionLabel,
   usesCloudWords,
+  wipeSummary,
 } from '../../src/components/settings/privacy';
 import type {
   AuditEvent,
@@ -73,31 +79,31 @@ function receipt(over: Partial<ErasureReceipt>): ErasureReceipt {
 
 describe('the search result line', () => {
   test('is built from the response, in the design order', () => {
-    expect(searchResultLine(SIX)).toBe('Bergman · 6 sessions · 41 lines · 1 voice print');
+    expect(searchResultLine(SIX)).toBe('Bergman · 6 meetings · 41 lines · 1 voice print');
   });
 
   test('singular and plural', () => {
-    expect(searchResultLine(search([match('a', 1)], 2))).toBe('Bergman · 1 session · 1 line · 2 voice prints');
+    expect(searchResultLine(search([match('a', 1)], 2))).toBe('Bergman · 1 meeting · 1 line · 2 voice prints');
   });
 
   test('says no one appears when nothing was found', () => {
     expect(searchResultLine(search([], 0))).toBe(ERASE_NO_MATCH);
   });
 
-  test('a voice print with no session is still a finding', () => {
-    expect(searchResultLine(search([], 1))).toBe('Bergman · no sessions · 0 lines · 1 voice print');
+  test('a voice print with no meeting is still a finding', () => {
+    expect(searchResultLine(search([], 1))).toBe('Bergman · no meetings · 0 lines · 1 voice print');
   });
 
-  test('mentions outside sessions are counted when there are any', () => {
+  test('mentions outside meetings are counted when there are any', () => {
     expect(searchResultLine(search([match('a', 2)], 0, 3))).toBe(
-      'Bergman · 1 session · 2 lines · 0 voice prints · 3 other records',
+      'Bergman · 1 meeting · 2 lines · 0 voice prints · 3 other records',
     );
-    expect(searchResultLine(search([], 0, 1))).toBe('Bergman · no sessions · 0 lines · 0 voice prints · 1 other record');
+    expect(searchResultLine(search([], 0, 1))).toBe('Bergman · no meetings · 0 lines · 0 voice prints · 1 other record');
   });
 });
 
 describe('what an erasure acts on', () => {
-  test('leaves the sessions on hold out of the counts', () => {
+  test('leaves the meetings on hold out of the counts', () => {
     expect(erasureCounts(SIX)).toEqual({ matched: 6, sessions: 5, lines: 36, held: 1, voicePrints: 1, otherRecords: 0 });
   });
 
@@ -107,10 +113,10 @@ describe('what an erasure acts on', () => {
 
   test('the button says what will happen, with the real numbers', () => {
     const counts = erasureCounts(SIX);
-    expect(applyLabel('replace', counts)).toBe('Replace the name');
-    expect(applyLabel('removeLines', counts)).toBe('Remove 36 lines');
-    expect(applyLabel('deleteSessions', counts)).toBe('Delete 5 sessions');
-    expect(applyLabel('deleteSessions', erasureCounts(search([match('a', 1)])))).toBe('Delete 1 session');
+    expect(applyLabel('replace', counts)).toBe('Replace the name in 5 meetings');
+    expect(applyLabel('removeLines', counts)).toBe('Remove their lines from 5 meetings');
+    expect(applyLabel('deleteSessions', counts)).toBe('Delete 5 meetings');
+    expect(applyLabel('deleteSessions', erasureCounts(search([match('a', 1)])))).toBe('Delete 1 meeting');
   });
 
   test('needs a session, a voice print or another record to act on', () => {
@@ -126,24 +132,24 @@ describe('the three modes', () => {
   test('are the design order and copy, and count the real matches', () => {
     const modes = erasureModes(6);
     expect(modes.map((m) => m.mode)).toEqual(['replace', 'removeLines', 'deleteSessions']);
-    expect(modes.map((m) => m.label)).toEqual(['Replace the name', 'Remove their lines', 'Remove whole sessions']);
-    expect(modes[1].description).toBe('Everything they said leaves the transcript and the outcome is rewritten.');
-    expect(modes[2].description).toBe('All 6 sessions they appear in are deleted, recordings included.');
+    expect(modes.map((m) => m.label)).toEqual(['Replace the name', 'Remove their lines', 'Remove whole meetings']);
+    expect(modes[1].description).toBe('Everything they said leaves the transcripts and the outcomes are rewritten.');
+    expect(modes[2].description).toBe('All 6 meetings they appear in are deleted, recordings included.');
   });
 
-  test('one session and no session read properly', () => {
-    expect(erasureModes(1)[2].description).toBe('The session they appear in is deleted, recordings included.');
-    expect(erasureModes(0)[2].description).toBe('Every session they appear in is deleted, recordings included.');
+  test('one meeting and no meeting read properly', () => {
+    expect(erasureModes(1)[2].description).toBe('The meeting they appear in is deleted, recordings included.');
+    expect(erasureModes(0)[2].description).toBe('Every meeting they appear in is deleted, recordings included.');
   });
 });
 
 describe('the held sentence', () => {
-  test('counts the sessions on hold', () => {
+  test('counts the meetings on hold', () => {
     expect(heldSentence(1)).toBe(
-      '1 session on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.',
+      '1 meeting on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.',
     );
     expect(heldSentence(2)).toBe(
-      '2 sessions on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.',
+      '2 meetings on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.',
     );
   });
 
@@ -157,38 +163,38 @@ describe('the confirmation', () => {
 
   test('deleting says what goes and that it cannot be undone', () => {
     const copy = erasureConfirmCopy('deleteSessions', 'Bergman', counts);
-    expect(copy.heading).toBe('Delete 5 sessions?');
-    expect(copy.confirmLabel).toBe('Delete 5 sessions');
-    expect(copy.body).toContain('The 5 sessions Bergman appears in, with recordings, transcripts and outcomes, are deleted.');
+    expect(copy.heading).toBe('Delete 5 meetings?');
+    expect(copy.confirmLabel).toBe('Delete 5 meetings');
+    expect(copy.body).toContain('The 5 meetings Bergman appears in, with recordings, transcripts and outcomes, are deleted.');
     expect(copy.body).toContain('1 voice print is deleted.');
-    expect(copy.body).toContain('1 session on hold is skipped.');
+    expect(copy.body).toContain('1 meeting on hold is skipped.');
     expect(copy.body).toContain('This cannot be undone.');
   });
 
-  test('removing lines names the lines and the sessions', () => {
+  test('removing lines names the lines and the meetings', () => {
     const copy = erasureConfirmCopy('removeLines', 'Bergman', counts);
     expect(copy.heading).toBe('Remove 36 lines?');
-    expect(copy.body).toContain('Everything Bergman said in 5 sessions leaves the transcripts');
+    expect(copy.body).toContain('Everything Bergman said in 5 meetings leaves the transcripts');
   });
 
   test('replacing says what the name becomes', () => {
     const copy = erasureConfirmCopy('replace', 'Bergman', erasureCounts(search([match('a', 1)], 0)));
     expect(copy.heading).toBe('Replace the name?');
-    expect(copy.body).toBe('Bergman becomes a neutral speaker in 1 session. This cannot be undone.');
+    expect(copy.body).toBe('Bergman becomes a neutral speaker in 1 meeting. This cannot be undone.');
   });
 });
 
 describe('the receipt sentence', () => {
   test('replace: the prototype sentence', () => {
-    expect(receiptSentence(receipt({}))).toBe('Name replaced with a neutral speaker in 5 sessions; voice print deleted.');
+    expect(receiptSentence(receipt({}))).toBe('Name replaced with a neutral speaker in 5 meetings; voice print deleted.');
   });
 
-  test('replace with no voice print, and with one session', () => {
+  test('replace with no voice print, and with one meeting', () => {
     expect(receiptSentence(receipt({ sessionsActed: 1, voicePrintsDeleted: 0 }))).toBe(
-      'Name replaced with a neutral speaker in 1 session.',
+      'Name replaced with a neutral speaker in 1 meeting.',
     );
     expect(receiptSentence(receipt({ sessionsActed: 3, voicePrintsDeleted: 2 }))).toBe(
-      'Name replaced with a neutral speaker in 3 sessions; 2 voice prints deleted.',
+      'Name replaced with a neutral speaker in 3 meetings; 2 voice prints deleted.',
     );
   });
 
@@ -197,43 +203,43 @@ describe('the receipt sentence', () => {
     expect(receiptSentence(receipt({ sessionsActed: 0, voicePrintsDeleted: 0 }))).toBe('Nothing was changed.');
   });
 
-  test('remove lines counts lines, sessions and the outcomes queued', () => {
+  test('remove lines counts lines, meetings and the outcomes queued', () => {
     expect(
       receiptSentence(receipt({ mode: 'removeLines', linesRemoved: 36, outcomesQueued: 5, voicePrintsDeleted: 0 })),
-    ).toBe('36 lines removed from 5 sessions; 5 outcomes queued for rewriting.');
+    ).toBe('36 lines removed from 5 meetings; 5 outcomes queued for rewriting.');
     expect(
       receiptSentence(receipt({ mode: 'removeLines', linesRemoved: 1, sessionsActed: 1, outcomesQueued: 1, voicePrintsDeleted: 0 })),
-    ).toBe('1 line removed from 1 session; 1 outcome queued for rewriting.');
+    ).toBe('1 line removed from 1 meeting; 1 outcome queued for rewriting.');
   });
 
   test('remove lines without outcomes says nothing of outcomes, and mentions a voice print apart', () => {
     expect(receiptSentence(receipt({ mode: 'removeLines', linesRemoved: 4 }))).toBe(
-      '4 lines removed from 5 sessions. Voice print deleted.',
+      '4 lines removed from 5 meetings. Voice print deleted.',
     );
   });
 
-  test('delete sessions', () => {
+  test('delete meetings', () => {
     expect(receiptSentence(receipt({ mode: 'deleteSessions', voicePrintsDeleted: 0 }))).toBe(
-      '5 sessions and their recordings deleted.',
+      '5 meetings and their recordings deleted.',
     );
     expect(receiptSentence(receipt({ mode: 'deleteSessions', sessionsActed: 1, voicePrintsDeleted: 0 }))).toBe(
-      '1 session and its recording deleted.',
+      '1 meeting and its recording deleted.',
     );
   });
 
   test('sessions skipped on hold are added, singular and plural', () => {
     const one = [{ meetingId: 'h', title: 'Kunde' }];
     expect(receiptSentence(receipt({ mode: 'deleteSessions', voicePrintsDeleted: 0, skippedHeld: one }))).toBe(
-      '5 sessions and their recordings deleted. 1 session skipped — on legal hold.',
+      '5 meetings and their recordings deleted. 1 meeting skipped — on legal hold.',
     );
     expect(
       receiptSentence(receipt({ mode: 'deleteSessions', voicePrintsDeleted: 0, skippedHeld: [...one, ...one] })),
-    ).toContain('2 sessions skipped — on legal hold.');
+    ).toContain('2 meetings skipped — on legal hold.');
   });
 
   test('outcomes that could not be rewritten are said plainly', () => {
     expect(receiptSentence(receipt({ mode: 'removeLines', linesRemoved: 9, outcomesBlanked: 2, voicePrintsDeleted: 0 }))).toBe(
-      '9 lines removed from 5 sessions. 2 outcomes could not be rewritten and were cleared.',
+      '9 lines removed from 5 meetings. 2 outcomes could not be rewritten and were cleared.',
     );
     expect(receiptSentence(receipt({ mode: 'removeLines', linesRemoved: 9, outcomesBlanked: 1, voicePrintsDeleted: 0 }))).toContain(
       '1 outcome could not be rewritten and was cleared.',
@@ -244,7 +250,7 @@ describe('the receipt sentence', () => {
     expect(
       receiptSentence(receipt({ voicePrintsDeleted: 0, otherRecordsScrubbed: 3, complete: false })),
     ).toBe(
-      'Name replaced with a neutral speaker in 5 sessions. 3 other records outside sessions cleaned. Not finished: run the request again to finish it.',
+      'Name replaced with a neutral speaker in 5 meetings. 3 other records outside meetings cleaned. Not finished: run the request again to finish it.',
     );
   });
 
@@ -252,11 +258,11 @@ describe('the receipt sentence', () => {
     const sentence = receiptSentence(
       receipt({ mode: 'deleteSessions', sessionsActed: 5, voicePrintsDeleted: 0, skippedHeld: [{ meetingId: 'h', title: 'Kunde' }] }),
     );
-    expect(sentence).toContain('5 sessions');
-    expect(sentence).toContain('1 session skipped');
+    expect(sentence).toContain('5 meetings');
+    expect(sentence).toContain('1 meeting skipped');
   });
 
-  test('a receipt lists the held sessions by title', () => {
+  test('a receipt lists the held meetings by title', () => {
     expect(receiptSkippedLine(receipt({}))).toBeNull();
     expect(
       receiptSkippedLine(
@@ -494,5 +500,118 @@ describe('the audit trail times', () => {
   test('are the clock time on the first event day and carry the date on another', () => {
     expect(auditTime('2026-09-30T14:02:00', '2026-09-30T13:00:00')).toBe('14:02');
     expect(auditTime('2026-10-01T09:05:00', '2026-09-30T13:00:00')).toBe('1 Oct 09:05');
+  });
+});
+
+describe('the erasure button with nothing to act on', () => {
+  test('a voice print alone is cleaned up, not "Replace the name in 0 meetings"', () => {
+    const counts = erasureCounts(search([], 1));
+    expect(applyLabel('replace', counts)).toBe('Clean up the other records');
+    expect(applyLabel('deleteSessions', counts)).toBe('Clean up the other records');
+  });
+
+  test('one meeting is singular', () => {
+    const counts = erasureCounts(search([match('a', 3)]));
+    expect(applyLabel('replace', counts)).toBe('Replace the name in 1 meeting');
+    expect(applyLabel('removeLines', counts)).toBe('Remove their lines from 1 meeting');
+  });
+});
+
+describe('the privacy status line', () => {
+  const input = { sessions: 137, audioBytes: 3 * 1024 ** 3, deviceWord: 'phone' };
+
+  test('on-device processing says nothing leaves unless it is sent', () => {
+    expect(privacyStatusLine({ ...input, record: record() })).toEqual({
+      text: '137 meetings, 3.0 GB of audio, all on this phone. Nothing leaves it unless you send it.',
+      leaves: false,
+    });
+  });
+
+  test('says nothing about where the data goes until the record has been read', () => {
+    expect(privacyStatusLine({ ...input, record: null }).text).toBe('137 meetings, 3.0 GB of audio, all on this phone.');
+  });
+
+  test('a cloud outcome model is named and turns the card pink', () => {
+    const cloud = record({ outcome: { provider: 'claude', model: 'sonnet', onDevice: false, sendsTranscriptOffDevice: true } });
+    const line = privacyStatusLine({ ...input, record: cloud });
+    expect(line.text).toContain('The transcript text goes to Claude to write outcomes. The audio stays here.');
+    expect(line.leaves).toBe(true);
+  });
+
+  test('a cloud transcription service gets the audio and says so', () => {
+    const cloud = record({ transcription: { engine: 'deepgram', model: 'nova', onDevice: false } });
+    expect(privacyStatusLine({ ...input, record: cloud }).text).toContain('The audio goes to Deepgram to be transcribed.');
+  });
+
+  test('an empty device and no audio kept read plainly', () => {
+    expect(privacyStatusLine({ ...input, sessions: 0, record: record() }).text).toBe(
+      'Nothing is recorded yet. Nothing leaves it unless you send it.',
+    );
+    expect(privacyStatusLine({ ...input, audioBytes: 0, record: record() }).text).toStartWith(
+      '137 meetings, no audio kept, all on this phone.',
+    );
+  });
+});
+
+describe("Settings' footer promise", () => {
+  test("is the prototype's line when the outcome model is on the device and Cloud is on", () => {
+    expect(settingsPromiseLine(record(), 'phone', true)).toBe('Audio never leaves the phone. Cloud only syncs the text.');
+  });
+
+  test('drops the Cloud sentence while Skjald Cloud is off', () => {
+    expect(settingsPromiseLine(record(), 'Mac', false)).toBe('Audio never leaves the Mac.');
+  });
+
+  test('says which text leaves when a cloud outcome model is chosen', () => {
+    const cloud = record({ outcome: { provider: 'openai', model: 'gpt', onDevice: false, sendsTranscriptOffDevice: true } });
+    const line = settingsPromiseLine(cloud, 'Mac', true);
+    expect(line).toBe('The transcript text goes to OpenAI to write outcomes. The audio stays here.');
+    expect(line).not.toContain('never leaves');
+  });
+
+  test('makes no promise before the record is known', () => {
+    expect(settingsPromiseLine(null, 'phone', true)).toBeNull();
+  });
+});
+
+describe('Delete everything', () => {
+  test('needs the phrase, typed out, and forgives case and outer spaces only', () => {
+    expect(DELETE_EVERYTHING_PHRASE).toBe('delete everything');
+    expect(phraseMatches('delete everything')).toBe(true);
+    expect(phraseMatches('  Delete Everything ')).toBe(true);
+    expect(phraseMatches('')).toBe(false);
+    expect(phraseMatches('delete')).toBe(false);
+    expect(phraseMatches('delete everything now')).toBe(false);
+  });
+
+  test('the first confirmation says what goes, what stays, and that it cannot be undone', () => {
+    const body = deleteEverythingBody('phone');
+    expect(body).toContain('on this phone is deleted');
+    expect(body).toContain('Meetings on legal hold are kept.');
+    expect(body).toContain('Settings, destinations and the receipts of removal requests stay.');
+    expect(body).toContain('This cannot be undone.');
+  });
+
+  const report = {
+    sessionsDeleted: 12,
+    sessionsHeld: 0,
+    foldersLeft: 0,
+    vocabularyDeleted: 0,
+    dictationsDeleted: 0,
+    voicesDeleted: 0,
+  };
+
+  test('the summary counts what was deleted and skips nothing silently', () => {
+    expect(wipeSummary(report)).toBe('12 meetings deleted with their recordings.');
+    expect(wipeSummary({ ...report, vocabularyDeleted: 5, dictationsDeleted: 2, voicesDeleted: 3 })).toBe(
+      '12 meetings deleted with their recordings. 10 other records deleted: saved words, dictations and voices.',
+    );
+    expect(wipeSummary({ ...report, sessionsHeld: 2, foldersLeft: 1 })).toBe(
+      '12 meetings deleted with their recordings. 2 meetings on legal hold were kept. 1 folder could not be emptied and is still on disk.',
+    );
+  });
+
+  test('an empty device says so', () => {
+    expect(wipeSummary({ ...report, sessionsDeleted: 0 })).toBe('There were no meetings to delete.');
   });
 });

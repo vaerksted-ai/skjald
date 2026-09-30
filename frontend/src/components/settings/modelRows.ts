@@ -165,14 +165,6 @@ export function parakeetDisplayName(model: string): string {
   return `Parakeet ${parakeetFriendlyName(model)}`;
 }
 
-/** The transcription model's name, from the saved config. Empty when none is chosen. */
-export function transcriptionModelName(provider: string, model: string): string {
-  if (!model) return '';
-  if (provider === 'localWhisper') return whisperDisplayName(model);
-  if (provider === 'parakeet') return parakeetDisplayName(model);
-  return model;
-}
-
 /* ------------------------------------------------------------- Outcome model */
 
 export type OutcomeProvider = 'builtin-ai' | 'ollama' | 'claude' | 'groq' | 'openai' | 'openrouter' | 'custom-openai';
@@ -264,28 +256,4 @@ export function providerDescription(provider: OutcomeProvider, deviceName: strin
     default:
       return `Runs at ${OUTCOME_PROVIDER_LABELS[provider]}, with your own key.`;
   }
-}
-
-/**
- * The Transcription page's Models row: "Whisper Large V3 · gemma3:1b · on this Mac", or, when the
- * outcome model is a cloud one, "Whisper Large V3 · OpenAI · transcription on this Mac".
- */
-export function modelsSummaryLine({
-  transcription,
-  outcomeModel,
-  outcomeProvider,
-  recipient,
-  deviceName,
-}: {
-  transcription: string;
-  outcomeModel: string;
-  outcomeProvider: OutcomeProvider;
-  recipient: string | null;
-  deviceName: string;
-}): string {
-  if (recipient) {
-    const who = outcomeModel || OUTCOME_PROVIDER_LABELS[outcomeProvider];
-    return [transcription, who, `transcription on this ${deviceName}`].filter(Boolean).join(' · ');
-  }
-  return [transcription, outcomeModel, `on this ${deviceName}`].filter(Boolean).join(' · ');
 }

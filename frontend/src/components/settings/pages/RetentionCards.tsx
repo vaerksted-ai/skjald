@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import type { TimelineSession } from '@/lib/timeline';
 import { sessionService, type RetentionPeriod } from '@/services/sessionService';
-import { ButtonRow, ChipsRow, SettingsCard, SwitchRow, ValueRow } from '../rows';
+import { ButtonRow, RowButton, SegmentedControl, SettingsCard, SettingsEyebrow, SettingsNote, SwitchRow, ValueRow } from '../rows';
 import {
   FREE_UP_BODY,
   FREE_UP_HEADING,
@@ -16,7 +16,7 @@ import {
   holdDescription,
   impactHeading,
   nextLine,
-  parseRetentionPeriod,
+  textScheduleNotice,
   storageLine,
   type RetentionImpact,
   type RetentionView,
@@ -36,13 +36,13 @@ function message(e: unknown): string {
 }
 
 /**
- * Privacy & data > "Keep & delete" and "On hold · never auto-deleted" (design rows in
- * PrivacyPage). A schedule applies at once, so a shorter one first asks what it would delete
+ * Privacy > "Keep recordings for" (the segmented control: audio only, README), `after` (the rows
+ * PrivacyPage puts under it), the recordings rows and "On hold · never auto-deleted". A schedule applies at once, so a shorter one first asks what it would delete
  * (`api_preview_retention`) and waits for a yes. The hold list is the backend's: held sessions,
  * then the next few due for deletion, each with its own Hold button; "Hold a session" reaches
  * every other session.
  */
-export function RetentionCards() {
+export function RetentionCards({ after }: { after?: React.ReactNode }) {
   const [view, setView] = useState<RetentionView | null>(null);
   const [storage, setStorage] = useState<StorageView | null>(null);
   const [sessions, setSessions] = useState<TimelineSession[]>([]);
@@ -93,28 +93,38 @@ export function RetentionCards() {
   const { settings } = view;
   const candidates = holdCandidates(sessions, view.holds);
 
+  const transcriptsKept = settings.text === 'keep';
+
   return (
     <>
-      <SettingsCard title="Keep & delete" description="Skjald forgets on the schedule you set.">
-        <ChipsRow
-          title="Delete audio after"
+      <div className="mb-6">
+        <SettingsEyebrow className="pt-1">Keep recordings for</SettingsEyebrow>
+        <SegmentedControl
+          label="Keep recordings for"
           options={RETENTION_OPTIONS}
           value={settings.audio}
-          onValueChange={(value) => {
-            const audio = parseRetentionPeriod(value);
-            if (audio) void choose({ audio });
-          }}
+          onValueChange={(audio) => void choose({ audio })}
         />
-        <ChipsRow
-          title="Delete text after"
-          options={RETENTION_OPTIONS}
-          value={settings.text}
-          onValueChange={(value) => {
-            const text = parseRetentionPeriod(value);
-            if (text) void choose({ text });
-          }}
-        />
-        <ValueRow title="Next" description={nextLine({ ...settings, nextCount: view.nextCount, nextDate: view.nextDate })} />
+        {transcriptsKept ? (
+          <SettingsNote>Transcripts and outcomes stay. Only the audio is deleted.</SettingsNote>
+        ) : (
+          // An older build could delete transcripts too. There is no control for it now, so say
+          // it plainly and offer the way back to the prototype's rule.
+          <div className="mt-3 flex items-start gap-3">
+            <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-pink [text-wrap:pretty]">
+              {textScheduleNotice(settings.text)}
+            </p>
+            <RowButton onClick={() => void apply({ text: 'keep' })}>Keep transcripts</RowButton>
+          </div>
+        )}
+        <SettingsNote className="mt-2">
+          {nextLine({ ...settings, nextCount: view.nextCount, nextDate: view.nextDate })}
+        </SettingsNote>
+      </div>
+
+      {after}
+
+      <SettingsCard title="Recordings">
         <SwitchRow
           title="Delete audio after the outcome"
           description="Keeps the text, drops the recording."

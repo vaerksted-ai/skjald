@@ -5,15 +5,15 @@ import { useRouter } from 'next/navigation';
 import { DeskSettings } from '@/components/desk/DeskSettings';
 import { IosSettingsScreen } from '@/components/ios/IosSettingsScreen';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
-import { DEFAULT_SETTINGS_KEY, resolveSettingsKey, type SettingsKey } from './model';
+import { DEFAULT_SETTINGS_KEY, SETTINGS_FLAGS, isSettingsPageAvailable, resolveSettingsKey, type SettingsKey } from './model';
 import { SettingsNavProvider, useSettingsDevice } from './nav';
 import { PlanProvider } from './plan/PlanProvider';
 
 /**
  * Settings for every device: one model (./model), one set of pages
- * (./pages), two layouts. iPhone shows the list of groups and pushes a page
- * over it (IosSettingsScreen); iPad and Mac put the six groups beside the page
- * in the detail pane (DeskSettings).
+ * (./pages), two layouts. iPhone shows the sheet of rows and pushes a page
+ * over it (IosSettingsScreen); iPad and Mac put the rows beside the page
+ * in the detail pane (DeskSettings). One level: a row is a page (Announce is a switch).
  *
  * `initial` is the page a route asks for: none opens the list on iPhone and
  * the default page elsewhere. Navigation inside Settings is state, not routes,
@@ -23,6 +23,9 @@ import { PlanProvider } from './plan/PlanProvider';
  * The plan and the Skjald Cloud paywall live here (PlanProvider), inert while the
  * Cloud flag is off. A cloud-only entry point outside Settings would need the
  * provider moved up to the app shell; there is none yet.
+ *
+ * A page the device does not offer (Developer on iOS) is not shown: the phone gets the sheet,
+ * the desk its default page.
  */
 export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
   const router = useRouter();
@@ -39,14 +42,15 @@ export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
   }, [router]);
 
   const nav = useMemo(() => ({ device, open: setPage }), [device]);
+  const shown = page && isSettingsPageAvailable(page, SETTINGS_FLAGS, device) ? page : null;
 
   return (
     <SettingsNavProvider value={nav}>
       <PlanProvider>
         {phone ? (
-          <IosSettingsScreen page={page} onOpen={setPage} onClose={close} device={device} />
+          <IosSettingsScreen page={shown} onOpen={setPage} onClose={close} device={device} />
         ) : (
-          <DeskSettings page={page ?? DEFAULT_SETTINGS_KEY} onOpen={setPage} onClose={close} device={device} />
+          <DeskSettings page={shown ?? DEFAULT_SETTINGS_KEY} onOpen={setPage} onClose={close} device={device} />
         )}
       </PlanProvider>
     </SettingsNavProvider>

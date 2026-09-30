@@ -90,6 +90,34 @@ export interface AuditEvent {
   detail: Record<string, unknown>;
 }
 
+/** What `api_delete_everything` did. Nothing is skipped silently: held sessions and leftovers are counted. */
+export interface WipeReport {
+  sessionsDeleted: number;
+  /** Sessions on legal hold, kept. */
+  sessionsHeld: number;
+  /** Session folders still on disk (outside the recordings folders, or holding files Skjald did not write). */
+  foldersLeft: number;
+  vocabularyDeleted: number;
+  dictationsDeleted: number;
+  voicesDeleted: number;
+}
+
+/** Subscribes to a progress event; the returned function unsubscribes, even before the subscription resolved. */
+function subscribe(event: string, handler: (progress: ErasureProgress) => void): () => void {
+  let off: (() => void) | null = null;
+  let cancelled = false;
+  listen<ErasureProgress>(event, (e) => handler(e.payload))
+    .then((unlisten) => {
+      if (cancelled) unlisten();
+      else off = unlisten;
+    })
+    .catch(() => console.warn(`[privacy] could not listen for ${event}`));
+  return () => {
+    cancelled = true;
+    off?.();
+  };
+}
+
 export const privacyService = {
   searchErasure: (query: string): Promise<ErasureSearch> => invoke('api_erasure_search', { query }),
 
@@ -99,20 +127,16 @@ export const privacyService = {
   listErasureReceipts: (): Promise<ErasureReceipt[]> => invoke('api_list_erasure_receipts'),
 
   /** Subscribes to `erasure-progress`; the returned function unsubscribes, even before the subscription resolved. */
-  onErasureProgress(handler: (progress: ErasureProgress) => void): () => void {
-    let off: (() => void) | null = null;
-    let cancelled = false;
-    listen<ErasureProgress>('erasure-progress', (event) => handler(event.payload))
-      .then((unlisten) => {
-        if (cancelled) unlisten();
-        else off = unlisten;
-      })
-      .catch(() => console.warn('[privacy] could not listen for erasure-progress'));
-    return () => {
-      cancelled = true;
-      off?.();
-    };
-  },
+  onErasureProgress: (handler: (progress: ErasureProgress) => void): (() => void) => subscribe('erasure-progress', handler),
+
+  /**
+   * "Delete everything". `confirmation` is the phrase the person typed; the core checks it too
+   * and refuses anything else. Sessions on legal hold are kept and counted in the report.
+   */
+  deleteEverything: (confirmation: string): Promise<WipeReport> => invoke('api_delete_everything', { confirmation }),
+
+  /** Subscribes to `wipe-progress` (sessions removed so far), like `onErasureProgress`. */
+  onWipeProgress: (handler: (progress: ErasureProgress) => void): (() => void) => subscribe('wipe-progress', handler),
 
   getProcessingRecord: (): Promise<ProcessingRecord> => invoke('api_get_processing_record'),
 

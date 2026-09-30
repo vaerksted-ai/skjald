@@ -6,12 +6,14 @@
 //! - [`erasure`]: `api_erasure_search`, `api_erasure_apply`, `api_list_erasure_receipts`
 //! - [`record`]: `api_get_processing_record`
 //! - [`audit`]: `api_get_audit_trail`
+//! - [`wipe`]: `api_delete_everything`
 
 pub mod audit;
 pub mod erasure;
 pub mod files;
 pub mod matching;
 pub mod record;
+pub mod wipe;
 
 pub(crate) use crate::retention::inside_roots;
 

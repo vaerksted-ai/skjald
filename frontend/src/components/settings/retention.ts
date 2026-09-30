@@ -8,7 +8,7 @@ import type { TimelineSession } from '@/lib/timeline';
  * prototype's (`privacy`); the numbers are what `retention.rs` reports.
  */
 
-/** The four chips, in the design's order. `RetentionPeriod` is the Rust `Period` as serialised. */
+/** The four options, in the design's order. `RetentionPeriod` is the Rust `Period` as serialised. */
 export const RETENTION_OPTIONS: readonly { value: RetentionPeriod; label: string }[] = [
   { value: '7d', label: '7 days' },
   { value: '30d', label: '30 days' },
@@ -16,15 +16,13 @@ export const RETENTION_OPTIONS: readonly { value: RetentionPeriod; label: string
   { value: 'keep', label: 'Keep' },
 ];
 
-const PERIODS: readonly string[] = RETENTION_OPTIONS.map((o) => o.value);
-
-/** A chip's value back to a period; null for anything the backend does not know. */
-export function parseRetentionPeriod(value: string): RetentionPeriod | null {
-  return PERIODS.includes(value) ? (value as RetentionPeriod) : null;
-}
-
 function periodLabel(period: RetentionPeriod): string {
   return RETENTION_OPTIONS.find((o) => o.value === period)?.label ?? period;
+}
+
+/** The line under the control when transcripts are also set to be deleted (an older build could do that). */
+export function textScheduleNotice(text: RetentionPeriod): string {
+  return text === 'keep' ? '' : `Transcripts are also set to be deleted after ${periodLabel(text).toLowerCase()}.`;
 }
 
 export function plural(n: number, one: string, many: string): string {

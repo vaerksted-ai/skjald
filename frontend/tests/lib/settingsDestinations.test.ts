@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import type { Destination } from '../../src/services/sessionService';
 import {
   destinationDetail,
-  developerSummary,
   lastSendFailure,
   localApiAddress,
   localApiDescription,
@@ -151,12 +150,6 @@ describe('Maskin', () => {
 });
 
 describe('developer rows', () => {
-  test('summarises the webhooks and the local API', () => {
-    expect(developerSummary(2, true)).toBe('2 webhooks · local API on');
-    expect(developerSummary(1, false)).toBe('1 webhook · local API off');
-    expect(developerSummary(0, false)).toBe('0 webhooks · local API off');
-  });
-
   test('the local API is loopback everywhere', () => {
     expect(localApiAddress(4757)).toBe('http://127.0.0.1:4757');
     expect(localApiDescription('mac')).toBe('A localhost API for scripts on this machine.');

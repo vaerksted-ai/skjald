@@ -2,7 +2,7 @@
 
 import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-/** Settings › Connections (Calendar moved there in v4). */
+/** Settings › Calendar (the route kept from before v5). */
 export default function Page() {
-  return <SettingsRouter initial="connections" />;
+  return <SettingsRouter initial="calendar" />;
 }

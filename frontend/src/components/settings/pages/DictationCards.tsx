@@ -360,18 +360,9 @@ export function DictationCards() {
         <ValueRow
           title="Vocabulary"
           description="Corrections you make while dictating are learned automatically."
-          onPress={() => open('vocabulary')}
+          onPress={() => open('language')}
         />
-        <ValueRow
-          title="Model"
-          description="Dictation uses the transcription model chosen under Models."
-          onPress={() => open('models')}
-        />
-        <ValueRow
-          title="Languages"
-          description="Dictation's default and quick-select languages are shared with transcription and outcomes."
-          onPress={() => open('transcription')}
-        />
+        <ValueRow title="Model" description="Dictation uses the transcription model chosen under Models." />
       </SettingsCard>
     </>
   );

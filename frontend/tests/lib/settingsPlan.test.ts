@@ -1,18 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 
-import { settingsGroups, meterIsNearLimit } from '../../src/components/settings/model';
+import { cloudValue, meterIsNearLimit } from '../../src/components/settings/model';
 import {
   CLOUD_WORDS_INCLUDED,
   PAYWALL_CLOUD_ROWS,
   PAYWALL_FREE_ROWS,
   capCopy,
   cancelAction,
-  cloudOfferLine,
+  CLOUD_CANCEL_NOTE,
+  CLOUD_POINTS,
+  cloudFreeNote,
   costOfExtraWords,
   formatCycleDay,
   formatKr,
   formatWords,
-  formatWordsShort,
   hoursEstimate,
   nextCycleStart,
   CLOUD_NOT_AVAILABLE_NOTE,
@@ -20,7 +21,6 @@ import {
   paywallEyebrow,
   paywallFootnote,
   planCards,
-  planDescription,
   priceLabel,
   pricePerMonth,
   purchaseNotice,
@@ -57,9 +57,9 @@ describe('flag off is inert', () => {
     expect(planServiceFor(on, { device: 'ipad', native: true })).not.toBeNull();
   });
 
-  test('the Plan row in the list stays on Free', () => {
-    expect(planDescription(null, 'iPad')).toBe('Free · on this iPad');
-    expect(settingsGroups('mac')[0].description).toBe('Free · on this Mac');
+  test('the Skjald Cloud row says Off until a plan is bought', () => {
+    expect(cloudValue(null)).toBe('Off');
+    expect(cloudValue(FREE_PLAN)).toBe('Off');
   });
 });
 
@@ -67,7 +67,7 @@ describe('planCards with Skjald Cloud on', () => {
   const on = { skjaldCloud: true };
 
   test('Free adds the optional Cloud card', () => {
-    expect(planCards(on, FREE_PLAN)).toEqual(['your-plan', 'cloud-offer']);
+    expect(planCards(on, FREE_PLAN)).toEqual(['cloud-offer', 'your-plan']);
   });
 
   test('Cloud shows the plan, the meter, the switches and the limit', () => {
@@ -84,24 +84,10 @@ describe('planCards with Skjald Cloud on', () => {
   });
 });
 
-describe('planDescription and the settings list', () => {
-  test('Free and no plan read the same', () => {
-    expect(planDescription(FREE_PLAN, 'iPhone')).toBe('Free · on this iPhone');
-    expect(planDescription(null, 'iPhone')).toBe('Free · on this iPhone');
-  });
-
-  test('Cloud shows the words used, as in the prototype', () => {
-    expect(planDescription(cloud(), 'iPad')).toBe('Skjald Cloud · 14k of 100k words');
-    expect(settingsGroups('ipad', cloud())[0].description).toBe('Skjald Cloud · 14k of 100k words');
-  });
-
-  test('Cloud with unknown usage names no count', () => {
-    expect(planDescription(cloud({ wordsUsedThisCycle: null }), 'iPhone')).toBe('Skjald Cloud');
-    expect(planDescription(cloud({ wordsUsedThisCycle: 0 }), 'iPhone')).toBe('Skjald Cloud · 0k of 100k words');
-  });
-
-  test('only the Plan row depends on the plan', () => {
-    expect(settingsGroups('ipad', cloud()).slice(1)).toEqual(settingsGroups('ipad').slice(1));
+describe('the Skjald Cloud row', () => {
+  test('is On on Cloud and Off on Free', () => {
+    expect(cloudValue(cloud())).toBe('On');
+    expect(cloudValue(FREE_PLAN)).toBe('Off');
   });
 });
 
@@ -112,12 +98,6 @@ describe('formatting', () => {
     expect(formatWords(999)).toBe('999');
     expect(formatWords(1000)).toBe(`1${NNBSP}000`);
     expect(formatWords(0)).toBe('0');
-  });
-
-  test('short words round to thousands', () => {
-    expect(formatWordsShort(14_200)).toBe('14k');
-    expect(formatWordsShort(100_000)).toBe('100k');
-    expect(formatWordsShort(41_600)).toBe('42k');
   });
 
   test('kr uses the Danish decimal comma', () => {
@@ -201,12 +181,21 @@ describe('the limit row', () => {
 });
 
 describe('plan copy', () => {
-  test('renewal and offer lines', () => {
+  test('the renewal line', () => {
     expect(renewalLine('2026-08-01', true, '39 kr')).toBe('39 kr a month · renews 1 August');
-    expect(cloudOfferLine('39 kr')).toEqual({
-      title: '39 kr a month',
-      description: `100${NNBSP}000 words included, about 11 hours of meetings. Cancel any time.`,
-    });
+  });
+
+  test('the offer is one price, four points, and says what stays free', () => {
+    expect(CLOUD_POINTS).toEqual([
+      'Sync outcomes and transcripts between iPhone, iPad and Mac',
+      'A larger model for hard audio',
+      `100${NNBSP}000 words a month, about 11 hours`,
+      'Cancel any time, nothing lost',
+    ]);
+    expect(cloudFreeNote('phone')).toBe(
+      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio never leaves.',
+    );
+    expect(CLOUD_CANCEL_NOTE).toBe('Cancel any time. You are back on Free with nothing lost.');
   });
 
   test('the paywall lists Free and Cloud as designed', () => {
@@ -247,14 +236,12 @@ describe("the price is the store's on the App Store and the prototype's elsewher
   test("the store's price reaches every line that quotes one", () => {
     const price = '39,00 kr.';
     expect(pricePerMonth(price)).toBe('39,00 kr. a month');
-    expect(cloudOfferLine(price).title).toBe('39,00 kr. a month');
     expect(renewalLine('2026-08-01', true, price)).toBe('39,00 kr. a month · renews 1 August');
     expect(subscriptionDisclosure(price)[0]).toContain('39,00 kr. a month');
   });
 
   test('no price is never replaced by a made-up one', () => {
     expect(pricePerMonth(null)).toBe('Price not available');
-    expect(cloudOfferLine(null).title).toBe('Price not available');
     expect(renewalLine('2026-08-01', true, null)).not.toContain('kr');
     expect(subscriptionDisclosure(null)[0]).not.toMatch(/\d/);
   });

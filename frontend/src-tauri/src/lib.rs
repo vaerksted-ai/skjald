@@ -1057,6 +1057,7 @@ pub fn run() {
             privacy::erasure::api_erasure_search,
             privacy::erasure::api_erasure_apply,
             privacy::erasure::api_list_erasure_receipts,
+            privacy::wipe::api_delete_everything,
             privacy::record::api_get_processing_record,
             privacy::audit::api_get_audit_trail,
             retention::api_set_retention,

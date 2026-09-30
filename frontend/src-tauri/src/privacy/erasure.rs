@@ -624,7 +624,7 @@ pub async fn get_receipt(pool: &SqlitePool, id: &str) -> Result<Option<ErasureRe
 // ---------------------------------------------------------------------------
 
 /// Only one erasure runs at a time; a second waits for the first.
-static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Shown on an outcome that had to be blanked.
 const BLANKED_NOTE: &str =
@@ -761,9 +761,14 @@ async fn apply_session(
 
 /// Deletes a session and everything hanging off it, in one transaction.
 async fn delete_session(conn: &mut SqliteConnection, m: &MeetingRow) -> Result<(), sqlx::Error> {
+    delete_session_rows(conn, &m.id).await
+}
+
+/// The rows of one session, by id. Shared with "Delete everything" (privacy::wipe).
+pub(crate) async fn delete_session_rows(conn: &mut SqliteConnection, meeting_id: &str) -> Result<(), sqlx::Error> {
     let mut tx = conn.begin().await?;
     sqlx::query(&format!("DELETE FROM webhook_deliveries WHERE {DELIVERY_WHERE}"))
-        .bind(&m.id)
+        .bind(meeting_id)
         .execute(&mut *tx)
         .await?;
     for table in [
@@ -778,9 +783,9 @@ async fn delete_session(conn: &mut SqliteConnection, m: &MeetingRow) -> Result<(
         "meeting_consent",
         "meeting_erasures",
     ] {
-        sqlx::query(&format!("DELETE FROM {table} WHERE meeting_id = ?")).bind(&m.id).execute(&mut *tx).await?;
+        sqlx::query(&format!("DELETE FROM {table} WHERE meeting_id = ?")).bind(meeting_id).execute(&mut *tx).await?;
     }
-    sqlx::query("DELETE FROM meetings WHERE id = ?").bind(&m.id).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM meetings WHERE id = ?").bind(meeting_id).execute(&mut *tx).await?;
     tx.commit().await
 }
 
@@ -816,7 +821,7 @@ async fn delete_voice_prints(conn: &mut SqliteConnection, speakers: &[String]) -
 /// Deleted rows leave their text in free pages of the database file and in the
 /// write-ahead log until something overwrites them. Rebuild the file and empty
 /// the log so an erased name is not recoverable from either. Best effort.
-async fn compact(conn: &mut SqliteConnection) {
+pub(crate) async fn compact(conn: &mut SqliteConnection) {
     for sql in ["VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"] {
         if let Err(e) = sqlx::query(sql).execute(&mut *conn).await {
             log::warn!("erasure: {} failed: {}", sql, e);

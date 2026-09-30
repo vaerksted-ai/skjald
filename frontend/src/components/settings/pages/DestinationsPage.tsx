@@ -1,0 +1,100 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { sessionService, type Destination } from '@/services/sessionService';
+import { webhookService } from '@/services/webhookService';
+import { destinationDetail, maskinDescription, maskinDestination } from '../destinations';
+import { NewWebhookDialog } from '../NewWebhookDialog';
+import { ButtonRow, SettingsCard, SettingsIntro, SettingsNote, SwitchRow } from '../rows';
+
+/**
+ * Settings > Where outcomes go (prototype `dest`): one switch per destination, and "Add a
+ * webhook". A destination is a webhook, so a switch is the webhook's own `enabled`; the tag
+ * rule that sends for it on its own, the local API and the raw event list live under Developer
+ * (desktop). Audio never travels: a destination gets the outcome and, only if it was set up
+ * that way, the transcript.
+ */
+export function DestinationsPage() {
+  const [destinations, setDestinations] = useState<Destination[] | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setDestinations(await sessionService.listDestinations().catch(() => null));
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const toggle = async (destination: Destination, enabled: boolean) => {
+    // The switch moves at once and goes back if the core refuses.
+    setDestinations((list) => list?.map((d) => (d.id === destination.id ? { ...d, enabled } : d)) ?? null);
+    try {
+      await webhookService.toggleWebhook(destination.id, enabled);
+    } catch (error) {
+      console.error('Failed to switch a destination:', error);
+      toast.error(`Could not switch ${destination.name}`);
+      await load();
+    }
+  };
+
+  const maskin = destinations ? maskinDestination(destinations) : null;
+
+  return (
+    <>
+      <SettingsIntro>
+        Places that are switched on can receive an outcome. A tag can send on its own; everything else waits until
+        you send it. Audio never goes anywhere.
+      </SettingsIntro>
+
+      {destinations && destinations.length > 0 && (
+        <SettingsCard>
+          {destinations.map((d) => {
+            const { text, failed } = destinationDetail(d);
+            return (
+              <SwitchRow
+                key={d.id}
+                title={d.name}
+                description={<span className={failed ? 'text-pink' : undefined}>{text}</span>}
+                checked={d.enabled}
+                onCheckedChange={(enabled) => void toggle(d, enabled)}
+              />
+            );
+          })}
+        </SettingsCard>
+      )}
+      {destinations && destinations.length === 0 && (
+        <SettingsNote className="mb-6 mt-0">Nothing is set up yet, so an outcome stays on this device until you share it.</SettingsNote>
+      )}
+
+      {destinations && !maskin && (
+        <SettingsCard title="Apps" description="An app only receives what you send it.">
+          <ButtonRow
+            title="Maskin"
+            description={maskinDescription(null)}
+            actionLabel="Connect with Maskin"
+            onAction={() => setAdding('Maskin')}
+          />
+        </SettingsCard>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setAdding('')}
+        className="glass press h-[50px] w-full text-[15px] font-semibold text-cyan hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Add a webhook
+      </button>
+      <SettingsNote className="mt-3.5">
+        Webhooks carry the outcome and, if you allow it, the transcript. Signed with a secret shown once.
+      </SettingsNote>
+
+      <NewWebhookDialog
+        open={adding !== null}
+        onOpenChange={(open) => !open && setAdding(null)}
+        initialName={adding ?? ''}
+        onSaved={load}
+      />
+    </>
+  );
+}
