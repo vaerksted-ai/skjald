@@ -43,7 +43,20 @@ export function firstRunDeviceWord(device: DeviceKind): string {
 }
 
 /** The screens of the first step: what Skjald is, the microphone, then the reminders. */
-export type WelcomeStage = 'intro' | 'microphone' | 'notifications';
+export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications';
+
+/**
+ * The progress bar on top (README v5.1: Intro, Microphone, Calendar, Notifications, Apple Watch,
+ * then the model download). The Apple Watch step is left out until something can tell whether a
+ * watch is paired, so the count says 4, not 5. The model download is its own screen and not counted.
+ */
+export const WELCOME_STAGES: readonly WelcomeStage[] = ['intro', 'microphone', 'calendar', 'notifications'];
+
+export function welcomeProgress(stage: WelcomeStage): { step: number; of: number; label: string } {
+  const of = WELCOME_STAGES.length;
+  const step = WELCOME_STAGES.indexOf(stage) + 1;
+  return { step, of, label: `Step ${step} of ${of}` };
+}
 
 export interface WelcomePoint {
   n: string;
@@ -59,6 +72,8 @@ export interface WelcomeCopy {
   next: string;
   /** The second screen. */
   microphone: { title: string; body: string; points: readonly WelcomePoint[]; allow: string };
+  /** Connect Google or Outlook Calendar, or not now. Only those two exist, so only those are offered. */
+  calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
   notifications: { title: string; body: string; turnOn: string };
   notNow: string;
@@ -76,7 +91,7 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
   return {
     eyebrow: 'Skjald',
     title: `Meetings, remembered. On your ${word} only.`,
-    body: `Press Record ${hearsCalls ? 'in the room or on a call' : 'in the room'}. Skjald listens in any language and writes what was decided, who does what, and what was left open. Nothing is uploaded.`,
+    body: `Press Record ${hearsCalls ? 'in the room or on a call' : 'in the room'}. Skjald listens in any language and writes what was decided, who does what, and what was left open. Nothing is uploaded unless you turn on Skjald Cloud.`,
     points: [
       { n: '01', text: hearsCalls ? 'Record the room or a call' : 'Record the room' },
       { n: '02', text: 'Read the outcome, ask it anything' },
@@ -85,13 +100,24 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
     next: 'Continue',
     microphone: {
       title: 'Skjald needs the microphone.',
-      body: `That is the only permission it asks for now. Audio is transcribed on this ${word} and never leaves it.`,
+      body: `That is the only permission it asks for. Audio is transcribed on this ${word} and never leaves it unless you turn on Skjald Cloud.`,
       points: [
         { n: '01', text: 'Microphone, only while recording' },
         { n: '02', text: 'No account, no upload' },
         { n: '03', text: 'You can revoke it in Settings' },
       ],
       allow: 'Allow microphone',
+    },
+    calendar: {
+      title: 'See today\u2019s meetings.',
+      body: `Skjald reads your calendar to show what is next. The events stay on this ${word}.`,
+      points: [
+        { n: '01', text: 'Works with Google and Outlook' },
+        { n: '02', text: 'Uses title, time, place and attendees' },
+        { n: '03', text: 'Disconnect any time in Settings' },
+      ],
+      google: 'Connect Google Calendar',
+      outlook: 'Connect Outlook Calendar',
     },
     notifications: {
       title: 'A reminder before each meeting',
@@ -420,4 +446,27 @@ export const EMPTY_HOME = {
   /** v5.1 empty state: says what is missing, why that is fine, and the one next step. */
   body: (device: string) =>
     `Press Record when you are ready. Meetings you record appear here, on this ${device}.`,
+} as const;
+
+// --- Empty states (v5.1) ----------------------------------------------------------------
+
+/**
+ * "Nothing here yet": each says what is missing, why that is fine and offers one next step.
+ * The prototype's copy; "on the phone" becomes the device's own word. Connections are Google and
+ * Outlook only, so "Turn on Calendar" leads to where those are connected.
+ */
+export const EMPTY_STATES = {
+  calendar: {
+    title: 'Your calendar is off.',
+    body: (device: string) =>
+      `Turn it on to see today’s meetings and get a reminder before they start. Events stay on the ${device}.`,
+    action: 'Turn on Calendar',
+    dismiss: 'Not now',
+  },
+  microphone: {
+    title: 'Skjald cannot hear the room.',
+    body: 'Microphone access is off. Turn it on in Settings, then come back. Your meetings are safe.',
+    action: 'Open Settings',
+    alternative: 'Import a recording instead',
+  },
 } as const;

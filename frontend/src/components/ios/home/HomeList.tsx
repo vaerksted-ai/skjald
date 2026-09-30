@@ -7,6 +7,7 @@ import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { TimelineSession } from '@/lib/timeline';
 import { ImportProgressRow } from '@/components/ImportAudio/ImportProgressRow';
 import { isWatchSource } from '@/lib/importJob';
+import { HomeEmptyCards } from './HomeEmptyCards';
 import { useIosHome } from './IosHomeContext';
 
 /**
@@ -33,6 +34,7 @@ export function HomeList({
   return (
     <div className="shrink-0">
       <ImportProgressRow compact={compact} />
+      <HomeEmptyCards />
       {items.map((item, index) => {
         switch (item.kind) {
           case 'group': {

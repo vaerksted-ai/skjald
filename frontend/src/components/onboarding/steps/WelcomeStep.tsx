@@ -4,7 +4,11 @@ import { MicOff } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import type { DeviceKind } from '@/hooks/usePlatform';
-import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeView, type WelcomeStage } from '@/lib/firstRun';
+import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView, type WelcomeStage } from '@/lib/firstRun';
+import { calendarService } from '@/services/calendarService';
+import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import { toast } from 'sonner';
+import { OnboardingProgress } from '../shared/OnboardingProgress';
 import {
   FIRST_RUN_BODY,
   FIRST_RUN_POINT,
@@ -47,7 +51,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     asking.current = true;
     setBusy(true);
     try {
-      if (await askMicrophone()) setStage('notifications');
+      if (await askMicrophone()) setStage('calendar');
     } finally {
       asking.current = false;
       setBusy(false);
@@ -79,6 +83,20 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     }
   }, [goNext]);
 
+  // Only Google and Outlook connect; a refusal or a closed browser leaves the step where it is.
+  const connectCalendar = useCallback(async (which: 'google' | 'outlook') => {
+    setBusy(true);
+    try {
+      await (which === 'google' ? calendarService : microsoftCalendarService).connect();
+      setStage('notifications');
+    } catch (error) {
+      console.error('[Onboarding] Calendar connection failed:', error);
+      toast.error(`Could not connect ${which === 'google' ? 'Google' : 'Outlook'} Calendar`, { description: String(error) });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const skip = () => {
     setPermissionsSkipped(true);
     goNext();
@@ -97,6 +115,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     };
     return (
       <div className="flex w-full max-w-[500px] animate-fade flex-col items-center text-center">
+        <OnboardingProgress {...welcomeProgress('microphone')} />
         <span className="glass flex h-[58px] w-[58px] items-center justify-center text-pink">
           <MicOff aria-hidden className="h-6 w-6" strokeWidth={1.8} />
         </span>
@@ -120,9 +139,42 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
 
   const copy = welcomeCopy(device);
   const onMicrophone = stage === 'microphone';
+  const progress = <OnboardingProgress {...welcomeProgress(stage)} />;
+  if (stage === 'calendar') {
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.calendar.title}</h1>
+        <p className={FIRST_RUN_BODY}>{copy.calendar.body}</p>
+        <ul className="mt-1.5">
+          {copy.calendar.points.map((point) => (
+            <li key={point.n} className={FIRST_RUN_POINT}>
+              <span className={FIRST_RUN_POINT_NUMBER}>{point.n}</span>
+              <span>{point.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1.5 flex flex-col gap-2.5">
+          <button type="button" onClick={() => void connectCalendar('google')} disabled={busy} aria-busy={busy} className={PRIMARY_BUTTON}>
+            {copy.calendar.google}
+          </button>
+          <div className="flex gap-2.5">
+            <button type="button" onClick={() => void connectCalendar('outlook')} disabled={busy} className={`${SECONDARY_BUTTON} flex-1`}>
+              {copy.calendar.outlook}
+            </button>
+            <button type="button" onClick={() => setStage('notifications')} disabled={busy} className={SECONDARY_BUTTON}>
+              {copy.notNow}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (stage === 'notifications') {
     return (
       <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
         <Logo size={56} />
         <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.notifications.title}</h1>
         <p className={FIRST_RUN_BODY}>{copy.notifications.body}</p>
@@ -143,6 +195,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
 
   return (
     <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+      {progress}
       <Logo size={56} />
       <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{screen.title}</h1>
       <p className={FIRST_RUN_BODY}>{screen.body}</p>

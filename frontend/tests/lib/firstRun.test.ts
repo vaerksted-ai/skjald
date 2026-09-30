@@ -22,6 +22,8 @@ import {
   partLabel,
   summaryOption,
   welcomeCopy,
+  welcomeProgress,
+  EMPTY_STATES,
   welcomeView,
   type InstallPart,
 } from '../../src/lib/firstRun';
@@ -241,5 +243,32 @@ describe('install progress', () => {
 describe('empty Home', () => {
   test('is the one line the design draws', () => {
     expect(EMPTY_HOME.line).toBe('Nothing yet. Press Record when you are ready.');
+  });
+});
+
+describe('first run progress and copy fixes', () => {
+  test('the bar counts four steps until a watch step exists', () => {
+    expect(welcomeProgress('intro')).toEqual({ step: 1, of: 4, label: 'Step 1 of 4' });
+    expect(welcomeProgress('calendar').step).toBe(3);
+    expect(welcomeProgress('notifications').step).toBe(4);
+  });
+
+  test('uploads and the only permission are said as designed', () => {
+    expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
+    expect(welcomeCopy('iphone').microphone.body).toStartWith('That is the only permission it asks for. ');
+  });
+
+  test('the calendar step offers only Google and Outlook', () => {
+    const calendar = welcomeCopy('iphone').calendar;
+    expect(calendar.google).toBe('Connect Google Calendar');
+    expect(calendar.outlook).toBe('Connect Outlook Calendar');
+  });
+
+  test('empty states carry the prototype copy', () => {
+    expect(EMPTY_STATES.calendar.title).toBe('Your calendar is off.');
+    expect(EMPTY_STATES.calendar.body('phone')).toBe(
+      'Turn it on to see today\u2019s meetings and get a reminder before they start. Events stay on the phone.',
+    );
+    expect(EMPTY_STATES.microphone.alternative).toBe('Import a recording instead');
   });
 });
