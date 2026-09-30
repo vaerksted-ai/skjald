@@ -245,7 +245,7 @@ function EditLineForm({
           type="button"
           onClick={onCancel}
           className={cn(
-            'min-h-11 rounded-[12px] border-[0.5px] border-ink/[0.18] bg-lift/60 px-[18px] py-[11px] text-[14px] font-semibold text-ink transition-colors hover:bg-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] py-[11px] text-[14px] font-semibold text-ink transition-colors hover:bg-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             onSheet && 'flex-1',
           )}
         >
@@ -255,7 +255,7 @@ function EditLineForm({
           type="button"
           onClick={save}
           className={cn(
-            'min-h-11 rounded-[12px] bg-ink px-[22px] py-[11px] text-[14px] font-semibold text-paper transition-colors hover:bg-ink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'press min-h-11 rounded-full bg-sunset px-[22px] py-[11px] text-[14px] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             onSheet && 'flex-[1.4]',
           )}
         >

@@ -3,16 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type AskAnswer, sessionService } from '@/services/sessionService';
 
-export type AskScope = 'session' | 'all';
 export type AskStatus = 'idle' | 'loading' | 'answered' | 'error';
 
 /**
- * The Ask tab's state: the latest question and its answer, from this session
- * or from every kept one. Switching scope, or session, starts over; an answer
- * that arrives after that (or after unmounting) is ignored.
+ * The Ask bar's state: the latest question about this session and its answer.
+ * Switching session, or closing the card, starts over; an answer that arrives
+ * after that (or after unmounting) is ignored.
  */
 export function useSessionAsk({ meetingId, language }: { meetingId: string; language?: string }) {
-  const [scope, setScopeState] = useState<AskScope>('session');
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<AskStatus>('idle');
   const [question, setQuestion] = useState('');
@@ -20,9 +18,8 @@ export function useSessionAsk({ meetingId, language }: { meetingId: string; lang
   const [error, setError] = useState<string | null>(null);
   const request = useRef(0);
 
-  const reset = useCallback(() => {
+  const close = useCallback(() => {
     request.current++;
-    setDraft('');
     setStatus('idle');
     setQuestion('');
     setAnswer(null);
@@ -30,20 +27,12 @@ export function useSessionAsk({ meetingId, language }: { meetingId: string; lang
   }, []);
 
   useEffect(() => {
-    reset();
+    close();
+    setDraft('');
     return () => {
       request.current++;
     };
-  }, [meetingId, reset]);
-
-  const setScope = useCallback(
-    (next: AskScope) => {
-      if (next === scope) return;
-      reset();
-      setScopeState(next);
-    },
-    [scope, reset],
-  );
+  }, [meetingId, close]);
 
   const submit = useCallback(
     async (text: string) => {
@@ -56,7 +45,7 @@ export function useSessionAsk({ meetingId, language }: { meetingId: string; lang
       setError(null);
       setStatus('loading');
       try {
-        const result = await sessionService.ask(scope === 'all' ? null : meetingId, asked, language);
+        const result = await sessionService.ask(meetingId, asked, language);
         if (mine !== request.current) return;
         setAnswer(result);
         setStatus('answered');
@@ -66,10 +55,10 @@ export function useSessionAsk({ meetingId, language }: { meetingId: string; lang
         setStatus('error');
       }
     },
-    [scope, meetingId, language],
+    [meetingId, language],
   );
 
   const retry = useCallback(() => submit(question), [submit, question]);
 
-  return { scope, setScope, draft, setDraft, status, question, answer, error, submit, retry };
+  return { draft, setDraft, status, question, answer, error, submit, retry, close };
 }

@@ -1,0 +1,225 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useIosHome } from '@/components/ios/home/IosHomeContext';
+import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
+import { confirmAction } from '@/lib/confirmAction';
+import { Destination, SessionView, sessionService } from '@/services/sessionService';
+import type { AskCitationTarget } from './AskBar';
+import { type EditResult, type EditTarget, planCorrection } from './lineCorrection';
+
+export type SessionTab = 'outcome' | 'transcript' | 'notes';
+
+/** The tab a `?tab=` value names. The old Ask tab is the Outcome now: Ask lives in the bar under every tab. */
+export function tabFrom(tab: string | null): SessionTab {
+  return tab === 'transcript' || tab === 'notes' ? tab : 'outcome';
+}
+
+/** Send: open or not, the destination to send to on opening (⌘↩), and where the keyboard lands (⌘E). */
+export interface ShareState {
+  open: boolean;
+  sendTo: string | null;
+  focus: 'default' | 'first';
+}
+export const SHARE_CLOSED: ShareState = { open: false, sendTo: null, focus: 'default' };
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Everything the iPhone and the iPad/Mac session screens share: the session and its
+ * refresh while the outcome is being written, the tab, tags, Send, the correct-a-line
+ * flow, jumping to a moment or a cited line, writing the outcome again, and deleting.
+ * The screens own only their chrome.
+ */
+export function useSessionScreen({
+  meetingId,
+  initialTab,
+  openSend,
+  focusLineId,
+}: {
+  meetingId: string;
+  initialTab: SessionTab;
+  openSend: boolean;
+  focusLineId: string | null;
+}) {
+  const router = useRouter();
+  const { refresh: refreshHome } = useIosHome();
+  const { setCurrentMeeting } = useSidebar();
+  const [session, setSession] = useState<SessionView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<SessionTab>(initialTab);
+  const [focusLine, setFocusLine] = useState<string | null>(focusLineId);
+  const [tags, setTags] = useState<string[]>([]);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [tagOpen, setTagOpen] = useState(false);
+  const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setSession(await sessionService.getSession(meetingId));
+      setError(null);
+    } catch (e) {
+      setError(message(e));
+    }
+  }, [meetingId]);
+
+  const loadTags = useCallback(() => {
+    sessionService
+      .listTags()
+      .then((t) => setTags(t.map((x) => x.name)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setSession(null);
+    setTab(initialTab);
+    setFocusLine(focusLineId);
+    load();
+    loadTags();
+    sessionService.markOpened(meetingId).catch(() => {});
+    sessionService
+      .listDestinations()
+      .then(setDestinations)
+      .catch(() => {});
+  }, [meetingId, initialTab, focusLineId, load, loadTags]);
+
+  const writeOutcome = useCallback(async () => {
+    try {
+      await sessionService.writeOutcome(meetingId);
+    } catch (e) {
+      toast.error(message(e));
+    }
+    load();
+    refreshHome();
+  }, [meetingId, load, refreshHome]);
+
+  // While the outcome is being written, pick it up when it lands.
+  useEffect(() => {
+    if (session?.outcome.status !== 'pending') return;
+    const timer = setInterval(() => {
+      load();
+      refreshHome();
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [session?.outcome.status, load, refreshHome]);
+
+  const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
+
+  /** Opens a moment in the transcript and plays it. */
+  const jumpTo = (t: number) => {
+    setTab('transcript');
+    audio.playFrom(t);
+  };
+
+  const openCitation = (citation: AskCitationTarget) => {
+    if (citation.meetingId !== meetingId) {
+      router.push(
+        `/meeting-details?id=${encodeURIComponent(citation.meetingId)}&tab=transcript&line=${encodeURIComponent(citation.lineId)}`,
+      );
+      return;
+    }
+    setFocusLine(citation.lineId);
+    jumpTo(citation.t);
+  };
+
+  const changeTab = (next: SessionTab) => {
+    setFocusLine(null);
+    setTab(next);
+    // The player lives on the Transcript tab; do not leave it playing unseen.
+    if (next !== 'transcript') audio.pause();
+  };
+
+  const openShare = (next: Omit<ShareState, 'open'> = { sendTo: null, focus: 'default' }) => {
+    audio.pause();
+    setShare({ open: true, ...next });
+  };
+
+  /** Closing Send: a send may have gone out, so the row's status in the list and here is read again. */
+  const onShareOpenChange = (open: boolean) => {
+    if (open) {
+      openShare();
+      return;
+    }
+    setShare(SHARE_CLOSED);
+    load();
+    refreshHome();
+  };
+
+  const pickTag = async (tag: string | null) => {
+    try {
+      await sessionService.setMeetingTag(meetingId, tag);
+      setTagOpen(false);
+      await load();
+      loadTags();
+      refreshHome();
+    } catch (e) {
+      toast.error(message(e));
+    }
+  };
+
+  const saveEdit = async (target: EditTarget, result: EditResult) => {
+    const original = session?.lines.find((l) => l.id === target.lineId);
+    if (!session || !original) return;
+    const plan = planCorrection(original, result, session.speakers);
+    try {
+      if (plan.renameVoice) {
+        await sessionService.renameSpeaker(meetingId, plan.renameVoice.speakerId, plan.renameVoice.name);
+      }
+      if (plan.edit) {
+        await sessionService.editLine(meetingId, original.id, plan.edit.text, plan.edit.speakerId, plan.edit.addToVocabulary);
+      }
+      setEditing(null);
+      await load();
+    } catch (e) {
+      toast.error('The correction could not be saved', { description: message(e) });
+    }
+  };
+
+  /** Asks first, then deletes the meeting and leaves the screen. */
+  const deleteMeeting = async () => {
+    const title = session?.title ?? 'this meeting';
+    const ok = await confirmAction(`Delete “${title}”? The recording, the transcript and the write-up are removed from this device.`, {
+      title: 'Delete this meeting',
+      okLabel: 'Delete',
+    });
+    if (!ok) return;
+    try {
+      await sessionService.deleteMeeting(meetingId);
+      setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
+      refreshHome();
+      router.replace('/');
+    } catch (e) {
+      toast.error('The meeting could not be deleted', { description: message(e) });
+    }
+  };
+
+  return {
+    session,
+    error,
+    tab,
+    changeTab,
+    focusLine,
+    tags,
+    destinations,
+    tagOpen,
+    setTagOpen,
+    share,
+    openShare,
+    onShareOpenChange,
+    editing,
+    setEditing,
+    audio,
+    load,
+    refreshHome,
+    writeOutcome,
+    jumpTo,
+    openCitation,
+    pickTag,
+    saveEdit,
+    deleteMeeting,
+  };
+}
