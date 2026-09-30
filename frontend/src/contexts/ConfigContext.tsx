@@ -154,13 +154,15 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     return true;
   });
 
-  // Summary configs
+  // Summary configs. On by default: v2 writes the outcome as soon as a recording is
+  // saved (the iPhone's Processing screen always does), so off would leave every new
+  // session saying "No outcome has been written" until the user finds the setting.
   const [isAutoSummary, setisAutoSummary] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('isAutoSummary');
-      return saved !== null ? saved === 'true' : false
+      return saved !== null ? saved === 'true' : true
     }
-    return false;
+    return true;
   });
 
   // Preference settings state (lazy loaded)
