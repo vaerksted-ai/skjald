@@ -294,6 +294,7 @@ function record(over: Partial<ProcessingRecord> = {}): ProcessingRecord {
     encryptedAtRest: true,
     encryptedAtRestBy: 'fileVault',
     consentRegionsUsed: [],
+    processOn: 'device',
     ...over,
   };
 }
@@ -555,7 +556,9 @@ describe('the privacy status line', () => {
 
 describe("Settings' footer promise", () => {
   test("is the prototype's line when the outcome model is on the device and Cloud is on", () => {
-    expect(settingsPromiseLine(record(), 'phone', true)).toBe('Audio never leaves the phone. Cloud only syncs the text.');
+    expect(settingsPromiseLine(record(), 'phone', true)).toBe(
+      'Audio stays on the phone unless cloud processing is on. Cloud otherwise syncs only the text.',
+    );
   });
 
   test('drops the Cloud sentence while Skjald Cloud is off', () => {
@@ -567,6 +570,12 @@ describe("Settings' footer promise", () => {
     const line = settingsPromiseLine(cloud, 'Mac', true);
     expect(line).toBe('The transcript text goes to OpenAI to write outcomes. The audio stays here.');
     expect(line).not.toContain('never leaves');
+  });
+
+  test('says the audio goes to Skjald Cloud once cloud processing is what happens', () => {
+    const line = settingsPromiseLine(record({ processOn: 'cloud' }), 'phone', true);
+    expect(line).toBe('The audio goes to Skjald Cloud to be processed. The transcript and outcome come back as text.');
+    expect(line).not.toContain('stays on');
   });
 
   test('makes no promise before the record is known', () => {

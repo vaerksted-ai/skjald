@@ -596,6 +596,7 @@ export function sessionOptionNote(startedAt: string): string {
 /** Who besides this device gets what, as one sentence; null when nothing leaves on its own. */
 function whatLeaves(record: ProcessingRecord): string | null {
   const { transcription: t, outcome: o } = record;
+  if (record.processOn === 'cloud') return 'The audio goes to Skjald Cloud to be processed. The transcript and outcome come back as text.';
   if (!t.onDevice) return `The audio goes to ${sentenceCase(t.engine)} to be transcribed.`;
   if (!o.onDevice || o.sendsTranscriptOffDevice) {
     return `The transcript text goes to ${providerLabel(o.provider)} to write outcomes. The audio stays here.`;
@@ -637,7 +638,7 @@ export function settingsPromiseLine(record: ProcessingRecord | null, deviceWord:
   const leaves = whatLeaves(record);
   if (leaves) return leaves;
   return cloud
-    ? `Audio never leaves the ${deviceWord}. Cloud only syncs the text.`
+    ? `Audio stays on the ${deviceWord} unless cloud processing is on. Cloud otherwise syncs only the text.`
     : `Audio never leaves the ${deviceWord}.`;
 }
 

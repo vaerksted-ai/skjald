@@ -362,7 +362,7 @@ extending it:
   <= 10%) and the existing interruption kinds. `api_get_processing_info` reports
   `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
   only the missing audio and never touches existing lines or corrections.
-- **Settings** (`components/settings/`, v5): ONE level, six rows on every device: Language,
+- **Settings** (`components/settings/`, v5): ONE level, six rows on every device (a seventh, Process on, while the Cloud flag is on): Language,
   Where outcomes go, Calendar, Announce before recording (a switch; its page "General" also holds
   Appearance and the two reminders), Privacy and Skjald Cloud (only while `ENABLE_SKJALD_CLOUD`).
   Desktop adds a "Developer" row (models, audio devices, dictation, local API, raw webhooks); iPhone
@@ -379,6 +379,15 @@ extending it:
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
+- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `pages/ProcessOnPage.tsx`,
+  a Settings row under Skjald Cloud, behind the same flag). Device is the default and the only
+  mode that runs. The module holds the preference and the client contract (`CloudProcessor`:
+  submit, status, result, delete; the proposed Maskin API is in its header, **not agreed with
+  that team**). `BACKEND_AVAILABLE` is false until a real client exists, and while it is false
+  Cloud cannot be saved and a stored Cloud resolves to Device, so the processing record's
+  `processOn` (what happens, not what was chosen) and the footer promise never claim Cloud
+  when the audio stays here. Choosing Cloud without the plan opens the paywall. Nothing is
+  uploaded by this code: `UnavailableProcessor` refuses everything.
 - **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
   overlay, and honours legal holds; the receipt never stores the searched name. The app does
   **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at

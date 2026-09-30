@@ -18,6 +18,7 @@ export type SettingsGroupKey =
   | 'general'
   | 'privacy'
   | 'cloud'
+  | 'processOn'
   | 'developer';
 
 /**
@@ -119,6 +120,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'general', label: 'Announce before recording', title: 'General' },
   { key: 'privacy', label: 'Privacy' },
   { key: 'cloud', label: 'Skjald Cloud', flag: 'skjaldCloud' },
+  { key: 'processOn', label: 'Process on', flag: 'skjaldCloud' },
   { key: 'developer', label: 'Developer', feature: 'developer' },
 ];
 
@@ -253,6 +255,11 @@ export function privacyValue(audio: RetentionPeriod): string {
     case 'keep':
       return 'Keep all';
   }
+}
+
+/** "Device" or "Cloud": where the audio is processed (the choice, as the row shows it). */
+export function processOnValue(chosen: 'device' | 'cloud' | null): string {
+  return chosen === 'cloud' ? 'Cloud' : 'Device';
 }
 
 /** "Off" until a plan is bought; "On" on Skjald Cloud. */

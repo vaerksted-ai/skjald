@@ -74,6 +74,9 @@ pub struct ProcessingRecord {
     pub app_level_encryption: bool,
     /// Countries whose consent wording was used in a saved session.
     pub consent_regions_used: Vec<String>,
+    /// Where the audio is processed: "device" or "cloud". What happens, not what was chosen,
+    /// so it is "device" while cloud processing has no backend (`cloud_processing::effective`).
+    pub process_on: String,
 }
 
 /// The host of an endpoint given with or without a scheme.
@@ -199,6 +202,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         encrypted_at_rest_by: host.disk_encrypted_by,
         app_level_encryption: false,
         consent_regions_used: regions.into_iter().map(|(r,)| r).collect(),
+        process_on: crate::cloud_processing::effective(pool).await.as_str().to_string(),
     })
 }
 
@@ -377,6 +381,7 @@ mod tests {
             encrypted_at_rest_by: None,
             app_level_encryption: false,
             consent_regions_used: vec![],
+            process_on: "device".into(),
         };
         let v = serde_json::to_value(&r).unwrap();
         assert_eq!(v["retention"]["audio"], "30d");
@@ -385,5 +390,6 @@ mod tests {
         assert_eq!(v["outcome"]["sendsTranscriptOffDevice"], false);
         assert!(v["encryptedAtRest"].is_null());
         assert_eq!(v["consentRegionsUsed"], serde_json::json!([]));
+        assert_eq!(v["processOn"], "device");
     }
 }

@@ -79,6 +79,8 @@ export interface ProcessingRecord {
   encryptedAtRestBy: string | null;
   /** Countries whose consent wording was used in a saved session. */
   consentRegionsUsed: string[];
+  /** Where the audio is processed: what happens, so "device" while cloud processing is unavailable. */
+  processOn: 'device' | 'cloud';
 }
 
 export type AuditKind = 'started' | 'consent' | 'transcribed' | 'edited' | 'outcomeWritten' | 'outcomeSent' | 'erased';

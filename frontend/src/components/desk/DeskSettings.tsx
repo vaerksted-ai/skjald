@@ -38,6 +38,8 @@ function valueOf(key: SettingsKey, summary: SettingsSummary): string {
       return summary.privacy;
     case 'cloud':
       return summary.cloud;
+    case 'processOn':
+      return summary.processOn;
     default:
       return '';
   }

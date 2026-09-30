@@ -41,6 +41,7 @@ pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
 pub mod calendar_reminder;
+pub mod cloud_processing;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -1071,6 +1072,8 @@ pub fn run() {
             consent::api_set_consent_settings,
             consent::api_get_announce_before_recording,
             consent::api_set_announce_before_recording,
+            cloud_processing::api_get_process_on,
+            cloud_processing::api_set_process_on,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,

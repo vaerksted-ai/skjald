@@ -32,7 +32,7 @@ const NO_CLOUD: SettingsFlags = { privacyTools: true, skjaldCloud: false };
 const NO_TOOLS: SettingsFlags = { privacyTools: false, skjaldCloud: false };
 
 describe('settingsRows', () => {
-  test('are the prototype six in its order, Skjald Cloud only behind its flag', () => {
+  test('are the prototype rows in its order, Skjald Cloud and Process on only behind their flag', () => {
     expect(settingsRows('iphone', ON)).toEqual([
       { key: 'language', label: 'Language', kind: 'link' },
       { key: 'destinations', label: 'Where outcomes go', kind: 'link' },
@@ -40,6 +40,7 @@ describe('settingsRows', () => {
       { key: 'general', label: 'Announce before recording', kind: 'toggle' },
       { key: 'privacy', label: 'Privacy', kind: 'link' },
       { key: 'cloud', label: 'Skjald Cloud', kind: 'link' },
+      { key: 'processOn', label: 'Process on', kind: 'link' },
     ]);
   });
 
@@ -65,6 +66,7 @@ describe('settingsRows', () => {
       'general',
       'privacy',
       'cloud',
+      'processOn',
       'developer',
     ]);
     expect(settingsRows('other', NO_CLOUD).map((r) => r.key)).toContain('developer');
@@ -111,6 +113,8 @@ describe('the Privacy tools flag', () => {
   test('gates only erase and record', () => {
     expect(isSettingsPageAvailable('erase', NO_TOOLS)).toBe(false);
     expect(isSettingsPageAvailable('record', NO_TOOLS)).toBe(false);
+    expect(isSettingsPageAvailable('processOn', NO_CLOUD)).toBe(false);
+    expect(isSettingsPageAvailable('processOn', ON)).toBe(true);
     expect(isSettingsPageAvailable('erase', ON)).toBe(true);
     expect(isSettingsPageAvailable('record', ON)).toBe(true);
     expect(isSettingsPageAvailable('privacy', NO_TOOLS)).toBe(true);

@@ -8,7 +8,8 @@ import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { privacyService, type ProcessingRecord } from '@/services/privacyService';
 import { sessionService, type RetentionPeriod } from '@/services/sessionService';
-import { calendarValue, cloudValue, destinationsValue, languageValue, privacyValue, type SettingsKey } from './model';
+import { processOnService } from '@/services/processOnService';
+import { calendarValue, cloudValue, destinationsValue, languageValue, privacyValue, processOnValue, type SettingsKey } from './model';
 import { usePlan } from './plan/PlanProvider';
 
 export interface SettingsSummary {
@@ -17,11 +18,13 @@ export interface SettingsSummary {
   calendar: string;
   privacy: string;
   cloud: string;
+  /** "Device" or "Cloud". */
+  processOn: string;
   /** What this device does with the data, for the footer's promise; null until it has answered. */
   record: ProcessingRecord | null;
 }
 
-const EMPTY = { destinations: '', calendar: '', privacy: '' };
+const EMPTY = { destinations: '', calendar: '', privacy: '', processOn: processOnValue(null) };
 
 /**
  * The grey values at the right of the list's rows. Read again whenever the page changes, so
@@ -38,18 +41,20 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
     let cancelled = false;
     setPinned(readPinnedSummaryLanguageDefault());
     (async () => {
-      const [destinations, google, microsoft, retention, processing] = await Promise.all([
+      const [destinations, google, microsoft, retention, processing, processOn] = await Promise.all([
         sessionService.listDestinations().catch(() => null),
         calendarService.getStatus().catch(() => null),
         microsoftCalendarService.getStatus().catch(() => null),
         invoke<{ settings: { audio: RetentionPeriod } }>('api_get_retention').catch(() => null),
         privacyService.getProcessingRecord().catch(() => null),
+        processOnService.get().catch(() => null),
       ]);
       if (cancelled) return;
       setValues({
         destinations: destinations ? destinationsValue(destinations) : '',
         calendar: calendarValue([google ? 'Google' : '', microsoft ? 'Outlook' : ''].filter(Boolean)),
         privacy: retention ? privacyValue(retention.settings.audio) : '',
+        processOn: processOnValue(processOn?.chosen ?? null),
       });
       setRecord(processing);
     })();
