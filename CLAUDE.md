@@ -447,9 +447,42 @@ bundle's `Watch/` folder; device builds only. Verified: the archive contains a W
 binary, and a signed IPA carries all three bundles under one team. **Run `xcodegen generate`
 with `APPLE_DEVELOPMENT_TEAM` set**: the extension and watch targets take their team from it
 at generate time (the tauri CLI only writes it into the app target), else signing fails with
-"requires a development team". Not in the
-spike: complication, Action button, Handoff, cloud upload from the watch, consent on the watch
-(such a session has no consent record, like an import).
+"requires a development team".
+
+**Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
+Recording follow the prototype (`ContentView.swift`; Ready is driven by the phone's
+`outcomeReady` userInfo, sent by `watch_capture.rs` on `outcome-written` for a watch session).
+`Routing.swift` is the send-now / cloud-direct / queue rule; **direct cloud upload is not
+implemented** (no cloud client; `Routing.directUploadImplemented` is false and it queues).
+`Consent.swift` + `RecordFlow.swift` are the wrist's announce / strict flow: where the region is
+strict the gate shows whatever Announce says, like the phone's `announcementRequired`. "Ask on
+iPhone" sends `consent_request` (needs the phone app running); the webview shows its participant
+card and answers `watch_consent_progress`; the record carries `consentRequestId`/`announcedAtMs`
+so the session gets a consent record naming who agreed. `Launcher.swift`: complication URL
+`skjaldwatch://record`, the Action button `StartRecordingIntent`, and the mirrored reminder's
+Record action (categories `meeting-reminder-call|room`, actions `record|dismiss`, same ids as
+`lib/calendarReminders.ts`). *Complication* (`SkjaldWatchComplication/`, **LOCAL MODIFICATION 11**,
+a dependency of SkjaldWatch): circular, rectangular, inline; next meeting travels through the App
+Group `group.skjald.vaerksted.ai.watch` (unverified on a Personal Team; without it the
+rectangular one just says "Tap to record"). *Phone*: the plugin also carries settings
+(`setContext` -> application context), `status`, `consentProgress`, `notifyOutcomeReady` and a
+Handoff continuation for "Open on iPhone" (`NSUserActivityTypes` in `Info.plist`; the delegate
+method is added at runtime and is **not verified on a device**). Rust commands: `watch_status`,
+`get/set_watch_settings`, `watch_sync_state`, `watch_consent_progress`; events
+`watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
+`frontend/scripts/test-watch-logic.sh`.
+
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
+compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
+`UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
+`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`send_last_requested`, and the core keeps the start/send ones for a minute
+(`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
+App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
+availability-guarded (deployment target stays 16.4). Web: `hooks/useSystemActions.ts`,
+`useWatchConsentRequests.ts`, `useWatchSync.ts` and `components/settings/pages/AppleWatchPage.tsx`
+exist but **must be mounted / registered** (see the branch report).
 
 **App icons.** Two separate defects here, and the second masked the first.
 

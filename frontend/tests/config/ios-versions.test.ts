@@ -12,9 +12,9 @@ const appVersion = JSON.parse(read('frontend/src-tauri/tauri.conf.json')).versio
 const projectYml = read('frontend/src-tauri/gen/apple/project.yml');
 
 describe('iOS project versions', () => {
-  test('the app, the Live Activity extension and the watch app carry the tauri.conf.json version', () => {
+  test('the app, the Live Activity extension, the watch app and its complication carry the tauri.conf.json version', () => {
     const versions = [...projectYml.matchAll(/CFBundle(?:ShortVersionString|Version):\s*"?([\d.]+)"?/g)].map((m) => m[1]);
-    expect(versions.length).toBe(6);
+    expect(versions.length).toBe(8); // four targets, two keys each
     for (const version of versions) expect(version).toBe(appVersion);
   });
 
