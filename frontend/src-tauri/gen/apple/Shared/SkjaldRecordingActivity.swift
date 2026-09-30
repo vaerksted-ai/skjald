@@ -35,3 +35,58 @@ struct StopRecordingIntent: LiveActivityIntent {
     return .result()
   }
 }
+
+// MARK: System actions (v5.1 "System integration")
+//
+// Mark on the Live Activity, and Start / Stop / Mark / Send the last outcome from Shortcuts, the
+// Lock Screen and Control Center button, and the Action button. All of them run in the app's
+// process and do the same thing: say what was asked. `tauri-plugin-recording-session` turns it
+// into a `recording-session-event` (`mark_requested`, `start_requested`, `stop_requested`,
+// `send_last_requested`) that the webview acts on, because the recording state lives there.
+
+enum SkjaldSystemAction {
+  static let notification = Notification.Name("skjald.systemAction")
+  static let pendingKey = "skjald.pendingSystemActions"
+
+  /// Kept in defaults as well as posted: an intent that launches the app cold runs before the
+  /// plugin exists, and the plugin reads what is waiting when it starts.
+  static func request(_ kind: String) {
+    var pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
+    pending.append(kind)
+    UserDefaults.standard.set(pending, forKey: pendingKey)
+    NotificationCenter.default.post(name: notification, object: nil)
+  }
+
+  /// Everything waiting, oldest first; empties the list.
+  static func drain() -> [String] {
+    let pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
+    UserDefaults.standard.removeObject(forKey: pendingKey)
+    return pending
+  }
+}
+
+/// Mark on the Lock Screen and Dynamic Island: a moment to come back to, at the current time.
+@available(iOS 17.0, *)
+struct MarkRecordingIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "Add a mark"
+  static var openAppWhenRun: Bool = false
+
+  func perform() async throws -> some IntentResult {
+    SkjaldSystemAction.request("mark_requested")
+    return .result()
+  }
+}
+
+/// The Lock Screen / Control Center Record button and the iPhone Action button. The app opens,
+/// and the record flow asks to announce first if that is on.
+@available(iOS 16.0, *)
+struct StartRecordingControlIntent: AppIntent {
+  static var title: LocalizedStringResource = "Start recording"
+  static var description = IntentDescription("Starts recording a meeting.")
+  static var openAppWhenRun: Bool = true
+
+  func perform() async throws -> some IntentResult {
+    SkjaldSystemAction.request("start_requested")
+    return .result()
+  }
+}

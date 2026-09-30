@@ -38,6 +38,12 @@ struct UpdateActivityArgs: Decodable {
 enum SkjaldLiveActivityNotification {
   static let command = Notification.Name("skjald.liveActivity.command")
   static let stopRequested = Notification.Name("skjald.liveActivity.stopRequested")
+  /// Mark, Start, Stop and Send-the-last-outcome from outside the app (the Live Activity's Mark,
+  /// Shortcuts, the Control Center button, the Action button). The kinds wait in
+  /// `UserDefaults` under `pendingKey` (`SkjaldSystemAction`, gen/apple/Shared), because an
+  /// intent that launches the app cold runs before this plugin exists.
+  static let systemAction = Notification.Name("skjald.systemAction")
+  static let pendingKey = "skjald.pendingSystemActions"
 }
 
 /// iOS-only: audio-session interruptions and the recording Live Activity.
@@ -78,10 +84,17 @@ class RecordingSessionPlugin: Plugin {
     )
     NotificationCenter.default.addObserver(
       self,
+      selector: #selector(handleSystemAction(_:)),
+      name: SkjaldLiveActivityNotification.systemAction,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
       selector: #selector(handleBatteryLevel(_:)),
       name: UIDevice.batteryLevelDidChangeNotification,
       object: nil
     )
+    drainSystemActions()  // whatever launched the app
     if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
       liveActivityController = controllerClass.init()
     }
@@ -89,6 +102,20 @@ class RecordingSessionPlugin: Plugin {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: System actions
+
+  @objc private func handleSystemAction(_ notification: Notification) { drainSystemActions() }
+
+  /// Turns what intents left in defaults into events, oldest first.
+  private func drainSystemActions() {
+    let defaults = UserDefaults.standard
+    let pending = defaults.stringArray(forKey: SkjaldLiveActivityNotification.pendingKey) ?? []
+    guard !pending.isEmpty else { return }
+    defaults.removeObject(forKey: SkjaldLiveActivityNotification.pendingKey)
+    let known: Set<String> = ["mark_requested", "start_requested", "stop_requested", "send_last_requested"]
+    for kind in pending where known.contains(kind) { push(["kind": kind]) }
   }
 
   // MARK: Events

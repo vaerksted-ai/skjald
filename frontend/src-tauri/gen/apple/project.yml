@@ -291,6 +291,7 @@ targets:
     deploymentTarget: "9.4"
     sources:
       - path: SkjaldWatch
+      - path: SkjaldWatchShared
     info:
       path: SkjaldWatch/Info.plist
       properties:
@@ -304,10 +305,16 @@ targets:
         NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
         NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
         NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
+        # The complication opens skjaldwatch://record.
+        CFBundleURLTypes:
+          - CFBundleURLName: skjald.vaerksted.ai.watchkitapp
+            CFBundleURLSchemes: [skjaldwatch]
     entitlements:
       path: SkjaldWatch/SkjaldWatch.entitlements
       properties:
         com.apple.developer.healthkit: true
+        # Shared with the complication (next meeting). See SkjaldWatchShared/SharedState.swift.
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
     settings:
       base:
         PRODUCT_NAME: SkjaldWatch
@@ -323,3 +330,42 @@ targets:
       - sdk: AVFoundation.framework
       - sdk: WatchConnectivity.framework
       - sdk: HealthKit.framework
+      - sdk: WidgetKit.framework
+      - sdk: AppIntents.framework
+        weak: true
+      - target: SkjaldWatchComplication
+        embed: true
+  # LOCAL MODIFICATION (11th): the watch complication (circular, rectangular, inline). A
+  # WidgetKit extension inside the watch app. Built by the same watchOS xcodebuild that
+  # builds SkjaldWatch (it is that target's dependency), never by the iOS one.
+  SkjaldWatchComplication:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: SkjaldWatchComplication
+      - path: SkjaldWatchShared
+    info:
+      path: SkjaldWatchComplication/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: "0.4.1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: SkjaldWatchComplication/SkjaldWatchComplication.entitlements
+      properties:
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.complication
+        DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        SDKROOT: watchos
+        TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

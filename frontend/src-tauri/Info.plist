@@ -23,6 +23,14 @@
     <key>NSSupportsLiveActivities</key>
     <true/>
     <!--
+      Handoff from the Apple Watch: "Open on iPhone" on the watch's Ready screen offers this
+      activity; tauri-plugin-watch-capture continues it and opens the session.
+    -->
+    <key>NSUserActivityTypes</key>
+    <array>
+        <string>skjald.vaerksted.ai.open-session</string>
+    </array>
+    <!--
       Microsoft Calendar's OAuth callback scheme for ASWebAuthenticationSession (see
       calendar/microsoft_commands.rs and plugins/tauri-plugin-web-auth). Not strictly
       required for ASWebAuthenticationSession to intercept the redirect (the session does

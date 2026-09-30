@@ -11,8 +11,14 @@ struct QueuedRecording: Codable, Identifiable, Equatable {
   /// File names inside `Queue/<id>/`, in order. watchOS cannot join AAC files (no
   /// AVAssetExportSession), so the phone does; each chunk travels as its own file.
   var chunks: [String]
+  var consentRequestId: String?
+  var announcedAtMs: Double?
+  var announceLine: String?
   /// True once the phone has acknowledged the import; the file is deleted then.
   var delivered = false
+
+  /// "Design review"-style name line under the title: the start time and the length.
+  var meta: String { "\(title) · \(timeString(durationSeconds))" }
 }
 
 /// The queue on disk: `queue.json` plus one directory of AAC chunks per recording. Everything the watch

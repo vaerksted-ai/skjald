@@ -6,6 +6,13 @@ import Foundation
 /// is still there at launch is a recording that was cut short: `recoverInterrupted` queues
 /// the chunks that can be read.
 final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
+  /// What the wrist did before recording started: the announcement said, and the phone card asked.
+  struct ConsentMeta {
+    var requestId: String?
+    var announcedAtMs: Double
+    var announceLine: String
+  }
+
   enum Failure: Error { case permissionDenied, couldNotStart, lowStorage, nothingRecorded }
 
   static let chunkSeconds: TimeInterval = 60
@@ -37,6 +44,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     var id: String
     var startedAt: Date
     var markersSeconds: [Double]
+    /// What was agreed before recording (see `ConsentMeta`); the phone keeps it with the session.
+    var consentRequestId: String?
+    var announcedAtMs: Double?
+    var announceLine: String?
   }
 
   private static var root: URL {
@@ -53,7 +64,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
   // MARK: Start, mark, stop
 
-  func start() async throws {
+  func start(consent: ConsentMeta? = nil) async throws {
     guard Self.freeBytes() > Self.minimumFreeBytes else { throw Failure.lowStorage }
     let allowed = await withCheckedContinuation { continuation in
       AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
@@ -70,7 +81,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     batteryAtStart = BatteryProbe.level()
     let id = UUID().uuidString.lowercased()
     try FileManager.default.createDirectory(at: Self.chunkDirectory(id), withIntermediateDirectories: true)
-    let file = SessionFile(id: id, startedAt: Date(), markersSeconds: [])
+    let file = SessionFile(
+      id: id, startedAt: Date(), markersSeconds: [], consentRequestId: consent?.requestId,
+      announcedAtMs: consent?.announcedAtMs, announceLine: consent?.announceLine)
     try persist(file)
     Self.activeID = id
 
@@ -239,7 +252,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       durationSeconds: seconds,
       markersSeconds: file.markersSeconds.filter { $0 <= seconds },
       bytes: bytes,
-      chunks: names
+      chunks: names,
+      consentRequestId: file.consentRequestId,
+      announcedAtMs: file.announcedAtMs,
+      announceLine: file.announceLine
     )
     RecordingQueue.shared.add(item)
     try? FileManager.default.removeItem(at: directory)

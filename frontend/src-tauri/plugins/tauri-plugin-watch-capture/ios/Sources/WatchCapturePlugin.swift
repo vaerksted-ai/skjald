@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Tauri
+import UIKit
 import WatchConnectivity
 
 struct AcknowledgeArgs: Decodable {
@@ -17,8 +18,65 @@ enum WatchWire {
   static let markersSeconds = "markersSeconds"
   static let chunkIndex = "chunkIndex"
   static let chunkCount = "chunkCount"
+  static let consentRequestId = "consentRequestId"
+  static let announcedAtMs = "announcedAtMs"
+  static let announceLine = "announceLine"
   /// `transferUserInfo` payload the phone sends once a recording is imported.
   static let acknowledged = "acknowledged"
+  /// `transferUserInfo` payload once its write-up is finished (value: the watch recording id).
+  static let outcomeReady = "outcomeReady"
+  static let meetingId = "meetingId"
+  static let title = "title"
+
+  // Application context, phone -> watch: the latest settings the watch needs.
+  static let ctxAnnounce = "announce"
+  static let ctxStrict = "strict"
+  static let ctxAnnounceLine = "announceLine"
+  static let ctxShowReminders = "showReminders"
+  static let ctxUploadFromWatch = "uploadFromWatch"
+  static let ctxProcessOn = "processOn"
+  static let ctxNextTitle = "nextTitle"
+  static let ctxNextStartMs = "nextStartMs"
+  static let ctxNextPlace = "nextPlace"
+  static let ctxConsent = "consent"
+
+  // Messages, watch -> phone (`kind`), and the progress message back.
+  static let kind = "kind"
+  static let kindConsentRequest = "consent_request"
+  static let kindConsentCancel = "consent_cancel"
+  static let kindConsentProgress = "consent_progress"
+  static let kindOpenSession = "open_session"
+  static let requestId = "requestId"
+  static let agreed = "agreed"
+  static let total = "total"
+  // Application context, watch -> phone.
+  static let queueCount = "queueCount"
+  static let queueBytes = "queueBytes"
+}
+
+struct ContextArgs: Decodable {
+  var announce: Bool?
+  var strict: Bool?
+  var announceLine: String?
+  var showReminders: Bool?
+  var uploadFromWatch: Bool?
+  var processOn: String?
+  /// Empty title clears the next meeting.
+  var nextTitle: String?
+  var nextStartMs: Double?
+  var nextPlace: String?
+}
+
+struct ConsentProgressArgs: Decodable {
+  let requestId: String
+  let agreed: Int
+  let total: Int
+}
+
+struct OutcomeReadyArgs: Decodable {
+  let watchId: String
+  let meetingId: String
+  let title: String
 }
 
 /// iOS-only: the phone's end of Apple Watch capture.
@@ -42,8 +100,33 @@ class WatchCapturePlugin: Plugin, WCSessionDelegate {
     let session = WCSession.default
     session.delegate = self
     session.activate()
+    installHandoffReceiver()
     // Anything received before the last exit and never imported.
     DispatchQueue.global(qos: .utility).async { [weak self] in self?.offerPendingFiles() }
+  }
+
+  // MARK: Handoff
+
+  /// The watch's "Open on iPhone" offers an `NSUserActivity`; iOS hands it to the app delegate's
+  /// `application(_:continue:restorationHandler:)`. Tauri's delegate has none, so this adds one
+  /// (only if the class has none) that raises `open_session`. NOT verified on a device: if the
+  /// plugin loads after a cold Handoff launch has already delivered the activity, the watch's
+  /// message (sent when the phone is reachable) is the fallback.
+  private func installHandoffReceiver() {
+    DispatchQueue.main.async { [weak self] in
+      guard let self, let delegate = UIApplication.shared.delegate else { return }
+      let cls: AnyClass = type(of: delegate)
+      let selector = #selector(UIApplicationDelegate.application(_:continue:restorationHandler:))
+      guard !class_respondsToSelector(cls, selector) else { return }
+      let block: @convention(block) (AnyObject, UIApplication, NSUserActivity, AnyObject) -> Bool = { [weak self] _, _, activity, _ in
+        guard activity.activityType == "skjald.vaerksted.ai.open-session",
+          let id = activity.userInfo?["meetingId"] as? String
+        else { return false }
+        self?.push(["kind": "open_session", "meetingId": id])
+        return true
+      }
+      class_addMethod(cls, selector, imp_implementationWithBlock(block), "c@:@@@")
+    }
   }
 
   // MARK: Events
@@ -99,6 +182,9 @@ class WatchCapturePlugin: Plugin, WCSessionDelegate {
       "startedAtMs": (meta[WatchWire.startedAtMs] as? Double) ?? 0,
       "durationSeconds": (meta[WatchWire.durationSeconds] as? Double) ?? 0,
       "markersSeconds": (meta[WatchWire.markersSeconds] as? [Double]) ?? [],
+      "consentRequestId": (meta[WatchWire.consentRequestId] as? String) ?? "",
+      "announcedAtMs": (meta[WatchWire.announcedAtMs] as? Double) ?? 0,
+      "announceLine": (meta[WatchWire.announceLine] as? String) ?? "",
     ]
   }
 
@@ -197,10 +283,106 @@ class WatchCapturePlugin: Plugin, WCSessionDelegate {
     WCSession.default.transferUserInfo([WatchWire.acknowledged: id])
   }
 
+  // MARK: Commands (Rust -> watch)
+
+  /// What Settings > Apple Watch shows. `paired` and `installed` are what the watch app's
+  /// presence depends on; `reachable` means the watch app is running and in range right now.
+  @objc public func status(_ invoke: Invoke) {
+    guard WCSession.isSupported() else {
+      invoke.resolve(["supported": false, "paired": false, "installed": false, "reachable": false, "pendingCount": 0, "watchQueueCount": 0, "watchQueueBytes": 0])
+      return
+    }
+    let session = WCSession.default
+    let received = session.receivedApplicationContext
+    invoke.resolve([
+      "supported": true,
+      "paired": session.isPaired,
+      "installed": session.isWatchAppInstalled,
+      "reachable": session.isReachable,
+      "pendingCount": pendingInboxCount(),
+      "watchQueueCount": (received[WatchWire.queueCount] as? Int) ?? 0,
+      "watchQueueBytes": (received[WatchWire.queueBytes] as? Int) ?? 0,
+    ])
+  }
+
+  /// Recordings (whole or partly) received and not yet imported.
+  private func pendingInboxCount() -> Int {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: WatchCapturePlugin.inbox.path)) ?? []
+    let ids = Set(names.compactMap { name -> String? in
+      if name.hasSuffix(".chunks") { return String(name.dropLast(".chunks".count)) }
+      if name.hasSuffix(".m4a") { return String(name.dropLast(4)) }
+      return nil
+    })
+    return ids.filter { !FileManager.default.fileExists(atPath: WatchCapturePlugin.doneURL($0).path) }.count
+  }
+
+  private var context: [String: Any] = [:]
+
+  /// Merges settings into the application context and sends it. Only the latest matters, so the
+  /// watch gets one dictionary, never a backlog.
+  @objc public func setContext(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ContextArgs.self)
+    lock.lock()
+    if let v = args.announce { context[WatchWire.ctxAnnounce] = v }
+    if let v = args.strict { context[WatchWire.ctxStrict] = v }
+    if let v = args.announceLine { context[WatchWire.ctxAnnounceLine] = v }
+    if let v = args.showReminders { context[WatchWire.ctxShowReminders] = v }
+    if let v = args.uploadFromWatch { context[WatchWire.ctxUploadFromWatch] = v }
+    if let v = args.processOn { context[WatchWire.ctxProcessOn] = v }
+    if let title = args.nextTitle {
+      context[WatchWire.ctxNextTitle] = title
+      context[WatchWire.ctxNextStartMs] = args.nextStartMs ?? 0
+      context[WatchWire.ctxNextPlace] = args.nextPlace ?? ""
+    }
+    lock.unlock()
+    sendContext()
+    invoke.resolve()
+  }
+
+  private func sendContext() {
+    guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isPaired else { return }
+    lock.lock()
+    let snapshot = context
+    lock.unlock()
+    try? WCSession.default.updateApplicationContext(snapshot)
+  }
+
+  /// "n of m agreed" for the watch's consent screen. Sent as a message for immediacy and kept in
+  /// the context so a watch that was not listening reads it when it wakes.
+  @objc public func consentProgress(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ConsentProgressArgs.self)
+    let progress: [String: Any] = [WatchWire.requestId: args.requestId, WatchWire.agreed: args.agreed, WatchWire.total: args.total]
+    lock.lock()
+    context[WatchWire.ctxConsent] = progress
+    lock.unlock()
+    sendContext()
+    if WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable {
+      var message = progress
+      message[WatchWire.kind] = WatchWire.kindConsentProgress
+      WCSession.default.sendMessage(message, replyHandler: nil, errorHandler: nil)
+    }
+    invoke.resolve()
+  }
+
+  /// The write-up of a watch recording is finished: the watch shows "Ready on iPhone".
+  @objc public func notifyOutcomeReady(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(OutcomeReadyArgs.self)
+    guard WatchCapturePlugin.isSafe(args.watchId) else {
+      invoke.reject("Invalid recording id")
+      return
+    }
+    if WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isPaired {
+      WCSession.default.transferUserInfo([WatchWire.outcomeReady: args.watchId, WatchWire.meetingId: args.meetingId, WatchWire.title: args.title])
+    }
+    invoke.resolve()
+  }
+
   // MARK: WCSessionDelegate
 
   func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
     guard state == .activated else { return }
+    sendContext()
+    push(["kind": "state_changed"])
     // Acknowledgements sent before the session was active were dropped. Say it again for every
     // recording already imported: the watch ignores an id it no longer has.
     let names = (try? FileManager.default.contentsOfDirectory(atPath: WatchCapturePlugin.inbox.path)) ?? []
@@ -209,6 +391,28 @@ class WatchCapturePlugin: Plugin, WCSessionDelegate {
       if WatchCapturePlugin.isSafe(id) { sendAcknowledgement(id) }
     }
   }
+  func sessionReachabilityDidChange(_ session: WCSession) { push(["kind": "state_changed"]) }
+  func sessionWatchStateDidChange(_ session: WCSession) { push(["kind": "state_changed"]) }
+  func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+    push(["kind": "state_changed"])  // the watch's queue changed
+  }
+
+  /// Watch -> phone messages: a consent card request or cancel, and "open this session".
+  func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+    switch message[WatchWire.kind] as? String {
+    case WatchWire.kindConsentRequest:
+      guard let id = message[WatchWire.requestId] as? String, WatchCapturePlugin.isSafe(id) else { return }
+      push(["kind": "consent_requested", "requestId": id])
+    case WatchWire.kindConsentCancel:
+      guard let id = message[WatchWire.requestId] as? String, WatchCapturePlugin.isSafe(id) else { return }
+      push(["kind": "consent_cancelled", "requestId": id])
+    case WatchWire.kindOpenSession:
+      if let id = message[WatchWire.meetingId] as? String { push(["kind": "open_session", "meetingId": id]) }
+    default:
+      break
+    }
+  }
+
   func sessionDidBecomeInactive(_ session: WCSession) {}
   func sessionDidDeactivate(_ session: WCSession) { session.activate() }
 
