@@ -409,4 +409,8 @@ export const RECORD_MEANWHILE = 'You can record meanwhile. They queue and get wr
 /** v5 has one line for an empty Home; Record and Import are already on screen. */
 export const EMPTY_HOME = {
   line: 'Nothing yet. Press Record when you are ready.',
+  title: 'Nothing yet.',
+  /** v5.1 empty state: says what is missing, why that is fine, and the one next step. */
+  body: (device: string) =>
+    `Press Record when you are ready. Meetings you record appear here, on this ${device}.`,
 } as const;
