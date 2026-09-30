@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { shortUrl } from '../session/IosSendSheet';
+import { shortUrl } from '@/components/session/shareState';
 import { Eyebrow, IosSwitch, TextField } from '../iosUi';
 import { deviceWordNow } from '@/hooks/usePlatform';
 

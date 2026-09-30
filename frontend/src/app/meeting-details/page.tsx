@@ -36,7 +36,6 @@ function DeskMeetingDetails() {
       meetingId={meetingId}
       initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
-      openExport={params.get('export') === '1'}
       focusLineId={params.get('line')}
       writeOnOpen={params.get('source') === 'recording'}
     />

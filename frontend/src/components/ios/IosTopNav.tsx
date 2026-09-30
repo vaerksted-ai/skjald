@@ -19,7 +19,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/settings/destinations/new': 'New webhook',
   '/import': 'Import audio',
   '/speakers': 'Speakers',
-  '/export': 'Export',
   '/settings/retention': 'Keep & delete',
 };
 

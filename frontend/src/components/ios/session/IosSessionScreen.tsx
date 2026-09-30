@@ -10,9 +10,9 @@ import { GlassTabs } from '@/components/session/GlassTabs';
 import { SessionAsk, type AskCitationTarget } from '@/components/session/SessionAsk';
 import { SessionDetailsCards, SessionDetailsHeader, useSessionDetails } from '@/components/session/SessionDetails';
 import { SessionFacts } from '@/components/session/SessionFacts';
+import { ShareSheet } from '@/components/session/ShareSheet';
 import { useIosHome } from '../home/IosHomeContext';
 import { IosTagPicker } from './IosTagPicker';
-import { IosSendSheet } from './IosSendSheet';
 import { EditResult, EditTarget, IosEditLineSheet } from './IosEditLineSheet';
 import { IosOutcomeTab, IosTranscriptTab } from './IosSessionTabs';
 import { useSessionAudio } from './useSessionAudio';
@@ -28,7 +28,7 @@ const TABS: { key: TabKey; label: string }[] = [
 /**
  * The iPhone Session (design handoff v4): a back button and the tag over a
  * scroll-edge fade, the glass tabs (Outcome, Transcript, Ask) under it, and a
- * floating glass capsule with Share and Details. Share opens the send sheet;
+ * floating glass capsule with Share and Details. Share opens the share sheet;
  * Details is a bottom sheet with the session's facts. `initialTab` /
  * `openSend` come from the route (the outcome-ready notification links
  * straight to them).
@@ -55,7 +55,7 @@ export function IosSessionScreen({
   const [tags, setTags] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [tagOpen, setTagOpen] = useState(false);
-  const [sendOpen, setSendOpen] = useState(openSend);
+  const [shareOpen, setShareOpen] = useState(openSend);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [askFocused, setAskFocused] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
@@ -281,7 +281,7 @@ export function IosSessionScreen({
             type="button"
             onClick={() => {
               audio.pause();
-              setSendOpen(true);
+              setShareOpen(true);
             }}
             className="press flex h-12 flex-1 items-center justify-center gap-[9px] rounded-full bg-ink text-[15.5px] font-semibold text-paper hover:bg-ink-hover"
           >
@@ -329,22 +329,14 @@ export function IosSessionScreen({
         onPick={pickTag}
         onClose={() => setTagOpen(false)}
       />
-      <IosSendSheet
-        open={sendOpen}
+      <ShareSheet
+        open={shareOpen}
         meetingId={meetingId}
         tag={session.tag}
         onClose={() => {
-          setSendOpen(false);
+          setShareOpen(false);
           load();
-        }}
-        onDone={() => {
-          setSendOpen(false);
           refreshHome();
-          router.push('/');
-        }}
-        onShareFile={() => {
-          setSendOpen(false);
-          router.push(`/export?id=${encodeURIComponent(meetingId)}`);
         }}
       />
       <IosEditLineSheet

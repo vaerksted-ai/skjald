@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { Destination, sessionService } from '@/services/sessionService';
-import { shortUrl } from '../session/IosSendSheet';
+import { shortUrl } from '@/components/session/shareState';
 import { Eyebrow, IosSwitch } from '../iosUi';
 import { usePresentation } from '../presentation';
 import { deviceWordNow } from '@/hooks/usePlatform';

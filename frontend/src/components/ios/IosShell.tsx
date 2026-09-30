@@ -14,10 +14,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
 import { useRecordingSessionBridge } from './recording/useRecordingSessionBridge';
 import { IosTagPicker } from './session/IosTagPicker';
-import { IosSendSheet } from './session/IosSendSheet';
+import { ShareSheet } from '@/components/session/ShareSheet';
 import { Destination, sessionService } from '@/services/sessionService';
 import { toast } from 'sonner';
-import { isIOSPhoneNow } from '@/hooks/usePlatform';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
@@ -45,7 +44,7 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Home's sheets (Tag, Send) and delete confirmation, over the whole shell.
+ * Home's sheets (Tag, Share) and delete confirmation, over the whole shell.
  * The iPad/Mac shell reuses them as centred dialogs (components/desk).
  */
 export function IosHomeOverlays() {
@@ -58,7 +57,6 @@ export function IosHomeOverlays() {
         .then(setDestinations)
         .catch(() => {});
   }, [sheet?.kind]);
-  const router = useRouter();
   return (
     <>
       <IosDeleteDialog
@@ -84,28 +82,13 @@ export function IosHomeOverlays() {
         }}
         onClose={closeSheet}
       />
-      <IosSendSheet
+      <ShareSheet
         open={sheet?.kind === 'send'}
         meetingId={sheet?.kind === 'send' ? sheet.session.id : null}
         tag={sheet?.kind === 'send' ? (sheet.session.tag ?? null) : null}
         onClose={() => {
           closeSheet();
           refresh();
-        }}
-        onDone={() => {
-          closeSheet();
-          refresh();
-        }}
-        onShareFile={() => {
-          const id = sheet?.kind === 'send' ? sheet.session.id : null;
-          closeSheet();
-          // iPhone has an Export screen; iPad/Mac export from the session's toolbar.
-          if (id)
-            router.push(
-              isIOSPhoneNow()
-                ? `/export?id=${encodeURIComponent(id)}`
-                : `/meeting-details?id=${encodeURIComponent(id)}&export=1`,
-            );
         }}
       />
     </>

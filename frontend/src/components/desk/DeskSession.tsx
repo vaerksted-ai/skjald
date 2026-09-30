@@ -14,6 +14,7 @@ import { consentWordingFor } from '@/lib/consentWording';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { GlassTab, GlassTabs } from '@/components/session/GlassTabs';
 import { SessionFacts } from '@/components/session/SessionFacts';
+import { SharePopover } from '@/components/session/SharePopover';
 import {
   SessionDetails,
   SessionDetailsCards,
@@ -24,10 +25,8 @@ import { AskCitationTarget, SessionAsk } from '@/components/session/SessionAsk';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { formatClock } from '@/components/ios/recording/recordingUi';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
-import { IosSendSheet } from '@/components/ios/session/IosSendSheet';
 import { EditResult, EditTarget, IosEditLineSheet } from '@/components/ios/session/IosEditLineSheet';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
-import { DeskExportPopover } from './DeskExportPopover';
 import { DeskSessionMore, DeskTranscribeAgainDialog } from './DeskSessionMore';
 import { useRetranscription } from '@/hooks/meeting-details/useRetranscription';
 import { useRerunDiarization } from '@/hooks/meeting-details/useRerunDiarization';
@@ -41,6 +40,14 @@ const TABS: GlassTab<TabKey>[] = [
   { key: 'transcript', label: 'Transcript' },
   { key: 'ask', label: 'Ask' },
 ];
+
+/** The Share popover: open or not, the destination to send to on opening (⌘↩), and where the keyboard lands (⌘E). */
+interface ShareState {
+  open: boolean;
+  sendTo: string | null;
+  focus: 'destinations' | 'copy';
+}
+const SHARE_CLOSED: ShareState = { open: false, sendTo: null, focus: 'destinations' };
 
 const eyebrow = 'mb-0.5 font-mono text-eyebrow uppercase text-ink-muted';
 const rowHover = 'hover:bg-surface/70';
@@ -370,14 +377,12 @@ export function DeskSession({
   meetingId,
   initialTab = 'outcome',
   openSend = false,
-  openExport = false,
   focusLineId = null,
   writeOnOpen = false,
 }: {
   meetingId: string;
   initialTab?: TabKey;
   openSend?: boolean;
-  openExport?: boolean;
   focusLineId?: string | null;
   /** Just recorded: write the outcome now (Settings: auto-summary). */
   writeOnOpen?: boolean;
@@ -396,8 +401,7 @@ export function DeskSession({
   const [tags, setTags] = useState<string[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [tagOpen, setTagOpen] = useState(false);
-  const [send, setSend] = useState<{ to: string | null } | null>(openSend ? { to: null } : null);
-  const [exportOpen, setExportOpen] = useState(openExport);
+  const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
   const [moreOpen, setMoreOpen] = useState(false);
   const [transcribeAgainOpen, setTranscribeAgainOpen] = useState(false);
   const [editing, setEditing] = useState<EditTarget | null>(null);
@@ -438,8 +442,6 @@ export function DeskSession({
       .then(setDestinations)
       .catch(() => {});
   }, [meetingId, initialTab, focusLineId, load, loadTags]);
-
-  useEffect(() => setExportOpen(openExport), [openExport, meetingId]);
 
   const writeOutcome = useCallback(async () => {
     try {
@@ -541,29 +543,38 @@ export function DeskSession({
   useEffect(() => {
     if (!detailsOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || moreOpen || exportOpen) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || moreOpen || share.open) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       closeDetails();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [detailsOpen, moreOpen, exportOpen, closeDetails]);
+  }, [detailsOpen, moreOpen, share.open, closeDetails]);
 
   const toggleDetails = () => (detailsOpen ? closeDetails() : setDetailsOpen(true));
-  const openShare = () => {
+  const openShare = (next: Omit<ShareState, 'open'> = { sendTo: null, focus: 'destinations' }) => {
     audio.pause();
-    setExportOpen(false);
-    setSend({ to: null });
+    setShare({ open: true, ...next });
+  };
+  const onShareOpenChange = (open: boolean) => {
+    if (open) {
+      openShare();
+      return;
+    }
+    setShare(SHARE_CLOSED);
+    // A send may have gone out: the session's chip and Details read it back.
+    load();
+    reloadDetails();
+    refreshHome();
   };
 
-  useDeskEvent(DESK_EVENTS.exportSession, () => setExportOpen((o) => !o));
+  useDeskEvent(DESK_EVENTS.exportSession, () => openShare({ sendTo: null, focus: 'copy' }));
   useDeskEvent(DESK_EVENTS.tagSession, () => setTagOpen(true));
   useDeskEvent(DESK_EVENTS.details, toggleDetails);
-  useDeskEvent(DESK_EVENTS.share, openShare);
-  useDeskEvent(DESK_EVENTS.sendDefault, () => {
-    audio.pause();
-    setSend({ to: session?.sendTarget?.id ?? null });
-  });
+  useDeskEvent(DESK_EVENTS.share, () => openShare());
+  useDeskEvent(DESK_EVENTS.sendDefault, () =>
+    openShare({ sendTo: session?.sendTarget?.id ?? null, focus: 'destinations' }),
+  );
   // Space: plays or pauses the transcript's player; also stops audio left playing.
   useDeskEvent(DESK_EVENTS.playPause, (e) => {
     if (!audio.available || (tab !== 'transcript' && !audio.playing)) return;
@@ -650,7 +661,6 @@ export function DeskSession({
             value={tab}
             onValueChange={(t) => {
               setTab(t);
-              setExportOpen(false);
               // The player lives on the Transcript tab; do not leave it playing unseen.
               if (t !== 'transcript') audio.pause();
             }}
@@ -669,19 +679,23 @@ export function DeskSession({
           >
             <PanelRight aria-hidden className="h-[15px] w-[15px]" strokeWidth={1.9} />
           </button>
-          <div className="relative">
+          <SharePopover
+            meetingId={meetingId}
+            tag={session.tag}
+            open={share.open}
+            onOpenChange={onShareOpenChange}
+            sendTo={share.sendTo}
+            focus={share.focus}
+          >
             <button
               type="button"
-              onClick={openShare}
-              aria-haspopup="dialog"
               title={mac ? 'Share (⇧⌘S)' : 'Share'}
               className="press relative flex h-9 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(32,31,27,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] after:absolute after:-inset-y-1 after:inset-x-0 after:content-[''] hover:bg-ink/90"
             >
               <Share aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
               <span>Share</span>
             </button>
-            <DeskExportPopover meetingId={meetingId} open={exportOpen} onOpenChange={setExportOpen} />
-          </div>
+          </SharePopover>
         </div>
       </div>
 
@@ -784,25 +798,6 @@ export function DeskSession({
         destinations={destinations.map((d) => ({ name: d.name, autoTag: d.auto_tag }))}
         onPick={pickTag}
         onClose={() => setTagOpen(false)}
-      />
-      <IosSendSheet
-        open={send !== null}
-        meetingId={meetingId}
-        tag={session.tag}
-        sendTo={send?.to ?? null}
-        onClose={() => {
-          setSend(null);
-          load();
-          refreshHome();
-        }}
-        onDone={() => {
-          setSend(null);
-          refreshHome();
-        }}
-        onShareFile={() => {
-          setSend(null);
-          setExportOpen(true);
-        }}
       />
       <DeskTranscribeAgainDialog
         open={transcribeAgainOpen}

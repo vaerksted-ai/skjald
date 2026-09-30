@@ -24,7 +24,7 @@ function isEditable(target: EventTarget | null): boolean {
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
 
-/** A dialog or confirmation is open; shortcuts must not act behind it. */
+/** A dialog, confirmation or popover is open (Radix popovers are role=dialog, Share's included); shortcuts must not act behind it. */
 function dialogOpen(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
