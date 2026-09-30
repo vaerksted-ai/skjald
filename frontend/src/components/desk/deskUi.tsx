@@ -48,7 +48,6 @@ export const DESK_EVENTS = {
   exportSession: 'skjald:export',
   sendDefault: 'skjald:send-default',
   share: 'skjald:share',
-  details: 'skjald:details',
   tagSession: 'skjald:tag',
   playPause: 'skjald:play-pause',
 } as const;

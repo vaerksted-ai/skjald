@@ -2,8 +2,6 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
@@ -21,11 +19,6 @@ const DEFAULT_UI: HomeUiState = { unfolded: [] };
 /** The now line and "in 1 h 38" labels tick at this rate. */
 const CLOCK_MS = 30_000;
 
-type HomeSheet =
-  | { kind: 'delete'; session: TimelineSession }
-  | { kind: 'send'; session: TimelineSession }
-  | null;
-
 export interface ModelDownload {
   percent: number;
 }
@@ -39,12 +32,6 @@ interface IosHomeContextValue {
   /** Home search: null while closed, else the field's text (the phone's inline search). */
   search: string | null;
   setSearch: (query: string | null) => void;
-  sheet: HomeSheet;
-  /** Session-level actions for the outcome screen; Home rows have none. */
-  askDelete: (session: TimelineSession) => void;
-  openSend: (session: TimelineSession) => void;
-  closeSheet: () => void;
-  confirmDelete: () => Promise<void>;
   download: ModelDownload | null;
   refresh: () => Promise<void>;
 }
@@ -55,11 +42,6 @@ export function useIosHome() {
   const ctx = useContext(IosHomeContext);
   if (!ctx) throw new Error('useIosHome must be used within IosHomeProvider');
   return ctx;
-}
-
-/** Sheets hide the floating Record pill; the shell needs to know without owning them. */
-export function useIosHomeSheetOpen(): boolean {
-  return useContext(IosHomeContext)?.sheet != null;
 }
 
 function loadUi(): HomeUiState {
@@ -80,14 +62,12 @@ async function fetchUpcoming(): Promise<UpcomingCalendarEvent[]> {
 }
 
 export function IosHomeProvider({ children }: { children: React.ReactNode }) {
-  const { meetings, currentMeeting, setCurrentMeeting } = useSidebar();
-  const router = useRouter();
+  const { meetings } = useSidebar();
   const [sessions, setSessions] = useState<TimelineSession[]>([]);
   const [calendar, setCalendar] = useState<UpcomingCalendarEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [ui, setUi] = useState<HomeUiState>(DEFAULT_UI);
-  const [sheet, setSheet] = useState<HomeSheet>(null);
   const [search, setSearch] = useState<string | null>(null);
   const [download, setDownload] = useState<ModelDownload | null>(null);
 
@@ -173,28 +153,6 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     [sessions, upcoming, now, ui.unfolded],
   );
 
-  const confirmDelete = useCallback(async () => {
-    if (sheet?.kind !== 'delete') return;
-    const { session } = sheet;
-    setSheet(null);
-    setSessions((prev) => prev.filter((s) => s.id !== session.id));
-    try {
-      await sessionService.deleteMeeting(session.id);
-      if (currentMeeting?.id === session.id) setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
-      // On iPad/Mac the deleted session may be the one open beside the sidebar.
-      const open =
-        window.location.pathname.startsWith('/meeting-details') &&
-        new URLSearchParams(window.location.search).get('id') === session.id;
-      if (open) router.replace('/');
-    } catch (error) {
-      toast.error('The session could not be deleted', {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      refresh();
-    }
-  }, [sheet, currentMeeting, setCurrentMeeting, refresh, router]);
-
   const value: IosHomeContextValue = {
     items,
     sessions,
@@ -205,11 +163,6 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
       }),
     search,
     setSearch,
-    sheet,
-    askDelete: (session) => setSheet({ kind: 'delete', session }),
-    openSend: (session) => setSheet({ kind: 'send', session }),
-    closeSheet: () => setSheet(null),
-    confirmDelete,
     download,
     refresh,
   };

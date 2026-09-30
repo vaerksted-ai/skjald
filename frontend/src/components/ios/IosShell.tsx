@@ -7,13 +7,11 @@ import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateCon
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
-import { IosHomeProvider, useIosHome, useIosHomeSheetOpen } from './home/IosHomeContext';
+import { IosHomeProvider } from './home/IosHomeContext';
 import { IosHomeHeader } from './home/IosHomeHeader';
-import { IosDeleteDialog } from './home/IosDeleteDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
 import { useRecordingSessionBridge } from './recording/useRecordingSessionBridge';
-import { ShareSheet } from '@/components/session/ShareSheet';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
@@ -40,39 +38,11 @@ export function IosShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Share and delete confirmation for a session, over the whole shell (opened from the
- * outcome screen through `useIosHome`; Home rows have no actions). The iPad/Mac shell
- * reuses them as centred dialogs (components/desk).
- */
-export function IosHomeOverlays() {
-  const { sheet, closeSheet, confirmDelete, refresh } = useIosHome();
-  return (
-    <>
-      <IosDeleteDialog
-        title={sheet?.kind === 'delete' ? sheet.session.title : null}
-        onKeep={closeSheet}
-        onDelete={confirmDelete}
-      />
-      <ShareSheet
-        open={sheet?.kind === 'send'}
-        meetingId={sheet?.kind === 'send' ? sheet.session.id : null}
-        tag={sheet?.kind === 'send' ? (sheet.session.tag ?? null) : null}
-        onClose={() => {
-          closeSheet();
-          refresh();
-        }}
-      />
-    </>
-  );
-}
-
 function IosShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isRecording, status } = useRecordingState();
   const { handleRecordingToggle } = useSidebar();
   const router = useRouter();
-  const sheetOpen = useIosHomeSheetOpen();
   // Call interruptions, Live Activity Stop, and the Live Activity itself.
   useRecordingSessionBridge();
   // `/` hosts both Home and the live recording view; Home chrome only applies
@@ -181,7 +151,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     (pathname === '/' && !isHome) || pathname === '/processing' || pathname.startsWith('/meeting-details');
   // The pill: on Home, and on other screens while recording so it can always be
   // stopped. Hidden while a sheet is open (design handoff §2).
-  const showRecordBar = (isHome || (isRecording && !fullBleed)) && !sheetOpen;
+  const showRecordBar = (isHome || (isRecording && !fullBleed));
 
   return (
     <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-paper">
@@ -208,7 +178,6 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
 
       {showRecordBar && <IosRecordBar />}
 
-      <IosHomeOverlays />
     </div>
   );
 }

@@ -273,75 +273,78 @@ Components live in `frontend/src/components/ios/`.
   utility) rather than editing each page.
 - `IosShell` appends `viewport-fit=cover` to the viewport meta on mount; without it
   `env(safe-area-inset-*)` is always 0 and the nav bar sits under the notch.
-- **Home is the one-timeline** (`components/ios/home/`): the large title "Skjald" and one glass
-  capsule of Search · Import · Settings, then the tag chips, overlay a list that scrolls under a
-  scroll-edge fade, padded by the header's measured height (`--ios-header-h`, set by
-  `IosShell`). There is no calendar screen - the calendar only feeds today's upcoming rows
-  above the now line. Home rows come from `api_get_timeline`; the pure grouping lives in
-  `lib/timeline.ts` (tested by `tests/lib/timeline.test.mjs`). Search is an inline glass field
-  under the title (state in `IosHomeContext`); its results (`IosSearchResults`) replace the
-  timeline. Import goes straight to `/import`; **Record lives only in the floating pill**
-  (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings, which has its own
-  shell (below).
-- **Design tokens are v4** (see "Skjald v4 design" below): CSS variables in `globals.css`,
-  exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk, Source Serif 4,
-  JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from
-  Google at runtime.
+- **Home is one list** (`components/ios/home/`; v5): the wordmark, search and the settings
+  avatar, over a list that scrolls under a scroll-edge fade, padded by the header's measured
+  height (`--ios-header-h`, set by `IosShell`). Today (upcoming calendar events, the one within
+  15 minutes gets a pink Record pill, plus today's sessions), Yesterday and Last week are open;
+  months and "Earlier" start **folded** (`IosHomeContext` persists the `unfolded` set). Rows show
+  title, date and a pink "· unfinished" when the transcript is partial. There are no tag chips and
+  no row actions on Home: Tag, Delete and Send live on the outcome screen. `HomeList` is shared by
+  the phone and the sidebar. Grouping is `lib/timeline.ts` (`tests/lib/timeline.test.mjs`). Search
+  is an inline field (`HomeSearchField`) that replaces the title; results (`IosSearchResults`) match
+  words, not meaning. Import goes to `/import`; **Record lives only in the floating pill**
+  (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings (own shell).
+- **Design tokens are v5, "Night edition"** (see "Skjald v5 design" below): CSS variables in
+  `globals.css`, exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk,
+  Source Serif 4, JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is
+  fetched from Google at runtime.
 
-**iPad and Mac shell (v2).** Everything that is not an iPhone renders `components/desk/DeskShell`
-(`app/layout.tsx`): the Home timeline in a 322 px glass sidebar (`DeskSidebar`), and the
-session, recording or settings as the detail pane. On iPad the sidebar floats inset (8 px,
-radius 22); on Mac it runs full height under a 44 px title bar with the keyboard hints. The old
-`components/Sidebar/index.tsx` UI is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
-`handleRecordingToggle`.
+**iPad and Mac shell (v2, list from v5).** Everything that is not an iPhone renders
+`components/desk/DeskShell` (`app/layout.tsx`): the same Home list in a 340 px sidebar
+(`DeskSidebar`, Record pill and glass import button at its foot, ⌘R hint on Mac), and the
+session, recording or settings as the detail pane. `SidebarProvider` is the source of meetings
+and of `handleRecordingToggle`.
 
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
   provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
   `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
-  picker, share, correct-a-line, consent and delete are therefore one implementation for all
-  three devices. Home's sheet state (`IosHomeProvider`) is shared too, which is how the
-  sidebar's right-click Tag · Send · Delete strip reaches the same dialogs.
+  picker, share, correct-a-line and delete are therefore one implementation for all
+  three devices.
 - **Copy says the device's name.** `deviceWordNow()` in `hooks/usePlatform.ts` gives
   "phone" / "iPad" / "Mac" / "computer" ("The recording stays on this Mac"). The consent
   wording lives in `lib/consentWording.ts` (the prototype's copy for Danmark, Deutschland and
   France, **pending legal sign-off** - every string is marked); the region and whether everyone
   must agree come from the core (`api_get_consent_settings`).
 - **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, ⇧⌘S
-  (Share) ⌥⌘I (Details) and Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
+  (Share) and Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
   screen that owns the action listens. Ctrl replaces ⌘ off Apple devices.
 - **Mac window chrome**: `tauri.macos.conf.json` sets `titleBarStyle: Overlay` (traffic lights
   over the app's own 44 px bar, `data-tauri-drag-region`, needs `core:window:allow-start-dragging`)
   and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
-- After Stop, **every device goes to `/processing?id=…`** (three steps, then "See the outcome").
+- After Stop, **every device goes to `/processing?id=…`** (two reels and one italic line, then straight to the outcome).
   If the transcript stopped early (`api_get_processing_info` says `partial`) it shows the
   transcription-failed view with "Transcribe the rest" instead. iPad/Mac write the outcome
   respecting Settings › auto-summary; the iPhone always writes it.
-- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
-  model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
-  Its tools live on in the Details panel's footer (`DeskSessionMore.tsx`): the outcome's
-  language and "write it again", transcribe again, separate speakers again, and Show in
-  Finder. The pre-recording
-  permission warning is the sidebar's `PermissionCard`.
+- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting model
+  choice), the old `Sidebar/index.tsx` and, in v5, the Details panel were removed with the code
+  only they used. The outcome screen's overflow keeps "Write it up again", Tag, Show in Finder
+  and Delete. The pre-recording permission warning is the sidebar's `PermissionCard`.
 - The outcome is written in the meeting's summary language: `sessionService.writeOutcome`
   resolves it like the old page did (the meeting's override, else the detected transcript
   language) and passes it to `api_write_outcome`.
 
-**Skjald v4 design** (handoff in `design_handoff_skjald_v4/`; the prototype wins over the README
-and screenshots on exact values). What to know before extending it:
+**Skjald v5 design** ("Night edition", handoff in `design_handoff_skjald_v5/`; the prototype
+wins over the README on exact values; its `.dc.html` files are not in git). What to know before
+extending it:
 
-- **Tokens** are bronze on warm grey: `paper` (app background), `surface` (cards, sidebar),
-  `ink`, `ink-secondary`/`-muted`/`-disabled`, `hairline`, `accent` (bronze `#7A5230`), `signal`
-  (recording, destructive). Hex values are pinned by `tests/config/design-tokens.test.ts`,
-  which also fails if the v2 cream palette (`#FAFAF8` / `#F0EDE7`) returns. `.dark` pairs come
-  from the Handoff page and are dormant (the window theme is forced Light). `.glass` is the
-  Liquid Glass recipe; Reduce Transparency / Increase Contrast swap it for paper at 0.96 via
-  media queries and an `html[data-reduce-transparency="true"]` hook (no native bridge sets it
-  yet). Other utilities: `.scroll-edge-top/-bottom`, `.press`, `animate-rise/fade/slidein/spinner`.
-- **Session** (`components/session/`): `GlassTabs` (Outcome · Transcript · Ask, Radix Tabs),
-  `SessionFacts`, `SessionDetails` (one hook, five cards; the iPad/Mac overlay panel and the
-  iPhone sheet share it), `SessionAsk`, `ShareContent`/`SharePopover`/`ShareSheet` (Share is one
-  action: one-tap destinations show Sent or Retry in place, plus Save a copy with a Names
-  switch), `EditLineDialog` (correct a line). Desk and phone screens own only their chrome.
+- **Tokens** are two themes: dark is the default on `:root`, `html.light` overrides it.
+  `ThemeProvider` (System / Dark / Light, stored by the core as `theme` via
+  `get/set_theme_preference`, cached in localStorage for a pre-paint script in `layout.tsx`) sets
+  the class. Colour has three jobs: sunset gradient (primary action, recording), pink (live
+  signal, labels, warnings: `signal`, `destructive`), cyan (links, search: `accent`). The v4 class
+  names (`paper`, `ink`, `surface`, `hairline`, `accent`, `signal`, `lift`) remain as aliases
+  onto the v5 values; new code prefers `page`, `fg`, `lede`, `dim`, `pink`, `cyan`, `bg-sunset`,
+  `bg-sunset-deep`, `text-on-sunset`. Values are pinned by `tests/config/design-tokens.test.ts`,
+  which fails if the v2 cream or v4 bronze palette returns. `.glass` / `.glass-sheet` are the
+  glass recipe; Reduce Transparency drops the blur and raises alpha to .92; Reduce Motion turns
+  every animation into a 200 ms fade. Motion: `crt`, `scan`, `ripple`, `tracking`, `spin-reel`,
+  `glow`, `sheet`, `wv`. `components/brand/Logo.tsx` draws the mark and wordmark.
+- **Session** (`components/session/`): `GlassTabs` (Outcome · Transcript · Notes, Radix Tabs),
+  `SessionBody` / `OutcomeTab` / `TranscriptTab` / `NotesTab`, one hook (`useSessionScreen`) shared
+  by the phone and desk screens, `AskBar`, `ShareContent`/`SharePopover`/`ShareSheet` (one tap
+  sends; Mail, each webhook destination by name, PDF, Word, Copy; Notion and Slack are not native,
+  only webhooks with that name), `EditLineDialog` (correct a line). Desk and phone screens own only
+  their chrome.
 - **Ask** is real: `api_ask` (`src-tauri/src/api/ask.rs`) answers from one session or all kept
   sessions with the model configured for outcomes, requires citations that are validated
   against the stored lines, and says so when the answer is not there. With a cloud provider

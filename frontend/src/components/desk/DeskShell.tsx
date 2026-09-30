@@ -12,7 +12,6 @@ import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useOutcomeReadyNotifications } from '@/hooks/useOutcomeReadyNotifications';
 import { deviceKindNow } from '@/hooks/usePlatform';
 import { IosHomeProvider, useIosHome } from '@/components/ios/home/IosHomeContext';
-import { IosHomeOverlays } from '@/components/ios/IosShell';
 import { PresentationProvider } from '@/components/ios/presentation';
 import { useRecordingSessionBridge } from '@/components/ios/recording/useRecordingSessionBridge';
 import { DeskSidebar } from './DeskSidebar';
@@ -87,12 +86,9 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
       if (e.altKey && e.shiftKey) return;
       const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
       if (e.altKey || e.shiftKey) {
-        // ⌥⌘I details, ⇧⌘S share. By key code: ⌥ changes the character a key types.
+        // ⇧⌘S share. By key code: ⌥ changes the character a key types.
         if (typing || dialogOpen()) return;
-        if (e.altKey && e.code === 'KeyI') {
-          e.preventDefault();
-          fire(DESK_EVENTS.details);
-        } else if (e.shiftKey && e.code === 'KeyS') {
+        if (e.shiftKey && e.code === 'KeyS') {
           e.preventDefault();
           fire(DESK_EVENTS.share);
         }
@@ -194,7 +190,6 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
             (design prototype). `desk-shell` re-points the pages' h-screen roots. */}
         <main className="desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden">
           {children}
-          <IosHomeOverlays />
         </main>
       </div>
     </div>
