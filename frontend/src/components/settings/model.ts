@@ -125,7 +125,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'destinations', section: 'Connections', label: 'Send to' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
-  { key: 'developer', section: 'Devices', label: 'Developer', feature: 'developer' },
+  { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
 
 interface SubPageDef {
