@@ -413,7 +413,15 @@ below), `actool` compiled the catalog to nothing and the app shipped with **no i
 all** - iOS drew its blank default. Fixing the setting alone would have shipped the Tauri
 logo; fixing the PNGs alone would have shipped nothing. Both are needed.
 
-Regenerate the real icons with:
+**v5: the icons are now drawn by `frontend/scripts/generate-app-icons.mjs`** (no dependencies;
+opaque colour-type-2 PNGs, so the alpha problem below no longer applies to the iOS set). It
+writes the AppIcon catalog (default + iOS 18 dark and tinted at 1024, and all legacy sizes) and
+the masters in `src-tauri/icons/appearances/`; the desktop set comes from
+`npx tauri icon src-tauri/icons/appearances/desktop-1024.png -o <scratch dir>` with the
+files that already exist in `icons/` copied over (`icon.icns` also becomes `app_icon.icns`).
+The "Light" variant has no iOS slot and is a master only.
+
+The v4 way, kept for reference. Regenerate the real icons with:
 
 ```bash
 cd frontend && npx tauri icon src-tauri/icons/icon_512x512@2x.png --ios-color '#000'
