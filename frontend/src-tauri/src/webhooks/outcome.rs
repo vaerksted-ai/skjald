@@ -417,6 +417,52 @@ pub fn split_timestamp(item: &str) -> (Option<f64>, String) {
     (None, text.to_string())
 }
 
+/// Splits the owner off an action item the way the standard template writes it:
+/// "Re-cut the QA plan — Owner: Mette, Due: Friday. Reference: \"...\" @ 21:14".
+/// Returns the task (with a due date kept, the quoted reference dropped) and the
+/// owner's name. An item with no "Owner:" comes back untouched with no owner, so
+/// outcomes written before this (or by another template) read as they did.
+pub fn split_owner(item: &str) -> (String, Option<String>) {
+    let text = item.trim();
+    let lower = text.to_lowercase();
+    let Some(at) = lower.find("owner:") else {
+        return (text.to_string(), None);
+    };
+    // ASCII-only marker, so the byte offset is the same in `text` unless lowercasing
+    // changed lengths; fall back to untouched text then.
+    if !text.is_char_boundary(at) || !text.is_char_boundary(at + 6) {
+        return (text.to_string(), None);
+    }
+    let head = text[..at].trim_end_matches(|c: char| c.is_whitespace() || "—–-,;(".contains(c));
+    let after = &text[at + 6..];
+    let after_lower = after.to_lowercase();
+    let mut end = after.len();
+    for stop in [", due", "; due", " due:", ". reference", ", reference", " reference:", ")", "\n"] {
+        if let Some(i) = after_lower.find(stop) {
+            if after.is_char_boundary(i) {
+                end = end.min(i);
+            }
+        }
+    }
+    let owner = after[..end].trim().trim_matches(|c: char| c == '*' || c == '.' || c == ',').trim().to_string();
+    let owner = match owner.to_lowercase().as_str() {
+        "" | "none" | "unassigned" | "tbd" | "n/a" | "unknown" => None,
+        _ => Some(owner),
+    };
+    let mut task = head.to_string();
+    if let Some(i) = after_lower.find("due:") {
+        let due = after[i + 4..].split(|c| c == '.' || c == '@' || c == '\n').next().unwrap_or("").trim();
+        let due_lower = due.to_lowercase();
+        if !due.is_empty() && !["none", "n/a", "tbd", "unspecified"].contains(&due_lower.as_str()) {
+            task = format!("{}, due {}", task, due.trim_end_matches(|c: char| c == ',' || c == '.'));
+        }
+    }
+    if task.is_empty() {
+        return (text.to_string(), None);
+    }
+    (task, owner)
+}
+
 fn heading_title(line: &str) -> Option<String> {
     let trimmed = line.trim();
     if let Some(rest) = trimmed.strip_prefix('#') {
@@ -520,6 +566,16 @@ mod tests {
     use std::time::Duration;
 
     const MD: &str = "**Summary**\n\nScope for Q3 was cut to two things.\n\n**Key Decisions**\n\n- Launch date moves to 12 September.\n- **Danish** onboarding ships first.\n\n**Action Items**\n\n1. Re-cut the QA plan\n2. [ ] Ask Bergman for the price band\n\n**Discussion Highlights**\n\nLots of talk.";
+
+    #[test]
+    fn splits_an_owner_off_an_action() {
+        let (task, owner) = split_owner("Re-cut the QA plan — Owner: Mette, Due: Friday. Reference: \"we need it\"");
+        assert_eq!(task, "Re-cut the QA plan, due Friday");
+        assert_eq!(owner.as_deref(), Some("Mette"));
+        assert_eq!(split_owner("Write docs"), ("Write docs".into(), None));
+        assert_eq!(split_owner("Ship it - Owner: Unassigned").1, None);
+        assert_eq!(split_owner("Ship it (Owner: Jens)"), ("Ship it".into(), Some("Jens".into())));
+    }
 
     #[test]
     fn parses_bold_section_headings() {

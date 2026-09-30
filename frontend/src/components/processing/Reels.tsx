@@ -41,7 +41,7 @@ export function Reels({
   const text = WRITE_UP_LINES[Math.min(Math.max(line, 0), WRITE_UP_LINES.length - 1)];
   return (
     <div
-      className="flex h-full w-full flex-1 animate-fade flex-col items-center justify-center gap-6 p-10 motion-reduce:animate-none"
+      className="flex h-full w-full flex-1 animate-fade flex-col items-center justify-center gap-6 p-10"
       style={{ paddingTop: 'calc(env(safe-area-inset-top) + 40px)', paddingBottom: 'calc(env(safe-area-inset-bottom) + 40px)' }}
     >
       <div className="flex items-center gap-[26px]">

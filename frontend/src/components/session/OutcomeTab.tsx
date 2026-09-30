@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
-import { deviceWordNow } from '@/hooks/usePlatform';
 import { consentWordingFor } from '@/lib/consentWording';
 import { cn } from '@/lib/utils';
 import { type LineSuggestions, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
@@ -19,7 +18,7 @@ import {
   shareLabel,
   voiceTone,
 } from './outcomeView';
-import { formatMoment, speakerInitial } from './sessionFormat';
+import { speakerInitial } from './sessionFormat';
 
 /** The one voice that can never be renamed or cleared (`speaker-me` in the database). */
 const ME_SPEAKER_ID = 'speaker-me';
@@ -102,7 +101,7 @@ function RenameVoiceDialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade bg-scrim" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="glass-sheet fixed inset-0 z-[60] m-auto h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise rounded-[22px] p-6 text-fg outline-none motion-reduce:animate-none"
+          className="glass-sheet fixed inset-0 z-[60] m-auto h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise rounded-[22px] p-6 text-fg outline-none"
         >
           <DialogPrimitive.Title className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em]">
             Who is this?
@@ -232,7 +231,7 @@ function WhoSpoke({
               <span className="font-normal text-dim">{shareLabel(v.share)}</span>
             </>
           );
-          const style = 'glass flex min-h-11 items-center gap-2 py-2 pl-2 pr-3.5 text-[14px] font-semibold text-fg';
+          const style = 'glass relative flex min-h-[38px] items-center gap-2 py-1.5 pl-2 pr-3.5 text-[14px] font-semibold text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
           return v.id === ME_SPEAKER_ID ? (
             <span key={v.id} className={style}>
               {body}
@@ -321,7 +320,7 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
   const options = suggestions?.options ?? [];
   if (!doubt || options.length === 0) return null;
   return (
-    <div className="glass mt-7 animate-fade rounded-[18px] px-[18px] py-4 motion-reduce:animate-none">
+    <div className="glass mt-7 animate-fade rounded-[18px] px-[18px] py-4">
       <p className="text-[14px] leading-[1.5] text-ink-muted">{doubtPrompt(doubt)}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {options.map((option) => (
@@ -448,16 +447,9 @@ export function OutcomeTab({
     <section className={desk ? undefined : 'mt-9'}>
       <h2 className={sectionLabel}>Decided</h2>
       {outcome.decisions.map((d, i) => (
-        <button
-          key={i}
-          type="button"
-          disabled={d.t === null}
-          onClick={() => d.t !== null && onJumpTo(d.t)}
-          className="flex w-full items-baseline gap-3 border-t border-rule py-3.5 text-left text-[16px] leading-[1.45] text-fg enabled:hover:bg-hover"
-        >
-          <span className="flex-1 text-pretty">{d.text}</span>
-          {d.t !== null && <span className="shrink-0 font-mono text-[12px] text-cyan">{formatMoment(d.t)}</span>}
-        </button>
+        <div key={i} className="border-t border-rule py-3.5 text-pretty text-[16px] leading-[1.45] text-fg">
+          {d.text}
+        </div>
       ))}
     </section>
   );
@@ -491,6 +483,7 @@ export function OutcomeTab({
               )}
             >
               {a.text}
+              {a.owner && <span className="text-dim"> · {a.owner}</span>}
             </span>
           </button>
         );
@@ -516,7 +509,7 @@ export function OutcomeTab({
 
       {!hasContent ? (
         <div className="mt-6">
-          <p className={cn('font-serif italic leading-[1.5] text-lede', desk ? 'text-[21px]' : 'text-[19px]')}>
+          <p role={writing ? 'status' : undefined} className={cn('font-serif italic leading-[1.5] text-lede', desk ? 'text-[21px]' : 'text-[19px]')}>
             {writing
               ? 'Writing it up…'
               : outcome.status === 'failed'
@@ -564,11 +557,9 @@ export function OutcomeTab({
       <WhoSpoke meetingId={session.id} onChanged={onChanged} reloadKey={session} />
       <DoubtCard session={session} onChanged={onChanged} />
 
-      {hasContent && (
+      {consent && (
         <p className="mt-9 text-[13px] leading-[1.5] text-dim">
-          Written by a model on this {deviceWordNow()} from {session.lines.length}{' '}
-          {session.lines.length === 1 ? 'line' : 'lines'}. The transcript is what was said; this is a reading of it.
-          {consent && ` Consent: announced · ${consentWordingFor(consent.region).label || consent.region}.`}
+          Consent: announced · {consentWordingFor(consent.region).label || consent.region}.
         </p>
       )}
     </div>

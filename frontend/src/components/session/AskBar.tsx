@@ -110,7 +110,7 @@ export function AskBar({
     >
       <div className={cn('mx-auto', desk && 'max-w-[640px]')}>
         {hasCard && (
-          <div className="glass-sheet pointer-events-auto mb-2.5 animate-rise rounded-[22px] px-5 py-[18px] motion-reduce:animate-none">
+          <div className="glass-sheet pointer-events-auto mb-2.5 animate-rise rounded-[22px] px-5 py-[18px]">
             <div className="font-mono text-[12px] uppercase tracking-[0.1em] text-cyan">{ask.question}</div>
 
             {ask.status === 'loading' && (

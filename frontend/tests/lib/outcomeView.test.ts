@@ -134,7 +134,7 @@ describe('outcomeText', () => {
       decisions: [{ t: 10, text: 'Price stays.' }],
       actions: [
         { t: null, text: 'Send the summary' },
-        { t: null, text: 'Book the board' },
+        { t: null, text: 'Book the board', owner: 'Mette' },
       ],
       error: null,
     },
@@ -153,7 +153,7 @@ describe('outcomeText', () => {
         '',
         'To do',
         '- [ ] Send the summary',
-        '- [x] Book the board',
+        '- [x] Book the board · Mette',
       ].join('\n'),
     );
   });

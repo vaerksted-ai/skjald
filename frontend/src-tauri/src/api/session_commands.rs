@@ -371,6 +371,8 @@ pub async fn api_get_processing_info(
 pub struct OutcomeItem {
     pub t: Option<f64>,
     pub text: String,
+    /// Who the task is for, when the write-up named one (actions only).
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -478,7 +480,15 @@ pub async fn api_get_session<R: Runtime>(
         list.into_iter()
             .map(|item| {
                 let (t, text) = crate::webhooks::outcome::split_timestamp(&item);
-                OutcomeItem { t, text }
+                OutcomeItem { t, text, owner: None }
+            })
+            .collect::<Vec<_>>()
+    };
+    let with_owners = |list: Vec<OutcomeItem>| {
+        list.into_iter()
+            .map(|item| {
+                let (text, owner) = crate::webhooks::outcome::split_owner(&item.text);
+                OutcomeItem { t: item.t, text, owner }
             })
             .collect::<Vec<_>>()
     };
@@ -486,7 +496,7 @@ pub async fn api_get_session<R: Runtime>(
         status,
         summary: content.summary,
         decisions: items(content.decisions),
-        actions: items(content.actions),
+        actions: with_owners(items(content.actions)),
         error: process.and_then(|p| p.error),
     };
 

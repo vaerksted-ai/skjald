@@ -44,7 +44,7 @@ export function SharePopover({
             event.preventDefault();
             first.focus();
           }}
-          className={`z-50 w-[250px] max-w-[calc(100vw-24px)] animate-rise rounded-card-lg p-2 motion-reduce:animate-none ${shareSurface}`}
+          className={`z-50 w-[250px] max-w-[calc(100vw-24px)] animate-rise rounded-card-lg p-2 ${shareSurface}`}
         >
           <ShareContent meetingId={meetingId} sendTo={sendTo} onDone={() => onOpenChange(false)} />
         </PopoverPrimitive.Content>

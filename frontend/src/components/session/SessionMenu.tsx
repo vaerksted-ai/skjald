@@ -62,7 +62,7 @@ export function SessionMenu({
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="glass-sheet z-50 w-[240px] animate-rise rounded-card-lg p-2 text-fg motion-reduce:animate-none"
+          className="glass-sheet z-50 w-[240px] animate-rise rounded-card-lg p-2 text-fg"
         >
           <DropdownMenuPrimitive.Item disabled={busy} onSelect={onWriteAgain} className={item}>
             Write it up again

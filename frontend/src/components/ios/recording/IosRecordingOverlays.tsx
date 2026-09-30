@@ -61,7 +61,7 @@ export function IosConsentView({
         <p lang={wording.language} className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[28px]' : 'text-[36px]'}`}>
           {wording.text}
         </p>
-        <p className={`leading-[1.5] text-ink-secondary [text-wrap:pretty] ${phone ? 'text-[14px]' : 'text-[15px]'}`}>
+        <p className={`leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[14px]' : 'text-[15px]'}`}>
           {ruleLine(region, strict)}
         </p>
         {warning && <p className="text-[13px] leading-[1.45] text-pink [text-wrap:pretty]">{warning}</p>}
@@ -189,7 +189,7 @@ export function IosInterruptionNotice({
   return (
     <div
       role="alert"
-      className="mx-7 mb-4 flex animate-rise items-center gap-3 rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 backdrop-blur-[20px] motion-reduce:animate-none"
+      className="mx-7 mb-4 flex animate-rise items-center gap-3 rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 backdrop-blur-[20px] motion-safe:[animation-duration:.3s]"
     >
       <span className="flex-1 text-[14px] leading-[1.45] [text-wrap:pretty]">{notice.text}</span>
       <button

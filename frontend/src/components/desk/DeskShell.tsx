@@ -149,11 +149,11 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
 
 /**
  * Mac window chrome: with `titleBarStyle: Overlay` (tauri.macos.conf.json) the
- * traffic lights sit on this 44 px bar, flat on the ground, which also drags the
+ * traffic lights sit on this 48 px bar, flat on the ground, which also drags the
  * window. No shortcut hints: ⌘R is on the Record pill, the rest are unlabelled.
  */
 function MacTitleBar() {
-  return <div data-tauri-drag-region className="relative z-40 h-11 shrink-0 select-none" />;
+  return <div data-tauri-drag-region className="relative z-40 h-12 shrink-0 select-none" />;
 }
 
 /**
@@ -189,7 +189,11 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
         <DeskSidebar searchRef={searchRef} kind={kind} />
         {/* Dialogs render inside this pane, over the detail and not the sidebar
             (design prototype). `desk-shell` re-points the pages' h-screen roots. */}
-        <main className="desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main
+          className={`desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden ${
+            kind === 'mac' ? 'glass mb-3 mr-3 !rounded-[14px]' : ''
+          }`}
+        >
           {children}
         </main>
       </div>

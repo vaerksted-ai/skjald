@@ -82,7 +82,7 @@ export function outcomeText(session: SessionView, done: readonly number[] = []):
     parts.push('', 'Decided', ...outcome.decisions.map((d) => `- ${d.text}`));
   }
   if (outcome.actions.length > 0) {
-    parts.push('', 'To do', ...outcome.actions.map((a, i) => `- [${done.includes(i) ? 'x' : ' '}] ${a.text}`));
+    parts.push('', 'To do', ...outcome.actions.map((a, i) => `- [${done.includes(i) ? 'x' : ' '}] ${a.text}${a.owner ? ` · ${a.owner}` : ''}`));
   }
   return parts.join('\n');
 }

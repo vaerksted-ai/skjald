@@ -11,6 +11,8 @@ export interface Tag {
 export interface OutcomeItem {
   t: number | null;
   text: string;
+  /** Who a to-do is for, when the write-up named one. Absent on decisions and on older outcomes. */
+  owner?: string | null;
 }
 
 /** One line of a session's transcript (`api_get_session`), corrections applied. */

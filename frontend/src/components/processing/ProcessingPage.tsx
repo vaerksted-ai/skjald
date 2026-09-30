@@ -26,7 +26,7 @@ export function ProcessingPage({
   const phone = useIsIOSPhone();
   return (
     <div
-      className={`flex h-full w-full flex-1 animate-fade flex-col justify-center overflow-y-auto motion-reduce:animate-none ${
+      className={`flex h-full w-full flex-1 animate-fade flex-col justify-center overflow-y-auto ${
         phone ? 'gap-[18px] px-8 py-[60px]' : 'max-w-[620px] gap-5 p-[60px]'
       }`}
       style={
@@ -43,7 +43,7 @@ export function ProcessingPage({
       >
         {title}
       </h1>
-      <p className={`font-serif leading-[1.5] text-lede [text-wrap:pretty] ${phone ? 'text-[17px]' : 'text-[18px]'}`}>{body}</p>
+      <p className={`font-serif leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[17px]' : 'text-[18px]'}`}>{body}</p>
       {problem && (
         <p role="alert" className="text-[14px] leading-[1.45] text-pink">
           {problem}

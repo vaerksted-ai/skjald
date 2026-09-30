@@ -55,7 +55,7 @@ export function NotesTab({
         ))}
         {notes.length === 0 && (
           <p className="border-t border-rule pt-4 font-serif text-[18px] leading-normal text-lede">
-            No notes yet. Notes you type while recording show up here, with the moment you wrote them.
+            No notes on this one. Next time, tap the lines icon while recording.
           </p>
         )}
       </div>

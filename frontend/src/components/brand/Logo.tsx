@@ -97,13 +97,20 @@ export function Logo({ size = 32, variant = 'sunset', className, flat = false }:
 }
 
 /** Mark plus the wordmark: Schibsted Grotesk 700, -0.045em, lowercase after the S. */
+/** The Brand sheet sets the wordmark at -0.045em (64 px); the app's Home at 32 px is -0.04em and at 28 px -0.035em. */
+export function wordmarkTracking(size: number): string {
+  if (size >= 56) return '-0.045em'
+  if (size >= 32) return '-0.04em'
+  return '-0.035em'
+}
+
 export function Wordmark({ size = 32, variant = 'sunset', className }: LogoProps) {
   return (
     <span className={`inline-flex items-center ${className ?? ''}`} style={{ gap: size * 0.375 }}>
       <Logo size={size} variant={variant} flat />
       <span
         className="font-sans font-bold leading-none text-fg"
-        style={{ fontSize: size, letterSpacing: '-0.045em' }}
+        style={{ fontSize: size, letterSpacing: wordmarkTracking(size) }}
       >
         Skjald
       </span>

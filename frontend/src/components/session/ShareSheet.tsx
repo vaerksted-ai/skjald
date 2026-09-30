@@ -6,10 +6,9 @@ import { usePresentation } from '@/components/ios/presentation';
 import { ShareContent, shareSurface } from './ShareContent';
 
 /**
- * Send on iPhone (design handoff v5): a bottom sheet with a 30 px top radius over
- * the scrim, holding the same rows as the iPad/Mac popover. Opened from a
- * session's Send button, and from a session's row in the list, where the iPad/Mac
- * shell shows it as a centred card. `tag` is unused now that the rows no longer
+ * Send on iPhone (design handoff v5): a 240 px glass popover anchored top right
+ * (top 108, right 16) with no scrim, holding the same rows as the iPad/Mac popover.
+ * Where the iPad/Mac shell presents dialogs it is a centred card. `tag` is unused now that the rows no longer
  * mention tag rules; it stays so the list's callers are unchanged.
  */
 export function ShareSheet({
@@ -26,18 +25,17 @@ export function ShareSheet({
   return (
     <DialogPrimitive.Root open={open && meetingId !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade bg-scrim" />
+        <DialogPrimitive.Overlay className={card ? 'fixed inset-0 z-[60] animate-fade bg-scrim' : 'fixed inset-0 z-[60]'} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={
             card
               ? `fixed inset-0 z-[60] m-auto h-fit w-[300px] max-w-[calc(100%-32px)] animate-rise rounded-[22px] p-2 ${shareSurface}`
-              : `fixed inset-x-0 bottom-0 z-[60] max-h-[calc(100dvh-60px)] animate-sheet overflow-y-auto rounded-t-sheet px-3 pt-4 ${shareSurface}`
+              : `fixed right-4 z-[60] w-[240px] max-w-[calc(100vw-32px)] animate-rise rounded-[22px] p-2 ${shareSurface}`
           }
-          style={card ? undefined : { paddingBottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
+          style={card ? undefined : { top: 'max(108px, calc(env(safe-area-inset-top) + 52px))' }}
         >
           <DialogPrimitive.Title className="sr-only">Send</DialogPrimitive.Title>
-          {!card && <div aria-hidden className="mx-auto mb-3 h-1 w-[38px] rounded-full bg-fg/20" />}
           {meetingId !== null && <ShareContent meetingId={meetingId} onDone={onClose} />}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

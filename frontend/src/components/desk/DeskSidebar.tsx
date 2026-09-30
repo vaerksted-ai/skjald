@@ -228,9 +228,7 @@ export function DeskSidebar({
       {/* Record floats over the list, which scrolls under this fade. */}
       <div
         ref={dockRef}
-        className={`scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-[5] px-[30px] pt-11 ${
-          ipad ? 'pb-[30px]' : 'pb-[26px]'
-        }`}
+        className="scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-[5] px-[30px] pb-[30px] pt-11"
       >
         <div className="pointer-events-auto flex flex-col gap-2.5">
           {saving ? (
