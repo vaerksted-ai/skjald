@@ -442,6 +442,67 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   price as above), its localized name and description, a review screenshot of the paywall, and
   the privacy policy URL.
 
+**Apple Watch capture (spike, branch `enhance/watch-capture`).** The watch records and queues
+audio and never transcribes (handoff README §7). `gen/apple/SkjaldWatch` is a native SwiftUI
+watchOS target (**LOCAL MODIFICATION 10** in `project.yml`): it records
+AAC (16 kHz, mono, 32 kbps) in one-minute chunks, queues them, and sends each chunk with
+`WCSession.transferFile`. **watchOS has no `AVAssetWriter`/`AVAssetExportSession`**, so the
+watch cannot join chunks; the phone does. `tauri-plugin-watch-capture` receives the chunks,
+joins them into `WatchInbox/<id>.m4a`, and Rust (`watch_capture.rs`) imports the file through
+the ordinary import pipeline, sets `meetings.source = 'watch'`, stores the markers, and only
+then acknowledges (by `transferUserInfo`) so the watch deletes its copy. The watch's id is
+written with the meeting in the same transaction (`meetings.watch_id`, unique; `ImportOrigin`
+in `audio/import.rs`), so a repeat finds its session and only redoes the idempotent steps
+(markers, acknowledgement). A failure before the acknowledgement leaves the file for the next
+launch. Home shows a WATCH tag. **Verified:** iOS
+`cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
+Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
+background recording (nothing keeps the watch app alive with the wrist down yet; the usual
+route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
+"Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
+watchos` (clean environment, unsigned when the outer build is) and copies the result into the
+bundle's `Watch/` folder; device builds only. Verified: the archive contains a WATCHOS
+binary, and a signed IPA carries all three bundles under one team. **Run `xcodegen generate`
+with `APPLE_DEVELOPMENT_TEAM` set**: the extension and watch targets take their team from it
+at generate time (the tauri CLI only writes it into the app target), else signing fails with
+"requires a development team".
+
+**Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
+Recording follow the prototype (`ContentView.swift`; Ready is driven by the phone's
+`outcomeReady` userInfo, sent by `watch_capture.rs` on `outcome-written` for a watch session).
+`Routing.swift` is the send-now / cloud-direct / queue rule; **direct cloud upload is not
+implemented** (no cloud client; `Routing.directUploadImplemented` is false and it queues).
+`Consent.swift` + `RecordFlow.swift` are the wrist's announce / strict flow: where the region is
+strict the gate shows whatever Announce says, like the phone's `announcementRequired`. "Ask on
+iPhone" sends `consent_request` (needs the phone app running); the webview shows its participant
+card and answers `watch_consent_progress`; the record carries `consentRequestId`/`announcedAtMs`
+so the session gets a consent record naming who agreed. `Launcher.swift`: complication URL
+`skjaldwatch://record`, the Action button `StartRecordingIntent`, and the mirrored reminder's
+Record action (categories `meeting-reminder-call|room`, actions `record|dismiss`, same ids as
+`lib/calendarReminders.ts`). *Complication* (`SkjaldWatchComplication/`, **LOCAL MODIFICATION 11**,
+a dependency of SkjaldWatch): circular, rectangular, inline; next meeting travels through the App
+Group `group.skjald.vaerksted.ai.watch` (unverified on a Personal Team; without it the
+rectangular one just says "Tap to record"). *Phone*: the plugin also carries settings
+(`setContext` -> application context), `status`, `consentProgress`, `notifyOutcomeReady` and a
+Handoff continuation for "Open on iPhone" (`NSUserActivityTypes` in `Info.plist`; the delegate
+method is added at runtime and is **not verified on a device**). Rust commands: `watch_status`,
+`get/set_watch_settings`, `watch_sync_state`, `watch_consent_progress`; events
+`watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
+`frontend/scripts/test-watch-logic.sh`.
+
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
+compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
+`UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
+`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`send_last_requested`, and the core keeps the start/send ones for a minute
+(`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
+App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
+availability-guarded (deployment target stays 16.4). Web: `hooks/useSystemActions.ts`,
+`useWatchConsentRequests.ts`, `useWatchSync.ts` and `components/settings/pages/AppleWatchPage.tsx`
+exist but **must be mounted / registered** (see the branch report).
+
 **App icons.** Two separate defects here, and the second masked the first.
 
 `tauri ios init` does **not** use `bundle > icon` from `tauri.conf.json` - it copies its own
@@ -498,8 +559,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards nine hand-edits.
-- **`gen/apple/project.yml` carries nine LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards ten hand-edits.
+- **`gen/apple/project.yml` carries ten LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting

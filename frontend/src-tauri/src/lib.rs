@@ -53,6 +53,7 @@ pub mod privacy;
 pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
+pub mod watch_capture;
 pub mod record_flow;
 pub mod consent;
 pub mod retention;
@@ -486,6 +487,8 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_recording_session::init());
         // The Skjald Cloud subscription (In-App Purchase) - see storekit.rs.
         builder = builder.plugin(tauri_plugin_storekit::init());
+        // Recordings from the Apple Watch app - see watch_capture.rs.
+        builder = builder.plugin(tauri_plugin_watch_capture::init());
     }
 
     builder
@@ -541,6 +544,8 @@ pub fn run() {
             recording_session::register_in_process_generator(_app.handle());
             // iOS: relay StoreKit entitlement changes to the webview.
             storekit::start_event_relay(_app.handle());
+            // iOS: import recordings the Apple Watch sends.
+            watch_capture::start_event_relay(_app.handle());
             // Keep & delete: apply the retention schedule now and once a day.
             retention::start_daily_sweep(_app.handle());
             // macOS: the standard menu, minus Minimize's ⌘M (the app's Mark shortcut).
@@ -1081,6 +1086,12 @@ pub fn run() {
             recording_session::recording_session_update_activity,
             recording_session::recording_session_end_activity,
             recording_session::recording_session_reactivate_audio,
+            recording_session::recording_session_take_pending_actions,
+            watch_capture::watch_status,
+            watch_capture::get_watch_settings,
+            watch_capture::set_watch_settings,
+            watch_capture::watch_sync_state,
+            watch_capture::watch_consent_progress,
             storekit::storekit_products,
             storekit::storekit_purchase,
             storekit::storekit_restore,

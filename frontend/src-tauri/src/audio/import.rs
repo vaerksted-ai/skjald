@@ -438,6 +438,16 @@ fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
     Ok(duration_seconds)
 }
 
+/// Where an import came from, when it is not the Import page: written with the meeting, in the
+/// same transaction, so a session can never exist without its origin.
+#[derive(Debug, Clone)]
+pub struct ImportOrigin {
+    /// `meetings.source`.
+    pub source: &'static str,
+    /// The Apple Watch's id for the recording (`meetings.watch_id`, unique).
+    pub watch_id: Option<String>,
+}
+
 /// Start import of an audio file
 pub async fn start_import<R: Runtime>(
     app: AppHandle<R>,
@@ -447,6 +457,7 @@ pub async fn start_import<R: Runtime>(
     model: Option<String>,
     provider: Option<String>,
     created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = ImportGuard::acquire().map_err(|e| anyhow!(e))?;
@@ -463,6 +474,7 @@ pub async fn start_import<R: Runtime>(
         model,
         provider,
         created_at,
+        origin,
     )
     .await;
 
@@ -507,6 +519,7 @@ async fn run_import<R: Runtime>(
     model: Option<String>,
     provider: Option<String>,
     created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
     let source = PathBuf::from(&source_path);
 
@@ -850,6 +863,7 @@ async fn run_import<R: Runtime>(
         &segments,
         meeting_folder.to_string_lossy().to_string(),
         created_at,
+        origin.as_ref(),
     )
     .await?;
 
@@ -948,6 +962,7 @@ async fn run_transcript_import<R: Runtime>(
         &segments,
         meeting_folder.to_string_lossy().to_string(),
         created_at,
+        None,
     )
     .await?;
 
@@ -1044,6 +1059,7 @@ async fn create_meeting_with_transcripts(
     segments: &[TranscriptSegment],
     folder_path: String,
     created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<&ImportOrigin>,
 ) -> Result<String> {
     let meeting_id = format!("meeting-{}", Uuid::new_v4());
     let now = chrono::Utc::now();
@@ -1058,14 +1074,16 @@ async fn create_meeting_with_transcripts(
 
     // Insert meeting
     sqlx::query(
-        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, source)
-         VALUES (?, ?, ?, ?, ?, 'import')",
+        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, source, watch_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&meeting_id)
     .bind(title)
     .bind(created)
     .bind(now)
     .bind(&folder_path)
+    .bind(origin.map(|o| o.source).unwrap_or("import"))
+    .bind(origin.and_then(|o| o.watch_id.as_deref()))
     .execute(&mut *tx)
     .await
     .map_err(|e| anyhow!("Failed to create meeting: {}", e))?;
@@ -1353,7 +1371,7 @@ pub async fn start_import_audio_command<R: Runtime>(
     // Spawn import in background
     tauri::async_runtime::spawn(async move {
         let tag_app = app.clone();
-        let result = start_import(app, source_path, title, language, model, provider, created_at).await;
+        let result = start_import(app, source_path, title, language, model, provider, created_at, None).await;
 
         match result {
             Ok(done) => {

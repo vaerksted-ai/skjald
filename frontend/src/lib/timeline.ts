@@ -6,7 +6,7 @@
  */
 import { format, isSameDay, startOfDay, subDays } from 'date-fns';
 
-export type SessionStatus = 'sent' | 'imported' | 'partial' | 'writing' | 'new';
+export type SessionStatus = 'sent' | 'watch' | 'imported' | 'partial' | 'writing' | 'new';
 
 /** A recorded session, as `api_get_timeline` returns it. */
 export interface TimelineSession {
@@ -46,10 +46,11 @@ export interface TimelineGroup {
 export type TimelineItem =
   | ({ kind: 'group' } & TimelineGroup)
   | { kind: 'upcoming'; key: string; event: UpcomingEvent; time: string; soon: boolean }
-  | { kind: 'session'; key: string; session: TimelineSession; when: string; unfinished: boolean };
+  | { kind: 'session'; key: string; session: TimelineSession; when: string; unfinished: boolean; fromWatch: boolean };
 
 export const STATUS_LABEL: Record<SessionStatus, string> = {
   sent: 'Sent',
+  watch: 'Watch',
   imported: 'Imported',
   partial: 'Partial',
   writing: 'Writing…',
@@ -164,6 +165,7 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
         session: s,
         when: rowWhen(new Date(s.startedAt), now),
         unfinished: s.status === 'partial',
+        fromWatch: s.status === 'watch',
       });
     }
   }

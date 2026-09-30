@@ -108,7 +108,7 @@ export function HomeList({
               >
                 <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
-                  {isWatchSource(item.session.source) && (
+                  {(isWatchSource(item.session.source) || item.fromWatch) && (
                     // v5.1: the session came from the Watch. 12 px minimum (accessibility).
                     <span className="ml-2 inline-block rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[12px] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
                       Watch
