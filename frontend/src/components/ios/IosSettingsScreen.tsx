@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { DeviceKind } from '@/hooks/usePlatform';
 import { settingsGroups, settingsLabel, settingsParentOf, type SettingsKey } from '@/components/settings/model';
+import { usePlan } from '@/components/settings/plan/PlanProvider';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
 
@@ -28,7 +29,8 @@ export function IosSettingsScreen({
   onClose: () => void;
   device: DeviceKind;
 }) {
-  const groups = useMemo(() => settingsGroups(device), [device]);
+  const { plan } = usePlan();
+  const groups = useMemo(() => settingsGroups(device, plan), [device, plan]);
   const root = useRef<HTMLDivElement>(null);
 
   // The shell's <main> scrolls; a new page starts at its top.

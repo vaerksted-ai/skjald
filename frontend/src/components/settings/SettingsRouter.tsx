@@ -7,6 +7,7 @@ import { IosSettingsScreen } from '@/components/ios/IosSettingsScreen';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { DEFAULT_SETTINGS_KEY, resolveSettingsKey, type SettingsKey } from './model';
 import { SettingsNavProvider, useSettingsDevice } from './nav';
+import { PlanProvider } from './plan/PlanProvider';
 
 /**
  * Settings for every device: one model (./model), one set of pages
@@ -18,6 +19,10 @@ import { SettingsNavProvider, useSettingsDevice } from './nav';
  * the default page elsewhere. Navigation inside Settings is state, not routes,
  * so switching a group never remounts the shell or pushes history: Done and
  * Back leave Settings for the screen it was opened from.
+ *
+ * The plan and the Skjald Cloud paywall live here (PlanProvider), inert while the
+ * Cloud flag is off. A cloud-only entry point outside Settings would need the
+ * provider moved up to the app shell; there is none yet.
  */
 export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
   const router = useRouter();
@@ -37,11 +42,13 @@ export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
 
   return (
     <SettingsNavProvider value={nav}>
-      {phone ? (
-        <IosSettingsScreen page={page} onOpen={setPage} onClose={close} device={device} />
-      ) : (
-        <DeskSettings page={page ?? DEFAULT_SETTINGS_KEY} onOpen={setPage} onClose={close} device={device} />
-      )}
+      <PlanProvider>
+        {phone ? (
+          <IosSettingsScreen page={page} onOpen={setPage} onClose={close} device={device} />
+        ) : (
+          <DeskSettings page={page ?? DEFAULT_SETTINGS_KEY} onOpen={setPage} onClose={close} device={device} />
+        )}
+      </PlanProvider>
     </SettingsNavProvider>
   );
 }

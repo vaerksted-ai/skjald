@@ -11,6 +11,7 @@ import {
   settingsParentOf,
   type SettingsKey,
 } from '@/components/settings/model';
+import { usePlan } from '@/components/settings/plan/PlanProvider';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
 import { deskReducedTransparency, deskToolbar } from './deskUi';
@@ -40,7 +41,8 @@ export function DeskSettings({
   onClose: () => void;
   device: DeviceKind;
 }) {
-  const groups = useMemo(() => settingsGroups(device), [device]);
+  const { plan } = usePlan();
+  const groups = useMemo(() => settingsGroups(device, plan), [device, plan]);
   const parent = settingsParentOf(page);
 
   useEffect(() => {

@@ -1,4 +1,6 @@
 import type { DeviceKind } from '@/hooks/usePlatform';
+import type { PlanState } from '@/services/planService';
+import { planDescription } from './plan';
 
 /**
  * The Settings model (design handoff v4, "Information architecture > Settings"):
@@ -27,11 +29,20 @@ export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
  */
 export const ENABLE_PRIVACY_TOOLS = false;
 
+/**
+ * Step 7 (Skjald Cloud: the paywall, the plan card, the cloud switches). Off by
+ * default and inert while off: Plan shows Free only. Skjald Cloud has no backend,
+ * so turning it on today shows a preview against a local stand-in (services/planService).
+ * Set NEXT_PUBLIC_SKJALD_CLOUD=1 to try it locally.
+ */
+export const ENABLE_SKJALD_CLOUD = process.env.NEXT_PUBLIC_SKJALD_CLOUD === '1';
+
 export interface SettingsFlags {
   privacyTools: boolean;
+  skjaldCloud: boolean;
 }
 
-export const SETTINGS_FLAGS: SettingsFlags = { privacyTools: ENABLE_PRIVACY_TOOLS };
+export const SETTINGS_FLAGS: SettingsFlags = { privacyTools: ENABLE_PRIVACY_TOOLS, skjaldCloud: ENABLE_SKJALD_CLOUD };
 
 /** "iPhone", "iPad", "Mac" or "computer", as in "Free · on this iPad". */
 export function settingsDeviceName(device: DeviceKind): string {
@@ -50,14 +61,18 @@ export function settingsDeviceName(device: DeviceKind): string {
 interface GroupDef {
   key: SettingsGroupKey;
   label: string;
-  description: (device: DeviceKind) => string;
+  description: (device: DeviceKind, plan: PlanState | null) => string;
 }
 
 // Labels and descriptions are the prototype's SET_NAV, verbatim. The Plan
-// description is live in the design (it becomes "Skjald Cloud · 41k of 100k
-// words" on the paid plan); step 7 makes it so behind the Cloud flag.
+// description is live: it is Free's, or "Skjald Cloud · 14k of 100k words" once
+// the Cloud flag is on and the plan is Cloud (see `planDescription`).
 const GROUPS: readonly GroupDef[] = [
-  { key: 'plan', label: 'Plan', description: (device) => `Free · on this ${settingsDeviceName(device)}` },
+  {
+    key: 'plan',
+    label: 'Plan',
+    description: (device, plan) => planDescription(plan, settingsDeviceName(device)),
+  },
   { key: 'general', label: 'General', description: () => 'Notifications, shortcuts' },
   { key: 'recording', label: 'Recording', description: () => 'Microphone, dictation' },
   { key: 'transcription', label: 'Transcription', description: () => 'Language, outcome, words' },
@@ -88,9 +103,12 @@ export interface SettingsGroupItem {
   description: string;
 }
 
-/** The six groups in order, with the descriptions live for this device. */
-export function settingsGroups(device: DeviceKind): SettingsGroupItem[] {
-  return GROUPS.map((g) => ({ key: g.key, label: g.label, description: g.description(device) }));
+/**
+ * The six groups in order, with the descriptions live for this device and
+ * plan. `plan` is null while Skjald Cloud is off, or before the service answers.
+ */
+export function settingsGroups(device: DeviceKind, plan: PlanState | null = null): SettingsGroupItem[] {
+  return GROUPS.map((g) => ({ key: g.key, label: g.label, description: g.description(device, plan) }));
 }
 
 const SUB_BY_KEY = new Map<SettingsKey, SubPageDef>(SUB_PAGES.map((s) => [s.key, s]));

@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import {
   DEFAULT_SETTINGS_KEY,
   ENABLE_PRIVACY_TOOLS,
+  ENABLE_SKJALD_CLOUD,
+  SETTINGS_FLAGS,
   SETTINGS_ROUTE_PAGES,
   isSettingsKey,
   isSettingsPageAvailable,
@@ -19,8 +21,8 @@ import {
   type SettingsKey,
 } from '../../src/components/settings/model';
 
-const ON = { privacyTools: true };
-const OFF = { privacyTools: false };
+const ON = { privacyTools: true, skjaldCloud: false };
+const OFF = { privacyTools: false, skjaldCloud: false };
 
 describe('settingsGroups', () => {
   test('lists the six groups in the design order with the prototype copy', () => {
@@ -94,6 +96,13 @@ describe('the Privacy tools flag', () => {
   test('an unavailable page resolves to the default', () => {
     expect(resolveSettingsKey('erase', OFF)).toBe(DEFAULT_SETTINGS_KEY);
     expect(resolveSettingsKey('erase', ON)).toBe('erase');
+  });
+});
+
+describe('Skjald Cloud flag', () => {
+  test('is off by default: there is no Skjald Cloud service', () => {
+    expect(ENABLE_SKJALD_CLOUD).toBe(false);
+    expect(SETTINGS_FLAGS.skjaldCloud).toBe(false);
   });
 });
 
