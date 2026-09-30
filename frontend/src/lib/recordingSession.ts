@@ -111,8 +111,22 @@ function runWrites(writes: HeldWrite[]): void {
   });
 }
 
+/**
+ * Where a marker or note goes the moment it is made, so a crash keeps it (the native side journals
+ * it beside the audio and merges it on save). Registered by recordingService; failures are its own.
+ */
+interface Journal {
+  marker: (t: number) => void;
+  note: (t: number, text: string) => void;
+}
+let journal: Journal | null = null;
+
 export const recordingSession = {
   get: () => state,
+  /** Set once by recordingService. */
+  setJournal: (next: Journal | null) => {
+    journal = next;
+  },
   /** A new recording: the consent card shows first. */
   begin: () => set({ ...fresh(), consentPending: true, heldForConsent: state.heldForConsent }),
   /** Set before a recording starts where everyone must agree (see consentService.armHoldForStart). */
@@ -131,10 +145,15 @@ export const recordingSession = {
     set({ consentPending: false, consent: record, participants: [], heldForConsent: false });
     runWrites(heldWrites.splice(0));
   },
-  mark: (t: number) => set({ markers: [...state.markers, t] }),
+  mark: (t: number) => {
+    set({ markers: [...state.markers, t] });
+    journal?.marker(t);
+  },
   addNote: (t: number, text: string) => {
     const trimmed = text.trim();
-    if (trimmed) set({ notes: [...state.notes, { t, text: trimmed }] });
+    if (!trimmed) return;
+    set({ notes: [...state.notes, { t, text: trimmed }] });
+    journal?.note(t, trimmed);
   },
   interrupted: (t: number) => {
     if (state.interruptedAt === null) set({ interruptedAt: t });

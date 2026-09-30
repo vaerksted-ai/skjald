@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
@@ -9,14 +9,11 @@ import { useHeardLanguages } from '@/hooks/useHeardLanguages';
 import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
-import { formatClock, RecordingFace, useRecordingClock } from './recordingUi';
-import { IosConsentCard, IosInterruptionCard, IosRecordingNotes } from './IosRecordingOverlays';
+import { RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
+import { IosConsentCard, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
 import { IosProcessingView, processingNote } from './IosProcessingView';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
 import { useConsentFlow } from './useConsentFlow';
-
-/** How long "Marked at 12:41" shows before settling on the count. */
-const MARK_FEEDBACK_MS = 1400;
 
 const SAVING_STATES = new Set<RecordingStatus>([
   RecordingStatus.STOPPING,
@@ -26,11 +23,10 @@ const SAVING_STATES = new Set<RecordingStatus>([
 ]);
 
 /**
- * The iPhone recording screen (design prototype "Recording"): status, timer,
- * the languages heard, waveform, the latest line, Mark, and Pause · Stop ·
- * Notes. The announcement card rises over it at the start; a call or a low
- * battery brings up the interruption card. Once Stop is pressed it becomes
- * Processing while the recording is saved.
+ * The iPhone recording screen (design handoff v5, "Recording"): the sunset ground, the
+ * counter, the wave you tap to mark, and Pause · Done · Notes. The announcement card rises
+ * over it at the start; a call or a low battery shows the inline notice. Once Done is pressed
+ * it becomes Processing while the recording is saved.
  */
 export function IosRecordingScreen() {
   const { status, isRecording, isPaused, activeDuration } = useRecordingState();
@@ -45,9 +41,7 @@ export function IosRecordingScreen() {
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
 
   const [notesOpen, setNotesOpen] = useState(false);
-  const [justMarkedAt, setJustMarkedAt] = useState<number | null>(null);
-  const markTimer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(markTimer.current), []);
+  const playbackNotice = useBluetoothPlaybackNotice(isRecording);
 
   if (SAVING_STATES.has(status)) {
     return (
@@ -77,20 +71,6 @@ export function IosRecordingScreen() {
     );
   }
 
-  const mark = () => {
-    recordingSession.mark(seconds);
-    setJustMarkedAt(seconds);
-    clearTimeout(markTimer.current);
-    markTimer.current = setTimeout(() => setJustMarkedAt(null), MARK_FEEDBACK_MS);
-  };
-
-  const markLabel =
-    justMarkedAt !== null
-      ? `Marked at ${formatClock(justMarkedAt)}`
-      : session.markers.length
-        ? `${session.markers.length} marked`
-        : 'Mark this moment';
-
   const running = isRecording && !isPaused;
   // A call outranks the battery warning, and neither shows over the announcement.
   const cause = session.consentPending ? null : activeInterruption(session);
@@ -101,46 +81,47 @@ export function IosRecordingScreen() {
   };
 
   return (
-    <div
-      className="relative flex h-full w-full flex-1 animate-fade flex-col bg-paper motion-reduce:animate-none"
-      style={{
-        paddingTop: 'calc(env(safe-area-inset-top) + 24px)',
-        paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)',
-      }}
-    >
+    <div className="relative h-full w-full flex-1">
       <RecordingFace
         variant="phone"
         seconds={seconds}
         running={running}
         paused={isPaused}
+        interrupted={session.interruptedAt !== null}
         languages={languages}
         latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
-        mark={{
-          label: markLabel,
-          justMarked: justMarkedAt !== null,
-          hasMarkers: session.markers.length > 0,
-          onMark: mark,
-        }}
+        markers={session.markers}
+        onMark={() => recordingSession.mark(seconds)}
+        playbackNotice={playbackNotice}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,
           pauseDisabled: isPausing || isResuming || isStopping || session.interruptedAt !== null,
-          onStop: stopRecording,
-          stopDisabled: isStopping,
+          onDone: stopAndKeep,
+          doneDisabled: isStopping,
           noteCount: session.notes.length,
           notesOpen,
           onToggleNotes: () => setNotesOpen((open) => !open),
         }}
-      />
-
-      {notesOpen && (
-        <IosRecordingNotes
-          variant="sheet"
-          seconds={seconds}
-          notes={session.notes}
-          onAdd={(text) => recordingSession.addNote(seconds, text)}
-          onClose={() => setNotesOpen(false)}
-        />
-      )}
+        notice={
+          <IosInterruptionNotice
+            cause={cause}
+            seconds={seconds}
+            mac={false}
+            deviceName="iPhone"
+            batteryLevel={session.lowBattery}
+            onPrimary={cause === 'call' ? resumeAfterInterruption : recordingSession.dismissBattery}
+          />
+        }
+      >
+        {notesOpen && (
+          <IosRecordingNotes
+            seconds={seconds}
+            notes={session.notes}
+            onAdd={(text) => recordingSession.addNote(seconds, text)}
+            onClose={() => setNotesOpen(false)}
+          />
+        )}
+      </RecordingFace>
 
       {consent.wording && (
         <IosConsentCard
@@ -153,16 +134,6 @@ export function IosRecordingScreen() {
           onDiscard={consent.discard}
         />
       )}
-
-      <IosInterruptionCard
-        cause={cause}
-        seconds={seconds}
-        mac={false}
-        deviceName="iPhone"
-        batteryLevel={session.lowBattery}
-        onPrimary={cause === 'call' ? resumeAfterInterruption : recordingSession.dismissBattery}
-        onStopAndKeep={stopAndKeep}
-      />
     </div>
   );
 }

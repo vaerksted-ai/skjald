@@ -4,7 +4,10 @@ import { recordingSession, whenConsentAllows } from '../../src/lib/recordingSess
 
 const settings = { region: 'DE', strict: true, language: 'de', source: 'user' as const };
 
-beforeEach(() => recordingSession.reset());
+beforeEach(() => {
+  recordingSession.reset();
+  recordingSession.setJournal(null);
+});
 
 describe('a take', () => {
   test('begins with the announcement pending and nobody on the list', () => {
@@ -63,6 +66,28 @@ describe('a take', () => {
   test('has nothing to write when nothing was collected', () => {
     recordingSession.begin();
     expect(recordingSession.toExtras()).toBeNull();
+  });
+});
+
+describe('the crash-safe journal', () => {
+  test('a marker and a note go to the journal the moment they are made', () => {
+    const seen: string[] = [];
+    recordingSession.setJournal({
+      marker: (t) => seen.push(`marker ${t}`),
+      note: (t, text) => seen.push(`note ${t} ${text}`),
+    });
+    recordingSession.begin();
+    recordingSession.mark(12.5);
+    recordingSession.addNote(30, '  price  ');
+    recordingSession.addNote(31, '   ');
+    expect(seen).toEqual(['marker 12.5', 'note 30 price']);
+    expect(recordingSession.get().markers).toEqual([12.5]);
+  });
+
+  test('works without a journal (tests, or before the service loads)', () => {
+    recordingSession.begin();
+    recordingSession.mark(1);
+    expect(recordingSession.get().markers).toEqual([1]);
   });
 });
 

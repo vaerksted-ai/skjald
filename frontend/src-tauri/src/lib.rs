@@ -848,6 +848,8 @@ pub fn run() {
             audio::recording_commands::skip_transcription_drain,
             audio::recording_commands::pause_recording,
             audio::recording_commands::recording_arm_persistence_hold,
+            audio::recording_commands::recording_add_marker,
+            audio::recording_commands::recording_add_note,
             audio::recording_commands::recording_persistence_state,
             audio::recording_commands::recording_release_persistence_hold,
             audio::recording_commands::recording_discard_held,

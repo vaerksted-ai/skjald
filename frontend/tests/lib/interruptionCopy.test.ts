@@ -1,42 +1,32 @@
 import { describe, expect, test } from 'bun:test';
 
-import { activeInterruption, interruptionCopy } from '../../src/lib/interruptionCopy';
+import { activeInterruption, interruptionNotice } from '../../src/lib/interruptionCopy';
 
-describe('interruptionCopy', () => {
+describe('interruptionNotice', () => {
   test('a call on the iPhone and iPad', () => {
-    expect(interruptionCopy({ cause: 'call', mac: false, deviceName: 'iPhone', batteryLevel: null })).toEqual({
-      eyebrow: 'Paused · a FaceTime call took the microphone',
-      title: 'A call has the microphone.',
-      body: 'Skjald kept everything up to this point and resumes on its own when the call ends. Or resume now if the call is over.',
-      primary: 'Resume now',
-      tone: 'muted',
+    expect(interruptionNotice({ cause: 'call', mac: false, deviceName: 'iPhone', batteryLevel: null, clock: '12:41' })).toEqual({
+      text: 'A call came in. Recording paused itself at 12:41. Nothing was lost.',
+      primary: 'Resume',
     });
   });
 
   test('another app on the Mac', () => {
-    const copy = interruptionCopy({ cause: 'call', mac: true, deviceName: 'Mac', batteryLevel: null });
-    expect(copy.eyebrow).toBe('Paused · another app took the microphone');
-    expect(copy.title).toBe('Another app has the microphone.');
-    expect(copy.body).toBe(
-      'Skjald kept everything up to this point and resumes on its own when the microphone is free. Or resume now if the other app is done with it.',
-    );
-    expect(copy.primary).toBe('Resume now');
+    const notice = interruptionNotice({ cause: 'call', mac: true, deviceName: 'Mac', batteryLevel: null, clock: '03:05' });
+    expect(notice.text).toBe('Another app took the microphone. Recording paused itself at 03:05. Nothing was lost.');
+    expect(notice.primary).toBe('Resume');
   });
 
   test('a low battery names the level and the device and keeps recording', () => {
-    expect(interruptionCopy({ cause: 'battery', mac: false, deviceName: 'iPad', batteryLevel: 0.08 })).toEqual({
-      eyebrow: 'Recording · battery at 8%',
-      title: 'The iPad may not last the meeting.',
-      body: 'Recording continues. Plug in if you can, or stop now and keep what you have. The outcome is written either way, once there is power.',
+    expect(interruptionNotice({ cause: 'battery', mac: false, deviceName: 'iPad', batteryLevel: 0.08, clock: '40:00' })).toEqual({
+      text: 'The iPad is at 8%. Recording continues. Plug in if you can.',
       primary: 'Keep recording',
-      tone: 'signal',
     });
   });
 
   test('the battery level is rounded to a whole percent', () => {
-    expect(interruptionCopy({ cause: 'battery', mac: false, deviceName: 'iPhone', batteryLevel: 0.0949 }).eyebrow).toBe(
-      'Recording · battery at 9%',
-    );
+    expect(
+      interruptionNotice({ cause: 'battery', mac: false, deviceName: 'iPhone', batteryLevel: 0.0949, clock: '01:00' }).text,
+    ).toContain('at 9%');
   });
 });
 
