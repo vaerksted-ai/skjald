@@ -38,11 +38,6 @@ func makeNotificationContent(_ notification: Notification) throws -> UNNotificat
       arguments: nil)
   }
 
-  // LOCAL PATCH (Skjald): subtitle line under the title.
-  if let subtitle = notification.subtitle {
-    content.subtitle = subtitle
-  }
-
   var userInfo: [String: Any] = [:]
   
   if let extra = notification.extra {

@@ -98,13 +98,6 @@ impl<R: Runtime> NotificationBuilder<R> {
         self
     }
 
-    /// LOCAL PATCH (Skjald): the line under the title (`UNNotificationContent.subtitle`).
-    /// Only rendered on iOS; the desktop backend ignores it.
-    pub fn subtitle(mut self, subtitle: impl Into<String>) -> Self {
-        self.data.subtitle.replace(subtitle.into());
-        self
-    }
-
     /// Multiline text.
     /// Changes the notification style to big text.
     /// Cannot be used with `inboxLines`.
