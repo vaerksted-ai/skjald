@@ -142,6 +142,7 @@ export const sessionService = {
     invoke<Tag | null>('api_set_meeting_tag', { meetingId, tag }),
   markOpened: (meetingId: string) => invoke<void>('api_mark_meeting_opened', { meetingId }),
   deleteMeeting: (meetingId: string) => invoke('api_delete_meeting', { meetingId }),
+  renameMeeting: (meetingId: string, title: string) => invoke('api_save_meeting_title', { meetingId, title }),
   /** Writes (or rewrites) the outcome in the meeting's summary language. */
   writeOutcome: async (meetingId: string) => {
     let summaryLanguage: string | null = null;

@@ -3,33 +3,12 @@
 import { useEffect, useRef } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
-import { GeneralCards, AnnounceRow } from '@/components/settings/pages/GeneralPage';
 import { SettingsCard, ValueRow } from '@/components/settings/rows';
-import { settingsParentOf, settingsRows, settingsTitle, type SettingsKey } from '@/components/settings/model';
+import { settingsParentOf, settingsSections, settingsTitle, type SettingsKey } from '@/components/settings/model';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
-import { useSettingsSummary, type SettingsSummary } from '@/components/settings/useSettingsSummary';
+import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
 import { IosSheet } from './IosSheet';
-
-/** The value at the right of a link row (`SettingsSummary` has one per row). */
-function valueOf(key: SettingsKey, summary: SettingsSummary): string {
-  switch (key) {
-    case 'language':
-      return summary.language;
-    case 'destinations':
-      return summary.destinations;
-    case 'calendar':
-      return summary.calendar;
-    case 'privacy':
-      return summary.privacy;
-    case 'cloud':
-      return summary.cloud;
-    case 'processOn':
-      return summary.processOn;
-    default:
-      return '';
-  }
-}
 
 /**
  * Settings on iPhone (design handoff v5, "More screens"): a glass sheet with the rows of the
@@ -55,7 +34,7 @@ export function IosSettingsScreen({
   device: DeviceKind;
 }) {
   const summary = useSettingsSummary(page);
-  const rows = settingsRows(device);
+  const sections = settingsSections(device);
   const root = useRef<HTMLDivElement>(null);
 
   // The shell's <main> scrolls; a new page starts at its top.
@@ -75,21 +54,21 @@ export function IosSettingsScreen({
               <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
               <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">On this {deviceWordNow()}</div>
             </div>
-            <SettingsCard className="mb-4">
-              {rows.map((row) =>
-                row.kind === 'toggle' ? (
-                  <AnnounceRow key={row.key} />
-                ) : (
-                  <ValueRow
-                    key={row.key}
-                    title={row.label}
-                    value={valueOf(row.key, summary)}
-                    onPress={() => onOpen(row.key)}
-                  />
-                ),
-              )}
-            </SettingsCard>
-            <GeneralCards />
+            {sections.map(({ section, rows }) => (
+              <div key={section} className="mb-4">
+                <div className="pb-1.5 font-mono text-eyebrow uppercase text-dim">{section}</div>
+                <SettingsCard>
+                  {rows.map((row) => (
+                    <ValueRow
+                      key={row.key}
+                      title={row.label}
+                      value={settingsRowValue(row.key, summary)}
+                      onPress={() => onOpen(row.key)}
+                    />
+                  ))}
+                </SettingsCard>
+              </div>
+            ))}
             <SettingsFooter device={device} record={summary.record} className="border-t border-rule pt-4" />
           </div>
         </IosSheet>

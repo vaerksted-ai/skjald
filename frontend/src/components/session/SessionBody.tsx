@@ -35,6 +35,9 @@ export function SessionPane({ screen, session, desk }: { screen: Screen; session
           onJumpTo={screen.jumpTo}
           onWrite={screen.writeOutcome}
           onChanged={screen.load}
+          renaming={screen.renaming}
+          onRenamingChange={screen.setRenaming}
+          onRename={screen.renameMeeting}
         />
       );
   }

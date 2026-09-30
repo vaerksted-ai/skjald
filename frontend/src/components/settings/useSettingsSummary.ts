@@ -10,9 +10,12 @@ import { privacyService, type ProcessingRecord } from '@/services/privacyService
 import { sessionService, type RetentionPeriod } from '@/services/sessionService';
 import { processOnService } from '@/services/processOnService';
 import { calendarValue, cloudValue, destinationsValue, languageValue, privacyValue, processOnValue, type SettingsKey } from './model';
+import { useTheme } from '@/components/ThemeProvider';
 import { usePlan } from './plan/PlanProvider';
 
 export interface SettingsSummary {
+  /** "Dark", "Light" or "System". */
+  theme: string;
   language: string;
   destinations: string;
   calendar: string;
@@ -32,6 +35,7 @@ const EMPTY = { destinations: '', calendar: '', privacy: '', processOn: processO
  */
 export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
   const { plan } = usePlan();
+  const { preference } = useTheme();
   const [values, setValues] = useState(EMPTY);
   // Read from storage on each page change: another hook instance may have pinned a language.
   const [pinned, setPinned] = useState<string | null>(null);
@@ -63,5 +67,23 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
     };
   }, [page]);
 
-  return { language: languageValue(pinned, labelForCode), cloud: cloudValue(plan), record, ...values };
+  return { theme: preference.charAt(0).toUpperCase() + preference.slice(1), language: languageValue(pinned, labelForCode), cloud: cloudValue(plan), record, ...values };
+}
+
+/** The grey value at the right of a list row. */
+export function settingsRowValue(key: SettingsKey, summary: SettingsSummary): string {
+  switch (key) {
+    case 'general':
+      return summary.theme;
+    case 'calendar':
+      return summary.calendar;
+    case 'destinations':
+      return summary.destinations;
+    case 'cloud':
+      return summary.cloud;
+    case 'privacy':
+      return summary.privacy;
+    default:
+      return '';
+  }
 }

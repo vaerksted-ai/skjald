@@ -3,34 +3,33 @@ import type { RetentionPeriod } from '@/services/sessionService';
 import type { PlanState } from '@/services/planState';
 
 /**
- * The Settings model (design handoff v5, "More screens" and section 4 "Fold"): ONE level,
- * six rows, identical on iPhone, iPad and Mac. Language, Where outcomes go, Calendar,
- * Announce before recording (a switch), Privacy and Skjald Cloud (behind a flag). Desktop adds
- * a seventh, "Developer", for what v5 hides: model choice, dictation, the local API, raw
- * webhooks and the recording devices. Only the layout differs (components/desk/DeskSettings,
- * components/ios/IosSettingsScreen). Everything here is pure so it can be tested without a DOM.
+ * The Settings model (design handoff v5.1): grouped rows, identical on iPhone, iPad and Mac.
+ * Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud behind a
+ * flag), Data (Privacy), and on desktop Devices (Developer: model choice, dictation, the
+ * local API, raw webhooks and the recording devices). Only the layout differs
+ * (components/desk/DeskSettings, components/ios/IosSettingsScreen). Everything here is pure
+ * so it can be tested without a DOM.
  */
 
 export type SettingsGroupKey =
-  | 'language'
-  | 'destinations'
-  | 'calendar'
   | 'general'
-  | 'privacy'
+  | 'calendar'
+  | 'notifications'
+  | 'destinations'
   | 'cloud'
-  | 'processOn'
+  | 'privacy'
   | 'developer';
 
 /**
  * Sub-pages open from Privacy's rows and show a back link to it. They are the two pages that
  * are long enough to be their own screens in the prototype ("Remove a person" and the record).
  */
-export type SettingsSubKey = 'erase' | 'record';
+export type SettingsSubKey = 'language' | 'processOn' | 'erase' | 'record';
 
 export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 
 /** What Desk opens when nothing was asked for: the first row. */
-export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'language';
+export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
 
 /**
  * The erasure request and the processing record. When off, Privacy shows only its other
@@ -102,8 +101,12 @@ export function settingsFeature(feature: SettingsFeature, device: DeviceKind): b
   return FEATURE_DEVICES[feature].includes(device);
 }
 
+/** The mono headings of v5.1's grouped list. */
+export type SettingsSection = 'Recording' | 'Connections' | 'Data' | 'Devices';
+
 interface GroupDef {
   key: SettingsGroupKey;
+  section: SettingsSection;
   /** The row's label in the list (the prototype's `settingsRows`). */
   label: string;
   /** The page's heading, when it differs from the row (Announce opens "General"). */
@@ -112,16 +115,17 @@ interface GroupDef {
   feature?: SettingsFeature;
 }
 
-// Labels are the prototype's, verbatim.
+// v5.1: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud),
+// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account and
+// Apple Watch have no backing yet and are not listed.
 const GROUPS: readonly GroupDef[] = [
-  { key: 'language', label: 'Language' },
-  { key: 'destinations', label: 'Where outcomes go' },
-  { key: 'calendar', label: 'Calendar' },
-  { key: 'general', label: 'Announce before recording', title: 'General' },
-  { key: 'privacy', label: 'Privacy' },
-  { key: 'cloud', label: 'Skjald Cloud', flag: 'skjaldCloud' },
-  { key: 'processOn', label: 'Process on', flag: 'skjaldCloud' },
-  { key: 'developer', label: 'Developer', feature: 'developer' },
+  { key: 'general', section: 'Recording', label: 'General' },
+  { key: 'calendar', section: 'Recording', label: 'Meetings' },
+  { key: 'notifications', section: 'Recording', label: 'Notifications' },
+  { key: 'destinations', section: 'Connections', label: 'Send to' },
+  { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
+  { key: 'privacy', section: 'Data', label: 'Privacy' },
+  { key: 'developer', section: 'Devices', label: 'Developer', feature: 'developer' },
 ];
 
 interface SubPageDef {
@@ -132,27 +136,39 @@ interface SubPageDef {
 }
 
 const SUB_PAGES: readonly SubPageDef[] = [
+  { key: 'language', parent: 'general', label: 'Outcome language' },
+  { key: 'processOn', parent: 'cloud', label: 'Process on', flag: 'skjaldCloud' },
   { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
   { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
 ];
 
-/** The row kinds: a link opens its page; the toggle is a switch in the list itself. */
 export interface SettingsRowItem {
   key: SettingsGroupKey;
   label: string;
-  kind: 'link' | 'toggle';
+  section: SettingsSection;
 }
 
-/**
- * The rows of the list in order, for this device and these flags: the six of the prototype
- * (Skjald Cloud only while its flag is on) plus Developer on desktop.
- */
+/** The rows of the list in order for this device and these flags. */
 export function settingsRows(device: DeviceKind, flags: SettingsFlags = SETTINGS_FLAGS): SettingsRowItem[] {
   return GROUPS.filter((g) => groupAvailable(g, flags, device)).map((g) => ({
     key: g.key,
     label: g.label,
-    kind: g.key === 'general' ? 'toggle' : 'link',
+    section: g.section,
   }));
+}
+
+/** The rows grouped under their headings, in list order. */
+export function settingsSections(
+  device: DeviceKind,
+  flags: SettingsFlags = SETTINGS_FLAGS,
+): { section: SettingsSection; rows: SettingsRowItem[] }[] {
+  const out: { section: SettingsSection; rows: SettingsRowItem[] }[] = [];
+  for (const row of settingsRows(device, flags)) {
+    const last = out[out.length - 1];
+    if (last && last.section === row.section) last.rows.push(row);
+    else out.push({ section: row.section, rows: [row] });
+  }
+  return out;
 }
 
 function groupAvailable(g: GroupDef, flags: SettingsFlags, device: DeviceKind | null): boolean {
@@ -243,17 +259,17 @@ export function calendarValue(connected: readonly string[]): string {
   return connected.length === 0 ? 'Off' : connected.join(', ');
 }
 
-/** "Keep 90 days", or "Keep all": how long the recordings stay. */
+/** "90 days", or "Keep": how long the recordings stay. */
 export function privacyValue(audio: RetentionPeriod): string {
   switch (audio) {
     case '7d':
-      return 'Keep 7 days';
+      return '7 days';
     case '30d':
-      return 'Keep 30 days';
+      return '30 days';
     case '90d':
-      return 'Keep 90 days';
+      return '90 days';
     case 'keep':
-      return 'Keep all';
+      return 'Keep';
   }
 }
 

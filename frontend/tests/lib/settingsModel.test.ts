@@ -22,6 +22,7 @@ import {
   settingsLabel,
   settingsParentOf,
   settingsRows,
+  settingsSections,
   settingsTitle,
   type SettingsFlags,
   type SettingsKey,
@@ -32,43 +33,37 @@ const NO_CLOUD: SettingsFlags = { privacyTools: true, skjaldCloud: false };
 const NO_TOOLS: SettingsFlags = { privacyTools: false, skjaldCloud: false };
 
 describe('settingsRows', () => {
-  test('are the prototype rows in its order, Skjald Cloud and Process on only behind their flag', () => {
+  test('are the v5.1 rows in their groups, Skjald Cloud only behind its flag', () => {
     expect(settingsRows('iphone', ON)).toEqual([
-      { key: 'language', label: 'Language', kind: 'link' },
-      { key: 'destinations', label: 'Where outcomes go', kind: 'link' },
-      { key: 'calendar', label: 'Calendar', kind: 'link' },
-      { key: 'general', label: 'Announce before recording', kind: 'toggle' },
-      { key: 'privacy', label: 'Privacy', kind: 'link' },
-      { key: 'cloud', label: 'Skjald Cloud', kind: 'link' },
-      { key: 'processOn', label: 'Process on', kind: 'link' },
+      { key: 'general', label: 'General', section: 'Recording' },
+      { key: 'calendar', label: 'Meetings', section: 'Recording' },
+      { key: 'notifications', label: 'Notifications', section: 'Recording' },
+      { key: 'destinations', label: 'Send to', section: 'Connections' },
+      { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
+      { key: 'privacy', label: 'Privacy', section: 'Data' },
     ]);
   });
 
-  test('with Skjald Cloud off there are five rows on the phone: the row is not in the list', () => {
+  test('with Skjald Cloud off the row is not in the list', () => {
     expect(settingsRows('iphone', NO_CLOUD).map((r) => r.key)).toEqual([
-      'language',
-      'destinations',
-      'calendar',
       'general',
+      'calendar',
+      'notifications',
+      'destinations',
       'privacy',
     ]);
   });
 
-  test('the Announce row is a switch and no other row is', () => {
-    expect(settingsRows('mac', ON).filter((r) => r.kind === 'toggle').map((r) => r.key)).toEqual(['general']);
+  test('sections group rows under the mono headings in order', () => {
+    expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
+      ['Recording', ['general', 'calendar', 'notifications']],
+      ['Connections', ['destinations', 'cloud']],
+      ['Data', ['privacy']],
+      ['Devices', ['developer']],
+    ]);
   });
 
-  test('desktop adds Developer after the six; iPhone and iPad never have it', () => {
-    expect(settingsRows('mac', ON).map((r) => r.key)).toEqual([
-      'language',
-      'destinations',
-      'calendar',
-      'general',
-      'privacy',
-      'cloud',
-      'processOn',
-      'developer',
-    ]);
+  test('desktop adds Developer under Devices; iPhone and iPad never have it', () => {
     expect(settingsRows('other', NO_CLOUD).map((r) => r.key)).toContain('developer');
     for (const device of ['iphone', 'ipad'] as const) {
       expect(settingsRows(device, ON).map((r) => r.key)).not.toContain('developer');
@@ -77,15 +72,23 @@ describe('settingsRows', () => {
 
   test('none of the old taxonomy is left', () => {
     const keys = settingsRows('mac', ON).map((r) => r.key) as string[];
-    for (const gone of ['plan', 'recording', 'transcription', 'connections']) expect(keys).not.toContain(gone);
+    for (const gone of ['plan', 'recording', 'transcription', 'connections', 'language', 'processOn']) {
+      expect(keys).not.toContain(gone);
+    }
   });
 });
 
 describe('labels and titles', () => {
-  test('the Announce row opens General', () => {
-    expect(settingsLabel('general')).toBe('Announce before recording');
-    expect(settingsTitle('general')).toBe('General');
+  test('General is General, and the outcome language opens from it', () => {
+    expect(settingsLabel('general')).toBe('General');
     expect(settingsCrumb('general')).toBe('General');
+    expect(settingsParentOf('language')).toBe('general');
+    expect(settingsCrumb('language')).toBe('General › Outcome language');
+  });
+
+  test('Process on is a page of Skjald Cloud', () => {
+    expect(settingsParentOf('processOn')).toBe('cloud');
+    expect(settingsGroupOf('processOn')).toBe('cloud');
   });
 
   test('sub-pages belong to Privacy and read as the prototype has them', () => {
@@ -199,9 +202,9 @@ describe('row values', () => {
   });
 
   test('Privacy says how long recordings stay', () => {
-    expect(privacyValue('90d')).toBe('Keep 90 days');
-    expect(privacyValue('7d')).toBe('Keep 7 days');
-    expect(privacyValue('keep')).toBe('Keep all');
+    expect(privacyValue('90d')).toBe('90 days');
+    expect(privacyValue('7d')).toBe('7 days');
+    expect(privacyValue('keep')).toBe('Keep');
   });
 
   test('Skjald Cloud is Off until a plan is bought', () => {

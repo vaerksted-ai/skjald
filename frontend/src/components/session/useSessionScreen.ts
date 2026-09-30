@@ -58,6 +58,7 @@ export function useSessionScreen({
   const [tagOpen, setTagOpen] = useState(false);
   const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
   const [editing, setEditing] = useState<EditTarget | null>(null);
+  const [renaming, setRenaming] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -196,6 +197,26 @@ export function useSessionScreen({
     }
   };
 
+  /** Starts renaming from the menu: the title lives on the Outcome tab, so go there first. */
+  const startRename = () => {
+    changeTab('outcome');
+    setRenaming(true);
+  };
+
+  /** Saves a new title. An empty or unchanged one is dropped; the old title stays. */
+  const renameMeeting = async (next: string) => {
+    setRenaming(false);
+    const title = next.trim();
+    if (!session || !title || title === session.title) return;
+    try {
+      await sessionService.renameMeeting(meetingId, title);
+      await load();
+      refreshHome();
+    } catch (e) {
+      toast.error('The title could not be saved', { description: message(e) });
+    }
+  };
+
   /** Asks first, then deletes the meeting and leaves the screen. */
   const deleteMeeting = async () => {
     const title = session?.title ?? 'this meeting';
@@ -239,5 +260,9 @@ export function useSessionScreen({
     saveEdit,
     deleteMeeting,
     attachRecording,
+    renaming,
+    setRenaming,
+    startRename,
+    renameMeeting,
   };
 }

@@ -8,6 +8,7 @@ import { usePaywall, usePlan } from '../plan/PlanProvider';
 import { ButtonRow, SettingsCard, SettingsRow, SwitchRow, ValueRow, MeterRow } from '../rows';
 import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
+import { useSettingsSummary } from '../useSettingsSummary';
 import {
   CLOUD_NOT_AVAILABLE_NOTE,
   cancelAction,
@@ -38,7 +39,8 @@ import {
  *   management, and there is no meter, because nothing measures words.
  */
 export function CloudPage() {
-  const { device } = useSettingsNav();
+  const { device, open } = useSettingsNav();
+  const summary = useSettingsSummary('cloud');
   const { plan, billing, price, cancelCloud, restorePurchases, setFeature, setCapAtLimit } = usePlan();
   const paywall = usePaywall();
   const [cancelling, setCancelling] = useState(false);
@@ -193,6 +195,11 @@ export function CloudPage() {
   return (
     <>
       {SETTINGS_FLAGS.skjaldCloud && <PlanPreviewLabel className="mb-3" />}
+      {SETTINGS_FLAGS.skjaldCloud && (
+        <SettingsCard>
+          <ValueRow title="Process on" value={summary.processOn} onPress={() => open('processOn')} />
+        </SettingsCard>
+      )}
       {cards.map(card)}
       {SETTINGS_FLAGS.skjaldCloud && !appStore && (
         <ConfirmDialog

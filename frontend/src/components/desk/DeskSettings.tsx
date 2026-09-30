@@ -8,14 +8,12 @@ import {
   settingsGroupOf,
   settingsLabel,
   settingsParentOf,
-  settingsRows,
+  settingsSections,
   type SettingsKey,
 } from '@/components/settings/model';
-import { Switch } from '@/components/ui/switch';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
-import { useAnnounce } from '@/components/settings/useAnnounce';
-import { useSettingsSummary, type SettingsSummary } from '@/components/settings/useSettingsSummary';
+import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
 import { deskReducedTransparency, deskToolbar } from './deskUi';
 
 /** Typing in a field, or a dialog over Settings: Esc belongs to them. */
@@ -25,35 +23,13 @@ function escapeBelongsElsewhere(target: EventTarget | null): boolean {
   return typing || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
-/** The grey line under a nav item's label: what the row is set to. */
-function valueOf(key: SettingsKey, summary: SettingsSummary): string {
-  switch (key) {
-    case 'language':
-      return summary.language;
-    case 'destinations':
-      return summary.destinations;
-    case 'calendar':
-      return summary.calendar;
-    case 'privacy':
-      return summary.privacy;
-    case 'cloud':
-      return summary.cloud;
-    case 'processOn':
-      return summary.processOn;
-    default:
-      return '';
-  }
-}
-
 const NAV_ITEM =
   'block w-full rounded-[11px] border-[0.5px] px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
  * Settings on iPad and Mac (design handoff v5, "Settings replaces the reading pane"): a 62 px
  * glass header with Done, a 246 px list of the rows, and the page beside it. The rows are the
- * phone's: Language, Where outcomes go, Calendar, Announce before recording (a switch that also
- * opens General, where Appearance and Reminders are), Privacy, Skjald Cloud while its flag is
- * on, and on desktop Developer. A sub-page keeps Privacy selected and shows a "‹ Privacy" link
+ * phone's, under the same mono headings (Recording, Connections, Data, Devices). A sub-page keeps Privacy selected and shows a "‹ Privacy" link
  * above it. Which page is showing is the router's (components/settings/SettingsRouter); Done
  * and Esc call `onClose`.
  */
@@ -69,8 +45,7 @@ export function DeskSettings({
   device: DeviceKind;
 }) {
   const summary = useSettingsSummary(page);
-  const { announce, setAnnounce } = useAnnounce();
-  const rows = settingsRows(device);
+  const sections = settingsSections(device);
   const parent = settingsParentOf(page);
 
   useEffect(() => {
@@ -96,56 +71,30 @@ export function DeskSettings({
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Settings" className="w-[246px] shrink-0 overflow-y-auto border-r-[0.5px] border-rule px-3 pb-6 pt-3.5">
-          {rows.map((row) => {
-            const on = row.key === settingsGroupOf(page);
-            if (row.kind === 'toggle') {
-              // The label opens General; the switch is the setting itself.
-              return (
-                <div
-                  key={row.key}
-                  className={`mb-[3px] rounded-[11px] border-[0.5px] transition-colors ${
-                    on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpen(row.key)}
-                      aria-current={on ? 'page' : undefined}
-                      className="min-w-0 flex-1 rounded-[11px] px-3 py-2.5 text-left text-[14px] font-semibold tracking-[-0.01em] text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {row.label}
-                    </button>
-                    <Switch
-                      size="md"
-                      aria-label={row.label}
-                      checked={announce ?? true}
-                      onCheckedChange={(next) => void setAnnounce(next)}
-                      disabled={announce === null}
-                      className="mr-3"
-                    />
-                  </div>
-                </div>
-              );
-            }
-            return (
-              <button
-                key={row.key}
-                type="button"
-                onClick={() => onOpen(row.key)}
-                aria-current={on ? 'page' : undefined}
-                className={`mb-[3px] ${NAV_ITEM} ${
-                  on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
-                }`}
-              >
-                <span className="block text-[14px] font-semibold tracking-[-0.01em] text-fg">{row.label}</span>
-                {valueOf(row.key, summary) && (
-                  <span className="mt-0.5 block text-[12.5px] leading-[1.35] text-ink-muted">{valueOf(row.key, summary)}</span>
-                )}
-              </button>
-            );
-          })}
+        <nav aria-label="Settings" className="w-[210px] shrink-0 overflow-y-auto border-r-[0.5px] border-rule px-3 pb-6 pt-3.5">
+          {sections.map(({ section, rows }) => (
+            <div key={section} className="mb-3">
+              <div className="px-3 pb-1.5 pt-2 font-mono text-eyebrow uppercase text-dim">{section}</div>
+              {rows.map((row) => {
+                const on = row.key === settingsGroupOf(page);
+                const value = settingsRowValue(row.key, summary);
+                return (
+                  <button
+                    key={row.key}
+                    type="button"
+                    onClick={() => onOpen(row.key)}
+                    aria-current={on ? 'page' : undefined}
+                    className={`mb-[3px] ${NAV_ITEM} ${
+                      on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
+                    }`}
+                  >
+                    <span className="block text-[14px] font-semibold tracking-[-0.01em] text-fg">{row.label}</span>
+                    {value && <span className="mt-0.5 block text-[12.5px] leading-[1.35] text-ink-muted">{value}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <div key={page} className="min-w-0 flex-1 overflow-y-auto px-[30px] pb-[60px] pt-[26px]">

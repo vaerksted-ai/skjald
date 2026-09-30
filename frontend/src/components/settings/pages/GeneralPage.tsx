@@ -13,7 +13,8 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { usePlatform } from '@/hooks/usePlatform';
 import Analytics from '@/lib/analytics';
 import type { ThemePreference } from '@/lib/theme';
-import { SegmentedControl, SettingsCard, SettingsNote, SwitchRow } from '../rows';
+import { SegmentedControl, SettingsCard, SettingsNote, SwitchRow, ValueRow } from '../rows';
+import { useSettingsSummary } from '../useSettingsSummary';
 import { settingsDeviceName, settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
 import { useAnnounce } from '../useAnnounce';
@@ -46,7 +47,7 @@ export function AnnounceRow() {
   return (
     <SwitchRow
       title="Announce before recording"
-      description="Shows the announcement to read out to the room before Record starts."
+      description="Shows the announcement and, in strict jurisdictions, asks each participant to agree."
       checked={announce ?? true}
       onCheckedChange={(next) => void setAnnounce(next)}
       disabled={announce === null}
@@ -55,21 +56,29 @@ export function AnnounceRow() {
 }
 
 /**
- * Appearance and the two reminders: what README calls "General" besides Announce. On the phone
- * they sit under the list; on iPad and Mac they are the General page. No page of their own
- * beyond that: Settings stays one level.
- *
- * - "Appearance": System follows the device; Dark and Light pin it (`useTheme`, saved in the
- *   core's `theme` preference).
- * - "Reminders": "Meeting starting" is one switch over two signals (calendar-time reminders and
- *   in-app detection of Zoom, Meet and Teams windows) that both end in a one-tap Record
- *   notification; it sets both together. "Outcome ready" is the notification's own preference
- *   (`show_transcription_complete`, which the core also applies to the outcome-ready
- *   notification). On iOS both are local notifications, scheduled while the app is in front.
+ * Theme. System follows the device; Dark and Light pin it (`useTheme`, saved in the core's
+ * `theme` preference).
  */
-export function GeneralCards() {
-  const { device } = useSettingsNav();
+export function ThemeCard() {
   const { preference, setPreference } = useTheme();
+  return (
+    <SettingsCard title="Theme">
+      <div className="py-[15px]">
+        <SegmentedControl label="Theme" options={APPEARANCE} value={preference} onValueChange={setPreference} />
+      </div>
+    </SettingsCard>
+  );
+}
+
+/**
+ * Settings > Notifications. "Meeting reminders" is one switch over two signals (calendar-time
+ * reminders and in-app detection of Zoom, Meet and Teams windows) that both end in a one-tap
+ * Record notification; it sets both together. "Write-up is ready" is the notification's own
+ * preference (`show_transcription_complete`, which the core also applies to the outcome-ready
+ * notification).
+ */
+export function NotificationCards() {
+  const { device } = useSettingsNav();
   const { notificationSettings, loadPreferences, updateNotificationSettings } = useConfig();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
   const deviceName = settingsDeviceName(device);
@@ -128,15 +137,9 @@ export function GeneralCards() {
 
   return (
     <>
-      <SettingsCard title="Appearance">
-        <div className="py-[15px]">
-          <SegmentedControl label="Appearance" options={APPEARANCE} value={preference} onValueChange={setPreference} />
-        </div>
-      </SettingsCard>
-
-      <SettingsCard title="Reminders">
+      <SettingsCard>
         <SwitchRow
-          title="Meeting starting"
+          title="Meeting reminders"
           description={`A prompt to record when a calendar event or a call is about to start. Detection stays on this ${deviceName}.`}
           checked={
             (notificationSettings?.notification_preferences.show_meeting_reminders ?? false) ||
@@ -146,8 +149,8 @@ export function GeneralCards() {
           disabled={!notificationSettings || !appPreferences}
         />
         <SwitchRow
-          title="Outcome ready"
-          description="Tells you when an outcome is written up, and whether it was sent anywhere."
+          title="Write-up is ready"
+          description="With Open and Send buttons."
           checked={notificationSettings?.notification_preferences.show_transcription_complete ?? false}
           onCheckedChange={changeOutcomeReady}
           disabled={!notificationSettings}
@@ -158,14 +161,14 @@ export function GeneralCards() {
 }
 
 /**
- * Settings > General (the Announce row's page): the Announce switch with its full description,
- * Appearance, Reminders, and on desktop what starts and shows Skjald.
+ * Settings > General: Theme, Outcome language (opens its page), the Announce switch, and on desktop what starts and shows Skjald.
  *
  * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
  * - "On this <device>", desktop only: "Show in Dock" / "Show in taskbar".
  */
 export function GeneralPage() {
-  const { device } = useSettingsNav();
+  const { device, open } = useSettingsNav();
+  const summary = useSettingsSummary('general');
   const platform = usePlatform();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
   const [launchAtStartup, setLaunchAtStartup] = useState<boolean | null>(null);
@@ -233,12 +236,13 @@ export function GeneralPage() {
   const mac = platform === 'macos';
   return (
     <>
+      <ThemeCard />
+
       <SettingsCard>
+        <ValueRow title="Outcome language" value={summary.language} onPress={() => open('language')} />
         <AnnounceRow />
       </SettingsCard>
       <SettingsNote className="-mt-3 mb-6">Off, Record starts at once and no announcement is shown.</SettingsNote>
-
-      <GeneralCards />
 
       {autostart && (
         <SettingsCard title="Start faster">

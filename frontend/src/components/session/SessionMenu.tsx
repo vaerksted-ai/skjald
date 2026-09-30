@@ -29,6 +29,7 @@ export function SessionMenu({
   hasRecording,
   onAddRecording,
   onWriteAgain,
+  onRename,
   onTag,
   onDelete,
 }: {
@@ -41,6 +42,7 @@ export function SessionMenu({
   hasRecording: boolean;
   onAddRecording: () => void;
   onWriteAgain: () => void;
+  onRename: () => void;
   onTag: () => void;
   onDelete: () => void;
 }) {
@@ -64,6 +66,9 @@ export function SessionMenu({
         >
           <DropdownMenuPrimitive.Item disabled={busy} onSelect={onWriteAgain} className={item}>
             Write it up again
+          </DropdownMenuPrimitive.Item>
+          <DropdownMenuPrimitive.Item onSelect={onRename} className={item}>
+            Rename
           </DropdownMenuPrimitive.Item>
           <DropdownMenuPrimitive.Item onSelect={onTag} className={item}>
             <span className="flex-1">{tag ? 'Change the tag' : 'Tag this meeting'}</span>

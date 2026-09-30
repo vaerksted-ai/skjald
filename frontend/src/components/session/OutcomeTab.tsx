@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -350,12 +350,80 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
  * inline "did you mean" card. `desk` is the iPad/Mac size: a 44 px title, and Decided
  * beside To do.
  */
+/** The meeting's title: tap to rename. Enter or leaving the field saves; Escape keeps the old one. */
+function EditableTitle({
+  title,
+  editing,
+  onEditingChange,
+  onSave,
+  className,
+}: {
+  title: string;
+  editing: boolean;
+  onEditingChange: (editing: boolean) => void;
+  onSave: (title: string) => void;
+  className: string;
+}) {
+  const [draft, setDraft] = useState(title);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    if (editing) {
+      cancelled.current = false;
+      setDraft(title);
+    }
+  }, [editing, title]);
+
+  if (!editing) {
+    return (
+      <h1 className={className}>
+        <button
+          type="button"
+          onClick={() => onEditingChange(true)}
+          aria-label={`Rename “${title}”`}
+          className="block w-full cursor-text text-left"
+        >
+          {title}
+        </button>
+      </h1>
+    );
+  }
+
+  return (
+    <h1 className={className}>
+      <textarea
+        autoFocus
+        rows={1}
+        value={draft}
+        aria-label="Meeting title"
+        maxLength={200}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setDraft(e.target.value.replace(/\n/g, ' '))}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            cancelled.current = true;
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={() => (cancelled.current ? onEditingChange(false) : onSave(draft))}
+        className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 font-[inherit] text-[length:inherit] font-bold leading-[inherit] tracking-[inherit] text-fg outline-none [field-sizing:content]"
+      />
+    </h1>
+  );
+}
+
 export function OutcomeTab({
   session,
   desk,
   onJumpTo,
   onWrite,
   onChanged,
+  renaming,
+  onRenamingChange,
+  onRename,
 }: {
   session: SessionView;
   desk: boolean;
@@ -363,6 +431,10 @@ export function OutcomeTab({
   onWrite: () => void;
   /** A correction or a name changed the session: load it again. */
   onChanged: () => void;
+  /** The title is being edited (started here by a tap, or from the menu's Rename). */
+  renaming: boolean;
+  onRenamingChange: (renaming: boolean) => void;
+  onRename: (title: string) => void;
 }) {
   const { outcome, extras } = session;
   const { done, toggle } = useDoneActions(session.id);
@@ -431,14 +503,16 @@ export function OutcomeTab({
       <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">
         {outcomeWhen(session.startedAt, session.duration)}
       </div>
-      <h1
+      <EditableTitle
+        title={session.title}
+        editing={renaming}
+        onEditingChange={onRenamingChange}
+        onSave={onRename}
         className={cn(
           'text-pretty font-bold text-fg',
           desk ? 'mt-3.5 text-[44px] leading-[1.05] tracking-[-0.04em]' : 'mt-3 text-[32px] leading-[1.1] tracking-[-0.035em]',
         )}
-      >
-        {session.title}
-      </h1>
+      />
 
       {!hasContent ? (
         <div className="mt-6">

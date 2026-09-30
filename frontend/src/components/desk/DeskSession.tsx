@@ -85,6 +85,7 @@ export function DeskSession({
           hasRecording={!!session.audioPath}
           onAddRecording={screen.attachRecording}
           onWriteAgain={screen.writeOutcome}
+          onRename={screen.startRename}
           onTag={() => screen.setTagOpen(true)}
           onDelete={screen.deleteMeeting}
         />
