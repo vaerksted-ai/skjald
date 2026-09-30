@@ -11,7 +11,7 @@ export const OUTCOME_READY_ACTION_TYPES = [
     id: 'outcome-ready-send',
     actions: [
       { id: 'open-outcome', title: 'Open', foreground: true },
-      { id: 'send', title: 'Send…', foreground: true },
+      { id: 'send', title: 'Send', foreground: true },
     ],
   },
   {

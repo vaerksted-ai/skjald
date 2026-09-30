@@ -15,9 +15,7 @@
  * `UNNotificationAction` Swift code in `tauri-plugin-notification` v2.3.3, not a stub.
  *
  * Two action *categories* are registered rather than one, matching the two lock-screen
- * prompt variants from the design: a calendar event carrying a video link ("A call just
- * started" / Record / Not now) vs. one with none ("<title> starts now" / Record the room /
- * Skip). `UNNotificationCategory` action titles are fixed per category, so distinct button
+ * prompt variants from the design: a calendar event carrying a video link (both Record / Not now). `UNNotificationCategory` action titles are fixed per category, so distinct button
  * copy requires distinct category ids - the two share the same `record`/`dismiss` action ids
  * so `IosShell`'s tap handler doesn't need to know which category fired.
  */
@@ -109,8 +107,8 @@ export async function registerMeetingReminderActionType(): Promise<void> {
     {
       id: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
       actions: [
-        { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record the room', foreground: true },
-        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Skip' },
+        { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record', foreground: true },
+        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Not now' },
       ],
     },
     ...OUTCOME_READY_ACTION_TYPES,
@@ -218,36 +216,39 @@ interface MeetingReminderContent {
 }
 
 /**
- * The two lock-screen prompt variants from the design: a video-linked event ("A call just
- * started" / Record / Not now) vs. one with no link at all ("<title> starts now" / Record
- * the room / Skip). Reminders fire on calendar time alone - there's no window-detection
- * signal on iOS the way `meeting_detector` has on desktop - so "just started" only ever
- * claims what the calendar says, not that a call has actually been observed live.
+ * "Standup starts in 5 minutes", or "Standup starts now" at the start itself (prototype
+ * `notifs`). One title for both variants; only the body differs.
  */
-function meetingReminderContent(
+export function meetingReminderTitle(summary: string, minutesBefore: number): string {
+  if (minutesBefore === 0) return `${summary} starts now`;
+  return `${summary} starts in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
+}
+
+/**
+ * The two lock-screen prompt variants: an event with a video link, and one with no link at all
+ * ("No link on the invite, so record the room from here."). Both offer Record / Not now. iPhone
+ * hears the room, not the call (README section 5), so the linked variant says so instead of
+ * promising the call. Reminders fire on calendar time alone - there's no window-detection
+ * signal on iOS the way `meeting_detector` has on desktop.
+ */
+export function meetingReminderContent(
   summary: string,
   minutesBefore: number,
   meetingLink: string | null
 ): MeetingReminderContent {
-  const startingNow = minutesBefore === 0;
-  const inLabel = `in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
-
+  const title = meetingReminderTitle(summary, minutesBefore);
   if (meetingLink) {
     const platform = inferMeetingPlatformLabel(meetingLink);
     return {
-      title: startingNow ? 'A call just started' : 'Call starting soon',
-      body: startingNow
-        ? `${platform} — "${summary}" is on your calendar. Record it?`
-        : `"${summary}" (${platform}) starts ${inLabel}. Record it?`,
+      title,
+      body: `${platform} call. Skjald records the room, not the call audio.`,
       actionTypeId: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
     };
   }
 
   return {
-    title: startingNow ? `${summary} starts now` : `${summary} — ${inLabel}`,
-    body: startingNow
-      ? 'No link on the invite. Record the room?'
-      : 'No link on the invite — record the room when it starts?',
+    title,
+    body: 'No link on the invite, so record the room from here.',
     actionTypeId: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
   };
 }

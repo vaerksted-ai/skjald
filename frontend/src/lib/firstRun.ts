@@ -37,38 +37,60 @@ export function firstRunStep(stepNumber: number): FirstRunStep {
   return stepNumber <= 1 ? 'welcome' : 'install';
 }
 
-export type FirstRunPermission = 'microphone' | 'callAudio';
+/** The word for the device in running copy: "phone", "iPad", "Mac", "computer". */
+export function firstRunDeviceWord(device: DeviceKind): string {
+  return device === 'iphone' ? 'phone' : firstRunDeviceName(device);
+}
 
-/**
- * What Allow asks for. Only a Mac has a second permission (System Audio Recording, for the far
- * end of a call); iPhone and iPad record the room only, and other desktops need nothing more.
- */
-export function permissionsToAsk(device: DeviceKind): FirstRunPermission[] {
-  return device === 'mac' ? ['microphone', 'callAudio'] : ['microphone'];
+/** The two screens of the first step: what Skjald is, then the microphone. */
+export type WelcomeStage = 'intro' | 'microphone';
+
+export interface WelcomePoint {
+  n: string;
+  text: string;
 }
 
 export interface WelcomeCopy {
   eyebrow: string;
   title: string;
   body: string;
-  points: readonly { n: string; text: string }[];
-  allow: string;
+  points: readonly WelcomePoint[];
+  /** The intro's button. */
+  next: string;
+  /** The second screen. */
+  microphone: { title: string; body: string; points: readonly WelcomePoint[]; allow: string };
   notNow: string;
 }
 
+/**
+ * The prototype's onboarding copy (README section 3): two screens, then the model download.
+ * iPhone and iPad record the room only, so their first point says "the room" and nothing about
+ * calls (README section 5); desktops may also record a call. The Mac's System Audio Recording
+ * permission is not asked here: it is asked on the first Record, from the sidebar's permission card.
+ */
 export function welcomeCopy(device: DeviceKind): WelcomeCopy {
-  const name = firstRunDeviceName(device);
+  const word = firstRunDeviceWord(device);
   const hearsCalls = device === 'mac' || device === 'other';
   return {
     eyebrow: 'Skjald',
-    title: `Nothing leaves this ${name}.`,
-    body: `Skjald records the room${hearsCalls ? ' and the call' : ''}, writes it down, and gives you the outcome. Transcription happens on this ${name}.`,
+    title: `Meetings, remembered. On your ${word} only.`,
+    body: `Press Record ${hearsCalls ? 'in the room or on a call' : 'in the room'}. Skjald listens in any language and writes what was decided, who does what, and what was left open. Nothing is uploaded.`,
     points: [
-      { n: '01', text: '24 official EU languages, detected as you speak' },
-      { n: '02', text: 'Works with no network and no calendar access' },
-      { n: '03', text: 'Sent to your tools only when you choose' },
+      { n: '01', text: hearsCalls ? 'Record the room or a call' : 'Record the room' },
+      { n: '02', text: 'Read the outcome, ask it anything' },
+      { n: '03', text: 'Send it where your work lives' },
     ],
-    allow: permissionsToAsk(device).includes('callAudio') ? 'Allow microphone and system audio' : 'Allow microphone',
+    next: 'Continue',
+    microphone: {
+      title: 'Skjald needs the microphone.',
+      body: `That is the only permission it asks for now. Audio is transcribed on this ${word} and never leaves it.`,
+      points: [
+        { n: '01', text: 'Microphone, only while recording' },
+        { n: '02', text: 'No account, no upload' },
+        { n: '03', text: 'You can revoke it in Settings' },
+      ],
+      allow: 'Allow microphone',
+    },
     notNow: 'Not now',
   };
 }
@@ -83,13 +105,6 @@ export function welcomeView(microphone: PermissionStatus, declined: boolean): We
 /** The core answers the microphone request with a boolean; anything else is a refusal. */
 export function microphoneAnswer(granted: boolean | null): PermissionStatus {
   return granted === true ? 'authorized' : 'denied';
-}
-
-/** Only a granted System Audio Recording counts; the platforms that need none never ask. */
-export function callAudioAnswer(permission: CallAudioPermission | null): PermissionStatus {
-  if (!permission) return 'denied';
-  if (!permission.supported || permission.status === 'unsupported') return 'authorized';
-  return permission.status === 'granted' ? 'authorized' : 'denied';
 }
 
 export interface DeniedCopy {
@@ -256,30 +271,25 @@ export function installPhase({ started, speech, outcome }: InstallState): Instal
   return started ? 'downloading' : 'idle';
 }
 
-export function installTitle(phase: InstallPhase): string {
+export function installTitle(phase: InstallPhase, device: DeviceKind): string {
   switch (phase) {
     case 'idle':
-      return 'One download, then never again.';
     case 'downloading':
     case 'speech-ready':
-      return 'Fetching the models.';
+      return `Getting the model onto your ${firstRunDeviceWord(device)}.`;
     case 'failed':
       return 'The download stopped.';
     case 'ready':
-      return 'Ready, and offline from here.';
+      return 'Ready. Everything runs here.';
   }
 }
 
-export function installBody(phase: InstallPhase, device: DeviceKind, totalMb: number, outcome: PartStatus): string {
+export function installBody(phase: InstallPhase, device: DeviceKind, outcome: PartStatus): string {
   const name = firstRunDeviceName(device);
   const withOutcome = outcome !== 'skipped';
   switch (phase) {
-    case 'idle': {
-      const size = formatMb(totalMb);
-      const models = withOutcome ? 'a speech model and a small language model' : 'a speech model';
-      const tail = size ? ` About ${size} once, and no network after that.` : ' After that it needs no network.';
-      return `Skjald needs ${models} on this ${name}.${tail}`;
-    }
+    case 'idle':
+      return `One download. After this, every meeting is transcribed on this ${firstRunDeviceWord(device)}, offline, for free.`;
     case 'downloading':
       return withOutcome
         ? 'Skjald opens the moment the speech model is in place. The language model keeps downloading in the background.'
@@ -371,23 +381,28 @@ export function installButton(phase: InstallPhase, percent: number): InstallButt
   }
 }
 
-/** The right-hand label of a model's row. */
-export function partLabel(kind: 'speech' | 'outcome', part: InstallPart): string {
+/** The two rows' names on the download screen (prototype: Transcriber, Writer). */
+export const PART_NAMES = { speech: 'Transcriber', outcome: 'Writer' } as const;
+
+/** The right-hand label of a model's row: "Installed", "62%", "Waiting". */
+export function partLabel(_kind: 'speech' | 'outcome', part: InstallPart): string {
   switch (part.status) {
     case 'ready':
-      return 'Ready';
+      return 'Installed';
     case 'failed':
       return 'Failed';
     case 'skipped':
       return 'Set up later';
-    case 'downloading': {
-      const of = formatMb(part.mb);
-      return of ? `${formatMb(downloadedMb([part])) || '0 MB'} / ${of}` : `${Math.round(clampPercent(part.percent))}%`;
-    }
+    case 'downloading':
+      return `${Math.round(clampPercent(part.percent))}%`;
     case 'idle':
-      return kind === 'speech' ? 'Required to record' : 'Required for summaries';
+      return 'Waiting';
   }
 }
+
+/** The prototype's line under the Wi-Fi switch, and the one under the rows. */
+export const WIFI_ONLY = { title: 'Only on Wi‑Fi', note: 'Pause on mobile data, continue at home.' } as const;
+export const RECORD_MEANWHILE = 'You can record meanwhile. They queue and get written up when the model lands.';
 
 // --- Empty Home -------------------------------------------------------------------------
 
