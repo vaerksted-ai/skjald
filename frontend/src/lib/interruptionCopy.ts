@@ -1,18 +1,15 @@
 /**
- * The interruption card's copy (design handoff v4, prototype `INT`): a call
- * taking the microphone, or the battery running low. Quoted exactly.
+ * The inline notice on the recording screen (design handoff v5, "Interrupted"): a call
+ * taking the microphone, or the battery running low. The recording is paused for a call
+ * and carries on for the battery; either way nothing recorded so far is lost.
  */
 
 export type InterruptionCause = 'call' | 'battery';
 
-export interface InterruptionCopy {
-  eyebrow: string;
-  title: string;
-  body: string;
-  /** The ink button: what it does with the recording carries on or resumes. */
+export interface InterruptionNotice {
+  text: string;
+  /** The button beside it: resume the recording, or keep it going. */
   primary: string;
-  /** Eyebrow colour: muted for a pause, signal for a warning while recording carries on. */
-  tone: 'muted' | 'signal';
 }
 
 export interface InterruptionInput {
@@ -23,34 +20,21 @@ export interface InterruptionInput {
   deviceName: string;
   /** Battery level 0..1, for the battery cause. */
   batteryLevel: number | null;
+  /** Where the recording is, as the counter shows it ("12:41"). */
+  clock: string;
 }
 
-export function interruptionCopy({ cause, mac, deviceName, batteryLevel }: InterruptionInput): InterruptionCopy {
+export function interruptionNotice({ cause, mac, deviceName, batteryLevel, clock }: InterruptionInput): InterruptionNotice {
   if (cause === 'battery') {
     const percent = Math.round((batteryLevel ?? 0) * 100);
     return {
-      eyebrow: `Recording · battery at ${percent}%`,
-      title: `The ${deviceName} may not last the meeting.`,
-      body: 'Recording continues. Plug in if you can, or stop now and keep what you have. The outcome is written either way, once there is power.',
+      text: `The ${deviceName} is at ${percent}%. Recording continues. Plug in if you can.`,
       primary: 'Keep recording',
-      tone: 'signal',
-    };
-  }
-  if (mac) {
-    return {
-      eyebrow: 'Paused · another app took the microphone',
-      title: 'Another app has the microphone.',
-      body: 'Skjald kept everything up to this point and resumes on its own when the microphone is free. Or resume now if the other app is done with it.',
-      primary: 'Resume now',
-      tone: 'muted',
     };
   }
   return {
-    eyebrow: 'Paused · a FaceTime call took the microphone',
-    title: 'A call has the microphone.',
-    body: 'Skjald kept everything up to this point and resumes on its own when the call ends. Or resume now if the call is over.',
-    primary: 'Resume now',
-    tone: 'muted',
+    text: `${mac ? 'Another app took the microphone' : 'A call came in'}. Recording paused itself at ${clock}. Nothing was lost.`,
+    primary: 'Resume',
   };
 }
 

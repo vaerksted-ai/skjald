@@ -422,6 +422,9 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     platform: Option<crate::meeting_detector::MeetingPlatform>,
 ) -> Result<(), String> {
     let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
+    if !IS_RECORDING.load(Ordering::SeqCst) {
+        super::recording_extras::reset();
+    }
     info!(
         "Starting recording with default devices, meeting: {:?}, platform: {:?}",
         meeting_name,
@@ -614,6 +617,9 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     meeting_name: Option<String>,
 ) -> Result<(), String> {
     let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
+    if !IS_RECORDING.load(Ordering::SeqCst) {
+        super::recording_extras::reset();
+    }
     info!(
         "Starting recording with specific devices: mic={:?}, system={:?}, meeting={:?}",
         mic_device_name, system_device_name, meeting_name
@@ -1542,6 +1548,9 @@ pub async fn recording_release_persistence_hold() -> Result<f64, String> {
     if let Some(manager) = RECORDING_MANAGER.lock().unwrap().as_mut() {
         manager.start_pending_transient_writers();
     }
+    super::recording_extras::flush(
+        RECORDING_MANAGER.lock().unwrap().as_ref().and_then(|m| m.get_meeting_folder()),
+    );
     flushed.map_err(|e| format!("Some held audio could not be saved: {e}"))?;
     Ok(seconds)
 }
@@ -1557,10 +1566,47 @@ pub async fn recording_discard_held() -> Result<(), String> {
     };
     if let Some(hold) = hold {
         hold.discard().await;
+        super::recording_extras::discard();
         if let Some(manager) = RECORDING_MANAGER.lock().unwrap().as_mut() {
             manager.discard_held_side_data();
         }
     }
+    Ok(())
+}
+
+// ============================================================================
+// MARKERS AND NOTES (journaled the moment they are made)
+// ============================================================================
+
+/// The meeting folder to journal into: None while the take is held for consent
+/// (nothing may reach disk until they agree) or before the folder exists.
+async fn journal_folder() -> Result<Option<std::path::PathBuf>, String> {
+    let (folder, hold) = {
+        let guard = RECORDING_MANAGER.lock().unwrap();
+        let manager = guard.as_ref().ok_or("No recording in progress")?;
+        (manager.get_meeting_folder(), manager.hold_handle())
+    };
+    if let Some(hold) = hold {
+        if hold.status().await.held {
+            return Ok(None);
+        }
+    }
+    Ok(folder)
+}
+
+/// A marker at `t` seconds into the active recording, kept at once.
+#[tauri::command]
+pub async fn recording_add_marker(t: f64) -> Result<(), String> {
+    let folder = journal_folder().await?;
+    super::recording_extras::record(folder, |j| j.add_marker(t));
+    Ok(())
+}
+
+/// A typed note at `t` seconds into the active recording, kept at once.
+#[tauri::command]
+pub async fn recording_add_note(t: f64, text: String) -> Result<(), String> {
+    let folder = journal_folder().await?;
+    super::recording_extras::record(folder, |j| j.add_note(t, &text));
     Ok(())
 }
 

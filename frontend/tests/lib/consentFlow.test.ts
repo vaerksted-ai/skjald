@@ -2,11 +2,15 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   addParticipant,
-  announcementHint,
+  announcementRequired,
   attendeesForMoment,
   buildConsentRecord,
   confirmState,
+  holdWarning,
+  jurisdictionLine,
+  nextRegion,
   removeParticipant,
+  ruleLine,
   seedParticipants,
   toggleParticipant,
 } from '../../src/lib/consentFlow';
@@ -49,36 +53,73 @@ describe('participants', () => {
 
 describe('confirmState', () => {
   test('elsewhere it is one button, always allowed', () => {
-    expect(confirmState(false, [])).toEqual({ label: 'I announced it', enabled: true });
-    expect(confirmState(false, people('Mette'))).toEqual({ label: 'I announced it', enabled: true });
+    expect(confirmState(false, [])).toEqual({ label: 'Record', enabled: true });
+    expect(confirmState(false, people('Mette'))).toEqual({ label: 'Record', enabled: true });
   });
 
   test('where everyone must agree it waits for someone to be added', () => {
     expect(confirmState(true, [])).toEqual({ label: 'Add who is in the room', enabled: false });
   });
 
-  test('it counts who has not agreed yet', () => {
+  test('it counts who has agreed', () => {
+    expect(confirmState(true, people('Mette', 'Jonas', 'Anders', 'Bergman'))).toEqual({ label: '0 of 4 agreed', enabled: false });
     const list = toggleParticipant(toggleParticipant(people('Mette', 'Jonas', 'Anders', 'Bergman'), 'Mette'), 'Jonas');
-    expect(confirmState(true, list)).toEqual({ label: 'Waiting on 2 of 4', enabled: false });
+    expect(confirmState(true, list)).toEqual({ label: '2 of 4 agreed', enabled: false });
   });
 
   test('it opens once everyone is ticked, and closes again when someone new is added', () => {
     const agreed = ['Mette', 'Jonas'].reduce(toggleParticipant, people('Mette', 'Jonas'));
-    expect(confirmState(true, agreed)).toEqual({ label: 'Everyone agreed', enabled: true });
-    expect(confirmState(true, addParticipant(agreed, 'Anders'))).toEqual({ label: 'Waiting on 1 of 3', enabled: false });
+    expect(confirmState(true, agreed)).toEqual({ label: 'Record', enabled: true });
+    expect(confirmState(true, addParticipant(agreed, 'Anders'))).toEqual({ label: '2 of 3 agreed', enabled: false });
   });
 });
 
-describe('announcementHint', () => {
-  test('the strict promise is only made while the take is held', () => {
-    expect(announcementHint(true, true)).toBe('Everyone has to agree here, so nothing is kept until they do.');
-    expect(announcementHint(true, false)).not.toContain('nothing is kept');
+describe('announcementRequired', () => {
+  test('follows the toggle where agreement is not asked for', () => {
+    expect(announcementRequired(true, false)).toBe(true);
+    expect(announcementRequired(false, false)).toBe(false);
   });
 
-  test('elsewhere the take is already kept', () => {
-    expect(announcementHint(false, false)).toBe(
-      'Already recording. Read this out, then confirm and it is kept with the announcement logged.',
-    );
+  test('stays up where everyone must agree, whatever the toggle says', () => {
+    expect(announcementRequired(false, true)).toBe(true);
+    expect(announcementRequired(true, true)).toBe(true);
+  });
+});
+
+describe('holdWarning', () => {
+  test('the strict promise is only made while the take is held', () => {
+    expect(holdWarning(true, true)).toBeNull();
+    expect(holdWarning(true, false)).toContain('already running');
+  });
+
+  test('elsewhere there is nothing to warn about', () => {
+    expect(holdWarning(false, false)).toBeNull();
+  });
+});
+
+describe('the jurisdiction line', () => {
+  test('cycles Denmark, Germany, France and round again', () => {
+    expect(nextRegion('DK')).toBe('DE');
+    expect(nextRegion('DE')).toBe('FR');
+    expect(nextRegion('FR')).toBe('DK');
+  });
+
+  test('a region outside the three starts the cycle', () => {
+    expect(nextRegion('SE')).toBe('DK');
+    expect(nextRegion('')).toBe('DK');
+  });
+
+  test('names the country in English', () => {
+    expect(jurisdictionLine('DE')).toBe('Rules for Germany. Tap to change.');
+    expect(jurisdictionLine('FR')).toBe('Rules for France. Tap to change.');
+    expect(jurisdictionLine('SE')).toBe('Rules for SE. Tap to change.');
+  });
+
+  test('the rule is one line, and says everyone must agree only where they do', () => {
+    expect(ruleLine('DE', true)).toBe('In Germany everyone has to agree first. Tap each person as they say yes.');
+    expect(ruleLine('DK', false)).not.toContain('agree');
+    expect(ruleLine('SE', true)).toContain('Everyone has to agree');
+    expect(ruleLine('SE', false)).not.toContain('agree');
   });
 });
 

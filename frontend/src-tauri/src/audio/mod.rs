@@ -28,6 +28,7 @@ pub mod recording_manager;
 pub mod recording_commands;
 pub mod recording_preferences;
 pub mod recording_saver;
+pub mod recording_extras;  // Crash-safe journal of markers and typed notes
 pub mod persistence_gate;  // Holds audio in memory until consent is given
 pub mod incremental_saver;  // NEW: Incremental audio saving with checkpoints
 pub mod level_monitor;

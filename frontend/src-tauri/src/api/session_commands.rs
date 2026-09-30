@@ -159,6 +159,8 @@ pub async fn api_save_recording_extras(
     meeting_id: String,
     extras: RecordingExtras,
 ) -> Result<(), String> {
+    // Markers and notes journaled while recording join what the webview sent.
+    let extras = crate::audio::recording_extras::take_merged(extras);
     RecordingExtrasRepository::save(state.db_manager.pool(), &meeting_id, &extras)
         .await
         .map_err(|e| format!("Failed to save the recording's notes and markers: {}", e))

@@ -4,7 +4,10 @@ import { recordingSession, whenConsentAllows } from '../../src/lib/recordingSess
 
 const settings = { region: 'DE', strict: true, language: 'de', source: 'user' as const };
 
-beforeEach(() => recordingSession.reset());
+beforeEach(() => {
+  recordingSession.reset();
+  recordingSession.setJournal(null);
+});
 
 describe('a take', () => {
   test('begins with the announcement pending and nobody on the list', () => {
@@ -49,6 +52,28 @@ describe('a take', () => {
     expect(recordingSession.toExtras()?.consent?.participants).toEqual([{ name: 'Mette', agreed: true }]);
   });
 
+  test('skipping the announcement (the toggle is off) keeps the take and writes no consent record', () => {
+    recordingSession.begin();
+    recordingSession.mark(3);
+    recordingSession.skipConsent();
+    const s = recordingSession.get();
+    expect(s.consentPending).toBe(false);
+    expect(s.consent).toBeNull();
+    expect(recordingSession.toExtras()?.consent).toBeNull();
+  });
+
+  test('changing the rules on the announcement asks everyone again', () => {
+    recordingSession.begin();
+    recordingSession.addParticipant('Mette');
+    recordingSession.addParticipant('Jonas');
+    recordingSession.toggleParticipant('Mette');
+    recordingSession.clearAgreements();
+    expect(recordingSession.get().participants).toEqual([
+      { name: 'Mette', agreed: false },
+      { name: 'Jonas', agreed: false },
+    ]);
+  });
+
   test('a low battery warning is raised, dismissed and cleared by the next take', () => {
     recordingSession.begin();
     recordingSession.batteryLow(0.08);
@@ -63,6 +88,28 @@ describe('a take', () => {
   test('has nothing to write when nothing was collected', () => {
     recordingSession.begin();
     expect(recordingSession.toExtras()).toBeNull();
+  });
+});
+
+describe('the crash-safe journal', () => {
+  test('a marker and a note go to the journal the moment they are made', () => {
+    const seen: string[] = [];
+    recordingSession.setJournal({
+      marker: (t) => seen.push(`marker ${t}`),
+      note: (t, text) => seen.push(`note ${t} ${text}`),
+    });
+    recordingSession.begin();
+    recordingSession.mark(12.5);
+    recordingSession.addNote(30, '  price  ');
+    recordingSession.addNote(31, '   ');
+    expect(seen).toEqual(['marker 12.5', 'note 30 price']);
+    expect(recordingSession.get().markers).toEqual([12.5]);
+  });
+
+  test('works without a journal (tests, or before the service loads)', () => {
+    recordingSession.begin();
+    recordingSession.mark(1);
+    expect(recordingSession.get().markers).toEqual([1]);
   });
 });
 

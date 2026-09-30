@@ -3,19 +3,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfig } from '@/contexts/ConfigContext';
-import { deviceWordNow, isIOSPhoneNow } from '@/hooks/usePlatform';
+import { isIOSPhoneNow, useIsIOSPhone } from '@/hooks/usePlatform';
 import {
   outcomeFailedNote,
   outcomeFromSummary,
-  processingSteps,
-  sendFromDeliveries,
+  writeUpLineIndex,
   type OutcomeState,
-  type SendState,
 } from '@/lib/processing';
 import { processingService, watchOutcome, type ProcessingInfo } from '@/services/processingService';
 import { sessionService, type SessionView } from '@/services/sessionService';
+import { GlassButton, ProcessingPage, SunsetButton } from '@/components/processing/ProcessingPage';
+import { Reels } from '@/components/processing/Reels';
 import { TranscriptionFailedView } from '@/components/processing/TranscriptionFailedView';
-import { IosProcessingView, processingNote } from './IosProcessingView';
+import { formatClock } from './recordingUi';
 
 const POLL_MS = 2000;
 /** The outcome is written once per visit; a reload must not start it twice. */
@@ -24,11 +24,10 @@ const started = new Set<string>();
 const sessionRoute = (meetingId: string) => `/meeting-details?id=${encodeURIComponent(meetingId)}`;
 
 /**
- * What comes after Stop or an import (design handoff v4). When the transcriber
- * stopped early this is the failed-transcription screen; otherwise Processing,
- * which writes the outcome and follows it and the automatic send. Leaving is
- * fine: the work runs in the Rust core, and the outcome-ready notification says
- * when it is done.
+ * What comes after Done or an import (design handoff v5): the reels while the outcome is
+ * written, ending in the outcome itself. When the transcriber stopped early this is the
+ * Unfinished page instead. Leaving is fine: the work runs in the Rust core, and the
+ * outcome-ready notification says when it is done (the core posts it while backgrounded).
  */
 export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
   const router = useRouter();
@@ -51,37 +50,39 @@ export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
   }, [meetingId, router]);
 
   if (!loaded) return null;
-  // Decided once, on arrival: the failed screen stays up while the rest is transcribed.
+  // Decided once, on arrival: Unfinished stays up while the rest is transcribed.
   return loaded.info.partial ? (
     <TranscriptionFailedView meetingId={meetingId} initialInfo={loaded.info} initialSession={loaded.session} />
   ) : (
-    <OutcomeProgress meetingId={meetingId} info={loaded.info} session={loaded.session} />
+    <OutcomeProgress meetingId={meetingId} info={loaded.info} />
   );
 }
 
-function OutcomeProgress({
-  meetingId,
-  info,
-  session,
-}: {
-  meetingId: string;
-  info: ProcessingInfo;
-  session: SessionView | null;
-}) {
+/** Whole seconds since mount. */
+function useElapsedSeconds(): number {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    const timer = setInterval(() => setSeconds((Date.now() - t0) / 1000), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return seconds;
+}
+
+function OutcomeProgress({ meetingId, info }: { meetingId: string; info: ProcessingInfo }) {
   const router = useRouter();
+  const phone = useIsIOSPhone();
   const { isAutoSummary } = useConfig();
   const [outcome, setOutcome] = useState<OutcomeState>('writing');
   const [error, setError] = useState<string | null>(null);
-  const [send, setSend] = useState<SendState>('pending');
   const outcomeRef = useRef(outcome);
   outcomeRef.current = outcome;
-  const sendRef = useRef(send);
-  sendRef.current = send;
   // While the write request is in flight the summary row may still show the
   // previous attempt ("failed"); the poll must not read that as this attempt.
   const requesting = useRef(false);
   // The iPhone always writes; iPad and Mac follow Settings > auto-summary.
   const writes = isIOSPhoneNow() || isAutoSummary;
+  const elapsed = useElapsedSeconds();
 
   const write = useCallback(async () => {
     setOutcome('writing');
@@ -117,7 +118,6 @@ function OutcomeProgress({
           setOutcome('failed');
           setError(message);
         },
-        onSendComplete: (ok) => setSend(ok ? 'sent' : 'failed'),
       }),
     [meetingId],
   );
@@ -125,16 +125,12 @@ function OutcomeProgress({
   useEffect(() => {
     let stopped = false;
     const poll = async () => {
-      if (stopped) return;
+      if (stopped || outcomeRef.current !== 'writing' || requesting.current) return;
       try {
-        if (outcomeRef.current === 'writing' && !requesting.current) {
-          const next = outcomeFromSummary(await processingService.getSummary(meetingId));
-          if (next.state !== 'writing') {
-            setOutcome(next.state);
-            setError(next.error);
-          }
-        } else if (outcomeRef.current === 'written' && info.ruleDestination && sendRef.current === 'pending') {
-          setSend(sendFromDeliveries(await processingService.listSends(meetingId)));
+        const next = outcomeFromSummary(await processingService.getSummary(meetingId));
+        if (next.state !== 'writing') {
+          setOutcome(next.state);
+          setError(next.error);
         }
       } catch (e) {
         console.warn('[Processing] poll failed:', e);
@@ -146,37 +142,36 @@ function OutcomeProgress({
       stopped = true;
       clearInterval(timer);
     };
-  }, [meetingId, info.ruleDestination]);
+  }, [meetingId]);
 
-  const steps = processingSteps({
-    device: deviceWordNow(),
-    languages: session?.languages ?? [],
-    imported: info.imported,
-    markerCount: session?.extras.markers.length ?? info.markerCount,
-    noteCount: session?.extras.notes.length ?? 0,
-    tag: info.tag,
-    ruleDestination: info.ruleDestination,
-    outcome,
-    send,
-  });
-
-  const openSession = () => {
+  const openSession = useCallback(() => {
     sessionService.markOpened(meetingId).catch(() => {});
-    router.push(sessionRoute(meetingId));
-  };
+    router.replace(sessionRoute(meetingId));
+  }, [meetingId, router]);
+
+  // It ends in the outcome.
+  useEffect(() => {
+    if (outcome === 'written') openSession();
+  }, [outcome, openSession]);
+
+  if (outcome === 'failed') {
+    return (
+      <ProcessingPage
+        eyebrow="Unfinished"
+        title="The outcome could not be written."
+        body={outcomeFailedNote(error)}
+      >
+        <GlassButton label="Open the session" onClick={openSession} />
+        <SunsetButton label="Write it again" onClick={write} />
+      </ProcessingPage>
+    );
+  }
 
   return (
-    <IosProcessingView
-      savedSeconds={info.duration}
-      title={info.title}
-      steps={steps}
-      note={
-        outcome === 'failed'
-          ? outcomeFailedNote(error)
-          : processingNote(info.estimateSeconds, info.imported, info.duration)
-      }
-      onSeeOutcome={openSession}
-      secondaryAction={outcome === 'failed' ? { label: 'Write it again', onClick: write } : undefined}
+    <Reels
+      large={!phone}
+      line={writeUpLineIndex({ transcribing: false, elapsedSeconds: elapsed, estimateSeconds: info.estimateSeconds })}
+      length={formatClock(info.duration)}
     />
   );
 }
