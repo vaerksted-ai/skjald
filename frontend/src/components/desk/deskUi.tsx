@@ -21,7 +21,7 @@ export const deskEyebrow = 'font-mono text-[10.5px] uppercase tracking-[0.14em] 
 /** Inspector card: glass, radius 16. */
 export function InspectorCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-card border-[0.5px] border-ink/[0.14] bg-surface-raised/[0.66] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+    <section className="rounded-card border-[0.5px] border-ink/[0.14] bg-surface/[0.66] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
       <h3 className={deskEyebrow}>{title}</h3>
       {children}
     </section>
@@ -44,7 +44,7 @@ export function Segmented<K extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="flex gap-[3px] rounded-[12px] border-[0.5px] border-ink/[0.14] bg-surface-raised/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
+      className="flex gap-[3px] rounded-[12px] border-[0.5px] border-ink/[0.14] bg-surface/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
     >
       {options.map(([key, text]) => (
         <button
@@ -54,7 +54,7 @@ export function Segmented<K extends string>({
           aria-selected={value === key}
           onClick={() => onChange(key)}
           className={`rounded-[9px] px-4 py-[7px] text-[13px] font-semibold ${
-            value === key ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(17,17,16,0.12)]' : 'text-ink-secondary'
+            value === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.12)]' : 'text-ink-secondary'
           }`}
         >
           {text}
@@ -66,7 +66,7 @@ export function Segmented<K extends string>({
 
 /** The 62 px glass toolbar over the detail pane. */
 export const deskToolbar =
-  'flex h-[62px] shrink-0 items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-surface/[0.72] px-[26px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]';
+  'flex h-[62px] shrink-0 items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] px-[26px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]';
 
 /**
  * Keyboard shortcuts (design handoff §15) are dispatched as window events so

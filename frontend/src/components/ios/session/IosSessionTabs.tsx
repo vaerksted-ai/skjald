@@ -77,7 +77,7 @@ export function IosOutcomeTab({
           <button
             type="button"
             onClick={onWriteOutcome}
-            className="mt-5 min-h-11 rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink active:bg-surface-raised"
+            className="mt-5 min-h-11 rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink active:bg-surface"
           >
             {outcome.status === 'failed' ? 'Write it again' : 'Write the outcome'}
           </button>
@@ -111,7 +111,7 @@ export function IosOutcomeTab({
               key={i}
               type="button"
               onClick={() => d.t !== null && onJumpTo(d.t)}
-              className="flex w-full gap-[11px] border-t border-hairline py-[13px] text-left text-[15.5px] leading-[1.4] text-ink active:bg-surface-raised"
+              className="flex w-full gap-[11px] border-t border-hairline py-[13px] text-left text-[15.5px] leading-[1.4] text-ink active:bg-surface"
             >
               {d.t !== null && (
                 <span className="shrink-0 pt-[3px] font-mono text-[11px] text-ink-muted">{formatClock(d.t)}</span>
@@ -134,12 +134,12 @@ export function IosOutcomeTab({
                 role="checkbox"
                 aria-checked={isDone}
                 onClick={() => toggle(i)}
-                className={`flex w-full items-start gap-3 border-t border-hairline py-3.5 text-left active:bg-surface-raised ${
+                className={`flex w-full items-start gap-3 border-t border-hairline py-3.5 text-left active:bg-surface ${
                   i === outcome.actions.length - 1 ? 'border-b' : ''
                 }`}
               >
                 <span
-                  className={`mt-px flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border-[1.5px] text-surface ${
+                  className={`mt-px flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-md border-[1.5px] text-paper ${
                     isDone ? 'border-ink bg-ink' : 'border-hairline'
                   }`}
                 >
@@ -200,7 +200,7 @@ function Notes({ session, onAddNote }: { session: SessionView; onAddNote: () => 
       <button
         type="button"
         onClick={onAddNote}
-        className="flex min-h-11 w-full items-center gap-2 border-t border-hairline py-[13px] text-left text-[14.5px] font-semibold text-accent active:bg-surface-raised"
+        className="flex min-h-11 w-full items-center gap-2 border-t border-hairline py-[13px] text-left text-[14.5px] font-semibold text-accent active:bg-surface"
       >
         Add a note
       </button>
@@ -292,7 +292,7 @@ function TranscriptLine({
         }
       }}
       className={`-mx-2 flex w-[calc(100%+16px)] select-none gap-3 rounded-icon px-2 py-1.5 text-left [-webkit-touch-callout:none] ${
-        active || focused ? 'bg-accent/[0.08]' : 'active:bg-surface-raised'
+        active || focused ? 'bg-accent/[0.08]' : 'active:bg-surface'
       }`}
     >
       <span className={`shrink-0 pt-1 font-mono text-[11px] ${active ? 'text-accent' : 'text-ink-muted'}`}>
@@ -339,7 +339,7 @@ export function IosTranscriptTab({
           <button
             type="button"
             onClick={onOpenSpeakers}
-            className="flex min-h-11 items-center gap-[7px] rounded-full border-[1.5px] border-hairline px-[13px] py-2 text-[14px] font-semibold text-ink active:bg-surface-raised"
+            className="flex min-h-11 items-center gap-[7px] rounded-full border-[1.5px] border-hairline px-[13px] py-2 text-[14px] font-semibold text-ink active:bg-surface"
           >
             <Users aria-hidden className="h-4 w-4" strokeWidth={1.9} />
             <span>
@@ -349,12 +349,12 @@ export function IosTranscriptTab({
         </div>
       )}
       {audio.available && (
-        <div className="flex items-center gap-3 rounded-field border border-hairline bg-surface-raised px-3 py-2.5">
+        <div className="flex items-center gap-3 rounded-field border border-hairline bg-surface px-3 py-2.5">
           <button
             type="button"
             onClick={audio.toggle}
             aria-label={audio.playing ? 'Pause' : 'Play'}
-            className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-ink text-surface after:absolute after:-inset-[3px] after:content-['']"
+            className="relative flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full bg-ink text-paper after:absolute after:-inset-[3px] after:content-['']"
           >
             {audio.playing ? (
               <Pause className="h-4 w-4" fill="currentColor" strokeWidth={0} />
@@ -382,7 +382,7 @@ export function IosTranscriptTab({
         {rows.map((row) =>
           row.kind === 'gap' ? (
             <div key={row.key} className="flex items-center gap-2.5 py-0.5">
-              <span className="rounded-badge border border-hairline bg-surface-raised px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-secondary">
+              <span className="rounded-badge border border-hairline bg-surface px-[7px] py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-secondary">
                 {row.label}
               </span>
               <span aria-hidden className="h-px flex-1 bg-hairline" />

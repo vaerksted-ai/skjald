@@ -70,7 +70,7 @@ export function IosTopNav() {
             type="button"
             aria-label="Back"
             onClick={goBack}
-            className="-ml-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-icon text-ink transition-colors active:bg-surface-raised"
+            className="-ml-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-icon text-ink transition-colors active:bg-surface"
           >
             <ChevronLeft className="h-[19px] w-[19px]" strokeWidth={2} />
           </button>

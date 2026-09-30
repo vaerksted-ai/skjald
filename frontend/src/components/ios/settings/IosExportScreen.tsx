@@ -109,10 +109,10 @@ export function IosExportScreen({ meetingId }: { meetingId: string }) {
               setFormat(key);
               setDone(null);
             }}
-            className="flex w-full items-center gap-3 border-t border-hairline py-[15px] pr-2.5 text-left active:bg-surface-raised"
+            className="flex w-full items-center gap-3 border-t border-hairline py-[15px] pr-2.5 text-left active:bg-surface"
           >
             <span
-              className={`flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-full border-[1.5px] text-surface ${
+              className={`flex h-[19px] w-[19px] shrink-0 items-center justify-center rounded-full border-[1.5px] text-paper ${
                 on ? 'border-accent bg-accent' : 'border-ink-muted'
               }`}
             >
@@ -152,7 +152,7 @@ export function IosExportScreen({ meetingId }: { meetingId: string }) {
         type="button"
         onClick={run}
         disabled={busy}
-        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90 disabled:opacity-60"
+        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90 disabled:opacity-60"
       >
         {done ?? `Export as ${label}`}
       </button>

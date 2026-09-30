@@ -43,7 +43,7 @@ function SessionNotes({
   };
   return (
     <div
-      className="absolute inset-0 z-50 flex animate-rise flex-col bg-surface px-5 motion-reduce:animate-none"
+      className="absolute inset-0 z-50 flex animate-rise flex-col bg-paper px-5 motion-reduce:animate-none"
       style={{ paddingTop: 'calc(env(safe-area-inset-top) + 18px)' }}
     >
       <div className="flex items-center justify-between gap-3">
@@ -87,7 +87,7 @@ function SessionNotes({
           type="button"
           onClick={commit}
           aria-label="Save note"
-          className="flex h-11 w-11 items-center justify-center rounded-[13px] bg-ink text-surface active:opacity-90"
+          className="flex h-11 w-11 items-center justify-center rounded-[13px] bg-ink text-paper active:opacity-90"
         >
           <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2} />
         </button>
@@ -215,7 +215,7 @@ export function IosSessionScreen({
   const sendLabel = session.sendTarget ? `Send to ${session.sendTarget.name}` : 'Send the outcome';
 
   return (
-    <div className="relative flex h-full w-full flex-1 flex-col bg-surface">
+    <div className="relative flex h-full w-full flex-1 flex-col bg-paper">
       <div
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 130px)' }}
@@ -238,12 +238,12 @@ export function IosSessionScreen({
         </header>
 
         <div className="px-6 pt-6">
-          <h1 className="text-session-title leading-[1.12] text-ink">{session.title}</h1>
+          <h1 className="text-session-title-phone text-ink">{session.title}</h1>
           <div className="mt-3 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTagOpen(true)}
-              className="relative flex items-center gap-1.5 rounded-full border-[1.5px] border-hairline px-3 py-1.5 text-[14px] font-semibold text-ink after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] active:bg-surface-raised"
+              className="relative flex items-center gap-1.5 rounded-full border-[1.5px] border-hairline px-3 py-1.5 text-[14px] font-semibold text-ink after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] active:bg-surface"
             >
               <TagIcon aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
               <span>{session.tag ?? 'Tag'}</span>
@@ -253,7 +253,7 @@ export function IosSessionScreen({
 
           <div
             role="tablist"
-            className="mt-[18px] flex gap-1 rounded-[13px] border-[0.5px] border-ink/[0.14] bg-surface-raised/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
+            className="mt-[18px] flex gap-1 rounded-[13px] border-[0.5px] border-ink/[0.14] bg-surface/90 p-[3px] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)]"
           >
             {(['outcome', 'transcript'] as const).map((key) => (
               <button
@@ -263,7 +263,7 @@ export function IosSessionScreen({
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
                 className={`min-h-9 flex-1 rounded-icon p-2 text-[14.5px] font-semibold transition-colors ${
-                  tab === key ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(17,17,16,0.10)]' : 'text-ink-secondary'
+                  tab === key ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.10)]' : 'text-ink-secondary'
                 }`}
               >
                 {key === 'outcome' ? 'Outcome' : 'Transcript'}
@@ -312,7 +312,7 @@ export function IosSessionScreen({
             audio.pause();
             setSendOpen(true);
           }}
-          className="flex h-[54px] flex-1 items-center justify-center gap-[9px] rounded-card bg-ink text-[15.5px] font-semibold text-surface shadow-[0_10px_26px_rgba(17,17,16,0.22),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] active:scale-[0.99]"
+          className="flex h-[54px] flex-1 items-center justify-center gap-[9px] rounded-card bg-ink text-[15.5px] font-semibold text-paper shadow-[0_10px_26px_rgba(32,31,27,0.22),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] active:scale-[0.99]"
         >
           <ArrowRight aria-hidden className="h-[18px] w-[18px]" strokeWidth={2} />
           <span className="truncate">{sendLabel}</span>
@@ -321,7 +321,7 @@ export function IosSessionScreen({
           type="button"
           onClick={() => router.push(`/export?id=${encodeURIComponent(meetingId)}`)}
           aria-label="Export this session"
-          className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-card border-[0.5px] border-ink/[0.18] bg-white/60 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[20px] active:bg-surface-raised/85"
+          className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-card border-[0.5px] border-ink/[0.18] bg-white/60 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[20px] active:bg-surface/85"
         >
           <Share className="h-5 w-5" strokeWidth={1.8} />
         </button>

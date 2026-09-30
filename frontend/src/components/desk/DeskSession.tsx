@@ -26,7 +26,7 @@ type TabKey = 'outcome' | 'transcript';
 type Line = SessionView['lines'][number];
 
 const eyebrow = 'mb-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-muted';
-const rowHover = 'hover:bg-surface-raised/70';
+const rowHover = 'hover:bg-surface/70';
 
 /** "TUE 28 JULY · 14:02 · 48 MIN · DA, EN" (uppercased by style). */
 function headerMeta(s: SessionView): string {
@@ -154,7 +154,7 @@ function OutcomeColumn({
                     }`}
                   >
                     <span
-                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[1.5px] text-[#FAFAF8] ${
+                      className={`mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[1.5px] text-paper ${
                         isDone ? 'border-accent bg-accent' : 'border-ink-muted'
                       }`}
                     >
@@ -246,12 +246,12 @@ function TranscriptColumn({
   return (
     <div className="flex flex-col gap-3.5 animate-in fade-in duration-200">
       {audio.available && (
-        <div className="flex items-center gap-3.5 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-surface-raised/[0.66] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+        <div className="flex items-center gap-3.5 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-surface/[0.66] px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
           <button
             type="button"
             onClick={audio.toggle}
             aria-label={audio.playing ? 'Pause' : 'Play'}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink text-surface hover:bg-ink/90"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ink text-paper hover:bg-ink/90"
           >
             {audio.playing ? (
               <Pause className="h-[13px] w-[13px]" fill="currentColor" strokeWidth={0} />
@@ -276,7 +276,7 @@ function TranscriptColumn({
         if (row.kind === 'gap') {
           return (
             <div key={row.key} className="flex items-center gap-3 py-1">
-              <span className="rounded-[5px] border border-hairline bg-surface-raised px-2 py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-secondary">
+              <span className="rounded-[5px] border border-hairline bg-surface px-2 py-[3px] font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-secondary">
                 {row.label}
               </span>
               <span aria-hidden className="h-px flex-1 bg-hairline" />
@@ -316,7 +316,7 @@ function TranscriptColumn({
                 audio.pause();
                 onEdit(line);
               }}
-              className="shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted hover:bg-surface-raised/90 hover:text-ink"
+              className="shrink-0 rounded-md px-1.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted hover:bg-surface/90 hover:text-ink"
             >
               Edit
             </button>
@@ -363,7 +363,7 @@ function Inspector({
         <InspectorCard title="Languages heard">
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {session.languages.map((code) => (
-              <span key={code} className="rounded-full bg-ink px-[11px] py-[5px] text-[13px] font-semibold text-surface">
+              <span key={code} className="rounded-full bg-ink px-[11px] py-[5px] text-[13px] font-semibold text-paper">
                 {languageName(code)}
               </span>
             ))}
@@ -396,7 +396,7 @@ function Inspector({
             type="button"
             onClick={commit}
             aria-label="Save note"
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-ink text-surface"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-ink text-paper"
           >
             <ArrowRight className="h-[11px] w-[11px]" strokeWidth={2.4} />
           </button>
@@ -632,7 +632,7 @@ export function DeskSession({
   const markerCount = session.extras.markers.length;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-surface">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-paper">
       <div className={`absolute inset-x-0 top-0 z-30 ${deskToolbar}`}>
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0">
@@ -644,7 +644,7 @@ export function DeskSession({
           <button
             type="button"
             onClick={() => setTagOpen(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-ink/20 bg-lift/60 px-[11px] py-[5px] text-[12px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface-raised/90"
+            className="flex shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-ink/20 bg-lift/60 px-[11px] py-[5px] text-[12px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90"
           >
             <TagIcon aria-hidden className="h-[11px] w-[11px]" strokeWidth={2} />
             <span>{session.tag ?? 'Tag'}</span>
@@ -672,7 +672,7 @@ export function DeskSession({
               setExportOpen(false);
               setSend({ to: null });
             }}
-            className="flex h-9 items-center gap-2 rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-surface shadow-[0_6px_16px_rgba(17,17,16,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90"
+            className="flex h-9 items-center gap-2 rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[0_6px_16px_rgba(32,31,27,0.2),inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90"
           >
             <ArrowRight aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
             <span className="max-w-[180px] truncate">{sendLabel}</span>

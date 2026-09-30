@@ -47,14 +47,14 @@ function RowActions({
         type="button"
         onClick={onTag}
         autoFocus
-        className={`${btn} border-[0.5px] border-ink/20 bg-lift/70 text-ink hover:bg-surface`}
+        className={`${btn} border-[0.5px] border-ink/20 bg-lift/70 text-ink hover:bg-paper`}
       >
         Tag
       </button>
-      <button type="button" onClick={onSend} className={`${btn} bg-ink text-surface hover:bg-ink/90`}>
+      <button type="button" onClick={onSend} className={`${btn} bg-ink text-paper hover:bg-ink/90`}>
         Send
       </button>
-      <button type="button" onClick={onDelete} className={`${btn} bg-record text-[#FAFAF8] hover:opacity-90`}>
+      <button type="button" onClick={onDelete} className={`${btn} bg-signal text-paper hover:opacity-90`}>
         Delete
       </button>
       <button
@@ -112,7 +112,7 @@ function SessionButton({
       aria-current={selected ? 'page' : undefined}
       className={`mb-0.5 block w-full select-none rounded-[11px] border-[0.5px] px-3 py-[11px] text-left [-webkit-touch-callout:none] ${
         selected
-          ? 'border-ink/[0.14] bg-lift/[0.78] shadow-[0_2px_8px_rgba(17,17,16,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
+          ? 'border-ink/[0.14] bg-lift/[0.78] shadow-[0_2px_8px_rgba(32,31,27,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
           : 'border-transparent hover:bg-lift/50'
       }`}
     >
@@ -243,8 +243,8 @@ function SidebarList({ query }: { query: string }) {
           case 'now':
             return (
               <div key={item.key} className="flex items-center gap-2 px-2 pb-1 pt-2">
-                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-record">{item.label}</span>
-                <span aria-hidden className="h-px flex-1 bg-record/45" />
+                <span className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-signal">{item.label}</span>
+                <span aria-hidden className="h-px flex-1 bg-signal/45" />
               </div>
             );
           case 'month':
@@ -282,7 +282,7 @@ function SidebarList({ query }: { query: string }) {
                     {item.event.title}
                   </span>
                   <span className="flex shrink-0 items-center gap-[5px] rounded-full border border-hairline px-[9px] py-1 text-[11.5px] font-semibold text-ink">
-                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-record" />
+                    <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-signal" />
                     Record
                   </span>
                 </span>
@@ -321,7 +321,7 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
   if (!noMic && !noSystem) return null;
   const pane = noMic ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
   return (
-    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-record/30 bg-record/[0.06] px-3 py-2.5">
+    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 py-2.5">
       <div className="text-[13.5px] font-semibold text-ink">
         {noMic ? 'No microphone available' : 'Calls will not be recorded'}
       </div>
@@ -380,7 +380,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
   const chips: (string | null)[] = [null, ...tags.map((t) => t.name)];
 
   return (
-    <aside className="flex w-[322px] shrink-0 flex-col border-r-[0.5px] border-ink/[0.14] bg-surface-raised/[0.72] shadow-[inset_-0.5px_0_0_rgba(255,255,255,0.6)] backdrop-blur-[40px] backdrop-saturate-[1.8]">
+    <aside className="flex w-[322px] shrink-0 flex-col border-r-[0.5px] border-ink/[0.14] bg-surface/[0.72] shadow-[inset_-0.5px_0_0_rgba(255,255,255,0.6)] backdrop-blur-[40px] backdrop-saturate-[1.8]">
       <div className={`flex flex-col gap-3.5 px-[18px] pb-3 ${kind === 'ipad' ? 'pt-[26px]' : 'pt-4'}`}>
         <div className="flex items-center justify-between">
           <div className="text-[19px] font-bold tracking-[-0.025em] text-ink">Skjald</div>
@@ -395,7 +395,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               aria-label="Settings"
               aria-pressed={settingsOpen}
               className={`flex h-7 w-7 items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] hover:border-ink/40 ${
-                settingsOpen ? 'bg-ink text-surface' : 'bg-lift/60 text-ink'
+                settingsOpen ? 'bg-ink text-paper' : 'bg-lift/60 text-ink'
               }`}
             >
               <Settings className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -435,7 +435,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
                     setOpenRowId(null);
                   }}
                   className={`shrink-0 rounded-full border px-[11px] py-[5px] text-[12px] font-semibold hover:border-ink-muted ${
-                    on ? 'border-ink bg-ink text-surface' : 'border-ink/[0.18] text-ink-secondary'
+                    on ? 'border-ink bg-ink text-paper' : 'border-ink/[0.18] text-ink-secondary'
                   }`}
                 >
                   {tag ?? 'All'}
@@ -480,7 +480,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               aria-label="Show the recording"
               className="flex flex-1 items-center gap-3 text-left"
             >
-              <BlipDot className="text-record" pulsing={!isPaused} />
+              <BlipDot className="text-signal" pulsing={!isPaused} />
               <span className="font-mono text-[15px] tabular-nums text-ink">{formatClock(seconds)}</span>
             </button>
             <button
@@ -488,7 +488,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               onClick={isPaused ? resumeRecording : pauseRecording}
               disabled={isPausing || isResuming || isStopping}
               aria-label={isPaused ? 'Resume' : 'Pause'}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] bg-lift/60 text-ink hover:bg-surface-raised disabled:opacity-50"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] bg-lift/60 text-ink hover:bg-surface disabled:opacity-50"
             >
               {isPaused ? (
                 <Play className="h-3 w-3" fill="currentColor" strokeWidth={0} />
@@ -501,7 +501,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               onClick={stopRecording}
               disabled={isStopping || isStartingRecording}
               aria-label="Stop"
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-ink text-surface hover:bg-ink/90 disabled:opacity-60"
+              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-ink text-paper hover:bg-ink/90 disabled:opacity-60"
             >
               <Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />
             </button>
@@ -517,18 +517,18 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
               type="button"
               onClick={handleRecordingToggle}
               disabled={isStartingRecording || busy}
-              className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink disabled:opacity-60 text-[15px] font-semibold text-surface shadow-[0_8px_22px_rgba(17,17,16,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
+              className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink disabled:opacity-60 text-[15px] font-semibold text-paper shadow-[0_8px_22px_rgba(32,31,27,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
             >
-              <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-record" />
+              <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-signal" />
               <span>Record</span>
-              {kind === 'mac' && <span className="font-mono text-[10.5px] text-surface/55">⌘R</span>}
+              {kind === 'mac' && <span className="font-mono text-[10.5px] text-paper/55">⌘R</span>}
             </button>
             <button
               type="button"
               onClick={() => openImportDialog()}
               aria-label="Import an audio file"
               title="Import an audio file"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[0.5px] border-ink/[0.18] bg-lift/[0.66] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-ink/35 hover:bg-surface-raised"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[0.5px] border-ink/[0.18] bg-lift/[0.66] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-ink/35 hover:bg-surface"
             >
               <Download className="h-[17px] w-[17px]" strokeWidth={1.9} />
             </button>

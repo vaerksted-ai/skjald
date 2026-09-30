@@ -68,7 +68,7 @@ export function IosTagPicker({
                 aria-pressed={on}
                 onClick={() => onPick(on ? null : tag)}
                 className={`min-h-11 rounded-full border-[1.5px] px-[15px] py-[9px] text-[14.5px] font-semibold transition-colors ${
-                  on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary hover:border-ink-muted'
+                  on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary hover:border-ink-muted'
                 }`}
               >
                 {tag}
@@ -94,7 +94,7 @@ export function IosTagPicker({
         <button
           type="button"
           onClick={add}
-          className="h-[46px] rounded-[13px] bg-ink px-4 text-[14.5px] font-semibold text-surface active:opacity-90"
+          className="h-[46px] rounded-[13px] bg-ink px-4 text-[14.5px] font-semibold text-paper active:opacity-90"
         >
           Add
         </button>

@@ -145,7 +145,7 @@ export function RecordingCard({ open, label, children }: { open: boolean; label:
             role="dialog"
             aria-modal="true"
             aria-label={label}
-            className="rounded-t-[26px] border-t-[0.5px] border-glass-edge bg-surface/[0.94] px-6 pt-[22px] shadow-[0_-20px_50px_rgba(17,17,16,0.2)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
+            className="rounded-t-[26px] border-t-[0.5px] border-glass-edge bg-paper/[0.94] px-6 pt-[22px] shadow-[0_-20px_50px_rgba(32,31,27,0.2)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
             style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
             initial={{ y: '100%' }}
             animate={{ y: 0 }}

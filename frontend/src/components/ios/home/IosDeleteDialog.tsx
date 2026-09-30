@@ -51,7 +51,7 @@ export function IosDeleteDialog({ title, heading, body, confirmLabel = 'Delete',
             aria-modal="true"
             aria-labelledby="ios-delete-title"
             aria-describedby="ios-delete-body"
-            className="relative w-full max-w-[400px] rounded-[22px] border-[0.5px] border-ink/[0.18] bg-surface/[0.94] px-5 pb-[18px] pt-[22px] shadow-[0_24px_60px_rgba(17,17,16,0.28),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
+            className="relative w-full max-w-[400px] rounded-[22px] border-[0.5px] border-ink/[0.18] bg-paper/[0.94] px-5 pb-[18px] pt-[22px] shadow-[0_24px_60px_rgba(32,31,27,0.28),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
@@ -69,14 +69,14 @@ export function IosDeleteDialog({ title, heading, body, confirmLabel = 'Delete',
                 type="button"
                 onClick={onKeep}
                 autoFocus
-                className="min-h-11 flex-1 rounded-[13px] border-[1.5px] border-hairline p-[13px] text-[15px] font-semibold text-ink transition-colors active:border-ink-muted active:bg-surface-raised"
+                className="min-h-11 flex-1 rounded-[13px] border-[1.5px] border-hairline p-[13px] text-[15px] font-semibold text-ink transition-colors active:border-ink-muted active:bg-surface"
               >
                 Keep
               </button>
               <button
                 type="button"
                 onClick={onDelete}
-                className="min-h-11 flex-1 rounded-[13px] bg-record p-[13px] text-[15px] font-semibold text-[#FAFAF8] transition-opacity active:opacity-90"
+                className="min-h-11 flex-1 rounded-[13px] bg-signal p-[13px] text-[15px] font-semibold text-paper transition-opacity active:opacity-90"
               >
                 {confirmLabel}
               </button>

@@ -25,8 +25,8 @@ export function DayHeader({ label }: { label: string }) {
 export function NowLine({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-2.5 px-5 pb-1.5 pt-2.5" aria-label={label}>
-      <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-record">{label}</span>
-      <span aria-hidden className="h-px flex-1 bg-record opacity-45" />
+      <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-signal">{label}</span>
+      <span aria-hidden className="h-px flex-1 bg-signal opacity-45" />
     </div>
   );
 }
@@ -79,12 +79,12 @@ export function UpcomingRow({
       <button
         type="button"
         onClick={onRecord}
-        className="block w-full bg-surface px-5 py-[17px] text-left transition-colors active:bg-surface-raised"
+        className="block w-full bg-paper px-5 py-[17px] text-left transition-colors active:bg-surface"
       >
         <div className="flex items-center gap-[9px]">
           <span className={`${rowText} min-w-0 flex-1 truncate text-ink-secondary`}>{title}</span>
           <span className="flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-hairline px-3 py-1.5 text-[12.5px] font-semibold text-ink">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-record" />
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-signal" />
             Record
           </span>
         </div>
@@ -157,14 +157,14 @@ export function SessionRow({
         <button type="button" tabIndex={isOpen ? 0 : -1} onClick={onTag} className={`${action} bg-hairline text-ink`}>
           Tag
         </button>
-        <button type="button" tabIndex={isOpen ? 0 : -1} onClick={onSend} className={`${action} bg-ink text-surface`}>
+        <button type="button" tabIndex={isOpen ? 0 : -1} onClick={onSend} className={`${action} bg-ink text-paper`}>
           Send
         </button>
         <button
           type="button"
           tabIndex={isOpen ? 0 : -1}
           onClick={onDelete}
-          className={`${action} bg-record text-[#FAFAF8]`}
+          className={`${action} bg-signal text-paper`}
         >
           Delete
         </button>
@@ -183,7 +183,7 @@ export function SessionRow({
         }}
         animate={{ x: isOpen ? -ACTIONS_WIDTH : 0 }}
         transition={{ duration: 0.22, ease: SWIPE_EASE }}
-        className="relative block w-full select-none bg-surface px-5 py-[17px] text-left"
+        className="relative block w-full select-none bg-paper px-5 py-[17px] text-left"
         style={{ touchAction: 'pan-y' }}
       >
         <span className={`${rowText} truncate text-ink`}>{session.title}</span>

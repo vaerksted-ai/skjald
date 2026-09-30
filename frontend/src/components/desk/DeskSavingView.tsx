@@ -60,7 +60,7 @@ export function DeskSavingView({
     [...lines].reverse().find((l) => (l.audio_start_time ?? Infinity) <= t)?.text ?? 'Marked moment';
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-surface animate-in fade-in duration-300">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-paper animate-in fade-in duration-300">
       <div className={`absolute inset-x-0 top-0 z-30 ${deskToolbar}`}>
         <div className="min-w-0">
           <div className="truncate text-[15.5px] font-semibold tracking-[-0.015em] text-ink">{title}</div>

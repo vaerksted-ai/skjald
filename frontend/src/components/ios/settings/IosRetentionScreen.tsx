@@ -52,7 +52,7 @@ function Segmented({ value, onPick, label }: { value: Period; onPick: (p: Period
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex gap-[5px] rounded-[13px] border-[0.5px] border-ink/[0.14] bg-surface-raised/90 p-[3px]"
+      className="flex gap-[5px] rounded-[13px] border-[0.5px] border-ink/[0.14] bg-surface/90 p-[3px]"
     >
       {(Object.keys(PERIOD_LABEL) as Period[]).map((p) => (
         <button
@@ -62,7 +62,7 @@ function Segmented({ value, onPick, label }: { value: Period; onPick: (p: Period
           aria-checked={p === value}
           onClick={() => onPick(p)}
           className={`min-h-9 flex-1 rounded-icon px-1 py-[9px] text-[14px] font-semibold ${
-            p === value ? 'bg-surface text-ink shadow-[0_1px_2px_rgba(17,17,16,0.10)]' : 'text-ink-secondary'
+            p === value ? 'bg-paper text-ink shadow-[0_1px_2px_rgba(32,31,27,0.10)]' : 'text-ink-secondary'
           }`}
         >
           {PERIOD_LABEL[p]}
@@ -135,7 +135,7 @@ export function IosRetentionScreen() {
       <Eyebrow className="pb-2.5 pt-6">Transcripts &amp; outcomes</Eyebrow>
       <Segmented label="Transcripts and outcomes" value={view.settings.text} onPick={(text) => set({ text })} />
 
-      <div className="mt-3.5 flex items-start gap-2.5 rounded-field border border-hairline bg-surface-raised p-3.5">
+      <div className="mt-3.5 flex items-start gap-2.5 rounded-field border border-hairline bg-surface p-3.5">
         <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent" />
         <span className="flex-1 text-[14px] leading-normal text-ink">{nextLine(view)}</span>
       </div>
@@ -148,7 +148,7 @@ export function IosRetentionScreen() {
               key={h.id}
               type="button"
               onClick={() => toggleHold(h.id, !h.heldAt)}
-              className="flex w-full items-center gap-3 border-t border-hairline py-[15px] text-left active:bg-surface-raised"
+              className="flex w-full items-center gap-3 border-t border-hairline py-[15px] text-left active:bg-surface"
             >
               <Lock
                 aria-hidden

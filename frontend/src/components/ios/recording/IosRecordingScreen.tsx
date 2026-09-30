@@ -45,11 +45,11 @@ function CircleButton({
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
-      className="relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[1.5px] border-hairline text-ink transition-transform hover:border-ink-muted active:scale-[0.96] active:bg-surface-raised disabled:opacity-50"
+      className="relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[1.5px] border-hairline text-ink transition-transform hover:border-ink-muted active:scale-[0.96] active:bg-surface disabled:opacity-50"
     >
       {children}
       {!!badge && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-accent px-[5px] font-mono text-meta text-surface">
+        <span className="absolute -right-0.5 -top-0.5 flex h-[19px] min-w-[19px] items-center justify-center rounded-full bg-accent px-[5px] font-mono text-meta text-paper">
           {badge}
         </span>
       )}
@@ -131,7 +131,7 @@ export function IosRecordingScreen() {
 
   return (
     <div
-      className="relative flex h-full w-full flex-1 animate-rise flex-col bg-surface px-6 motion-reduce:animate-none"
+      className="relative flex h-full w-full flex-1 animate-rise flex-col bg-paper px-6 motion-reduce:animate-none"
       style={{
         paddingTop: 'calc(env(safe-area-inset-top) + 18px)',
         paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)',
@@ -139,7 +139,7 @@ export function IosRecordingScreen() {
     >
       <div className="flex items-center justify-between">
         <div
-          className={`flex items-center gap-2 font-mono text-meta uppercase tracking-[0.14em] ${isPaused ? 'text-ink-muted' : 'text-record'}`}
+          className={`flex items-center gap-2 font-mono text-meta uppercase tracking-[0.14em] ${isPaused ? 'text-ink-muted' : 'text-signal'}`}
         >
           <BlipDot pulsing={running} />
           <span>{isPaused ? 'Paused' : 'Recording'}</span>
@@ -158,7 +158,7 @@ export function IosRecordingScreen() {
         >
           {formatClock(seconds)}
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-hairline bg-surface-raised px-3.5 py-[7px] text-[14px] text-ink-secondary">
+        <div className="flex items-center gap-2 rounded-full border border-hairline bg-surface px-3.5 py-[7px] text-[14px] text-ink-secondary">
           <AudioLines aria-hidden className="h-[15px] w-[15px]" strokeWidth={1.8} />
           <span>
             Hearing <strong className="font-semibold text-ink">{hearing}</strong>
@@ -190,7 +190,7 @@ export function IosRecordingScreen() {
           type="button"
           onClick={mark}
           className={`flex min-h-11 items-center gap-[9px] rounded-full border-[1.5px] px-5 py-[11px] text-[14px] font-semibold transition-colors active:scale-[0.97] ${
-            justMarkedAt !== null ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink hover:border-ink-muted'
+            justMarkedAt !== null ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink hover:border-ink-muted'
           }`}
         >
           <Bookmark
@@ -218,7 +218,7 @@ export function IosRecordingScreen() {
             aria-label="Stop"
             onClick={stopRecording}
             disabled={isStopping}
-            className="flex h-[82px] w-[82px] items-center justify-center rounded-full bg-ink text-surface shadow-[0_12px_32px_rgba(17,17,16,0.24)] transition-transform active:scale-[0.96] disabled:opacity-60"
+            className="flex h-[82px] w-[82px] items-center justify-center rounded-full bg-ink text-paper shadow-[0_12px_32px_rgba(32,31,27,0.24)] transition-transform active:scale-[0.96] disabled:opacity-60"
           >
             <Square className="h-6 w-6" fill="currentColor" strokeWidth={0} />
           </button>

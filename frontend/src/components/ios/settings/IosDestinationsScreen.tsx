@@ -104,12 +104,12 @@ export function IosDestinationsScreen({ onAdd }: { onAdd?: () => void } = {}) {
             <div className="flex items-center gap-3">
               <span
                 aria-hidden
-                className={`h-[9px] w-[9px] shrink-0 rounded-full ${failure ? 'bg-record' : 'bg-accent'}`}
+                className={`h-[9px] w-[9px] shrink-0 rounded-full ${failure ? 'bg-signal' : 'bg-accent'}`}
               />
               <span className="min-w-0 flex-1">
                 <span className="block text-[16px] font-semibold text-ink">{d.name}</span>
                 <span
-                  className={`mt-1 block font-mono text-meta ${failure ? 'text-record' : 'truncate text-ink-muted'}`}
+                  className={`mt-1 block font-mono text-meta ${failure ? 'text-signal' : 'truncate text-ink-muted'}`}
                 >
                   {failure ?? shortUrl(d.url)}
                 </span>
@@ -122,7 +122,7 @@ export function IosDestinationsScreen({ onAdd }: { onAdd?: () => void } = {}) {
               type="button"
               onClick={() => cycle(d)}
               className={`ml-[21px] mt-3 flex min-h-11 items-center gap-2 rounded-full border-[1.5px] px-[13px] py-2 text-[14.5px] font-semibold ${
-                auto ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary'
+                auto ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'
               }`}
             >
               <Zap aria-hidden className="h-3.5 w-3.5" strokeWidth={2} />
@@ -134,7 +134,7 @@ export function IosDestinationsScreen({ onAdd }: { onAdd?: () => void } = {}) {
       <button
         type="button"
         onClick={() => (onAdd ? onAdd() : router.push('/settings/destinations/new'))}
-        className="flex min-h-11 w-full items-center gap-2 border-y border-hairline py-[15px] text-left text-[14.5px] font-semibold text-accent active:bg-surface-raised"
+        className="flex min-h-11 w-full items-center gap-2 border-y border-hairline py-[15px] text-left text-[14.5px] font-semibold text-accent active:bg-surface"
       >
         {destinations.length ? 'Add another webhook' : 'Add a webhook'}
       </button>
@@ -158,7 +158,7 @@ export function IosDestinationsScreen({ onAdd }: { onAdd?: () => void } = {}) {
         <IosSwitch on={!!api?.enabled} />
       </button>
       {newKey && (
-        <div className="mt-3 rounded-[13px] border border-hairline bg-surface-raised px-3.5 py-3">
+        <div className="mt-3 rounded-[13px] border border-hairline bg-surface px-3.5 py-3">
           <Eyebrow>Token · shown once</Eyebrow>
           <div className="mt-2 flex items-center gap-2.5">
             <span className="min-w-0 flex-1 truncate font-mono text-[13.5px] text-ink">{newKey}</span>

@@ -18,18 +18,18 @@ export function IosPlusSheet({ open, onClose, onRecord, onImport }: IosPlusSheet
       <button
         type="button"
         onClick={onRecord}
-        className="flex w-full items-center gap-3.5 rounded-card bg-ink px-[18px] py-[17px] text-left text-surface transition-colors active:bg-ink/90"
+        className="flex w-full items-center gap-3.5 rounded-card bg-ink px-[18px] py-[17px] text-left text-paper transition-colors active:bg-ink/90"
       >
-        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-record" />
+        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-signal" />
         <span className="flex-1">
           <span className="block text-[16px] font-semibold">Record now</span>
-          <span className="mt-0.5 block text-[14px] text-surface/70">The room, or a call on speaker</span>
+          <span className="mt-0.5 block text-[14px] text-paper/70">The room, or a call on speaker</span>
         </span>
       </button>
       <button
         type="button"
         onClick={onImport}
-        className="mt-2.5 flex w-full items-center gap-3.5 rounded-card border-[1.5px] border-hairline px-[18px] py-4 text-left text-ink transition-colors active:border-ink-muted active:bg-surface-raised"
+        className="mt-2.5 flex w-full items-center gap-3.5 rounded-card border-[1.5px] border-hairline px-[18px] py-4 text-left text-ink transition-colors active:border-ink-muted active:bg-surface"
       >
         <Download aria-hidden className="h-[18px] w-[18px] shrink-0" strokeWidth={1.9} />
         <span className="flex-1">

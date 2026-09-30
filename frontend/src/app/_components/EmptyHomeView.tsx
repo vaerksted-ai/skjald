@@ -11,7 +11,7 @@ export function EmptyHomeView() {
   const { openImportDialog } = useImportDialog();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center bg-surface px-10 text-center animate-in fade-in duration-200">
+    <div className="flex flex-1 flex-col items-center justify-center bg-paper px-10 text-center animate-in fade-in duration-200">
       <span className="flex h-[54px] w-[54px] items-center justify-center rounded-full border-[1.5px] border-hairline text-ink-muted">
         <Mic aria-hidden className="h-[22px] w-[22px]" strokeWidth={1.8} />
       </span>
@@ -24,7 +24,7 @@ export function EmptyHomeView() {
       <button
         type="button"
         onClick={() => openImportDialog()}
-        className="mt-[22px] rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted hover:bg-surface-raised"
+        className="mt-[22px] rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted hover:bg-surface"
       >
         Import audio you already have
       </button>

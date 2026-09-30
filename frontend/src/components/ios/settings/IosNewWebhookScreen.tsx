@@ -161,7 +161,7 @@ export function IosNewWebhookScreen({
       <TextField label="URL" value={url} onChange={edit(setUrl)} placeholder="https://" mono />
 
       <Eyebrow className="pb-2.5 pt-[22px]">Signing secret</Eyebrow>
-      <div className="flex min-h-12 items-center gap-2.5 rounded-[13px] border border-hairline bg-surface-raised px-3.5">
+      <div className="flex min-h-12 items-center gap-2.5 rounded-[13px] border border-hairline bg-surface px-3.5">
         <span className="min-w-0 flex-1 truncate font-mono text-[13.5px] text-ink">{maskedSecret(secret)}</span>
         <button
           type="button"
@@ -216,7 +216,7 @@ export function IosNewWebhookScreen({
       {test.kind === 'done' && (
         <div
           className={`mt-2.5 rounded-[13px] border border-hairline px-3.5 py-3 font-mono text-meta leading-[1.6] ${
-            passed ? 'text-ink-secondary' : 'text-record'
+            passed ? 'text-ink-secondary' : 'text-signal'
           }`}
         >
           POST {shortUrl(url.trim())}
@@ -232,7 +232,7 @@ export function IosNewWebhookScreen({
         onClick={save}
         disabled={!passed || saving || !name.trim()}
         className={`mt-3 w-full rounded-field p-[17px] text-[16px] font-semibold ${
-          passed && name.trim() ? 'bg-ink text-surface' : 'bg-hairline text-ink-secondary'
+          passed && name.trim() ? 'bg-ink text-paper' : 'bg-hairline text-ink-secondary'
         }`}
       >
         Save destination

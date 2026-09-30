@@ -93,98 +93,161 @@
   :root {
     /* Self-hosted families, declared in fonts.css. */
     --font-schibsted-grotesk: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
-    --font-newsreader: 'Newsreader', Georgia, serif;
+    --font-source-serif: 'Source Serif 4', Georgia, serif;
     --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    --background: 60 20% 98%;
-    --foreground: 20 3% 7%;
-    --card: 0 0% 100%;
-    --card-foreground: 20 3% 7%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 20 3% 7%;
-    --primary: 240 6% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 6% 95%;
-    --secondary-foreground: 240 9% 4%;
-    --muted: 240 6% 95%;
-    --muted-foreground: 240 1% 46%;
-    --accent: 221 83% 53%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
+    /* Skjald v4 design tokens (design_handoff_skjald_v4/README.md, "Colour"). RGB
+       channels so Tailwind can apply alpha: bg-ink/40. Hex values are the README's;
+       the README's token name is in each comment where ours differs. The palette is
+       deliberately bronze-on-warm-grey. It must not drift back to the cream
+       (#FAFAF8 / #F0EDE7) or the blue accent of v2; tests/config/design-tokens.test.ts
+       fails if it does.
+
+       v4 is light-only: the window theme is forced Light in tauri*.conf.json, nothing
+       ever applies .dark, and the handoff defines no dark palette. */
+    --paper: 245 244 241;            /* #F5F4F1  app background, on-ink text */
+    --surface: 235 233 228;          /* #EBE9E4  sidebar, cards, segmented track (0.62-0.9 alpha) */
+    --surface-2: 239 237 233;        /* #EFEDE9  selected tier row, subtle fills */
+    --ink: 32 31 27;                 /* #201F1B  text, primary buttons, selected segments */
+    --ink-hover: 51 49 44;           /* #33312C */
+    --ink-deep: 40 38 34;            /* #282622  dark surfaces */
+    --ink-secondary: 85 82 75;       /* #55524B  README text-2 */
+    --ink-muted: 105 101 93;         /* #69655D  README text-3: eyebrows, timestamps */
+    --ink-disabled: 158 154 145;     /* #9E9A91  README muted */
+    --ink-faint: 145 141 132;        /* #918D84  README muted (alternate) */
+    --hairline: 218 215 208;         /* #DAD7D0  README line: dividers, 1.5px borders */
+    --line-strong: 203 199 191;      /* #CBC7BF  radio rings */
+    --line-stronger: 187 183 174;    /* #BBB7AE  placeholder rings */
+    --accent-rgb: 122 82 48;         /* #7A5230  links, switches on, chips, "Sent" */
+    --accent-hover: 95 63 36;        /* #5F3F24 */
+    --signal: 214 69 43;             /* #D6452B  recording dot, destructive, failure */
+    --lift: 255 255 255;             /* white glass fills (fields, selected rows) */
+
+    /* Liquid Glass (README "Liquid Glass recipe"). Composed by .glass below. */
+    --glass: rgba(255, 255, 255, 0.58);
+    --glass-edge: rgba(32, 31, 27, 0.16);
+    --glass-border: rgba(255, 255, 255, 0.75);
+    --glass-blur: blur(22px) saturate(190%);
+    --glass-shadow: 0 10px 28px rgba(32, 31, 27, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1px 0 rgba(32, 31, 27, 0.06);
+    --glass-sheet: rgba(245, 244, 241, 0.9);
+    --scrim: rgba(32, 31, 27, 0.28);
+
+    /* shadcn tokens (HSL channels), mapped onto the v4 palette. */
+    --background: 45 16.7% 95.3%;            /* paper */
+    --foreground: 48 8.5% 11.6%;             /* ink */
+    --card: 42.9 14.9% 90.8%;                /* surface */
+    --card-foreground: 48 8.5% 11.6%;
+    --popover: 45 16.7% 95.3%;
+    --popover-foreground: 48 8.5% 11.6%;
+    --primary: 48 8.5% 11.6%;                /* ink */
+    --primary-foreground: 45 16.7% 95.3%;    /* paper */
+    --secondary: 42.9 14.9% 90.8%;
+    --secondary-foreground: 48 8.5% 11.6%;
+    --muted: 42.9 14.9% 90.8%;
+    --muted-foreground: 40 6.1% 38.8%;       /* text-3 */
+    --accent: 27.6 43.5% 33.3%;              /* bronze #7A5230 */
+    --accent-foreground: 45 16.7% 95.3%;
+    --destructive: 9.1 67.6% 50.4%;          /* signal #D6452B */
+    --destructive-foreground: 45 16.7% 95.3%;
     --success: 142 76% 36%;
     --success-foreground: 0 0% 98%;
     --warning: 32 95% 44%;
     --warning-foreground: 0 0% 98%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
-    --ring: 221 83% 53%;
+    --border: 42 11.9% 83.5%;                /* line */
+    --input: 42 11.9% 83.5%;
+    --ring: 27.6 43.5% 33.3%;
     --radius: 0.5rem;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
     --chart-3: 197 37% 24%;
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
+  }
+}
 
-    /* Skjald v2 design tokens (design handoff "Design tokens"). RGB channels so
-       Tailwind can apply alpha: bg-ink/40. Build against these names; dark is the
-       same names with the paired values under .dark. */
-    --surface: 250 250 248;          /* #FAFAF8 */
-    --surface-raised: 240 237 231;   /* #F0EDE7 */
-    --ink: 17 17 16;                 /* #111110 */
-    --ink-secondary: 90 87 81;       /* #5A5751 */
-    --ink-muted: 107 101 95;         /* #6B655F */
-    --hairline: 226 221 215;         /* #E2DDD7 */
-    --lift: 255 255 255;             /* white glass fills (fields, selected rows) */
-    --record: 181 49 26;             /* #B5311A, both themes */
-    --glass: rgba(250, 250, 248, 0.7);
-    --glass-sheet: rgba(250, 250, 248, 0.9);
-    --glass-edge: rgba(17, 17, 16, 0.16);
-    --scrim: rgba(17, 17, 16, 0.34);
+/* Liquid Glass: every floating control (README "Liquid Glass recipe"). Defaults to a
+   pill; a rounded-* utility overrides the radius (22 for the iPad sidebar, Details
+   panel and dialogs). */
+@layer components {
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    border-radius: 999px;
   }
 
-  .dark {
-    --surface: 17 17 16;             /* #111110 */
-    --surface-raised: 28 27 25;      /* #1C1B19 */
-    --ink: 250 250 248;              /* #FAFAF8 */
-    --ink-secondary: 201 196 189;    /* #C9C4BD */
-    --ink-muted: 168 162 154;        /* #A8A29A */
-    --hairline: 42 41 37;            /* #2A2925 */
-    --lift: 37 36 33;
-    --glass: rgba(17, 17, 16, 0.72);
-    --glass-sheet: rgba(17, 17, 16, 0.9);
-    --glass-edge: rgba(250, 250, 248, 0.16);
+  /* Scroll-edge fade under a top bar: no bottom border. On iPhone put it *below* the
+     status bar (z-index under it). */
+  .scroll-edge-top {
+    background: linear-gradient(
+      to bottom,
+      rgba(245, 244, 241, 0.94) 0,
+      rgba(245, 244, 241, 0.8) 60%,
+      rgba(245, 244, 241, 0)
+    );
   }
 
-  .dark {
-    --background: 240 9% 4%;
-    --foreground: 0 0% 98%;
-    --card: 240 9% 7%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 9% 7%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 6% 10%;
-    --secondary: 240 4% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 4% 12%;
-    --muted-foreground: 240 2% 64%;
-    --accent: 220 82% 65%; /* #5B8DEF, the v2 accent's dark pair */
-    --accent-foreground: 240 9% 4%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 240 9% 4%;
-    --success: 142 71% 45%;
-    --success-foreground: 240 9% 4%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 240 9% 4%;
-    --border: 240 4% 15%;
-    --input: 240 4% 15%;
-    --ring: 230 94% 82%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+  /* The same fade, mirrored, for a list that scrolls under a floating Record button. */
+  .scroll-edge-bottom {
+    background: linear-gradient(
+      to top,
+      rgba(245, 244, 241, 0.94) 0,
+      rgba(245, 244, 241, 0.8) 60%,
+      rgba(245, 244, 241, 0)
+    );
+  }
+
+  /* Press feedback (README "Motion": scale 0.96-0.99). */
+  .press {
+    transition: transform 0.12s ease;
+  }
+
+  .press:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Reduce Transparency / Increase Contrast (README): swap glass for paper at 0.96 with a
+   line border. WKWebView honours prefers-contrast; prefers-reduced-transparency is not
+   universal yet, so html[data-reduce-transparency="true"] is the hook a native bridge
+   can set from the system accessibility setting. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass: rgba(245, 244, 241, 0.96);
+    --glass-sheet: rgba(245, 244, 241, 0.96);
+    --glass-border: rgb(218, 215, 208);
+    --glass-blur: none;
+    --glass-shadow: none;
+  }
+
+  .frosted-card {
+    backdrop-filter: none;
+  }
+}
+
+html[data-reduce-transparency='true'] {
+  --glass: rgba(245, 244, 241, 0.96);
+  --glass-sheet: rgba(245, 244, 241, 0.96);
+  --glass-border: rgb(218, 215, 208);
+  --glass-blur: none;
+  --glass-shadow: none;
+}
+
+/* Reduce Motion: no decorative animation (the waveform bars stay static). */
+@media (prefers-reduced-motion: reduce) {
+  .animate-blip,
+  .animate-fade,
+  .animate-rise,
+  .animate-slidein,
+  .animate-spinner {
+    animation: none;
+  }
+
+  .press:active {
+    transform: none;
   }
 }
 
@@ -324,7 +387,7 @@
   /* Reading-mode content (AI summary / notes): serif body copy + mono-label
      section headings, matching the design mockup's typography. */
   .summary-reading .bn-block-content[data-content-type="paragraph"] {
-    font-family: var(--font-newsreader), Georgia, serif !important;
+    font-family: var(--font-source-serif), Georgia, serif !important;
     font-size: 18px !important;
     line-height: 1.6 !important;
     color: hsl(var(--foreground) / 0.85) !important;
@@ -344,7 +407,7 @@
   .summary-reading .bn-block-content[data-content-type="bulletListItem"],
   .summary-reading .bn-block-content[data-content-type="numberedListItem"],
   .summary-reading .bn-block-content[data-content-type="checkListItem"] {
-    border-top: 0.5px solid rgba(17, 17, 16, 0.1) !important;
+    border-top: 0.5px solid rgba(32, 31, 27, 0.1) !important;
     padding-top: 10px !important;
     padding-bottom: 10px !important;
     font-size: 15px !important;
@@ -364,7 +427,7 @@
   /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
      prefix restyled as a small muted mono label. */
   .transcript-editor .bn-block-content[data-content-type="paragraph"] {
-    border-top: 0.5px solid rgba(17, 17, 16, 0.08) !important;
+    border-top: 0.5px solid rgba(32, 31, 27, 0.08) !important;
     padding-top: 12px !important;
     padding-bottom: 12px !important;
     font-size: 17px !important;
@@ -382,9 +445,9 @@
   }
 
   .frosted-card {
-    border: 0.5px solid rgba(17, 17, 16, 0.14);
+    border: 0.5px solid rgba(32, 31, 27, 0.14);
     border-radius: 16px;
-    background: rgba(240, 237, 231, 0.66);
+    background: rgb(var(--surface) / 0.66);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
     backdrop-filter: blur(20px);
   }

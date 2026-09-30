@@ -67,7 +67,7 @@ export function NavRow({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center gap-3 border-b border-hairline py-[18px] text-left active:bg-surface-raised ${
+      className={`flex w-full items-center gap-3 border-b border-hairline py-[18px] text-left active:bg-surface ${
         topBorder ? 'border-t' : ''
       }`}
     >

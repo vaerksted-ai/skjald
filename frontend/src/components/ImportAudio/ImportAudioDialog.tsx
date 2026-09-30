@@ -228,7 +228,7 @@ export function ImportAudioDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[520px] rounded-dialog border-[0.5px] border-ink/[0.18] bg-surface/[0.94] p-[26px] shadow-[0_30px_80px_rgba(17,17,16,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]"
+        className="sm:max-w-[520px] rounded-dialog border-[0.5px] border-ink/[0.18] bg-paper/[0.94] p-[26px] shadow-[0_30px_80px_rgba(32,31,27,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
@@ -445,7 +445,7 @@ export function ImportAudioDialog({
               </Button>
               <Button
                 onClick={handleStartImport}
-                className="bg-ink text-surface hover:bg-ink/90"
+                className="bg-ink text-paper hover:bg-ink/90"
                 disabled={!fileInfo}
               >
                 {fileInfo ? 'Import and transcribe' : 'Choose a file first'}

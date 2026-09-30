@@ -83,14 +83,14 @@ export function DeskExportPopover({
         onClick={() => onOpenChange(!open)}
         aria-label="Export"
         aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface-raised/90 ${
-          open ? 'bg-surface-raised/95' : 'bg-lift/60'
+        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90 ${
+          open ? 'bg-surface/95' : 'bg-lift/60'
         }`}
       >
         <Share className="h-[15px] w-[15px]" strokeWidth={1.9} />
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-surface/[0.96] p-2 shadow-[0_20px_50px_rgba(17,17,16,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
+        <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
           <div className={`${deskEyebrow} px-2.5 pb-1.5 pt-2`}>Export</div>
           {FORMATS.map(([key, name, sub]) => {
             const on = key === format;
@@ -104,7 +104,7 @@ export function DeskExportPopover({
                   setFormat(key);
                   setDone(null);
                 }}
-                className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-left hover:bg-surface-raised/90 ${
+                className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-left hover:bg-surface/90 ${
                   on ? 'bg-accent/[0.06]' : ''
                 }`}
               >
@@ -129,7 +129,7 @@ export function DeskExportPopover({
                 setNames(!names);
                 setDone(null);
               }}
-              className="mt-1.5 flex w-full items-center gap-2.5 border-t border-hairline px-2.5 py-[11px] text-left hover:bg-surface-raised/90"
+              className="mt-1.5 flex w-full items-center gap-2.5 border-t border-hairline px-2.5 py-[11px] text-left hover:bg-surface/90"
             >
               <span className="flex-1 text-[13.5px] text-ink">Speaker names</span>
               <IosSwitch on={names} />
@@ -139,7 +139,7 @@ export function DeskExportPopover({
             type="button"
             onClick={run}
             disabled={busy}
-            className="mt-1.5 w-full rounded-[11px] bg-ink p-[11px] text-[14px] font-semibold text-surface hover:bg-ink/90 disabled:opacity-60"
+            className="mt-1.5 w-full rounded-[11px] bg-ink p-[11px] text-[14px] font-semibold text-paper hover:bg-ink/90 disabled:opacity-60"
           >
             {done ?? `Export as ${label}`}
           </button>

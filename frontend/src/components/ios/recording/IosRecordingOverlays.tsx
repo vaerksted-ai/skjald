@@ -33,7 +33,7 @@ export function IosConsentCard({
 }) {
   return (
     <RecordingCard open={open} label="Recording announcement">
-      <div className="flex items-center gap-[9px] font-mono text-[11px] uppercase tracking-[0.14em] text-record">
+      <div className="flex items-center gap-[9px] font-mono text-[11px] uppercase tracking-[0.14em] text-signal">
         <BlipDot />
         <span>Holding · {formatClock(seconds)}</span>
         {wording.label && <span className="ml-auto text-ink-muted">{wording.label}</span>}
@@ -47,7 +47,7 @@ export function IosConsentCard({
       <button
         type="button"
         onClick={onConfirm}
-        className="mt-[22px] flex w-full items-center justify-center gap-2.5 rounded-[15px] bg-ink p-[17px] text-[16.5px] font-semibold text-surface transition-opacity active:scale-[0.99] active:opacity-90"
+        className="mt-[22px] flex w-full items-center justify-center gap-2.5 rounded-[15px] bg-ink p-[17px] text-[16.5px] font-semibold text-paper transition-opacity active:scale-[0.99] active:opacity-90"
       >
         I announced it — keep recording
       </button>
@@ -94,14 +94,14 @@ export function IosInterruptionSheet({
         <button
           type="button"
           onClick={onResume}
-          className="rounded-field bg-ink p-4 text-[15.5px] font-semibold text-surface active:opacity-90"
+          className="rounded-field bg-ink p-4 text-[15.5px] font-semibold text-paper active:opacity-90"
         >
           Resume now
         </button>
         <button
           type="button"
           onClick={onStopAndKeep}
-          className="rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:border-ink-muted active:bg-surface-raised"
+          className="rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:border-ink-muted active:bg-surface"
         >
           Stop and keep {kept}
         </button>
@@ -142,12 +142,12 @@ export function IosRecordingNotes({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex animate-rise flex-col bg-surface px-5 motion-reduce:animate-none"
+      className="absolute inset-0 z-50 flex animate-rise flex-col bg-paper px-5 motion-reduce:animate-none"
       style={{ paddingTop: 'calc(env(safe-area-inset-top) + 18px)' }}
     >
       <div className="flex items-center justify-between gap-3">
         <div
-          className={`flex items-center gap-2 font-mono text-meta uppercase tracking-[0.14em] ${paused ? 'text-ink-muted' : 'text-record'}`}
+          className={`flex items-center gap-2 font-mono text-meta uppercase tracking-[0.14em] ${paused ? 'text-ink-muted' : 'text-signal'}`}
         >
           <BlipDot pulsing={!paused} />
           <span>{formatClock(seconds)}</span>
@@ -190,7 +190,7 @@ export function IosRecordingNotes({
           type="button"
           onClick={commit}
           aria-label="Save note"
-          className="flex h-11 w-11 items-center justify-center rounded-[13px] bg-ink text-surface active:opacity-90"
+          className="flex h-11 w-11 items-center justify-center rounded-[13px] bg-ink text-paper active:opacity-90"
         >
           <ArrowUp className="h-[18px] w-[18px]" strokeWidth={2} />
         </button>

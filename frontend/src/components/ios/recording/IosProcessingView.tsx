@@ -16,7 +16,7 @@ function StepIcon({ state }: { state: StepState }) {
   return (
     <span aria-hidden className="flex h-[15px] w-[15px] shrink-0 items-center justify-center">
       {state === 'done' && <Check className="h-[15px] w-[15px] text-accent" strokeWidth={3} />}
-      {state === 'failed' && <X className="h-[15px] w-[15px] text-record" strokeWidth={3} />}
+      {state === 'failed' && <X className="h-[15px] w-[15px] text-signal" strokeWidth={3} />}
       {state === 'busy' && (
         <span className="h-[15px] w-[15px] animate-spin rounded-full border-[2.4px] border-accent border-r-transparent motion-reduce:animate-none" />
       )}
@@ -77,7 +77,7 @@ export function IosProcessingView({
             >
               <StepIcon state={step.state} />
               <span
-                className={`text-[15px] ${step.state === 'wait' ? 'text-ink-muted' : step.state === 'failed' ? 'text-record' : 'text-ink'}`}
+                className={`text-[15px] ${step.state === 'wait' ? 'text-ink-muted' : step.state === 'failed' ? 'text-signal' : 'text-ink'}`}
               >
                 {step.label}
               </span>
@@ -91,7 +91,7 @@ export function IosProcessingView({
         <button
           type="button"
           onClick={secondaryAction.onClick}
-          className="mt-6 min-h-11 rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:bg-surface-raised"
+          className="mt-6 min-h-11 rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:bg-surface"
         >
           {secondaryAction.label}
         </button>
@@ -100,7 +100,7 @@ export function IosProcessingView({
         type="button"
         onClick={onSeeOutcome}
         disabled={!onSeeOutcome}
-        className={`${secondaryAction ? 'mt-2.5' : 'mt-9'} rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface transition-opacity active:opacity-90 disabled:opacity-40`}
+        className={`${secondaryAction ? 'mt-2.5' : 'mt-9'} rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper transition-opacity active:opacity-90 disabled:opacity-40`}
       >
         See the outcome
       </button>

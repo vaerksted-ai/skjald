@@ -15,7 +15,7 @@ import { IosSheet } from '@/components/ios/IosSheet';
 import { deskEyebrow } from './deskUi';
 
 const row =
-  'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-left hover:bg-surface-raised/90 disabled:opacity-50 disabled:hover:bg-transparent';
+  'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-left hover:bg-surface/90 disabled:opacity-50 disabled:hover:bg-transparent';
 const select =
   'h-9 w-full rounded-[10px] border-[0.5px] border-ink/[0.16] bg-lift/70 px-2.5 text-[13.5px] text-ink outline-none';
 
@@ -81,14 +81,14 @@ export function DeskSessionMore({
         onClick={() => onOpenChange(!open)}
         aria-label="More"
         aria-expanded={open}
-        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface-raised/90 ${
-          open ? 'bg-surface-raised/95' : 'bg-lift/60'
+        className={`flex h-9 w-9 items-center justify-center rounded-[11px] border-[0.5px] border-ink/[0.18] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:bg-surface/90 ${
+          open ? 'bg-surface/95' : 'bg-lift/60'
         }`}
       >
         <MoreHorizontal className="h-[15px] w-[15px]" strokeWidth={1.9} />
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-surface/[0.96] p-2 shadow-[0_20px_50px_rgba(17,17,16,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
+        <div className="absolute right-0 top-11 z-50 w-[298px] animate-rise rounded-card border-[0.5px] border-ink/[0.16] bg-paper/[0.96] p-2 shadow-[0_20px_50px_rgba(32,31,27,0.18)] backdrop-blur-[30px] backdrop-saturate-[1.8] motion-reduce:animate-none">
           <div className={`${deskEyebrow} px-2.5 pb-1.5 pt-2`}>Outcome</div>
           <div className="px-2.5 pb-2">
             <label className="mb-1 block text-[12px] text-ink-secondary" htmlFor="desk-summary-language">
@@ -227,7 +227,7 @@ export function DeskTranscribeAgainDialog({
                 type="button"
                 onClick={() => setSelectedModelKey(key)}
                 className={`rounded-full border-[1.5px] px-[13px] py-[7px] text-[13px] font-semibold hover:border-ink-muted ${
-                  on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary'
+                  on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'
                 }`}
               >
                 {m.displayName.replace(/^[^\p{L}\p{N}]+/u, '')}
@@ -258,7 +258,7 @@ export function DeskTranscribeAgainDialog({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-[12px] border-[0.5px] border-ink/[0.18] bg-lift/60 px-[18px] py-[11px] text-[14px] font-semibold text-ink hover:bg-surface-raised/90"
+          className="rounded-[12px] border-[0.5px] border-ink/[0.18] bg-lift/60 px-[18px] py-[11px] text-[14px] font-semibold text-ink hover:bg-surface/90"
         >
           Cancel
         </button>
@@ -266,7 +266,7 @@ export function DeskTranscribeAgainDialog({
           type="button"
           onClick={start}
           disabled={!model}
-          className="rounded-[12px] bg-ink px-[18px] py-[11px] text-[14px] font-semibold text-surface hover:bg-ink/90 disabled:opacity-50"
+          className="rounded-[12px] bg-ink px-[18px] py-[11px] text-[14px] font-semibold text-paper hover:bg-ink/90 disabled:opacity-50"
         >
           Transcribe again
         </button>

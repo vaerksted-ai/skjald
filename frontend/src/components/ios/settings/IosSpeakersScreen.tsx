@@ -111,12 +111,12 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
                 setNaming(v);
               }
             }}
-            className="flex w-full items-center gap-[13px] border-t border-hairline py-4 text-left active:bg-surface-raised"
+            className="flex w-full items-center gap-[13px] border-t border-hairline py-4 text-left active:bg-surface"
           >
             <span
               aria-hidden
               className={`flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-[1.5px] font-mono text-[12.5px] ${
-                v.named ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-muted'
+                v.named ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-muted'
               }`}
             >
               {v.named ? v.name[0]?.toUpperCase() : v.name.replace(/^Speaker\s*/, '').slice(0, 2)}
@@ -140,7 +140,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
         <button
           type="button"
           onClick={() => router.back()}
-          className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90"
+          className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90"
         >
           Done
         </button>
@@ -162,7 +162,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
           type="button"
           disabled={!draft.trim()}
           onClick={() => naming && setName(naming, draft)}
-          className="mt-4 w-full rounded-field bg-ink p-4 text-[15.5px] font-semibold text-surface disabled:opacity-40"
+          className="mt-4 w-full rounded-field bg-ink p-4 text-[15.5px] font-semibold text-paper disabled:opacity-40"
         >
           Save
         </button>

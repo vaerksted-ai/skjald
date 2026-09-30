@@ -38,7 +38,7 @@ function EmptyHome() {
       <button
         type="button"
         onClick={() => router.push('/import')}
-        className="mt-[22px] min-h-11 rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted hover:bg-surface-raised active:bg-surface-raised"
+        className="mt-[22px] min-h-11 rounded-full border-[1.5px] border-hairline px-[18px] py-2.5 text-[14px] font-semibold text-ink transition-colors hover:border-ink-muted hover:bg-surface active:bg-surface"
       >
         Import audio you already have
       </button>

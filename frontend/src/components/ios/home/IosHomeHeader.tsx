@@ -25,7 +25,7 @@ function HeaderButton({
       onClick={onClick}
       className={`group -m-[3px] flex h-11 w-11 items-center justify-center ${tone === 'ink' ? 'text-ink' : 'text-ink-secondary'}`}
     >
-      <span className="flex h-[38px] w-[38px] items-center justify-center rounded-icon transition-colors group-hover:bg-surface-raised group-active:bg-surface-raised">
+      <span className="flex h-[38px] w-[38px] items-center justify-center rounded-icon transition-colors group-hover:bg-surface group-active:bg-surface">
         {children}
       </span>
     </button>
@@ -40,7 +40,7 @@ function TagChip({ label, selected, onClick }: { label: string; selected: boolea
       onClick={onClick}
       // The chip is ~34 px tall; the ::after extends its hit area to 44 px.
       className={`relative shrink-0 rounded-full border-[1.5px] px-[13px] py-[7px] text-[14px] font-semibold transition-colors after:absolute after:-inset-y-[6px] after:inset-x-0 after:content-[''] ${
-        selected ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary hover:border-ink-muted'
+        selected ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary hover:border-ink-muted'
       }`}
     >
       {label}

@@ -14,7 +14,7 @@ export function IosDownloadCard({ percent, onOpen, className = '' }: IosDownload
     <button
       type="button"
       onClick={onOpen}
-      className={`block w-full rounded-field border border-hairline bg-surface-raised px-[15px] py-[13px] text-left transition-colors active:border-ink-muted ${className}`}
+      className={`block w-full rounded-field border border-hairline bg-surface px-[15px] py-[13px] text-left transition-colors active:border-ink-muted ${className}`}
     >
       <div className="flex items-center justify-between gap-2.5">
         <span className="text-[14.5px] font-semibold text-ink">Speech model downloading</span>

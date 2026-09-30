@@ -138,7 +138,7 @@ function MacTitleBar() {
   return (
     <div
       data-tauri-drag-region
-      className="relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-surface/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]"
+      className="relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]"
     >
       <div data-tauri-drag-region className="text-[13px] font-semibold text-ink-secondary">
         Skjald
@@ -181,7 +181,7 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
   useRecordingSessionBridge();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
+    <div className="flex h-screen flex-col overflow-hidden bg-paper text-ink">
       {mac && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">
         <DeskSidebar searchRef={searchRef} />

@@ -102,7 +102,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
     <div className="px-5 pb-12 pt-6">
       {fileInfo && (
         <div className="flex items-center gap-3.5 rounded-card border border-hairline p-4">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-surface">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-ink text-paper">
             <AudioLines aria-hidden className="h-5 w-5" strokeWidth={1.8} />
           </span>
           <span className="min-w-0 flex-1">
@@ -116,7 +116,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
           </button>
         </div>
       )}
-      {error && <p className="mt-3 text-[14.5px] leading-normal text-record">{error}</p>}
+      {error && <p className="mt-3 text-[14.5px] leading-normal text-signal">{error}</p>}
 
       <Eyebrow className="pb-2.5 pt-[26px]">Title</Eyebrow>
       <TextField label="Title" value={title} onChange={setTitle} placeholder="Name this session" />
@@ -134,7 +134,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
                   aria-pressed={on}
                   onClick={() => setTag(on ? null : t)}
                   className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[14px] font-semibold ${
-                    on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary'
+                    on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'
                   }`}
                 >
                   {t}
@@ -170,7 +170,7 @@ export function IosImportScreen({ preselectedPath }: { preselectedPath: string |
         type="button"
         onClick={start}
         disabled={!fileInfo}
-        className="mt-[26px] w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90 disabled:opacity-40"
+        className="mt-[26px] w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90 disabled:opacity-40"
       >
         Transcribe on device
       </button>

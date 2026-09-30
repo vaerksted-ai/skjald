@@ -31,39 +31,47 @@ module.exports = {
   				'var(--font-jetbrains-mono)'
   			],
   			serif: [
-  				'var(--font-newsreader)'
+  				'var(--font-source-serif)'
   			]
   		},
   		colors: {
-  			// Skjald v2 tokens (light/dark pairs live in globals.css). `accent` is the
-  			// shared shadcn accent, whose values are the v2 accent pair.
+  			// Skjald v4 tokens (values and README names in globals.css). `accent` is the
+  			// shadcn accent, whose value is the v4 bronze; its README variants are below.
+  			paper: 'rgb(var(--paper) / <alpha-value>)',
   			surface: {
   				DEFAULT: 'rgb(var(--surface) / <alpha-value>)',
-  				raised: 'rgb(var(--surface-raised) / <alpha-value>)'
+  				'2': 'rgb(var(--surface-2) / <alpha-value>)'
   			},
   			ink: {
   				DEFAULT: 'rgb(var(--ink) / <alpha-value>)',
+  				hover: 'rgb(var(--ink-hover) / <alpha-value>)',
+  				deep: 'rgb(var(--ink-deep) / <alpha-value>)',
   				secondary: 'rgb(var(--ink-secondary) / <alpha-value>)',
-  				muted: 'rgb(var(--ink-muted) / <alpha-value>)'
+  				muted: 'rgb(var(--ink-muted) / <alpha-value>)',
+  				disabled: 'rgb(var(--ink-disabled) / <alpha-value>)',
+  				faint: 'rgb(var(--ink-faint) / <alpha-value>)'
   			},
   			hairline: 'rgb(var(--hairline) / <alpha-value>)',
+  			'line-strong': 'rgb(var(--line-strong) / <alpha-value>)',
+  			'line-stronger': 'rgb(var(--line-stronger) / <alpha-value>)',
+  			'accent-hover': 'rgb(var(--accent-hover) / <alpha-value>)',
+  			'accent-soft': 'rgb(var(--accent-rgb) / 0.08)',
+  			signal: 'rgb(var(--signal) / <alpha-value>)',
   			lift: 'rgb(var(--lift) / <alpha-value>)',
-  			record: 'rgb(var(--record) / <alpha-value>)',
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))',
   			primary: {
-  				DEFAULT: 'hsl(var(--primary))',
+  				DEFAULT: 'hsl(var(--primary) / <alpha-value>)',
   				foreground: 'hsl(var(--primary-foreground))'
   			},
   			secondary: {
   				DEFAULT: 'hsl(var(--secondary))',
   				foreground: 'hsl(var(--secondary-foreground))'
   			},
-  			tertiary: '#64748b',
-  			card: {
+  			  			card: {
   				DEFAULT: 'hsl(var(--card))',
   				foreground: 'hsl(var(--card-foreground))'
   			},
@@ -76,11 +84,11 @@ module.exports = {
   				foreground: 'hsl(var(--muted-foreground))'
   			},
   			accent: {
-  				DEFAULT: 'hsl(var(--accent))',
+  				DEFAULT: 'hsl(var(--accent) / <alpha-value>)',
   				foreground: 'hsl(var(--accent-foreground))'
   			},
   			destructive: {
-  				DEFAULT: 'hsl(var(--destructive))',
+  				DEFAULT: 'hsl(var(--destructive) / <alpha-value>)',
   				foreground: 'hsl(var(--destructive-foreground))'
   			},
   			success: {
@@ -100,19 +108,29 @@ module.exports = {
   			}
   		},
   		fontSize: {
-  			eyebrow: ['11px', { letterSpacing: '0.14em' }],
+  			// README "Typography". Eyebrow is mono, UPPERCASE (apply `uppercase font-mono`).
+  			eyebrow: ['10.5px', { letterSpacing: '0.14em' }],
   			meta: ['11.5px', { letterSpacing: '0.06em' }],
-  			'row-title': ['16.5px', { letterSpacing: '-0.01em', fontWeight: '600' }],
-  			'page-title': ['21px', { letterSpacing: '-0.025em', fontWeight: '700' }],
-  			'session-title': ['27px', { letterSpacing: '-0.03em', fontWeight: '700' }],
-  			onboarding: ['34px', { letterSpacing: '-0.03em', fontWeight: '700' }],
-  			timer: ['64px', { fontWeight: '600' }]
+  			'row-title': ['16px', { letterSpacing: '-0.01em', fontWeight: '600' }],
+  			'row-title-sm': ['14.5px', { letterSpacing: '-0.01em', fontWeight: '600' }],
+  			'page-title': ['30px', { letterSpacing: '-0.025em', fontWeight: '700' }],
+  			'session-title': ['34px', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
+  			'session-title-phone': ['28px', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
+  			'dialog-title': ['23px', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			'dialog-title-lg': ['28px', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			onboarding: ['52px', { letterSpacing: '-0.04em', fontWeight: '700' }],
+  			'onboarding-phone': ['36px', { letterSpacing: '-0.04em', fontWeight: '700' }],
+  			outcome: ['21px', { lineHeight: '1.5', fontWeight: '400' }],
+  			announcement: ['22px', { lineHeight: '1.4' }],
+  			timer: ['80px', { fontWeight: '600' }],
+  			'timer-phone': ['60px', { fontWeight: '600' }]
   		},
   		boxShadow: {
-  			'button-primary': '0 10px 26px rgba(17,17,16,0.22), inset 0 1px 0 rgba(255,255,255,0.24)',
-  			pill: '0 10px 26px rgba(17,17,16,0.22)',
-  			sheet: '0 -20px 60px rgba(17,17,16,0.22)',
-  			'row-selected': '0 2px 8px rgba(17,17,16,0.08)'
+  			'button-primary': '0 10px 26px rgba(32,31,27,0.22), inset 0 1px 0 rgba(255,255,255,0.24)',
+  			pill: '0 10px 26px rgba(32,31,27,0.22)',
+  			sheet: '0 -20px 60px rgba(32,31,27,0.22)',
+  			'row-selected': '0 2px 8px rgba(32,31,27,0.08)',
+  			glass: 'var(--glass-shadow)'
   		},
   		transitionTimingFunction: {
   			sheet: 'cubic-bezier(.2,.8,.2,1)'
@@ -126,26 +144,41 @@ module.exports = {
   			'glass-edge': 'var(--glass-edge)'
   		},
   		borderRadius: {
+  			// README "Radius": 999 pills/glass/chips, 22 dialogs + iPad sidebar, 24 phone
+  			// sheet top corners, 16 cards + settings groups, 12-14 buttons/inputs, 9-11 small.
   			badge: '5px',
   			icon: '10px',
+  			button: '12px',
   			field: '14px',
   			card: '16px',
-  			dialog: '24px',
-  			sheet: '34px',
+  			dialog: '22px',
+  			panel: '22px',
+  			sheet: '24px',
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		keyframes: {
-  			// Prototype keyframes (Skjald iOS v2): recording dot, page rise. The waveform's
-  			// `wv` lives in globals.css because its bars set their animation inline.
+  			// README "Motion". The waveform's `wv` lives in globals.css because its bars
+  			// set their animation inline.
   			blip: {
   				'0%, 100%': { opacity: '1' },
   				'50%': { opacity: '0.25' }
   			},
+  			fade: {
+  				from: { opacity: '0' },
+  				to: { opacity: '1' }
+  			},
   			rise: {
   				from: { opacity: '0', transform: 'translateY(8px)' },
   				to: { opacity: '1', transform: 'none' }
+  			},
+  			slidein: {
+  				from: { opacity: '0', transform: 'translateX(24px)' },
+  				to: { opacity: '1', transform: 'none' }
+  			},
+  			spinner: {
+  				to: { transform: 'rotate(360deg)' }
   			},
   			'accordion-down': {
   				from: {
@@ -166,7 +199,10 @@ module.exports = {
   		},
   		animation: {
   			blip: 'blip 1.6s ease-in-out infinite',
-  			rise: 'rise .3s ease',
+  			fade: 'fade .25s ease',
+  			rise: 'rise .25s ease',
+  			slidein: 'slidein .22s ease',
+  			spinner: 'spinner .8s linear infinite',
   			'accordion-down': 'accordion-down 0.2s ease-out',
   			'accordion-up': 'accordion-up 0.2s ease-out'
   		}

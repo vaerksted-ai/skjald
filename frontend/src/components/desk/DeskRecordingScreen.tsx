@@ -102,10 +102,10 @@ export function DeskRecordingScreen() {
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-[26px] overflow-y-auto bg-surface p-[60px] animate-in fade-in duration-300">
+    <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-[26px] overflow-y-auto bg-paper p-[60px] animate-in fade-in duration-300">
       <div
         className={`flex items-center gap-[9px] font-mono text-[11px] uppercase tracking-[0.14em] ${
-          saving || isPaused ? 'text-ink-muted' : 'text-record'
+          saving || isPaused ? 'text-ink-muted' : 'text-signal'
         }`}
       >
         <BlipDot pulsing={running} />
@@ -150,7 +150,7 @@ export function DeskRecordingScreen() {
             type="button"
             onClick={mark}
             className={`flex items-center gap-[9px] rounded-full border-[0.5px] px-[22px] py-3 text-[14.5px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.7)] hover:border-ink/40 ${
-              justMarkedAt !== null ? 'border-ink bg-ink text-surface' : 'border-ink/[0.18] bg-lift/60 text-ink'
+              justMarkedAt !== null ? 'border-ink bg-ink text-paper' : 'border-ink/[0.18] bg-lift/60 text-ink'
             }`}
           >
             <Bookmark

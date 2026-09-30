@@ -50,9 +50,9 @@ function destinationSub(d: Destination, tag: string | null): string {
   return `${what} · ${automatic ? `automatic for ${tag}` : shortUrl(d.url)}`;
 }
 
-const primary = 'rounded-field bg-ink p-4 text-[15.5px] font-semibold text-surface active:opacity-90';
+const primary = 'rounded-field bg-ink p-4 text-[15.5px] font-semibold text-paper active:opacity-90';
 const secondary =
-  'rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:border-ink-muted active:bg-surface-raised';
+  'rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:border-ink-muted active:bg-surface';
 
 /**
  * Send the outcome (design prototype): pick a destination, then done or
@@ -167,7 +167,7 @@ export function IosSendSheet({
                 type="button"
                 disabled={step.kind === 'sending'}
                 onClick={() => send(d)}
-                className="flex w-full items-center gap-3 border-t border-hairline py-[15px] text-left transition-colors active:bg-surface-raised disabled:opacity-60"
+                className="flex w-full items-center gap-3 border-t border-hairline py-[15px] text-left transition-colors active:bg-surface disabled:opacity-60"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-[16px] font-semibold text-ink">
@@ -183,7 +183,7 @@ export function IosSendSheet({
             <button
               type="button"
               onClick={onShareFile}
-              className="flex w-full items-center gap-3 border-y border-hairline py-[15px] text-left transition-colors active:bg-surface-raised"
+              className="flex w-full items-center gap-3 border-y border-hairline py-[15px] text-left transition-colors active:bg-surface"
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-[16px] font-semibold text-ink">
@@ -231,7 +231,7 @@ export function IosSendSheet({
 
       {step.kind === 'failed' && (
         <>
-          <div className="flex items-center gap-[9px] font-mono text-meta uppercase tracking-[0.14em] text-record">
+          <div className="flex items-center gap-[9px] font-mono text-meta uppercase tracking-[0.14em] text-signal">
             <TriangleAlert aria-hidden className="h-3.5 w-3.5" strokeWidth={2.2} />
             <span>Not delivered · {step.name}</span>
           </div>

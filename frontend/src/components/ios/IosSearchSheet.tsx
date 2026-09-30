@@ -72,7 +72,7 @@ function Chip({
       onClick={onClick}
       className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[1.5px] py-[7px] text-[13px] font-semibold after:absolute after:-inset-y-1.5 after:inset-x-0 after:content-[''] ${
         icon ? 'pl-[9px] pr-[13px]' : 'px-[13px]'
-      } ${on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary'}`}
+      } ${on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'}`}
     >
       {icon}
       <span>{label}</span>
@@ -172,7 +172,7 @@ export function IosSearchSheet({ onClose }: { onClose: () => void }) {
         }`;
 
   return (
-    <div className="fixed inset-0 z-50 flex animate-rise flex-col bg-surface motion-reduce:animate-none">
+    <div className="fixed inset-0 z-50 flex animate-rise flex-col bg-paper motion-reduce:animate-none">
       <div
         className="flex items-center gap-2.5 border-b-[0.5px] border-glass-edge bg-glass px-5 pb-3.5 backdrop-blur-[26px] backdrop-saturate-[1.8]"
         style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}
@@ -236,7 +236,7 @@ export function IosSearchSheet({ onClose }: { onClose: () => void }) {
               key={`${m.meetingId}-${m.lineId}`}
               type="button"
               onClick={() => open(m)}
-              className="block w-full border-t border-hairline px-5 py-[15px] text-left active:bg-surface-raised"
+              className="block w-full border-t border-hairline px-5 py-[15px] text-left active:bg-surface"
             >
               <div className="text-[15.5px] leading-[1.45] text-ink">
                 “<Highlighted text={m.text} query={query.trim()} />”

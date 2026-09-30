@@ -88,14 +88,14 @@ export function DeskSettings({ initialKey = 'general' }: { initialKey?: string }
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col bg-surface animate-in fade-in duration-200">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-paper animate-in fade-in duration-200">
       <div className={deskToolbar}>
         <div className="text-[15.5px] font-semibold tracking-[-0.015em] text-ink">Settings</div>
         <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-muted">{crumb}</div>
         <button
           type="button"
           onClick={close}
-          className="ml-auto h-[34px] rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-surface shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-ink/90"
+          className="ml-auto h-[34px] rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-ink/90"
         >
           Done
         </button>
@@ -104,7 +104,7 @@ export function DeskSettings({ initialKey = 'general' }: { initialKey?: string }
       <div className="flex min-h-0 flex-1">
         <nav
           aria-label="Settings"
-          className="w-[246px] shrink-0 overflow-y-auto border-r-[0.5px] border-ink/[0.12] bg-surface-raised/40 px-3 pb-6 pt-1.5"
+          className="w-[246px] shrink-0 overflow-y-auto border-r-[0.5px] border-ink/[0.12] bg-surface/40 px-3 pb-6 pt-1.5"
         >
           {SECTIONS.map((section) => (
             <div key={section.title}>
@@ -119,7 +119,7 @@ export function DeskSettings({ initialKey = 'general' }: { initialKey?: string }
                     aria-current={on ? 'page' : undefined}
                     className={`mb-0.5 block w-full rounded-[11px] border-[0.5px] px-[11px] py-[9px] text-left ${
                       on
-                        ? 'border-ink/[0.14] bg-lift/[0.82] shadow-[0_2px_8px_rgba(17,17,16,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
+                        ? 'border-ink/[0.14] bg-lift/[0.82] shadow-[0_2px_8px_rgba(32,31,27,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
                         : 'border-transparent hover:bg-lift/[0.55]'
                     }`}
                   >

@@ -26,7 +26,7 @@ export function IosSwitch({ on }: { on: boolean }) {
         on ? 'justify-end bg-accent' : 'justify-start bg-hairline'
       }`}
     >
-      <span className="h-6 w-6 rounded-full bg-[#FAFAF8] shadow-[0_1px_3px_rgba(0,0,0,0.2)]" />
+      <span className="h-6 w-6 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.2)]" />
     </span>
   );
 }
@@ -84,7 +84,7 @@ export function IosEditLineSheet({
                   aria-pressed={on}
                   onClick={() => setSpeakerId(sp.id)}
                   className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[14px] font-semibold ${
-                    on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary'
+                    on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary'
                   }`}
                 >
                   {sp.name}
@@ -130,14 +130,14 @@ export function IosEditLineSheet({
         <button
           type="button"
           onClick={onCancel}
-          className="flex-1 rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:bg-surface-raised"
+          className="flex-1 rounded-field border-[1.5px] border-hairline p-3.5 text-[15px] font-semibold text-ink active:bg-surface"
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={save}
-          className="flex-[1.4] rounded-field bg-ink p-3.5 text-[15.5px] font-semibold text-surface active:opacity-90"
+          className="flex-[1.4] rounded-field bg-ink p-3.5 text-[15.5px] font-semibold text-paper active:opacity-90"
         >
           Save
         </button>
