@@ -617,9 +617,6 @@ impl WhisperEngine {
             // Removed debug log to reduce I/O overhead in transcription hot path
         }
 
-        let duration_seconds = audio_data.len() as f64 / 16000.0;
-        let is_partial = duration_seconds < 15.0; // Consider chunks under 15s as partial
-
         // PERFORMANCE: Suppress verbose C library logs during transcription
         // This hides whisper_full_with_state debug logs and beam search details
         let (num_segments, state) = {
@@ -633,8 +630,11 @@ impl WhisperEngine {
             // Suppressor dropped here, stderr restored
         };
         let mut result = String::new();
-        let mut total_confidence = 0.0;
-        let mut segment_count = 0;
+        // Mean probability whisper gave the words it chose. Special tokens (end of text,
+        // language, timestamps) all have ids from `eot` up and say nothing about the words.
+        let eot = ctx.token_eot();
+        let mut prob_sum = 0.0f32;
+        let mut prob_count = 0u32;
 
         let num_segments = num_segments?;
         for i in 0..num_segments {
@@ -643,15 +643,15 @@ impl WhisperEngine {
                 Err(_) => continue,
             };
 
-            // Calculate confidence based on segment length and duration (simplified approach)
-            let segment_length = segment_text.len() as f32;
-            let segment_confidence = if segment_length > 0.0 {
-                (segment_length / 100.0).min(0.9) + 0.1 // 0.1 to 1.0 confidence based on text length
-            } else {
-                0.1
-            };
-            total_confidence += segment_confidence;
-            segment_count += 1;
+            for token in 0..state.full_n_tokens(i).unwrap_or(0) {
+                if !matches!(state.full_get_token_id(i, token), Ok(id) if id < eot) {
+                    continue;
+                }
+                if let Ok(p) = state.full_get_token_prob(i, token) {
+                    prob_sum += p;
+                    prob_count += 1;
+                }
+            }
 
             let cleaned_text = segment_text.trim();
             if !cleaned_text.is_empty() {
@@ -665,13 +665,14 @@ impl WhisperEngine {
         let final_result = result.trim().to_string();
         let cleaned_result = Self::clean_repetitive_text(&final_result);
 
-        let avg_confidence = if segment_count > 0 {
-            total_confidence / segment_count as f32
+        let avg_confidence = if prob_count > 0 {
+            (prob_sum / prob_count as f32).clamp(0.0, 1.0)
         } else {
             0.0
         };
 
-        Ok((cleaned_result, avg_confidence, is_partial))
+        // A call that ran to the end is a finished result, however short the audio was.
+        Ok((cleaned_result, avg_confidence, false))
     }
 
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<String> {
