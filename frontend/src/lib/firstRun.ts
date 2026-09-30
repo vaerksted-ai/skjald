@@ -42,8 +42,8 @@ export function firstRunDeviceWord(device: DeviceKind): string {
   return device === 'iphone' ? 'phone' : firstRunDeviceName(device);
 }
 
-/** The two screens of the first step: what Skjald is, then the microphone. */
-export type WelcomeStage = 'intro' | 'microphone';
+/** The screens of the first step: what Skjald is, the microphone, then the reminders. */
+export type WelcomeStage = 'intro' | 'microphone' | 'notifications';
 
 export interface WelcomePoint {
   n: string;
@@ -59,6 +59,8 @@ export interface WelcomeCopy {
   next: string;
   /** The second screen. */
   microphone: { title: string; body: string; points: readonly WelcomePoint[]; allow: string };
+  /** Asked only after the explanation; Skjald reads the calendar on this device. */
+  notifications: { title: string; body: string; turnOn: string };
   notNow: string;
 }
 
@@ -90,6 +92,11 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
         { n: '03', text: 'You can revoke it in Settings' },
       ],
       allow: 'Allow microphone',
+    },
+    notifications: {
+      title: 'A reminder before each meeting',
+      body: 'Skjald tells you 5 minutes ahead, so you remember to record. It also tells you when a write-up is ready. Nothing is sent anywhere.',
+      turnOn: 'Turn on reminders',
     },
     notNow: 'Not now',
   };

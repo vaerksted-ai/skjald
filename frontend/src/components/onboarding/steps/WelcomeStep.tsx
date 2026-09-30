@@ -14,8 +14,8 @@ import {
 } from '../shared';
 
 /**
- * Step 1, two screens (README section 3): what Skjald is (Continue), then the microphone
- * (Allow microphone). "Not now" on either goes on to the model download without recording. A
+ * Step 1, three screens (README v5.1): what Skjald is (Continue), the microphone
+ * (Allow microphone), then a reminder before each meeting (Turn on reminders). "Not now" on either goes on to the model download without recording. A
  * refusal shows the plain explanation instead, with the way back and a way on without recording
  * (the models are still needed to write up imported audio).
  *
@@ -47,7 +47,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     asking.current = true;
     setBusy(true);
     try {
-      if (await askMicrophone()) goNext();
+      if (await askMicrophone()) setStage('notifications');
     } finally {
       asking.current = false;
       setBusy(false);
@@ -65,6 +65,19 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [view, refused]);
+
+  // Explain first, then let the system ask (`start_notification_system` raises the prompt).
+  const turnOnReminders = useCallback(async () => {
+    setBusy(true);
+    try {
+      await invoke('start_notification_system');
+    } catch (error) {
+      console.error('[Onboarding] Notification setup failed:', error);
+    } finally {
+      setBusy(false);
+      goNext();
+    }
+  }, [goNext]);
 
   const skip = () => {
     setPermissionsSkipped(true);
@@ -107,6 +120,23 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
 
   const copy = welcomeCopy(device);
   const onMicrophone = stage === 'microphone';
+  if (stage === 'notifications') {
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.notifications.title}</h1>
+        <p className={FIRST_RUN_BODY}>{copy.notifications.body}</p>
+        <div className="mt-1.5 flex gap-2.5">
+          <button type="button" onClick={() => void turnOnReminders()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
+            {copy.notifications.turnOn}
+          </button>
+          <button type="button" onClick={goNext} className={SECONDARY_BUTTON}>
+            {copy.notNow}
+          </button>
+        </div>
+      </div>
+    );
+  }
   const screen = onMicrophone
     ? { title: copy.microphone.title, body: copy.microphone.body, points: copy.microphone.points }
     : { title: copy.title, body: copy.body, points: copy.points };
