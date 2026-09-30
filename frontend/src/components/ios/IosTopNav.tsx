@@ -4,29 +4,19 @@ import React from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { isSettingsShellPath } from '@/components/settings/model';
 
 const ROUTE_TITLES: Record<string, string> = {
-  '/settings': 'Settings',
-  '/settings/general': 'General',
-  '/settings/recording': 'Recording',
-  '/settings/language': 'Language',
-  '/settings/models': 'Models',
-  '/settings/dictation': 'Dictation',
-  '/settings/vocabulary': 'Vocabulary',
-  '/settings/developer': 'Developer',
-  '/settings/calendar': 'Calendar',
-  '/settings/destinations': 'Destinations',
-  '/settings/destinations/new': 'New webhook',
   '/import': 'Import audio',
   '/speakers': 'Speakers',
-  '/settings/retention': 'Keep & delete',
 };
 
 /**
  * Top navigation for every iPhone screen except Home (which has its own glass
  * header, see home/IosHomeHeader): a back button and the screen's title. While
  * a recording occupies `/`, there is nowhere to go back to, so it shows only the
- * title.
+ * title. Settings draws its own glass back button and title (IosSettingsScreen), so
+ * this steps aside on its routes.
  */
 export function IosTopNav() {
   const pathname = usePathname();
@@ -34,6 +24,7 @@ export function IosTopNav() {
   const { currentMeeting } = useSidebar();
 
   const isRoot = pathname === '/';
+  if (isSettingsShellPath(pathname)) return null;
 
   // 'intro-call' is the provider's placeholder for "no meeting open" - it would otherwise
   // surface as a "+ New Call" heading when a meeting route is opened directly.

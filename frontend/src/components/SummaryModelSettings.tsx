@@ -3,14 +3,26 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { ModelConfig, ModelSettingsModal } from '@/components/ModelSettingsModal';
-import { SettingsGroup } from './settings/SettingsGroup';
+import {
+  ModelConfig,
+  ModelSettingsModal,
+  type CustomOpenAIConfig,
+  type StoredModelConfig,
+} from '@/components/ModelSettingsModal';
+import type { OutcomeProvider } from './settings/modelRows';
 
-interface SummaryModelSettingsProps {
-  refetchTrigger?: number; // Change this to trigger refetch
-}
-
-export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsProps) {
+/**
+ * Loads and saves the outcome model's configuration (Settings > Models > "Model") and keeps it in
+ * step with the rest of the app through the `model-config-updated` event. The cards themselves
+ * are ModelSettingsModal's.
+ */
+export function SummaryModelSettings({
+  providers,
+  deviceName,
+}: {
+  providers: readonly OutcomeProvider[];
+  deviceName: string;
+}) {
   const [modelConfig, setModelConfig] = useState<ModelConfig>({
     provider: 'ollama',
     model: 'llama3.2:latest',
@@ -19,82 +31,66 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
     ollamaEndpoint: null
   });
 
-  // Reusable fetch function
   const fetchModelConfig = useCallback(async () => {
     try {
-      const data = await invoke('api_get_model_config') as any;
-      if (data && data.provider !== null) {
-        // Fetch API key if not included and provider requires it
-        if (data.provider !== 'ollama' && data.provider !== 'builtin-ai' && !data.apiKey) {
-          try {
-            const apiKeyData = await invoke('api_get_api_key', {
-              provider: data.provider
-            }) as string;
-            data.apiKey = apiKeyData;
-          } catch (err) {
-            console.error('Failed to fetch API key:', err);
-          }
+      const stored = await invoke<StoredModelConfig | null>('api_get_model_config');
+      if (!stored || stored.provider === null) return;
+      const config: ModelConfig = { ...stored, provider: stored.provider };
+
+      // Fetch API key if not included and provider requires it
+      if (config.provider !== 'ollama' && config.provider !== 'builtin-ai' && !config.apiKey) {
+        try {
+          config.apiKey = await invoke<string>('api_get_api_key', { provider: config.provider });
+        } catch (err) {
+          console.error('Failed to fetch API key:', err);
         }
-        // Fetch Custom OpenAI config if that's the active provider
-        if (data.provider === 'custom-openai') {
-          try {
-            const customConfig = (await invoke('api_get_custom_openai_config')) as any;
-            if (customConfig) {
-              data.customOpenAIDisplayName = customConfig.displayName || null;
-              data.customOpenAIEndpoint = customConfig.endpoint || null;
-              data.customOpenAIModel = customConfig.model || null;
-              data.customOpenAIApiKey = customConfig.apiKey || null;
-              data.maxTokens = customConfig.maxTokens || null;
-              data.temperature = customConfig.temperature || null;
-              data.topP = customConfig.topP || null;
-              // For custom-openai, model field should match customOpenAIModel
-              data.model = customConfig.model || data.model;
-            }
-          } catch (err) {
-            console.error('Failed to fetch custom OpenAI config:', err);
-          }
-        }
-        setModelConfig(data);
       }
+      // Fetch Custom OpenAI config if that's the active provider
+      if (config.provider === 'custom-openai') {
+        try {
+          const custom = await invoke<CustomOpenAIConfig | null>('api_get_custom_openai_config');
+          if (custom) {
+            config.customOpenAIEndpoint = custom.endpoint || null;
+            config.customOpenAIModel = custom.model || null;
+            config.customOpenAIApiKey = custom.apiKey || null;
+            config.maxTokens = custom.maxTokens || null;
+            config.temperature = custom.temperature || null;
+            config.topP = custom.topP || null;
+            // For custom-openai, model field should match customOpenAIModel
+            config.model = custom.model || config.model;
+          }
+        } catch (err) {
+          console.error('Failed to fetch custom OpenAI config:', err);
+        }
+      }
+      setModelConfig(config);
     } catch (error) {
       console.error('Failed to fetch model config:', error);
       toast.error('Failed to load model settings');
     }
   }, []);
 
-  // Fetch on mount
   useEffect(() => {
     fetchModelConfig();
   }, [fetchModelConfig]);
-
-  // Refetch when trigger changes (optional external control)
-  useEffect(() => {
-    if (refetchTrigger !== undefined && refetchTrigger > 0) {
-      fetchModelConfig();
-    }
-  }, [refetchTrigger, fetchModelConfig]);
 
   // Listen for model config updates from other components
   useEffect(() => {
     const setupListener = async () => {
       const { listen } = await import('@tauri-apps/api/event');
-      const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('SummaryModelSettings received model-config-updated event:', event.payload);
+      return listen<ModelConfig>('model-config-updated', (event) => {
         setModelConfig(event.payload);
       });
-
-      return unlisten;
     };
 
     let cleanup: (() => void) | undefined;
-    setupListener().then(fn => cleanup = fn);
+    setupListener().then((fn) => (cleanup = fn));
 
     return () => {
       cleanup?.();
     };
   }, []);
 
-  // Save handler
   const handleSaveModelConfig = async (config: ModelConfig) => {
     try {
       await invoke('api_save_model_config', {
@@ -119,20 +115,13 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
   };
 
   return (
-    <div className="space-y-8">
-      <SettingsGroup
-        title="Model configuration"
-        description="Configure the AI model used for generating meeting summaries."
-      >
-        <div className="p-5">
-          <ModelSettingsModal
-            modelConfig={modelConfig}
-            setModelConfig={setModelConfig}
-            onSave={handleSaveModelConfig}
-            skipInitialFetch={true}
-          />
-        </div>
-      </SettingsGroup>
-    </div>
+    <ModelSettingsModal
+      modelConfig={modelConfig}
+      setModelConfig={setModelConfig}
+      onSave={handleSaveModelConfig}
+      skipInitialFetch={true}
+      providers={providers}
+      deviceName={deviceName}
+    />
   );
 }

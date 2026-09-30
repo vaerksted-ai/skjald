@@ -1,35 +1,35 @@
-import { useState, useEffect, useCallback } from 'react';
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Button } from './ui/button';
-import { SettingsRow } from './settings/SettingsGroup';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
-import { confirmAction } from '@/lib/confirmAction';
+import { ConfirmDialog } from './settings/ConfirmDialog';
+import { ButtonRow, SettingsCard } from './settings/rows';
 
 type CalendarProvider = 'google' | 'microsoft';
 
-const PROVIDERS: Record<
-  CalendarProvider,
-  { label: string; service: { getStatus: () => Promise<CalendarConnectionStatus | null>; connect: () => Promise<string>; disconnect: () => Promise<void> } }
-> = {
+interface CalendarService {
+  getStatus: () => Promise<CalendarConnectionStatus | null>;
+  connect: () => Promise<string>;
+  disconnect: () => Promise<void>;
+}
+
+const PROVIDERS: Record<CalendarProvider, { label: string; service: CalendarService }> = {
   google: { label: 'Google Calendar', service: calendarService },
   microsoft: { label: 'Microsoft Outlook Calendar', service: microsoftCalendarService },
 };
 
-interface CalendarSettingsProps {
-  provider: CalendarProvider;
-}
-
-export function CalendarSettings({ provider }: CalendarSettingsProps) {
+function CalendarRow({ provider }: { provider: CalendarProvider }) {
   const { label, service } = PROVIDERS[provider];
   const [status, setStatus] = useState<CalendarConnectionStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [toggling, setToggling] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
-      const data = await service.getStatus();
-      setStatus(data);
+      setStatus(await service.getStatus());
     } catch (err) {
       console.error(`Error loading ${label} connection status:`, err);
       toast.error(`Failed to load ${label} connection status`);
@@ -42,24 +42,24 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
     loadStatus();
   }, [loadStatus]);
 
-  const handleConnect = async () => {
-    setToggling(true);
+  const connect = async () => {
+    setWorking(true);
     try {
       const email = await service.connect();
       toast.success(`Connected as ${email}`);
       await loadStatus();
     } catch (err) {
       console.error(`Error connecting ${label}:`, err);
-      toast.error(`Failed to connect ${label}: ${err}`);
+      // The raw core error is shown on purpose: on a device it is the only place to see it
+      // (Rust logs on iOS do not reach the console).
+      toast.error(`Failed to connect ${label}`, { description: String(err), duration: 30000 });
     } finally {
-      setToggling(false);
+      setWorking(false);
     }
   };
 
-  const handleDisconnect = async () => {
-    if (!(await confirmAction(`Disconnect ${label}? This removes the stored connection.`, { okLabel: 'Disconnect' }))) return;
-
-    setToggling(true);
+  const disconnect = async () => {
+    setWorking(true);
     try {
       await service.disconnect();
       toast.success(`${label} disconnected`);
@@ -68,33 +68,40 @@ export function CalendarSettings({ provider }: CalendarSettingsProps) {
       console.error(`Error disconnecting ${label}:`, err);
       toast.error(`Failed to disconnect ${label}`);
     } finally {
-      setToggling(false);
+      setWorking(false);
     }
   };
 
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading calendar settings...</p>;
-  }
-
   return (
-    <SettingsRow
-      title={label}
-      description={
-        status
-          ? `Connected as ${status.email}. Event titles and attendee names/emails within a meeting's recorded time window are fetched live to suggest speaker names — never stored unless you apply a suggestion.`
-          : `Not connected. When connected, event titles and attendee names/emails within a meeting's recorded time window are fetched live to suggest speaker names — never stored unless you apply a suggestion.`
-      }
-      control={
-        <Button
-          type="button"
-          size="sm"
-          variant={status ? 'outline' : 'default'}
-          disabled={toggling}
-          onClick={status ? handleDisconnect : handleConnect}
-        >
-          {toggling ? 'Working...' : status ? 'Disconnect' : 'Connect'}
-        </Button>
-      }
-    />
+    <>
+      <ButtonRow
+        title={label}
+        description={loading ? 'Loading…' : status ? `Connected as ${status.email}` : 'Not connected'}
+        actionLabel={working ? 'Working…' : status ? 'Disconnect' : 'Connect'}
+        disabled={loading || working}
+        onAction={status ? () => setConfirming(true) : connect}
+      />
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Disconnect ${label}?`}
+        body="This removes the stored connection. Upcoming meetings from it stop appearing on Home."
+        confirmLabel="Disconnect"
+        onConfirm={disconnect}
+      />
+    </>
+  );
+}
+
+/** Settings > Connections > "Calendars" (prototype `connections`): Google and Outlook, connect or disconnect. */
+export function CalendarSettings() {
+  return (
+    <SettingsCard
+      title="Calendars"
+      description="Titles and attendees inside a meeting's recorded window are read live to suggest speaker names. Nothing is stored unless you apply a suggestion."
+    >
+      <CalendarRow provider="google" />
+      <CalendarRow provider="microsoft" />
+    </SettingsCard>
   );
 }

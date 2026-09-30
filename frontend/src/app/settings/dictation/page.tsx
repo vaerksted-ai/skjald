@@ -1,11 +1,8 @@
 'use client';
 
-import { DictationSettings } from '@/components/DictationSettings';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function IosDictationSettingsPage() {
-  return (
-    <div className="px-5 py-6">
-      <DictationSettings />
-    </div>
-  );
+/** Settings › Recording (dictation moved there in v4; the old route still opens it). */
+export default function Page() {
+  return <SettingsRouter initial="recording" />;
 }

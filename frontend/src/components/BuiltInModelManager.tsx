@@ -3,23 +3,16 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { motion } from 'framer-motion';
-import { Button } from '@/components/ui/button';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Progress } from '@/components/ui/progress';
-import { cn } from '@/lib/utils';
-import { RefreshCw, BadgeAlert, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatSummaryModelSizeLabelFromMb } from '@/lib/onboarding-summary-model';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { builtinStatus, modelRowSpec, type BuiltinStatus, type ModelAction } from './settings/modelRows';
+import { ModelRow } from './settings/ModelRow';
+import { SettingsRow } from './settings/rows';
 
 interface ModelInfo {
   name: string;
   display_name: string;
-  status: {
-    type: 'not_downloaded' | 'downloading' | 'available' | 'corrupted' | 'error';
-    progress?: number;
-  };
+  status: BuiltinStatus;
   size_mb: number;
   context_size: number;
   description: string;
@@ -32,16 +25,35 @@ interface DownloadProgressInfo {
   speedMbps: number;
 }
 
+interface DownloadProgressEvent {
+  model: string;
+  progress: number;
+  downloaded_mb?: number;
+  total_mb?: number;
+  speed_mbps?: number;
+  status: string;
+}
+
 interface BuiltInModelManagerProps {
   selectedModel: string;
   onModelSelect: (model: string) => void;
-  layout?: 'inline' | 'dialog';
 }
 
+/** "120.3 of 800.0 MiB · 4.2 MiB/s" */
+function progressNote(info: DownloadProgressInfo | undefined): string | undefined {
+  if (!info || info.totalMb <= 0) return undefined;
+  const speed = info.speedMbps > 0 ? ` · ${info.speedMbps.toFixed(1)} MiB/s` : '';
+  return `${info.downloadedMb.toFixed(1)} of ${info.totalMb.toFixed(1)} MiB${speed}`;
+}
+
+/**
+ * The built-in outcome models (llama.cpp, in the app) as rows of a Settings card: download,
+ * cancel, remove, and which one writes outcomes. The recommendation comes from the core, which
+ * sizes it to the device's memory (on iPhone and iPad, by RAM). The caller draws the card.
+ */
 export function BuiltInModelManager({
   selectedModel,
   onModelSelect,
-  layout = 'inline',
 }: BuiltInModelManagerProps) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -88,7 +100,7 @@ export function BuiltInModelManager({
     let unlisten: (() => void) | undefined;
 
     const setupListener = async () => {
-      unlisten = await listen('builtin-ai-download-progress', (event: any) => {
+      unlisten = await listen<DownloadProgressEvent>('builtin-ai-download-progress', (event) => {
         const { model, progress, downloaded_mb, total_mb, speed_mbps, status } = event.payload;
 
         // Update percentage progress
@@ -184,10 +196,7 @@ export function BuiltInModelManager({
               m.name === model
                 ? {
                     ...m,
-                    status: {
-                      type: 'error',
-                      progress: 0,
-                    } as any,
+                    status: { type: 'error', progress: 0 },
                   }
                 : m
             )
@@ -266,226 +275,59 @@ export function BuiltInModelManager({
 
   // Don't show loading spinner if we have downloads in progress - show the model list instead
   if (isLoading && downloadingModels.size === 0) {
-    return (
-      <div className="text-center py-8 text-muted-foreground">
-        <RefreshCw className="mx-auto h-8 w-8 animate-spin mb-2" />
-        Loading models...
-      </div>
-    );
+    return <SettingsRow description="Loading models…" />;
   }
 
   // Only show "no models" message after fetch has completed
   if (hasFetched && models.length === 0) {
-    return (
-      <Alert>
-        <AlertDescription>
-          No models found. Download a model to get started with Built-in AI.
-        </AlertDescription>
-      </Alert>
-    );
+    return <SettingsRow description="No models found. Download a model to get started with Built-in AI." />;
   }
 
-  const primaryModels = models.filter((model) => model.name === recommendedModelName);
-  const advancedModels = models.filter((model) => model.name !== recommendedModelName);
-
-  const renderModel = (model: ModelInfo, isRecommended: boolean) => {
-    const progress = downloadProgress[model.name];
-    const progressInfo = downloadProgressInfo[model.name];
-    const modelIsDownloading = downloadingModels.has(model.name);
-    const isAvailable = model.status.type === 'available';
-    const isNotDownloaded = model.status.type === 'not_downloaded';
-    const isCorrupted = model.status.type === 'corrupted';
-    const isError = model.status.type === 'error';
-    const isSelected = selectedModel === model.name;
-
-    return (
-      <motion.div
-        key={model.name}
-        initial={{ opacity: 0, y: 5 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2 }}
-        className={cn(
-          'group px-4 py-3 transition-colors',
-          isSelected && isAvailable
-            ? 'bg-background'
-            : isAvailable && !modelIsDownloading
-              ? 'cursor-pointer hover:bg-background/60'
-              : ''
-        )}
-        onClick={() => {
-          if (isAvailable && !modelIsDownloading) {
-            onModelSelect(model.name);
-          }
-        }}
-      >
-        <div className="flex items-center gap-3">
-          <span className="text-lg leading-none">🧠</span>
-
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium text-foreground">{model.display_name || model.name}</h3>
-              {isRecommended && (
-                <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                  Recommended
-                </span>
-              )}
-              {isCorrupted && (
-                <span className="flex shrink-0 items-center gap-1 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-                  <BadgeAlert className="h-3 w-3" />
-                  Corrupted
-                </span>
-              )}
-              {isError && (
-                <span className="shrink-0 rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-                  Error
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground">
-              {model.description && `${model.description} • `}
-              {formatSummaryModelSizeLabelFromMb(model.size_mb)} • {model.context_size} tokens
-            </p>
-            {(isError || isCorrupted) && (
-              <p className="mt-1 text-xs text-red-600">
-                {isError && typeof model.status === 'object' && 'Error' in model.status
-                  ? (model.status as any).Error
-                  : 'File is corrupted. Retry download or delete.'}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-shrink-0 items-center gap-2">
-            {isSelected && isAvailable && (
-              <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                Selected
-              </span>
-            )}
-
-            {isAvailable && !modelIsDownloading && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  deleteModel(model.name);
-                }}
-                className="p-1 text-muted-foreground opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100"
-                title="Delete model to free up space"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
-
-            {isNotDownloaded && !modelIsDownloading && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  downloadModel(model.name);
-                }}
-              >
-                Download
-              </Button>
-            )}
-
-            {isError && !modelIsDownloading && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  downloadModel(model.name);
-                }}
-              >
-                Retry
-              </Button>
-            )}
-
-            {isCorrupted && !modelIsDownloading && (
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteModel(model.name);
-                  }}
-                >
-                  Delete
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    downloadModel(model.name);
-                  }}
-                >
-                  Re-download
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Download progress */}
-        {modelIsDownloading && progress !== undefined && (
-          <div className="mt-2 pl-7">
-            <div className="flex items-center gap-2">
-              <Progress value={progress} className="h-1.5 flex-1" />
-              <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
-                {Math.round(progress)}%
-              </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  cancelDownload(model.name);
-                }}
-                className="flex-shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-red-600"
-              >
-                Cancel
-              </button>
-            </div>
-            {progressInfo?.totalMb > 0 && (
-              <p className="mt-1 text-xs text-muted-foreground">
-                {progressInfo.downloadedMb.toFixed(1)} MiB / {progressInfo.totalMb.toFixed(1)} MiB
-                {progressInfo.speedMbps > 0 && ` (${progressInfo.speedMbps.toFixed(1)} MiB/s)`}
-              </p>
-            )}
-          </div>
-        )}
-      </motion.div>
-    );
+  const handleAction = (model: ModelInfo, action: ModelAction) => {
+    switch (action) {
+      case 'use':
+        onModelSelect(model.name);
+        break;
+      case 'remove':
+        deleteModel(model.name);
+        break;
+      case 'download':
+      case 'retry':
+      case 'redownload':
+        downloadModel(model.name);
+        break;
+      case 'cancel':
+        cancelDownload(model.name);
+        break;
+    }
   };
 
+  // The recommended model first, then the rest as the core lists them.
+  const ordered = [
+    ...models.filter((model) => model.name === recommendedModelName),
+    ...models.filter((model) => model.name !== recommendedModelName),
+  ];
+
   return (
-    <div>
-      <div className="flex items-center justify-between mb-4">
-        <h4 className="text-sm font-bold">Built-in AI Models</h4>
-      </div>
-
-      <div
-        className={cn(
-          'rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden',
-          layout === 'dialog' && 'max-h-[50vh] overflow-y-auto'
-        )}
-      >
-        {primaryModels.map((model) => renderModel(model, true))}
-
-        {advancedModels.length > 0 && (
-          <Accordion type="single" collapsible className="w-full">
-            <AccordionItem value="advanced-models">
-              <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
-                Advanced Models
-              </AccordionTrigger>
-              <AccordionContent className="pb-0">
-                <div className="divide-y divide-border border-t border-border">
-                  {advancedModels.map((model) => renderModel(model, false))}
-                </div>
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        )}
-      </div>
-    </div>
+    <>
+      {ordered.map((model) => (
+        <ModelRow
+          key={model.name}
+          title={model.display_name || model.name}
+          spec={modelRowSpec({
+            status: builtinStatus(
+              downloadingModels.has(model.name) ? { type: 'downloading' } : model.status,
+              downloadProgress[model.name],
+            ),
+            inUse: selectedModel === model.name,
+            sizeLabel: formatSummaryModelSizeLabelFromMb(model.size_mb),
+            detail: [model.description, `${model.context_size} tokens`].filter(Boolean).join(', '),
+            recommended: model.name === recommendedModelName,
+            progressNote: progressNote(downloadProgressInfo[model.name]),
+          })}
+          onAction={(action) => handleAction(model, action)}
+        />
+      ))}
+    </>
   );
 }

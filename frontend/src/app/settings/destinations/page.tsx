@@ -1,8 +1,8 @@
 'use client';
 
-import { IosDestinationsScreen } from '@/components/ios/settings/IosDestinationsScreen';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-/** Settings › Destinations. */
+/** Settings › Connections › Webhooks and local API (Destinations before v4). */
 export default function Page() {
-  return <IosDestinationsScreen />;
+  return <SettingsRouter initial="webhooks" />;
 }

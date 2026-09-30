@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { ChevronRight } from 'lucide-react';
 
 export { IosSwitch } from './session/IosEditLineSheet';
 
@@ -48,34 +47,5 @@ export function TextField({
         }`}
       />
     </div>
-  );
-}
-
-/** A settings row: title, mono meta, chevron. */
-export function NavRow({
-  title,
-  meta,
-  onClick,
-  topBorder = false,
-}: {
-  title: string;
-  meta?: string;
-  onClick: () => void;
-  topBorder?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex w-full items-center gap-3 border-b border-hairline py-[18px] text-left active:bg-surface ${
-        topBorder ? 'border-t' : ''
-      }`}
-    >
-      <span className="min-w-0 flex-1">
-        <span className="block text-[16px] font-semibold text-ink">{title}</span>
-        {meta && <span className="mt-1 block truncate font-mono text-meta uppercase text-ink-muted">{meta}</span>}
-      </span>
-      <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={2} />
-    </button>
   );
 }

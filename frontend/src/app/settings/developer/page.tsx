@@ -1,19 +1,8 @@
 'use client';
 
-import { WebhookSettings } from '@/components/WebhookSettings';
-import { LocalApiSettings } from '@/components/LocalApiSettings';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function IosDeveloperSettingsPage() {
-  return (
-    <div className="space-y-8 px-5 py-6">
-      <div>
-        <h3 className="mono-label mb-2 text-muted-foreground">Webhooks</h3>
-        <WebhookSettings />
-      </div>
-      <div>
-        <h3 className="mono-label mb-2 text-muted-foreground">Local API</h3>
-        <LocalApiSettings />
-      </div>
-    </div>
-  );
+/** Settings › Connections › Webhooks and local API › Developer. */
+export default function Page() {
+  return <SettingsRouter initial="developer" />;
 }

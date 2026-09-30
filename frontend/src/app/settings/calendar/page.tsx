@@ -1,7 +1,8 @@
 'use client';
 
-import { IosCalendarSettingsScreen } from '@/components/ios/IosCalendarSettingsScreen';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function CalendarSettingsPage() {
-  return <IosCalendarSettingsScreen />;
+/** Settings › Connections (Calendar moved there in v4). */
+export default function Page() {
+  return <SettingsRouter initial="connections" />;
 }

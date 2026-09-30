@@ -1,0 +1,47 @@
+'use client';
+
+import { useCallback, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { DeskSettings } from '@/components/desk/DeskSettings';
+import { IosSettingsScreen } from '@/components/ios/IosSettingsScreen';
+import { useIsIOSPhone } from '@/hooks/usePlatform';
+import { DEFAULT_SETTINGS_KEY, resolveSettingsKey, type SettingsKey } from './model';
+import { SettingsNavProvider, useSettingsDevice } from './nav';
+
+/**
+ * Settings for every device: one model (./model), one set of pages
+ * (./pages), two layouts. iPhone shows the list of groups and pushes a page
+ * over it (IosSettingsScreen); iPad and Mac put the six groups beside the page
+ * in the detail pane (DeskSettings).
+ *
+ * `initial` is the page a route asks for: none opens the list on iPhone and
+ * the default page elsewhere. Navigation inside Settings is state, not routes,
+ * so switching a group never remounts the shell or pushes history: Done and
+ * Back leave Settings for the screen it was opened from.
+ */
+export function SettingsRouter({ initial }: { initial?: SettingsKey }) {
+  const router = useRouter();
+  const phone = useIsIOSPhone();
+  const device = useSettingsDevice();
+  // null is the phone's list of groups.
+  const [page, setPage] = useState<SettingsKey | null>(initial ? resolveSettingsKey(initial) : null);
+
+  const close = useCallback(() => {
+    // router.back() strands the user on a blank page when Settings was opened
+    // directly (deep link, reload), so fall back to Home.
+    if (window.history.length > 1) router.back();
+    else router.push('/');
+  }, [router]);
+
+  const nav = useMemo(() => ({ device, open: setPage }), [device]);
+
+  return (
+    <SettingsNavProvider value={nav}>
+      {phone ? (
+        <IosSettingsScreen page={page} onOpen={setPage} onClose={close} device={device} />
+      ) : (
+        <DeskSettings page={page ?? DEFAULT_SETTINGS_KEY} onOpen={setPage} onClose={close} device={device} />
+      )}
+    </SettingsNavProvider>
+  );
+}

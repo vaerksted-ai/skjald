@@ -10,17 +10,22 @@ import { useIsIOSPhone } from "@/hooks/usePlatform"
 // compact desktop one (h-5 w-9) - see the settings sub-page redesign in ios_design.
 // `size="sm"` is the v4 small toggle (34x20, 16px knob, bronze when on) on every
 // device, for inline switches such as Share's Names; its hit area is 44 px.
+// `size="md"` is the v4 settings-row toggle (42x25, 21px knob, bronze when on) on every
+// device; its hit area is 44 px too.
 const Switch = React.forwardRef<
   React.ElementRef<typeof SwitchPrimitives.Root>,
-  React.ComponentPropsWithoutRef<typeof SwitchPrimitives.Root> & { size?: "default" | "sm" }
+  React.ComponentPropsWithoutRef<typeof SwitchPrimitives.Root> & { size?: "default" | "sm" | "md" }
 >(({ className, size = "default", ...props }, ref) => {
   const isIOSPhone = useIsIOSPhone() && size === "default";
   const small = size === "sm";
+  const medium = size === "md";
 
   return (
     <SwitchPrimitives.Root
       className={cn(
-        small
+        medium
+          ? "peer relative inline-flex h-[25px] w-[42px] shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors after:absolute after:-inset-x-[5px] after:-inset-y-[10px] after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent data-[state=unchecked]:bg-hairline"
+          : small
           ? "peer relative inline-flex h-5 w-[34px] shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors after:absolute after:-inset-x-[5px] after:-inset-y-3 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-accent data-[state=unchecked]:bg-hairline"
           : isIOSPhone
           ? "peer inline-flex h-[29px] w-12 shrink-0 cursor-pointer items-center rounded-full border-[2.5px] border-transparent shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input"
@@ -32,7 +37,9 @@ const Switch = React.forwardRef<
     >
       <SwitchPrimitives.Thumb
         className={cn(
-          small
+          medium
+            ? "pointer-events-none block h-[21px] w-[21px] rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.22)] ring-0 transition-transform data-[state=checked]:translate-x-[17px] data-[state=unchecked]:translate-x-0"
+            : small
             ? "pointer-events-none block h-4 w-4 rounded-full bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.2)] ring-0 transition-transform data-[state=checked]:translate-x-3.5 data-[state=unchecked]:translate-x-0"
             : isIOSPhone
             ? "pointer-events-none block h-6 w-6 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.25)] ring-0 transition-transform data-[state=checked]:translate-x-[19px] data-[state=unchecked]:translate-x-0"

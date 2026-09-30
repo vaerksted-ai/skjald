@@ -958,6 +958,8 @@ pub fn run() {
             audio::permissions::check_screen_recording_permission_command,
             audio::permissions::request_screen_recording_permission_command,
             audio::permissions::trigger_system_audio_permission_command,
+            audio::call_audio_permission::api_get_call_audio_permission,
+            audio::call_audio_permission::api_request_call_audio_permission,
             // Database import commands
             database::commands::check_first_launch,
             database::commands::select_legacy_database_path,

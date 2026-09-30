@@ -1,8 +1,8 @@
 'use client';
 
-import { IosRetentionScreen } from '@/components/ios/settings/IosRetentionScreen';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-/** Settings › Keep & delete. */
+/** Settings › Privacy & data (Keep & delete moved there in v4). */
 export default function Page() {
-  return <IosRetentionScreen />;
+  return <SettingsRouter initial="privacy" />;
 }

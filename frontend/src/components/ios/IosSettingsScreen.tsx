@@ -1,155 +1,91 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
-import { getVersion } from '@tauri-apps/api/app';
-import { invoke } from '@tauri-apps/api/core';
-import { useConfig } from '@/contexts/ConfigContext';
-import { languageName } from '@/components/TranscriptionLanguageSelector';
-import { calendarService } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
-import { sessionService } from '@/services/sessionService';
-import { Eyebrow, IosSwitch, NavRow } from './iosUi';
-import { IosDeleteDialog } from './home/IosDeleteDialog';
-import { RetentionView, retentionSummary } from './settings/IosRetentionScreen';
-
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
-interface Voice {
-  named: boolean;
-}
+import { useEffect, useMemo, useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { DeviceKind } from '@/hooks/usePlatform';
+import { settingsGroups, settingsLabel, settingsParentOf, type SettingsKey } from '@/components/settings/model';
+import { SettingsFooter } from '@/components/settings/SettingsFooter';
+import { SettingsPageView } from '@/components/settings/SettingsPageView';
 
 /**
- * The iPhone Settings (design prototype, "lean"): the on-device promise,
- * Language & audio, Destinations, then Calendar and Speakers. Models,
- * dictation and vocabulary are not part of release 1 and are left out here;
- * their routes still exist. Renders no header of its own - IosTopNav supplies it.
+ * Settings on iPhone (design handoff v4, screen 7): a list of the six groups,
+ * each a label over a one-line description; a group opens its page, and a
+ * sub-page goes back to its group. The same model and pages as iPad and Mac
+ * (components/settings), one column. Draws its own glass back button and
+ * title, so IosTopNav steps aside on these routes.
+ *
+ * `page` null is the list. Back leaves Settings from the list, goes to the
+ * list from a group, and to the group from a sub-page.
  */
-export function IosSettingsScreen() {
-  const router = useRouter();
-  const { selectedLanguage } = useConfig();
-  const [version, setVersion] = useState<string | null>(null);
-  const [destSummary, setDestSummary] = useState('');
-  const [calendarMeta, setCalendarMeta] = useState('');
-  const [speakersMeta, setSpeakersMeta] = useState('');
-  const [retention, setRetention] = useState<RetentionView | null>(null);
-  const [storage, setStorage] = useState<{ sessions: number; bytes: number; audioBytes: number } | null>(null);
-  const [confirmFreeUp, setConfirmFreeUp] = useState(false);
-  const [freed, setFreed] = useState(false);
+export function IosSettingsScreen({
+  page,
+  onOpen,
+  onClose,
+  device,
+}: {
+  page: SettingsKey | null;
+  onOpen: (key: SettingsKey | null) => void;
+  onClose: () => void;
+  device: DeviceKind;
+}) {
+  const groups = useMemo(() => settingsGroups(device), [device]);
+  const root = useRef<HTMLDivElement>(null);
 
-  const loadStorage = () => {
-    invoke<RetentionView>('api_get_retention')
-      .then(setRetention)
-      .catch(() => {});
-    invoke<{ sessions: number; bytes: number; audioBytes: number }>('api_get_storage')
-      .then(setStorage)
-      .catch(() => {});
-  };
-
+  // The shell's <main> scrolls; a new page starts at its top.
   useEffect(() => {
-    getVersion()
-      .then(setVersion)
-      .catch(() => {});
-    Promise.all([
-      sessionService.listDestinations().catch(() => []),
-      invoke<{ enabled: boolean }>('api_get_local_api_status').catch(() => ({ enabled: false })),
-    ]).then(([dests, api]) =>
-      setDestSummary(
-        `${dests.length} ${dests.length === 1 ? 'webhook' : 'webhooks'} · local API ${api.enabled ? 'on' : 'off'}`,
-      ),
-    );
-    Promise.all([
-      calendarService.getStatus().catch(() => null),
-      microsoftCalendarService.getStatus().catch(() => null),
-    ]).then(([google, microsoft]) =>
-      setCalendarMeta(google || microsoft ? 'Read-only · shows today in the list' : 'No access'),
-    );
-    loadStorage();
-    invoke<Voice[]>('api_list_voices')
-      .then((voices) => setSpeakersMeta(`${voices.filter((v) => v.named).length} of ${voices.length} named`))
-      .catch(() => {});
-  }, []);
+    root.current?.closest('main')?.scrollTo({ top: 0 });
+  }, [page]);
 
-  const language = selectedLanguage === 'auto' ? 'Auto' : languageName(selectedLanguage);
+  const goBack = () => (page ? onOpen(settingsParentOf(page)) : onClose());
 
   return (
-    <div className="px-5 pb-16">
-      <div className="flex items-center gap-3 border-b border-hairline py-5">
-        <ShieldCheck aria-hidden className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.8} />
-        <div className="flex-1">
-          <div className="text-[16px] font-semibold text-ink">Processing stays on this device</div>
-          <div className="mt-[3px] text-[14.5px] leading-[1.45] text-ink-secondary">
-            No account, no upload, no meeting bot.
-          </div>
+    <div ref={root} className="flex-1 animate-in fade-in duration-200">
+      <header
+        className="scroll-edge-top sticky top-0 z-20 px-4 pb-[18px]"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
+      >
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Back"
+            className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-ink"
+          >
+            <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={1.9} />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-[16px] font-semibold tracking-[-0.015em] text-ink">
+            {page ? settingsLabel(page) : 'Settings'}
+          </h1>
         </div>
-      </div>
-      <NavRow title="Language & audio" meta={language} onClick={() => router.push('/settings/language')} />
-      <NavRow title="Destinations" meta={destSummary} onClick={() => router.push('/settings/destinations')} />
-      <button
-        type="button"
-        role="switch"
-        aria-checked={!!retention?.settings.deleteAudioAfterOutcome}
-        onClick={async () => {
-          const next = !retention?.settings.deleteAudioAfterOutcome;
-          setRetention(await invoke<RetentionView>('api_set_retention', { deleteAudioAfterOutcome: next }));
-        }}
-        className="flex w-full items-center gap-4 border-b border-hairline py-[18px] text-left"
-      >
-        <span className="flex-1">
-          <span className="block text-[16px] font-semibold text-ink">Delete audio after the outcome</span>
-          <span className="mt-[3px] block text-[14.5px] leading-[1.45] text-ink-secondary">
-            Keeps the text, drops the recording.
-          </span>
-        </span>
-        <IosSwitch on={!!retention?.settings.deleteAudioAfterOutcome} />
-      </button>
-      <button
-        type="button"
-        onClick={() => !freed && storage?.audioBytes && setConfirmFreeUp(true)}
-        className="flex w-full items-center gap-3 border-b border-hairline py-[18px] text-left"
-      >
-        <span className="flex-1">
-          <span className="block text-[16px] font-semibold text-ink">Storage</span>
-          <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-ink-muted">
-            {storage
-              ? `${storage.sessions} ${storage.sessions === 1 ? 'session' : 'sessions'} · ${formatBytes(storage.bytes)}`
-              : ''}
-          </span>
-        </span>
-        {(freed || !!storage?.audioBytes) && (
-          <span className="text-[14.5px] font-semibold text-accent">{freed ? 'Audio cleared' : 'Free up'}</span>
-        )}
-      </button>
+      </header>
 
-      <Eyebrow className="pb-0.5 pt-7">More</Eyebrow>
-      <NavRow topBorder title="Calendar" meta={calendarMeta} onClick={() => router.push('/settings/calendar')} />
-      <NavRow title="Speakers" meta={speakersMeta} onClick={() => router.push('/speakers')} />
-      <NavRow
-        title="Keep & delete"
-        meta={retention ? retentionSummary(retention) : ''}
-        onClick={() => router.push('/settings/retention')}
-      />
-
-      <div className="pt-[26px] font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
-        Skjald {version ?? ''} · on-device · MIT
-      </div>
-
-      <IosDeleteDialog
-        title={confirmFreeUp ? 'every recording' : null}
-        heading="Delete every recording?"
-        body="Transcripts, outcomes and notes stay. Sessions on hold keep their recording."
-        onKeep={() => setConfirmFreeUp(false)}
-        onDelete={async () => {
-          setConfirmFreeUp(false);
-          await invoke('api_free_up_audio').catch(() => {});
-          setFreed(true);
-          loadStorage();
-        }}
-      />
+      {page ? (
+        <div className="px-4 pb-10 pt-1.5">
+          <SettingsPageView page={page} />
+        </div>
+      ) : (
+        <div className="px-4 pb-10">
+          <nav aria-label="Settings">
+            {groups.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                onClick={() => onOpen(group.key)}
+                className="flex min-h-[62px] w-full items-center gap-3 border-b border-hairline px-0.5 py-3 text-left transition-colors active:bg-surface/70"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold text-ink">{group.label}</span>
+                  <span className="mt-[3px] block text-[14px] leading-[1.4] text-ink-secondary">
+                    {group.description}
+                  </span>
+                </span>
+                <ChevronRight aria-hidden className="h-[17px] w-[17px] shrink-0 text-ink-muted" strokeWidth={2} />
+              </button>
+            ))}
+          </nav>
+          <SettingsFooter device={device} className="pt-[22px] text-[10.5px]" />
+        </div>
+      )}
     </div>
   );
 }
