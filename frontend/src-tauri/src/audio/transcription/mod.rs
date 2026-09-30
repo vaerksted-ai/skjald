@@ -21,6 +21,7 @@ pub use engine::{
 pub use worker::{
     start_transcription_task,
     skip_pending_transcription,
+    transcription_chunks_completed,
     reset_speech_detected_flag,
     TranscriptUpdate
 };

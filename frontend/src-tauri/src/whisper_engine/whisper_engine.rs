@@ -8,8 +8,8 @@
 
 use std::path::{PathBuf};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Once};
 use std::time::Duration;
 use tokio::sync::{watch, Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -78,6 +78,77 @@ unsafe extern "C" fn abort_requested(user_data: *mut std::ffi::c_void) -> bool {
     (*(user_data as *const AtomicBool)).load(Ordering::Relaxed)
 }
 
+/// The level whisper.cpp last logged at, for the continuation fragments that follow it.
+static LAST_NATIVE_LOG_LEVEL: AtomicU32 = AtomicU32::new(0);
+static NATIVE_LOG_ROUTED: Once = Once::new();
+
+/// Where a whisper.cpp / ggml message goes in the app's log.
+///
+/// Its own logging is verbose: a debug build prints the whole beam search of every chunk, and
+/// every chunk starts with a dozen lines about setting up its context. Only warnings and errors
+/// stay visible; the rest is behind `RUST_LOG=whisper.cpp=debug` (`trace` for the per-token dump).
+fn native_log_level(level: u32, message: &str) -> log::Level {
+    use whisper_rs::whisper_rs_sys as sys;
+    match level {
+        sys::ggml_log_level_GGML_LOG_LEVEL_ERROR => {
+            // No Core ML encoder next to the model: whisper.cpp reports it as an error on every
+            // chunk and carries on with its own encoder. `load_model` says so once instead.
+            if message.contains("failed to load Core ML model") {
+                log::Level::Debug
+            } else {
+                log::Level::Error
+            }
+        }
+        sys::ggml_log_level_GGML_LOG_LEVEL_WARN => log::Level::Warn,
+        sys::ggml_log_level_GGML_LOG_LEVEL_INFO => {
+            // The language it settled on explains a transcript, and there is one line per call
+            if message.contains("auto-detected language") {
+                log::Level::Info
+            } else {
+                log::Level::Debug
+            }
+        }
+        _ => log::Level::Trace,
+    }
+}
+
+unsafe extern "C" fn native_log(
+    level: whisper_rs::whisper_rs_sys::ggml_log_level,
+    text: *const std::os::raw::c_char,
+    _user_data: *mut std::ffi::c_void,
+) {
+    if text.is_null() {
+        return;
+    }
+    let text = std::ffi::CStr::from_ptr(text).to_string_lossy();
+    let message = text.trim();
+    if message.is_empty() {
+        return;
+    }
+    let level = if level == whisper_rs::whisper_rs_sys::ggml_log_level_GGML_LOG_LEVEL_CONT {
+        LAST_NATIVE_LOG_LEVEL.load(Ordering::Relaxed)
+    } else {
+        LAST_NATIVE_LOG_LEVEL.store(level, Ordering::Relaxed);
+        level
+    };
+    log::log!(target: "whisper.cpp", native_log_level(level, message), "{}", message);
+}
+
+/// Send whisper.cpp's and ggml's logging to the `log` crate rather than straight to stderr.
+fn route_native_logs() {
+    NATIVE_LOG_ROUTED.call_once(|| unsafe {
+        whisper_rs::whisper_rs_sys::whisper_log_set(Some(native_log), std::ptr::null_mut());
+        whisper_rs::whisper_rs_sys::ggml_log_set(Some(native_log), std::ptr::null_mut());
+    });
+}
+
+/// Where whisper.cpp looks for the Core ML encoder of `model_path` (`ggml-x.bin` -> `ggml-x-encoder.mlmodelc`).
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn coreml_encoder_path(model_path: &std::path::Path) -> PathBuf {
+    let path = model_path.to_string_lossy();
+    PathBuf::from(format!("{}-encoder.mlmodelc", path.strip_suffix(".bin").unwrap_or(&path)))
+}
+
 pub struct WhisperEngine {
     models_dir: PathBuf,
     current_context: Arc<RwLock<Option<WhisperContext>>>,
@@ -128,6 +199,7 @@ impl WhisperEngine {
     /// Create a new WhisperEngine with optional custom models directory
     /// If models_dir is None, uses default location (app data dir for production, local for dev)
     pub fn new_with_models_dir(models_dir: Option<PathBuf>) -> Result<Self> {
+        route_native_logs();
         // PERFORMANCE: Suppress verbose whisper.cpp and Metal logs
         // These C library logs bypass Rust logging and clutter output
         // Set environment variables to reduce C library verbosity
@@ -351,6 +423,19 @@ impl WhisperEngine {
                     acceleration.flash_attn,
                     acceleration.gpu_device,
                 );
+
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                {
+                    let encoder = coreml_encoder_path(&model_info.path);
+                    if encoder.exists() {
+                        log::info!("Core ML encoder found: {}", encoder.display());
+                    } else {
+                        log::info!(
+                            "No Core ML encoder at {}: whisper.cpp uses its own encoder",
+                            encoder.display()
+                        );
+                    }
+                }
 
                 // PERFORMANCE: Suppress verbose C library logs during model loading
                 // This hides the excessive Metal/GGML initialization logs in release builds
@@ -652,9 +737,6 @@ impl WhisperEngine {
             }
         }
 
-        let duration_seconds = audio_data.len() as f64 / 16000.0;
-        let is_partial = duration_seconds < 15.0; // Consider chunks under 15s as partial
-
         // PERFORMANCE: Suppress verbose C library logs during transcription
         // This hides whisper_full_with_state debug logs and beam search details
         let (num_segments, state) = {
@@ -673,8 +755,11 @@ impl WhisperEngine {
             // Suppressor dropped here, stderr restored
         };
         let mut result = String::new();
-        let mut total_confidence = 0.0;
-        let mut segment_count = 0;
+        // Mean probability whisper gave the words it chose. Special tokens (end of text,
+        // language, timestamps) all have ids from `eot` up and say nothing about the words.
+        let eot = ctx.token_eot();
+        let mut prob_sum = 0.0f32;
+        let mut prob_count = 0u32;
 
         let num_segments = num_segments?;
         for i in 0..num_segments {
@@ -683,15 +768,15 @@ impl WhisperEngine {
                 Err(_) => continue,
             };
 
-            // Calculate confidence based on segment length and duration (simplified approach)
-            let segment_length = segment_text.len() as f32;
-            let segment_confidence = if segment_length > 0.0 {
-                (segment_length / 100.0).min(0.9) + 0.1 // 0.1 to 1.0 confidence based on text length
-            } else {
-                0.1
-            };
-            total_confidence += segment_confidence;
-            segment_count += 1;
+            for token in 0..state.full_n_tokens(i).unwrap_or(0) {
+                if !matches!(state.full_get_token_id(i, token), Ok(id) if id < eot) {
+                    continue;
+                }
+                if let Ok(p) = state.full_get_token_prob(i, token) {
+                    prob_sum += p;
+                    prob_count += 1;
+                }
+            }
 
             let cleaned_text = segment_text.trim();
             if !cleaned_text.is_empty() {
@@ -705,13 +790,14 @@ impl WhisperEngine {
         let final_result = result.trim().to_string();
         let cleaned_result = Self::clean_repetitive_text(&final_result);
 
-        let avg_confidence = if segment_count > 0 {
-            total_confidence / segment_count as f32
+        let avg_confidence = if prob_count > 0 {
+            (prob_sum / prob_count as f32).clamp(0.0, 1.0)
         } else {
             0.0
         };
 
-        Ok((cleaned_result, avg_confidence, is_partial))
+        // A call that ran to the end is a finished result. (`true` is only for one cut short by an abort.)
+        Ok((cleaned_result, avg_confidence, false))
     }
 
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<String> {
@@ -1334,6 +1420,31 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
     use tokio::time::{timeout, Duration};
+
+    #[test]
+    fn whisper_cpp_chatter_stays_out_of_the_default_log() {
+        use whisper_rs::whisper_rs_sys as sys;
+        let info = sys::ggml_log_level_GGML_LOG_LEVEL_INFO;
+        let error = sys::ggml_log_level_GGML_LOG_LEVEL_ERROR;
+        // Per-chunk setup and the beam search dump
+        assert_eq!(native_log_level(info, "whisper_init_state: kv self size  =   10.49 MB"), log::Level::Debug);
+        assert_eq!(native_log_level(sys::ggml_log_level_GGML_LOG_LEVEL_DEBUG, "beam search: decoder 0"), log::Level::Trace);
+        // The language it picked is worth one line per call
+        assert_eq!(native_log_level(info, "whisper_full_with_state: auto-detected language: da (p = 0.99)"), log::Level::Info);
+        // A missing Core ML encoder is expected and reported once by `load_model`; other errors are not
+        assert_eq!(native_log_level(error, "whisper_init_state: failed to load Core ML model from '/x'"), log::Level::Debug);
+        assert_eq!(native_log_level(error, "whisper_model_load: failed to read model"), log::Level::Error);
+        assert_eq!(native_log_level(sys::ggml_log_level_GGML_LOG_LEVEL_WARN, "anything"), log::Level::Warn);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn coreml_encoder_sits_next_to_the_model_with_whisper_cpps_name() {
+        assert_eq!(
+            coreml_encoder_path(std::path::Path::new("/m/ggml-large-v3-turbo.bin")),
+            PathBuf::from("/m/ggml-large-v3-turbo-encoder.mlmodelc")
+        );
+    }
 
     fn tiny_model(models: &[ModelInfo]) -> &ModelInfo {
         models

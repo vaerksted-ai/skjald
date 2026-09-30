@@ -840,14 +840,15 @@ pub async fn stop_recording<R: Runtime>(
         }),
     );
 
-    // Wait for transcription task with enhanced progress monitoring (NO TIMEOUT - we must process all chunks)
+    // Wait for transcription task with enhanced progress monitoring. There is no cap on how long
+    // the drain takes as long as it keeps finishing chunks; see `DRAIN_STALL_LIMIT`.
     let transcription_task = {
         let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
         global_task.take()
     };
 
     if let Some(task_handle) = transcription_task {
-        info!("⏳ Waiting for ALL transcription chunks to be processed (up to 10 minutes, or until the user skips)");
+        info!("⏳ Waiting for ALL transcription chunks to be processed (for as long as it keeps making progress, or until the user skips)");
 
         // Enhanced progress monitoring during shutdown
         let progress_app = app.clone();
@@ -872,21 +873,53 @@ pub async fn stop_recording<R: Runtime>(
             }
         });
 
-        // Wait up to 10 minutes for transcription completion to prevent indefinite hangs
-        match tokio::time::timeout(
-            tokio::time::Duration::from_secs(600), // 10 minutes max
-            task_handle
-        ).await {
-            Ok(Ok(())) => {
-                info!("✅ ALL transcription chunks processed successfully - no data lost");
-            }
-            Ok(Err(e)) => {
-                warn!("⚠️ Transcription task completed with error: {:?}", e);
-                // Continue anyway - the worker may have processed most chunks
-            }
-            Err(_) => {
-                warn!("⏱️ Transcription timeout (10 minutes) reached, continuing shutdown to prevent indefinite hang");
-                // Continue shutdown even on timeout - better to lose some chunks than hang forever
+        // A long meeting on a machine without a GPU legitimately takes minutes to drain, and the
+        // user can skip it, so how long it takes is not what ends the wait. A worker that has
+        // stopped finishing chunks is: that is a hang, not a backlog.
+        let mut task_handle = task_handle;
+        let mut last_completed = transcription::transcription_chunks_completed();
+        let mut last_progress = std::time::Instant::now();
+        loop {
+            match tokio::time::timeout(tokio::time::Duration::from_secs(2), &mut task_handle).await {
+                Ok(Ok(())) => {
+                    info!("✅ ALL transcription chunks processed successfully - no data lost");
+                    break;
+                }
+                Ok(Err(e)) => {
+                    warn!("⚠️ Transcription task completed with error: {:?}", e);
+                    // Continue anyway - the worker may have processed most chunks
+                    break;
+                }
+                Err(_) => {
+                    let completed = transcription::transcription_chunks_completed();
+                    if completed != last_completed {
+                        last_completed = completed;
+                        last_progress = std::time::Instant::now();
+                    } else if last_progress.elapsed() >= DRAIN_STALL_LIMIT {
+                        warn!(
+                            "⏱️ Transcription has not finished a chunk in {}s, giving up on the rest to prevent an indefinite hang",
+                            DRAIN_STALL_LIMIT.as_secs()
+                        );
+                        // Same as the user pressing Skip: stop what is in flight, count the rest
+                        // as untranscribed, and let the frontend say so.
+                        let pending_chunks = transcription::skip_pending_transcription().unwrap_or(0);
+                        if tokio::time::timeout(tokio::time::Duration::from_secs(30), &mut task_handle)
+                            .await
+                            .is_err()
+                        {
+                            warn!("⏱️ Transcription worker did not stop 30s after skipping, abandoning it");
+                            task_handle.abort();
+                        }
+                        let _ = app.emit(
+                            "transcription-drain-stalled",
+                            serde_json::json!({
+                                "pending_chunks": pending_chunks,
+                                "audio_saved": recording_audio_is_kept(&app).await,
+                            }),
+                        );
+                        break;
+                    }
+                }
             }
         }
 
@@ -1259,16 +1292,26 @@ pub async fn skip_transcription_drain<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<SkipTranscriptionResult, String> {
     let pending_chunks = transcription::skip_pending_transcription().map_err(str::to_string)?;
-    let audio_saved = super::recording_preferences::load_recording_preferences(&app)
-        .await
-        .map(|prefs| prefs.auto_save)
-        .unwrap_or(false);
+    let audio_saved = recording_audio_is_kept(&app).await;
 
     Ok(SkipTranscriptionResult {
         pending_chunks,
         audio_saved,
     })
 }
+
+/// Whether the audio of the recording is being kept, i.e. speech that was not transcribed can be
+/// transcribed later.
+async fn recording_audio_is_kept<R: Runtime>(app: &AppHandle<R>) -> bool {
+    super::recording_preferences::load_recording_preferences(app)
+        .await
+        .map(|prefs| prefs.auto_save)
+        .unwrap_or(false)
+}
+
+/// How long the drain may go without finishing a single chunk before it is treated as hung. One
+/// chunk is a whisper call of well under a minute even on a CPU-only machine.
+const DRAIN_STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// Pause the current recording
 #[tauri::command]

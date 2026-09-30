@@ -27,6 +27,20 @@ interface SkipResult {
   audio_saved: boolean;
 }
 
+// The backend gave up on the rest because no chunk had finished for minutes; same facts as a skip.
+type TranscriptionDrainStalledPayload = SkipResult;
+
+/** Says what happens to the speech that was left untranscribed. */
+function notifySkipped({ pending_chunks, audio_saved }: SkipResult, title = 'Skipped') {
+  if (pending_chunks <= 0) return;
+  toast.info(`${title} ${pending_chunks} untranscribed ${pending_chunks === 1 ? 'segment' : 'segments'}`, {
+    description: audio_saved
+      ? 'Re-transcribe the recording from the meeting to fill them in.'
+      : "The audio was not kept, so they can't be recovered.",
+    duration: 8000,
+  });
+}
+
 export interface TranscriptionDrain {
   /** True while Stop is waiting on the transcription queue. */
   active: boolean;
@@ -87,6 +101,12 @@ export function useTranscriptionDrain(): TranscriptionDrain {
         });
         if (cancelled) { fnQueue(); return; }
         unlisteners.push(fnQueue);
+
+        const fnStalled = await listen<TranscriptionDrainStalledPayload>('transcription-drain-stalled', (event) => {
+          notifySkipped(event.payload, 'Gave up on');
+        });
+        if (cancelled) { fnStalled(); return; }
+        unlisteners.push(fnStalled);
       } catch (e) {
         console.error('[useTranscriptionDrain] Failed to set up listeners:', e);
       }
@@ -105,15 +125,7 @@ export function useTranscriptionDrain(): TranscriptionDrain {
     skippingRef.current = true;
     setSkipping(true);
     try {
-      const { pending_chunks, audio_saved } = await invoke<SkipResult>('skip_transcription_drain');
-      if (pending_chunks > 0) {
-        toast.info(`Skipped ${pending_chunks} untranscribed ${pending_chunks === 1 ? 'segment' : 'segments'}`, {
-          description: audio_saved
-            ? 'Re-transcribe the recording from the meeting to fill them in.'
-            : "The audio was not kept, so they can't be recovered.",
-          duration: 8000,
-        });
-      }
+      notifySkipped(await invoke<SkipResult>('skip_transcription_drain'));
     } catch (error) {
       console.error('[useTranscriptionDrain] Failed to skip transcription:', error);
       toast.error('Could not skip the transcription. It will finish on its own.');
