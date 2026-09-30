@@ -5,13 +5,11 @@ import {
   engineStatus,
   formatModelSize,
   modelRowSpec,
-  modelsSummaryLine,
   outcomePrivacyNote,
   outcomeProvidersFor,
   outcomeRecipient,
   parakeetDisplayName,
   providerDescription,
-  transcriptionModelName,
   whisperDisplayName,
   type ModelStatusInfo,
 } from '../../src/components/settings/modelRows';
@@ -148,12 +146,6 @@ describe('model names', () => {
   test('Parakeet takes its friendly name', () => {
     expect(parakeetDisplayName('parakeet-tdt-0.6b-v3-int8')).toBe('Parakeet Lightning');
   });
-
-  test('the saved transcription config is named by its engine, or empty', () => {
-    expect(transcriptionModelName('localWhisper', 'small')).toBe('Whisper Small');
-    expect(transcriptionModelName('parakeet', 'parakeet-tdt-0.6b-v3-int8')).toBe('Parakeet Lightning');
-    expect(transcriptionModelName('localWhisper', '')).toBe('');
-  });
 });
 
 describe('outcome providers', () => {
@@ -205,43 +197,5 @@ describe('outcomeRecipient', () => {
       'Outcomes and Ask send the transcript text to OpenAI. The recording stays on this Mac.',
     );
     expect(outcomePrivacyNote(null, 'Mac')).toBeNull();
-  });
-});
-
-describe('modelsSummaryLine', () => {
-  test('lists the models and the device', () => {
-    expect(
-      modelsSummaryLine({
-        transcription: 'Whisper Large V3',
-        outcomeModel: 'gemma3:1b',
-        outcomeProvider: 'builtin-ai',
-        recipient: null,
-        deviceName: 'Mac',
-      }),
-    ).toBe('Whisper Large V3 · gemma3:1b · on this Mac');
-  });
-
-  test('says so when the outcome model is a cloud one', () => {
-    expect(
-      modelsSummaryLine({
-        transcription: 'Whisper Large V3',
-        outcomeModel: 'gpt-4o',
-        outcomeProvider: 'openai',
-        recipient: 'OpenAI',
-        deviceName: 'Mac',
-      }),
-    ).toBe('Whisper Large V3 · gpt-4o · transcription on this Mac');
-  });
-
-  test('leaves out a model that is not chosen yet', () => {
-    expect(
-      modelsSummaryLine({
-        transcription: '',
-        outcomeModel: '',
-        outcomeProvider: 'builtin-ai',
-        recipient: null,
-        deviceName: 'iPhone',
-      }),
-    ).toBe('on this iPhone');
   });
 });

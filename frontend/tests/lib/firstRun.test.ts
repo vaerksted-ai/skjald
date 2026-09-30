@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   EMPTY_HOME,
-  callAudioAnswer,
   deniedCopy,
   downloadedMb,
   engineOption,
@@ -19,8 +18,8 @@ import {
   microphoneAnswer,
   overallPercent,
   parseEngineValue,
+  PART_NAMES,
   partLabel,
-  permissionsToAsk,
   summaryOption,
   welcomeCopy,
   welcomeView,
@@ -38,47 +37,51 @@ describe('first run steps', () => {
   test('a step saved by the six-step flow lands on install', () => {
     for (const saved of [3, 4, 5, 6]) expect(firstRunStep(saved)).toBe('install');
   });
-
-  test('only a Mac asks for a second permission, and it is call audio', () => {
-    expect(permissionsToAsk('mac')).toEqual(['microphone', 'callAudio']);
-    for (const device of ['iphone', 'ipad', 'other'] as const) {
-      expect(permissionsToAsk(device)).toEqual(['microphone']);
-    }
-  });
 });
 
 describe('welcome copy', () => {
-  test('says the device by name', () => {
-    expect(welcomeCopy('ipad').title).toBe('Nothing leaves this iPad.');
-    expect(welcomeCopy('iphone').title).toBe('Nothing leaves this iPhone.');
-    expect(welcomeCopy('mac').title).toBe('Nothing leaves this Mac.');
+  test('the title says the device in the prototype words', () => {
+    expect(welcomeCopy('iphone').title).toBe('Meetings, remembered. On your phone only.');
+    expect(welcomeCopy('ipad').title).toBe('Meetings, remembered. On your iPad only.');
+    expect(welcomeCopy('mac').title).toBe('Meetings, remembered. On your Mac only.');
     expect(firstRunDeviceName('other')).toBe('computer');
   });
 
-  test('iPhone and iPad never mention the call or system audio', () => {
+  test("the three numbered points and the button are the prototype's", () => {
+    const copy = welcomeCopy('iphone');
+    expect(copy.points).toEqual([
+      { n: '01', text: 'Record the room' },
+      { n: '02', text: 'Read the outcome, ask it anything' },
+      { n: '03', text: 'Send it where your work lives' },
+    ]);
+    expect(copy.next).toBe('Continue');
+    expect(copy.notNow).toBe('Not now');
+  });
+
+  test('iPhone and iPad never promise a call', () => {
     for (const device of ['iphone', 'ipad'] as const) {
-      const copy = welcomeCopy(device);
-      expect(copy.body).not.toMatch(/call/i);
-      expect(copy.allow).toBe('Allow microphone');
+      expect(JSON.stringify(welcomeCopy(device))).not.toMatch(/call/i);
     }
   });
 
-  test('the Mac records the call and asks for system audio, not Screen Recording', () => {
-    const copy = welcomeCopy('mac');
-    expect(copy.body).toBe(
-      'Skjald records the room and the call, writes it down, and gives you the outcome. Transcription happens on this Mac.',
-    );
-    expect(copy.allow).toBe('Allow microphone and system audio');
-    expect(JSON.stringify(copy)).not.toMatch(/screen recording/i);
+  test('desktops may record a call, and say so', () => {
+    for (const device of ['mac', 'other'] as const) {
+      const copy = welcomeCopy(device);
+      expect(copy.points[0].text).toBe('Record the room or a call');
+      expect(copy.body).toContain('in the room or on a call');
+    }
   });
 
-  test('other desktops hear the call but need no second permission', () => {
-    expect(welcomeCopy('other').body).toContain('the room and the call');
-    expect(welcomeCopy('other').allow).toBe('Allow microphone');
-  });
-
-  test('has the design\'s three points, numbered', () => {
-    expect(welcomeCopy('ipad').points.map((p) => p.n)).toEqual(['01', '02', '03']);
+  test("the microphone screen is the prototype's, and the Mac asks for nothing else here", () => {
+    const { microphone } = welcomeCopy('iphone');
+    expect(microphone.title).toBe('Skjald needs the microphone.');
+    expect(microphone.allow).toBe('Allow microphone');
+    expect(microphone.points.map((p) => p.text)).toEqual([
+      'Microphone, only while recording',
+      'No account, no upload',
+      'You can revoke it in Settings',
+    ]);
+    expect(JSON.stringify(welcomeCopy('mac'))).not.toMatch(/screen recording|system audio/i);
   });
 });
 
@@ -94,14 +97,6 @@ describe('permission state to screen', () => {
     expect(microphoneAnswer(true)).toBe('authorized');
     expect(microphoneAnswer(false)).toBe('denied');
     expect(microphoneAnswer(null)).toBe('denied');
-  });
-
-  test('call audio is authorized when granted or when the platform has none', () => {
-    expect(callAudioAnswer({ supported: true, status: 'granted' })).toBe('authorized');
-    expect(callAudioAnswer({ supported: true, status: 'denied' })).toBe('denied');
-    expect(callAudioAnswer({ supported: true, status: 'notRequested' })).toBe('denied');
-    expect(callAudioAnswer({ supported: false, status: 'unsupported' })).toBe('authorized');
-    expect(callAudioAnswer(null)).toBe('denied');
   });
 });
 
@@ -189,32 +184,31 @@ describe('install progress', () => {
     expect(installPhase({ started: true, speech: 'failed', outcome: 'downloading' })).toBe('failed');
   });
 
-  test('titles are the design\'s three, plus one for a stopped download', () => {
-    expect(installTitle('idle')).toBe('One download, then never again.');
-    expect(installTitle('downloading')).toBe('Fetching the models.');
-    expect(installTitle('ready')).toBe('Ready, and offline from here.');
-    expect(installTitle('failed')).toBe('The download stopped.');
+  test("titles are the prototype's, plus one for a stopped download", () => {
+    expect(installTitle('idle', 'iphone')).toBe('Getting the model onto your phone.');
+    expect(installTitle('downloading', 'ipad')).toBe('Getting the model onto your iPad.');
+    expect(installTitle('speech-ready', 'mac')).toBe('Getting the model onto your Mac.');
+    expect(installTitle('ready', 'iphone')).toBe('Ready. Everything runs here.');
+    expect(installTitle('failed', 'iphone')).toBe('The download stopped.');
   });
 
-  test('the idle body names the device and the size', () => {
-    expect(installBody('idle', 'ipad', 2270, 'idle')).toBe(
-      'Skjald needs a speech model and a small language model on this iPad. About 2.3 GB once, and no network after that.',
+  test('the idle body is the prototype line and names the device', () => {
+    expect(installBody('idle', 'iphone', 'idle')).toBe(
+      'One download. After this, every meeting is transcribed on this phone, offline, for free.',
     );
-    expect(installBody('idle', 'mac', 670, 'skipped')).toBe(
-      'Skjald needs a speech model on this Mac. About 670 MB once, and no network after that.',
-    );
+    expect(installBody('idle', 'mac', 'skipped')).toContain('on this Mac, offline');
   });
 
   test('never promises recording before the speech model is in place', () => {
     for (const phase of ['downloading', 'speech-ready'] as const) {
-      expect(installBody(phase, 'ipad', 1000, 'downloading')).not.toMatch(/already record/i);
+      expect(installBody(phase, 'ipad', 'downloading')).not.toMatch(/already record/i);
     }
-    expect(installBody('downloading', 'ipad', 1000, 'downloading')).toContain('the moment the speech model is in place');
+    expect(installBody('downloading', 'ipad', 'downloading')).toContain('the moment the speech model is in place');
   });
 
   test('the done body says what lives on the device', () => {
-    expect(installBody('ready', 'iphone', 1000, 'ready')).toContain('Both models live on this iPhone now.');
-    expect(installBody('ready', 'iphone', 1000, 'skipped')).toContain('The speech model lives on this iPhone now.');
+    expect(installBody('ready', 'iphone', 'ready')).toContain('Both models live on this iPhone now.');
+    expect(installBody('ready', 'iphone', 'skipped')).toContain('The speech model lives on this iPhone now.');
   });
 
   test('stage and size lines', () => {
@@ -233,14 +227,14 @@ describe('install progress', () => {
     expect(installButton('failed', 12)).toEqual({ label: 'Try again', action: 'retry' });
   });
 
-  test('a row says what is required, what has arrived, or that it is done', () => {
-    expect(partLabel('speech', speech('idle'))).toBe('Required to record');
-    expect(partLabel('outcome', outcome('idle'))).toBe('Required for summaries');
-    expect(partLabel('speech', speech('downloading', 50))).toBe('300 MB / 600 MB');
+  test('a row says Installed, its percent, or that it is waiting', () => {
+    expect(partLabel('speech', speech('idle'))).toBe('Waiting');
+    expect(partLabel('speech', speech('downloading', 50))).toBe('50%');
     expect(partLabel('speech', part('downloading', 42.4, 0))).toBe('42%');
-    expect(partLabel('speech', speech('ready'))).toBe('Ready');
+    expect(partLabel('speech', speech('ready'))).toBe('Installed');
     expect(partLabel('outcome', outcome('skipped'))).toBe('Set up later');
     expect(partLabel('outcome', outcome('failed'))).toBe('Failed');
+    expect(PART_NAMES).toEqual({ speech: 'Transcriber', outcome: 'Writer' });
   });
 });
 

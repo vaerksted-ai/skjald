@@ -50,7 +50,7 @@ function writeToStorage(values: string[]): void {
 
 /**
  * MRU list of recently used summary languages (max 5, localStorage).
- * Shared by LanguageSettings (Settings > Transcription) and the per-meeting summary
+ * Shared by LanguagePage (Settings > Language) and the per-meeting summary
  * language picker (useSummaryLanguage).
  *
  * addRecent: push to front, dedupe, trim to MAX_RECENTS, persist.

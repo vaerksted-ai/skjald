@@ -1,19 +1,21 @@
 'use client';
 
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
 import type { DeviceKind } from '@/hooks/usePlatform';
 import { BackLink } from '@/components/settings/rows';
 import {
   settingsCrumb,
   settingsGroupOf,
-  settingsGroups,
   settingsLabel,
   settingsParentOf,
+  settingsRows,
   type SettingsKey,
 } from '@/components/settings/model';
-import { usePlan } from '@/components/settings/plan/PlanProvider';
+import { Switch } from '@/components/ui/switch';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
+import { useAnnounce } from '@/components/settings/useAnnounce';
+import { useSettingsSummary, type SettingsSummary } from '@/components/settings/useSettingsSummary';
 import { deskReducedTransparency, deskToolbar } from './deskUi';
 
 /** Typing in a field, or a dialog over Settings: Esc belongs to them. */
@@ -23,12 +25,35 @@ function escapeBelongsElsewhere(target: EventTarget | null): boolean {
   return typing || document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
 
+/** The grey line under a nav item's label: what the row is set to. */
+function valueOf(key: SettingsKey, summary: SettingsSummary): string {
+  switch (key) {
+    case 'language':
+      return summary.language;
+    case 'destinations':
+      return summary.destinations;
+    case 'calendar':
+      return summary.calendar;
+    case 'privacy':
+      return summary.privacy;
+    case 'cloud':
+      return summary.cloud;
+    default:
+      return '';
+  }
+}
+
+const NAV_ITEM =
+  'block w-full rounded-[11px] border-[0.5px] px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 /**
- * Settings on iPad and Mac (design handoff v4, "Settings replaces the reading
- * pane"): a 62 px glass header with Done, a 246 px list of the six groups, and
- * the page beside it. A sub-page keeps its group selected and shows a
- * "‹ Parent" link above its cards. Which page is showing is the router's
- * (components/settings/SettingsRouter); Done and Esc call `onClose`.
+ * Settings on iPad and Mac (design handoff v5, "Settings replaces the reading pane"): a 62 px
+ * glass header with Done, a 246 px list of the rows, and the page beside it. The rows are the
+ * phone's: Language, Where outcomes go, Calendar, Announce before recording (a switch that also
+ * opens General, where Appearance and Reminders are), Privacy, Skjald Cloud while its flag is
+ * on, and on desktop Developer. A sub-page keeps Privacy selected and shows a "‹ Privacy" link
+ * above it. Which page is showing is the router's (components/settings/SettingsRouter); Done
+ * and Esc call `onClose`.
  */
 export function DeskSettings({
   page,
@@ -41,8 +66,9 @@ export function DeskSettings({
   onClose: () => void;
   device: DeviceKind;
 }) {
-  const { plan } = usePlan();
-  const groups = useMemo(() => settingsGroups(device, plan), [device, plan]);
+  const summary = useSettingsSummary(page);
+  const { announce, setAnnounce } = useAnnounce();
+  const rows = settingsRows(device);
   const parent = settingsParentOf(page);
 
   useEffect(() => {
@@ -56,40 +82,65 @@ export function DeskSettings({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-paper animate-in fade-in duration-200">
       <div className={`${deskToolbar} ${deskReducedTransparency}`}>
-        <div className="text-[15.5px] font-semibold tracking-[-0.015em] text-ink">Settings</div>
-        <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-muted">{settingsCrumb(page)}</div>
+        <div className="text-[15.5px] font-semibold tracking-[-0.015em] text-fg">Settings</div>
+        <div className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-dim">{settingsCrumb(page)}</div>
         <button
           type="button"
           onClick={onClose}
-          className="press relative ml-auto h-[34px] rounded-[11px] bg-ink px-4 text-[13.5px] font-semibold text-paper shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] transition-colors before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="glass press relative ml-auto h-[34px] px-4 text-[13.5px] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Done
         </button>
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="Settings"
-          className="w-[246px] shrink-0 overflow-y-auto border-r-[0.5px] border-ink/[0.12] bg-surface/40 px-3 pb-6 pt-3.5"
-        >
-          {groups.map((group) => {
-            const on = group.key === settingsGroupOf(page);
+        <nav aria-label="Settings" className="w-[246px] shrink-0 overflow-y-auto border-r-[0.5px] border-rule px-3 pb-6 pt-3.5">
+          {rows.map((row) => {
+            const on = row.key === settingsGroupOf(page);
+            if (row.kind === 'toggle') {
+              // The label opens General; the switch is the setting itself.
+              return (
+                <div
+                  key={row.key}
+                  className={`mb-[3px] rounded-[11px] border-[0.5px] transition-colors ${
+                    on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpen(row.key)}
+                      aria-current={on ? 'page' : undefined}
+                      className="min-w-0 flex-1 rounded-[11px] px-3 py-2.5 text-left text-[14px] font-semibold tracking-[-0.01em] text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {row.label}
+                    </button>
+                    <Switch
+                      size="md"
+                      aria-label={row.label}
+                      checked={announce ?? true}
+                      onCheckedChange={(next) => void setAnnounce(next)}
+                      disabled={announce === null}
+                      className="mr-3"
+                    />
+                  </div>
+                </div>
+              );
+            }
             return (
               <button
-                key={group.key}
+                key={row.key}
                 type="button"
-                onClick={() => onOpen(group.key)}
+                onClick={() => onOpen(row.key)}
                 aria-current={on ? 'page' : undefined}
-                className={`mb-[3px] block w-full rounded-[11px] border-[0.5px] px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  on
-                    ? 'border-ink/[0.14] bg-lift/[0.82] shadow-[0_2px_8px_rgba(14,13,28,0.08),inset_0_1px_0_rgba(255,255,255,0.9)]'
-                    : 'border-transparent hover:bg-lift/[0.55]'
+                className={`mb-[3px] ${NAV_ITEM} ${
+                  on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
                 }`}
               >
-                <span className="block text-[14px] font-semibold tracking-[-0.01em] text-ink">{group.label}</span>
-                <span className="mt-0.5 block text-[12.5px] leading-[1.35] text-ink-secondary">
-                  {group.description}
-                </span>
+                <span className="block text-[14px] font-semibold tracking-[-0.01em] text-fg">{row.label}</span>
+                {valueOf(row.key, summary) && (
+                  <span className="mt-0.5 block text-[12.5px] leading-[1.35] text-ink-muted">{valueOf(row.key, summary)}</span>
+                )}
               </button>
             );
           })}
@@ -99,7 +150,7 @@ export function DeskSettings({
           <div className="max-w-[620px]">
             {parent && <BackLink label={settingsLabel(parent)} onClick={() => onOpen(parent)} />}
             <SettingsPageView page={page} />
-            <SettingsFooter device={device} className="mt-4 border-t border-hairline pt-1.5" />
+            <SettingsFooter device={device} record={summary.record} className="mt-4 border-t border-rule pt-4" />
           </div>
         </div>
       </div>

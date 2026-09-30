@@ -1,38 +1,46 @@
 import type { DeviceKind } from '@/hooks/usePlatform';
-import type { PlanState } from '@/services/planService';
-import { planDescription } from './plan';
+import type { RetentionPeriod } from '@/services/sessionService';
+import type { PlanState } from '@/services/planState';
 
 /**
- * The Settings model (design handoff v4, "Information architecture > Settings"):
- * six groups and a few sub-pages, identical on iPhone, iPad and Mac. Only the
- * layout differs (components/desk/DeskSettings, components/ios/IosSettingsScreen).
- * Everything here is pure so it can be tested without a DOM.
+ * The Settings model (design handoff v5, "More screens" and section 4 "Fold"): ONE level,
+ * six rows, identical on iPhone, iPad and Mac. Language, Where outcomes go, Calendar,
+ * Announce before recording (a switch), Privacy and Skjald Cloud (behind a flag). Desktop adds
+ * a seventh, "Developer", for what v5 hides: model choice, dictation, the local API, raw
+ * webhooks and the recording devices. Only the layout differs (components/desk/DeskSettings,
+ * components/ios/IosSettingsScreen). Everything here is pure so it can be tested without a DOM.
  */
 
-export type SettingsGroupKey = 'plan' | 'general' | 'recording' | 'transcription' | 'connections' | 'privacy';
+export type SettingsGroupKey =
+  | 'language'
+  | 'destinations'
+  | 'calendar'
+  | 'general'
+  | 'privacy'
+  | 'cloud'
+  | 'developer';
 
 /**
- * Sub-pages open from a group's row and show a back link to their parent.
- * `developer` is not in the design's list: it is the pre-v4 raw webhook and
- * local API page, kept reachable only from a link at the foot of `webhooks`.
+ * Sub-pages open from Privacy's rows and show a back link to it. They are the two pages that
+ * are long enough to be their own screens in the prototype ("Remove a person" and the record).
  */
-export type SettingsSubKey = 'vocabulary' | 'models' | 'webhooks' | 'developer' | 'erase' | 'record';
+export type SettingsSubKey = 'erase' | 'record';
 
 export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 
-/** What Desk opens when nothing was asked for (the prototype's initial `setKey`). */
-export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
+/** What Desk opens when nothing was asked for: the first row. */
+export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'language';
 
 /**
- * Step 8: the erasure request and the processing record. When off, Privacy shows
- * only its other rows and the two sub-pages do not exist.
+ * The erasure request and the processing record. When off, Privacy shows only its other
+ * rows and the two sub-pages do not exist.
  */
 export const ENABLE_PRIVACY_TOOLS = true;
 
 /**
- * Step 7 (Skjald Cloud: the paywall, the plan card, the cloud switches). Off by
- * default and inert while off: Plan shows Free only. Skjald Cloud has no backend,
- * so turning it on today shows a preview against a local stand-in (services/planService).
+ * Skjald Cloud (the offer, the paywall, the plan card, the cloud switches). Off by default and
+ * inert while off: the row is not in the list. Skjald Cloud has no backend, so turning it on
+ * today shows the offer against a local stand-in or the App Store plumbing (services/planService).
  * Set NEXT_PUBLIC_SKJALD_CLOUD=1 to try it locally.
  */
 export const ENABLE_SKJALD_CLOUD = process.env.NEXT_PUBLIC_SKJALD_CLOUD === '1';
@@ -58,106 +66,6 @@ export function settingsDeviceName(device: DeviceKind): string {
   }
 }
 
-interface GroupDef {
-  key: SettingsGroupKey;
-  label: string;
-  description: (device: DeviceKind, plan: PlanState | null) => string;
-}
-
-// Labels and descriptions are the prototype's SET_NAV, verbatim. The Plan
-// description is live: it is Free's, or "Skjald Cloud · 14k of 100k words" once
-// the Cloud flag is on and the plan is Cloud (see `planDescription`).
-const GROUPS: readonly GroupDef[] = [
-  {
-    key: 'plan',
-    label: 'Plan',
-    description: (device, plan) => planDescription(plan, settingsDeviceName(device)),
-  },
-  { key: 'general', label: 'General', description: () => 'Notifications, shortcuts' },
-  { key: 'recording', label: 'Recording', description: () => 'Microphone, dictation' },
-  { key: 'transcription', label: 'Transcription', description: () => 'Language, outcome, words' },
-  { key: 'connections', label: 'Connections', description: () => 'Calendar, apps, webhooks' },
-  { key: 'privacy', label: 'Privacy & data', description: () => 'Keep & delete, requests' },
-];
-
-interface SubPageDef {
-  key: SettingsSubKey;
-  parent: SettingsGroupKey;
-  label: string;
-  flag?: keyof SettingsFlags;
-}
-
-// SET_SUB in the prototype (vocab, models, advanced, erase, record).
-const SUB_PAGES: readonly SubPageDef[] = [
-  { key: 'vocabulary', parent: 'transcription', label: 'Vocabulary' },
-  { key: 'models', parent: 'transcription', label: 'Models' },
-  { key: 'webhooks', parent: 'connections', label: 'Webhooks and local API' },
-  { key: 'developer', parent: 'connections', label: 'Developer' },
-  { key: 'erase', parent: 'privacy', label: 'Someone asked to be removed', flag: 'privacyTools' },
-  { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
-];
-
-export interface SettingsGroupItem {
-  key: SettingsGroupKey;
-  label: string;
-  description: string;
-}
-
-/**
- * The six groups in order, with the descriptions live for this device and
- * plan. `plan` is null while Skjald Cloud is off, or before the service answers.
- */
-export function settingsGroups(device: DeviceKind, plan: PlanState | null = null): SettingsGroupItem[] {
-  return GROUPS.map((g) => ({ key: g.key, label: g.label, description: g.description(device, plan) }));
-}
-
-const SUB_BY_KEY = new Map<SettingsKey, SubPageDef>(SUB_PAGES.map((s) => [s.key, s]));
-const GROUP_BY_KEY = new Map<SettingsKey, GroupDef>(GROUPS.map((g) => [g.key, g]));
-
-export function isSettingsKey(value: string): value is SettingsKey {
-  return GROUP_BY_KEY.has(value as SettingsKey) || SUB_BY_KEY.has(value as SettingsKey);
-}
-
-/** False for the two Privacy tools while `flags.privacyTools` is off. */
-export function isSettingsPageAvailable(key: SettingsKey, flags: SettingsFlags = SETTINGS_FLAGS): boolean {
-  const sub = SUB_BY_KEY.get(key);
-  return !sub?.flag || flags[sub.flag];
-}
-
-/** The group a page belongs to: itself for a group, its parent for a sub-page. */
-export function settingsGroupOf(key: SettingsKey): SettingsGroupKey {
-  return SUB_BY_KEY.get(key)?.parent ?? (key as SettingsGroupKey);
-}
-
-/** The group a sub-page returns to; null for a group. */
-export function settingsParentOf(key: SettingsKey): SettingsGroupKey | null {
-  return SUB_BY_KEY.get(key)?.parent ?? null;
-}
-
-/** "Privacy & data", "Vocabulary". */
-export function settingsLabel(key: SettingsKey): string {
-  return (GROUP_BY_KEY.get(key) ?? SUB_BY_KEY.get(key))?.label ?? '';
-}
-
-/** The header's crumb: "Transcription › Vocabulary" for a sub-page, the group's label otherwise. */
-export function settingsCrumb(key: SettingsKey): string {
-  const parent = settingsParentOf(key);
-  return parent ? `${settingsLabel(parent)} › ${settingsLabel(key)}` : settingsLabel(key);
-}
-
-/**
- * A page to show for an asked-for key: the key itself when it exists and is
- * available, otherwise the default.
- */
-export function resolveSettingsKey(
-  requested: string | null | undefined,
-  flags: SettingsFlags = SETTINGS_FLAGS,
-): SettingsKey {
-  return requested && isSettingsKey(requested) && isSettingsPageAvailable(requested, flags)
-    ? requested
-    : DEFAULT_SETTINGS_KEY;
-}
-
 /**
  * Things a device may not offer. Data, so pages ask `settingsFeature` rather
  * than testing the platform themselves (README constraint 3: dictation, global
@@ -169,6 +77,8 @@ export type SettingsFeature =
   | 'globalHotkey'
   | 'menuBar'
   | 'autostart'
+  /** The Developer row: model choice, dictation, local API, raw webhooks, devices. Not on iOS. */
+  | 'developer'
   /** The Call audio row that records the other side of a call. */
   | 'callAudio'
   /** The Call audio row that explains why the other side cannot be recorded. */
@@ -182,12 +92,172 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   globalHotkey: DESKTOP,
   menuBar: DESKTOP,
   autostart: DESKTOP,
+  developer: DESKTOP,
   callAudio: DESKTOP,
   callAudioUnavailable: TOUCH,
 };
 
 export function settingsFeature(feature: SettingsFeature, device: DeviceKind): boolean {
   return FEATURE_DEVICES[feature].includes(device);
+}
+
+interface GroupDef {
+  key: SettingsGroupKey;
+  /** The row's label in the list (the prototype's `settingsRows`). */
+  label: string;
+  /** The page's heading, when it differs from the row (Announce opens "General"). */
+  title?: string;
+  flag?: keyof SettingsFlags;
+  feature?: SettingsFeature;
+}
+
+// Labels are the prototype's, verbatim.
+const GROUPS: readonly GroupDef[] = [
+  { key: 'language', label: 'Language' },
+  { key: 'destinations', label: 'Where outcomes go' },
+  { key: 'calendar', label: 'Calendar' },
+  { key: 'general', label: 'Announce before recording', title: 'General' },
+  { key: 'privacy', label: 'Privacy' },
+  { key: 'cloud', label: 'Skjald Cloud', flag: 'skjaldCloud' },
+  { key: 'developer', label: 'Developer', feature: 'developer' },
+];
+
+interface SubPageDef {
+  key: SettingsSubKey;
+  parent: SettingsGroupKey;
+  label: string;
+  flag?: keyof SettingsFlags;
+}
+
+const SUB_PAGES: readonly SubPageDef[] = [
+  { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
+  { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
+];
+
+/** The row kinds: a link opens its page; the toggle is a switch in the list itself. */
+export interface SettingsRowItem {
+  key: SettingsGroupKey;
+  label: string;
+  kind: 'link' | 'toggle';
+}
+
+/**
+ * The rows of the list in order, for this device and these flags: the six of the prototype
+ * (Skjald Cloud only while its flag is on) plus Developer on desktop.
+ */
+export function settingsRows(device: DeviceKind, flags: SettingsFlags = SETTINGS_FLAGS): SettingsRowItem[] {
+  return GROUPS.filter((g) => groupAvailable(g, flags, device)).map((g) => ({
+    key: g.key,
+    label: g.label,
+    kind: g.key === 'general' ? 'toggle' : 'link',
+  }));
+}
+
+function groupAvailable(g: GroupDef, flags: SettingsFlags, device: DeviceKind | null): boolean {
+  if (g.flag && !flags[g.flag]) return false;
+  if (g.feature && device !== null && !settingsFeature(g.feature, device)) return false;
+  return true;
+}
+
+const SUB_BY_KEY = new Map<SettingsKey, SubPageDef>(SUB_PAGES.map((s) => [s.key, s]));
+const GROUP_BY_KEY = new Map<SettingsKey, GroupDef>(GROUPS.map((g) => [g.key, g]));
+
+export function isSettingsKey(value: string): value is SettingsKey {
+  return GROUP_BY_KEY.has(value as SettingsKey) || SUB_BY_KEY.has(value as SettingsKey);
+}
+
+/**
+ * False for a page its flag or device rules out: Privacy's two tools while `privacyTools` is
+ * off, Skjald Cloud while its flag is off, Developer where `device` is not desktop. A page is
+ * judged by the device only when one is given.
+ */
+export function isSettingsPageAvailable(
+  key: SettingsKey,
+  flags: SettingsFlags = SETTINGS_FLAGS,
+  device: DeviceKind | null = null,
+): boolean {
+  const sub = SUB_BY_KEY.get(key);
+  if (sub) return !sub.flag || flags[sub.flag];
+  const group = GROUP_BY_KEY.get(key);
+  return !group || groupAvailable(group, flags, device);
+}
+
+/** The group a page belongs to: itself for a group, its parent for a sub-page. */
+export function settingsGroupOf(key: SettingsKey): SettingsGroupKey {
+  return SUB_BY_KEY.get(key)?.parent ?? (key as SettingsGroupKey);
+}
+
+/** The group a sub-page returns to; null for a group. */
+export function settingsParentOf(key: SettingsKey): SettingsGroupKey | null {
+  return SUB_BY_KEY.get(key)?.parent ?? null;
+}
+
+/** The row's label: "Announce before recording", "Privacy". */
+export function settingsLabel(key: SettingsKey): string {
+  return (GROUP_BY_KEY.get(key) ?? SUB_BY_KEY.get(key))?.label ?? '';
+}
+
+/** The page's heading: what the header shows ("General" for the Announce row's page). */
+export function settingsTitle(key: SettingsKey): string {
+  return GROUP_BY_KEY.get(key)?.title ?? settingsLabel(key);
+}
+
+/** The header's crumb: "Privacy › Remove a person" for a sub-page, the group's title otherwise. */
+export function settingsCrumb(key: SettingsKey): string {
+  const parent = settingsParentOf(key);
+  return parent ? `${settingsTitle(parent)} › ${settingsLabel(key)}` : settingsTitle(key);
+}
+
+/**
+ * A page to show for an asked-for key: the key itself when it exists and is available on this
+ * device, otherwise the default.
+ */
+export function resolveSettingsKey(
+  requested: string | null | undefined,
+  flags: SettingsFlags = SETTINGS_FLAGS,
+  device: DeviceKind | null = null,
+): SettingsKey {
+  return requested && isSettingsKey(requested) && isSettingsPageAvailable(requested, flags, device)
+    ? requested
+    : DEFAULT_SETTINGS_KEY;
+}
+
+// --- Row values (the grey text at the right of a row) ----------------------------------
+
+/** "Auto" while the outcome follows the meeting's language, else the language's name. */
+export function languageValue(pinned: string | null, labelFor: (code: string) => string): string {
+  return pinned ? labelFor(pinned) : 'Auto';
+}
+
+/** "Notion, Mail", "Notion, Mail +1", or "None": the destinations that are switched on. */
+export function destinationsValue(destinations: readonly { name: string; enabled: boolean }[]): string {
+  const on = destinations.filter((d) => d.enabled).map((d) => d.name);
+  if (on.length === 0) return 'None';
+  return on.length <= 2 ? on.join(', ') : `${on.slice(0, 2).join(', ')} +${on.length - 2}`;
+}
+
+/** "Google", "Google, Outlook", or "Off": the calendars that are connected. */
+export function calendarValue(connected: readonly string[]): string {
+  return connected.length === 0 ? 'Off' : connected.join(', ');
+}
+
+/** "Keep 90 days", or "Keep all": how long the recordings stay. */
+export function privacyValue(audio: RetentionPeriod): string {
+  switch (audio) {
+    case '7d':
+      return 'Keep 7 days';
+    case '30d':
+      return 'Keep 30 days';
+    case '90d':
+      return 'Keep 90 days';
+    case 'keep':
+      return 'Keep all';
+  }
+}
+
+/** "Off" until a plan is bought; "On" on Skjald Cloud. */
+export function cloudValue(plan: Pick<PlanState, 'plan'> | null): string {
+  return plan?.plan === 'cloud' ? 'On' : 'Off';
 }
 
 /** "Words used" turns its note to a warning from here (README, Plan: "the note changes at 80%"). */
@@ -198,22 +268,23 @@ export function meterIsNearLimit(fraction: number): boolean {
 }
 
 /**
- * The pre-v4 routes under /settings, each now rendering the shell on the page
- * that owns its content, so deep links (toasts, other screens) keep working.
- * `/settings` itself is not listed: it shows the phone's list, and the desk's
- * default page.
+ * The pre-v5 routes under /settings, each now rendering the shell on the page that owns its
+ * content, so deep links (toasts, other screens) keep working. `/settings` itself is not
+ * listed: it shows the phone's list, and the desk's default page.
  */
 export const SETTINGS_ROUTE_PAGES: Readonly<Record<string, SettingsKey>> = {
   '/settings/general': 'general',
-  '/settings/recording': 'recording',
-  '/settings/dictation': 'recording',
-  '/settings/language': 'transcription',
-  '/settings/vocabulary': 'vocabulary',
-  '/settings/models': 'models',
-  '/settings/calendar': 'connections',
-  '/settings/destinations': 'webhooks',
+  '/settings/recording': 'developer',
+  '/settings/dictation': 'developer',
+  '/settings/language': 'language',
+  '/settings/vocabulary': 'language',
+  '/settings/models': 'developer',
+  '/settings/calendar': 'calendar',
+  '/settings/destinations': 'destinations',
   '/settings/developer': 'developer',
   '/settings/retention': 'privacy',
+  '/settings/privacy': 'privacy',
+  '/settings/cloud': 'cloud',
 };
 
 function withoutTrailingSlash(pathname: string): string {

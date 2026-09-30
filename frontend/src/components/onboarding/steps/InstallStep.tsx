@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { Check, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import type { DeviceKind } from '@/hooks/usePlatform';
@@ -19,10 +18,12 @@ import {
   installStage,
   installTitle,
   overallPercent,
+  PART_NAMES,
+  RECORD_MEANWHILE,
+  WIFI_ONLY,
   parseEngineValue,
   partLabel,
   summaryOption,
-  totalMb,
   type InstallPart,
   type PartStatus,
 } from '@/lib/firstRun';
@@ -79,32 +80,31 @@ function useDownloadFailures(speechModel: string, outcomeModel: string) {
 
 function PartRow({
   kind,
-  name,
   part,
   action,
 }: {
   kind: 'speech' | 'outcome';
-  name: string;
   part: InstallPart;
   action?: React.ReactNode;
 }) {
   const ready = part.status === 'ready';
   const failed = part.status === 'failed';
-  const Icon = ready ? Check : Download;
   return (
-    <li className="flex min-h-11 items-center gap-[11px] border-t border-hairline py-[13px]">
-      <Icon
-        aria-hidden
-        className={cn('h-4 w-4 shrink-0', ready ? 'text-accent' : failed ? 'text-signal' : 'text-ink-disabled')}
-        strokeWidth={2.2}
-      />
-      <span className={cn('min-w-0 flex-1 text-[15.5px] font-semibold', ready ? 'text-ink' : 'text-ink-secondary')}>{name}</span>
+    <li className="flex min-h-11 items-center gap-3 border-t border-rule py-3.5">
+      {/* The dot is cyan once installed and pink while it is coming (prototype). */}
       <span
+        aria-hidden
         className={cn(
-          'font-mono text-[11px] uppercase tracking-[0.06em] tabular-nums',
-          failed ? 'text-signal' : 'text-ink-muted',
+          'h-2 w-2 shrink-0 rounded-full',
+          ready || part.status === 'skipped'
+            ? 'bg-cyan shadow-[0_0_8px_rgb(var(--cyan))]'
+            : failed || part.status === 'downloading'
+              ? 'bg-pink shadow-[0_0_8px_rgb(var(--pink))]'
+              : 'bg-dimmer',
         )}
-      >
+      />
+      <span className="min-w-0 flex-1 text-row-title text-fg">{PART_NAMES[kind]}</span>
+      <span className={cn('font-mono text-eyebrow uppercase tabular-nums', failed ? 'text-pink' : 'text-dim')}>
         {partLabel(kind, part)}
       </span>
       {action}
@@ -147,6 +147,10 @@ export function InstallStep({ device }: { device: DeviceKind }) {
   const [opening, setOpening] = useState(false);
   const [pickSpeech, setPickSpeech] = useState(false);
   const [pickOutcome, setPickOutcome] = useState(false);
+  // "Only on Wi-Fi" is the prototype's switch, on by default. No download setting exists in the core
+  // yet, so this only remembers the choice on this screen and does not change how downloads run.
+  const [wifiOnly, setWifiOnly] = useState(true);
+  const touch = device === 'iphone' || device === 'ipad';
 
   // Default to what this system recommends until the person picks something else.
   useEffect(() => {
@@ -278,99 +282,106 @@ export function InstallStep({ device }: { device: DeviceKind }) {
   const busy = button.action === 'wait' || opening;
   const failure = failures.speech ?? failures.outcome;
 
-  return (
-    <div className="w-full max-w-[580px] animate-fade">
-      <div className={FIRST_RUN_EYEBROW}>Step 2 of 2</div>
-      <h1 className="mt-4 text-[30px] font-bold leading-[1.08] tracking-[-0.034em] [text-wrap:pretty] md:text-[36px]">
-        {installTitle(phase)}
-      </h1>
-      <p className={`mt-3 ${FIRST_RUN_BODY}`}>{installBody(phase, device, totalMb(parts), outcomeStatus)}</p>
+  // Desktops can still choose the models; iPhone and iPad take the recommendation (README).
+  const canPick = canChoose && !touch;
 
-      <div className="mt-7">
+  return (
+    <div className="w-full max-w-[520px] animate-fade">
+      <div className={FIRST_RUN_EYEBROW}>Step 2 of 2</div>
+      <h1 className="mt-[18px] text-[32px] font-bold leading-[1.05] tracking-[-0.035em] [text-wrap:pretty]">
+        {installTitle(phase, device)}
+      </h1>
+      <p className={`mt-[18px] ${FIRST_RUN_BODY} !text-[18px]`}>{installBody(phase, device, outcomeStatus)}</p>
+
+      <div className="mt-[26px]">
         <div
           role="progressbar"
           aria-label="Model download"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
-          className="h-1.5 overflow-hidden rounded-full bg-hairline"
+          className="h-[3px] overflow-hidden rounded-full bg-track"
         >
           <div
             className={cn(
-              'h-1.5 rounded-full transition-[width] duration-[400ms] ease-out',
-              phase === 'ready' ? 'bg-accent' : phase === 'failed' ? 'bg-signal' : 'bg-ink',
+              'h-full rounded-full transition-[width] duration-[600ms] ease-out',
+              phase === 'failed' ? 'bg-pink' : 'bg-sunset',
             )}
             style={{ width: `${percent}%` }}
           />
         </div>
-        <div className="mt-[9px] flex justify-between gap-4 font-mono text-[11px] uppercase tracking-[0.06em] tabular-nums text-ink-muted">
+        <div className="mt-2.5 flex justify-between gap-4 font-mono text-eyebrow uppercase tabular-nums text-dim">
           <span>{installStage(phase)}</span>
           <span>{installSize(phase, parts)}</span>
         </div>
       </div>
 
-      <ul className="mt-[22px]">
+      <ul className="mt-2.5">
         <PartRow
           kind="speech"
-          name={`Speech · ${speechChoice?.name ?? 'Choosing…'}`}
           part={parts[0]}
-          action={canChoose && <RowButton onClick={() => setPickSpeech(true)}>Change</RowButton>}
+          action={canPick && <RowButton onClick={() => setPickSpeech(true)}>Change</RowButton>}
         />
         <PartRow
           kind="outcome"
-          name={summaryModelSkipped ? 'Outcomes' : `Outcomes · ${outcomeChoice?.name ?? 'Choosing…'}`}
           part={parts[1]}
           action={
             outcomeStatus === 'failed' ? (
               <RowButton onClick={() => void retryOutcome()}>Try again</RowButton>
             ) : (
-              canChoose &&
-              !summaryModelSkipped && <RowButton onClick={() => setPickOutcome(true)}>Change</RowButton>
+              canPick && !summaryModelSkipped && <RowButton onClick={() => setPickOutcome(true)}>Change</RowButton>
             )
           }
         />
       </ul>
 
-      <div className="border-y border-hairline">
-        <SwitchRow
-          title={`Write outcomes on this ${name}`}
-          description={
-            summaryModelSkipped
-              ? 'Off: only the transcript is written. You can set up a language model later in Settings.'
-              : 'Downloads a small language model that writes the summary, decisions and actions.'
-          }
-          checked={!summaryModelSkipped}
-          disabled={!canChoose}
-          onCheckedChange={(on) => {
-            setSummaryModelSkipped(!on);
-            setSelectedSummaryModel(on ? recommendedSummaryModel : '');
-          }}
-          className="px-0"
-        />
+      <div className="border-y border-rule">
+        {touch ? (
+          <SwitchRow
+            title={WIFI_ONLY.title}
+            description={WIFI_ONLY.note}
+            checked={wifiOnly}
+            onCheckedChange={setWifiOnly}
+          />
+        ) : (
+          <SwitchRow
+            title={`Write outcomes on this ${name}`}
+            description={
+              summaryModelSkipped
+                ? 'Off: only the transcript is written. You can set up a language model later in Settings.'
+                : 'Downloads a small language model that writes the summary, decisions and actions.'
+            }
+            checked={!summaryModelSkipped}
+            disabled={!canChoose}
+            onCheckedChange={(on) => {
+              setSummaryModelSkipped(!on);
+              setSelectedSummaryModel(on ? recommendedSummaryModel : '');
+            }}
+          />
+        )}
       </div>
 
       {failure && (
-        <p role="alert" className="mt-4 text-[14px] leading-[1.45] text-signal">
+        <p role="alert" className="mt-4 text-[14px] leading-[1.45] text-pink">
           {failure}
         </p>
       )}
 
-      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+      <p className="mt-4 text-[13px] leading-[1.5] text-dim">{RECORD_MEANWHILE}</p>
+
+      <div className="mt-6">
         <button
           type="button"
           onClick={onPress}
           disabled={busy || (button.action === 'start' && !canStart)}
           aria-busy={busy}
-          className={cn(PRIMARY_BUTTON, 'shrink-0')}
+          className={cn(PRIMARY_BUTTON, 'w-full')}
         >
           {busy && (
-            <span aria-hidden className="h-3.5 w-3.5 animate-spinner rounded-full border-[2.4px] border-ink-secondary border-r-transparent" />
+            <span aria-hidden className="h-3.5 w-3.5 animate-spinner rounded-full border-[2.4px] border-on-sunset border-r-transparent" />
           )}
           <span>{opening ? 'Opening…' : button.label}</span>
         </button>
-        <p className="min-w-[200px] flex-1 text-[12.5px] leading-[1.5] text-ink-muted [text-wrap:pretty]">
-          The only time Skjald needs the network. After this, it works without it.
-        </p>
       </div>
 
       <OptionDialog

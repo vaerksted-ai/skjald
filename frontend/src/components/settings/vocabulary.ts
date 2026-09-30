@@ -33,15 +33,3 @@ export function sortTerms<T extends Pick<DictionaryEntry, 'term'>>(terms: readon
 export function withTerm<T extends Pick<DictionaryEntry, 'id' | 'term'>>(terms: readonly T[], entry: T): T[] {
   return sortTerms([...terms.filter((t) => t.id !== entry.id && !sameTerm(t.term, entry.term)), entry]);
 }
-
-/** "3 words kept", "1 word kept". Prototype: "<n> words kept". */
-export function wordsKeptTitle(count: number): string {
-  if (count <= 0) return 'No words kept';
-  return `${count} ${count === 1 ? 'word' : 'words'} kept`;
-}
-
-/** What sits under a word: what the engine wrote before it was taught, when that is known. */
-export function termDescription(entry: Pick<DictionaryEntry, 'misheard'>): string | undefined {
-  const misheard = entry.misheard?.trim();
-  return misheard ? `Heard as “${misheard}”` : undefined;
-}

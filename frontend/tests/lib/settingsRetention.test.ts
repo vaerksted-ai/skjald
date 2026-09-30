@@ -8,7 +8,7 @@ import {
   holdDescription,
   impactHeading,
   nextLine,
-  parseRetentionPeriod,
+  textScheduleNotice,
   storageLine,
 } from '../../src/components/settings/retention';
 
@@ -21,11 +21,9 @@ describe('retention chips', () => {
     expect(RETENTION_OPTIONS.map((o) => o.label)).toEqual(['7 days', '30 days', '90 days', 'Keep']);
   });
 
-  test('parse only the periods the backend knows', () => {
-    expect(parseRetentionPeriod('30d')).toBe('30d');
-    expect(parseRetentionPeriod('keep')).toBe('keep');
-    expect(parseRetentionPeriod('never')).toBeNull();
-    expect(parseRetentionPeriod('')).toBeNull();
+  test('a transcript schedule left by an older build is named, and Keep says nothing', () => {
+    expect(textScheduleNotice('30d')).toBe('Transcripts are also set to be deleted after 30 days.');
+    expect(textScheduleNotice('keep')).toBe('');
   });
 });
 

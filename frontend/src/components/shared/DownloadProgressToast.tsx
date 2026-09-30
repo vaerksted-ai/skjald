@@ -48,7 +48,8 @@ export function categorizeDownloadError(error: string): string {
   return error;
 }
 
-// The card for one download: ink bar on hairline, signal for a failure, a 44 px dismiss.
+// The card for one download: a glass sheet that floats over the page, a sunset bar on its track,
+// pink for a failure and cyan once installed, and a 44 px dismiss.
 function DownloadToastContent({
   download,
   onDismiss,
@@ -66,12 +67,12 @@ function DownloadToastContent({
   return (
     <div
       role={hasError ? 'alert' : 'status'}
-      className="flex w-full max-w-sm items-center gap-3 rounded-card border-[0.5px] border-ink/[0.14] bg-paper py-2 pl-3 pr-1 shadow-[0_16px_44px_rgba(14,13,28,0.22),inset_0_1px_0_rgba(255,255,255,0.9)]"
+      className="glass-sheet flex w-full max-w-sm items-center gap-3 rounded-card py-2 pl-3 pr-1 shadow-sheet backdrop-blur-[40px]"
     >
       <span
         aria-hidden
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[1.5px] border-hairline ${
-          hasError ? 'text-signal' : isComplete ? 'text-accent' : 'text-ink-muted'
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-[0.5px] border-glass-edge bg-glass ${
+          hasError ? 'text-pink' : isComplete ? 'text-cyan' : 'text-ink-muted'
         }`}
       >
         {isComplete ? (
@@ -84,14 +85,14 @@ function DownloadToastContent({
       </span>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold leading-tight text-ink">{download.displayName}</p>
+        <p className="truncate text-[14px] font-semibold leading-tight text-fg">{download.displayName}</p>
 
         {hasError ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-signal">{download.error || 'Download failed'}</p>
+          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-pink">{download.error || 'Download failed'}</p>
         ) : isComplete ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-secondary">Download complete</p>
+          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-muted">Download complete</p>
         ) : isCancelled ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-secondary">Download cancelled</p>
+          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-muted">Download cancelled</p>
         ) : (
           <>
             <div
@@ -100,20 +101,20 @@ function DownloadToastContent({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={percent}
-              className="mb-1.5 mt-1.5 h-1 overflow-hidden rounded-full bg-hairline"
+              className="mb-1.5 mt-1.5 h-[3px] overflow-hidden rounded-full bg-track"
             >
               <div
-                className="h-1 rounded-full bg-ink transition-[width] duration-300 ease-out"
+                className="h-[3px] rounded-full bg-sunset transition-[width] duration-300 ease-out"
                 style={{ width: `${download.progress}%` }}
               />
             </div>
-            <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums text-ink-muted">
+            <div className="flex items-center justify-between gap-2 font-mono text-eyebrow tabular-nums text-dim">
               <span>
                 {download.downloadedMb.toFixed(1)} / {download.totalMb.toFixed(1)} {unitLabel}
               </span>
               <span className="flex items-center gap-2">
                 {download.speedMbps > 0 && <span>{download.speedMbps.toFixed(1)} {unitLabel}/s</span>}
-                <span className="font-semibold text-ink">{percent}%</span>
+                <span className="font-semibold text-fg">{percent}%</span>
               </span>
             </div>
           </>
@@ -125,7 +126,7 @@ function DownloadToastContent({
           type="button"
           onClick={onDismiss}
           aria-label="Hide this download"
-          className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="press flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <X aria-hidden className="h-4 w-4" strokeWidth={2} />
         </button>

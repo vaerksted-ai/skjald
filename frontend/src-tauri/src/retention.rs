@@ -175,7 +175,7 @@ pub(crate) fn inside_roots(folder: &Path, roots: &[PathBuf]) -> bool {
 /// metadata files, checkpoints), then the folder if nothing else is left. Never
 /// a blind recursive delete of a path read from the database, and nothing
 /// outside the recordings folders.
-fn remove_session_files(folder: &Path, roots: &[PathBuf]) {
+pub(crate) fn remove_session_files(folder: &Path, roots: &[PathBuf]) {
     if !inside_roots(folder, roots) {
         log::warn!("retention: not touching {:?}, outside the recordings folders", folder);
         return;

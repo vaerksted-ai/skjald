@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { deviceWordNow } from '@/hooks/usePlatform';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
@@ -11,7 +12,9 @@ import {
   CLOUD_NOT_AVAILABLE_NOTE,
   cancelAction,
   capCopy,
-  cloudOfferLine,
+  CLOUD_CANCEL_NOTE,
+  CLOUD_POINTS,
+  cloudFreeNote,
   planCards,
   renewalLine,
   restoreNotice,
@@ -20,28 +23,21 @@ import {
 } from '../plan';
 
 /**
- * Settings > Plan. Everything is free on the device: unlimited recording,
- * transcription, outcomes, Ask and export, no account. Nothing here ever gates
- * a local feature.
+ * Settings > Skjald Cloud (prototype `cloud`), behind `ENABLE_SKJALD_CLOUD`. Everything is free
+ * on the device: unlimited recording, transcription, outcomes, Ask and export, no account.
+ * Nothing here ever gates a local feature. There is NO backend: sync, the larger model and
+ * word metering do not exist, so the page says so wherever it sells them
+ * (`CLOUD_NOT_AVAILABLE_NOTE`) and the flag stays off until they do.
  *
- * Design rows (prototype `plan`):
- * - Free: "Your plan" card with one ValueRow, Free / "Current plan".
- * - Skjald Cloud, behind `ENABLE_SKJALD_CLOUD` (a preview against a local
- *   stand-in: Skjald Cloud has no backend):
- *   - Free also shows "Skjald Cloud · optional" ("For when one device is not
- *     enough. Everything above stays free either way."): the two features, then
- *     "39 kr a month" with "Try Skjald Cloud", which opens the paywall.
- *   - On Cloud: "Your plan" (Skjald Cloud, "39 kr a month · renews 1 August",
- *     "Cancel plan"), "This month" (Words used MeterRow), "Use the cloud for"
- *     (Sync between devices, The larger model) and "At the limit" ("Stop at
- *     100 000 words", on by default).
- * - Through the App Store (iPhone and iPad; the price is the store's, never a
- *   hard-coded one): "Your plan" also has "Restore purchases" (App Review
- *   requires it), "Cancel plan" opens Apple's subscription management, and
- *   there is no meter and no "At the limit" card, because nothing measures
- *   words. One line says sync and the larger model are not available yet.
+ * - Not on Cloud: the offer, as the prototype has it. One price, four points, what stays free,
+ *   "Start Skjald Cloud" (opens the paywall) and "Cancel any time."
+ * - On Cloud: "Your plan" ("39 kr a month · renews 1 August", Cancel plan), then, where words
+ *   are measured, "This month" (Words used), "Use the cloud for" and "At the limit".
+ * - Through the App Store (iPhone and iPad; the price is the store's, never a hard-coded one):
+ *   "Restore purchases" (App Review requires it), "Cancel plan" opens Apple's subscription
+ *   management, and there is no meter, because nothing measures words.
  */
-export function PlanPage() {
+export function CloudPage() {
   const { device } = useSettingsNav();
   const { plan, billing, price, cancelCloud, restorePurchases, setFeature, setCapAtLimit } = usePlan();
   const paywall = usePaywall();
@@ -49,6 +45,7 @@ export function PlanPage() {
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
   const deviceName = settingsDeviceName(device);
+  const deviceWord = deviceWordNow();
   const cards = planCards(SETTINGS_FLAGS, plan);
   const appStore = billing === 'app-store';
 
@@ -103,29 +100,44 @@ export function PlanPage() {
             {restoreRow}
           </SettingsCard>
         );
-      case 'cloud-offer': {
-        const offer = cloudOfferLine(price);
+      case 'cloud-offer':
         return (
-          <SettingsCard
-            key={id}
-            title="Skjald Cloud · optional"
-            description="For when one device is not enough. Everything above stays free either way."
-          >
-            <SettingsRow
-              title="Sync between iPhone, iPad and Mac"
-              description="Transcripts and outcomes, encrypted and stored in the EU. Audio stays on the device."
-            />
-            <SettingsRow title="A larger model for hard audio" description="Better with crosstalk, accents and noisy rooms." />
-            {appStore && <SettingsRow description={CLOUD_NOT_AVAILABLE_NOTE} />}
-            <ButtonRow
-              title={offer.title}
-              description={offer.description}
-              actionLabel="Try Skjald Cloud"
-              onAction={() => paywall.open('plan')}
-            />
-          </SettingsCard>
+          <div key={id}>
+            <p className="font-sans text-[30px] font-bold leading-[1.05] tracking-[-0.035em] text-fg [text-wrap:pretty]">
+              One plan. Add it when one device is not enough.
+            </p>
+            <div className="mt-[18px] flex items-baseline gap-2">
+              {price ? (
+                <>
+                  <span className="bg-sunset bg-clip-text text-[44px] font-bold tracking-[-0.04em] text-transparent">{price}</span>
+                  <span className="text-[15px] text-ink-muted">a month</span>
+                </>
+              ) : (
+                <span className="text-[15px] text-ink-muted">Price not available</span>
+              )}
+            </div>
+            <ul className="mt-[22px] divide-y divide-rule border-y border-rule">
+              {CLOUD_POINTS.map((point) => (
+                <li key={point} className="flex items-baseline gap-3 py-[13px] text-[15.5px] leading-[1.45] text-fg">
+                  <span aria-hidden className="relative -top-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="glass mt-[22px] !rounded-[16px] px-4 py-3.5 text-[13.5px] leading-[1.5] text-ink-muted [text-wrap:pretty]">
+              {cloudFreeNote(deviceWord)}
+            </p>
+            {appStore && <p className="mt-3 text-[13px] leading-[1.5] text-pink">{CLOUD_NOT_AVAILABLE_NOTE}</p>}
+            <button
+              type="button"
+              onClick={() => paywall.open('plan')}
+              className="press mt-[22px] h-14 w-full rounded-full bg-sunset text-[16px] font-semibold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              Start Skjald Cloud
+            </button>
+            <p className="mt-3 text-center text-[13px] leading-[1.5] text-dim">{CLOUD_CANCEL_NOTE}</p>
+          </div>
         );
-      }
       case 'this-month': {
         if (plan?.plan !== 'cloud') return null;
         if (plan.wordsUsedThisCycle === null) return null;

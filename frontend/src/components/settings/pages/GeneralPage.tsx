@@ -8,12 +8,15 @@ import {
   isEnabled as isAutostartEnabled,
 } from '@tauri-apps/plugin-autostart';
 import { toast } from 'sonner';
+import { useTheme } from '@/components/ThemeProvider';
 import { useConfig } from '@/contexts/ConfigContext';
 import { usePlatform } from '@/hooks/usePlatform';
 import Analytics from '@/lib/analytics';
-import { SettingsCard, SwitchRow } from '../rows';
+import type { ThemePreference } from '@/lib/theme';
+import { SegmentedControl, SettingsCard, SettingsNote, SwitchRow } from '../rows';
 import { settingsDeviceName, settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
+import { useAnnounce } from '../useAnnounce';
 
 interface AppPreferences {
   launch_at_startup: boolean;
@@ -28,32 +31,146 @@ function failed(what: string, error: unknown) {
   toast.error(`Could not change ${what}`, { description: error instanceof Error ? error.message : String(error) });
 }
 
+const APPEARANCE: readonly { value: ThemePreference; label: string }[] = [
+  { value: 'system', label: 'System' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
+];
+
 /**
- * Settings > General.
- *
- * - "Notifications": "Offer to record when a meeting starts" is one switch over two signals
- *   (calendar-time reminders and in-app detection of Zoom, Meet and Teams windows) that both
- *   end in a one-click Record notification; it sets both together. "Tell me when an outcome is
- *   ready" is the notification's own preference (`show_transcription_complete`, which the core
- *   also applies to the outcome-ready notification).
- * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
- *   The design's "Record from anywhere" and "Menu bar" rows have no setting in the core (no
- *   global record shortcut exists, and the menu bar icon is always on), so they are not shown.
- * - "On this <device>", desktop only: "Show in Dock" / "Show in taskbar", the existing
- *   preference, which the design does not place.
+ * The Announce switch, the same one the list's row has. Both are `useAnnounce`, so turning it
+ * off in one shows in the other.
  */
-export function GeneralPage() {
+export function AnnounceRow() {
+  const { announce, setAnnounce } = useAnnounce();
+  return (
+    <SwitchRow
+      title="Announce before recording"
+      description="Shows the announcement to read out to the room before Record starts."
+      checked={announce ?? true}
+      onCheckedChange={(next) => void setAnnounce(next)}
+      disabled={announce === null}
+    />
+  );
+}
+
+/**
+ * Appearance and the two reminders: what README calls "General" besides Announce. On the phone
+ * they sit under the list; on iPad and Mac they are the General page. No page of their own
+ * beyond that: Settings stays one level.
+ *
+ * - "Appearance": System follows the device; Dark and Light pin it (`useTheme`, saved in the
+ *   core's `theme` preference).
+ * - "Reminders": "Meeting starting" is one switch over two signals (calendar-time reminders and
+ *   in-app detection of Zoom, Meet and Teams windows) that both end in a one-tap Record
+ *   notification; it sets both together. "Outcome ready" is the notification's own preference
+ *   (`show_transcription_complete`, which the core also applies to the outcome-ready
+ *   notification). On iOS both are local notifications, scheduled while the app is in front.
+ */
+export function GeneralCards() {
   const { device } = useSettingsNav();
-  const platform = usePlatform();
+  const { preference, setPreference } = useTheme();
   const { notificationSettings, loadPreferences, updateNotificationSettings } = useConfig();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
-  const [launchAtStartup, setLaunchAtStartup] = useState<boolean | null>(null);
-  const autostart = settingsFeature('autostart', device);
   const deviceName = settingsDeviceName(device);
 
   useEffect(() => {
     void loadPreferences();
   }, [loadPreferences]);
+
+  useEffect(() => {
+    let cancelled = false;
+    invoke<AppPreferences>('get_app_preferences')
+      .then((prefs) => !cancelled && setAppPreferences(prefs))
+      .catch((error) => console.error('Failed to load app preferences:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const changeMeetingStarting = useCallback(
+    async (checked: boolean) => {
+      if (!notificationSettings || !appPreferences) return;
+      const previous = appPreferences;
+      setAppPreferences({ ...appPreferences, auto_detect_meetings: checked });
+      try {
+        await Promise.all([
+          updateNotificationSettings({
+            ...notificationSettings,
+            notification_preferences: { ...notificationSettings.notification_preferences, show_meeting_reminders: checked },
+          }),
+          invoke('set_auto_detect_meetings', { enabled: checked }),
+        ]);
+        Analytics.trackSettingsChanged('meeting_reminders', checked.toString()).catch(() => {});
+      } catch (error) {
+        setAppPreferences(previous);
+        failed('the reminder', error);
+      }
+    },
+    [notificationSettings, appPreferences, updateNotificationSettings],
+  );
+
+  const changeOutcomeReady = useCallback(
+    async (checked: boolean) => {
+      if (!notificationSettings) return;
+      try {
+        await updateNotificationSettings({
+          ...notificationSettings,
+          notification_preferences: { ...notificationSettings.notification_preferences, show_transcription_complete: checked },
+        });
+        Analytics.trackSettingsChanged('outcome_ready_notification', checked.toString()).catch(() => {});
+      } catch (error) {
+        failed('the outcome notification', error);
+      }
+    },
+    [notificationSettings, updateNotificationSettings],
+  );
+
+  return (
+    <>
+      <SettingsCard title="Appearance">
+        <div className="py-[15px]">
+          <SegmentedControl label="Appearance" options={APPEARANCE} value={preference} onValueChange={setPreference} />
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title="Reminders">
+        <SwitchRow
+          title="Meeting starting"
+          description={`A prompt to record when a calendar event or a call is about to start. Detection stays on this ${deviceName}.`}
+          checked={
+            (notificationSettings?.notification_preferences.show_meeting_reminders ?? false) ||
+            (appPreferences?.auto_detect_meetings ?? false)
+          }
+          onCheckedChange={changeMeetingStarting}
+          disabled={!notificationSettings || !appPreferences}
+        />
+        <SwitchRow
+          title="Outcome ready"
+          description="Tells you when an outcome is written up, and whether it was sent anywhere."
+          checked={notificationSettings?.notification_preferences.show_transcription_complete ?? false}
+          onCheckedChange={changeOutcomeReady}
+          disabled={!notificationSettings}
+        />
+      </SettingsCard>
+    </>
+  );
+}
+
+/**
+ * Settings > General (the Announce row's page): the Announce switch with its full description,
+ * Appearance, Reminders, and on desktop what starts and shows Skjald.
+ *
+ * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
+ * - "On this <device>", desktop only: "Show in Dock" / "Show in taskbar".
+ */
+export function GeneralPage() {
+  const { device } = useSettingsNav();
+  const platform = usePlatform();
+  const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
+  const [launchAtStartup, setLaunchAtStartup] = useState<boolean | null>(null);
+  const autostart = settingsFeature('autostart', device);
+  const deviceName = settingsDeviceName(device);
 
   // The stored "launch at startup" is only a copy: the user can change the login item in the
   // OS, so the switch shows the OS's answer and the stored copy is brought in line with it.
@@ -81,44 +198,6 @@ export function GeneralPage() {
       cancelled = true;
     };
   }, [autostart]);
-
-  const changeOffer = useCallback(
-    async (checked: boolean) => {
-      if (!notificationSettings || !appPreferences) return;
-      const previous = appPreferences;
-      setAppPreferences({ ...appPreferences, auto_detect_meetings: checked });
-      try {
-        await Promise.all([
-          updateNotificationSettings({
-            ...notificationSettings,
-            notification_preferences: { ...notificationSettings.notification_preferences, show_meeting_reminders: checked },
-          }),
-          invoke('set_auto_detect_meetings', { enabled: checked }),
-        ]);
-        Analytics.trackSettingsChanged('meeting_reminders', checked.toString()).catch(() => {});
-      } catch (error) {
-        setAppPreferences(previous);
-        failed('the offer to record', error);
-      }
-    },
-    [notificationSettings, appPreferences, updateNotificationSettings],
-  );
-
-  const changeOutcomeReady = useCallback(
-    async (checked: boolean) => {
-      if (!notificationSettings) return;
-      try {
-        await updateNotificationSettings({
-          ...notificationSettings,
-          notification_preferences: { ...notificationSettings.notification_preferences, show_transcription_complete: checked },
-        });
-        Analytics.trackSettingsChanged('outcome_ready_notification', checked.toString()).catch(() => {});
-      } catch (error) {
-        failed('the outcome notification', error);
-      }
-    },
-    [notificationSettings, updateNotificationSettings],
-  );
 
   const changeLaunchAtStartup = async (checked: boolean) => {
     const previous = launchAtStartup;
@@ -154,25 +233,12 @@ export function GeneralPage() {
   const mac = platform === 'macos';
   return (
     <>
-      <SettingsCard title="Notifications">
-        <SwitchRow
-          title="Offer to record when a meeting starts"
-          description={`Zoom, Meet, Teams or a calendar event. Detection stays on this ${deviceName}.`}
-          checked={
-            (notificationSettings?.notification_preferences.show_meeting_reminders ?? false) ||
-            (appPreferences?.auto_detect_meetings ?? false)
-          }
-          onCheckedChange={changeOffer}
-          disabled={!notificationSettings || !appPreferences}
-        />
-        <SwitchRow
-          title="Tell me when an outcome is ready"
-          description="Includes whether it was sent anywhere."
-          checked={notificationSettings?.notification_preferences.show_transcription_complete ?? false}
-          onCheckedChange={changeOutcomeReady}
-          disabled={!notificationSettings}
-        />
+      <SettingsCard>
+        <AnnounceRow />
       </SettingsCard>
+      <SettingsNote className="-mt-3 mb-6">Off, Record starts at once and no announcement is shown.</SettingsNote>
+
+      <GeneralCards />
 
       {autostart && (
         <SettingsCard title="Start faster">

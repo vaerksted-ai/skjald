@@ -5,9 +5,7 @@ import {
   normalizeTerm,
   sameTerm,
   sortTerms,
-  termDescription,
   withTerm,
-  wordsKeptTitle,
 } from '../../src/components/settings/vocabulary';
 
 const entry = (id: string, term: string) => ({ id, term });
@@ -61,19 +59,5 @@ describe('withTerm', () => {
   test('a rename keeps one entry under its new spelling', () => {
     const next = withTerm([entry('1', 'Bergman'), entry('2', 'Maskin')], entry('1', 'Bergmann'));
     expect(next.map((t) => t.term)).toEqual(['Bergmann', 'Maskin']);
-  });
-});
-
-describe('copy', () => {
-  test('counts the words kept', () => {
-    expect(wordsKeptTitle(6)).toBe('6 words kept');
-    expect(wordsKeptTitle(1)).toBe('1 word kept');
-    expect(wordsKeptTitle(0)).toBe('No words kept');
-  });
-
-  test('says what a word was heard as, only when known', () => {
-    expect(termDescription({ misheard: 'Bergmann' })).toBe('Heard as “Bergmann”');
-    expect(termDescription({ misheard: ' ' })).toBeUndefined();
-    expect(termDescription({ misheard: null })).toBeUndefined();
   });
 });

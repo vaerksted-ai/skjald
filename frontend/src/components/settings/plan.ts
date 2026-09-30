@@ -2,7 +2,7 @@ import type { BillingKind, CloudFeature, CloudOffer, PlanKind, PlanState, StartO
 import type { SettingsFlags } from './model';
 
 /**
- * Settings > Plan on Skjald Cloud: the numbers, the wording and the small
+ * Settings > Skjald Cloud: the numbers, the wording and the small
  * calculations, pure so they can be tested without a DOM. The copy is the
  * prototype's (`plan`, `paywall`, `CLOUD`); nothing here talks to a service.
  */
@@ -29,11 +29,6 @@ const GROUP_SEPARATOR = ' ';
 /** "42 000", "100 000": thousands grouped with a narrow no-break space (the prototype's `num`). */
 export function formatWords(words: number): string {
   return String(Math.max(0, Math.round(words))).replace(/\B(?=(\d{3})+(?!\d))/g, GROUP_SEPARATOR);
-}
-
-/** "14k", "100k": the Plan row's live description. */
-export function formatWordsShort(words: number): string {
-  return `${Math.round(words / 1000)}k`;
 }
 
 /** "39 kr", "0,50 kr": whole amounts bare, the rest with two decimals and the Danish comma. */
@@ -89,17 +84,6 @@ export function nextCycleStart(from: Date): string {
   return `${next.getFullYear()}-${month}-01`;
 }
 
-/**
- * The Plan row's live description in the settings list. Prototype: "Free · on
- * this iPad", and on Cloud "Skjald Cloud · 14k of 100k words".
- */
-export function planDescription(plan: PlanState | null, deviceName: string): string {
-  if (plan?.plan !== 'cloud') return `Free · on this ${deviceName}`;
-  // Nothing measures the words on the App Store service: no count, not "0k".
-  if (plan.wordsUsedThisCycle === null) return 'Skjald Cloud';
-  return `Skjald Cloud · ${formatWordsShort(plan.wordsUsedThisCycle)} of ${formatWordsShort(CLOUD_WORDS_INCLUDED)} words`;
-}
-
 export type PlanCardId = 'your-plan' | 'cloud-offer' | 'this-month' | 'use-the-cloud' | 'at-the-limit';
 
 /**
@@ -113,7 +97,7 @@ export type PlanCardId = 'your-plan' | 'cloud-offer' | 'this-month' | 'use-the-c
 export function planCards(flags: Pick<SettingsFlags, 'skjaldCloud'>, plan: PlanState | null): PlanCardId[] {
   if (!flags.skjaldCloud) return ['your-plan'];
   if (plan === null) return [];
-  if (plan.plan !== 'cloud') return ['your-plan', 'cloud-offer'];
+  if (plan.plan !== 'cloud') return ['cloud-offer', 'your-plan'];
   return plan.wordsUsedThisCycle === null
     ? ['your-plan', 'use-the-cloud']
     : ['your-plan', 'this-month', 'use-the-cloud', 'at-the-limit'];
@@ -188,13 +172,21 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
   return `${pricePerMonth(price)}${day ? ` · renews ${day}` : ''}`;
 }
 
-/** The offer row on the Free page: its title and note. */
-export function cloudOfferLine(price: string | null): { title: string; description: string } {
-  return {
-    title: pricePerMonth(price),
-    description: `${formatWords(CLOUD_WORDS_INCLUDED)} words included, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours of meetings. Cancel any time.`,
-  };
+/** The four points of the offer (prototype `cloudPoints`), as the page and the paywall list them. */
+export const CLOUD_POINTS: readonly string[] = [
+  'Sync outcomes and transcripts between iPhone, iPad and Mac',
+  'A larger model for hard audio',
+  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
+  'Cancel any time, nothing lost',
+];
+
+/** What stays free, said under the points; names the device ("phone", "iPad", "Mac"). */
+export function cloudFreeNote(deviceWord: string): string {
+  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio never leaves.`;
 }
+
+/** Under the Start button. */
+export const CLOUD_CANCEL_NOTE = 'Cancel any time. You are back on Free with nothing lost.';
 
 /** The paywall's small heading (prototype `paywallEyebrow`). */
 export function paywallEyebrow(source: PaywallSource): string {

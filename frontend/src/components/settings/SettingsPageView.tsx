@@ -1,31 +1,25 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { ConnectionsPage } from './pages/ConnectionsPage';
+import { CalendarSettings } from '@/components/CalendarSettings';
+import { CloudPage } from './pages/CloudPage';
+import { DestinationsPage } from './pages/DestinationsPage';
 import { DeveloperPage } from './pages/DeveloperPage';
 import { ErasePage } from './pages/ErasePage';
 import { GeneralPage } from './pages/GeneralPage';
-import { ModelsPage } from './pages/ModelsPage';
-import { PlanPage } from './pages/PlanPage';
+import { LanguagePage } from './pages/LanguagePage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { ProcessingRecordPage } from './pages/ProcessingRecordPage';
-import { RecordingPage } from './pages/RecordingPage';
-import { TranscriptionPage } from './pages/TranscriptionPage';
-import { VocabularyPage } from './pages/VocabularyPage';
-import { WebhooksPage } from './pages/WebhooksPage';
 import { SettingsPage } from './rows';
-import { settingsLabel, type SettingsKey } from './model';
+import { settingsTitle, type SettingsKey } from './model';
 
 const PAGES: Record<SettingsKey, ComponentType> = {
-  plan: PlanPage,
+  language: LanguagePage,
+  destinations: DestinationsPage,
+  calendar: CalendarSettings,
   general: GeneralPage,
-  recording: RecordingPage,
-  transcription: TranscriptionPage,
-  connections: ConnectionsPage,
   privacy: PrivacyPage,
-  vocabulary: VocabularyPage,
-  models: ModelsPage,
-  webhooks: WebhooksPage,
+  cloud: CloudPage,
   developer: DeveloperPage,
   erase: ErasePage,
   record: ProcessingRecordPage,
@@ -35,7 +29,7 @@ const PAGES: Record<SettingsKey, ComponentType> = {
 export function SettingsPageView({ page }: { page: SettingsKey }) {
   const Page = PAGES[page];
   return (
-    <SettingsPage title={settingsLabel(page)}>
+    <SettingsPage title={settingsTitle(page)}>
       <Page />
     </SettingsPage>
   );

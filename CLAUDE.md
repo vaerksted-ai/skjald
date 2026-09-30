@@ -359,11 +359,18 @@ and screenshots on exact values). What to know before extending it:
   <= 10%) and the existing interruption kinds. `api_get_processing_info` reports
   `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
   only the missing audio and never touches existing lines or corrections.
-- **Settings** (`components/settings/`): one model (`model.ts`) and one set of row primitives
-  (`rows.tsx`) for every device; iPad/Mac render nav + pane, iPhone renders list -> page. Platform
-  differences are data (`settingsFeature`). Flags in `model.ts`: `ENABLE_SKJALD_CLOUD` (off),
-  `ENABLE_PRIVACY_TOOLS` (on). **Call audio on Mac is gated by macOS "System Audio Recording"
-  (a Core Audio process tap), not Screen Recording** as the design says;
+- **Settings** (`components/settings/`, v5): ONE level, six rows on every device: Language,
+  Where outcomes go, Calendar, Announce before recording (a switch; its page "General" also holds
+  Appearance and the two reminders), Privacy and Skjald Cloud (only while `ENABLE_SKJALD_CLOUD`).
+  Desktop adds a "Developer" row (models, audio devices, dictation, local API, raw webhooks); iPhone
+  and iPad have no model pickers. `model.ts` is the model, `rows.tsx` the flat row primitives;
+  iPhone renders a glass sheet -> page, iPad/Mac nav + pane. The footer promise ("Audio never
+  leaves the phone...") is shown only when the processing record says the outcome model is on the
+  device. Transcription language is auto only (the Language page resets an old default to auto).
+  `api_delete_everything` (`privacy/wipe.rs`) needs the typed phrase, keeps sessions on legal hold
+  and reports them. **Call audio on Mac is gated by macOS "System Audio Recording"
+  (a Core Audio process tap), not Screen Recording** as the design says, and is asked on the first
+  Record (sidebar permission card), not in onboarding;
   `api_get_call_audio_permission` reads it through a private TCC call (a risk for App Store
   distribution of a Mac build; the current Mac builds are ad-hoc DMGs).
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
@@ -833,7 +840,6 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
 
 **Developer Tools**:
 - Open DevTools: `Cmd+Shift+I` (macOS) or `Ctrl+Shift+I` (Windows)
-- Console Toggle: Built into app UI (console icon)
 - View Rust logs: Check terminal output
 
 ### Audio Pipeline Debugging

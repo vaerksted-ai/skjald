@@ -1,55 +1,101 @@
 'use client';
 
-import { ButtonRow, SettingsCard } from '../rows';
-import { FileLocationRow } from '../rows/FileLocationRow';
-import { UsageDataRow } from '../rows/UsageDataRow';
-import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
+import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { deviceWordNow } from '@/hooks/usePlatform';
+import { privacyService, type ProcessingRecord } from '@/services/privacyService';
+import { cn } from '@/lib/utils';
+import { DeleteEverythingDialog } from '../DeleteEverythingDialog';
+import { SETTINGS_FLAGS } from '../model';
 import { useSettingsNav } from '../nav';
+import { privacyStatusLine } from '../privacy';
+import type { StorageView } from '../retention';
+import { SettingsCard, ValueRow } from '../rows';
+import { UsageDataRow } from '../rows/UsageDataRow';
 import { RetentionCards } from './RetentionCards';
 
 /**
- * Settings > Privacy & data. Opens "Someone asked to be removed" (`ErasePage`) and "Processing
- * record" (`ProcessingRecordPage`) while `ENABLE_PRIVACY_TOOLS` is on.
- *
- * Design rows (prototype `privacy`):
- * - "Keep & delete" ("Skjald forgets on the schedule you set."): ChipsRow "Delete audio after" and
- *   "Delete text after" (7 days, 30 days, 90 days, Keep), ValueRow "Next" (what goes on which day).
- *   Also here, from the pre-v4 Storage card, which the design does not place: SwitchRow "Delete
- *   audio after the outcome" and the storage usage with "Free up". (RetentionCards)
- * - "On hold · never auto-deleted" ("A hold survives the schedule, a wipe and a restore. Use it
- *   when a session is evidence."): one ButtonRow per session ("Held since ..." / "Follows the
- *   schedule", Lift hold / Hold). (RetentionCards)
- * - "Requests and records": ButtonRow "Someone asked to be removed" (Start) opens `erase`;
- *   ButtonRow "Processing record" (Open) opens `record`. Rendered only while the flag is on.
- * - "On this <device>": PathRow "Where files live" (Open / Show in Finder); SwitchRow "Share
- *   anonymous usage data" ("Never audio, transcripts, outcomes or file names."). (FileLocationRow,
- *   UsageDataRow)
+ * The card at the top (prototype: a glass card, a dot and one sentence). The dot is cyan while
+ * nothing leaves on its own and pink when the record says the transcript or the audio goes to a
+ * service. The sentence is `privacyStatusLine`, from the device's own counts and the processing
+ * record, never from a fixed promise.
+ */
+function StatusCard() {
+  const [storage, setStorage] = useState<StorageView | null>(null);
+  const [record, setRecord] = useState<ProcessingRecord | null>(null);
+  const deviceWord = deviceWordNow();
+
+  useEffect(() => {
+    invoke<StorageView>('api_get_storage').then(setStorage).catch(console.error);
+    privacyService.getProcessingRecord().then(setRecord).catch(console.error);
+  }, []);
+
+  if (!storage) return null;
+  const { text, leaves } = privacyStatusLine({
+    sessions: storage.sessions,
+    audioBytes: storage.audioBytes,
+    record,
+    deviceWord,
+  });
+  return (
+    <div className="glass mb-6 flex items-start gap-3 !rounded-[18px] px-[18px] py-4">
+      <span
+        aria-hidden
+        className={cn(
+          'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+          leaves ? 'bg-pink shadow-[0_0_10px_rgb(var(--pink))]' : 'bg-cyan shadow-[0_0_10px_rgb(var(--cyan))]',
+        )}
+      />
+      <p className="text-[14.5px] leading-[1.5] text-fg [text-wrap:pretty]">{text}</p>
+    </div>
+  );
+}
+
+/**
+ * Settings > Privacy (prototype `privacy`): the status card; how long recordings are kept (a
+ * segmented control, audio only: transcripts and outcomes stay); "Someone asked to be removed"
+ * and "Processing record", which open their own pages while `ENABLE_PRIVACY_TOOLS` is on;
+ * "Delete everything" in pink, behind a typed confirmation; and, from the analytics consent, one
+ * switch. Legal holds and the storage rows sit under the retention control.
  */
 export function PrivacyPage() {
-  const { device, open } = useSettingsNav();
+  const { open } = useSettingsNav();
+  const [deleting, setDeleting] = useState(false);
+
+  const rows = (
+    <SettingsCard className="mt-2">
+      {SETTINGS_FLAGS.privacyTools && (
+        <>
+          <ValueRow
+            title="Someone asked to be removed"
+            description="Take a person out of every meeting"
+            onPress={() => open('erase')}
+          />
+          <ValueRow
+            title="Processing record"
+            description="What was recorded, when, who was told"
+            onPress={() => open('record')}
+          />
+        </>
+      )}
+      <button
+        type="button"
+        onClick={() => setDeleting(true)}
+        className="flex min-h-11 w-full items-center py-[15px] text-left text-row-title text-pink transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Delete everything
+      </button>
+    </SettingsCard>
+  );
+
   return (
     <>
-      <RetentionCards />
-      {SETTINGS_FLAGS.privacyTools && (
-        <SettingsCard title="Requests and records">
-          <ButtonRow
-            title="Someone asked to be removed"
-            description="Replace their name, remove their lines, or delete sessions."
-            actionLabel="Start"
-            onAction={() => open('erase')}
-          />
-          <ButtonRow
-            title="Processing record"
-            description="Who processes what, for a DPO or a procurement form."
-            actionLabel="Open"
-            onAction={() => open('record')}
-          />
-        </SettingsCard>
-      )}
-      <SettingsCard title={`On this ${settingsDeviceName(device)}`}>
-        <FileLocationRow />
+      <StatusCard />
+      <RetentionCards after={rows} />
+      <SettingsCard title="Usage data">
         <UsageDataRow />
       </SettingsCard>
+      <DeleteEverythingDialog open={deleting} onOpenChange={setDeleting} />
     </>
   );
 }

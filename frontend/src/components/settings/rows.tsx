@@ -3,26 +3,27 @@
 import React, { useId } from 'react';
 import * as ProgressPrimitive from '@radix-ui/react-progress';
 import { RadioGroup } from 'radix-ui';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { meterIsNearLimit } from './model';
 
 /**
- * Settings row primitives (design handoff v4, "Settings row types": switch,
- * chips, value, text input, button, path and meter). One set for iPhone, iPad
- * and Mac. Every interactive control has a 44 px hit area, drawn with an
- * invisible ::before/::after so the look stays the prototype's.
+ * Settings row primitives (design handoff v5, "More screens": switch, radio, segmented,
+ * chips, value, text input, button, path and meter). One set for iPhone, iPad and Mac.
+ * Every interactive control has a 44 px hit area, drawn with an invisible ::before/::after
+ * so the look stays the prototype's.
  *
- * Composition: a `SettingsCard` (eyebrow, optional description, rounded card)
- * holds rows; rows are separated by the card, so rows never draw their own
- * borders.
+ * Composition: text is flat on the ground (README section 1). A `SettingsCard` is a pink
+ * mono eyebrow over a list of rows between hairline rules; the card draws the rules, so
+ * rows never draw their own borders. Glass appears only on the things that float: buttons,
+ * the segmented control and the status card.
  */
 
 /** Mono eyebrow over a card or a list (prototype: 10.5, 0.14em, ink-muted). */
 export function SettingsEyebrow({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('px-0.5 pb-2 font-mono text-eyebrow uppercase text-ink-muted', className)}>{children}</div>
+    <div className={cn('pb-1.5 pt-1 font-mono text-eyebrow uppercase text-pink', className)}>{children}</div>
   );
 }
 
@@ -42,20 +43,20 @@ export function SettingsCard({
   className?: string;
 }) {
   return (
-    <section className={cn('mb-7', className)}>
+    <section className={cn('mb-6', className)}>
       {title && <SettingsEyebrow>{title}</SettingsEyebrow>}
       {description && (
-        <p className="px-0.5 pb-2.5 text-[13px] leading-[1.5] text-ink-secondary [text-wrap:pretty]">{description}</p>
+        <p className="pb-2.5 text-[13px] leading-[1.5] text-dim [text-wrap:pretty]">{description}</p>
       )}
-      <div className="divide-y divide-ink/10 overflow-hidden rounded-card border-[0.5px] border-ink/[0.14] bg-surface/[0.62] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+      <div className="divide-y divide-rule border-y border-rule">
         {children}
       </div>
     </section>
   );
 }
 
-const ROW_TITLE = 'text-row-title-sm text-ink';
-const ROW_DESCRIPTION = 'mt-[3px] text-[12.5px] leading-[1.45] text-ink-secondary [text-wrap:pretty]';
+const ROW_TITLE = 'text-row-title text-fg';
+const ROW_DESCRIPTION = 'mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]';
 
 export interface SettingsRowProps {
   title?: React.ReactNode;
@@ -70,7 +71,7 @@ export interface SettingsRowProps {
   className?: string;
 }
 
-/** The base row: padding 14px 16px, title 14.5/600, description 12.5. */
+/** The base row: padding 15px 0, title 16/600, description 13 in muted. */
 export function SettingsRow({
   title,
   description,
@@ -81,7 +82,7 @@ export function SettingsRow({
   className,
 }: SettingsRowProps) {
   return (
-    <div className={cn('flex min-h-11 flex-wrap items-start gap-x-4 gap-y-2.5 px-4 py-3.5', className)}>
+    <div className={cn('flex min-h-11 flex-wrap items-start gap-x-4 gap-y-2.5 py-[15px]', className)}>
       <div className="min-w-0 flex-1 basis-[140px]">
         {title && (
           <div id={titleId} className={ROW_TITLE}>
@@ -124,7 +125,7 @@ export function SwitchRow({
   const id = useId();
   const descriptionId = `${id}-d`;
   return (
-    <div className={cn('flex min-h-11 items-start gap-4 px-4 py-3.5', className)}>
+    <div className={cn('flex min-h-11 items-start gap-4 py-[15px]', className)}>
       <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
         <span className={cn('block', ROW_TITLE)}>{title}</span>
         {description && (
@@ -194,10 +195,10 @@ export function ChipsRow({
             key={option.value}
             value={option.value}
             className={cn(
-              'press relative rounded-full border-[1.5px] px-3 py-1.5 text-[13px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[7px] before:content-[""]',
+              'press relative rounded-full border-[0.5px] px-3.5 py-2 text-[14px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[7px] before:content-[""]',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-              'border-hairline text-ink-secondary hover:border-ink-muted',
-              'data-[state=checked]:border-accent data-[state=checked]:bg-accent-soft data-[state=checked]:text-ink',
+              'border-glass-edge bg-glass text-ink-secondary hover:border-ink-muted',
+              'data-[state=checked]:border-pink data-[state=checked]:bg-pink/10 data-[state=checked]:text-fg',
               'disabled:pointer-events-none disabled:opacity-50',
             )}
           >
@@ -246,7 +247,7 @@ export function ValueRow({
       type="button"
       onClick={onPress}
       className={cn(
-        'flex min-h-11 w-full items-start gap-4 px-4 py-3.5 text-left transition-colors hover:bg-lift/50',
+        'flex min-h-11 w-full items-start gap-4 py-[15px] text-left transition-colors hover:text-cyan',
         className,
       )}
     >
@@ -313,7 +314,7 @@ export function InputRow({
             autoCorrect={mono ? 'off' : undefined}
             spellCheck={mono ? false : undefined}
             className={cn(
-              'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-ink/20 bg-lift/[0.85] px-[11px] text-[13.5px] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] placeholder:text-ink-muted',
+              'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[13.5px] text-fg placeholder:text-dim',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
               '[.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[16px]',
               mono && 'font-mono text-[13px]',
@@ -331,8 +332,8 @@ export function InputRow({
 }
 
 /**
- * The row action button (Edit, Manage, Remove): 0.5px border, white .7 fill,
- * radius 10, 13/600. `destructive` fills it with the signal colour.
+ * The row action button (Edit, Manage, Add): a glass pill with cyan text (README: cyan is the
+ * secondary emphasis). `destructive` is the pink fill with white text (README: pink CTA).
  */
 export function RowButton({
   children,
@@ -353,12 +354,12 @@ export function RowButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'press relative shrink-0 whitespace-nowrap rounded-[10px] px-[13px] py-[7px] text-[13px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""]',
+        'press relative shrink-0 whitespace-nowrap px-[15px] py-[8px] text-[13px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:pointer-events-none disabled:opacity-50',
         variant === 'destructive'
-          ? 'bg-signal text-paper hover:bg-signal/90'
-          : 'border-[0.5px] border-ink/20 bg-lift/70 text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-ink/40 hover:bg-paper',
+          ? 'rounded-full bg-pink text-on-sunset hover:bg-pink/90'
+          : 'glass text-cyan hover:border-cyan/60',
         className,
       )}
     >
@@ -473,7 +474,7 @@ export function MeterRow({
         className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-hairline"
       >
         <ProgressPrimitive.Indicator
-          className="h-full rounded-full bg-ink transition-[width]"
+          className="h-full rounded-full bg-sunset transition-[width]"
           style={{ width: `${clamped * 100}%` }}
         />
       </ProgressPrimitive.Root>
@@ -505,5 +506,113 @@ export function SettingsPage({ title, children }: { title: string; children: Rea
       <h1 className="sr-only">{title}</h1>
       {children}
     </div>
+  );
+}
+
+/** The serif lede at the top of a Settings page (prototype: 17 / 1.5, muted). */
+export function SettingsIntro({ children, className }: { children: React.ReactNode; className?: string }) {
+  return (
+    <p className={cn('mb-6 font-serif text-[17px] leading-[1.5] text-ink-muted [text-wrap:pretty]', className)}>
+      {children}
+    </p>
+  );
+}
+
+/** The small note under a group (13 / 1.5, dim). */
+export function SettingsNote({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <p className={cn('mt-3 text-[13px] leading-[1.5] text-dim [text-wrap:pretty]', className)}>{children}</p>;
+}
+
+/**
+ * A glass pill of options, one selected (the prototype's retention control). A radio group:
+ * arrow keys move and select. The selected option is a raised `seg-on` pill.
+ */
+export function SegmentedControl<T extends string>({
+  label,
+  options,
+  value,
+  onValueChange,
+  disabled,
+  className,
+}: {
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T | undefined;
+  onValueChange: (value: T) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <RadioGroup.Root
+      aria-label={label}
+      value={value}
+      onValueChange={(v) => onValueChange(v as T)}
+      disabled={disabled}
+      orientation="horizontal"
+      loop
+      className={cn('glass flex gap-1.5 p-[3px]', className)}
+    >
+      {options.map((option) => (
+        <RadioGroup.Item
+          key={option.value}
+          value={option.value}
+          className={cn(
+            'press relative h-9 flex-1 rounded-full text-[13px] font-semibold text-ink-muted transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'data-[state=checked]:bg-seg-on data-[state=checked]:text-fg disabled:opacity-50',
+          )}
+        >
+          {option.label}
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup.Root>
+  );
+}
+
+/**
+ * A list of choices, one selected, each a row with a pink radio on the right (prototype
+ * "Outcome written in"). A radio group, so arrow keys move and Tab enters once.
+ */
+export function RadioListRows({
+  label,
+  options,
+  value,
+  onValueChange,
+  disabled,
+}: {
+  label: string;
+  options: readonly { value: string; label: string; description?: string }[];
+  value: string | undefined;
+  onValueChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <RadioGroup.Root
+      aria-label={label}
+      value={value}
+      onValueChange={onValueChange}
+      disabled={disabled}
+      loop
+      className="divide-y divide-rule border-y border-rule"
+    >
+      {options.map((option) => (
+        <RadioGroup.Item
+          key={option.value}
+          value={option.value}
+          className="group flex min-h-11 w-full items-center gap-3.5 py-[15px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <span className="min-w-0 flex-1">
+            <span className={cn('block', ROW_TITLE)}>{option.label}</span>
+            {option.description && <span className={cn('block', ROW_DESCRIPTION)}>{option.description}</span>}
+          </span>
+          <span
+            aria-hidden
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-glass-edge text-on-sunset group-data-[state=checked]:border-pink group-data-[state=checked]:bg-pink"
+          >
+            <Check className="hidden h-[11px] w-[11px] group-data-[state=checked]:block" strokeWidth={3} />
+          </span>
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup.Root>
   );
 }

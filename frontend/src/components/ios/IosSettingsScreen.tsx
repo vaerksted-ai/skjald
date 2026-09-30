@@ -1,22 +1,45 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { DeviceKind } from '@/hooks/usePlatform';
-import { settingsGroups, settingsLabel, settingsParentOf, type SettingsKey } from '@/components/settings/model';
-import { usePlan } from '@/components/settings/plan/PlanProvider';
+import { useEffect, useRef } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
+import { GeneralCards, AnnounceRow } from '@/components/settings/pages/GeneralPage';
+import { SettingsCard, ValueRow } from '@/components/settings/rows';
+import { settingsParentOf, settingsRows, settingsTitle, type SettingsKey } from '@/components/settings/model';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsPageView } from '@/components/settings/SettingsPageView';
+import { useSettingsSummary, type SettingsSummary } from '@/components/settings/useSettingsSummary';
+import { IosSheet } from './IosSheet';
+
+/** The value at the right of a link row (`SettingsSummary` has one per row). */
+function valueOf(key: SettingsKey, summary: SettingsSummary): string {
+  switch (key) {
+    case 'language':
+      return summary.language;
+    case 'destinations':
+      return summary.destinations;
+    case 'calendar':
+      return summary.calendar;
+    case 'privacy':
+      return summary.privacy;
+    case 'cloud':
+      return summary.cloud;
+    default:
+      return '';
+  }
+}
 
 /**
- * Settings on iPhone (design handoff v4, screen 7): a list of the six groups,
- * each a label over a one-line description; a group opens its page, and a
- * sub-page goes back to its group. The same model and pages as iPad and Mac
- * (components/settings), one column. Draws its own glass back button and
- * title, so IosTopNav steps aside on these routes.
+ * Settings on iPhone (design handoff v5, "More screens"): a glass sheet with the rows of the
+ * list (Language, Where outcomes go, Calendar, Announce before recording as a switch, Privacy,
+ * Skjald Cloud while its flag is on), Appearance and Reminders under them, and the footer. A
+ * row opens its page full screen with a glass back button; Privacy opens "Remove a person" and
+ * the processing record from its own rows. The same model and pages as iPad and Mac
+ * (components/settings), one column. Draws its own back button and title, so IosTopNav steps
+ * aside on these routes.
  *
- * `page` null is the list. Back leaves Settings from the list, goes to the
- * list from a group, and to the group from a sub-page.
+ * `page` null is the sheet. Back leaves Settings from the sheet and goes to the sheet from a
+ * page, or to Privacy from one of its sub-pages.
  */
 export function IosSettingsScreen({
   page,
@@ -29,8 +52,8 @@ export function IosSettingsScreen({
   onClose: () => void;
   device: DeviceKind;
 }) {
-  const { plan } = usePlan();
-  const groups = useMemo(() => settingsGroups(device, plan), [device, plan]);
+  const summary = useSettingsSummary(page);
+  const rows = settingsRows(device);
   const root = useRef<HTMLDivElement>(null);
 
   // The shell's <main> scrolls; a new page starts at its top.
@@ -38,7 +61,41 @@ export function IosSettingsScreen({
     root.current?.closest('main')?.scrollTo({ top: 0 });
   }, [page]);
 
-  const goBack = () => (page ? onOpen(settingsParentOf(page)) : onClose());
+  if (page === null) {
+    return (
+      <div ref={root} className="fixed inset-0 z-30 bg-page">
+        <IosSheet open onClose={onClose} label="Settings">
+          <div
+            className="max-h-[calc(100dvh-96px)] overflow-y-auto overscroll-contain"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            <div className="pb-5">
+              <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
+              <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">On this {deviceWordNow()}</div>
+            </div>
+            <SettingsCard className="mb-4">
+              {rows.map((row) =>
+                row.kind === 'toggle' ? (
+                  <AnnounceRow key={row.key} />
+                ) : (
+                  <ValueRow
+                    key={row.key}
+                    title={row.label}
+                    value={valueOf(row.key, summary)}
+                    onPress={() => onOpen(row.key)}
+                  />
+                ),
+              )}
+            </SettingsCard>
+            <GeneralCards />
+            <SettingsFooter device={device} record={summary.record} className="border-t border-rule pt-4" />
+          </div>
+        </IosSheet>
+      </div>
+    );
+  }
+
+  const goBack = () => onOpen(settingsParentOf(page));
 
   return (
     <div ref={root} className="flex-1 animate-in fade-in duration-200">
@@ -46,48 +103,22 @@ export function IosSettingsScreen({
         className="scroll-edge-top sticky top-0 z-20 px-4 pb-[18px]"
         style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
       >
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={goBack}
             aria-label="Back"
-            className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-ink"
+            className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-cyan"
           >
-            <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={1.9} />
+            <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={2.2} />
           </button>
-          <h1 className="min-w-0 flex-1 truncate text-[16px] font-semibold tracking-[-0.015em] text-ink">
-            {page ? settingsLabel(page) : 'Settings'}
-          </h1>
+          <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-[-0.025em] text-fg">{settingsTitle(page)}</h1>
         </div>
       </header>
 
-      {page ? (
-        <div className="px-4 pb-10 pt-1.5">
-          <SettingsPageView page={page} />
-        </div>
-      ) : (
-        <div className="px-4 pb-10">
-          <nav aria-label="Settings">
-            {groups.map((group) => (
-              <button
-                key={group.key}
-                type="button"
-                onClick={() => onOpen(group.key)}
-                className="flex min-h-[62px] w-full items-center gap-3 border-b border-hairline px-0.5 py-3 text-left transition-colors active:bg-surface/70"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] font-semibold text-ink">{group.label}</span>
-                  <span className="mt-[3px] block text-[14px] leading-[1.4] text-ink-secondary">
-                    {group.description}
-                  </span>
-                </span>
-                <ChevronRight aria-hidden className="h-[17px] w-[17px] shrink-0 text-ink-muted" strokeWidth={2} />
-              </button>
-            ))}
-          </nav>
-          <SettingsFooter device={device} className="pt-[22px] text-[10.5px]" />
-        </div>
-      )}
+      <div className="animate-fade px-7 pb-[60px] pt-3">
+        <SettingsPageView page={page} />
+      </div>
     </div>
   );
 }

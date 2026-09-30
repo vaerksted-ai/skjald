@@ -6,9 +6,10 @@ import type {
   ErasureReceipt,
   ErasureSearch,
   ProcessingRecord,
+  WipeReport,
 } from '@/services/privacyService';
 import type { PlanState } from '@/services/planState';
-import { RETENTION_OPTIONS, plural } from './retention';
+import { RETENTION_OPTIONS, formatBytes, plural } from './retention';
 
 /**
  * Privacy & data > "Someone asked to be removed": the wording and the small calculations, pure
@@ -29,8 +30,7 @@ export const ERASE_MIN_LENGTH = 2;
 export const ERASE_HINT = 'Type a name to see where it appears.';
 export const ERASE_TOO_SHORT = 'Type at least two characters of the name.';
 export const ERASE_NO_MATCH = 'No one by that name appears.';
-export const ERASE_APPLY_TITLE = 'Apply to every match';
-export const ERASE_APPLY_NOTE = 'A receipt is saved so you can show what was done and when.';
+export const ERASE_APPLY_NOTE = 'A receipt of the request is kept, without the name, so you can show what was done and when.';
 
 /** "Bergman · 6 sessions · 41 lines · 1 voice print", or "No one by that name appears.". */
 export function searchResultLine(search: ErasureSearch): string {
@@ -38,7 +38,7 @@ export function searchResultLine(search: ErasureSearch): string {
   if (sessions === 0 && search.voicePrints === 0 && search.otherMentions === 0) return ERASE_NO_MATCH;
   return [
     search.query,
-    sessions === 0 ? 'no sessions' : plural(sessions, 'session', 'sessions'),
+    sessions === 0 ? 'no meetings' : plural(sessions, 'meeting', 'meetings'),
     plural(search.totalLines, 'line', 'lines'),
     plural(search.voicePrints, 'voice print', 'voice prints'),
     search.otherMentions > 0 ? plural(search.otherMentions, 'other record', 'other records') : null,
@@ -88,40 +88,46 @@ export interface ErasureModeOption {
 export function erasureModes(matched: number): ErasureModeOption[] {
   const sessions =
     matched === 0
-      ? 'Every session they appear in is deleted, recordings included.'
+      ? 'Every meeting they appear in is deleted, recordings included.'
       : matched === 1
-        ? 'The session they appear in is deleted, recordings included.'
-        : `All ${matched} sessions they appear in are deleted, recordings included.`;
+        ? 'The meeting they appear in is deleted, recordings included.'
+        : `All ${matched} meetings they appear in are deleted, recordings included.`;
   return [
     {
       mode: 'replace',
       label: 'Replace the name',
-      description: `Their lines stay, attributed to ${REPLACEMENT_SPEAKER}. The meeting still reads.`,
+      description: `Their lines stay, attributed to ${REPLACEMENT_SPEAKER}. The meetings still read.`,
     },
     {
       mode: 'removeLines',
       label: 'Remove their lines',
-      description: 'Everything they said leaves the transcript and the outcome is rewritten.',
+      description: 'Everything they said leaves the transcripts and the outcomes are rewritten.',
     },
-    { mode: 'deleteSessions', label: 'Remove whole sessions', description: sessions },
+    { mode: 'deleteSessions', label: 'Remove whole meetings', description: sessions },
   ];
 }
 
 /** "1 session on hold will be skipped and listed in the receipt. ...", or that nothing is on hold. */
 export function heldSentence(held: number): string {
   if (held === 0) return 'Nothing is on hold, so every match will be acted on.';
-  return `${plural(held, 'session', 'sessions')} on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.`;
+  return `${plural(held, 'meeting', 'meetings')} on hold will be skipped and listed in the receipt. A legal hold outranks a deletion request.`;
 }
 
-/** The button's label: "Replace the name", "Remove 41 lines", "Delete 5 sessions". */
+/**
+ * The button's label, with the real number (prototype `removeCta`): "Replace the name in 6
+ * meetings", "Remove their lines from 6 meetings", "Delete 6 meetings". With no meeting to act
+ * on, only a voice print or records outside meetings are left, and the label says so.
+ */
 export function applyLabel(mode: ErasureMode, counts: ErasureCounts): string {
+  if (counts.sessions === 0) return 'Clean up the other records';
+  const meetings = plural(counts.sessions, 'meeting', 'meetings');
   switch (mode) {
     case 'replace':
-      return 'Replace the name';
+      return `Replace the name in ${meetings}`;
     case 'removeLines':
-      return `Remove ${plural(counts.lines, 'line', 'lines')}`;
+      return `Remove their lines from ${meetings}`;
     case 'deleteSessions':
-      return `Delete ${plural(counts.sessions, 'session', 'sessions')}`;
+      return `Delete ${meetings}`;
   }
 }
 
@@ -146,7 +152,7 @@ function isAre(n: number): string {
 }
 
 function heldNote(held: number): string {
-  return held > 0 ? ` ${plural(held, 'session', 'sessions')} on hold ${isAre(held)} skipped.` : '';
+  return held > 0 ? ` ${plural(held, 'meeting', 'meetings')} on hold ${isAre(held)} skipped.` : '';
 }
 
 /** What goes with any mode: the voice print, and mentions outside sessions. */
@@ -156,7 +162,7 @@ function alsoNote(counts: ErasureCounts): string {
     parts.push(`${plural(counts.voicePrints, 'voice print', 'voice prints')} ${isAre(counts.voicePrints)} deleted.`);
   }
   if (counts.otherRecords > 0) {
-    parts.push(`${plural(counts.otherRecords, 'other record', 'other records')} outside sessions ${isAre(counts.otherRecords)} cleaned.`);
+    parts.push(`${plural(counts.otherRecords, 'other record', 'other records')} outside meetings ${isAre(counts.otherRecords)} cleaned.`);
   }
   return parts.map((part) => ` ${part}`).join('');
 }
@@ -167,7 +173,7 @@ function alsoNote(counts: ErasureCounts): string {
  */
 export function erasureConfirmCopy(mode: ErasureMode, name: string, counts: ErasureCounts): ErasureConfirmCopy {
   const confirmLabel = applyLabel(mode, counts);
-  const sessions = plural(counts.sessions, 'session', 'sessions');
+  const sessions = plural(counts.sessions, 'meeting', 'meetings');
   const tail = `${alsoNote(counts)}${heldNote(counts.held)} ${CANNOT_UNDO}`;
   switch (mode) {
     case 'replace':
@@ -185,7 +191,7 @@ export function erasureConfirmCopy(mode: ErasureMode, name: string, counts: Eras
     case 'deleteSessions':
       return {
         heading: `Delete ${sessions}?`,
-        body: `${counts.sessions === 1 ? 'The session' : `The ${counts.sessions} sessions`} ${name} appears in, with recordings, transcripts and outcomes, ${isAre(counts.sessions)} deleted.${tail} Anything already sent stays where it went.`,
+        body: `${counts.sessions === 1 ? 'The meeting' : `The ${counts.sessions} meetings`} ${name} appears in, with recordings, transcripts and outcomes, ${isAre(counts.sessions)} deleted.${tail} Anything already sent stays where it went.`,
         confirmLabel,
       };
   }
@@ -212,7 +218,7 @@ function sentenceCase(text: string): string {
  * Sessions acted on plus sessions skipped are the matches.
  */
 export function receiptSentence(receipt: ErasureReceipt): string {
-  const sessions = plural(receipt.sessionsActed, 'session', 'sessions');
+  const sessions = plural(receipt.sessionsActed, 'meeting', 'meetings');
   const voicePrints =
     receipt.voicePrintsDeleted === 0
       ? null
@@ -241,7 +247,7 @@ export function receiptSentence(receipt: ErasureReceipt): string {
     case 'deleteSessions':
       main =
         receipt.sessionsActed === 1
-          ? '1 session and its recording deleted'
+          ? '1 meeting and its recording deleted'
           : `${sessions} and their recordings deleted`;
       break;
   }
@@ -250,9 +256,9 @@ export function receiptSentence(receipt: ErasureReceipt): string {
     `${main}.`,
     separateVoicePrints ? `${sentenceCase(separateVoicePrints)}.` : null,
     receipt.otherRecordsScrubbed > 0
-      ? `${plural(receipt.otherRecordsScrubbed, 'other record', 'other records')} outside sessions cleaned.`
+      ? `${plural(receipt.otherRecordsScrubbed, 'other record', 'other records')} outside meetings cleaned.`
       : null,
-    skipped > 0 ? `${plural(skipped, 'session', 'sessions')} skipped — on legal hold.` : null,
+    skipped > 0 ? `${plural(skipped, 'meeting', 'meetings')} skipped — on legal hold.` : null,
     receipt.outcomesBlanked > 0
       ? `${plural(receipt.outcomesBlanked, 'outcome', 'outcomes')} could not be rewritten and ${receipt.outcomesBlanked === 1 ? 'was' : 'were'} cleared.`
       : null,
@@ -270,7 +276,7 @@ export function receiptTitle(mode: ErasureMode): string {
     case 'removeLines':
       return 'Lines removed';
     case 'deleteSessions':
-      return 'Sessions deleted';
+      return 'Meetings deleted';
   }
 }
 
@@ -579,4 +585,93 @@ export function auditTime(at: string, firstAt: string): string {
 /** "12 Aug · 14:02", under a session's title in the picker. */
 export function sessionOptionNote(startedAt: string): string {
   return format(new Date(startedAt), 'd MMM · HH:mm');
+}
+
+/**
+ * Privacy > the status card and Settings' footer: what this device does with the data, said from
+ * the processing record (`api_get_processing_record`) rather than assumed. Nothing here claims
+ * more than the record shows: a cloud transcription or outcome model changes the sentence.
+ */
+
+/** Who besides this device gets what, as one sentence; null when nothing leaves on its own. */
+function whatLeaves(record: ProcessingRecord): string | null {
+  const { transcription: t, outcome: o } = record;
+  if (!t.onDevice) return `The audio goes to ${sentenceCase(t.engine)} to be transcribed.`;
+  if (!o.onDevice || o.sendsTranscriptOffDevice) {
+    return `The transcript text goes to ${providerLabel(o.provider)} to write outcomes. The audio stays here.`;
+  }
+  return null;
+}
+
+/**
+ * The status card's line (prototype: "137 meetings, 71 hours of audio, all on this phone.
+ * Nothing has left it."). The count and the size are the device's (`api_get_storage`; hours of
+ * audio are not known), and the second sentence follows the record: `leaves` is true when data
+ * goes anywhere on its own, which the card shows in pink instead of cyan.
+ */
+export function privacyStatusLine(input: {
+  sessions: number;
+  audioBytes: number;
+  record: ProcessingRecord | null;
+  deviceWord: string;
+}): { text: string; leaves: boolean } {
+  const { sessions, audioBytes, record, deviceWord } = input;
+  const held =
+    sessions === 0
+      ? 'Nothing is recorded yet.'
+      : `${plural(sessions, 'meeting', 'meetings')}, ${audioBytes > 0 ? `${formatBytes(audioBytes)} of audio` : 'no audio kept'}, all on this ${deviceWord}.`;
+  const leaves = record ? whatLeaves(record) : null;
+  const tail = record ? (leaves ?? 'Nothing leaves it unless you send it.') : '';
+  return { text: [held, tail].filter(Boolean).join(' '), leaves: leaves !== null };
+}
+
+/**
+ * The line at the foot of Settings. The prototype's "Audio never leaves the phone. Cloud only
+ * syncs the text." is shown only when it is true: transcription and the outcome model both run
+ * on the device. "Cloud only syncs the text" is dropped while Skjald Cloud is off, since nothing
+ * syncs then. Otherwise it says which text or audio goes where. Null until the record has been
+ * read: no promise is made before it is known.
+ */
+export function settingsPromiseLine(record: ProcessingRecord | null, deviceWord: string, cloud: boolean): string | null {
+  if (!record) return null;
+  const leaves = whatLeaves(record);
+  if (leaves) return leaves;
+  return cloud
+    ? `Audio never leaves the ${deviceWord}. Cloud only syncs the text.`
+    : `Audio never leaves the ${deviceWord}.`;
+}
+
+/**
+ * "Delete everything": the phrase to type, and what to say afterwards. The core checks the
+ * phrase too (privacy/wipe.rs `CONFIRM_PHRASE`); this only enables the button.
+ */
+export const DELETE_EVERYTHING_PHRASE = 'delete everything';
+
+export function phraseMatches(typed: string): boolean {
+  return typed.trim().toLowerCase() === DELETE_EVERYTHING_PHRASE;
+}
+
+/** What the first confirmation says will go, and what will not. */
+export function deleteEverythingBody(deviceWord: string): string {
+  return `Every meeting, recording, transcript, outcome, saved word, dictation and voice on this ${deviceWord} is deleted. Meetings on legal hold are kept. Settings, destinations and the receipts of removal requests stay. Anything already sent stays where it went. This cannot be undone.`;
+}
+
+/** What was done, from the report: what went, and what was kept or could not be removed. */
+export function wipeSummary(report: WipeReport): string {
+  const parts = [
+    report.sessionsDeleted === 0
+      ? 'There were no meetings to delete.'
+      : `${plural(report.sessionsDeleted, 'meeting', 'meetings')} deleted with their recordings.`,
+  ];
+  const other = report.vocabularyDeleted + report.dictationsDeleted + report.voicesDeleted;
+  if (other > 0) parts.push(`${plural(other, 'other record', 'other records')} deleted: saved words, dictations and voices.`);
+  if (report.sessionsHeld > 0) {
+    parts.push(`${plural(report.sessionsHeld, 'meeting', 'meetings')} on legal hold ${report.sessionsHeld === 1 ? 'was' : 'were'} kept.`);
+  }
+  if (report.foldersLeft > 0) {
+    parts.push(
+      `${plural(report.foldersLeft, 'folder', 'folders')} could not be emptied and ${report.foldersLeft === 1 ? 'is' : 'are'} still on disk.`,
+    );
+  }
+  return parts.join(' ');
 }
