@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
@@ -15,7 +15,7 @@ import { IosHomeOverlays } from '@/components/ios/IosShell';
 import { PresentationProvider } from '@/components/ios/presentation';
 import { useRecordingSessionBridge } from '@/components/ios/recording/useRecordingSessionBridge';
 import { DeskSidebar } from './DeskSidebar';
-import { DESK_EVENTS } from './deskUi';
+import { DESK_EVENTS, deskReducedTransparency, useDeskKind } from './deskUi';
 
 /** True while typing, so Space and the letter shortcuts stay with the field. */
 function isEditable(target: EventTarget | null): boolean {
@@ -138,7 +138,7 @@ function MacTitleBar() {
   return (
     <div
       data-tauri-drag-region
-      className="relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]"
+      className={`relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-paper/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8] ${deskReducedTransparency}`}
     >
       <div data-tauri-drag-region className="text-[13px] font-semibold text-ink-secondary">
         Skjald
@@ -174,17 +174,16 @@ function useShowRecordingWhenStarted() {
 function DeskShellInner({ children }: { children: React.ReactNode }) {
   const searchRef = useRef<HTMLInputElement>(null);
   useShowRecordingWhenStarted();
-  const [mac, setMac] = useState(false);
-  useEffect(() => setMac(deviceKindNow() === 'mac'), []);
+  const kind = useDeskKind();
   useDeskShortcuts(searchRef);
   // iPad: call interruptions and the Live Activity (no-ops on the Mac).
   useRecordingSessionBridge();
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-paper text-ink">
-      {mac && <MacTitleBar />}
+      {kind === 'mac' && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">
-        <DeskSidebar searchRef={searchRef} />
+        <DeskSidebar searchRef={searchRef} kind={kind} />
         {/* Dialogs render inside this pane, over the detail and not the sidebar
             (design prototype). `desk-shell` re-points the pages' h-screen roots. */}
         <main className="desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden">

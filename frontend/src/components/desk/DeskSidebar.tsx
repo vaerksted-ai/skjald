@@ -3,17 +3,16 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
-import { ChevronDown, Download, Lock, Pause, Play, Search, Settings, Square } from 'lucide-react';
+import { ChevronDown, Pause, Play, Search, Settings, Square, Upload } from 'lucide-react';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
-import { deviceKindNow } from '@/hooks/usePlatform';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { sessionMeta, TimelineItem, TimelineSession } from '@/lib/timeline';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { BlipDot, formatClock, useRecordingClock } from '@/components/ios/recording/recordingUi';
-import { Kbd } from './deskUi';
+import { DeskKind, deskReducedTransparency, Kbd } from './deskUi';
 
 const SEARCH_DEBOUNCE_MS = 250;
 const LONG_PRESS_MS = 450;
@@ -40,7 +39,9 @@ function RowActions({
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const btn = 'rounded-[9px] px-[11px] py-1.5 text-[12px] font-semibold';
+  // Compact as drawn; the invisible ::before lifts each hit area to 44 px tall for touch.
+  const btn =
+    'relative min-w-[44px] rounded-[9px] px-[11px] py-1.5 text-[12px] font-semibold before:absolute before:inset-x-0 before:-inset-y-[7px]';
   return (
     <div className="flex gap-1.5 px-1 pb-2 pt-0.5 animate-in fade-in duration-150">
       <button
@@ -61,7 +62,7 @@ function RowActions({
         type="button"
         onClick={onClose}
         aria-label="Close"
-        className="ml-auto font-mono text-[10px] text-ink-muted hover:text-ink"
+        className="relative ml-auto self-center font-mono text-[10px] text-ink-muted before:absolute before:-inset-x-3 before:-inset-y-3.5 hover:text-ink"
       >
         Esc
       </button>
@@ -225,7 +226,7 @@ function SidebarList({ query }: { query: string }) {
   if (loaded && sessions.length === 0 && !items.some((i) => i.kind === 'upcoming')) {
     return (
       <p className="px-2 py-4 font-serif text-[16px] leading-normal text-ink-muted">
-        Nothing recorded yet. Your sessions collect here, newest first.
+        No sessions yet. What you record or import lands here, newest first.
       </p>
     );
   }
@@ -348,12 +349,22 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
   );
 }
 
+/** The floating Record button is 48 px; with the fade above it the list needs this much room. */
+const DOCK_MIN_PAD = 96;
+
 /**
- * The iPad/Mac sidebar (design handoff §15): the Home timeline in a 322 px
- * glass column. Header with search and tag chips; the list; Record and Import
- * at the foot, which become the running recording's timer, Pause and Stop.
+ * The iPad/Mac sidebar (design handoff v4): the Home timeline in a 322 px glass
+ * column, floating on iPad and full height on the Mac. Header with the Import and
+ * Settings capsule, search and tag chips; the list scrolls under a fade with Record
+ * floating over it, which becomes the running recording's timer, Pause and Stop.
  */
-export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInputElement> }) {
+export function DeskSidebar({
+  searchRef,
+  kind,
+}: {
+  searchRef: React.RefObject<HTMLInputElement>;
+  kind: DeskKind;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const { tags, ui, setTagFilter, setOpenRowId } = useIosHome();
@@ -371,38 +382,64 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
     useGlobalRecordingControls();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
   const [query, setQuery] = useState('');
-  const [kind, setKind] = useState<'mac' | 'ipad' | 'other'>('other');
-  useEffect(() => {
-    const k = deviceKindNow();
-    setKind(k === 'mac' ? 'mac' : k === 'ipad' ? 'ipad' : 'other');
-  }, []);
+  const mac = kind === 'mac';
+  const ipad = kind === 'ipad';
   const settingsOpen = pathname.startsWith('/settings');
   const chips: (string | null)[] = [null, ...tags.map((t) => t.name)];
 
+  // The permission card can make the floating dock taller than Record alone; keep the
+  // list's last row clear of it.
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [dockHeight, setDockHeight] = useState(DOCK_MIN_PAD);
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const measure = () => setDockHeight(Math.max(DOCK_MIN_PAD, Math.ceil(el.offsetHeight)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Controls are compact as drawn; the invisible ::before lifts each hit area to 44 px.
+  const capsuleButton =
+    'press relative flex h-[34px] items-center justify-center rounded-full text-[13px] font-semibold before:absolute before:inset-x-0 before:-inset-y-[5px]';
+
   return (
-    <aside className="flex w-[322px] shrink-0 flex-col border-r-[0.5px] border-ink/[0.14] bg-surface/[0.72] shadow-[inset_-0.5px_0_0_rgba(255,255,255,0.6)] backdrop-blur-[40px] backdrop-saturate-[1.8]">
-      <div className={`flex flex-col gap-3.5 px-[18px] pb-3 ${kind === 'ipad' ? 'pt-[26px]' : 'pt-4'}`}>
+    <aside
+      className={`relative flex w-[322px] shrink-0 flex-col overflow-hidden bg-surface/[0.72] shadow-[inset_-0.5px_0_0_rgba(255,255,255,0.6)] backdrop-blur-[40px] backdrop-saturate-[1.8] ${deskReducedTransparency} ${
+        mac ? 'border-r-[0.5px] border-ink/[0.14]' : 'm-2 rounded-[22px] border-[0.5px] border-ink/[0.14]'
+      }`}
+    >
+      <div className={`flex flex-col gap-3.5 px-[18px] pb-3 ${ipad ? 'pt-[26px]' : 'pt-4'}`}>
         <div className="flex items-center justify-between">
           <div className="text-[19px] font-bold tracking-[-0.025em] text-ink">Skjald</div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-ink-muted">
-              <Lock aria-hidden className="h-[11px] w-[11px]" strokeWidth={2} />
-              <span>On device</span>
-            </div>
+          <div className="glass flex items-center gap-0.5 p-0.5">
+            <button
+              type="button"
+              onClick={() => openImportDialog()}
+              aria-label="Import an audio file"
+              title={mac ? 'Import an audio file (⌘I)' : 'Import an audio file'}
+              className={`${capsuleButton} gap-[7px] px-3 text-ink hover:bg-lift/70`}
+            >
+              <Upload aria-hidden className="h-3.5 w-3.5" strokeWidth={1.9} />
+              <span>Import</span>
+            </button>
             <button
               type="button"
               onClick={() => router.push(settingsOpen ? '/' : '/settings')}
               aria-label="Settings"
+              title={mac ? 'Settings (⌘,)' : 'Settings'}
               aria-pressed={settingsOpen}
-              className={`flex h-7 w-7 items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] hover:border-ink/40 ${
-                settingsOpen ? 'bg-ink text-paper' : 'bg-lift/60 text-ink'
+              className={`${capsuleButton} w-[34px] before:-left-px before:-right-[9px] ${
+                settingsOpen ? 'bg-ink text-paper' : 'text-ink hover:bg-lift/70'
               }`}
             >
-              <Settings className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <Settings aria-hidden className="h-[15px] w-[15px]" strokeWidth={1.8} />
             </button>
           </div>
         </div>
-        <label className="flex h-[38px] items-center gap-[9px] rounded-[12px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+        <label className="relative flex h-[38px] items-center gap-[9px] rounded-[12px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] before:absolute before:inset-x-0 before:-inset-y-[3px]">
           <Search aria-hidden className="h-[15px] w-[15px] shrink-0 text-ink-muted" strokeWidth={1.9} />
           <input
             ref={searchRef}
@@ -419,10 +456,11 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
             aria-label="Search sessions and moments"
             className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink-muted"
           />
-          {kind === 'mac' && <Kbd>⌘F</Kbd>}
+          {mac && <Kbd>⌘F</Kbd>}
         </label>
         {chips.length > 1 && (
-          <div className="no-scrollbar -mt-0.5 flex gap-1.5 overflow-x-auto">
+          // The padding is the chips' touch margin (44 px hit areas); the negative margins give it back.
+          <div className="no-scrollbar -mb-[7px] -mt-[9px] flex gap-1.5 overflow-x-auto py-[7px]">
             {chips.map((tag) => {
               const on = (ui.tagFilter ?? null)?.toLowerCase() === tag?.toLowerCase() || (!tag && !ui.tagFilter);
               return (
@@ -434,7 +472,7 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
                     setTagFilter(tag);
                     setOpenRowId(null);
                   }}
-                  className={`shrink-0 rounded-full border px-[11px] py-[5px] text-[12px] font-semibold hover:border-ink-muted ${
+                  className={`relative shrink-0 rounded-full border px-[11px] py-[5px] text-[12px] font-semibold before:absolute before:inset-x-0 before:-inset-y-[7px] hover:border-ink-muted ${
                     on ? 'border-ink bg-ink text-paper' : 'border-ink/[0.18] text-ink-secondary'
                   }`}
                 >
@@ -446,95 +484,90 @@ export function DeskSidebar({ searchRef }: { searchRef: React.RefObject<HTMLInpu
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2.5 pt-1">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pt-1" style={{ paddingBottom: dockHeight }}>
         <Suspense fallback={null}>
           <SidebarList query={query} />
         </Suspense>
         <div className="px-2 pb-1 pt-[18px] font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted">
-          {kind === 'ipad' ? 'Hold a session · tag, send, delete' : 'Right-click a session · tag, send, delete'}
+          {ipad ? 'Hold a session · tag, send, delete' : 'Right-click a session · tag, send, delete'}
         </div>
       </div>
 
+      {/* Record floats over the list, which scrolls under this fade. */}
       <div
-        className={`border-t-[0.5px] border-ink/[0.12] px-3.5 pt-3 ${kind === 'ipad' ? 'pb-[26px]' : 'pb-3.5'}`}
+        ref={dockRef}
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-[5] px-3.5 pt-[26px] [background:linear-gradient(to_top,rgb(var(--surface)/0.85)_30%,rgb(var(--surface)/0))] ${
+          ipad ? 'pb-[26px]' : 'pb-3.5'
+        }`}
       >
-        {[RecordingStatus.STOPPING, RecordingStatus.PROCESSING_TRANSCRIPTS, RecordingStatus.SAVING].includes(status) ? (
-          // After Stop: nothing to pause or stop any more; the detail pane shows the steps.
-          <button
-            type="button"
-            onClick={() => router.push('/')}
-            className="flex w-full items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
-          >
-            <span
-              aria-hidden
-              className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-[2.2px] border-accent border-r-transparent motion-reduce:animate-none"
-            />
-            <span className="flex-1 text-[14px] font-semibold text-ink">Saving the session…</span>
-          </button>
-        ) : isRecording ? (
-          <div className="flex items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-[9px] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-            {/* The timer leads back to the recording view from a session or Settings. */}
+        <div className="pointer-events-auto">
+          {[RecordingStatus.STOPPING, RecordingStatus.PROCESSING_TRANSCRIPTS, RecordingStatus.SAVING].includes(status) ? (
+            // After Stop: nothing to pause or stop any more; the detail pane shows the steps.
             <button
               type="button"
               onClick={() => router.push('/')}
-              aria-label="Show the recording"
-              className="flex flex-1 items-center gap-3 text-left"
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-3 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
             >
-              <BlipDot className="text-signal" pulsing={!isPaused} />
-              <span className="font-mono text-[15px] tabular-nums text-ink">{formatClock(seconds)}</span>
+              <span
+                aria-hidden
+                className="h-3.5 w-3.5 shrink-0 animate-spinner rounded-full border-[2.2px] border-accent border-r-transparent"
+              />
+              <span className="flex-1 text-[14px] font-semibold text-ink">Saving the session…</span>
             </button>
-            <button
-              type="button"
-              onClick={isPaused ? resumeRecording : pauseRecording}
-              disabled={isPausing || isResuming || isStopping}
-              aria-label={isPaused ? 'Resume' : 'Pause'}
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] bg-lift/60 text-ink hover:bg-surface disabled:opacity-50"
-            >
-              {isPaused ? (
-                <Play className="h-3 w-3" fill="currentColor" strokeWidth={0} />
-              ) : (
-                <Pause className="h-3 w-3" fill="currentColor" strokeWidth={0} />
+          ) : isRecording ? (
+            <div className="flex items-center gap-3 rounded-[14px] border-[0.5px] border-ink/[0.14] bg-lift/[0.66] px-3 py-[9px] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+              {/* The timer leads back to the recording view from a session or Settings. */}
+              <button
+                type="button"
+                onClick={() => router.push('/')}
+                aria-label="Show the recording"
+                className="flex min-h-[44px] flex-1 items-center gap-3 text-left"
+              >
+                <BlipDot className="text-signal" pulsing={!isPaused} />
+                <span className="font-mono text-[15px] tabular-nums text-ink">{formatClock(seconds)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={isPaused ? resumeRecording : pauseRecording}
+                disabled={isPausing || isResuming || isStopping}
+                aria-label={isPaused ? 'Resume' : 'Pause'}
+                className="press relative flex h-9 w-9 items-center justify-center rounded-[9px] border-[0.5px] border-ink/[0.16] bg-lift/60 text-ink before:absolute before:-inset-1 hover:bg-surface disabled:opacity-50"
+              >
+                {isPaused ? (
+                  <Play aria-hidden className="h-3 w-3" fill="currentColor" strokeWidth={0} />
+                ) : (
+                  <Pause aria-hidden className="h-3 w-3" fill="currentColor" strokeWidth={0} />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={stopRecording}
+                disabled={isStopping || isStartingRecording}
+                aria-label="Stop"
+                className="press relative flex h-9 w-9 items-center justify-center rounded-[9px] bg-ink text-paper before:absolute before:-inset-1 hover:bg-ink-hover disabled:opacity-60"
+              >
+                <Square aria-hidden className="h-3 w-3" fill="currentColor" strokeWidth={0} />
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Linux has no permission prompts to point at. */}
+              {!(kind === 'other' && typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent)) && (
+                <PermissionCard kind={kind} />
               )}
-            </button>
-            <button
-              type="button"
-              onClick={stopRecording}
-              disabled={isStopping || isStartingRecording}
-              aria-label="Stop"
-              className="flex h-[30px] w-[30px] items-center justify-center rounded-[9px] bg-ink text-paper hover:bg-ink/90 disabled:opacity-60"
-            >
-              <Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />
-            </button>
-          </div>
-        ) : (
-          <>
-          {/* Linux has no permission prompts to point at. */}
-          {!(kind === 'other' && typeof navigator !== 'undefined' && /Linux/.test(navigator.userAgent)) && (
-            <PermissionCard kind={kind} />
+              <button
+                type="button"
+                onClick={handleRecordingToggle}
+                disabled={isStartingRecording || busy}
+                className="flex h-12 w-full items-center justify-center gap-2.5 rounded-[14px] bg-ink text-[15px] font-semibold text-paper shadow-[0_8px_22px_rgba(32,31,27,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink-hover active:scale-[0.99] disabled:opacity-60"
+              >
+                <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-signal" />
+                <span>Record</span>
+                {mac && <span className="font-mono text-[10.5px] text-paper/55">⌘R</span>}
+              </button>
+            </>
           )}
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={handleRecordingToggle}
-              disabled={isStartingRecording || busy}
-              className="flex h-12 flex-1 items-center justify-center gap-2.5 rounded-[14px] bg-ink disabled:opacity-60 text-[15px] font-semibold text-paper shadow-[0_8px_22px_rgba(32,31,27,0.24),inset_0_1px_0_rgba(255,255,255,0.24),inset_0_-1px_0_rgba(0,0,0,0.4)] hover:bg-ink/90 active:scale-[0.99]"
-            >
-              <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-signal" />
-              <span>Record</span>
-              {kind === 'mac' && <span className="font-mono text-[10.5px] text-paper/55">⌘R</span>}
-            </button>
-            <button
-              type="button"
-              onClick={() => openImportDialog()}
-              aria-label="Import an audio file"
-              title="Import an audio file"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-[0.5px] border-ink/[0.18] bg-lift/[0.66] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] hover:border-ink/35 hover:bg-surface"
-            >
-              <Download className="h-[17px] w-[17px]" strokeWidth={1.9} />
-            </button>
-          </div>
-          </>
-        )}
+        </div>
       </div>
     </aside>
   );

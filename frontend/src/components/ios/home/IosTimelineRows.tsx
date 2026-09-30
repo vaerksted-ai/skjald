@@ -15,17 +15,17 @@ const SWIPE_MAX_DY = 30;
 /** Movement under this is a tap. */
 const TAP_SLOP = 8;
 
-const rowText = 'block text-[16.5px] font-semibold tracking-[-0.01em]';
-const metaText = 'mt-[5px] font-mono text-meta uppercase text-ink-muted';
+const rowText = 'block text-row-title-sm leading-[1.3]';
+const metaText = 'mt-1 font-mono text-eyebrow uppercase tracking-[0.06em] text-ink-muted';
 
 export function DayHeader({ label }: { label: string }) {
-  return <div className="px-5 pb-2 pt-5 font-mono text-eyebrow uppercase text-ink-muted">{label}</div>;
+  return <div className="px-2 pb-1.5 pt-3.5 font-mono text-eyebrow uppercase text-ink-muted">{label}</div>;
 }
 
 export function NowLine({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-2.5 px-5 pb-1.5 pt-2.5" aria-label={label}>
-      <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-signal">{label}</span>
+    <div className="flex items-center gap-2 px-2 pb-1 pt-2" aria-label={label}>
+      <span className="font-mono text-eyebrow uppercase tracking-[0.12em] text-signal">{label}</span>
       <span aria-hidden className="h-px flex-1 bg-signal opacity-45" />
     </div>
   );
@@ -47,15 +47,15 @@ export function MonthHeader({
       type="button"
       onClick={onToggle}
       aria-expanded={!folded}
-      className="flex w-full items-center gap-2.5 px-5 pb-2 pt-[26px] text-left"
+      className="flex min-h-11 w-full items-center gap-2 px-2 pb-1 pt-[18px] text-left"
     >
-      <span className="text-[19px] font-bold tracking-[-0.02em] text-ink">{label}</span>
-      <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink-muted">
+      <span className="text-[15px] font-bold tracking-[-0.02em] text-ink">{label}</span>
+      <span className="font-mono text-eyebrow uppercase tracking-[0.08em] text-ink-muted">
         {monthCountLabel(count, folded)}
       </span>
       <ChevronDown
         aria-hidden
-        className={`ml-auto h-4 w-4 text-ink-muted transition-transform duration-200 ${folded ? '-rotate-90' : ''}`}
+        className={`ml-auto h-[13px] w-[13px] text-ink-muted transition-transform duration-200 ${folded ? '-rotate-90' : ''}`}
         strokeWidth={2}
       />
     </button>
@@ -63,41 +63,30 @@ export function MonthHeader({
 }
 
 /** A calendar event later today. Tap → Recording. Upcoming rows do not swipe. */
-export function UpcomingRow({
-  title,
-  meta,
-  last,
-  onRecord,
-}: {
-  title: string;
-  meta: string;
-  last: boolean;
-  onRecord: () => void;
-}) {
+export function UpcomingRow({ title, meta, onRecord }: { title: string; meta: string; onRecord: () => void }) {
   return (
-    <div className={`border-t border-hairline ${last ? 'border-b' : ''}`}>
-      <button
-        type="button"
-        onClick={onRecord}
-        className="block w-full bg-paper px-5 py-[17px] text-left transition-colors active:bg-surface"
-      >
-        <div className="flex items-center gap-[9px]">
-          <span className={`${rowText} min-w-0 flex-1 truncate text-ink-secondary`}>{title}</span>
-          <span className="flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-hairline px-3 py-1.5 text-[12.5px] font-semibold text-ink">
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-signal" />
-            Record
-          </span>
-        </div>
-        <div className={metaText}>{meta}</div>
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={onRecord}
+      className="mb-0.5 block w-full rounded-[11px] px-3 py-[11px] text-left transition-colors active:bg-lift/[0.78]"
+    >
+      <div className="flex items-center gap-2">
+        <span className={`${rowText} min-w-0 flex-1 truncate text-ink-secondary`}>{title}</span>
+        <span className="flex shrink-0 items-center gap-[5px] rounded-full border border-hairline px-[9px] py-1 text-[11.5px] font-semibold text-ink">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-signal" />
+          Record
+        </span>
+      </div>
+      <div className={metaText}>{meta}</div>
+    </button>
   );
 }
 
 interface SessionRowProps {
   session: TimelineSession;
   meta: string;
-  last: boolean;
+  /** The session Home last opened: drawn lifted, as the sidebar draws its open session. */
+  selected: boolean;
   /** This row's actions are showing. */
   isOpen: boolean;
   /** Some row's actions are showing (a tap anywhere closes them first). */
@@ -117,7 +106,7 @@ interface SessionRowProps {
 export function SessionRow({
   session,
   meta,
-  last,
+  selected,
   isOpen,
   anyOpen,
   setOpen,
@@ -152,7 +141,11 @@ export function SessionRow({
   const action = 'w-16 text-[13px] font-semibold';
 
   return (
-    <div className={`relative overflow-hidden border-t border-hairline ${last ? 'border-b' : ''}`}>
+    <div
+      className={`relative mb-0.5 overflow-hidden rounded-[11px] border-[0.5px] ${
+        selected ? 'border-ink/[0.14] shadow-row-selected' : 'border-transparent'
+      }`}
+    >
       <div className="absolute inset-y-0 right-0 flex" aria-hidden={!isOpen}>
         <button type="button" tabIndex={isOpen ? 0 : -1} onClick={onTag} className={`${action} bg-hairline text-ink`}>
           Tag
@@ -183,7 +176,10 @@ export function SessionRow({
         }}
         animate={{ x: isOpen ? -ACTIONS_WIDTH : 0 }}
         transition={{ duration: 0.22, ease: SWIPE_EASE }}
-        className="relative block w-full select-none bg-paper px-5 py-[17px] text-left"
+        // Opaque, so the actions behind it stay hidden until it slides away.
+        className={`relative block w-full select-none px-3 py-[11px] text-left transition-colors active:bg-lift ${
+          selected ? 'bg-lift' : 'bg-paper'
+        }`}
         style={{ touchAction: 'pan-y' }}
       >
         <span className={`${rowText} truncate text-ink`}>{session.title}</span>

@@ -2,32 +2,33 @@
 
 import React, { forwardRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Search, SlidersHorizontal } from 'lucide-react';
+import { Search, Settings, Upload } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { useIosHome } from './IosHomeContext';
 
-/** 38 px visual button inside a 44 px hit target. */
-function HeaderButton({
+/** A 44 px icon button inside the header capsule. */
+function CapsuleButton({
   label,
   onClick,
-  tone,
+  selected = false,
   children,
 }: {
   label: string;
   onClick: () => void;
-  tone: 'ink' | 'secondary';
+  selected?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      aria-pressed={selected || undefined}
       onClick={onClick}
-      className={`group -m-[3px] flex h-11 w-11 items-center justify-center ${tone === 'ink' ? 'text-ink' : 'text-ink-secondary'}`}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-surface/90 active:bg-lift/70 ${
+        selected ? 'bg-lift/70' : ''
+      }`}
     >
-      <span className="flex h-[38px] w-[38px] items-center justify-center rounded-icon transition-colors group-hover:bg-surface group-active:bg-surface">
-        {children}
-      </span>
+      {children}
     </button>
   );
 }
@@ -38,9 +39,9 @@ function TagChip({ label, selected, onClick }: { label: string; selected: boolea
       type="button"
       aria-pressed={selected}
       onClick={onClick}
-      // The chip is ~34 px tall; the ::after extends its hit area to 44 px.
-      className={`relative shrink-0 rounded-full border-[1.5px] px-[13px] py-[7px] text-[14px] font-semibold transition-colors after:absolute after:-inset-y-[6px] after:inset-x-0 after:content-[''] ${
-        selected ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary hover:border-ink-muted'
+      // The chip is ~28 px tall; the row's vertical padding gives it a 44 px hit area.
+      className={`shrink-0 rounded-full border px-[11px] py-[5px] text-[12px] font-semibold transition-colors ${
+        selected ? 'border-ink bg-ink text-paper' : 'border-ink/[0.18] text-ink hover:border-ink-muted'
       }`}
     >
       {label}
@@ -49,54 +50,91 @@ function TagChip({ label, selected, onClick }: { label: string; selected: boolea
 }
 
 /**
- * Home's glass header (design handoff §2): "Today", Search · Plus · Settings,
- * and the tag chips (hidden while the library is empty). Overlays the list,
- * which scrolls underneath the blur.
+ * Home's top bar (design handoff, iPhone "Home"): the large title "Skjald" with one
+ * glass capsule of Search · Import · Settings, an inline search field when Search is
+ * open, and the tag chips (hidden while the library is empty or results are showing).
+ * It overlays the list on a scroll-edge fade; the list scrolls underneath it.
  */
-export const IosHomeHeader = forwardRef<HTMLElement, { onOpenSearch: () => void }>(function IosHomeHeader(
-  { onOpenSearch },
-  ref,
-) {
+export const IosHomeHeader = forwardRef<HTMLElement>(function IosHomeHeader(_props, ref) {
   const router = useRouter();
-  const { tags, sessions, loaded, ui, setTagFilter, openPlus } = useIosHome();
+  const { tags, sessions, loaded, ui, setTagFilter, search, setSearch } = useIosHome();
   const libraryEmpty = loaded && sessions.length === 0;
+  const searchOpen = search !== null;
+  const showResults = !!search?.trim();
 
   return (
     <header
       ref={ref}
-      className="absolute inset-x-0 top-0 z-30 flex flex-col gap-3 border-b-[0.5px] border-glass-edge bg-glass pb-2.5 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.8)] backdrop-blur-[26px] backdrop-saturate-[1.8]"
-      style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}
+      className="absolute inset-x-0 top-0 z-30 flex flex-col gap-3 px-4 pb-2"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top) + 4px)' }}
     >
-      <div className="flex items-center justify-between px-5">
-        <h1 className="text-page-title text-ink">Today</h1>
-        <div className="flex gap-1.5">
-          <HeaderButton
+      {/* The fade runs a little past the header so the list has faded out by the time
+          it is no longer covered; it sits under the status bar and under the controls. */}
+      <div aria-hidden className="scroll-edge-top pointer-events-none absolute inset-x-0 -bottom-5 top-0 -z-10" />
+      <div className="flex items-center gap-0.5">
+        <h1 className="flex-1 text-page-title text-ink">Skjald</h1>
+        <div className="glass flex p-0.5">
+          <CapsuleButton
             label="Search"
-            tone="secondary"
+            selected={searchOpen}
             onClick={() => {
               Analytics.trackButtonClick('search', 'ios_home');
-              onOpenSearch();
+              setSearch(searchOpen ? null : '');
             }}
           >
-            <Search className="h-[19px] w-[19px]" strokeWidth={1.8} />
-          </HeaderButton>
-          <HeaderButton label="Record or import" tone="ink" onClick={openPlus}>
-            <Plus className="h-5 w-5" strokeWidth={2} />
-          </HeaderButton>
-          <HeaderButton
+            <Search className="h-[18px] w-[18px]" strokeWidth={1.9} />
+          </CapsuleButton>
+          <CapsuleButton
+            label="Import an audio file"
+            onClick={() => {
+              Analytics.trackButtonClick('import', 'ios_home');
+              router.push('/import');
+            }}
+          >
+            <Upload className="h-[19px] w-[19px]" strokeWidth={1.9} />
+          </CapsuleButton>
+          <CapsuleButton
             label="Settings"
-            tone="secondary"
             onClick={() => {
               Analytics.trackButtonClick('settings', 'ios_home');
               router.push('/settings');
             }}
           >
-            <SlidersHorizontal className="h-[19px] w-[19px]" strokeWidth={1.8} />
-          </HeaderButton>
+            <Settings className="h-[19px] w-[19px]" strokeWidth={1.9} />
+          </CapsuleButton>
         </div>
       </div>
-      {!libraryEmpty && (
-        <div className="no-scrollbar -my-1.5 flex gap-[7px] overflow-x-auto px-5 py-1.5">
+      {searchOpen && (
+        <div className="flex animate-fade items-center gap-2">
+          <div className="glass flex h-11 min-w-0 flex-1 items-center gap-[9px] px-3.5">
+            <Search aria-hidden className="h-[15px] w-[15px] shrink-0 text-ink-muted" strokeWidth={1.9} />
+            {/* 16 px: anything smaller makes iOS zoom the page when the field is focused. */}
+            <input
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoFocus
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search sessions and moments"
+              aria-label="Search sessions and moments"
+              className="min-w-0 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-muted"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setSearch(null)}
+            className="min-h-11 px-1 text-[15px] font-semibold text-accent"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {!libraryEmpty && !showResults && (
+        <div className="no-scrollbar -mx-4 -my-2 flex gap-1.5 overflow-x-auto px-4 py-2">
           <TagChip label="All" selected={ui.tagFilter === null} onClick={() => setTagFilter(null)} />
           {tags.map((t) => (
             <TagChip

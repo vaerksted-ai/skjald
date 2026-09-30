@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { Mic } from 'lucide-react';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { sessionService } from '@/services/sessionService';
-import { isLastRow, TimelineSession } from '@/lib/timeline';
+import { TimelineSession } from '@/lib/timeline';
+import { IosSearchResults } from '../IosSearchResults';
 import { useIosHome } from './IosHomeContext';
 import { IosDownloadCard } from './IosDownloadCard';
 import { DayHeader, MonthHeader, NowLine, SessionRow, UpcomingRow } from './IosTimelineRows';
@@ -18,7 +19,7 @@ function EmptyHome() {
   const { download } = useIosHome();
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-[34px] pb-10 pt-10 text-center animate-in fade-in duration-200">
+    <div className="flex flex-1 flex-col items-center justify-center px-[26px] pb-10 pt-10 text-center animate-in fade-in duration-200">
       {download && (
         <IosDownloadCard
           percent={download.percent}
@@ -54,7 +55,7 @@ function EmptyHome() {
 function HomeScroll({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[150px]"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-2 pb-[150px]"
       style={{ paddingTop: 'var(--ios-header-h, 150px)' }}
     >
       {children}
@@ -69,12 +70,13 @@ function HomeScroll({ children }: { children: React.ReactNode }) {
  */
 export function IosHomeTimeline() {
   const router = useRouter();
-  const { setCurrentMeeting, handleRecordingToggle } = useSidebar();
+  const { currentMeeting, setCurrentMeeting, handleRecordingToggle } = useSidebar();
   const {
     items,
     sessions,
     loaded,
     ui,
+    search,
     openRowId,
     setOpenRowId,
     markSwiped,
@@ -84,6 +86,15 @@ export function IosHomeTimeline() {
     openSend,
     download,
   } = useIosHome();
+
+  // Typing in Home's search field replaces the timeline with matching moments.
+  if (search?.trim()) {
+    return (
+      <HomeScroll>
+        <IosSearchResults query={search} />
+      </HomeScroll>
+    );
+  }
 
   if (loaded && sessions.length === 0) {
     return (
@@ -105,7 +116,7 @@ export function IosHomeTimeline() {
       {/* shrink-0: rows are overflow-hidden, so as flex items they would collapse. */}
       <div className="shrink-0">
         {download && (
-          <div className="px-5 pt-4">
+          <div className="px-3 pt-4">
             <IosDownloadCard percent={download.percent} onOpen={() => router.push(MODEL_SETTINGS_ROUTE)} />
           </div>
         )}
@@ -131,7 +142,6 @@ export function IosHomeTimeline() {
                   key={item.key}
                   title={item.event.title}
                   meta={item.meta}
-                  last={isLastRow(items, item.key)}
                   // Consent comes first once the v2 recording screen lands (step 3).
                   onRecord={handleRecordingToggle}
                 />
@@ -142,7 +152,7 @@ export function IosHomeTimeline() {
                   key={item.key}
                   session={item.session}
                   meta={item.meta}
-                  last={isLastRow(items, item.key)}
+                  selected={currentMeeting?.id === item.session.id}
                   isOpen={openRowId === item.session.id}
                   anyOpen={openRowId !== null}
                   setOpen={(open) => setOpenRowId(open ? item.session.id : null)}
@@ -156,7 +166,7 @@ export function IosHomeTimeline() {
           }
         })}
         {!ui.hasSwiped && sessions.length > 0 && (
-          <div className="px-5 pt-[22px] text-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted">
+          <div className="px-3 pt-[22px] text-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink-muted">
             Swipe a session left · tag, send, delete
           </div>
         )}

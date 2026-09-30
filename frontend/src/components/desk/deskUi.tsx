@@ -1,11 +1,36 @@
 'use client';
 
 import React from 'react';
+import { deviceKindNow } from '@/hooks/usePlatform';
 
 /**
  * Shared pieces of the iPad/Mac layout (design prototype "Skjald iPad and Mac
  * v2"). Values are the prototype's; colours go through the v2 tokens.
  */
+
+export type DeskKind = 'mac' | 'ipad' | 'other';
+
+/**
+ * Which desk layout this is: Mac (title bar, full-height sidebar), iPad
+ * (floating sidebar, touch) or any other desktop. Read after mount so the
+ * static export and the first client render agree.
+ */
+export function useDeskKind(): DeskKind {
+  const [kind, setKind] = React.useState<DeskKind>('other');
+  React.useEffect(() => {
+    const k = deviceKindNow();
+    setKind(k === 'mac' ? 'mac' : k === 'ipad' ? 'ipad' : 'other');
+  }, []);
+  return kind;
+}
+
+/**
+ * Frosted surfaces with their own fill (the 0.72 sidebar and Mac title bar) are not
+ * `.glass`, so they swap themselves for paper at 0.96 when Reduce Transparency or
+ * Increase Contrast is on (README "Liquid Glass"), by the same three hooks as globals.css.
+ */
+export const deskReducedTransparency =
+  "[@media(prefers-reduced-transparency:reduce)]:bg-paper/[0.96] [@media(prefers-reduced-transparency:reduce)]:[backdrop-filter:none] [@media(prefers-contrast:more)]:bg-paper/[0.96] [@media(prefers-contrast:more)]:[backdrop-filter:none] [html[data-reduce-transparency='true']_&]:bg-paper/[0.96] [html[data-reduce-transparency='true']_&]:[backdrop-filter:none]";
 
 /** A shortcut hint: "⌘F". */
 export function Kbd({ children }: { children: React.ReactNode }) {

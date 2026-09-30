@@ -24,7 +24,6 @@ const DEFAULT_UI: HomeUiState = { tagFilter: null, foldedMonths: [], hasSwiped: 
 const CLOCK_MS = 30_000;
 
 type HomeSheet =
-  | { kind: 'plus' }
   | { kind: 'delete'; session: TimelineSession }
   | { kind: 'tag'; session: TimelineSession }
   | { kind: 'send'; session: TimelineSession }
@@ -46,8 +45,10 @@ interface IosHomeContextValue {
   openRowId: string | null;
   setOpenRowId: (id: string | null) => void;
   markSwiped: () => void;
+  /** Home search: null while closed, else the field's text (the phone's inline search). */
+  search: string | null;
+  setSearch: (query: string | null) => void;
   sheet: HomeSheet;
-  openPlus: () => void;
   askDelete: (session: TimelineSession) => void;
   openTag: (session: TimelineSession) => void;
   openSend: (session: TimelineSession) => void;
@@ -98,6 +99,7 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
   const [ui, setUi] = useState<HomeUiState>(DEFAULT_UI);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<HomeSheet>(null);
+  const [search, setSearch] = useState<string | null>(null);
   const [download, setDownload] = useState<ModelDownload | null>(null);
 
   useEffect(() => setUi(loadUi()), []);
@@ -235,11 +237,9 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     markSwiped: () => {
       if (!ui.hasSwiped) updateUi({ hasSwiped: true });
     },
+    search,
+    setSearch,
     sheet,
-    openPlus: () => {
-      setOpenRowId(null);
-      setSheet({ kind: 'plus' });
-    },
     askDelete: (session) => {
       setOpenRowId(null);
       setSheet({ kind: 'delete', session });

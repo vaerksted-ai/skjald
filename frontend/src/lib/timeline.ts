@@ -190,12 +190,6 @@ export function buildTimeline({
   return items;
 }
 
-/** Only the list's last row draws a bottom border; every row draws its top one. */
-export function isLastRow(items: TimelineItem[], key: string): boolean {
-  const rows = items.filter((i) => i.kind === 'session' || i.kind === 'upcoming');
-  return rows.length > 0 && rows[rows.length - 1].key === key;
-}
-
 export function monthCountLabel(count: number, folded: boolean): string {
   return `${count} ${count === 1 ? 'session' : 'sessions'}${folded ? ' · folded' : ''}`;
 }

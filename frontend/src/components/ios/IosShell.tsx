@@ -7,10 +7,8 @@ import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateCon
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
-import { IosSearchSheet } from './IosSearchSheet';
 import { IosHomeProvider, useIosHome, useIosHomeSheetOpen } from './home/IosHomeContext';
 import { IosHomeHeader } from './home/IosHomeHeader';
-import { IosPlusSheet } from './home/IosPlusSheet';
 import { IosDeleteDialog } from './home/IosDeleteDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
@@ -47,7 +45,7 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Home's sheets (Plus, Tag, Send) and delete confirmation, over the whole shell.
+ * Home's sheets (Tag, Send) and delete confirmation, over the whole shell.
  * The iPad/Mac shell reuses them as centred dialogs (components/desk).
  */
 export function IosHomeOverlays() {
@@ -60,22 +58,9 @@ export function IosHomeOverlays() {
         .then(setDestinations)
         .catch(() => {});
   }, [sheet?.kind]);
-  const { handleRecordingToggle } = useSidebar();
   const router = useRouter();
   return (
     <>
-      <IosPlusSheet
-        open={sheet?.kind === 'plus'}
-        onClose={closeSheet}
-        onRecord={() => {
-          closeSheet();
-          handleRecordingToggle();
-        }}
-        onImport={() => {
-          closeSheet();
-          router.push('/import');
-        }}
-      />
       <IosDeleteDialog
         title={sheet?.kind === 'delete' ? sheet.session.title : null}
         onKeep={closeSheet}
@@ -131,7 +116,6 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isRecording, status } = useRecordingState();
   const { handleRecordingToggle } = useSidebar();
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const router = useRouter();
   const sheetOpen = useIosHomeSheetOpen();
   // Call interruptions, Live Activity Stop, and the Live Activity itself.
@@ -247,7 +231,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-paper">
       {isHome ? (
-        <IosHomeHeader ref={homeHeaderRef} onOpenSearch={() => setIsSearchOpen(true)} />
+        <IosHomeHeader ref={homeHeaderRef} />
       ) : fullBleed ? null : (
         <IosTopNav />
       )}
@@ -268,8 +252,6 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
       </main>
 
       {showRecordBar && <IosRecordBar />}
-
-      {isSearchOpen && <IosSearchSheet onClose={() => setIsSearchOpen(false)} />}
 
       <IosHomeOverlays />
     </div>
