@@ -68,7 +68,7 @@ export function IosSettingsScreen({
       <div ref={root} className="fixed inset-0 z-30 bg-page">
         <IosSheet open onClose={onClose} label="Settings">
           <div
-            className="max-h-[calc(100dvh-96px)] overflow-y-auto overscroll-contain"
+            className="max-h-[calc(100dvh-96px)] overflow-y-auto overflow-x-hidden overscroll-contain"
             style={{ scrollbarWidth: 'none' }}
           >
             <div className="pb-5">
@@ -100,7 +100,7 @@ export function IosSettingsScreen({
   const goBack = () => onOpen(settingsParentOf(page));
 
   return (
-    <div ref={root} className="flex-1 animate-in fade-in duration-200">
+    <div ref={root} className="min-w-0 flex-1 animate-in fade-in duration-200">
       <header
         className="scroll-edge-top sticky top-0 z-20 px-4 pb-[18px]"
         style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}

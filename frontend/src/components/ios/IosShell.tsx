@@ -162,7 +162,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
       )}
 
       <main
-        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto'}`}
+        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
         style={{
           // Home pads its own scroll area (under the header, above the pill).
           paddingBottom:

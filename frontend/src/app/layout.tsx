@@ -186,8 +186,10 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     console.log('[Layout] Onboarding completed, reloading app')
     setShowOnboarding(false)
     setOnboardingCompleted(true)
-    // Optionally reload the window to ensure all state is fresh
-    window.location.reload()
+    // Notification setup (and its OS prompt) waits for this point; see lib.rs `setup`.
+    invoke('start_notification_system')
+      .catch((e) => console.warn('[Layout] start_notification_system failed:', e))
+      .finally(() => window.location.reload())
   }
 
   return (

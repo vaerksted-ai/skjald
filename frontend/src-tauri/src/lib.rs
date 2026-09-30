@@ -331,6 +331,35 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
         .map_err(|e| format!("Failed to list audio devices: {}", e))
 }
 
+async fn start_notification_system_inner(app: &AppHandle<tauri::Wry>) {
+    log::info!("Initializing notification system...");
+    let notif_state = app.state::<NotificationManagerState<tauri::Wry>>();
+    if notif_state.read().await.is_some() {
+        return;
+    }
+    match notifications::commands::initialize_notification_manager(app.clone()).await {
+        Ok(manager) => {
+            if let Err(e) = manager.set_consent(true).await {
+                log::error!("Failed to set initial consent: {}", e);
+            }
+            if let Err(e) = manager.request_permission().await {
+                log::error!("Failed to request initial permission: {}", e);
+            }
+            let mut state_lock = notif_state.write().await;
+            *state_lock = Some(manager);
+            log::info!("Notification system initialized with default permissions");
+        }
+        Err(e) => log::error!("Failed to initialize notification manager: {}", e),
+    }
+}
+
+/// Called by the frontend when first-run onboarding finishes.
+#[tauri::command]
+async fn start_notification_system(app: AppHandle<tauri::Wry>) -> Result<(), String> {
+    start_notification_system_inner(&app).await;
+    Ok(())
+}
+
 #[tauri::command]
 async fn trigger_microphone_permission() -> Result<bool, String> {
     trigger_audio_permission()
@@ -523,29 +552,19 @@ pub fn run() {
                 log::error!("Failed to create system tray: {}", e);
             }
 
-            // Initialize notification system with proper defaults
-            log::info!("Initializing notification system...");
+            // Notifications are initialised (and their permission asked) only once onboarding is
+            // done, so the OS prompt never lands before the page that explains it. A first run
+            // calls `start_notification_system` from the frontend when onboarding completes.
             let app_for_notif = _app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let notif_state = app_for_notif.state::<NotificationManagerState<tauri::Wry>>();
-                match notifications::commands::initialize_notification_manager(app_for_notif.clone()).await {
-                    Ok(manager) => {
-                        // Set default consent and permissions on first launch
-                        if let Err(e) = manager.set_consent(true).await {
-                            log::error!("Failed to set initial consent: {}", e);
-                        }
-                        if let Err(e) = manager.request_permission().await {
-                            log::error!("Failed to request initial permission: {}", e);
-                        }
-
-                        // Store the initialized manager
-                        let mut state_lock = notif_state.write().await;
-                        *state_lock = Some(manager);
-                        log::info!("Notification system initialized with default permissions");
-                    }
-                    Err(e) => {
-                        log::error!("Failed to initialize notification manager: {}", e);
-                    }
+                let completed = onboarding::load_onboarding_status(&app_for_notif)
+                    .await
+                    .map(|s| s.completed)
+                    .unwrap_or(false);
+                if completed {
+                    start_notification_system_inner(&app_for_notif).await;
+                } else {
+                    log::info!("Onboarding not complete; notification setup deferred");
                 }
             });
 
@@ -840,6 +859,7 @@ pub fn run() {
             whisper_engine::parallel_commands::test_parallel_processing_setup,
             get_audio_devices,
             trigger_microphone_permission,
+            start_notification_system,
             start_recording_with_devices,
             start_recording_with_devices_and_meeting,
             start_audio_level_monitoring,
