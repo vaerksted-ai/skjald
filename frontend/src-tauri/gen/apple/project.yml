@@ -13,6 +13,9 @@ settings:
   base:
     VERSIONING_SYSTEM: apple-generic
     CURRENT_PROJECT_VERSION: "1"
+    # The Apple Watch app is not in the first App Store submission (HealthKit review risk, see
+    # docs/APP_STORE_PRIVACY.md). Set to YES to build and embed it again.
+    SKJALD_EMBED_WATCH: "NO"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
 # in as a local SPM dependency. Plugin Swift packages are normally auto-discovered by
@@ -239,6 +242,7 @@ targets:
       - script: |
           set -e
           [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          [ "${SKJALD_EMBED_WATCH:-NO}" = YES ] || { echo "watch app not embedded (SKJALD_EMBED_WATCH != YES)"; exit 0; }
           WATCH_DIR="${TARGET_TEMP_DIR:?}/SkjaldWatch"
           rm -rf "$WATCH_DIR"
           mkdir -p "$WATCH_DIR"

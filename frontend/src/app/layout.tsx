@@ -258,7 +258,27 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
       </AnalyticsProvider>
 
       {/* The Send toast is a top pill: 120 px down on the phone (design handoff v5). */}
-      <Toaster position="bottom-center" richColors closeButton offset={{ top: isIOSPhone ? 120 : 32 }} />
+      {/* Glass card in the app's own tokens instead of sonner's flat rich colours; only the
+          icon and a hairline carry the kind. No close button: toasts dismiss themselves and
+          on a phone its floating circle sat outside the card. */}
+      <Toaster
+        position="bottom-center"
+        offset={{ top: isIOSPhone ? 120 : 32 }}
+        toastOptions={{
+          unstyled: true,
+          classNames: {
+            toast:
+              'glass-sheet pointer-events-auto flex w-full items-start gap-3 !rounded-2xl border-[0.5px] border-border px-4 py-3.5 text-fg shadow-lg',
+            title: 'text-[15px] font-semibold leading-snug text-fg',
+            description: 'mt-0.5 text-[13.5px] leading-snug text-muted',
+            icon: 'mt-0.5 shrink-0',
+            error: '!border-pink/60 [&_[data-icon]]:text-pink',
+            success: '[&_[data-icon]]:text-cyan',
+            actionButton: 'rounded-full bg-sunset px-3 py-1.5 text-[13px] font-medium text-on-sunset',
+            cancelButton: 'rounded-full border-[0.5px] border-border px-3 py-1.5 text-[13px] text-fg',
+          },
+        }}
+      />
     </>
   )
 }

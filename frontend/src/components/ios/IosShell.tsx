@@ -60,7 +60,10 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     const apply = () => shell.style.setProperty('--ios-header-h', `${header.offsetHeight}px`);
     apply();
     const observer = new ResizeObserver(apply);
-    observer.observe(header);
+    // Border box: the header's top padding is env(safe-area-inset-top), which only becomes
+    // non-zero once viewport-fit=cover is applied (below). The default content-box
+    // observation ignores padding, so the list would stay padded for a header ~47px short.
+    observer.observe(header, { box: 'border-box' });
     return () => observer.disconnect();
   }, [isHome]);
 

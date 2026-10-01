@@ -171,7 +171,8 @@ export function DeskSidebar({
     const measure = () => setDockHeight(Math.max(DOCK_MIN_PAD, Math.ceil(el.offsetHeight)));
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    // Border box, so a padding change (safe-area insets) is seen as well as content growth.
+    observer.observe(el, { box: 'border-box' });
     return () => observer.disconnect();
   }, []);
 

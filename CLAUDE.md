@@ -547,6 +547,10 @@ with `APPLE_DEVELOPMENT_TEAM` set**: the extension and watch targets take their 
 at generate time (the tauri CLI only writes it into the app target), else signing fails with
 "requires a development team".
 
+**The watch app is not in the first App Store build**: `SKJALD_EMBED_WATCH: "NO"` in `project.yml`
+makes the "Build and embed the watch app" phase a no-op (HealthKit review risk). Set it to `YES` and
+re-run `xcodegen generate` to embed it.
+
 **Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
 Recording follow the prototype (`ContentView.swift`; Ready is driven by the phone's
 `outcomeReady` userInfo, sent by `watch_capture.rs` on `outcome-written` for a watch session).

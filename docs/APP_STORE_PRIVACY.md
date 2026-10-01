@@ -114,6 +114,14 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 3. Keep the three `NSPrivacyCollectedDataType` entries in `Sources/PrivacyInfo.xcprivacy`: the manifest and
    the label must agree.
 
+## Decisions for the first submission
+
+- **Label A** (analytics kept, opt-in, off by default): submit "Data Linked to You" as in the tables above.
+- **No Apple Watch app in v1.** `SKJALD_EMBED_WATCH` in `gen/apple/project.yml` is `NO`, so the watch
+  app, its complication and the HealthKit entitlement are not in the iOS archive. The HealthKit answers
+  above apply again when it is switched back on (`YES`, then `xcodegen generate`). The watch targets
+  and their manifests stay in the repo.
+
 ## Before you press Submit
 
 - [ ] The label (A), the manifest and `PRIVACY_POLICY.md` all say the same thing: optional analytics, a random id, no tracking.

@@ -49,6 +49,8 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
   const [showAdvanced, setShowAdvanced] = useState(false);
   // Always false at mount: "the sheet has not yet been opened" (a drop can mount it open).
   const prevOpenRef = useRef(false);
+  const autoPickRef = useRef(false);
+  const sawValidatingRef = useRef(false);
 
   const { availableModels, selectedModelKey, setSelectedModelKey, loadingModels, fetchModels, resetSelection } =
     useTranscriptionModels(transcriptModelConfig);
@@ -73,6 +75,12 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
       .catch(() => {});
     if (preselectedFile) {
       validateFile(preselectedFile).then((info) => info && setTitle(stripExtension(info.filename)));
+    } else {
+      // Files is the only source, so there is nothing to choose between: open the picker
+      // straight away. Cancelling it closes the sheet again (see the status effect below).
+      autoPickRef.current = true;
+      sawValidatingRef.current = false;
+      pick();
     }
     fetchModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,6 +111,22 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
   }, [selectFile]);
 
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+
+  // The picker opened by the sheet itself: a cancel (back to idle with no file and no error)
+  // closes the sheet instead of leaving a source list with one entry. An error stays, with its
+  // message and the Files row to try again. `validating` must be seen first, because the
+  // status is still `idle` in the render that opens the sheet.
+  useEffect(() => {
+    if (!autoPickRef.current) return;
+    if (status === 'validating') {
+      sawValidatingRef.current = true;
+      return;
+    }
+    if (!sawValidatingRef.current) return;
+    autoPickRef.current = false;
+    sawValidatingRef.current = false;
+    if (status === 'idle' && !fileInfo) close();
+  }, [status, fileInfo, close]);
 
   const start = async () => {
     if (!fileInfo) return;

@@ -28,8 +28,8 @@ const UPCOMING_EVENTS_WINDOW_DAYS: i64 = 14;
 const UPCOMING_EVENTS_LIMIT: usize = 3;
 
 fn missing_client_id() -> String {
-    "Microsoft Calendar isn't configured (missing SKJALD_MICROSOFT_CLIENT_ID environment variable)."
-        .to_string()
+    log::warn!("Microsoft Calendar: SKJALD_MICROSOFT_CLIENT_ID is not set");
+    "Microsoft Outlook Calendar isn't available in this version of Skjald.".to_string()
 }
 
 #[derive(Serialize)]
