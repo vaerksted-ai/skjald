@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Home search results (design handoff v5): one row per match with the session's title, its date and
-/// the matching line in italic... serif. The query is typed in Home's inline field and replaces the
+/// the matching line in serif. The query is typed in Home's inline field and replaces the
 /// list while the field is open. A row opens the session's transcript at that line.
 /// (components/ios/IosSearchResults.tsx)
 struct HomeSearchResults: View {

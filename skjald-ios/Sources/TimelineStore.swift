@@ -2,7 +2,7 @@ import Foundation
 
 extension TimelineSession: Identifiable {}
 extension Moment: Identifiable {
-    var id: String { "\(meetingId)-\(lineId)" }
+    public var id: String { "\(meetingId)-\(lineId)" }
 }
 
 /// Owns the handle on the Rust core and the sessions the Home list shows.
