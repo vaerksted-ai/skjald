@@ -37,6 +37,10 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        # Permission strings first run asks with (onboarding): same wording as frontend/src-tauri/Info.plist.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "This application needs access to your microphone to record meeting audio."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
+        INFOPLIST_KEY_NSCalendarsUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
