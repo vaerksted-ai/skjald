@@ -13,8 +13,10 @@ settings:
   base:
     VERSIONING_SYSTEM: apple-generic
     CURRENT_PROJECT_VERSION: "1"
-    # The Apple Watch app is not in the first App Store submission (HealthKit review risk, see
-    # docs/APP_STORE_PRIVACY.md). Set to YES to build and embed it again.
+    # The Apple Watch app is not in the first App Store submission. HealthKit is gone (it recorded
+    # with a workout session; now `UIBackgroundModes: audio`), but recording with the wrist down has
+    # not been tested on a watch. Set to YES to embed it again once docs/DEVICE_TESTING.md section 7's
+    # 30 to 60 minute wrist-down test passes.
     SKJALD_EMBED_WATCH: "NO"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
@@ -325,9 +327,9 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
         WKRunsIndependentlyOfCompanionApp: false
-        WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
-        NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        # Keeps the recording's audio session running with the wrist down (the documented background
+        # mode for audio on watchOS). No HealthKit, no workout session.
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
         # The complication opens skjaldwatch://record.
         CFBundleURLTypes:
@@ -336,7 +338,6 @@ targets:
     entitlements:
       path: SkjaldWatch/SkjaldWatch.entitlements
       properties:
-        com.apple.developer.healthkit: true
         # Shared with the complication (next meeting). See SkjaldWatchShared/SharedState.swift.
         com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
     settings:
@@ -354,7 +355,6 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: AVFoundation.framework
       - sdk: WatchConnectivity.framework
-      - sdk: HealthKit.framework
       - sdk: WidgetKit.framework
       - sdk: AppIntents.framework
         weak: true

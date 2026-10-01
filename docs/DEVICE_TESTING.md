@@ -75,6 +75,9 @@ cd frontend && npx tauri ios build --debug -t aarch64 --export-method debugging
 
 ## 7. Apple Watch
 
+- [ ] **The deciding test: recording with the wrist down.** Start a recording, lower the wrist, leave the screen asleep for **30 to 60 minutes** (talk or play audio near it now and then). Raise the wrist: the timer should show the full time and the take should have no gap. Note battery before and after (`Experiment.lastRun` in a debug build shows it). If the recording stopped or has holes, `UIBackgroundModes: audio` is not enough: the fallback is foreground-only watch recording, not HealthKit.
+- [ ] Interruptions with the wrist down: a notification, a timer and a phone call arrive during a recording. After each, the recording either carries on or the watch says "Recording paused" (a notification) and the app shows "Paused. Tap to continue"; tapping continues; ignoring it for 10 minutes saves the take as it is and it appears on the phone.
+- [ ] The first recording asks for notification permission once, after audio starts (so "Recording paused" can reach the wrist).
 - [ ] Settings › Apple Watch appears **only** when a watch is paired; Status, Meeting reminders, Upload from the watch.
 - [ ] Record on the watch: waveform, timer, tap to mark, Stop. "Saved on watch" → "Waiting for iPhone" when out of range → "Sending" → the phone shows a WATCH-tagged row → write-up → watch "Ready on iPhone".
 - [ ] Complication: circular, rectangular (shows the next meeting), inline; tap opens straight into recording.

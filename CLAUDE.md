@@ -536,8 +536,12 @@ in `audio/import.rs`), so a repeat finds its session and only redoes the idempot
 launch. Home shows a WATCH tag. **Verified:** iOS
 `cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
 Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
-background recording (nothing keeps the watch app alive with the wrist down yet; the usual
-route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+background recording with the wrist down: the watch app declares `UIBackgroundModes: audio` and no
+HealthKit (the earlier HKWorkoutSession keep-alive was removed: HealthKit is for health and fitness,
+and App Review may reject it otherwise). If watchOS cannot hand the microphone back in the
+background after an interruption, the recording waits (`InterruptionPolicy`: a "Recording paused"
+notification, Resume on return, saved as it is after 10 minutes). Whether `audio` really keeps a long
+recording alive is **unproven until the 30 to 60 minute wrist-down test** in `docs/DEVICE_TESTING.md`. The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
 which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
 "Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
 watchos` (clean environment, unsigned when the outer build is) and copies the result into the
@@ -548,7 +552,7 @@ at generate time (the tauri CLI only writes it into the app target), else signin
 "requires a development team".
 
 **The watch app is not in the first App Store build**: `SKJALD_EMBED_WATCH: "NO"` in `project.yml`
-makes the "Build and embed the watch app" phase a no-op (HealthKit review risk). Set it to `YES` and
+makes the "Build and embed the watch app" phase a no-op (until the wrist-down test passes). Set it to `YES` and
 re-run `xcodegen generate` to embed it.
 
 **Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and

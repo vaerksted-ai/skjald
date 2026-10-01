@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the watch's pure-logic checks (routing, consent steps) on the Mac. No watchOS SDK needed.
+# Runs the watch's pure-logic checks (routing, consent steps, interruption policy) on the Mac. No watchOS SDK needed.
 set -euo pipefail
 APPLE="$(cd "$(dirname "$0")/../src-tauri/gen/apple" && pwd)"
 OUT="$(mktemp -d)"
@@ -15,5 +15,5 @@ SWIFT
 # Keep the stand-in honest: it must match the real rule in Launcher.swift.
 grep -q '!categories.contains(category) || showReminders' "$APPLE/SkjaldWatch/Launcher.swift"
 grep -q 'static let categories = \["meeting-reminder-call", "meeting-reminder-room"\]' "$APPLE/SkjaldWatch/Launcher.swift"
-swiftc -parse-as-library -o "$OUT/logic" "$APPLE/SkjaldWatch/Routing.swift" "$APPLE/SkjaldWatch/Consent.swift" "$OUT/Stand.swift" "$APPLE/SkjaldWatchTests/logic.swift"
+swiftc -parse-as-library -o "$OUT/logic" "$APPLE/SkjaldWatch/Routing.swift" "$APPLE/SkjaldWatch/Consent.swift" "$APPLE/SkjaldWatch/InterruptionPolicy.swift" "$OUT/Stand.swift" "$APPLE/SkjaldWatchTests/logic.swift"
 "$OUT/logic"

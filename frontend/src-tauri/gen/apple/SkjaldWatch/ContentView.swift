@@ -25,7 +25,13 @@ struct ContentView: View {
     }
     .background(Color.black)
     .onChange(of: launcher.requests) { _ in startIfRequested() }
-    .onChange(of: scenePhase) { phase in if phase == .active { startIfRequested() } }
+    .onChange(of: scenePhase) { phase in
+      if phase == .active {
+        startIfRequested()
+        // Back in front after a call took the microphone: pick the recording up again.
+        recorder.resumeIfWaiting()
+      }
+    }
     .onAppear { startIfRequested() }
     .onChange(of: transfer.consentProgress) { flow.apply($0) }
   }
@@ -42,7 +48,6 @@ struct IdleView: View {
   @EnvironmentObject private var transfer: Transfer
   @ObservedObject var flow: RecordFlow
   @AppStorage(Experiment.singleCAFKey) private var singleCAF = false
-  @AppStorage(Experiment.workoutKey) private var workout = false
 
   var body: some View {
     ScrollView {
@@ -61,7 +66,6 @@ struct IdleView: View {
         #if DEBUG
           // Spike switches, see Experiment.swift: debug builds only, not product UI.
           Toggle("One CAF file", isOn: $singleCAF).font(.footnote)
-          Toggle("Workout session", isOn: $workout).font(.footnote)
           if !Experiment.lastRun.isEmpty { Text(Experiment.lastRun).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary) }
           if !Experiment.lastRecovery.isEmpty { Text(Experiment.lastRecovery).font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.amber) }
         #endif
@@ -152,7 +156,16 @@ struct RecordingView: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel("Mark this moment")
-      Text("Saved on watch").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
+      if recorder.waitingToResume {
+        Button { recorder.resumeIfWaiting() } label: {
+          Text("Paused. Tap to continue").font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 36)
+        }
+        .buttonStyle(.plain).foregroundStyle(Palette.pink)
+        .background(Capsule().stroke(Palette.pink, lineWidth: 1))
+        .accessibilityLabel("Recording is paused. Continue recording")
+      } else {
+        Text("Saved on watch").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
+      }
       Spacer(minLength: 2)
       Button { Task { _ = try? await recorder.stop(); Transfer.shared.sendPending() } } label: {
         HStack(spacing: 8) {
