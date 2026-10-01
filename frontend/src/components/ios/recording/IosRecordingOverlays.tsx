@@ -199,7 +199,7 @@ export function IosInterruptionNotice({
   return (
     <div
       role="alert"
-      className="mx-7 mb-4 flex animate-rise items-center gap-3 rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 backdrop-blur-[20px] motion-safe:[animation-duration:.3s]"
+      className="mx-7 mb-4 flex animate-rise items-center gap-3 rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 on-sunset-glass motion-safe:[animation-duration:.3s]"
     >
       <span className="flex-1 text-[14px] leading-[1.45] [text-wrap:pretty]">{notice.text}</span>
       <button

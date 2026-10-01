@@ -464,6 +464,12 @@
   .frosted-card {
     backdrop-filter: none;
   }
+
+  :root .on-sunset-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: rgb(255 255 255 / 0.3);
+  }
 }
 
 html[data-reduce-transparency='true'] {
@@ -472,6 +478,12 @@ html[data-reduce-transparency='true'] {
   --sheet: rgba(30, 27, 52, 0.92);
   --glass-blur: none;
   --sheet-blur: none;
+}
+
+html[data-reduce-transparency='true'] .on-sunset-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgb(255 255 255 / 0.3);
 }
 
 html.light[data-reduce-transparency='true'] {
@@ -726,6 +738,13 @@ html.light[data-reduce-transparency='true'] {
     font-weight: 600 !important;
     color: hsl(var(--muted-foreground)) !important;
     margin-right: 2px !important;
+  }
+
+  /* Cards and buttons that float on the sunset recording ground: a blur that Reduce
+     Transparency (see below) turns into a flatter, more opaque fill. */
+  .on-sunset-glass {
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
   }
 
   .frosted-card {

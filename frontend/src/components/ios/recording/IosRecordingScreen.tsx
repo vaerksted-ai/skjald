@@ -13,6 +13,7 @@ import { useTranscriptionDrain } from '@/hooks/useTranscriptionDrain';
 import { activeInterruption } from '@/lib/interruptionCopy';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
 import { Reels, ReelsAction } from '@/components/processing/Reels';
+import { stopLineIndex } from '@/lib/processing';
 import { formatClock, RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from './recordingUi';
 import { IosConsentView, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
@@ -59,7 +60,7 @@ export function IosRecordingScreen() {
 
   if (SAVING_STATES.has(status)) {
     return (
-      <Reels line={0} length={formatClock(seconds)}>
+      <Reels line={stopLineIndex(status === RecordingStatus.SAVING)} length={formatClock(seconds)}>
         {drain.active && drain.total > 0 && !drain.skipping && (
           <ReelsAction label="Skip transcription" onClick={drain.skip} />
         )}

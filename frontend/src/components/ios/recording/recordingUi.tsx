@@ -171,7 +171,7 @@ function RoundButton({
       aria-pressed={pressed}
       onClick={onClick}
       disabled={disabled}
-      className={`relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-on-sunset/40 text-on-sunset shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-[20px] transition-colors active:scale-[0.96] disabled:opacity-50 ${
+      className={`relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-on-sunset/40 text-on-sunset shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] on-sunset-glass transition-colors active:scale-[0.96] disabled:opacity-50 ${
         pressed ? 'bg-on-sunset/[0.28]' : 'bg-on-sunset/[0.14] hover:bg-on-sunset/25'
       }`}
     >

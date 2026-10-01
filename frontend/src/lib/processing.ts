@@ -33,6 +33,15 @@ export function writeUpLineIndex(input: { transcribing: boolean; elapsedSeconds:
   return 1;
 }
 
+/**
+ * The line while a recording is being stopped and saved (before the write-up page takes over):
+ * "Listening back" while the last of the audio is still being transcribed, "Writing it up" once
+ * that is done and the recording is being saved.
+ */
+export function stopLineIndex(saving: boolean): number {
+  return saving ? 1 : 0;
+}
+
 /** The caption under the line: how long the meeting was, and where it is being written. */
 export function writeUpCaption(clock: string, device: string): string {
   return `${clock} · on this ${device}`;

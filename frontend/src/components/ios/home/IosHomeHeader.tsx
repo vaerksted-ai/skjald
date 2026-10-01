@@ -34,7 +34,7 @@ export const IosHomeHeader = forwardRef<HTMLElement>(function IosHomeHeader(_pro
           <HomeSearchField />
         ) : (
           <>
-            <Wordmark size={32} />
+            <Wordmark size={34} />
             <span className="flex gap-1.5">
               <button
                 type="button"

@@ -22,7 +22,7 @@ export function RecordingHealthNotice({
     <section
       role="alert"
       aria-label={notice.tag}
-      className="mx-7 mb-4 animate-rise rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 backdrop-blur-[20px] motion-safe:[animation-duration:.3s]"
+      className="mx-7 mb-4 animate-rise rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 on-sunset-glass motion-safe:[animation-duration:.3s]"
     >
       <div className="font-mono text-eyebrow uppercase tracking-[0.1em] text-on-sunset/90">{notice.tag}</div>
       <div className="mt-1 text-[17px] font-bold">{notice.title}</div>

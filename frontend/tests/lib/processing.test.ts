@@ -5,6 +5,7 @@ import {
   outcomeFailedNote,
   outcomeFromSummary,
   readPartialLabel,
+  stopLineIndex,
   unfinishedBody,
   unfinishedTitle,
   writeUpCaption,
@@ -88,5 +89,12 @@ describe('outcomeFailedNote', () => {
   test('keeps the recording and transcript in the message', () => {
     expect(outcomeFailedNote('boom')).toBe('The outcome could not be written: boom. The recording and the transcript are kept.');
     expect(outcomeFailedNote(null)).toBe('The outcome could not be written. The recording and the transcript are kept.');
+  });
+});
+
+describe('stopLineIndex', () => {
+  test('listens back while the last audio is transcribed, writes once it is being saved', () => {
+    expect(WRITE_UP_LINES[stopLineIndex(false)]).toBe(WRITE_UP_LINES[0]);
+    expect(WRITE_UP_LINES[stopLineIndex(true)]).toBe(WRITE_UP_LINES[1]);
   });
 });

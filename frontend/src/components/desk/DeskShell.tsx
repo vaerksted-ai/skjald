@@ -39,11 +39,11 @@ const BUSY = new Set<RecordingStatus>([
 
 /**
  * Keyboard (design handoff §15, Mac): ⌘R record/stop · ⌘M mark · ⌘F search ·
- * ⌘E export · ⌘↩ send to default · ⇧⌘S share · ⌥⌘I details · ⌘T tag ·
+ * ⌘E export · ⌘↩ send to default · ⇧⌘S share · ⌘T tag ·
  * ⌘I import · ⌘, settings · Space pause/play. Ctrl stands in for ⌘ off the Mac.
  *
  * While typing only ⌘F and ⌘, act (⌘↩ in a note must never send the outcome),
- * and nothing that opens or sends acts behind an open dialog (⇧⌘S and ⌥⌘I too). Space is only
+ * and nothing that opens or sends acts behind an open dialog (⇧⌘S too). Space is only
  * taken when something handles it, so it still scrolls and presses buttons.
  */
 function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {

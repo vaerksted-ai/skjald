@@ -41,7 +41,7 @@ export const deskToolbar =
 /**
  * Keyboard shortcuts (design handoff §15) are dispatched as window events so
  * the screen that owns the action handles it: the session page exports, shares,
- * sends, tags and toggles Details; the recording screen marks.
+ * sends and tags; the recording screen marks.
  */
 export const DESK_EVENTS = {
   mark: 'skjald:mark',
