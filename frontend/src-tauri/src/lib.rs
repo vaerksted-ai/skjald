@@ -54,6 +54,8 @@ pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
 pub mod eventkit;
+#[cfg(target_os = "macos")]
+pub mod eventkit_mac;
 pub mod watch_capture;
 pub mod record_flow;
 pub mod consent;
@@ -1137,9 +1139,9 @@ pub fn run() {
             eventkit::eventkit_connect,
             eventkit::eventkit_disconnect,
             eventkit::eventkit_upcoming_events,
+            eventkit::eventkit_set_reminder_config,
             // Microsoft Calendar commands
             calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
-            eventkit::eventkit_set_reminder_config,
             calendar::microsoft_commands::api_connect_microsoft_calendar,
             calendar::microsoft_commands::api_disconnect_microsoft_calendar,
             calendar::microsoft_commands::api_get_microsoft_calendar_attendee_suggestions,

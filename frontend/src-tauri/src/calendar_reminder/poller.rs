@@ -108,6 +108,8 @@ async fn poll_loop<R: Runtime>(app: AppHandle<R>) {
 
         let mut events = fetch_google_events(state.clone()).await;
         events.extend(fetch_microsoft_events(state.clone()).await);
+        #[cfg(target_os = "macos")]
+        events.extend(fetch_apple_events(&app).await);
 
         for event in events {
             let platform = event.meeting_link.as_deref().and_then(infer_platform);
@@ -230,6 +232,24 @@ async fn fetch_microsoft_events(state: tauri::State<'_, AppState>) -> Vec<Pendin
                 "Calendar reminder poller: failed to fetch Microsoft calendar events: {}",
                 e
             );
+            Vec::new()
+        }
+    }
+}
+
+/// The Mac's own calendars through EventKit (empty unless the person allowed it and has it on).
+#[cfg(target_os = "macos")]
+async fn fetch_apple_events<R: Runtime>(app: &AppHandle<R>) -> Vec<PendingEvent> {
+    match crate::eventkit::upcoming(app, FETCH_LIMIT).await {
+        Ok(events) => events
+            .into_iter()
+            .filter_map(|event| {
+                let start = DateTime::parse_from_rfc3339(&event.start).ok()?.with_timezone(&Utc);
+                Some(PendingEvent { summary: event.summary, start, meeting_link: event.meeting_link })
+            })
+            .collect(),
+        Err(e) => {
+            warn!("Calendar reminder poller: failed to read Apple calendar events: {}", e);
             Vec::new()
         }
     }
