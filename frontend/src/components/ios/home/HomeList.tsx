@@ -5,6 +5,7 @@ import { ChevronDown } from 'lucide-react';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { TimelineSession } from '@/lib/timeline';
+import { nextRecordingTarget, targetFromEvent } from '@/lib/reminderRecordTarget';
 import { ImportProgressRow } from '@/components/ImportAudio/ImportProgressRow';
 import { isWatchSource } from '@/lib/importJob';
 import { HomeEmptyCards } from './HomeEmptyCards';
@@ -82,7 +83,19 @@ export function HomeList({
                 {item.soon && !isRecording && (
                   <button
                     type="button"
-                    onClick={handleRecordingToggle}
+                    onClick={() => {
+                      // Record for this meeting: its title, its calendar link and attendees.
+                      nextRecordingTarget.set(
+                        targetFromEvent({
+                          id: item.event.id,
+                          source: item.event.source,
+                          summary: item.event.title,
+                          start: item.event.start.toISOString(),
+                          attendees: item.event.attendees ?? [],
+                        }),
+                      );
+                      handleRecordingToggle();
+                    }}
                     // 32 px as drawn; the pseudo-element lifts the hit area to 44.
                     className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-colors before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
                       compact ? 'h-[30px]' : 'h-8'

@@ -413,7 +413,21 @@ extending it:
   `frontend/scripts/test-reminder-planner.sh`. **Unverified on a device**; to trigger a run, pause the
   app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
   _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.refresh"]`; the last result is in
-  `UserDefaults` key `skjald.reminders.lastRefresh`. Writing outcomes back into events is not built. Mac: banner with Record / Not now, template menu-bar icon
+  `UserDefaults` key `skjald.reminders.lastRefresh`. Writing outcomes back into events is not built. **Record knows its meeting:** events carry a stable `id` (EKEvent
+  `eventIdentifier`; Google/Graph event id), a `source` and, after `mergeDuplicateEvents`, the losers' ids in `alsoIds`.
+  The reminder's `extra` (strings only, the plugin's is `[String: String]`) holds `meetingLink`, `eventId`, `source`,
+  `title`, `start` and `attendees` (JSON array, <= 8 names x 40 chars), built by `buildReminderExtra`
+  (`lib/reminderRecordTarget.ts`) and its Swift twin `ReminderExtra` (`ReminderPlanner.swift`; pinned by both tests).
+  Record (`hooks/useMeetingReminderRecord`, IosShell and the iPad) and the Home Today pill set
+  `nextRecordingTarget`; `useRecordingStart` takes it once: title from the event, `recordingSession.calendarEvent`
+  and `calendarAttendees` (seed the consent list), and `recording_set_calendar_event` tells the core, which writes
+  `meetings.calendar_event_id` / `calendar_source` and `metadata.json` when the take is saved (`api_save_transcript`),
+  exposed as `SessionView.calendarEvent`. Mac banner: the poller passes the link to `show_calendar_reminder`.
+  **Cold launch:** the notification plugin drops an action with no JS listener yet and never sent `extra`, so
+  the vendored plugin (`vendor/tauri-plugin-notification-2.3.3`, local patch) now sends `extra` and also stores the last
+  Record tap in `UserDefaults` (`skjald.reminders.pendingAction`), which the webview collects on mount through
+  `eventkit_take_pending_reminder_action`. Unverified on a device. A recurring event's occurrences share one
+  `eventIdentifier`; the session's start time tells them apart. Mac: banner with Record / Not now, template menu-bar icon
   (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
   items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
   pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not

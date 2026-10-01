@@ -1197,6 +1197,16 @@ pub async fn api_save_transcript<R: Runtime>(
             // Why the live transcriber stopped early, if it did (Transcription failed screen).
             crate::record_flow::failure::persist_pending(pool, &meeting_id).await;
 
+            // The calendar event this take was started for (reminder Record, Home "Today").
+            if let Some(link) = crate::audio::recording_extras::take_calendar_event() {
+                if let Err(e) = link.store(pool, &meeting_id).await {
+                    log_error!("Failed to link meeting {} to its calendar event: {}", meeting_id, e);
+                }
+                if let Some(folder) = folder_path.as_deref() {
+                    crate::meeting_markdown::sync_metadata_calendar_event(folder, &link);
+                }
+            }
+
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 
             // Diarization always runs in the background (fire-and-forget, via

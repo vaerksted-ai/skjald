@@ -55,6 +55,8 @@ export interface SessionView {
     error: string | null;
   };
   extras: { consent: ConsentRecord | null; markers: { t: number }[]; gaps: Gap[]; notes: TypedNote[] };
+  /** The calendar event this was recorded for, when it was started from one. Nothing is written back to it yet. */
+  calendarEvent: { id: string; source: 'apple' | 'google' | 'microsoft' } | null;
   lines: SessionLine[];
   speakers: { id: string; name: string }[];
   audioPath: string | null;

@@ -25,6 +25,25 @@ describe('mergeDuplicateEvents', () => {
     expect(merged[0].attendees).toEqual(['Mette', 'Jonas']);
   });
 
+  test('the winner keeps its id and source; the other calendars\' ids are recorded in alsoIds', () => {
+    const apple = event({ id: 'ek-1', source: 'apple', sources: ['apple'] });
+    const google = event({ id: 'g-1', source: 'google', sources: ['google'] });
+    const microsoft = event({ id: 'ms-1', source: 'microsoft', sources: ['microsoft'] });
+    const merged = mergeDuplicateEvents([apple, google, microsoft, event({ id: 'g-1', source: 'google' })]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe('ek-1');
+    expect(merged[0].source).toBe('apple');
+    expect(merged[0].alsoIds).toEqual(['g-1', 'ms-1']);
+    expect(merged[0].sources).toEqual(['apple', 'google', 'microsoft']);
+    // The inputs are not changed.
+    expect(apple.alsoIds).toBeUndefined();
+  });
+
+  test('an event without an id adds nothing to alsoIds, and one that is alone has none', () => {
+    expect(mergeDuplicateEvents([event({ id: 'ek-1', source: 'apple' }), event()])[0].alsoIds).toBeUndefined();
+    expect(mergeDuplicateEvents([event({ id: 'ek-1', source: 'apple' })])[0].alsoIds).toBeUndefined();
+  });
+
   test('the first source keeps what it already has', () => {
     const merged = mergeDuplicateEvents([event({ location: 'Kitchen' }), event({ location: 'Room 2' })]);
     expect(merged[0].location).toBe('Kitchen');

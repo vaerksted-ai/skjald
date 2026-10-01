@@ -166,6 +166,17 @@ pub async fn api_save_recording_extras(
         .map_err(|e| format!("Failed to save the recording's notes and markers: {}", e))
 }
 
+/// Remembers which calendar event the take that just started is for (a reminder's Record, the
+/// Home "Today" row), so the session is linked to it when saved. A bad id or source clears it.
+#[tauri::command]
+pub fn recording_set_calendar_event(id: Option<String>, source: Option<String>) {
+    let link = match (id, source) {
+        (Some(id), Some(source)) => crate::database::repositories::recording_extras::CalendarEventLink::parse(&id, &source),
+        _ => None,
+    };
+    crate::audio::recording_extras::set_calendar_event(link);
+}
+
 #[tauri::command]
 pub async fn api_get_recording_extras(
     state: State<'_, AppState>,
@@ -441,6 +452,9 @@ pub struct SessionView {
     pub send_target: Option<SessionTarget>,
     pub outcome: SessionOutcome,
     pub extras: RecordingExtras,
+    /// The calendar event this was recorded for, when it was started from one. Nothing is
+    /// written back to the event yet.
+    pub calendar_event: Option<crate::database::repositories::recording_extras::CalendarEventLink>,
     pub lines: Vec<SessionLine>,
     pub speakers: Vec<SessionSpeaker>,
     /// The recording on disk, allowed for playback through the asset protocol.
@@ -597,6 +611,9 @@ pub async fn api_get_session<R: Runtime>(
         extras: RecordingExtrasRepository::load(pool, &meeting_id)
             .await
             .map_err(|e| format!("Failed to load notes and markers: {}", e))?,
+        calendar_event: crate::database::repositories::recording_extras::CalendarEventLink::load(pool, &meeting_id)
+            .await
+            .map_err(|e| format!("Failed to load the calendar event: {}", e))?,
         lines,
         speakers,
         audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),

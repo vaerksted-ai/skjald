@@ -31,6 +31,43 @@ pub async fn sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &st
     }
 }
 
+/// `metadata.json` with the calendar event the take was started for (`calendar_event_id`,
+/// `calendar_source`). Anything that is not a JSON object is returned unchanged.
+pub(crate) fn with_calendar_event(
+    mut value: serde_json::Value,
+    link: &crate::database::repositories::recording_extras::CalendarEventLink,
+) -> serde_json::Value {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("calendar_event_id".into(), serde_json::Value::String(link.id.clone()));
+        object.insert("calendar_source".into(), serde_json::Value::String(link.source.clone()));
+    }
+    value
+}
+
+/// Writes the calendar event into the meeting folder's `metadata.json`. Best-effort like the
+/// title sync: a folder without the file is left alone.
+pub fn sync_metadata_calendar_event(
+    folder_path: &str,
+    link: &crate::database::repositories::recording_extras::CalendarEventLink,
+) {
+    let path = PathBuf::from(folder_path).join("metadata.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let updated = with_calendar_event(value, link);
+    let tmp = path.with_extension("json.tmp");
+    let written = serde_json::to_string_pretty(&updated)
+        .map_err(std::io::Error::other)
+        .and_then(|text| std::fs::write(&tmp, text))
+        .and_then(|_| std::fs::rename(&tmp, &path));
+    if let Err(e) = written {
+        error!("Failed to write the calendar event into {}: {}", path.display(), e);
+    }
+}
+
 async fn try_sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &str) -> Result<()> {
     let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await? else {
         return Ok(());
@@ -243,6 +280,14 @@ fn markdown_temp_path(folder: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn metadata_gets_the_calendar_event_and_keeps_the_rest() {
+        let link = crate::database::repositories::recording_extras::CalendarEventLink::parse("evt-1", "google").unwrap();
+        let updated = with_calendar_event(json!({ "meeting_name": "Standup" }), &link);
+        assert_eq!(updated, json!({ "meeting_name": "Standup", "calendar_event_id": "evt-1", "calendar_source": "google" }));
+        assert_eq!(with_calendar_event(json!([1]), &link), json!([1]));
+    }
 
     #[test]
     fn prefers_pre_rendered_markdown_field() {

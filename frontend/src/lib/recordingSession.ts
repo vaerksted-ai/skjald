@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from 'react';
 import { addParticipant, removeParticipant, seedParticipants, toggleParticipant } from './consentFlow';
 import type { ConsentSettings } from '@/services/consentService';
+import type { EventSource } from './reminderRecordTarget';
 
 export interface ConsentParticipant {
   name: string;
@@ -37,7 +38,17 @@ export interface Gap {
   reason: 'call';
 }
 
+/** The calendar event a recording was started for (a reminder's Record, the Home "Today" row). */
+export interface CalendarEventRef {
+  id: string;
+  source: EventSource;
+}
+
 export interface RecordingSessionState {
+  /** The calendar event this take is for, if it was started from one. The core persists the link. */
+  calendarEvent: CalendarEventRef | null;
+  /** That event's other attendees, to pre-fill the consent screen's list. */
+  calendarAttendees: string[];
   /** True until the consent card is confirmed (or the take discarded). */
   consentPending: boolean;
   consent: ConsentRecord | null;
@@ -61,6 +72,8 @@ export interface RecordingSessionState {
 }
 
 const EMPTY: RecordingSessionState = {
+  calendarEvent: null,
+  calendarAttendees: [],
   consentPending: false,
   consent: null,
   participants: [],
@@ -128,7 +141,18 @@ export const recordingSession = {
     journal = next;
   },
   /** A new recording: the consent card shows first. */
-  begin: () => set({ ...fresh(), consentPending: true, heldForConsent: state.heldForConsent }),
+  begin: () =>
+    set({
+      ...fresh(),
+      consentPending: true,
+      heldForConsent: state.heldForConsent,
+      // Set by the start, before the backend says it began.
+      calendarEvent: state.calendarEvent,
+      calendarAttendees: state.calendarAttendees,
+    }),
+  /** The take being started is for this calendar event (null: not for one). Set before the start. */
+  setCalendarEvent: (calendarEvent: CalendarEventRef | null, attendees: string[] = []) =>
+    set({ calendarEvent, calendarAttendees: attendees }),
   /** Set before a recording starts where everyone must agree (see consentService.armHoldForStart). */
   holdForConsent: (held: boolean) => set({ heldForConsent: held }),
   setConsentSettings: (consentSettings: ConsentSettings) => set({ consentSettings }),

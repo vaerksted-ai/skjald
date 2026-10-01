@@ -140,7 +140,15 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const upcoming = useMemo<UpcomingEvent[]>(
-    () => calendar.map((e, i) => ({ key: `${e.start}-${i}`, title: e.summary, start: new Date(e.start) })),
+    () =>
+      calendar.map((e, i) => ({
+        key: `${e.start}-${i}`,
+        title: e.summary,
+        start: new Date(e.start),
+        id: e.id,
+        source: e.source,
+        attendees: e.attendees,
+      })),
     [calendar],
   );
 

@@ -79,15 +79,23 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   }, [show, isRecording]);
   const ready = isRecording && held !== null;
 
-  // Where everyone must agree, the meeting's invite is the starting list.
+  // The meeting's invite is the starting list: first the event Record was tapped for (a reminder,
+  // the Home "Today" row), whose attendees the start left on the session; else, where everyone
+  // must agree, whichever calendar event is on now. (Only the strict card shows the list.)
+  const invited = session.calendarAttendees;
   useEffect(() => {
-    if (!show || !strict) return;
+    if (!show) return;
+    if (invited.length > 0) {
+      recordingSession.seedParticipants(invited);
+      return;
+    }
+    if (!strict) return;
     let live = true;
     consentService.expectedParticipants().then((names) => live && recordingSession.seedParticipants(names));
     return () => {
       live = false;
     };
-  }, [show, strict]);
+  }, [show, strict, invited]);
 
   const working = useRef(false);
 

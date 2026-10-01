@@ -31,7 +31,12 @@ const DEDUP_RETENTION: ChronoDuration = ChronoDuration::days(1);
 /// One event, normalized from either Google's or Microsoft's `UpcomingCalendarEvent` - two
 /// structurally-identical but distinct types, one per provider module. `meeting_link` is
 /// `None` for an in-person event; only the Mac banner reminds for those ("record the room").
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct PendingEvent {
+    /// The provider's event id and which provider ('apple' | 'google' | 'microsoft'): what the
+    /// recording started from the banner is linked to.
+    id: String,
+    source: &'static str,
     summary: String,
     start: DateTime<Utc>,
     meeting_link: Option<String>,
@@ -143,6 +148,8 @@ async fn poll_loop<R: Runtime>(app: AppHandle<R>) {
             // `meeting_detector::detector::monitor_loop`'s stop-check).
             let tracked_recording = Arc::new(Mutex::new(None));
             let summary = event.summary.clone();
+            #[cfg(target_os = "macos")]
+            let calendar_event = crate::database::repositories::recording_extras::CalendarEventLink::parse(&event.id, event.source);
             tokio::spawn(async move {
                 #[cfg(target_os = "macos")]
                 let result = crate::meeting_detector::notification::macos::show_calendar_reminder(
@@ -151,6 +158,7 @@ async fn poll_loop<R: Runtime>(app: AppHandle<R>) {
                     reminder_body(platform),
                     summary.clone(),
                     platform,
+                    calendar_event,
                     tracked_recording,
                 )
                 .await;
@@ -200,6 +208,8 @@ async fn fetch_google_events(state: tauri::State<'_, AppState>) -> Vec<PendingEv
         Ok(events) => events
             .into_iter()
             .map(|event| PendingEvent {
+                id: event.id,
+                source: event.source,
                 summary: event.summary,
                 start: event.start,
                 meeting_link: event.meeting_link,
@@ -222,6 +232,8 @@ async fn fetch_microsoft_events(state: tauri::State<'_, AppState>) -> Vec<Pendin
         Ok(events) => events
             .into_iter()
             .map(|event| PendingEvent {
+                id: event.id,
+                source: event.source,
                 summary: event.summary,
                 start: event.start,
                 meeting_link: event.meeting_link,
@@ -245,7 +257,7 @@ async fn fetch_apple_events<R: Runtime>(app: &AppHandle<R>) -> Vec<PendingEvent>
             .into_iter()
             .filter_map(|event| {
                 let start = DateTime::parse_from_rfc3339(&event.start).ok()?.with_timezone(&Utc);
-                Some(PendingEvent { summary: event.summary, start, meeting_link: event.meeting_link })
+                Some(PendingEvent { id: event.id, source: "apple", summary: event.summary, start, meeting_link: event.meeting_link })
             })
             .collect(),
         Err(e) => {

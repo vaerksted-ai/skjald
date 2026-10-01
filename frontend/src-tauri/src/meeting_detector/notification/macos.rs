@@ -8,6 +8,7 @@ use mac_notification_sys::{send_notification, MainButton, Notification, Notifica
 use tauri::{AppHandle, Runtime};
 
 use crate::audio::recording_commands::start_recording_with_meeting_and_platform;
+use crate::database::repositories::recording_extras::CalendarEventLink;
 use crate::meeting_detector::types::{DetectedMeeting, MeetingPlatform, TrackedRecording, TrackedRecordingState};
 
 const RECORD_LABEL: &str = "Record";
@@ -36,7 +37,7 @@ pub async fn show_meeting_notification<R: Runtime>(
     );
     let title = format!("{} meeting detected", meeting.platform.label());
     let body = meeting.meeting_name.clone();
-    show_banner(app, title, body, meeting.meeting_name, Some(meeting.platform), tracked_recording).await
+    show_banner(app, title, body, meeting.meeting_name, Some(meeting.platform), None, tracked_recording).await
 }
 
 /// The calendar reminder banner (design v5.1): "Standup starts in 5 minutes" with Record and
@@ -48,10 +49,11 @@ pub async fn show_calendar_reminder<R: Runtime>(
     body: String,
     meeting_name: String,
     platform: Option<MeetingPlatform>,
+    calendar_event: Option<CalendarEventLink>,
     tracked_recording: TrackedRecordingState,
 ) -> Result<()> {
     info!("Calendar reminder (macOS): \"{}\"", title);
-    show_banner(app, title, body, meeting_name, platform, tracked_recording).await
+    show_banner(app, title, body, meeting_name, platform, calendar_event, tracked_recording).await
 }
 
 async fn show_banner<R: Runtime>(
@@ -60,6 +62,7 @@ async fn show_banner<R: Runtime>(
     body: String,
     meeting_name: String,
     platform: Option<MeetingPlatform>,
+    calendar_event: Option<CalendarEventLink>,
     tracked_recording: TrackedRecordingState,
 ) -> Result<()> {
     let notification_body = body.clone();
@@ -89,6 +92,11 @@ async fn show_banner<R: Runtime>(
         .await
         {
             Ok(()) => {
+                // Link the take to the event it was started for (set after the start: a new
+                // start clears it). The meeting name above is already the event's title.
+                if calendar_event.is_some() {
+                    crate::audio::recording_extras::set_calendar_event(calendar_event);
+                }
                 if let Some(platform) = platform {
                     *tracked_recording.lock().await = Some(TrackedRecording {
                         platform,
