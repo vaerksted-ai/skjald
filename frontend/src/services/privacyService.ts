@@ -126,7 +126,21 @@ function subscribe(event: string, handler: (progress: ErasureProgress) => void):
   };
 }
 
+/** What forgetting the voice prints removed: how many voices had one. */
+export interface ForgetVoicePrintsReport {
+  voicePrintsDeleted: number;
+}
+
 export const privacyService = {
+  /** Whether naming a voice stores a voice print, and later meetings recognise it. On by default. */
+  getRememberVoices: (): Promise<boolean> => invoke('get_remember_voices'),
+
+  /** Off stops new voice prints and matching; the ones already kept stay until they are forgotten. */
+  setRememberVoices: (enabled: boolean): Promise<void> => invoke('set_remember_voices', { enabled }),
+
+  /** Deletes every voice print. Names and transcribed lines stay. */
+  forgetVoicePrints: (): Promise<ForgetVoicePrintsReport> => invoke('forget_voice_prints'),
+
   searchErasure: (query: string): Promise<ErasureSearch> => invoke('api_erasure_search', { query }),
 
   applyErasure: (query: string, mode: ErasureMode): Promise<ErasureReceipt> =>

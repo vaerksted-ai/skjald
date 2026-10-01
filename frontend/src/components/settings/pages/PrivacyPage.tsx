@@ -8,9 +8,11 @@ import { cn } from '@/lib/utils';
 import { DeleteEverythingDialog } from '../DeleteEverythingDialog';
 import { SETTINGS_FLAGS } from '../model';
 import { useSettingsNav } from '../nav';
-import { SPEAKER_NAMES, privacyStatusLine } from '../privacy';
+import { VOICES, privacyStatusLine } from '../privacy';
 import type { StorageView } from '../retention';
-import { SettingsCard, ValueRow } from '../rows';
+import { ButtonRow, SettingsCard, SwitchRow, ValueRow } from '../rows';
+import { ConfirmDialog } from '../ConfirmDialog';
+import { toast } from 'sonner';
 import { UsageDataRow } from '../rows/UsageDataRow';
 import { RetentionCards } from './RetentionCards';
 
@@ -61,6 +63,39 @@ function StatusCard() {
 export function PrivacyPage() {
   const { open } = useSettingsNav();
   const [deleting, setDeleting] = useState(false);
+  const [forgetting, setForgetting] = useState(false);
+  const [remember, setRemember] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    privacyService
+      .getRememberVoices()
+      .then((on) => !cancelled && setRemember(on))
+      .catch(() => !cancelled && setRemember(true));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const changeRemember = async (next: boolean) => {
+    const previous = remember;
+    setRemember(next);
+    try {
+      await privacyService.setRememberVoices(next);
+    } catch (error) {
+      setRemember(previous);
+      toast.error('Could not change this setting', { description: String(error) });
+    }
+  };
+
+  const forget = async () => {
+    try {
+      const report = await privacyService.forgetVoicePrints();
+      toast.success(VOICES.forget.done(report.voicePrintsDeleted));
+    } catch (error) {
+      toast.error('Could not forget the voice prints', { description: String(error) });
+    }
+  };
 
   const rows = (
     <SettingsCard className="mt-2">
@@ -94,12 +129,31 @@ export function PrivacyPage() {
       <RetentionCards after={rows} />
       <SettingsCard title="Usage data">
         <UsageDataRow />
-        <ValueRow
-          title={SPEAKER_NAMES.title}
-          description={SPEAKER_NAMES.description(deviceWordNow())}
-          value={SPEAKER_NAMES.value}
+      </SettingsCard>
+      <SettingsCard title={VOICES.title}>
+        <SwitchRow
+          title={VOICES.remember.title}
+          description={remember === false ? VOICES.remember.off : VOICES.remember.on(deviceWordNow())}
+          checked={remember ?? true}
+          onCheckedChange={changeRemember}
+          disabled={remember === null}
+        />
+        <ButtonRow
+          title={VOICES.forget.title}
+          description={VOICES.forget.description}
+          actionLabel={VOICES.forget.action}
+          variant="destructive"
+          onAction={() => setForgetting(true)}
         />
       </SettingsCard>
+      <ConfirmDialog
+        open={forgetting}
+        onOpenChange={setForgetting}
+        title={VOICES.forget.confirmTitle}
+        body={VOICES.forget.confirmBody}
+        confirmLabel={VOICES.forget.confirmLabel}
+        onConfirm={forget}
+      />
       <DeleteEverythingDialog open={deleting} onOpenChange={setDeleting} />
     </>
   );

@@ -686,13 +686,26 @@ export function wipeSummary(report: WipeReport): string {
 }
 
 /**
- * The Privacy row about speaker names. Naming a voice keeps a voice print on this device, and later
- * meetings use it to recognise that person. It never leaves the device, and "Remove a person" deletes
- * it with their name.
+ * Privacy › Voices. Naming a voice keeps a voice print on this device, and later meetings use it to
+ * recognise that person. It never leaves the device, "Remove a person" deletes the one it holds, and
+ * "Forget all voice prints" deletes every one while the names and transcribed lines stay.
  */
-export const SPEAKER_NAMES = {
-  title: 'Speaker names',
-  value: 'Remembered',
-  description: (device: string) =>
-    `Name a voice once and Skjald recognises it in later meetings. The voice print stays on this ${device}. Remove a person deletes it.`,
+export const VOICES = {
+  title: 'Voices',
+  remember: {
+    title: 'Remember voices',
+    on: (device: string) =>
+      `Name a voice once and Skjald recognises it in later meetings. The voice print stays on this ${device}.`,
+    off: 'New voices are not remembered. Each meeting names its speakers from scratch.',
+  },
+  forget: {
+    title: 'Forget all voice prints',
+    description: 'Names and what was said stay. Skjald stops recognising anyone until you name them again.',
+    action: 'Forget',
+    confirmTitle: 'Forget all voice prints?',
+    confirmBody:
+      'Skjald will no longer recognise anyone it has learned. Names on past meetings and every line stay as they are.',
+    confirmLabel: 'Forget',
+    done: (n: number) => (n === 0 ? 'There were no voice prints.' : n === 1 ? 'Forgot 1 voice print.' : `Forgot ${n} voice prints.`),
+  },
 } as const;

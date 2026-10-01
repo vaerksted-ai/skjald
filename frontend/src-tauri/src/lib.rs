@@ -49,7 +49,9 @@ pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
+pub mod data_protection;
 pub mod privacy;
+pub mod voice_privacy;
 pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
@@ -548,6 +550,8 @@ pub fn run() {
 
             // iOS: relay call interruptions and Live Activity Stop taps to the webview.
             recording_session::start_event_relay(_app.handle());
+            // iOS: Data Protection class on what is stored (and verified, for the processing record).
+            data_protection::start(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
             recording_session::register_in_process_generator(_app.handle());
             // iOS: relay StoreKit entitlement changes to the webview.
@@ -1088,6 +1092,9 @@ pub fn run() {
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
+            voice_privacy::get_remember_voices,
+            voice_privacy::set_remember_voices,
+            voice_privacy::forget_voice_prints,
             api::session_commands::api_search_moments,
             api::ask::api_ask,
             api::api_discard_recording_folder,

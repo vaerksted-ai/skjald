@@ -25,7 +25,7 @@ import {
   transcriptionLabel,
   usesCloudWords,
   wipeSummary,
-  SPEAKER_NAMES,
+  VOICES,
 } from '../../src/components/settings/privacy';
 import type {
   AuditEvent,
@@ -648,15 +648,22 @@ describe('Delete everything', () => {
   });
 });
 
-describe('the speaker names row', () => {
-  test('says voices are remembered across meetings, on the device, and how to remove one', () => {
-    expect(SPEAKER_NAMES.value).toBe('Remembered');
-    const text = SPEAKER_NAMES.description('iPhone');
-    expect(text).toContain('later meetings');
-    expect(text).toContain('stays on this iPhone');
-    expect(text).toContain('Remove a person');
+describe('the voices card', () => {
+  test('says voices are remembered across meetings, on the device, and what forgetting leaves', () => {
+    const on = VOICES.remember.on('iPhone');
+    expect(on).toContain('later meetings');
+    expect(on).toContain('stays on this iPhone');
     // The old claim, which was false.
-    expect(text).not.toContain('one meeting');
-    expect(text).not.toContain('never matched');
+    expect(on).not.toContain('one meeting');
+    expect(on).not.toContain('never matched');
+    expect(VOICES.remember.off).toContain('not remembered');
+    expect(VOICES.forget.description).toContain('Names and what was said stay');
+    expect(VOICES.forget.confirmBody).toContain('Names on past meetings and every line stay');
+  });
+
+  test('reports how many voice prints were forgotten', () => {
+    expect(VOICES.forget.done(0)).toBe('There were no voice prints.');
+    expect(VOICES.forget.done(1)).toBe('Forgot 1 voice print.');
+    expect(VOICES.forget.done(3)).toBe('Forgot 3 voice prints.');
   });
 });
