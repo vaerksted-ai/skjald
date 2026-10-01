@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { announcementRequired, buildConsentRecord, confirmState, nextRegion } from '@/lib/consentFlow';
 import { consentWordingFor } from '@/lib/consentWording';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
@@ -22,7 +22,9 @@ import { consentService, type ConsentSettings } from '@/services/consentService'
  * what was held.
  */
 export function useConsentFlow(discardRecording: () => Promise<void>) {
-  const { isRecording } = useRecordingState();
+  const { isRecording, status } = useRecordingState();
+  // The card is up while the recording is still starting; it can act once it is live.
+  const starting = status === RecordingStatus.STARTING;
   const session = useRecordingSession();
 
   // Normally cached by the start (consentService.armHoldForStart); a recording that began
@@ -42,20 +44,20 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   const strict = settings?.strict ?? false;
   const wording = useMemo(() => (region === undefined ? null : consentWordingFor(region)), [region]);
 
-  const pending = isRecording && session.consentPending && settings !== null;
+  const pending = (isRecording || starting) && session.consentPending && settings !== null;
 
   // Settings > Announce before recording. Where nobody has to agree and it is off, the take
   // is simply kept: no screen, and no consent record.
   const [announce, setAnnounce] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!isRecording || !session.consentPending) return;
+    if (!(isRecording || starting) || !session.consentPending) return;
     let live = true;
     consentService.getAnnounce().then((a) => live && setAnnounce(a));
     return () => {
       live = false;
       setAnnounce(null);
     };
-  }, [isRecording, session.consentPending]);
+  }, [isRecording, starting, session.consentPending]);
   const skip = pending && announce !== null && !announcementRequired(announce, strict);
   useEffect(() => {
     if (skip) recordingSession.skipConsent();
@@ -65,15 +67,17 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   // the answer so it never promises more than it did.
   const show = pending && announce !== null && !skip;
   const [held, setHeld] = useState<boolean | null>(null);
+  // Only asked once the recording is live: before that the backend has nothing to report.
   useEffect(() => {
-    if (!show) return;
+    if (!show || !isRecording) return;
     let live = true;
     consentService.isHeld().then((h) => live && setHeld(h));
     return () => {
       live = false;
       setHeld(null);
     };
-  }, [show]);
+  }, [show, isRecording]);
+  const ready = isRecording && held !== null;
 
   // Where everyone must agree, the meeting's invite is the starting list.
   useEffect(() => {
@@ -88,17 +92,17 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   const working = useRef(false);
 
   const discard = useCallback(async () => {
-    if (working.current) return;
+    if (working.current || !ready) return;
     working.current = true;
     try {
       await discardRecording();
     } finally {
       working.current = false;
     }
-  }, [discardRecording]);
+  }, [discardRecording, ready]);
 
   const confirm = useCallback(async () => {
-    if (working.current || !wording) return;
+    if (working.current || !wording || !ready) return;
     const { participants } = recordingSession.get();
     if (!confirmState(strict, participants).enabled) return;
     working.current = true;
@@ -118,7 +122,7 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
     } finally {
       working.current = false;
     }
-  }, [strict, wording]);
+  }, [strict, wording, ready]);
 
   // "Rules for Germany. Tap to change.": DK, DE, FR. Who has agreed is asked again for the new rule.
   const cycleRegion = useCallback(async () => {
@@ -148,14 +152,16 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
   }, []);
 
   return {
-    /** The screen is up: the setting is known, so is the toggle, and so is whether the take is held. */
-    open: show && held !== null,
+    /** The screen is up: the setting and the toggle are known (while starting, its buttons wait for `ready`). */
+    open: show,
+    /** The recording is live and the hold is known: Not now and Record can act. */
+    ready,
     /** The take is waiting on the announcement (or on knowing whether one is needed). */
     pending: session.consentPending,
     wording,
     region: region ?? '',
     strict,
-    held: held === true,
+    held: held ?? session.heldForConsent,
     confirm,
     discard,
     cycleRegion,

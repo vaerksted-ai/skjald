@@ -73,9 +73,28 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
 
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // The take's consent card is begun as soon as a start is requested, not when the backend
+  // finishes starting (model checks, engine and audio start take seconds on a phone), so the
+  // announcement is already up when the recording goes live. Its buttons wait for that.
+  const takeBegun = useRef(false);
+  const beginTake = () => {
+    if (takeBegun.current) return;
+    takeBegun.current = true;
+    recordingSession.begin();
+  };
+  /** A start that failed: nothing is recording, so the card for it goes away. */
+  const abandonTake = () => {
+    if (!takeBegun.current) return;
+    takeBegun.current = false;
+    recordingSession.reset();
+  };
+
   // NEW: Status setter with logging
   const setStatus = useCallback((status: RecordingStatus, message?: string) => {
     console.log(`[RecordingState] Status: ${state.status} → ${status}`, message || '');
+    // (A duplicate start while one is live must not wipe that take's markers and consent.)
+    if (status === RecordingStatus.STARTING && !state.isRecording) beginTake();
+    else if (status === RecordingStatus.ERROR && !state.isRecording) abandonTake();
 
     setState(prev => ({
       ...prev,
@@ -143,8 +162,9 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // Recording started
         const unlistenStarted = await recordingService.onRecordingStarted(() => {
           console.log('[RecordingStateContext] Recording started event');
-          // A fresh consent card, markers and notes for this take.
-          recordingSession.begin();
+          // A fresh consent card, markers and notes for this take (already begun at the start).
+          beginTake();
+          takeBegun.current = false;
           setState(prev => ({
             ...prev,
             isRecording: true,
@@ -159,6 +179,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // Recording starting (startup in progress)
         const unlistenStarting = await recordingService.onRecordingStarting(() => {
           console.log('[RecordingStateContext] Recording starting event');
+          if (!isRecordingRef.current) beginTake();
           setState(prev => prev.status === RecordingStatus.RECORDING
             ? prev
             : { ...prev, status: RecordingStatus.STARTING, statusMessage: 'Starting recording...' });
@@ -170,6 +191,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // the state would stay STARTING until the next successful start.
         const unlistenStartFailed = await recordingService.onRecordingStartFailed((payload) => {
           console.log('[RecordingStateContext] Recording start failed event:', payload);
+          abandonTake();
           setState(prev => prev.status === RecordingStatus.STARTING
             ? { ...prev, status: RecordingStatus.ERROR, statusMessage: payload?.message ?? 'Recording failed to start' }
             : prev);

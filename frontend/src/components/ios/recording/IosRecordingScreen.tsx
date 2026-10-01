@@ -86,6 +86,7 @@ export function IosRecordingScreen() {
             region={consent.region}
             strict={consent.strict}
             held={consent.held}
+            ready={consent.ready}
             onConfirm={consent.confirm}
             onDiscard={consent.discard}
             onCycleRegion={consent.cycleRegion}

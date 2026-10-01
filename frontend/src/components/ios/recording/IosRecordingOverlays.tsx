@@ -21,6 +21,7 @@ export function IosConsentView({
   region,
   strict,
   held,
+  ready = true,
   onConfirm,
   onDiscard,
   onCycleRegion,
@@ -31,6 +32,8 @@ export function IosConsentView({
   strict: boolean;
   /** The backend is really keeping this take in memory until Record. */
   held: boolean;
+  /** The recording is live: until then the card is readable but Not now and Record wait. */
+  ready?: boolean;
   onConfirm: () => void;
   onDiscard: () => void;
   onCycleRegion: () => void;
@@ -133,20 +136,27 @@ export function IosConsentView({
         )}
 
         <div className="mt-2 flex gap-2.5">
-          <button type="button" onClick={onDiscard} className="glass h-14 px-[22px] text-[15px] font-semibold text-fg">
+          <button
+            type="button"
+            aria-disabled={!ready}
+            onClick={() => {
+              if (ready) onDiscard();
+            }}
+            className={`glass h-14 px-[22px] text-[15px] font-semibold text-fg ${ready ? '' : 'opacity-50'}`}
+          >
             Not now
           </button>
           <button
             type="button"
-            aria-disabled={!confirm.enabled}
+            aria-disabled={!ready || !confirm.enabled}
             onClick={() => {
-              if (confirm.enabled) onConfirm();
+              if (ready && confirm.enabled) onConfirm();
             }}
             className={`h-14 flex-1 rounded-full text-[16px] font-semibold transition-transform active:scale-[0.98] ${
-              confirm.enabled ? 'bg-sunset text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
+              ready && confirm.enabled ? 'bg-sunset text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
             }`}
           >
-            {confirm.label}
+            {ready ? confirm.label : 'Starting…'}
           </button>
         </div>
         <button
