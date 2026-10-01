@@ -19,7 +19,7 @@ import { IosSheet } from './IosSheet';
  * meetings" or "Skjald Cloud · 12 meetings". There is no account, so the circle is the app's
  * own initial rather than a person's, and the count is this device's.
  */
-function SheetHeader() {
+function SheetHeader({ onUpgrade }: { onUpgrade: (() => void) | null }) {
   const { plan } = usePlan();
   const [meetings, setMeetings] = useState<number | null>(null);
   useEffect(() => {
@@ -41,6 +41,15 @@ function SheetHeader() {
           {settingsPlanLine(plan?.plan ?? 'free', meetings)}
         </div>
       </div>
+      {onUpgrade && (
+        <button
+          type="button"
+          onClick={onUpgrade}
+          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset px-4 text-[14px] font-semibold text-on-sunset shadow-pill"
+        >
+          Upgrade
+        </button>
+      )}
     </div>
   );
 }
@@ -69,6 +78,7 @@ export function IosSettingsScreen({
   device: DeviceKind;
 }) {
   const summary = useSettingsSummary(page);
+  const { plan } = usePlan();
   const flags = useSettingsFlags();
   const sections = settingsSections(device, flags);
   const root = useRef<HTMLDivElement>(null);
@@ -86,7 +96,7 @@ export function IosSettingsScreen({
             className="max-h-[calc(100dvh-96px)] overflow-y-auto overflow-x-hidden overscroll-contain"
             style={{ scrollbarWidth: 'none' }}
           >
-            <SheetHeader />
+            <SheetHeader onUpgrade={flags.skjaldCloud && (plan?.plan ?? 'free') === 'free' ? () => onOpen('cloud') : null} />
             {sections.map(({ section, rows }) => (
               <div key={section} className="mb-4">
                 <div className="pb-1.5 font-mono text-eyebrow uppercase text-dim">{section}</div>
