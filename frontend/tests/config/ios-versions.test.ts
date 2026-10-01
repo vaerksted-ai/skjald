@@ -24,7 +24,13 @@ describe('iOS project versions', () => {
     const builds = [...projectYml.matchAll(/CFBundleVersion:\s*"?([^"\s]+)"?/g)].map((m) => m[1]);
     expect(builds.length).toBe(4);
     for (const build of builds) expect(build).toBe(builds[0]);
-    expect(builds[0]).toMatch(/^\d+$/);
+    // Either a literal integer, or read back from the project's CURRENT_PROJECT_VERSION (which
+    // agvtool stamps on `tauri ios build`), and that setting must itself be an integer.
+    if (builds[0] === '$(CURRENT_PROJECT_VERSION)') {
+      expect(projectYml.match(/CURRENT_PROJECT_VERSION:\s*"?(\d+)"?/)?.[1]).toBeDefined();
+    } else {
+      expect(builds[0]).toMatch(/^\d+$/);
+    }
   });
 
   test('the deployment target agrees across project.yml, tauri.ios.conf.json and CI', () => {
