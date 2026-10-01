@@ -1,6 +1,9 @@
 import Foundation
 
 extension TimelineSession: Identifiable {}
+extension Moment: Identifiable {
+    var id: String { "\(meetingId)-\(lineId)" }
+}
 
 /// Owns the handle on the Rust core and the sessions the Home list shows.
 @MainActor
@@ -22,6 +25,8 @@ final class TimelineStore: ObservableObject {
     private func openCoreIfNeeded() async throws -> SkjaldCore {
         if let core { return core }
         let opened = try await openCore(dbPath: databaseURL.path)
+        // Events from the core (names and payloads as in the Tauri app) fan out through CoreEvents.
+        opened.setEventListener(listener: CoreEvents.shared)
         core = opened
         return opened
     }
@@ -34,6 +39,14 @@ final class TimelineStore: ObservableObject {
             errorMessage = String(describing: error)
         }
         loaded = true
+    }
+
+    /// The core handle, for the other screens' stores (opened on first use).
+    func sharedCore() async throws -> SkjaldCore { try await openCoreIfNeeded() }
+
+    /// Word search over every transcript line (`api_search_moments`), newest session first.
+    func searchMoments(_ query: String) async throws -> [Moment] {
+        try await openCoreIfNeeded().searchMoments(query: query)
     }
 
     func processingInfo(for id: String) async throws -> ProcessingInfo {

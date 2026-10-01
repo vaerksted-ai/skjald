@@ -1,71 +1,133 @@
 import SwiftUI
 
-/// Home: every session, newest first, grouped by day. Owned by the home workstream.
+/// Home (design handoff v5, "Home is one list"): the wordmark, search and the settings avatar over a
+/// list that scrolls under a scroll-edge fade, with the floating Record pill. Today (upcoming
+/// calendar events, today's sessions), Yesterday and Last week are open; months and Earlier start
+/// folded. Owned by the home workstream. (components/ios/home/IosHomeTimeline.tsx + IosShell.tsx)
 struct HomeScreen: View {
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
+    @StateObject private var model = HomeModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var headerHeight: CGFloat = 150
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            Group {
-                if let message = store.errorMessage, store.sessions.isEmpty {
-                    MessageView(title: "Couldn't open Skjald", detail: message)
-                } else if store.loaded && store.sessions.isEmpty {
-                    EmptyHome()
-                } else {
-                    List {
-                        ForEach(groups, id: \.title) { group in
-                            Section(group.title) {
-                                ForEach(group.sessions) { session in
-                                    NavigationLink(value: Route.session(id: session.id)) { SessionRow(session: session) }
-                                }
-                            }
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .refreshable { await store.load() }
-                }
+            GeometryReader { geo in
+                content(top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom)
+                    .ignoresSafeArea(.container)
             }
-            .navigationTitle("Skjald")
+            .background(Theme.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
-            #if DEBUG
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button("Load sample sessions") { Task { await store.loadSampleSessions() } }
-                        Button("Clear all sessions", role: .destructive) { Task { await store.clearSessions() } }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-            }
-            #endif
         }
         .sheet(item: $router.presentedSheet) { SheetContent(sheet: $0) }
+        .environmentObject(model)
+        .task {
+            model.start { query in try await store.searchMoments(query) }
+        }
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active else { return }
+            model.becameActive()
+            Task { await store.load() }
+        }
     }
 
-    private var groups: [DayGroup] { DayGroup.group(store.sessions) }
+    // MARK: Layout
+
+    private func content(top: CGFloat, bottom: CGFloat) -> some View {
+        ZStack(alignment: .top) {
+            AmbientGlow()
+            scroll
+            // Home's header overlays the list (which scrolls underneath the fade); the list pads
+            // itself by the header's live height.
+            HomeHeader(sessionCount: store.sessions.count, topInset: top)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: HeaderHeightKey.self, value: proxy.size.height)
+                })
+                .zIndex(1)
+            VStack {
+                Spacer()
+                RecordDock(bottomInset: bottom, onRecord: { startRecording(target: nil) })
+            }
+            .zIndex(1)
+        }
+        .onPreferenceChange(HeaderHeightKey.self) { headerHeight = $0 }
+    }
+
+    /// Home's own scroll area: padded by the header's height and 170 pt at the bottom for the floating
+    /// Record pill and its fade; px-7 (28).
+    private var scroll: some View {
+        ScrollView {
+            VStack(spacing: 0) { body(for: model.search) }
+                .padding(.horizontal, 28)
+                .padding(.top, headerHeight)
+                .padding(.bottom, 170)
+        }
+        .scrollDismissesKeyboardCompat()
+        .refreshable { await store.load(); model.refreshCalendar() }
+    }
+
+    @ViewBuilder private func body(for search: String?) -> some View {
+        if let message = store.errorMessage, store.sessions.isEmpty {
+            MessageView(title: "Couldn't open Skjald", detail: message)
+        } else if search != nil {
+            // Typing in Home's search field replaces the list with matching moments; an empty open
+            // field shows the idle line, as drawn.
+            HomeSearchResults(sessions: store.sessions, onOpen: openResult)
+        } else if store.loaded && store.sessions.isEmpty {
+            #if DEBUG
+            EmptyHome(download: model.download, onOpenDownload: openModels, onLoadSamples: { Task { await store.loadSampleSessions() } })
+            #else
+            EmptyHome(download: model.download, onOpenDownload: openModels)
+            #endif
+        } else {
+            VStack(spacing: 0) {
+                if let download = model.download {
+                    DownloadCard(percent: download.percent, onOpen: openModels).padding(.top, 16)
+                }
+                HomeList(items: model.items(for: store.sessions), onOpen: openSession, onRecordEvent: recordEvent)
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func openSession(_ id: String) { router.push(.session(id: id)) }
+
+    private func openResult(_ result: HomeSearchResult) {
+        if let line = result.lineId {
+            NextSessionFocus.shared.set(SessionFocus(sessionId: result.meetingId, tab: "transcript", lineId: line))
+        }
+        router.push(.session(id: result.meetingId))
+    }
+
+    /// "Where the download card leads": the model settings.
+    private func openModels() { router.push(.settingsPage("models")) }
+
+    /// The pink Record pill on a calendar event: its title, its calendar link and attendees.
+    private func recordEvent(_ event: UpcomingEvent) {
+        startRecording(target: RecordingTarget(
+            title: event.title, eventId: event.id, source: event.source,
+            start: ISO8601DateFormatter().string(from: event.start),
+            attendees: event.attendees, meetingLink: event.meetingLink))
+    }
+
+    private func startRecording(target: RecordingTarget?) {
+        NextRecordingTarget.shared.set(target)
+        Haptics.tap()
+        router.push(.recording)
+    }
 }
 
-private struct EmptyHome: View {
-    @EnvironmentObject private var store: TimelineStore
+private struct HeaderHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 150
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
 
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "waveform")
-                .font(.system(size: 44))
-                .foregroundStyle(.secondary)
-            Text("No sessions yet")
-                .font(.title3.weight(.semibold))
-            Text("Recordings will appear here.")
-                .foregroundStyle(.secondary)
-            #if DEBUG
-            Button("Load sample sessions") { Task { await store.loadSampleSessions() } }
-                .buttonStyle(.borderedProminent)
-                .padding(.top, 8)
-            #endif
-        }
-        .padding()
+private extension View {
+    @ViewBuilder func scrollDismissesKeyboardCompat() -> some View {
+        if #available(iOS 16.0, *) { self.scrollDismissesKeyboard(.interactively) } else { self }
     }
 }
 
@@ -74,34 +136,11 @@ private struct MessageView: View {
     let detail: String
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text(title).font(.title3.weight(.semibold))
-            Text(detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Theme.body(20, weight: .bold)).foregroundStyle(Theme.foreground)
+            Text(detail).font(Theme.body(14)).foregroundStyle(Theme.dim)
         }
-        .padding()
-    }
-}
-
-private struct SessionRow: View {
-    let session: TimelineSession
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(session.title).font(.body.weight(.medium)).lineLimit(1)
-                Spacer()
-                if let status = StatusLabel(rawValue: session.status ?? "") {
-                    Text(status.text)
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(status.tint.opacity(0.15), in: Capsule())
-                        .foregroundStyle(status.tint)
-                }
-            }
-            Text(Formatting.subtitle(for: session))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 44)
     }
 }

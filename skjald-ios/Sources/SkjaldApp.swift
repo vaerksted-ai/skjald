@@ -5,12 +5,16 @@ struct SkjaldApp: App {
     @StateObject private var store = TimelineStore()
     @StateObject private var router = AppRouter()
 
+    init() {
+        // Schibsted Grotesk, Source Serif 4 and JetBrains Mono, before the first view draws.
+        FontRegistry.ensure()
+    }
+
     var body: some Scene {
         WindowGroup {
-            HomeScreen()
+            AppShell()
                 .environmentObject(store)
                 .environmentObject(router)
-                .task { await store.load() }
         }
     }
 }

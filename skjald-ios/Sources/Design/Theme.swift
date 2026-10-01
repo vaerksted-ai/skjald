@@ -221,7 +221,7 @@ enum FontRegistry {
         var urls = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []
         urls += Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? []
         guard !urls.isEmpty else { return }
-        CTFontManagerRegisterFontsForURLs(urls as CFArray, .process, nil)
+        CTFontManagerRegisterFontURLs(urls as CFArray, .process, true, nil)
     }
 
     /// Whether a face with this PostScript name is available.

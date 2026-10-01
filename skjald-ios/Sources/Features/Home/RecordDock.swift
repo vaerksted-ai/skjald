@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// The shell's recording control, floating over the bottom of Home (components/ios/IosRecordBar.tsx).
+///
+/// Idle: the sunset Record pill and the glass import button, over a fade the list scrolls under.
+/// While recording, on the screens that are not the recording screen: a glass timer with pause and
+/// stop, so a recording can always be ended (`HomeModel.recording` is set by the recording workstream).
+struct RecordDock: View {
+    @EnvironmentObject private var model: HomeModel
+    @EnvironmentObject private var router: AppRouter
+    let bottomInset: CGFloat
+    let onRecord: () -> Void
+
+    var body: some View {
+        if let recording = model.recording {
+            ActiveRecordingDock(status: recording, bottomInset: bottomInset,
+                                onPauseResume: model.onPauseResume, onStop: model.onStop)
+        } else {
+            idle
+        }
+    }
+
+    private var idle: some View {
+        HStack(spacing: 10) {
+            Button(action: onRecord) {
+                HStack(spacing: 10) {
+                    Circle().fill(Theme.onSunset).frame(width: 10, height: 10)
+                    Text("Record").font(Theme.body(17, weight: .semibold))
+                }
+                .foregroundStyle(Theme.onSunset)
+                .padding(.horizontal, 36)
+                .frame(height: 60)
+                .background(Theme.sunset, in: Capsule())
+                .glowing()
+            }
+            .buttonStyle(PressStyle(scale: 0.96))
+            .accessibilityLabel("Record")
+
+            Button {
+                router.presentedSheet = .importAudio
+            } label: {
+                Icon(UploadGlyph(), size: 20, strokeWidth: 2).foregroundStyle(Theme.cyan)
+                    .frame(width: 60, height: 60).glass()
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Bring a recording")
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.top, 50)
+        // max(24px, safe-area-inset-bottom + 6px)
+        .padding(.bottom, max(24, bottomInset + 6))
+        // The fade is the dock's own background: the list scrolls under it.
+        .background(ScrollEdgeFade(edge: .bottom).ignoresSafeArea(edges: .bottom))
+    }
+}
+
+/// While recording: a glass timer with pause and stop (`animate-rise`, `glass`, py 6, pl 16, pr 6).
+struct ActiveRecordingDock: View {
+    let status: HomeRecordingStatus
+    let bottomInset: CGFloat
+    let onPauseResume: () -> Void
+    let onStop: () -> Void
+
+    private var clock: String {
+        let h = status.seconds / 3600, m = (status.seconds % 3600) / 60, s = status.seconds % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if status.isPaused { Circle().fill(Theme.warning) } else { Circle().fill(Theme.pink).blipping() }
+            }
+            .frame(width: 8, height: 8)
+            Text(clock).font(Theme.mono(15)).monospacedDigit().foregroundStyle(Theme.foreground)
+            Button(action: onPauseResume) {
+                Group {
+                    if status.isPaused { Icon(PlayGlyph(), size: 16, filled: true) } else { Icon(PauseGlyph(), size: 16, filled: true) }
+                }
+                .foregroundStyle(Theme.foreground).frame(width: 44, height: 44)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(status.isPaused ? "Resume recording" : "Pause recording")
+            Button(action: onStop) {
+                Icon(SquareGlyph(), size: 16, filled: true).foregroundStyle(Theme.onSunset)
+                    .frame(width: 44, height: 44).background(Theme.sunset, in: Circle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Stop recording")
+        }
+        .padding(.vertical, 6).padding(.leading, 16).padding(.trailing, 6)
+        .glass()
+        .riseOnAppear()
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.bottom, bottomInset + 28)
+    }
+}
