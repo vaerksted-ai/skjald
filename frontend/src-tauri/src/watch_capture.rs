@@ -40,7 +40,7 @@ pub const CONSENT_CANCELLED_EVENT: &str = "watch-consent-cancelled";
 pub const OPEN_SESSION_EVENT: &str = "watch-open-session";
 
 /// The value of `meetings.source` for a session that came from the watch.
-pub const SOURCE_WATCH: &str = "watch";
+pub use skjald_core::timeline::SOURCE_WATCH;
 
 /// Settings > Apple Watch > "Upload from the watch": with Process on Cloud, a watch with Wi-Fi
 /// or cellular uploads without the phone. Off by default.

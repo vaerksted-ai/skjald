@@ -9,6 +9,7 @@ use crate::database::repositories::webhook::WebhooksRepository;
 use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
 use crate::state::AppState;
 use crate::webhooks::outcome::{self, DeviceInfo};
+pub use skjald_core::timeline::{load_timeline, TimelineSession};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use tauri::{AppHandle, Runtime, State};
@@ -839,119 +840,6 @@ pub async fn api_search_moments(
     )
     .await
     .map_err(|e| format!("Search failed: {}", e))
-}
-
-/// One recorded session on the Home timeline.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct TimelineSession {
-    pub id: String,
-    pub title: String,
-    /// RFC3339; the real recording start where known, else when it was saved.
-    pub started_at: String,
-    /// RFC3339 recording end, if known.
-    pub ended_at: Option<String>,
-    /// Seconds.
-    pub duration: Option<f64>,
-    /// ISO 639-1 codes, in order. Empty until per-line language is stored.
-    pub languages: Vec<String>,
-    pub tag: Option<String>,
-    /// The one status word, or none: "sent" | "watch" | "imported" | "partial" | "writing" | "new".
-    pub status: Option<&'static str>,
-}
-
-#[derive(sqlx::FromRow)]
-struct TimelineRow {
-    id: String,
-    title: String,
-    created_at: chrono::DateTime<chrono::Utc>,
-    started_at: Option<String>,
-    ended_at: Option<String>,
-    tag: Option<String>,
-    opened_at: Option<String>,
-    source: String,
-    diarization_status: String,
-    summary_status: Option<String>,
-    /// A written outcome is stored, even if the latest rewrite failed.
-    has_result: bool,
-    last_line_end: Option<f64>,
-    sent: bool,
-}
-
-/// Picks the Home row's status word. "Writing…" while the transcript or the
-/// outcome is still being produced; "Partial" when writing the outcome failed
-/// and there is no earlier outcome to fall back on (audio and transcript are kept); "Sent" once any destination has it; "New"
-/// for a written outcome nobody has opened yet; "Imported" for an imported
-/// file (in place of "New").
-fn status_word(row: &TimelineRow) -> Option<&'static str> {
-    let summary = row.summary_status.as_deref();
-    if matches!(summary, Some("PENDING")) || row.diarization_status == "running" {
-        return Some("writing");
-    }
-    if matches!(summary, Some("failed") | Some("cancelled")) && !row.has_result {
-        return Some("partial");
-    }
-    if row.sent {
-        return Some("sent");
-    }
-    if row.source == crate::watch_capture::SOURCE_WATCH {
-        return Some("watch");
-    }
-    if row.source == "import" {
-        return Some("imported");
-    }
-    if matches!(summary, Some("completed")) && row.opened_at.is_none() {
-        return Some("new");
-    }
-    None
-}
-
-pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sqlx::Error> {
-    let rows = sqlx::query_as::<_, TimelineRow>(
-        "SELECT m.id, m.title, m.created_at, m.started_at, m.ended_at, m.tag, m.opened_at,
-                m.source, m.diarization_status,
-                sp.status AS summary_status,
-                (sp.result IS NOT NULL AND sp.result != '') AS has_result,
-                (SELECT MAX(t.audio_end_time) FROM transcripts t WHERE t.meeting_id = m.id) AS last_line_end,
-                EXISTS (
-                    SELECT 1 FROM webhook_deliveries d
-                    WHERE d.meeting_id = m.id AND d.status = 'success'
-                      AND d.event_type IN ('outcome.created', 'outcome.updated')
-                ) AS sent
-         FROM meetings m
-         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id",
-    )
-    .fetch_all(pool)
-    .await?;
-
-    let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Utc));
-    let mut sessions: Vec<(chrono::DateTime<chrono::Utc>, TimelineSession)> = rows
-        .into_iter()
-        .map(|row| {
-            let start = row.started_at.as_deref().and_then(parse).unwrap_or(row.created_at);
-            let end = row.ended_at.as_deref().and_then(parse);
-            let duration = end
-                .map(|e| (e - start).num_milliseconds() as f64 / 1000.0)
-                .filter(|d| *d > 0.0)
-                .or(row.last_line_end);
-            let status = status_word(&row);
-            (
-                start,
-                TimelineSession {
-                    id: row.id,
-                    title: row.title,
-                    started_at: start.to_rfc3339(),
-                    ended_at: end.map(|e| e.to_rfc3339()),
-                    duration,
-                    languages: vec![],
-                    tag: row.tag,
-                    status,
-                },
-            )
-        })
-        .collect();
-    sessions.sort_by(|a, b| b.0.cmp(&a.0));
-    Ok(sessions.into_iter().map(|(_, s)| s).collect())
 }
 
 /// Every recorded session, newest first, with what the Home row shows.
