@@ -1,11 +1,8 @@
 'use client';
 
-import { VocabularySettings } from '@/components/VocabularySettings';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function IosVocabularySettingsPage() {
-  return (
-    <div className="px-5 py-6">
-      <VocabularySettings />
-    </div>
-  );
+/** Settings › Language (the route kept from before v5). */
+export default function Page() {
+  return <SettingsRouter initial="language" />;
 }

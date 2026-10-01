@@ -138,6 +138,12 @@ pub async fn enroll_speaker<R: Runtime>(
         return Ok(());
     }
 
+    // Settings › Privacy › "Remember voices" is off: no new voice print is stored.
+    if !crate::voice_privacy::remember_voices(&app) {
+        info!("Voice prints are switched off; not enrolling speaker {}", speaker_id);
+        return Ok(());
+    }
+
     let app_state = app
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;

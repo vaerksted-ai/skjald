@@ -4,17 +4,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
-import { IosSheet } from '../IosSheet';
-import { Eyebrow, TextField } from '../iosUi';
-
-interface Voice {
-  id: string;
-  name: string;
-  named: boolean;
-  lines: number;
-  share: number;
-  sessions: number;
-}
+import type { SessionVoice } from '@/services/sessionService';
+import { RowButton, SettingsCard, SettingsRow } from '@/components/settings/rows';
+import { SettingsDialog } from '@/components/settings/rows/SettingsDialog';
+import { TextField } from '../iosUi';
 
 interface AttendeeSuggestions {
   attendees: { name: string; email: string }[];
@@ -36,23 +29,30 @@ async function attendeeGuesses(meetingId: string, taken: string[]): Promise<stri
   return Array.from(new Set(names)).filter((n) => !lower.includes(n.toLowerCase()));
 }
 
+function countOf(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
 /**
- * Speakers (design prototype): bulk naming. With a session id, that session's
- * voices by talk time, with guesses from the calendar invite; without, every
- * voice across sessions. A name applies in every session the voice is in.
+ * Speakers: bulk naming, as a Settings card of one row per voice. With a session id, that
+ * session's voices by talk time, with guesses from the calendar invite; without, every voice
+ * across sessions (Settings > Transcription). A name applies in every session the voice is in.
+ *
+ * `hideDone` is the embedded use, inside Settings: cards only. Standalone (the session's
+ * speakers link, /speakers) it draws its own padding and a Done button.
  */
 export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: string | null; hideDone?: boolean }) {
   const router = useRouter();
-  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voices, setVoices] = useState<SessionVoice[]>([]);
   const [guesses, setGuesses] = useState<string[]>([]);
-  const [naming, setNaming] = useState<Voice | null>(null);
+  const [naming, setNaming] = useState<SessionVoice | null>(null);
   const [draft, setDraft] = useState('');
 
   const load = useCallback(async () => {
     try {
       const list = meetingId
-        ? await invoke<Voice[]>('api_get_session_voices', { meetingId })
-        : await invoke<Voice[]>('api_list_voices');
+        ? await invoke<SessionVoice[]>('api_get_session_voices', { meetingId })
+        : await invoke<SessionVoice[]>('api_list_voices');
       setVoices(list);
       if (meetingId)
         setGuesses(
@@ -70,7 +70,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
     load();
   }, [load]);
 
-  const setName = async (voice: Voice, name: string) => {
+  const setName = async (voice: SessionVoice, name: string) => {
     try {
       await invoke('api_name_voice', { speakerId: voice.id, name });
       setNaming(null);
@@ -80,93 +80,90 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
     }
   };
 
-  const named = voices.filter((v) => v.named).length;
   // Guesses go to unnamed voices in talk-time order.
   const unnamed = voices.filter((v) => !v.named);
-  const guessFor = (v: Voice) => guesses[unnamed.indexOf(v)];
+  const guessFor = (v: SessionVoice) => guesses[unnamed.indexOf(v)];
 
-  return (
-    <div className="px-5 pb-16 pt-6">
-      <p className="font-serif text-[17px] leading-normal text-ink-secondary">
-        {WORDS[voices.length] ?? voices.length} {voices.length === 1 ? 'voice was' : 'voices were'} separated on this
-        device. Name one and it is named in every session it appears in.
-      </p>
-      <Eyebrow className="pb-0.5 pt-6">
-        {named} of {voices.length} named · separated on device
-      </Eyebrow>
-      {voices.map((v, i) => {
-        const guess = !v.named ? guessFor(v) : undefined;
-        const meta = meetingId
-          ? `${Math.round(v.share * 100)}%${i === 0 ? ' of talk time' : ''} · ${v.lines} ${v.lines === 1 ? 'line' : 'lines'}`
-          : `${v.sessions} ${v.sessions === 1 ? 'session' : 'sessions'} · ${v.lines} ${v.lines === 1 ? 'line' : 'lines'}`;
-        return (
-          <button
-            key={v.id}
-            type="button"
-            onClick={() => {
-              if (v.named) setName(v, '');
-              else if (guess) setName(v, guess);
-              else {
-                setDraft('');
-                setNaming(v);
+  const description = meetingId
+    ? `${WORDS[voices.length] ?? voices.length} ${voices.length === 1 ? 'voice was' : 'voices were'} separated on this device. Name one and it is named in every session it appears in.`
+    : 'Name a voice once and it is named in every session.';
+
+  const body = (
+    <>
+      <SettingsCard title="Speakers" description={description} className="mb-3">
+        {voices.length === 0 && (
+          <SettingsRow description="No voices yet. They appear here once a recording has been separated." />
+        )}
+        {voices.map((v, i) => {
+          const guess = !v.named ? guessFor(v) : undefined;
+          const meta = meetingId
+            ? `${Math.round(v.share * 100)}%${i === 0 ? ' of talk time' : ''} · ${countOf(v.lines, 'line', 'lines')}`
+            : `${countOf(v.sessions, 'session', 'sessions')} · ${countOf(v.lines, 'line', 'lines')}`;
+          return (
+            <SettingsRow
+              key={v.id}
+              title={<span className={v.named ? undefined : 'text-ink-secondary'}>{v.name}</span>}
+              description={meta}
+              control={
+                <RowButton
+                  onClick={() => {
+                    if (v.named) setName(v, '');
+                    else if (guess) setName(v, guess);
+                    else {
+                      setDraft('');
+                      setNaming(v);
+                    }
+                  }}
+                >
+                  {v.named ? 'Clear' : guess ? `Name ${guess}` : 'Name…'}
+                </RowButton>
               }
-            }}
-            className="flex w-full items-center gap-[13px] border-t border-hairline py-4 text-left active:bg-surface-raised"
-          >
-            <span
-              aria-hidden
-              className={`flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-[1.5px] font-mono text-[12.5px] ${
-                v.named ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-muted'
-              }`}
-            >
-              {v.named ? v.name[0]?.toUpperCase() : v.name.replace(/^Speaker\s*/, '').slice(0, 2)}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className={`block text-[16px] font-semibold ${v.named ? 'text-ink' : 'text-ink-secondary'}`}>
-                {v.name}
-              </span>
-              <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-ink-muted">{meta}</span>
-            </span>
-            <span className="shrink-0 text-[14px] font-semibold text-accent">
-              {v.named ? 'Clear' : guess ? `Name ${guess}` : 'Name…'}
-            </span>
-          </button>
-        );
-      })}
-      <p className="mt-0.5 border-t border-hairline pt-[22px] text-[14.5px] leading-normal text-ink-secondary">
+            />
+          );
+        })}
+      </SettingsCard>
+      <p className="mb-7 px-0.5 text-[12.5px] leading-[1.45] text-ink-secondary">
         Voice prints stay in the app&apos;s own store and are never part of an export unless you ask for them.
       </p>
-      {!hideDone && (
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-surface active:opacity-90"
-        >
-          Done
-        </button>
-      )}
 
-      <IosSheet open={naming !== null} onClose={() => setNaming(null)} label="Name this voice">
-        <h2 className="text-[21px] font-bold tracking-[-0.025em] text-ink">Name {naming?.name}</h2>
-        <div className="mt-4">
-          <TextField
-            label="Name"
-            value={draft}
-            onChange={setDraft}
-            placeholder="Name"
-            autoFocus
-            onEnter={() => naming && draft.trim() && setName(naming, draft)}
-          />
-        </div>
+      <SettingsDialog
+        open={naming !== null}
+        onOpenChange={(open) => !open && setNaming(null)}
+        title={`Name ${naming?.name ?? ''}`}
+        description="The name applies in every session this voice is in."
+      >
+        <TextField
+          label="Name"
+          value={draft}
+          onChange={setDraft}
+          placeholder="Name"
+          autoFocus
+          onEnter={() => naming && draft.trim() && setName(naming, draft)}
+        />
         <button
           type="button"
           disabled={!draft.trim()}
           onClick={() => naming && setName(naming, draft)}
-          className="mt-4 w-full rounded-field bg-ink p-4 text-[15.5px] font-semibold text-surface disabled:opacity-40"
+          className="mt-4 h-12 w-full rounded-field bg-ink text-[15.5px] font-semibold text-paper transition-colors hover:bg-ink-hover disabled:opacity-40"
         >
           Save
         </button>
-      </IosSheet>
+      </SettingsDialog>
+    </>
+  );
+
+  if (hideDone) return body;
+
+  return (
+    <div className="px-5 pb-16 pt-6">
+      {body}
+      <button
+        type="button"
+        onClick={() => router.back()}
+        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90"
+      >
+        Done
+      </button>
     </div>
   );
 }

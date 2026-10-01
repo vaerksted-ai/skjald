@@ -44,3 +44,33 @@ pub async fn delete_dictionary_term<R: Runtime>(app: AppHandle<R>, id: String) -
         .await
         .map_err(|e| e.to_string())
 }
+
+/// Adds a word or name to the vocabulary by hand. Trims it, refuses an empty or over-long
+/// one (80 characters), and returns the existing entry when the word is already there in
+/// any casing.
+#[tauri::command]
+pub async fn api_create_dictionary_term<R: Runtime>(
+    app: AppHandle<R>,
+    term: String,
+) -> Result<DictionaryEntry, String> {
+    let pool = pool_from_app(&app)?;
+    DictionaryRepository::create_term(&pool, &term)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// What the engine heard on a line it was unsure of, and up to three words it may have
+/// meant (`{ heard, options }`). Found on this device without a model, from the
+/// vocabulary, the people, tags and titles, and the same session's own words. `heard` is
+/// null when the line has no uncertain word; `options` may be empty.
+#[tauri::command]
+pub async fn api_line_suggestions<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+    line_id: String,
+) -> Result<super::suggest::LineSuggestions, String> {
+    let pool = pool_from_app(&app)?;
+    super::suggest::for_line(&pool, &meeting_id, &line_id)
+        .await
+        .map_err(|e| format!("Failed to look for alternatives: {}", e))
+}

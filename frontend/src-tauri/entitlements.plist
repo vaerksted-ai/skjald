@@ -8,6 +8,8 @@
     <true/>
     <key>com.apple.security.device.microphone</key>
     <true/>
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
     <key>com.apple.security.device.screen-capture</key>
     <true/>
 </dict>

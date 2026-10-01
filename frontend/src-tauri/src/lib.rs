@@ -41,6 +41,7 @@ pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
 pub mod calendar_reminder;
+pub mod cloud_processing;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -48,8 +49,21 @@ pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
 pub mod notifications;
+pub mod data_protection;
+pub mod privacy;
+pub mod voice_privacy;
+pub mod recording_health;
 pub mod recording_session;
+pub mod storekit;
+pub mod eventkit;
+pub mod import_inbox;
+#[cfg(target_os = "macos")]
+pub mod eventkit_mac;
+pub mod watch_capture;
+pub mod record_flow;
+pub mod consent;
 pub mod retention;
+pub mod app_menu;
 pub mod export;
 pub mod ollama;
 pub mod onboarding;
@@ -325,6 +339,35 @@ async fn get_audio_devices() -> Result<Vec<AudioDevice>, String> {
         .map_err(|e| format!("Failed to list audio devices: {}", e))
 }
 
+async fn start_notification_system_inner(app: &AppHandle<tauri::Wry>) {
+    log::info!("Initializing notification system...");
+    let notif_state = app.state::<NotificationManagerState<tauri::Wry>>();
+    if notif_state.read().await.is_some() {
+        return;
+    }
+    match notifications::commands::initialize_notification_manager(app.clone()).await {
+        Ok(manager) => {
+            if let Err(e) = manager.set_consent(true).await {
+                log::error!("Failed to set initial consent: {}", e);
+            }
+            if let Err(e) = manager.request_permission().await {
+                log::error!("Failed to request initial permission: {}", e);
+            }
+            let mut state_lock = notif_state.write().await;
+            *state_lock = Some(manager);
+            log::info!("Notification system initialized with default permissions");
+        }
+        Err(e) => log::error!("Failed to initialize notification manager: {}", e),
+    }
+}
+
+/// Called by the frontend when first-run onboarding finishes.
+#[tauri::command]
+async fn start_notification_system(app: AppHandle<tauri::Wry>) -> Result<(), String> {
+    start_notification_system_inner(&app).await;
+    Ok(())
+}
+
 #[tauri::command]
 async fn trigger_microphone_permission() -> Result<bool, String> {
     trigger_audio_permission()
@@ -448,6 +491,12 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_web_auth::init());
         // Call interruptions and the recording Live Activity - see recording_session.rs.
         builder = builder.plugin(tauri_plugin_recording_session::init());
+        // The Skjald Cloud subscription (In-App Purchase) - see storekit.rs.
+        builder = builder.plugin(tauri_plugin_storekit::init());
+        // Recordings from the Apple Watch app - see watch_capture.rs.
+        builder = builder.plugin(tauri_plugin_watch_capture::init());
+        // The calendars on the device, read-only - see eventkit.rs.
+        builder = builder.plugin(tauri_plugin_eventkit::init());
     }
 
     builder
@@ -466,6 +515,8 @@ pub fn run() {
         .manage(calendar::state::CalendarOAuthState::default())
         .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
+            // Files sent to the app and never imported (a crash, a sheet dismissed in the dark).
+            import_inbox::sweep(_app.handle());
             #[cfg(target_os = "windows")]
             match _app.path().resolve(
                 "onnxruntime.dll",
@@ -499,39 +550,39 @@ pub fn run() {
 
             // iOS: relay call interruptions and Live Activity Stop taps to the webview.
             recording_session::start_event_relay(_app.handle());
+            // iOS: Data Protection class on what is stored (and verified, for the processing record).
+            data_protection::start(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
             recording_session::register_in_process_generator(_app.handle());
+            // iOS: relay StoreKit entitlement changes to the webview.
+            storekit::start_event_relay(_app.handle());
+            // iOS: import recordings the Apple Watch sends.
+            watch_capture::start_event_relay(_app.handle());
             // Keep & delete: apply the retention schedule now and once a day.
             retention::start_daily_sweep(_app.handle());
+            // macOS: the standard menu, minus Minimize's ⌘M (the app's Mark shortcut).
+            if let Err(e) = app_menu::install(_app.handle()) {
+                log::error!("Failed to install the application menu: {}", e);
+            }
 
             // Initialize system tray
             if let Err(e) = tray::create_tray(_app.handle()) {
                 log::error!("Failed to create system tray: {}", e);
             }
 
-            // Initialize notification system with proper defaults
-            log::info!("Initializing notification system...");
+            // Notifications are initialised (and their permission asked) only once onboarding is
+            // done, so the OS prompt never lands before the page that explains it. A first run
+            // calls `start_notification_system` from the frontend when onboarding completes.
             let app_for_notif = _app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let notif_state = app_for_notif.state::<NotificationManagerState<tauri::Wry>>();
-                match notifications::commands::initialize_notification_manager(app_for_notif.clone()).await {
-                    Ok(manager) => {
-                        // Set default consent and permissions on first launch
-                        if let Err(e) = manager.set_consent(true).await {
-                            log::error!("Failed to set initial consent: {}", e);
-                        }
-                        if let Err(e) = manager.request_permission().await {
-                            log::error!("Failed to request initial permission: {}", e);
-                        }
-
-                        // Store the initialized manager
-                        let mut state_lock = notif_state.write().await;
-                        *state_lock = Some(manager);
-                        log::info!("Notification system initialized with default permissions");
-                    }
-                    Err(e) => {
-                        log::error!("Failed to initialize notification manager: {}", e);
-                    }
+                let completed = onboarding::load_onboarding_status(&app_for_notif)
+                    .await
+                    .map(|s| s.completed)
+                    .unwrap_or(false);
+                if completed {
+                    start_notification_system_inner(&app_for_notif).await;
+                } else {
+                    log::info!("Onboarding not complete; notification setup deferred");
                 }
             });
 
@@ -682,6 +733,7 @@ pub fn run() {
                 dictation::hud::show_idle(&_app.handle());
             }
             app_preferences::apply_show_in_dock(&_app.handle(), app_prefs.show_in_dock);
+            app_preferences::apply_saved_theme(&_app.handle());
             // Background window-polling meeting detection has no iOS equivalent (no
             // background access to other apps' windows in the sandbox).
             #[cfg(not(target_os = "ios"))]
@@ -702,6 +754,10 @@ pub fn run() {
             // takes effect within one cycle instead of needing a restart.
             #[cfg(not(target_os = "ios"))]
             calendar_reminder::start(&_app.handle().clone());
+
+            // "Import finished" and "Recording paused by a call" notifications, raised from
+            // events other modules already emit.
+            notifications::events::listen(&_app.handle().clone());
 
             Ok(())
         })
@@ -742,10 +798,16 @@ pub fn run() {
             // App preferences commands (autostart, always-show-HUD, show-in-dock, auto-add-to-dictionary)
             app_preferences::get_app_preferences,
             app_preferences::set_app_preferences,
+            app_preferences::get_theme_preference,
+            app_preferences::set_theme_preference,
             app_preferences::set_show_in_dock,
+            tray::get_menu_bar_icon,
+            tray::set_menu_bar_icon,
             app_preferences::set_always_show_hud,
             app_preferences::set_auto_detect_meetings,
             dictionary::commands::list_dictionary_terms,
+            dictionary::commands::api_create_dictionary_term,
+            dictionary::commands::api_line_suggestions,
             dictionary::commands::update_dictionary_term,
             dictionary::commands::delete_dictionary_term,
             dictation::commands::start_dictation_from_hud,
@@ -821,13 +883,21 @@ pub fn run() {
             whisper_engine::parallel_commands::test_parallel_processing_setup,
             get_audio_devices,
             trigger_microphone_permission,
+            start_notification_system,
             start_recording_with_devices,
             start_recording_with_devices_and_meeting,
             start_audio_level_monitoring,
             stop_audio_level_monitoring,
             is_audio_level_monitoring,
             // Recording pause/resume commands
+            audio::recording_commands::skip_transcription_drain,
             audio::recording_commands::pause_recording,
+            audio::recording_commands::recording_arm_persistence_hold,
+            audio::recording_commands::recording_add_marker,
+            audio::recording_commands::recording_add_note,
+            audio::recording_commands::recording_persistence_state,
+            audio::recording_commands::recording_release_persistence_hold,
+            audio::recording_commands::recording_discard_held,
             audio::recording_commands::resume_recording,
             audio::recording_commands::is_recording_paused,
             audio::recording_commands::get_recording_state,
@@ -917,10 +987,13 @@ pub fn run() {
             audio::recording_preferences::get_audio_backend_info,
             // Language preference commands
             set_language_preference,
+            recording_health::set_recording_language,
+            recording_health::recording_storage_status,
             transcript_language_preferences::get_transcript_language_preferences,
             transcript_language_preferences::set_transcript_default_language,
             transcript_language_preferences::set_transcript_quick_select_languages,
             // Notification system commands
+            notifications::commands::notification_permission_state,
             notifications::commands::get_notification_settings,
             notifications::commands::set_notification_settings,
             notifications::commands::request_notification_permission,
@@ -946,6 +1019,8 @@ pub fn run() {
             audio::permissions::check_screen_recording_permission_command,
             audio::permissions::request_screen_recording_permission_command,
             audio::permissions::trigger_system_audio_permission_command,
+            audio::call_audio_permission::api_get_call_audio_permission,
+            audio::call_audio_permission::api_request_call_audio_permission,
             // Database import commands
             database::commands::check_first_launch,
             database::commands::select_legacy_database_path,
@@ -970,11 +1045,13 @@ pub fn run() {
             audio::retranscription::start_retranscription_command,
             audio::retranscription::cancel_retranscription_command,
             audio::retranscription::is_retranscription_in_progress_command,
+            record_flow::transcribe_rest::api_transcribe_rest,
             // Speaker diarization command
             audio::diarization::start_diarization,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,
+            audio::import::attach_recording_command,
             audio::import::start_import_audio_command,
             audio::import::cancel_import_command,
             audio::import::is_import_in_progress_command,
@@ -1006,6 +1083,7 @@ pub fn run() {
             api::session_commands::api_get_timeline,
             api::session_commands::api_mark_meeting_opened,
             api::session_commands::api_save_recording_extras,
+            api::session_commands::recording_set_calendar_event,
             api::session_commands::api_get_recording_extras,
             api::session_commands::api_write_outcome,
             api::session_commands::api_get_processing_info,
@@ -1014,18 +1092,46 @@ pub fn run() {
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
+            voice_privacy::get_remember_voices,
+            voice_privacy::set_remember_voices,
+            voice_privacy::forget_voice_prints,
             api::session_commands::api_search_moments,
+            api::ask::api_ask,
             api::api_discard_recording_folder,
             notifications::outcome_ready::set_app_foreground,
             recording_session::recording_session_start_activity,
             recording_session::recording_session_update_activity,
             recording_session::recording_session_end_activity,
             recording_session::recording_session_reactivate_audio,
+            recording_session::recording_session_take_pending_actions,
+            watch_capture::watch_status,
+            watch_capture::get_watch_settings,
+            watch_capture::set_watch_settings,
+            watch_capture::watch_sync_state,
+            watch_capture::watch_consent_progress,
+            storekit::storekit_products,
+            storekit::storekit_purchase,
+            storekit::storekit_restore,
+            storekit::storekit_entitlements,
+            storekit::storekit_manage_subscriptions,
             retention::api_get_retention,
+            privacy::erasure::api_erasure_search,
+            privacy::erasure::api_erasure_apply,
+            privacy::erasure::api_list_erasure_receipts,
+            privacy::wipe::api_delete_everything,
+            privacy::record::api_get_processing_record,
+            privacy::audit::api_get_audit_trail,
             retention::api_set_retention,
+            retention::api_preview_retention,
             retention::api_set_hold,
             retention::api_get_storage,
             retention::api_free_up_audio,
+            consent::api_get_consent_settings,
+            consent::api_set_consent_settings,
+            consent::api_get_announce_before_recording,
+            consent::api_set_announce_before_recording,
+            cloud_processing::api_get_process_on,
+            cloud_processing::api_set_process_on,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,
@@ -1041,6 +1147,16 @@ pub fn run() {
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
             calendar::commands::api_get_upcoming_calendar_events,
+            eventkit::eventkit_status,
+            eventkit::eventkit_connect,
+            eventkit::eventkit_disconnect,
+            eventkit::eventkit_upcoming_events,
+            eventkit::eventkit_set_reminder_config,
+            eventkit::eventkit_take_pending_reminder_action,
+            import_inbox::import_take_pending_file,
+            import_inbox::import_discard_inbox_file,
+            eventkit::eventkit_calendars,
+            eventkit::eventkit_set_calendar_included,
             // Microsoft Calendar commands
             calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
             calendar::microsoft_commands::api_connect_microsoft_calendar,
@@ -1052,6 +1168,11 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app_handle, event| {
             match event {
+                // A file sent to Skjald: Open in / Share (iOS), Open With / Dock drop (Mac).
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                tauri::RunEvent::Opened { urls } => {
+                    import_inbox::handle_opened(_app_handle, urls);
+                }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => {
                     tray::focus_main_window(_app_handle);

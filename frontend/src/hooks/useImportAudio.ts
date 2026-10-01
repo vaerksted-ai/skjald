@@ -53,7 +53,9 @@ export interface UseImportAudioReturn {
     model?: string | null,
     provider?: string | null,
     /** v2 Import page: tag applied to the new session (never sends by itself). */
-    tag?: string | null
+    tag?: string | null,
+    /** The day the meeting took place, `YYYY-MM-DD`; omit for now. */
+    createdAt?: string | null
   ) => Promise<void>;
   cancelImport: () => Promise<void>;
   reset: () => void;
@@ -211,7 +213,8 @@ export function useImportAudio({
       language?: string | null,
       model?: string | null,
       provider?: string | null,
-      tag?: string | null
+      tag?: string | null,
+      createdAt?: string | null
     ) => {
       isCancelledRef.current = false;
       setStatus('processing');
@@ -236,6 +239,7 @@ export function useImportAudio({
           model: model || null,
           provider: provider || null,
           tag: tag || null,
+          createdAt: createdAt || null,
         });
       } catch (err: any) {
         setStatus('error');

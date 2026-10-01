@@ -114,6 +114,58 @@ Denies the next_event command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-passcode-status`
+
+</td>
+<td>
+
+Enables the passcode_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-passcode-status`
+
+</td>
+<td>
+
+Denies the passcode_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-protect-data`
+
+</td>
+<td>
+
+Enables the protect_data command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-protect-data`
+
+</td>
+<td>
+
+Denies the protect_data command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-reactivate-audio-session`
 
 </td>

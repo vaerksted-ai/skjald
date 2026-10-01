@@ -1,4 +1,5 @@
 import AVFoundation
+import LocalAuthentication
 import Tauri
 import UIKit
 
@@ -13,6 +14,17 @@ struct ShareFilesArgs: Decodable {
 
 struct GenerateArgs: Decodable {
   let request: String
+  let id: String
+}
+
+struct ProtectDataArgs: Decodable {
+  let paths: [String]
+  /// Directory names not walked (the downloaded models: large, not sensitive).
+  let skip: [String]
+}
+
+struct CancelGenerateArgs: Decodable {
+  let id: String
 }
 
 struct UpdateActivityArgs: Decodable {
@@ -33,6 +45,12 @@ struct UpdateActivityArgs: Decodable {
 enum SkjaldLiveActivityNotification {
   static let command = Notification.Name("skjald.liveActivity.command")
   static let stopRequested = Notification.Name("skjald.liveActivity.stopRequested")
+  /// Mark, Start, Stop and Send-the-last-outcome from outside the app (the Live Activity's Mark,
+  /// Shortcuts, the Control Center button, the Action button). The kinds wait in
+  /// `UserDefaults` under `pendingKey` (`SkjaldSystemAction`, gen/apple/Shared), because an
+  /// intent that launches the app cold runs before this plugin exists.
+  static let systemAction = Notification.Name("skjald.systemAction")
+  static let pendingKey = "skjald.pendingSystemActions"
 }
 
 /// iOS-only: audio-session interruptions and the recording Live Activity.
@@ -48,6 +66,14 @@ class RecordingSessionPlugin: Plugin {
   /// The app target's Live Activity controller, created by name so this
   /// package does not depend on the app target. Nil on a build without it.
   private var liveActivityController: NSObject?
+  /// True between `startActivity` and `endActivity`: a recording is running,
+  /// so battery level is watched. Touched on the main thread only.
+  private var recordingActive = false
+  /// True once `low_battery` has been sent for this dip. Re-armed when the
+  /// level climbs back above `batteryRearmLevel`, so one dip is one event.
+  private var lowBatteryReported = false
+  private static let lowBatteryLevel: Float = 0.10
+  private static let batteryRearmLevel: Float = 0.15
 
   override init() {
     super.init()
@@ -63,6 +89,19 @@ class RecordingSessionPlugin: Plugin {
       name: SkjaldLiveActivityNotification.stopRequested,
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleSystemAction(_:)),
+      name: SkjaldLiveActivityNotification.systemAction,
+      object: nil
+    )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleBatteryLevel(_:)),
+      name: UIDevice.batteryLevelDidChangeNotification,
+      object: nil
+    )
+    drainSystemActions()  // whatever launched the app
     if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
       liveActivityController = controllerClass.init()
     }
@@ -70,6 +109,20 @@ class RecordingSessionPlugin: Plugin {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: System actions
+
+  @objc private func handleSystemAction(_ notification: Notification) { drainSystemActions() }
+
+  /// Turns what intents left in defaults into events, oldest first.
+  private func drainSystemActions() {
+    let defaults = UserDefaults.standard
+    let pending = defaults.stringArray(forKey: SkjaldLiveActivityNotification.pendingKey) ?? []
+    guard !pending.isEmpty else { return }
+    defaults.removeObject(forKey: SkjaldLiveActivityNotification.pendingKey)
+    let known: Set<String> = ["mark_requested", "start_requested", "stop_requested", "send_last_requested"]
+    for kind in pending where known.contains(kind) { push(["kind": kind]) }
   }
 
   // MARK: Events
@@ -122,6 +175,38 @@ class RecordingSessionPlugin: Plugin {
     push(["kind": "stop_requested"])
   }
 
+  // MARK: Battery
+
+  /// Watching starts and stops with the recording (`startActivity` /
+  /// `endActivity`), so the battery is never monitored outside a recording.
+  private func setBatteryWatch(_ active: Bool) {
+    DispatchQueue.main.async {
+      self.recordingActive = active
+      UIDevice.current.isBatteryMonitoringEnabled = active
+      self.lowBatteryReported = false
+      if active { self.evaluateBattery() }
+    }
+  }
+
+  @objc private func handleBatteryLevel(_ notification: Notification) {
+    DispatchQueue.main.async { self.evaluateBattery() }
+  }
+
+  /// Emits `{kind: "low_battery", level: 0..1}` once when the level falls to
+  /// 10% or below; above 15% it re-arms. `level` is -1 when the OS cannot say
+  /// (Simulator), which is ignored.
+  private func evaluateBattery() {
+    guard recordingActive else { return }
+    let level = UIDevice.current.batteryLevel
+    guard level >= 0 else { return }
+    if level > RecordingSessionPlugin.batteryRearmLevel {
+      lowBatteryReported = false
+    } else if level <= RecordingSessionPlugin.lowBatteryLevel && !lowBatteryReported {
+      lowBatteryReported = true
+      push(["kind": "low_battery", "level": Double(level)])
+    }
+  }
+
   // MARK: Live Activity (relayed to the app target's controller)
 
   private func postCommand(_ userInfo: [String: Any]) {
@@ -133,6 +218,7 @@ class RecordingSessionPlugin: Plugin {
   @objc public func startActivity(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(StartActivityArgs.self)
     postCommand(["action": "start", "startedAtMs": args.startedAtMs, "title": args.title])
+    setBatteryWatch(true)
     invoke.resolve([:])
   }
 
@@ -149,6 +235,7 @@ class RecordingSessionPlugin: Plugin {
 
   @objc public func endActivity(_ invoke: Invoke) {
     postCommand(["action": "end"])
+    setBatteryWatch(false)
     invoke.resolve([:])
   }
 
@@ -193,7 +280,7 @@ class RecordingSessionPlugin: Plugin {
       return
     }
     DispatchQueue.global(qos: .userInitiated).async {
-      let reply = generator.perform(NSSelectorFromString("generate:"), with: args.request)?
+      let reply = generator.perform(NSSelectorFromString("generate:id:"), with: args.request, with: args.id)?
         .takeUnretainedValue() as? String
       if let reply = reply {
         invoke.resolve(["response": reply])
@@ -204,9 +291,72 @@ class RecordingSessionPlugin: Plugin {
   }
 
   /// Stops a running `generate` at its next token.
-  @objc public func cancelGenerate(_ invoke: Invoke) {
-    _ = generatorClass?.perform(NSSelectorFromString("cancel"))
+  @objc public func cancelGenerate(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(CancelGenerateArgs.self)
+    _ = generatorClass?.perform(NSSelectorFromString("cancel:"), with: args.id)
     invoke.resolve([:])
+  }
+
+  // MARK: Data Protection
+
+  /// Sets `completeUntilFirstUserAuthentication` on everything under `paths` that has another
+  /// class, then reads each item's class back. Idempotent; never throws. That class (not
+  /// `complete`) is deliberate: a recording must keep writing while the phone is locked.
+  /// Resolves with `total`, `changed`, `failed` (could not set) and `mismatched` (the class read
+  /// back is not the one asked for, e.g. on a Simulator, which has no Data Protection).
+  @objc public func protectData(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ProtectDataArgs.self)
+    DispatchQueue.global(qos: .utility).async {
+      let wanted = FileProtectionType.completeUntilFirstUserAuthentication
+      let fm = FileManager.default
+      var total = 0, changed = 0, failed = 0, mismatched = 0
+
+      func protect(_ url: URL) {
+        total += 1
+        let current = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+        if current != wanted {
+          do {
+            try fm.setAttributes([.protectionKey: wanted], ofItemAtPath: url.path)
+            changed += 1
+          } catch {
+            failed += 1
+            return
+          }
+          let after = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+          if after != wanted { mismatched += 1 }
+        }
+      }
+
+      for path in args.paths {
+        let root = URL(fileURLWithPath: path)
+        guard fm.fileExists(atPath: root.path) else { continue }
+        protect(root)
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else { continue }
+        for case let url as URL in walker {
+          if args.skip.contains(url.lastPathComponent) {
+            walker.skipDescendants()
+            continue
+          }
+          protect(url)
+        }
+      }
+      invoke.resolve(["total": total, "changed": changed, "failed": failed, "mismatched": mismatched])
+    }
+  }
+
+  /// Whether the device has a passcode. `canEvaluatePolicy(.deviceOwnerAuthentication)` is true
+  /// when a passcode is set (Face ID / Touch ID cannot be enrolled without one) and fails with
+  /// `.passcodeNotSet` when none is. Any other failure is "unknown" (`passcodeSet` omitted).
+  @objc public func passcodeStatus(_ invoke: Invoke) {
+    var error: NSError?
+    let context = LAContext()
+    if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
+      invoke.resolve(["passcodeSet": true])
+    } else if let code = error?.code, code == LAError.passcodeNotSet.rawValue {
+      invoke.resolve(["passcodeSet": false])
+    } else {
+      invoke.resolve([:])
+    }
   }
 
   // MARK: Audio session

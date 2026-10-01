@@ -1,0 +1,13 @@
+//! Skjald v4 record flow: what the Processing and "Transcription failed"
+//! screens need beyond the session commands.
+//!
+//! * [`partial`] - how much of the recording is transcribed, and why not all.
+//! * [`failure`] - remembers why the live transcriber stopped early.
+//! * [`events`] - payload builders for `outcome-written`, `outcome-failed`,
+//!   `send-complete` and the retranscription events.
+//! * [`transcribe_rest`] - `api_transcribe_rest`: transcribe only what is missing.
+
+pub mod events;
+pub mod failure;
+pub mod partial;
+pub mod transcribe_rest;

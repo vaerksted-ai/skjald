@@ -57,9 +57,27 @@ if (feature && feature !== 'none') {
 }
 console.log('');
 
-// Execute the command
-try {
-  execSync(tauriCmd, { stdio: 'inherit', env });
-} catch (err) {
-  process.exit(err.status || 1);
+// Execute the command. A dev run is also written to logs/dev.log (the previous one is kept
+// as dev.log.prev) so its output can be read or pasted after the fact. No colour codes,
+// because the output goes through a pipe.
+if (command === 'dev') {
+  const { spawn } = require('child_process');
+  const logDir = path.join(__dirname, '..', 'logs');
+  const logFile = path.join(logDir, 'dev.log');
+  fs.mkdirSync(logDir, { recursive: true });
+  if (fs.existsSync(logFile)) fs.renameSync(logFile, `${logFile}.prev`);
+  const log = fs.createWriteStream(logFile);
+  console.log(`📝 Logging to ${logFile}\n`);
+
+  const child = spawn(tauriCmd, { shell: true, env: { ...env, NO_COLOR: '1', CARGO_TERM_COLOR: 'never' } });
+  child.stdout.on('data', (d) => { process.stdout.write(d); log.write(d); });
+  child.stderr.on('data', (d) => { process.stderr.write(d); log.write(d); });
+  child.on('close', (code) => log.end(() => process.exit(code ?? 1)));
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
+} else {
+  try {
+    execSync(tauriCmd, { stdio: 'inherit', env });
+  } catch (err) {
+    process.exit(err.status || 1);
+  }
 }

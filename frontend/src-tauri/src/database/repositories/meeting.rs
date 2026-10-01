@@ -415,7 +415,16 @@ async fn delete_meeting_with_transaction(
         .execute(&mut *transaction)
         .await?;
 
-    // 4. Finally, delete the meeting
+    // 4. Outcome deliveries keep a full copy of what was sent (outcome, notes,
+    //    consent, possibly the transcript). The foreign key would only null the
+    //    meeting id and keep that copy, so remove them with the meeting; this
+    //    also stops any pending retry.
+    sqlx::query("DELETE FROM webhook_deliveries WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut *transaction)
+        .await?;
+
+    // 5. Finally, delete the meeting
     let result = sqlx::query("DELETE FROM meetings WHERE id = ?")
         .bind(meeting_id)
         .execute(&mut *transaction)

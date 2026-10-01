@@ -21,9 +21,10 @@ impl TranscriptEditsRepository {
         .await
     }
 
-    /// Stores (or replaces) the correction for one line. A text equal to the
-    /// original, or a speaker equal to the original, is treated as "unchanged";
-    /// when nothing is left changed the overlay row is removed.
+    /// Updates the correction for one line. Each part is independent:
+    /// `None` leaves that part as it is; a value equal to the original (or an
+    /// empty text) clears that part's correction; anything else sets it. When
+    /// neither part is corrected any more the overlay row is removed.
     ///
     /// Returns the stored edit, or `None` when the line is back to its original.
     pub async fn set(
@@ -42,12 +43,26 @@ impl TranscriptEditsRepository {
         .await?
         .ok_or(SqlxError::RowNotFound)?;
 
-        let text = text
-            .map(str::trim)
-            .filter(|t| !t.is_empty() && *t != original.transcript.trim());
-        let speaker_id = speaker_id.filter(|s| original.speaker_id.as_deref() != Some(*s));
+        let existing = sqlx::query_as::<_, TranscriptEdit>(
+            "SELECT * FROM transcript_edits WHERE meeting_id = ? AND line_id = ?",
+        )
+        .bind(meeting_id)
+        .bind(line_id)
+        .fetch_optional(pool)
+        .await?;
 
-        if text.is_none() && speaker_id.is_none() {
+        let next_text: Option<String> = match text.map(str::trim) {
+            None => existing.as_ref().and_then(|e| e.text.clone()),
+            Some(t) if t.is_empty() || t == original.transcript.trim() => None,
+            Some(t) => Some(t.to_string()),
+        };
+        let next_speaker: Option<String> = match speaker_id {
+            None => existing.as_ref().and_then(|e| e.speaker_id.clone()),
+            Some(s) if original.speaker_id.as_deref() == Some(s) => None,
+            Some(s) => Some(s.to_string()),
+        };
+
+        if next_text.is_none() && next_speaker.is_none() {
             sqlx::query("DELETE FROM transcript_edits WHERE meeting_id = ? AND line_id = ?")
                 .bind(meeting_id)
                 .bind(line_id)
@@ -64,8 +79,8 @@ impl TranscriptEditsRepository {
         )
         .bind(meeting_id)
         .bind(line_id)
-        .bind(text)
-        .bind(speaker_id)
+        .bind(&next_text)
+        .bind(&next_speaker)
         .bind(Utc::now())
         .execute(pool)
         .await?;
@@ -192,6 +207,27 @@ mod tests {
         let edits = TranscriptEditsRepository::list_for_meeting(&pool, "m1").await.unwrap();
         let l1 = apply_edits(&lines, &edits).into_iter().find(|l| l.id == "l1").unwrap();
         assert_eq!(l1.speaker_id.as_deref(), Some("s2"));
+    }
+
+    #[tokio::test]
+    async fn correcting_one_part_keeps_the_other() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        TranscriptEditsRepository::set(&pool, "m1", "l1", Some("Vi skærer ned."), None).await.unwrap();
+        let both = TranscriptEditsRepository::set(&pool, "m1", "l1", None, Some("s2"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(both.text.as_deref(), Some("Vi skærer ned."));
+        assert_eq!(both.speaker_id.as_deref(), Some("s2"));
+
+        // Reverting the text leaves the speaker correction in place.
+        let speaker_only = TranscriptEditsRepository::set(&pool, "m1", "l1", Some("Vi skærer."), None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(speaker_only.text, None);
+        assert_eq!(speaker_only.speaker_id.as_deref(), Some("s2"));
     }
 
     #[tokio::test]

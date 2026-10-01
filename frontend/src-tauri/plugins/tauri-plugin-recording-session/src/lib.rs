@@ -26,13 +26,17 @@ tauri::ios_plugin_binding!(init_plugin_recording_session);
 pub struct RecordingSession<R: Runtime>(PluginHandle<R>);
 
 /// A native event. `kind` is `interruption_began`, `interruption_ended`
-/// (with `should_resume`) or `stop_requested`.
+/// (with `should_resume`), `stop_requested`, or `low_battery` (with `level`,
+/// 0..1, sent once when the battery falls to 10% during a recording).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEvent {
     pub kind: String,
     #[serde(default)]
     pub should_resume: bool,
+    /// Battery level 0..1, on `low_battery` only.
+    #[serde(default)]
+    pub level: Option<f64>,
 }
 
 #[derive(Serialize)]
@@ -60,11 +64,41 @@ struct ShareFilesArgs {
 #[derive(Serialize)]
 struct GenerateArgs {
     request: String,
+    /// Names the request for `cancel_generate`.
+    id: String,
+}
+
+#[derive(Serialize)]
+struct CancelGenerateArgs {
+    id: String,
 }
 
 #[derive(Deserialize)]
 struct GenerateReply {
     response: String,
+}
+
+#[derive(Serialize)]
+struct ProtectDataArgs {
+    paths: Vec<String>,
+    skip: Vec<String>,
+}
+
+/// What `protect_data` did. `mismatched` counts items whose class read back as
+/// something else (a Simulator has no Data Protection).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProtectDataReport {
+    pub total: u64,
+    pub changed: u64,
+    pub failed: u64,
+    pub mismatched: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PasscodeReply {
+    #[serde(default)]
+    passcode_set: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -106,14 +140,26 @@ impl<R: Runtime> RecordingSession<R> {
 
     /// Blocks the calling thread for the whole generation. `request` is the
     /// sidecar's `{"type":"generate",...}` JSON; the result is its response JSON.
-    pub fn generate(&self, request: String) -> Result<String, PluginInvokeError> {
+    pub fn generate(&self, request: String, id: String) -> Result<String, PluginInvokeError> {
         self.0
-            .run_mobile_plugin::<GenerateReply>("generate", GenerateArgs { request })
+            .run_mobile_plugin::<GenerateReply>("generate", GenerateArgs { request, id })
             .map(|r| r.response)
     }
 
-    pub fn cancel_generate(&self) -> Result<(), PluginInvokeError> {
-        self.0.run_mobile_plugin::<Empty>("cancelGenerate", ()).map(|_| ())
+    /// Stops the generation with this id, including one that has not started yet.
+    pub fn cancel_generate(&self, id: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("cancelGenerate", CancelGenerateArgs { id }).map(|_| ())
+    }
+
+    /// Sets Data Protection class `completeUntilFirstUserAuthentication` on everything under
+    /// `paths` (not descending into directories named in `skip`) and reads it back.
+    pub fn protect_data(&self, paths: Vec<String>, skip: Vec<String>) -> Result<ProtectDataReport, PluginInvokeError> {
+        self.0.run_mobile_plugin::<ProtectDataReport>("protectData", ProtectDataArgs { paths, skip })
+    }
+
+    /// `Some(true)` / `Some(false)` when iOS says whether a passcode is set, `None` when it cannot say.
+    pub fn passcode_set(&self) -> Result<Option<bool>, PluginInvokeError> {
+        self.0.run_mobile_plugin::<PasscodeReply>("passcodeStatus", ()).map(|r| r.passcode_set)
     }
 
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).

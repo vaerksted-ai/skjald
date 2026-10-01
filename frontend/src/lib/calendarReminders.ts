@@ -15,9 +15,7 @@
  * `UNNotificationAction` Swift code in `tauri-plugin-notification` v2.3.3, not a stub.
  *
  * Two action *categories* are registered rather than one, matching the two lock-screen
- * prompt variants from the design: a calendar event carrying a video link ("A call just
- * started" / Record / Not now) vs. one with none ("<title> starts now" / Record the room /
- * Skip). `UNNotificationCategory` action titles are fixed per category, so distinct button
+ * prompt variants from the design: a calendar event carrying a video link (both Record / Not now). `UNNotificationCategory` action titles are fixed per category, so distinct button
  * copy requires distinct category ids - the two share the same `record`/`dismiss` action ids
  * so `IosShell`'s tap handler doesn't need to know which category fired.
  */
@@ -30,10 +28,20 @@ import {
   cancel,
   Schedule,
 } from '@tauri-apps/plugin-notification';
-import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import type { UpcomingCalendarEvent } from '@/services/calendarService';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
-import { OUTCOME_READY_ACTION_TYPES } from '@/lib/outcomeReadyNotifications';
+import { webhookService } from '@/services/webhookService';
+import { invoke } from '@tauri-apps/api/core';
+import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
+import { nativeCalendarSelection, type AppleCalendar } from '@/lib/appleCalendars';
+import { reminderLeadMinutes } from '@/lib/notificationPrefs';
+import { buildReminderExtra, type EventSource } from '@/lib/reminderRecordTarget';
+import {
+  OUTCOME_READY_ACTION_TYPES,
+  outcomeReadySendActionTypes,
+  type OutcomeDestination,
+} from '@/lib/outcomeReadyNotifications';
 
 /** Category for events with a joinable video link. */
 export const MEETING_REMINDER_ACTION_TYPE_CALL_ID = 'meeting-reminder-call';
@@ -95,6 +103,13 @@ export interface MeetingReminderActionEvent {
  * registered here too rather than in a second call that would wipe these.
  */
 export async function registerMeetingReminderActionType(): Promise<void> {
+  installRescheduleTriggers();
+  // The outcome notification's "Send to <Destination>" button is one category per enabled
+  // destination; no destinations (or a read failure) leaves the Open-only category.
+  const destinations = await webhookService
+    .listWebhooks()
+    .then((list) => list as unknown as OutcomeDestination[])
+    .catch(() => [] as OutcomeDestination[]);
   // `foreground: true` on the record action makes iOS open the app UI on tap rather than
   // attempting a background-only handler, which is unverified territory for this plugin
   // version - the user lands in-app and hits the same Record path as the IosRecordBar button.
@@ -109,11 +124,12 @@ export async function registerMeetingReminderActionType(): Promise<void> {
     {
       id: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
       actions: [
-        { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record the room', foreground: true },
-        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Skip' },
+        { id: MEETING_REMINDER_ACTION_RECORD, title: 'Record', foreground: true },
+        { id: MEETING_REMINDER_ACTION_DISMISS, title: 'Not now' },
       ],
     },
     ...OUTCOME_READY_ACTION_TYPES,
+    ...outcomeReadySendActionTypes(destinations),
   ]);
 }
 
@@ -127,12 +143,22 @@ export async function subscribeMeetingReminderActions(
   };
 }
 
-interface PendingEvent {
+export interface PendingEvent {
   summary: string;
   start: Date;
   /** `null` for events with no video link on the invite - the "record the room" case. */
   meetingLink: string | null;
+  /** Which connected calendar the event came from; the native background refresh needs to know. */
+  sources?: EventSource[];
+  /** The event's id and the calendar that id belongs to (the merge winner's); what Record links to. */
+  id?: string;
+  source?: EventSource;
+  /** The other attendees' names; the notification carries a capped copy for the consent screen. */
+  attendees?: string[];
 }
+
+/** Apple Calendar is read natively too; Google and Outlook only through the Rust core. */
+export type { EventSource };
 
 /**
  * Works around a real bug in `tauri-plugin-notification` v2.3.3's iOS `Schedule.at` handling
@@ -171,14 +197,13 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
       summary: event.summary,
       start: new Date(event.start),
       meetingLink: event.meeting_link,
+      sources: event.sources,
+      id: event.id,
+      source: event.source,
+      attendees: event.attendees,
     }));
 
-  const [google, microsoft] = await Promise.all([
-    calendarService.getUpcomingEvents(FETCH_LIMIT).catch(() => []),
-    microsoftCalendarService.getUpcomingEvents(FETCH_LIMIT).catch(() => []),
-  ]);
-
-  return [...toPendingEvents(google), ...toPendingEvents(microsoft)];
+  return toPendingEvents(await fetchUpcomingEvents(FETCH_LIMIT));
 }
 
 /** Mirrors the Rust side's `infer_platform` (`calendar_reminder/poller.rs`) - human label. */
@@ -211,59 +236,249 @@ function reminderId(startMs: number, minutesBefore: number): number {
   return hash >>> 1;
 }
 
-interface MeetingReminderContent {
+/** The two bodies. The call one has a `{platform}` slot; the native refresh fills it the same way. */
+export const REMINDER_BODY_CALL = '{platform} call. Skjald records the room, not the call audio.';
+export const REMINDER_BODY_ROOM = 'No link on the invite, so record the room from here.';
+
+export interface MeetingReminderContent {
   title: string;
   body: string;
   actionTypeId: string;
 }
 
 /**
- * The two lock-screen prompt variants from the design: a video-linked event ("A call just
- * started" / Record / Not now) vs. one with no link at all ("<title> starts now" / Record
- * the room / Skip). Reminders fire on calendar time alone - there's no window-detection
- * signal on iOS the way `meeting_detector` has on desktop - so "just started" only ever
- * claims what the calendar says, not that a call has actually been observed live.
+ * "Standup starts in 5 minutes", or "Standup starts now" at the start itself (prototype
+ * `notifs`). One title for both variants; only the body differs.
  */
-function meetingReminderContent(
+export function meetingReminderTitle(summary: string, minutesBefore: number): string {
+  if (minutesBefore === 0) return `${summary} starts now`;
+  return `${summary} starts in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
+}
+
+/**
+ * The two lock-screen prompt variants: an event with a video link, and one with no link at all
+ * ("No link on the invite, so record the room from here."). Both offer Record / Not now. iPhone
+ * hears the room, not the call (README section 5), so the linked variant says so instead of
+ * promising the call. Reminders fire on calendar time alone - there's no window-detection
+ * signal on iOS the way `meeting_detector` has on desktop.
+ */
+export function meetingReminderContent(
   summary: string,
   minutesBefore: number,
   meetingLink: string | null
 ): MeetingReminderContent {
-  const startingNow = minutesBefore === 0;
-  const inLabel = `in ${minutesBefore} minute${minutesBefore === 1 ? '' : 's'}`;
-
+  const title = meetingReminderTitle(summary, minutesBefore);
   if (meetingLink) {
     const platform = inferMeetingPlatformLabel(meetingLink);
     return {
-      title: startingNow ? 'A call just started' : 'Call starting soon',
-      body: startingNow
-        ? `${platform} — "${summary}" is on your calendar. Record it?`
-        : `"${summary}" (${platform}) starts ${inLabel}. Record it?`,
+      title,
+      body: REMINDER_BODY_CALL.replace('{platform}', platform),
       actionTypeId: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
     };
   }
 
   return {
-    title: startingNow ? `${summary} starts now` : `${summary} — ${inLabel}`,
-    body: startingNow
-      ? 'No link on the invite. Record the room?'
-      : 'No link on the invite — record the room when it starts?',
+    title,
+    body: REMINDER_BODY_ROOM,
     actionTypeId: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
   };
 }
 
+/** How far ahead reminders are scheduled. Events beyond it are picked up on a later refresh. */
+export const SCHEDULE_HORIZON_MS = 48 * 60 * 60_000;
+
 /**
- * Fetches upcoming calendar events and (re)schedules local notifications for each one, at
- * each configured lead time plus the meeting's start itself - events with a video link get
- * the "record it" prompt, events without get the "record the room" prompt. Safe to call
- * repeatedly (e.g. on every foreground) - already-scheduled reminders are left alone, and
- * reminders for events that no longer appear (past, moved, deleted) are canceled.
+ * iOS keeps at most 64 pending local notifications per app, dropping the rest without a
+ * word, so stay under it and keep the soonest ones.
+ */
+export const MAX_SCHEDULED_REMINDERS = 60;
+
+export interface PlannedReminder extends MeetingReminderContent {
+  id: number;
+  fireAt: Date;
+  meetingLink: string | null;
+  /** Every source that produced this reminder (one meeting on two calendars has two). */
+  sources: EventSource[];
+  /**
+   * The notification's extra data (all strings): `meetingLink`, and what Record needs to know
+   * which meeting it is for (`eventId`, `source`, `title`, `start`, `attendees`). See
+   * `reminderRecordTarget.ts`; `ReminderPlanner.swift` builds the same keys.
+   */
+  extra: Record<string, string>;
+}
+
+/**
+ * The reminders that should be pending: one per event at the chosen lead time, for events
+ * starting within the horizon, soonest first, capped. Pure: no plugin, no clock.
+ */
+export function planReminders(
+  events: readonly PendingEvent[],
+  leadMinutes: number,
+  now: number,
+  horizonMs: number = SCHEDULE_HORIZON_MS,
+  cap: number = MAX_SCHEDULED_REMINDERS,
+): PlannedReminder[] {
+  const planned: PlannedReminder[] = [];
+  const seen = new Map<number, PlannedReminder>();
+  for (const event of events) {
+    const startMs = event.start.getTime();
+    const fireAt = new Date(startMs - leadMinutes * 60_000);
+    if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) continue;
+    if (fireAt.getTime() > now + horizonMs) continue;
+    const id = reminderId(startMs, leadMinutes);
+    const duplicate = seen.get(id);
+    if (duplicate) {
+      for (const source of event.sources ?? []) {
+        if (!duplicate.sources.includes(source)) duplicate.sources.push(source);
+      }
+      continue;
+    }
+    const reminder: PlannedReminder = {
+      ...meetingReminderContent(event.summary, leadMinutes, event.meetingLink),
+      id,
+      fireAt,
+      meetingLink: event.meetingLink,
+      sources: [...(event.sources ?? [])],
+      extra: buildReminderExtra({
+        meetingLink: event.meetingLink,
+        id: event.id,
+        source: event.source,
+        title: event.summary,
+        start: event.start,
+        attendees: event.attendees,
+      }),
+    };
+    seen.set(id, reminder);
+    planned.push(reminder);
+  }
+  planned.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
+  return planned.slice(0, cap);
+}
+
+/**
+ * What the native background refresh (`tauri-plugin-eventkit` BackgroundReminderRefresh.swift,
+ * a `BGAppRefreshTask` with no webview) reads from `UserDefaults` to do what this scheduler does
+ * for the EventKit events: the lead time and on/off, the category ids and copy templates, and
+ * which pending reminder ids came from which source.
+ *
+ * The source split exists because that task can read only EventKit. It may cancel a stale
+ * reminder only if it is EventKit's (`eventKitIds`), and must never cancel one for a Google or
+ * Outlook event (`otherIds`). A reminder that both kinds of source produced (the same meeting on
+ * two calendars) counts as `otherIds`, i.e. it is not cancelled natively. Ids are the notification
+ * ids `planReminders` makes, which the native planner reproduces exactly.
+ */
+export interface ReminderStorePayload {
+  version: 1;
+  enabled: boolean;
+  leadMinutes: number | null;
+  /** Skjald may read the device's calendars (not switched off, permission granted). */
+  appleEnabled: boolean;
+  categoryCall: string;
+  categoryRoom: string;
+  /** Title templates: `{title}` and `{n}` slots. */
+  titleNow: string;
+  titleOne: string;
+  titleMany: string;
+  bodyCall: string;
+  bodyRoom: string;
+  eventKitIds: number[];
+  otherIds: number[];
+  /** Apple calendars that are off (the person's choice or their kind's default). */
+  excludedCalendarIds: string[];
+  /** Apple calendars that are on although their kind is off by default (subscribed, birthdays). */
+  includedCalendarIds: string[];
+}
+
+export function buildReminderStorePayload(input: {
+  leadMinutes: number | null;
+  appleEnabled: boolean;
+  planned: readonly PlannedReminder[];
+  /** The device's calendars with their effective choice; omitted when not known. */
+  calendars?: readonly AppleCalendar[];
+}): ReminderStorePayload {
+  const other = new Set<number>();
+  const eventKit = new Set<number>();
+  for (const reminder of input.planned) {
+    // A reminder with no known source is treated as "other": never cancelled natively.
+    if (reminder.sources.some((source) => source !== 'apple') || reminder.sources.length === 0) other.add(reminder.id);
+    else eventKit.add(reminder.id);
+  }
+  return {
+    version: 1,
+    enabled: input.leadMinutes !== null,
+    leadMinutes: input.leadMinutes,
+    appleEnabled: input.appleEnabled,
+    categoryCall: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
+    categoryRoom: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
+    // Derived from the real title function so the copy cannot drift.
+    titleNow: meetingReminderTitle('{title}', 0),
+    titleOne: meetingReminderTitle('{title}', 1).replace(' 1 ', ' {n} '),
+    titleMany: meetingReminderTitle('{title}', 2).replace(' 2 ', ' {n} '),
+    bodyCall: REMINDER_BODY_CALL,
+    bodyRoom: REMINDER_BODY_ROOM,
+    eventKitIds: [...eventKit].sort((a, b) => a - b),
+    otherIds: [...other].sort((a, b) => a - b),
+    ...nativeCalendarSelection(input.calendars ?? []),
+  };
+}
+
+/** Writes the store for the native refresh and (re)asks iOS for its next run. Best effort. */
+async function writeReminderStore(payload: ReminderStorePayload): Promise<void> {
+  try {
+    await invoke('eventkit_set_reminder_config', { config: payload });
+  } catch (error) {
+    console.warn('[calendarReminders] failed to write the background refresh store:', error);
+  }
+}
+
+let inFlight: Promise<void> | null = null;
+let rerun = false;
+
+/**
+ * Fetches upcoming calendar events and (re)schedules one local notification per event, at
+ * the lead time chosen in Settings (Off / 5 / 10 / 15 minutes), for everything starting in
+ * the next 48 hours - events with a video link get the "record it" prompt, events without
+ * get the "record the room" prompt. The notifications are the OS's, so they fire with the app
+ * closed. Safe to call repeatedly: already-scheduled reminders are left alone, and reminders
+ * for events that no longer appear (past, moved, deleted, reminders turned off or a different
+ * lead chosen) are canceled. Calls that overlap are folded into one follow-up run.
+ *
+ * Background: this runs in the webview, which only runs while the app does, so the list is
+ * refreshed when the app opens, returns to the front, a calendar is connected or disconnected,
+ * or the reminder setting changes. Between those, a native `BGAppRefreshTask`
+ * (`tauri-plugin-eventkit` BackgroundReminderRefresh.swift) re-plans the *Apple Calendar*
+ * (EventKit) events with a Swift port of `planReminders` whenever iOS grants it a run (no
+ * guarantee; typically a few times a day). It cannot see Google / Outlook, whose OAuth lives in
+ * the Rust core, so an event added there while Skjald is closed is still picked up only on the
+ * next open. Each run writes the store that task reads (`buildReminderStorePayload`).
+ *
+ * This scheduler has the full view of every source, so it cancels any pending reminder that is
+ * no longer wanted, including ones the native task scheduled (same ids, so no duplicates). The
+ * native task, with only the EventKit view, cancels solely EventKit-sourced ones.
  *
  * This app doesn't schedule any other kind of notification today, so every currently
  * `pending()` notification is assumed to belong to this scheduler - if that changes, this
  * dedupe/cancel logic will need to filter by id namespace instead.
  */
-export async function scheduleCalendarReminders(): Promise<void> {
+export function scheduleCalendarReminders(): Promise<void> {
+  if (inFlight) {
+    rerun = true;
+    return inFlight;
+  }
+  inFlight = (async () => {
+    try {
+      do {
+        rerun = false;
+        await runSchedule();
+      } while (rerun);
+    } finally {
+      inFlight = null;
+    }
+  })();
+  return inFlight;
+}
+
+async function runSchedule(): Promise<void> {
   installUnhandledRejectionLogger();
 
   const settings = await notificationSettingsService.getSettings().catch((error) => {
@@ -273,38 +488,21 @@ export async function scheduleCalendarReminders(): Promise<void> {
   if (!settings) {
     return;
   }
-  if (!settings.notification_preferences.show_meeting_reminders) {
+  const leadMinutes = reminderLeadMinutes(settings.notification_preferences);
+  const appleEnabled = await appleCalendarService.status().then(appleCalendarConnected).catch(() => false);
+  const calendars = appleEnabled ? await appleCalendarService.calendars().catch(() => []) : [];
+  if (leadMinutes === null) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
     }
+    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [], calendars }));
     return;
   }
 
-  const leadMinutes = Array.from(
-    new Set([...settings.notification_preferences.meeting_reminder_minutes, 0])
-  );
-
   const events = await fetchPendingEvents();
-  const now = Date.now();
-
-  const desired = new Map<
-    number,
-    MeetingReminderContent & { fireAt: Date; meetingLink: string | null }
-  >();
-  for (const event of events) {
-    for (const minutesBefore of leadMinutes) {
-      const fireAt = new Date(event.start.getTime() - minutesBefore * 60_000);
-      if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) {
-        continue;
-      }
-      desired.set(reminderId(event.start.getTime(), minutesBefore), {
-        ...meetingReminderContent(event.summary, minutesBefore, event.meetingLink),
-        fireAt,
-        meetingLink: event.meetingLink,
-      });
-    }
-  }
+  const planned = planReminders(events, leadMinutes, Date.now());
+  const desired = new Map(planned.map((r) => [r.id, r]));
 
   const alreadyPending = await pending().catch((error) => {
     console.warn('[calendarReminders] failed to read pending notifications:', error);
@@ -329,7 +527,33 @@ export async function scheduleCalendarReminders(): Promise<void> {
       body: reminder.body,
       schedule: Schedule.at(toBuggyIosScheduleDate(reminder.fireAt)),
       actionTypeId: reminder.actionTypeId,
-      extra: { meetingLink: reminder.meetingLink ?? '' },
+      extra: reminder.extra,
     });
   }
+
+  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned, calendars }));
+}
+
+/** Fired by the calendar services after a calendar is connected or disconnected. */
+export const CALENDAR_CHANGED_EVENT = 'skjald:calendar-changed';
+
+let rescheduleTriggersInstalled = false;
+
+/**
+ * Re-runs the scheduler when a calendar is connected or disconnected and whenever the app
+ * comes back to the front (iPhone's shell does the latter itself; this covers the iPad,
+ * which has no shell). Idempotent.
+ */
+function installRescheduleTriggers(): void {
+  if (rescheduleTriggersInstalled || typeof window === 'undefined') return;
+  rescheduleTriggersInstalled = true;
+  const run = () => {
+    scheduleCalendarReminders().catch((error) => {
+      console.warn('[calendarReminders] reschedule failed:', error);
+    });
+  };
+  window.addEventListener(CALENDAR_CHANGED_EVENT, run);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') run();
+  });
 }

@@ -541,6 +541,18 @@ impl ParakeetEngine {
 
     /// Transcribe audio samples using the loaded Parakeet model
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>) -> Result<String> {
+        Ok(self.transcribe_audio_scored(audio_data).await?.0)
+    }
+
+    /// Transcribe, and score the text with the model's own token probabilities (the
+    /// softmax over the vocabulary at each emitted token, as decoded greedily).
+    /// Greedy decoding is peaked, so these run higher than Whisper's; the threshold for
+    /// "low confidence" is shared and is only crossed when Parakeet really was guessing.
+    /// Unverified against a real Parakeet model (none is installed on the dev machine).
+    pub async fn transcribe_audio_scored(
+        &self,
+        audio_data: Vec<f32>,
+    ) -> Result<(String, Option<crate::audio::transcription::confidence::LineConfidence>)> {
         let mut model_guard = self.current_model.write().await;
         let model = model_guard
             .as_mut()
@@ -560,7 +572,16 @@ impl ParakeetEngine {
 
         log::debug!("Parakeet transcription result: '{}'", result.text);
 
-        Ok(result.text)
+        let text = result.text.trim().to_string();
+        let tokens: Vec<_> = result
+            .tokens
+            .iter()
+            .zip(result.token_probs.iter())
+            .map(|(piece, &prob)| crate::audio::transcription::confidence::ScoredToken::new(piece.clone(), prob))
+            .collect();
+        let confidence = crate::audio::transcription::confidence::summarize(&tokens, &text);
+
+        Ok((text, confidence))
     }
 
     /// Get the models directory path

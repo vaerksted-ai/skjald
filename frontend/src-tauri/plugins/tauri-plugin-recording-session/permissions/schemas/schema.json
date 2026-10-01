@@ -343,6 +343,30 @@
           "markdownDescription": "Denies the next_event command without any pre-configured scope."
         },
         {
+          "description": "Enables the passcode_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-passcode-status",
+          "markdownDescription": "Enables the passcode_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the passcode_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-passcode-status",
+          "markdownDescription": "Denies the passcode_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the protect_data command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-protect-data",
+          "markdownDescription": "Enables the protect_data command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the protect_data command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-protect-data",
+          "markdownDescription": "Denies the protect_data command without any pre-configured scope."
+        },
+        {
           "description": "Enables the reactivate_audio_session command without any pre-configured scope.",
           "type": "string",
           "const": "allow-reactivate-audio-session",

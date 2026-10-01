@@ -10,13 +10,25 @@ import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import { recordingSession } from '@/lib/recordingSession';
-import { isIOSPhoneNow } from '@/hooks/usePlatform';
+import { consentService } from '@/services/consentService';
+import { createSingleFlight } from '@/lib/singleFlight';
 import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
+import { closeInterruption } from '@/components/ios/recording/useRecordingSessionBridge';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
+
+// Shared by every mounted useRecordingStop, of which there are two (the provider in the
+// layout, and the home page). A stop is reported by several routes at once (the in-app
+// button, the tray, a shortcut, the meeting detector), so the post-stop work must run once
+// per recording no matter which instance or route asks, and `window.handleRecordingStop`
+// must keep working when either instance unmounts.
+const postStopGate = createSingleFlight<void>();
+
+type StopHandlerRef = { current: (isCallApi: boolean) => Promise<void> };
+const stopHandlerRefs = new Set<StopHandlerRef>();
 
 interface UseRecordingStopReturn {
   handleRecordingStop: (callApi: boolean) => Promise<void>;
@@ -77,9 +89,6 @@ export function useRecordingStop(
 
   const router = useRouter();
 
-  // Guard to prevent duplicate/concurrent stop calls (e.g., from UI and tray simultaneously)
-  const stopInProgressRef = useRef(false);
-
   // Promise to track recording-stopped event data (fixes race condition with recording-stop-complete)
   const recordingStoppedDataRef = useRef<Promise<void> | null>(null);
 
@@ -137,17 +146,24 @@ export function useRecordingStop(
     };
   }, [router]);
 
-  // Main recording stop handler
-  const handleRecordingStop = useCallback(async (isCallApi: boolean) => {
+  // The post-stop work itself. Not called directly: `handleRecordingStop` below makes sure
+  // only one of these runs at a time.
+  const runRecordingStop = useCallback(async (isCallApi: boolean) => {
     if (recordingStoppedDataRef.current) {
       await recordingStoppedDataRef.current;
     }
 
-    // Guard: prevent duplicate/concurrent stop calls
-    if (stopInProgressRef.current) {
+    // Stopped from outside the announcement card (tray, a shortcut) before everyone agreed:
+    // nothing was kept, so nothing is saved - no meeting, no transcript, no recovery copy.
+    if (recordingSession.get().heldForConsent) {
+      await consentService.abandonHeldTake();
+      clearTranscripts();
+      setIsMeetingActive(false);
+      setIsRecording(false);
+      setIsRecordingDisabled(false);
+      setStatus(RecordingStatus.IDLE);
       return;
     }
-    stopInProgressRef.current = true;
 
     // Set status to STOPPING immediately
     setStatus(RecordingStatus.STOPPING);
@@ -250,10 +266,20 @@ export function useRecordingStop(
       console.log('Waiting for transcript state updates to complete...');
       await new Promise(resolve => setTimeout(resolve, 500));
 
+      // A recording leaves a folder path (from the recording-stopped event) and/or
+      // transcripts behind. With neither there is nothing to save: this is a stop signal
+      // arriving after another one already saved the meeting and cleared its state, and
+      // saving it anyway would add an empty duplicate meeting.
+      const hasSomethingToSave =
+        !!sessionStorage.getItem('last_recording_folder_path') || transcriptsRef.current.length > 0;
+      if (isCallApi && transcriptionComplete == true && !hasSomethingToSave) {
+        console.warn('Stop signal with nothing to save (already handled?) - not creating a meeting');
+      }
+
       // Save to SQLite
       // NOTE: enabled to save COMPLETE transcripts after frontend receives all updates
       // This ensures user sees all transcripts streaming in before database save
-      if (isCallApi && transcriptionComplete == true) {
+      if (isCallApi && transcriptionComplete == true && hasSomethingToSave) {
 
         setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
@@ -298,6 +324,9 @@ export function useRecordingStop(
 
           // Consent record, markers, typed notes and gaps from the v2 recording
           // screen. A failure here must not lose the saved meeting.
+          // A stop while a call still holds the microphone (any stop path, not just the
+          // interruption sheet's) still writes that call as a gap.
+          if (recordingSession.get().interruptedAt !== null) closeInterruption();
           const extras = recordingSession.toExtras();
           if (extras) {
             try {
@@ -395,20 +424,12 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
-          // iPhone (v2): straight to Processing, which writes the outcome and
-          // reports progress; no toast, no detour through the session page.
-          if (isIOSPhoneNow()) {
-            router.push(`/processing?id=${meetingId}`);
-            clearTranscripts();
-            setStatus(RecordingStatus.IDLE);
-          } else {
-            // iPad/Mac (v2): straight to the new session, which writes the
-            // outcome under a "writing the outcome" banner.
-            router.push(`/meeting-details?id=${meetingId}&source=recording`);
-            clearTranscripts();
-            Analytics.trackPageView('meeting_details');
-            setStatus(RecordingStatus.IDLE);
-          }
+          // Straight to Processing on every device: it writes the outcome and
+          // reports progress (or, when the transcriber stopped early, says what is
+          // missing); no toast, no detour through the session page.
+          router.push(`/processing?id=${meetingId}`);
+          clearTranscripts();
+          setStatus(RecordingStatus.IDLE);
           // Track meeting completion analytics
           try {
             // Calculate meeting duration from transcript timestamps
@@ -482,9 +503,6 @@ export function useRecordingStop(
       setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Unknown error');
       // isRecording already set to false at function start
       setIsRecordingDisabled(false);
-    } finally {
-      // Always reset the guard flag when done
-      stopInProgressRef.current = false;
     }
   }, [
     setIsRecording,
@@ -504,20 +522,33 @@ export function useRecordingStop(
     getDraftNotes,
   ]);
 
-  // Expose handleRecordingStop function to window for Rust callbacks
+  // The only entry point. If a post-stop run is already under way (from any instance) the
+  // caller joins it instead of starting a second one, which would save a second meeting.
+  const handleRecordingStop = useCallback(
+    (isCallApi: boolean): Promise<void> => postStopGate(() => runRecordingStop(isCallApi)),
+    [runRecordingStop]
+  );
+
+  // Expose handleRecordingStop to window for Rust callbacks and the global recording
+  // controls. Instances register in a shared set, so one unmounting (the home page, on
+  // every navigation) doesn't take the bridge away from the one that is still mounted.
   const handleRecordingStopRef = useRef(handleRecordingStop);
   useEffect(() => {
     handleRecordingStopRef.current = handleRecordingStop;
   });
 
   useEffect(() => {
+    stopHandlerRefs.add(handleRecordingStopRef);
     (window as any).handleRecordingStop = (callApi: boolean = true) => {
-      handleRecordingStopRef.current(callApi);
+      const latest = Array.from(stopHandlerRefs).pop();
+      return latest?.current(callApi);
     };
 
-    // Cleanup on unmount
     return () => {
-      delete (window as any).handleRecordingStop;
+      stopHandlerRefs.delete(handleRecordingStopRef);
+      if (stopHandlerRefs.size === 0) {
+        delete (window as any).handleRecordingStop;
+      }
     };
   }, []);
 

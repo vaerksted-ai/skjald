@@ -10,9 +10,11 @@ import { useIsIOSPhone } from '@/hooks/usePlatform'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
 import "sonner/dist/styles.css"
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import { ThemeProvider } from '@/components/ThemeProvider'
+import { THEME_BOOT_SCRIPT } from '@/lib/theme'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -23,9 +25,11 @@ import { OnboardingFlow } from '@/components/onboarding'
 import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgressToast'
 import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
-import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
+import { ImportAudioDialog, ImportDropOverlay, OpenedFileHandler } from '@/components/ImportAudio'
+import { WatchConsentCard } from '@/components/recording/WatchConsentCard'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
-import { isAudioExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
+import { ImportJobProvider } from '@/contexts/ImportJobContext'
+import { isImportableExtension, getAudioFormatsDisplayList } from '@/constants/audioFormats'
 
 // The dictation HUD is a separate, tiny always-on-top overlay window (see
 // frontend/src-tauri/src/dictation/hud.rs) - it must never mount the full app shell
@@ -45,6 +49,8 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
   const [showDropOverlay, setShowDropOverlay] = useState(false)
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [importFilePath, setImportFilePath] = useState<string | null>(null)
+  // Set when Start was pressed on the file the sheet holds (the import then owns the file).
+  const importStartedRef = useRef(false)
 
   useEffect(() => {
     // Check onboarding status first
@@ -102,7 +108,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     // Find the first audio file
     const audioFile = paths.find(p => {
       const ext = p.split('.').pop()?.toLowerCase();
-      return !!ext && isAudioExtension(ext);
+      return !!ext && isImportableExtension(ext);
     });
 
     if (audioFile) {
@@ -110,7 +116,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
       setImportFilePath(audioFile);
       setShowImportDialog(true);
     } else if (paths.length > 0) {
-      toast.error('Please drop an audio file', {
+      toast.error('Please drop an audio file or a transcript', {
         description: `Supported formats: ${getAudioFormatsDisplayList()}`
       });
     }
@@ -170,13 +176,24 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
   const handleImportDialogClose = useCallback((open: boolean) => {
     setShowImportDialog(open);
     if (!open) {
+      // A file another app sent sits in the core's import inbox; if it was not imported, drop it.
+      if (importFilePath && !importStartedRef.current) {
+        invoke('import_discard_inbox_file', { path: importFilePath }).catch(() => {})
+      }
+      importStartedRef.current = false
       setImportFilePath(null);
     }
-  }, []);
+  }, [importFilePath]);
 
   // Handler for ImportDialogProvider - opens import dialog from any child component
+  // A file sent while the sheet is already open replaces the one shown there; a replaced file
+  // another app sent is dropped from the inbox (the core ignores any other path).
   const handleOpenImportDialog = useCallback((filePath?: string | null) => {
-    setImportFilePath(filePath ?? null);
+    setImportFilePath((previous) => {
+      const next = filePath ?? null;
+      if (previous && previous !== next) invoke('import_discard_inbox_file', { path: previous }).catch(() => {});
+      return next;
+    });
     setShowImportDialog(true);
   }, []);
 
@@ -184,8 +201,10 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
     console.log('[Layout] Onboarding completed, reloading app')
     setShowOnboarding(false)
     setOnboardingCompleted(true)
-    // Optionally reload the window to ensure all state is fresh
-    window.location.reload()
+    // Notification setup (and its OS prompt) waits for this point; see lib.rs `setup`.
+    invoke('start_notification_system')
+      .catch((e) => console.warn('[Layout] start_notification_system failed:', e))
+      .finally(() => window.location.reload())
   }
 
   return (
@@ -201,6 +220,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                       <TooltipProvider>
                         <RecordingPostProcessingProvider>
                           <ImportDialogProvider onOpen={handleOpenImportDialog}>
+                          <ImportJobProvider>
                             {/* Download progress toasts for background downloads. On iPhone the
                                 Home timeline shows the speech model download as a card instead. */}
                             {!isIOSPhone && <DownloadProgressToastProvider />}
@@ -214,12 +234,17 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                               <DeskShell>{children}</DeskShell>
                             )}
                             {/* Import audio overlay and dialog */}
-                            <ImportDropOverlay visible={showDropOverlay} />
+                            <ImportDropOverlay visible={showDropOverlay} onClose={() => setShowDropOverlay(false)} />
                             <ImportAudioDialog
                               open={showImportDialog}
                               onOpenChange={handleImportDialogClose}
                               preselectedFile={importFilePath}
+                              onComplete={() => { importStartedRef.current = true }}
                             />
+                            {/* A file sent from another app (Open in, Share, Open With) */}
+                            {!showOnboarding && onboardingCompleted && <OpenedFileHandler />}
+                            <WatchConsentCard />
+                          </ImportJobProvider>
                           </ImportDialogProvider>
                         </RecordingPostProcessingProvider>
                       </TooltipProvider>
@@ -232,7 +257,28 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         </RecordingStateProvider>
       </AnalyticsProvider>
 
-      <Toaster position="bottom-center" richColors closeButton />
+      {/* The Send toast is a top pill: 120 px down on the phone (design handoff v5). */}
+      {/* Glass card in the app's own tokens instead of sonner's flat rich colours; only the
+          icon and a hairline carry the kind. No close button: toasts dismiss themselves and
+          on a phone its floating circle sat outside the card. */}
+      <Toaster
+        position="bottom-center"
+        offset={{ top: isIOSPhone ? 120 : 32 }}
+        toastOptions={{
+          unstyled: true,
+          classNames: {
+            toast:
+              'glass-sheet pointer-events-auto flex w-full items-start gap-3 !rounded-2xl border-[0.5px] border-border px-4 py-3.5 text-fg shadow-lg',
+            title: 'text-[15px] font-semibold leading-snug text-fg',
+            description: 'mt-0.5 text-[13.5px] leading-snug text-muted',
+            icon: 'mt-0.5 shrink-0',
+            error: '!border-pink/60 [&_[data-icon]]:text-pink',
+            success: '[&_[data-icon]]:text-cyan',
+            actionButton: 'rounded-full bg-sunset px-3 py-1.5 text-[13px] font-medium text-on-sunset',
+            cancelButton: 'rounded-full border-[0.5px] border-border px-3 py-1.5 text-[13px] text-fg',
+          },
+        }}
+      />
     </>
   )
 }
@@ -246,13 +292,19 @@ export default function RootLayout({
   const isDictationHud = pathname === DICTATION_HUD_PATH
 
   return (
-    <html lang="en">
+    // `dark` is the default look; the boot script swaps it to `light` before first paint.
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body
         className={`font-sans antialiased${
           isDictationHud ? ' bg-transparent' : ''
         }`}
       >
-        {isDictationHud ? children : <MainAppShell>{children}</MainAppShell>}
+        <ThemeProvider>
+          {isDictationHud ? children : <MainAppShell>{children}</MainAppShell>}
+        </ThemeProvider>
       </body>
     </html>
   )

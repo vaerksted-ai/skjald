@@ -5,6 +5,7 @@ import { LoaderIcon } from "lucide-react";
 import { useIsIOSPhone } from "@/hooks/usePlatform";
 import { IosSessionScreen } from "@/components/ios/session/IosSessionScreen";
 import { DeskSession } from "@/components/desk/DeskSession";
+import { tabFrom } from "@/components/session/useSessionScreen";
 
 function IosMeetingDetails() {
   const params = useSearchParams();
@@ -14,7 +15,7 @@ function IosMeetingDetails() {
     <IosSessionScreen
       key={meetingId}
       meetingId={meetingId}
-      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
       focusLineId={params.get('line')}
     />
@@ -30,11 +31,9 @@ function DeskMeetingDetails() {
     <DeskSession
       key={meetingId}
       meetingId={meetingId}
-      initialTab={params.get('tab') === 'transcript' ? 'transcript' : 'outcome'}
+      initialTab={tabFrom(params.get('tab'))}
       openSend={params.get('send') === '1'}
-      openExport={params.get('export') === '1'}
       focusLineId={params.get('line')}
-      writeOnOpen={params.get('source') === 'recording'}
     />
   );
 }

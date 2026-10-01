@@ -4,10 +4,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 // Bun shares module mocks between test files; restore the Tauri modules after this suite.
 const originalEvent = { ...await import('@tauri-apps/api/event') };
 const originalCore = { ...await import('@tauri-apps/api/core') };
+const originalNavigation = { ...await import('next/navigation') };
 afterAll(() => {
   mock.module('@tauri-apps/api/event', () => originalEvent);
   mock.module('@tauri-apps/api/core', () => originalCore);
+  mock.module('next/navigation', () => originalNavigation);
 });
+
+// The provider's "transcription running behind" toast links to the model settings, which needs
+// the App Router; there is none in a bare renderer.
+mock.module('next/navigation', () => ({ useRouter: () => ({ push: () => {} }) }));
 
 const handlers = new Map<string, (event: { payload?: unknown }) => void>();
 mock.module('@tauri-apps/api/event', () => ({

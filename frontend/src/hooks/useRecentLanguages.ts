@@ -50,8 +50,8 @@ function writeToStorage(values: string[]): void {
 
 /**
  * MRU list of recently used summary languages (max 5, localStorage).
- * Shared by LanguageSettings (the shared Language settings tab) and
- * LanguagePickerPopover (the per-meeting recents list).
+ * Shared by LanguagePage (Settings > Language) and the per-meeting summary
+ * language picker.
  *
  * addRecent: push to front, dedupe, trim to MAX_RECENTS, persist.
  */
@@ -98,7 +98,7 @@ export function useRecentLanguages() {
     writePinnedToStorage(normalised);
   }, []);
 
-  // Bulk replace, for callers (e.g. the shared Language settings tab) that own an
+  // Bulk replace, for callers (e.g. Settings > Transcription) that own an
   // externally-curated list rather than growing it one addRecent() at a time.
   const setRecents = useCallback((codes: string[]) => {
     const deduped: string[] = [];

@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-protect-data"
+description = "Enables the protect_data command without any pre-configured scope."
+commands.allow = ["protect_data"]
+
+[[permission]]
+identifier = "deny-protect-data"
+description = "Denies the protect_data command without any pre-configured scope."
+commands.deny = ["protect_data"]

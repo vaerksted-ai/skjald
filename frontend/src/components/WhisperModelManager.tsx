@@ -1,37 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Check, Trash2 } from 'lucide-react';
 import {
   ModelInfo,
   ModelStatus,
-  getModelIcon,
-  formatFileSize,
-  getModelPerformanceBadge,
-  isQuantizedModel,
   getModelTagline,
   WhisperAPI
 } from '../lib/whisper';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { Button } from './ui/button';
-import { Progress } from './ui/progress';
+import { engineStatus, formatModelSize, modelRowSpec, whisperDisplayName, type ModelAction } from './settings/modelRows';
+import { ModelRow } from './settings/ModelRow';
+import { SettingsRow } from './settings/rows';
 
 interface ModelManagerProps {
   selectedModel?: string;
   onModelSelect?: (modelName: string) => void;
-  className?: string;
   autoSave?: boolean;
-  extraAdvancedContent?: React.ReactNode;
+  /** More rows for the same card (the Parakeet models). */
+  children?: React.ReactNode;
 }
 
+/**
+ * The Whisper models as rows of a Settings card: download, cancel, remove, and which one the app
+ * transcribes with. The caller draws the card (Settings > Models > "Downloaded models").
+ */
 export function ModelManager({
   selectedModel,
   onModelSelect,
-  className = '',
   autoSave = false,
-  extraAdvancedContent
+  children
 }: ModelManagerProps) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,7 +36,6 @@ export function ModelManager({
   const [initialized, setInitialized] = useState(false);
   const [downloadingModels, setDownloadingModels] = useState<Set<string>>(new Set());
   const [cancellingModels, setCancellingModels] = useState<Set<string>>(new Set());
-  const [hasUserSelection, setHasUserSelection] = useState(false);
   const [recommendedModelName, setRecommendedModelName] = useState<string | null>(null);
 
   // Only recommend a Whisper model when Whisper itself is the recommended engine for this
@@ -134,8 +130,8 @@ export function ModelManager({
           progressThrottleRef.current.delete(modelName);
           toast.info(
             model.status === 'Available'
-              ? `${getDisplayName(modelName)} download completed before cancellation`
-              : `${getDisplayName(modelName)} download cancelled`,
+              ? `${whisperDisplayName(modelName)} download completed before cancellation`
+              : `${whisperDisplayName(modelName)} download cancelled`,
             { duration: 3000 }
           );
           return;
@@ -244,8 +240,7 @@ export function ModelManager({
         'model-download-complete',
         (event) => {
           const { modelName } = event.payload;
-          const model = models.find(m => m.name === modelName);
-          const displayName = getDisplayName(modelName);
+          const displayName = whisperDisplayName(modelName);
 
           clearCancellationReconciliation(modelName);
 
@@ -266,7 +261,7 @@ export function ModelManager({
           // Clean up throttle data
           progressThrottleRef.current.delete(modelName);
 
-          toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName} ready!`, {
+          toast.success(`${displayName} ready`, {
             description: 'Model downloaded and ready to use',
             duration: 4000
           });
@@ -286,7 +281,7 @@ export function ModelManager({
         'model-download-error',
         (event) => {
           const { modelName, error } = event.payload;
-          const displayName = getDisplayName(modelName);
+          const displayName = whisperDisplayName(modelName);
 
           clearCancellationReconciliation(modelName);
 
@@ -347,7 +342,7 @@ export function ModelManager({
   };
 
   const cancelDownload = async (modelName: string) => {
-    const displayName = getDisplayName(modelName);
+    const displayName = whisperDisplayName(modelName);
 
     try {
       const outcome = await WhisperAPI.cancelDownload(modelName);
@@ -377,7 +372,7 @@ export function ModelManager({
 
     clearCancellationReconciliation(modelName);
 
-    const displayName = getDisplayName(modelName);
+    const displayName = whisperDisplayName(modelName);
 
     try {
       updateDownloadingModels(prev => new Set([...prev, modelName]));
@@ -414,8 +409,6 @@ export function ModelManager({
   };
 
   const selectModel = async (modelName: string) => {
-    setHasUserSelection(true);
-
     if (onModelSelect) {
       onModelSelect(modelName);
     }
@@ -424,14 +417,14 @@ export function ModelManager({
       await saveModelSelection(modelName);
     }
 
-    const displayName = getDisplayName(modelName);
+    const displayName = whisperDisplayName(modelName);
     toast.success(`Switched to ${displayName}`, {
       duration: 3000
     });
   };
 
   const deleteModel = async (modelName: string) => {
-    const displayName = getDisplayName(modelName);
+    const displayName = whisperDisplayName(modelName);
 
     try {
       await WhisperAPI.deleteCorruptedModel(modelName);
@@ -458,311 +451,63 @@ export function ModelManager({
     }
   };
 
-  const getDisplayName = (modelName: string): string => {
-    const modelNameMapping: { [key: string]: string } = {
-      "small": "Small",
-      "medium-q5_0": "Medium",
-      "large-v3-q5_0": "Large V3 Compressed",
-      "large-v3-turbo": "Large V3 Turbo",
-      "large-v3": "Large V3"
-    };
-
-    const basicModelNames = ["small", "medium-q5_0", "large-v3-q5_0", "large-v3-turbo", "large-v3"];
-    if (basicModelNames.includes(modelName)) {
-      return modelNameMapping[modelName] || modelName;
-    }
-    return `Whisper ${modelName}`;
-  };
-
   if (loading) {
-    return (
-      <div className={`space-y-3 ${className}`}>
-        <div className="animate-pulse space-y-3">
-          <div className="h-20 bg-muted rounded-lg"></div>
-          <div className="h-20 bg-muted rounded-lg"></div>
-          <div className="h-20 bg-muted rounded-lg"></div>
-        </div>
-      </div>
-    );
+    return <SettingsRow description="Loading models…" />;
   }
 
   if (error) {
     return (
-      <div className={`bg-red-50 border border-red-200 rounded-lg p-4 ${className}`}>
-        <p className="text-sm text-red-800">Failed to load models</p>
-        <p className="text-xs text-red-600 mt-1">{error}</p>
-      </div>
+      <SettingsRow
+        title="Failed to load models"
+        description={<span className="text-signal">{error}</span>}
+      />
     );
   }
 
+  const handleAction = (model: ModelInfo, action: ModelAction) => {
+    switch (action) {
+      case 'use':
+        if (model.status === 'Available') selectModel(model.name);
+        break;
+      case 'remove':
+        deleteModel(model.name);
+        break;
+      case 'download':
+      case 'retry':
+      case 'redownload':
+        downloadModel(model.name);
+        break;
+      case 'cancel':
+        cancelDownload(model.name);
+        break;
+    }
+  };
+
+  // The primary model first, then the rest as the engine lists them.
   const primaryModelNames = ["large-v3-turbo"];
-  const basicModels = models.filter(m => primaryModelNames.includes(m.name))
-    .sort((a, b) => primaryModelNames.indexOf(a.name) - primaryModelNames.indexOf(b.name));
-  const advancedModels = models.filter(m => !primaryModelNames.includes(m.name));
+  const ordered = [
+    ...models.filter(m => primaryModelNames.includes(m.name)),
+    ...models.filter(m => !primaryModelNames.includes(m.name))
+  ];
 
   return (
-    <div className={`space-y-3 ${className}`}>
-      <div className="rounded-2xl bg-muted border border-border divide-y divide-border overflow-hidden">
-        {basicModels.map((model) => {
-          const isRecommended = recommendedModelName !== null && model.name === recommendedModelName;
-          return (
-            <ModelCard
-              key={model.name}
-              model={model}
-              isSelected={selectedModel === model.name}
-              isRecommended={isRecommended}
-              onSelect={() => {
-                if (model.status === 'Available') {
-                  selectModel(model.name);
-                }
-              }}
-              onDownload={() => downloadModel(model.name)}
-              onCancel={() => cancelDownload(model.name)}
-              onDelete={() => deleteModel(model.name)}
-              isDownloading={downloadingModels.has(model.name)}
-              isCancelling={cancellingModels.has(model.name)}
-              displayName={getDisplayName(model.name)}
-            />
-          );
-        })}
-
-        {/* Advanced Models */}
-        {(advancedModels.length > 0 || extraAdvancedContent) && (
-          <Accordion
-            type="single"
-            collapsible
-            className="w-full"
-          >
-            <AccordionItem value="advanced-models">
-              <AccordionTrigger className="px-4 py-3 text-sm font-medium hover:no-underline">
-                Advanced Models
-              </AccordionTrigger>
-              <AccordionContent className="pb-0">
-                <div className="divide-y divide-border border-t border-border">
-                  {advancedModels.map((model) => (
-                    <ModelCard
-                      key={model.name}
-                      model={model}
-                      isSelected={selectedModel === model.name}
-                      isRecommended={false}
-                      onSelect={() => {
-                        if (model.status === 'Available') {
-                          selectModel(model.name);
-                        }
-                      }}
-                      onDownload={() => downloadModel(model.name)}
-                      onCancel={() => cancelDownload(model.name)}
-                      onDelete={() => deleteModel(model.name)}
-                      isDownloading={downloadingModels.has(model.name)}
-                      isCancelling={cancellingModels.has(model.name)}
-                      displayName={getDisplayName(model.name)}
-                    />
-                  ))}
-                </div>
-                {extraAdvancedContent && (
-                  <div className="border-t border-border">
-                    <p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                      Parakeet Models
-                    </p>
-                    {extraAdvancedContent}
-                  </div>
-                )}
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        )}
-      </div>
-
-      {/* Helper text */}
-      {selectedModel && (
-        <motion.div
-          initial={{ opacity: 0, y: -5 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-xs text-muted-foreground text-center pt-2"
-        >
-          Using {getDisplayName(selectedModel)} for transcription
-        </motion.div>
-      )}
-    </div>
-  );
-}
-
-// Model Card Component
-interface ModelCardProps {
-  model: ModelInfo;
-  isSelected: boolean;
-  isRecommended: boolean;
-  onSelect: () => void;
-  onDownload: () => void;
-  onCancel: () => void;
-  onDelete: () => void;
-  isDownloading: boolean;
-  isCancelling: boolean;
-  displayName: string;
-}
-
-function ModelCard({
-  model,
-  isSelected,
-  isRecommended,
-  onSelect,
-  onDownload,
-  onCancel,
-  onDelete,
-  isCancelling,
-  displayName
-}: ModelCardProps) {
-  const isAvailable = model.status === 'Available';
-  const isMissing = model.status === 'Missing';
-  const isError = typeof model.status === 'object' && 'Error' in model.status;
-  const isCorrupted = typeof model.status === 'object' && 'Corrupted' in model.status;
-  const downloadProgress =
-    typeof model.status === 'object' && 'Downloading' in model.status
-      ? model.status.Downloading.progress
-      : null;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 5 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2 }}
-      className={`group px-4 py-3 transition-colors ${isSelected && isAvailable
-        ? 'bg-background'
-        : isAvailable
-          ? 'cursor-pointer hover:bg-background/60'
-          : ''
-        }`}
-      onClick={() => {
-        if (isAvailable) onSelect();
-      }}
-    >
-      <div className="flex items-center gap-3">
-        <span className="text-lg leading-none">{getModelIcon(model.accuracy)}</span>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium text-foreground">{displayName}</h3>
-            {isRecommended && (
-              <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-                Recommended
-              </span>
-            )}
-            {isQuantizedModel(model.name) && (
-              <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${getModelPerformanceBadge(model.name).color === 'green'
-                ? 'bg-green-100 text-green-700'
-                : getModelPerformanceBadge(model.name).color === 'orange'
-                  ? 'bg-orange-100 text-orange-700'
-                  : 'bg-muted text-muted-foreground'
-                }`}>
-                {getModelPerformanceBadge(model.name).label}
-              </span>
-            )}
-          </div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            {getModelTagline(model.name, model.speed, model.accuracy)} • {formatFileSize(model.size_mb)}
-          </p>
-        </div>
-
-        {/* Status/Action */}
-        <div className="flex flex-shrink-0 items-center gap-2">
-          {isSelected && isAvailable && (
-            <span className="shrink-0 rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-700">
-              Selected
-            </span>
-          )}
-
-          {isAvailable && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              className="p-1 text-muted-foreground opacity-0 transition-opacity hover:text-red-600 group-hover:opacity-100"
-              title="Delete model to free up space"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
-          )}
-
-          {isMissing && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDownload();
-              }}
-            >
-              Download
-            </Button>
-          )}
-
-          {downloadProgress === null && isError && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDownload();
-              }}
-            >
-              Retry
-            </Button>
-          )}
-
-          {isCorrupted && (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete();
-                }}
-              >
-                Delete
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDownload();
-                }}
-              >
-                Re-download
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Download Progress */}
-      {downloadProgress !== null && (
-        <div className="mt-2 flex items-center gap-2 pl-7">
-          <Progress value={downloadProgress} className="h-1.5 flex-1" />
-          {isCancelling ? (
-            <span className="flex-shrink-0 text-xs font-medium text-muted-foreground">
-              Cancelling…
-            </span>
-          ) : (
-            <>
-              <span className="w-9 flex-shrink-0 text-right text-xs text-muted-foreground">
-                {Math.round(downloadProgress)}%
-              </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCancel();
-                }}
-                className="flex-shrink-0 text-xs font-medium text-muted-foreground transition-colors hover:text-red-600"
-              >
-                Cancel
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </motion.div>
+    <>
+      {ordered.map((model) => (
+        <ModelRow
+          key={model.name}
+          title={whisperDisplayName(model.name)}
+          spec={modelRowSpec({
+            status: engineStatus(model.status),
+            inUse: selectedModel === model.name,
+            cancelling: cancellingModels.has(model.name),
+            sizeLabel: formatModelSize(model.size_mb),
+            detail: getModelTagline(model.name, model.speed, model.accuracy).replace(' • ', ', '),
+            recommended: recommendedModelName !== null && model.name === recommendedModelName,
+          })}
+          onAction={(action) => handleAction(model, action)}
+        />
+      ))}
+      {children}
+    </>
   );
 }

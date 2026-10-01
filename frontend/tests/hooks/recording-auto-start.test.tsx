@@ -52,7 +52,6 @@ mock.module('../../src/contexts/RecordingStateContext', () => ({
 }));
 mock.module('../../src/services/recordingService', () => ({ recordingService: { startRecordingWithDevices } }));
 mock.module('../../src/lib/analytics', () => ({ default: new Proxy({}, { get: () => () => {} }) }));
-mock.module('../../src/lib/recordingNotification', () => ({ showRecordingNotification: async () => {} }));
 
 const { useRecordingStart } = await import('../../src/hooks/useRecordingStart');
 

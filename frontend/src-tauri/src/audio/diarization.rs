@@ -818,9 +818,16 @@ async fn run_diarization_inner<R: Runtime>(
     // always computes embeddings, since every system-channel cluster (matched or
     // brand new) needs one persisted during this initial pass (see
     // `label_and_persist_clusters`).
-    let enrolled = SpeakersRepository::get_enrolled_speakers(pool)
-        .await
-        .map_err(|e| anyhow!("Failed to load enrolled speakers: {}", e))?;
+    // "Remember voices" off (Settings › Privacy): nothing is matched against old voice prints and no
+    // new one is stored, so every voice stays an anonymous "Speaker N" in each meeting.
+    let remember = crate::voice_privacy::remember_voices(app);
+    let enrolled = if remember {
+        SpeakersRepository::get_enrolled_speakers(pool)
+            .await
+            .map_err(|e| anyhow!("Failed to load enrolled speakers: {}", e))?
+    } else {
+        Vec::new()
+    };
 
     let online_paths = resolve_online_paths(app, &meeting, &folder_path);
 
@@ -876,7 +883,7 @@ async fn run_diarization_inner<R: Runtime>(
             &sys_segments,
             &sys_cluster_embeddings,
             &enrolled,
-            true,
+            remember,
         )
         .await?;
 

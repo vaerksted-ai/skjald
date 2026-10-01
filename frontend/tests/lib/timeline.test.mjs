@@ -21,89 +21,76 @@ function loadTsModule(filePath) {
   return module.exports;
 }
 
-const { buildTimeline, formatStartsIn, sessionMeta, suggestTag, monthCountLabel } = loadTsModule(modulePath);
+const { buildTimeline, rowWhen, sessionMeta } = loadTsModule(modulePath);
 
-const now = new Date('2026-07-28T14:52:00Z');
+const now = new Date('2026-07-28T14:52:00Z'); // a Tuesday
 const session = (id, startedAt, extra = {}) => ({ id, title: id, startedAt, languages: [], ...extra });
 
 const sessions = [
-  // Ended 14:18, over 15 minutes before "now", so it sits under Today, not Just now.
   session('a', '2026-07-28T13:30:00Z', { duration: 2880, languages: ['da', 'en'], tag: 'Roadmap', status: 'sent' }),
-  session('b', '2026-07-28T09:30:00Z', { duration: 3720, tag: 'Bergman', status: 'sent' }),
-  session('c', '2026-07-27T08:45:00Z', { duration: 840, tag: 'Werkstatt' }),
-  session('d', '2026-07-24T11:00:00Z', { tag: 'Bergman' }),
-  session('e', '2026-07-17T14:00:00Z', { tag: 'Roadmap' }),
-  session('f', '2026-07-09T08:45:00Z', { tag: 'Werkstatt' }),
-  session('g', '2026-06-26T10:15:00Z', { tag: 'Bergman' }),
+  session('b', '2026-07-28T09:30:00Z', { status: 'partial' }),
+  session('c', '2026-07-27T08:45:00Z'),
+  session('d', '2026-07-24T11:00:00Z'),
+  session('e', '2026-07-17T14:00:00Z'),
+  session('f', '2026-07-09T08:45:00Z'),
+  session('g', '2026-06-26T10:15:00Z'),
+  session('h', '2026-05-02T10:15:00Z'),
+  session('i', '2026-04-11T10:15:00Z'),
+  session('j', '2026-01-03T10:15:00Z'),
 ];
 const upcoming = [
-  { key: 'u1', title: 'Bergman-kontrakt, salle 2', start: new Date('2026-07-28T16:30:00Z'), location: 'Room 2', tag: 'Bergman' },
-  { key: 'u2', title: 'Tomorrow', start: new Date('2026-07-29T09:00:00Z') },
-  { key: 'u3', title: 'Already started', start: new Date('2026-07-28T14:00:00Z') },
+  { key: 'u1', title: 'Bergman kickoff', start: new Date('2026-07-28T16:30:00Z') },
+  { key: 'u2', title: 'Standup', start: new Date('2026-07-28T15:04:00Z') },
+  { key: 'u3', title: 'Tomorrow', start: new Date('2026-07-29T09:00:00Z') },
+  { key: 'u4', title: 'Already started', start: new Date('2026-07-28T14:00:00Z') },
 ];
 
 const describe = (items) =>
   items.map((i) => {
     switch (i.kind) {
-      case 'day': return `day:${i.label}`;
-      case 'now': return `now:${i.label}`;
-      case 'month': return `month:${i.label}:${i.count}${i.folded ? ':folded' : ''}`;
-      case 'upcoming': return `up:${i.event.title}`;
+      case 'group': return `group:${i.label}:${i.count}${i.folded ? ':folded' : ''}`;
+      case 'upcoming': return `up:${i.event.title}${i.soon ? ':soon' : ''}`;
       case 'session': return `s:${i.session.id}`;
     }
   });
 
-// Full timeline: upcoming above the now line, days this week, months after.
-assert.deepEqual(describe(buildTimeline({ sessions, upcoming, now, tagFilter: null, foldedMonths: [] })), [
-  'day:Today', 'up:Bergman-kontrakt, salle 2', 'now:Now · 14:52',
-  's:a', 's:b',
-  'day:Yesterday', 's:c',
-  'day:24 July', 's:d',
-  'month:July:2', 'day:17 July', 's:e', 'day:9 July', 's:f',
-  'month:June:1', 'day:26 June', 's:g',
+// Yesterday and Last week open; months and Earlier folded on first paint, with counts.
+// Upcoming events sit under Today, earliest first; only the one within 15 minutes is "soon".
+assert.deepEqual(describe(buildTimeline({ sessions, upcoming, now, unfolded: [] })), [
+  'group:Today:null', 'up:Standup:soon', 'up:Bergman kickoff', 's:a', 's:b',
+  'group:Yesterday:1', 's:c',
+  'group:Last week:1', 's:d',
+  'group:July:2:folded',
+  'group:June:1:folded',
+  'group:May:1:folded',
+  'group:Earlier:2:folded',
 ]);
 
-// Meta lines.
-const full = buildTimeline({ sessions, upcoming, now, tagFilter: null, foldedMonths: [] });
-assert.equal(full.find((i) => i.kind === 'upcoming').meta, '16:30 · Room 2 · in 1 h 38 · Bergman');
-assert.equal(
-  sessionMeta({ ...sessions[0], startedAt: '2026-07-28T14:02:00Z' }),
-  '14:02 · 48 min · DA, EN · Roadmap · Sent',
-);
-assert.equal(sessionMeta(sessions[3]), '11:00 · Bergman');
-
-// A folded month keeps its header and count, hides its rows.
-assert.deepEqual(
-  describe(buildTimeline({ sessions, upcoming, now, tagFilter: null, foldedMonths: ['2026-07'] })).slice(-6),
-  ['day:24 July', 's:d', 'month:July:2:folded', 'month:June:1', 'day:26 June', 's:g'],
-);
-
-// Tag filter applies to upcoming rows and sessions, case-insensitively; counts follow it.
-assert.deepEqual(describe(buildTimeline({ sessions, upcoming, now, tagFilter: 'bergman', foldedMonths: [] })), [
-  'day:Today', 'up:Bergman-kontrakt, salle 2', 'now:Now · 14:52', 's:b', 'day:24 July', 's:d',
-  'month:June:1', 'day:26 June', 's:g',
-]);
-// Without upcoming rows the now line leads and today's sessions get their own header.
-assert.deepEqual(describe(buildTimeline({ sessions, upcoming, now, tagFilter: 'Roadmap', foldedMonths: [] })), [
-  'now:Now · 14:52', 'day:Today', 's:a', 'month:July:1', 'day:17 July', 's:e',
+// Opening a group shows its rows; the others stay folded.
+assert.deepEqual(describe(buildTimeline({ sessions, upcoming: [], now, unfolded: ['2026-07', 'earlier'] })).slice(-8), [
+  'group:July:2', 's:e', 's:f', 'group:June:1:folded', 'group:May:1:folded', 'group:Earlier:2', 's:i', 's:j',
 ]);
 
-// A session that just ended is headed "Just now".
-const justEnded = session('j', '2026-07-28T14:00:00Z', { endedAt: '2026-07-28T14:45:00Z', status: 'writing' });
-assert.deepEqual(describe(buildTimeline({ sessions: [justEnded, ...sessions], upcoming: [], now, tagFilter: null, foldedMonths: [] })).slice(0, 4), [
-  'now:Now · 14:52', 'day:Just now', 's:j', 'day:Today',
+// Nothing today: no Today header.
+assert.deepEqual(describe(buildTimeline({ sessions: sessions.slice(2, 4), upcoming: [], now, unfolded: [] })), [
+  'group:Yesterday:1', 's:c', 'group:Last week:1', 's:d',
+]);
+// Upcoming alone still opens Today.
+assert.deepEqual(describe(buildTimeline({ sessions: [], upcoming, now, unfolded: [] })), [
+  'group:Today:null', 'up:Standup:soon', 'up:Bergman kickoff',
 ]);
 
-assert.equal(formatStartsIn(new Date('2026-07-28T15:30:00Z'), now), 'in 38 min');
-assert.equal(formatStartsIn(new Date('2026-07-28T16:30:00Z'), now), 'in 1 h 38');
-assert.equal(formatStartsIn(new Date('2026-07-28T15:57:00Z'), now), 'in 1 h 05');
-assert.equal(formatStartsIn(new Date('2026-07-28T16:52:00Z'), now), 'in 2 h');
+// Rows: the unfinished flag and the right-aligned date.
+const rows = buildTimeline({ sessions, upcoming: [], now, unfolded: ['2026-07', 'earlier'] }).filter((i) => i.kind === 'session');
+const row = (id) => rows.find((r) => r.session.id === id);
+assert.equal(row('b').unfinished, true);
+assert.equal(row('a').unfinished, false);
+assert.equal(row('a').when, '13:30');
+assert.equal(row('c').when, 'Mon');
+assert.equal(row('d').when, 'Fri');
+assert.equal(row('e').when, '17 Jul');
+assert.equal(rowWhen(new Date('2025-12-30T10:00:00Z'), now), '30 Dec 2025');
 
-assert.equal(suggestTag('Bergman-kontrakt, salle 2', [], ['Roadmap', 'Bergman']), 'Bergman');
-assert.equal(suggestTag('Roadmapping', [], ['Roadmap']), null);
-assert.equal(suggestTag('Sync', ['Jonas', 'bergman'], ['Bergman']), 'Bergman');
-
-assert.equal(monthCountLabel(11, false), '11 sessions');
-assert.equal(monthCountLabel(1, true), '1 session · folded');
+assert.equal(sessionMeta(sessions[0]), '13:30 · 48 min · DA, EN · Roadmap · Sent');
 
 console.log('timeline: all assertions passed');

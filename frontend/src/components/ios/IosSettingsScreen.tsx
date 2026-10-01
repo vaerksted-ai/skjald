@@ -1,155 +1,148 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ShieldCheck } from 'lucide-react';
-import { getVersion } from '@tauri-apps/api/app';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { useConfig } from '@/contexts/ConfigContext';
-import { languageName } from '@/components/TranscriptionLanguageSelector';
-import { calendarService } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
-import { sessionService } from '@/services/sessionService';
-import { Eyebrow, IosSwitch, NavRow } from './iosUi';
-import { IosDeleteDialog } from './home/IosDeleteDialog';
-import { RetentionView, retentionSummary } from './settings/IosRetentionScreen';
+import { ChevronLeft } from 'lucide-react';
+import type { DeviceKind } from '@/hooks/usePlatform';
+import { SettingsCard, ValueRow } from '@/components/settings/rows';
+import { settingsParentOf, settingsSections, settingsTitle, type SettingsKey } from '@/components/settings/model';
+import { SettingsFooter } from '@/components/settings/SettingsFooter';
+import { SettingsPageView } from '@/components/settings/SettingsPageView';
+import { useSettingsFlags } from '@/components/settings/useSettingsFlags';
+import { settingsRowValue, useSettingsSummary } from '@/components/settings/useSettingsSummary';
+import { usePlan } from '@/components/settings/plan/PlanProvider';
+import { settingsPlanLine } from '@/components/settings/plan';
+import { IosSheet } from './IosSheet';
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  return `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
-interface Voice {
-  named: boolean;
+/**
+ * The sheet's header (v5.1): an avatar circle, the title and a mono plan line, "Free · 12
+ * meetings" or "Skjald Cloud · 12 meetings". There is no account, so the circle is the app's
+ * own initial rather than a person's, and the count is this device's.
+ */
+function SheetHeader({ onUpgrade }: { onUpgrade: (() => void) | null }) {
+  const { plan } = usePlan();
+  const [meetings, setMeetings] = useState<number | null>(null);
+  useEffect(() => {
+    invoke<{ sessions: number }>('api_get_storage')
+      .then((storage) => setMeetings(storage.sessions))
+      .catch(() => setMeetings(null));
+  }, []);
+  return (
+    <div className="flex items-center gap-3.5 pb-5">
+      <span
+        aria-hidden
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[18px] font-bold text-on-sunset"
+      >
+        S
+      </span>
+      <div className="min-w-0">
+        <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
+        <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">
+          {settingsPlanLine(plan?.plan ?? 'free', meetings)}
+        </div>
+      </div>
+      {onUpgrade && (
+        <button
+          type="button"
+          onClick={onUpgrade}
+          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset px-4 text-[14px] font-semibold text-on-sunset shadow-pill"
+        >
+          Upgrade
+        </button>
+      )}
+    </div>
+  );
 }
 
 /**
- * The iPhone Settings (design prototype, "lean"): the on-device promise,
- * Language & audio, Destinations, then Calendar and Speakers. Models,
- * dictation and vocabulary are not part of release 1 and are left out here;
- * their routes still exist. Renders no header of its own - IosTopNav supplies it.
+ * Settings on iPhone (design handoff v5, "More screens"): a glass sheet with the rows of the
+ * list (Language, Where outcomes go, Calendar, Announce before recording as a switch, Privacy,
+ * Skjald Cloud while its flag is on), Appearance and Reminders under them, and the footer. A
+ * row opens its page full screen with a glass back button; Privacy opens "Remove a person" and
+ * the processing record from its own rows. The same model and pages as iPad and Mac
+ * (components/settings), one column. Draws its own back button and title, so IosTopNav steps
+ * aside on these routes.
+ *
+ * `page` null is the sheet. Back leaves Settings from the sheet and goes to the sheet from a
+ * page, or to Privacy from one of its sub-pages.
  */
-export function IosSettingsScreen() {
-  const router = useRouter();
-  const { selectedLanguage } = useConfig();
-  const [version, setVersion] = useState<string | null>(null);
-  const [destSummary, setDestSummary] = useState('');
-  const [calendarMeta, setCalendarMeta] = useState('');
-  const [speakersMeta, setSpeakersMeta] = useState('');
-  const [retention, setRetention] = useState<RetentionView | null>(null);
-  const [storage, setStorage] = useState<{ sessions: number; bytes: number; audioBytes: number } | null>(null);
-  const [confirmFreeUp, setConfirmFreeUp] = useState(false);
-  const [freed, setFreed] = useState(false);
+export function IosSettingsScreen({
+  page,
+  onOpen,
+  onClose,
+  device,
+}: {
+  page: SettingsKey | null;
+  onOpen: (key: SettingsKey | null) => void;
+  onClose: () => void;
+  device: DeviceKind;
+}) {
+  const summary = useSettingsSummary(page);
+  const { plan } = usePlan();
+  const flags = useSettingsFlags();
+  const sections = settingsSections(device, flags);
+  const root = useRef<HTMLDivElement>(null);
 
-  const loadStorage = () => {
-    invoke<RetentionView>('api_get_retention')
-      .then(setRetention)
-      .catch(() => {});
-    invoke<{ sessions: number; bytes: number; audioBytes: number }>('api_get_storage')
-      .then(setStorage)
-      .catch(() => {});
-  };
-
+  // The shell's <main> scrolls; a new page starts at its top.
   useEffect(() => {
-    getVersion()
-      .then(setVersion)
-      .catch(() => {});
-    Promise.all([
-      sessionService.listDestinations().catch(() => []),
-      invoke<{ enabled: boolean }>('api_get_local_api_status').catch(() => ({ enabled: false })),
-    ]).then(([dests, api]) =>
-      setDestSummary(
-        `${dests.length} ${dests.length === 1 ? 'webhook' : 'webhooks'} · local API ${api.enabled ? 'on' : 'off'}`,
-      ),
-    );
-    Promise.all([
-      calendarService.getStatus().catch(() => null),
-      microsoftCalendarService.getStatus().catch(() => null),
-    ]).then(([google, microsoft]) =>
-      setCalendarMeta(google || microsoft ? 'Read-only · shows today in the list' : 'No access'),
-    );
-    loadStorage();
-    invoke<Voice[]>('api_list_voices')
-      .then((voices) => setSpeakersMeta(`${voices.filter((v) => v.named).length} of ${voices.length} named`))
-      .catch(() => {});
-  }, []);
+    root.current?.closest('main')?.scrollTo({ top: 0 });
+  }, [page]);
 
-  const language = selectedLanguage === 'auto' ? 'Auto' : languageName(selectedLanguage);
+  if (page === null) {
+    return (
+      <div ref={root} className="fixed inset-0 z-30 bg-page">
+        <IosSheet open onClose={onClose} label="Settings">
+          <div
+            className="max-h-[calc(100dvh-96px)] touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            <SheetHeader onUpgrade={flags.skjaldCloud && (plan?.plan ?? 'free') === 'free' ? () => onOpen('cloud') : null} />
+            {sections.map(({ section, rows }) => (
+              <div key={section} className="mb-4">
+                <div className="pb-1.5 font-mono text-eyebrow uppercase text-dim">{section}</div>
+                <SettingsCard>
+                  {rows.map((row) => (
+                    <ValueRow
+                      key={row.key}
+                      title={row.label}
+                      value={settingsRowValue(row.key, summary)}
+                      onPress={() => onOpen(row.key)}
+                    />
+                  ))}
+                </SettingsCard>
+              </div>
+            ))}
+            <SettingsFooter device={device} record={summary.record} className="border-t border-rule pt-4" />
+          </div>
+        </IosSheet>
+      </div>
+    );
+  }
+
+  const goBack = () => onOpen(settingsParentOf(page));
 
   return (
-    <div className="px-5 pb-16">
-      <div className="flex items-center gap-3 border-b border-hairline py-5">
-        <ShieldCheck aria-hidden className="h-5 w-5 shrink-0 text-ink" strokeWidth={1.8} />
-        <div className="flex-1">
-          <div className="text-[16px] font-semibold text-ink">Processing stays on this device</div>
-          <div className="mt-[3px] text-[14.5px] leading-[1.45] text-ink-secondary">
-            No account, no upload, no meeting bot.
-          </div>
+    <div ref={root} className="min-w-0 flex-1 animate-in fade-in duration-200">
+      <header
+        className="scroll-edge-top sticky top-0 z-20 px-4 pb-[18px]"
+        style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
+      >
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={goBack}
+            aria-label="Back"
+            className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-cyan"
+          >
+            <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={2.2} />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-[-0.025em] text-fg">{settingsTitle(page)}</h1>
         </div>
+      </header>
+
+      <div className="animate-fade px-7 pb-[60px] pt-3">
+        <SettingsPageView page={page} />
       </div>
-      <NavRow title="Language & audio" meta={language} onClick={() => router.push('/settings/language')} />
-      <NavRow title="Destinations" meta={destSummary} onClick={() => router.push('/settings/destinations')} />
-      <button
-        type="button"
-        role="switch"
-        aria-checked={!!retention?.settings.deleteAudioAfterOutcome}
-        onClick={async () => {
-          const next = !retention?.settings.deleteAudioAfterOutcome;
-          setRetention(await invoke<RetentionView>('api_set_retention', { deleteAudioAfterOutcome: next }));
-        }}
-        className="flex w-full items-center gap-4 border-b border-hairline py-[18px] text-left"
-      >
-        <span className="flex-1">
-          <span className="block text-[16px] font-semibold text-ink">Delete audio after the outcome</span>
-          <span className="mt-[3px] block text-[14.5px] leading-[1.45] text-ink-secondary">
-            Keeps the text, drops the recording.
-          </span>
-        </span>
-        <IosSwitch on={!!retention?.settings.deleteAudioAfterOutcome} />
-      </button>
-      <button
-        type="button"
-        onClick={() => !freed && storage?.audioBytes && setConfirmFreeUp(true)}
-        className="flex w-full items-center gap-3 border-b border-hairline py-[18px] text-left"
-      >
-        <span className="flex-1">
-          <span className="block text-[16px] font-semibold text-ink">Storage</span>
-          <span className="mt-1 block font-mono text-meta uppercase tracking-[0.06em] text-ink-muted">
-            {storage
-              ? `${storage.sessions} ${storage.sessions === 1 ? 'session' : 'sessions'} · ${formatBytes(storage.bytes)}`
-              : ''}
-          </span>
-        </span>
-        {(freed || !!storage?.audioBytes) && (
-          <span className="text-[14.5px] font-semibold text-accent">{freed ? 'Audio cleared' : 'Free up'}</span>
-        )}
-      </button>
-
-      <Eyebrow className="pb-0.5 pt-7">More</Eyebrow>
-      <NavRow topBorder title="Calendar" meta={calendarMeta} onClick={() => router.push('/settings/calendar')} />
-      <NavRow title="Speakers" meta={speakersMeta} onClick={() => router.push('/speakers')} />
-      <NavRow
-        title="Keep & delete"
-        meta={retention ? retentionSummary(retention) : ''}
-        onClick={() => router.push('/settings/retention')}
-      />
-
-      <div className="pt-[26px] font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
-        Skjald {version ?? ''} · on-device · MIT
-      </div>
-
-      <IosDeleteDialog
-        title={confirmFreeUp ? 'every recording' : null}
-        heading="Delete every recording?"
-        body="Transcripts, outcomes and notes stay. Sessions on hold keep their recording."
-        onKeep={() => setConfirmFreeUp(false)}
-        onDelete={async () => {
-          setConfirmFreeUp(false);
-          await invoke('api_free_up_audio').catch(() => {});
-          setFreed(true);
-          loadStorage();
-        }}
-      />
     </div>
   );
 }

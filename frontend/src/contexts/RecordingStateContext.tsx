@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { recordingService } from '@/services/recordingService';
 import { recordingSession } from '@/lib/recordingSession';
 import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 
 /**
  * Recording state synchronized with backend
@@ -72,9 +73,28 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
 
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // The take's consent card is begun as soon as a start is requested, not when the backend
+  // finishes starting (model checks, engine and audio start take seconds on a phone), so the
+  // announcement is already up when the recording goes live. Its buttons wait for that.
+  const takeBegun = useRef(false);
+  const beginTake = () => {
+    if (takeBegun.current) return;
+    takeBegun.current = true;
+    recordingSession.begin();
+  };
+  /** A start that failed: nothing is recording, so the card for it goes away. */
+  const abandonTake = () => {
+    if (!takeBegun.current) return;
+    takeBegun.current = false;
+    recordingSession.reset();
+  };
+
   // NEW: Status setter with logging
   const setStatus = useCallback((status: RecordingStatus, message?: string) => {
     console.log(`[RecordingState] Status: ${state.status} → ${status}`, message || '');
+    // (A duplicate start while one is live must not wipe that take's markers and consent.)
+    if (status === RecordingStatus.STARTING && !state.isRecording) beginTake();
+    else if (status === RecordingStatus.ERROR && !state.isRecording) abandonTake();
 
     setState(prev => ({
       ...prev,
@@ -91,16 +111,23 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     try {
       const backendState = await recordingService.getRecordingState();
 
-      setState(prev => ({
-        ...prev,
-        isRecording: backendState.is_recording,
-        isPaused: backendState.is_paused,
-        isActive: backendState.is_active,
-        recordingDuration: backendState.recording_duration,
-        activeDuration: backendState.active_duration,
-      }));
-
-      console.log('[RecordingStateContext] Synced with backend:', backendState);
+      // Keep the same state object when nothing moved, so a paused or idle poll re-renders nothing.
+      setState(prev =>
+        prev.isRecording === backendState.is_recording &&
+        prev.isPaused === backendState.is_paused &&
+        prev.isActive === backendState.is_active &&
+        prev.recordingDuration === backendState.recording_duration &&
+        prev.activeDuration === backendState.active_duration
+          ? prev
+          : {
+              ...prev,
+              isRecording: backendState.is_recording,
+              isPaused: backendState.is_paused,
+              isActive: backendState.is_active,
+              recordingDuration: backendState.recording_duration,
+              activeDuration: backendState.active_duration,
+            },
+      );
     } catch (error) {
       console.error('[RecordingStateContext] Failed to sync with backend:', error);
       // Don't update state on error - keep current state
@@ -142,8 +169,9 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // Recording started
         const unlistenStarted = await recordingService.onRecordingStarted(() => {
           console.log('[RecordingStateContext] Recording started event');
-          // A fresh consent card, markers and notes for this take.
-          recordingSession.begin();
+          // A fresh consent card, markers and notes for this take (already begun at the start).
+          beginTake();
+          takeBegun.current = false;
           setState(prev => ({
             ...prev,
             isRecording: true,
@@ -158,6 +186,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // Recording starting (startup in progress)
         const unlistenStarting = await recordingService.onRecordingStarting(() => {
           console.log('[RecordingStateContext] Recording starting event');
+          if (!isRecordingRef.current) beginTake();
           setState(prev => prev.status === RecordingStatus.RECORDING
             ? prev
             : { ...prev, status: RecordingStatus.STARTING, statusMessage: 'Starting recording...' });
@@ -169,6 +198,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
         // the state would stay STARTING until the next successful start.
         const unlistenStartFailed = await recordingService.onRecordingStartFailed((payload) => {
           console.log('[RecordingStateContext] Recording start failed event:', payload);
+          abandonTake();
           setState(prev => prev.status === RecordingStatus.STARTING
             ? { ...prev, status: RecordingStatus.ERROR, statusMessage: payload?.message ?? 'Recording failed to start' }
             : prev);
@@ -339,6 +369,57 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
       unlistenFailed?.();
       unlistenMicUnavailable?.();
       unlistenExhausted?.();
+    };
+  }, []);
+
+  /**
+   * Live transcription can't keep up. The backend emits `transcription-falling-behind`
+   * once per recording when the queued chunks would take over ~30s to clear, which on a
+   * machine without a usable GPU is what a large Whisper model does. Mounted here so the
+   * toast shows whichever page the user is on; it can't change the model mid-recording,
+   * so the action goes to the model settings for the next one.
+   */
+  const router = useRouter();
+  const routerRef = useRef(router);
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let unlistenBehind: (() => void) | undefined;
+
+    const setup = async () => {
+      try {
+        const fn = await recordingService.onTranscriptionFallingBehind(
+          ({ model, est_seconds, suggest_provider }) => {
+            console.warn('[RecordingStateContext] transcription-falling-behind →', model, est_seconds);
+            const catchUp = est_seconds >= 90 ? `${Math.round(est_seconds / 60)} min` : `${Math.round(est_seconds)}s`;
+            const hint = suggest_provider === 'parakeet' ? ' Parakeet keeps up on CPU-only machines.' : '';
+            toast.warning('Transcription is running behind', {
+              // Fixed id: the toast replaces itself instead of stacking if it fires again.
+              id: 'transcription-falling-behind',
+              description: `${model} is too heavy for this computer to keep up live. The queue needs about ${catchUp} to clear.${hint}`,
+              duration: 15000,
+              action: {
+                label: 'Change model',
+                onClick: () => routerRef.current.push('/settings/models'),
+              },
+            });
+          }
+        );
+        if (cancelled) { fn(); return; }
+        unlistenBehind = fn;
+      } catch (e) {
+        console.error('[RecordingStateContext] Failed to set up transcription-falling-behind listener:', e);
+      }
+    };
+
+    setup();
+
+    return () => {
+      cancelled = true;
+      unlistenBehind?.();
     };
   }, []);
 

@@ -3,6 +3,7 @@ use crate::database::repositories::webhook::WebhooksRepository;
 use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
 use crate::state::AppState;
 use crate::webhooks::events::WebhookEvent;
+use crate::webhooks::response_detail;
 use log::info;
 use serde::Serialize;
 use tauri::State;
@@ -330,6 +331,23 @@ pub struct DestinationTestResult {
     pub status_text: Option<String>,
     pub elapsed_ms: u128,
     pub error: Option<String>,
+    /// Why the endpoint refused, in its own words, when it said (the message
+    /// in an error response's body). Only set for a non-2xx answer.
+    pub detail: Option<String>,
+}
+
+/// The start of an error response's body, capped so a test send never pulls
+/// a whole page.
+async fn read_error_body(response: &mut reqwest::Response) -> String {
+    let mut buf: Vec<u8> = Vec::new();
+    while buf.len() < response_detail::MAX_BODY_BYTES {
+        match response.chunk().await {
+            Ok(Some(chunk)) => buf.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    buf.truncate(response_detail::MAX_BODY_BYTES);
+    String::from_utf8_lossy(&buf).into_owned()
 }
 
 /// "Send a test payload": one signed POST of a sample outcome to an endpoint
@@ -366,14 +384,20 @@ pub async fn api_test_destination(
     let elapsed_ms = started.elapsed().as_millis();
 
     Ok(match result {
-        Ok(response) => {
+        Ok(mut response) => {
             let status = response.status();
+            let detail = if status.is_success() {
+                None
+            } else {
+                response_detail::error_detail(&read_error_body(&mut response).await)
+            };
             DestinationTestResult {
                 ok: status.is_success(),
                 status_code: Some(status.as_u16()),
                 status_text: status.canonical_reason().map(str::to_owned),
                 elapsed_ms,
                 error: None,
+                detail,
             }
         }
         Err(e) => DestinationTestResult {
@@ -382,6 +406,7 @@ pub async fn api_test_destination(
             status_text: None,
             elapsed_ms,
             error: Some(e.to_string()),
+            detail: None,
         },
     })
 }

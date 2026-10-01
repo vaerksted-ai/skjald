@@ -273,6 +273,7 @@ impl<R: Runtime> NotificationManager<R> {
             NotificationType::Test => true, // Always show test notifications
             // The v2 successor of "transcription complete": same switch.
             NotificationType::OutcomeReady => settings.notification_preferences.show_transcription_complete,
+            NotificationType::ImportFinished => settings.notification_preferences.show_import_finished,
         }
     }
 

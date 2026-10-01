@@ -148,13 +148,21 @@ pub async fn load_doc(pool: &SqlitePool, meeting_id: &str, include: Include) -> 
         actions: items(outcome.actions),
         notes: extras.notes.iter().map(|n| Item { t: Some(n.t).filter(|t| *t >= 0.0), text: n.text.clone() }).collect(),
         lines,
-        consent: extras.consent.map(|c| {
-            let when = chrono::DateTime::parse_from_rfc3339(&c.announced_at)
-                .map(|d| d.with_timezone(&chrono::Local).format("%-d %B %Y %H:%M").to_string())
-                .unwrap_or(c.announced_at);
-            format!("Announced {} · {} · “{}”", when, c.region, c.wording)
-        }),
+        consent: extras.consent.as_ref().map(consent_text),
     })
+}
+
+/// "Announced 28 July 2026 14:02 · DK · “…”", then, where people were asked one
+/// by one, who agreed ("Everyone agreed: Mette, Jonas").
+fn consent_text(c: &crate::database::repositories::recording_extras::ConsentRecord) -> String {
+    let when = chrono::DateTime::parse_from_rfc3339(&c.announced_at)
+        .map(|d| d.with_timezone(&chrono::Local).format("%-d %B %Y %H:%M").to_string())
+        .unwrap_or_else(|_| c.announced_at.clone());
+    let mut text = format!("Announced {} · {} · “{}”", when, c.region, c.wording);
+    if let Some(tally) = c.tally() {
+        text += &format!(" · {}", tally);
+    }
+    text
 }
 
 // ---------------------------------------------------------------------------
@@ -640,6 +648,32 @@ fn safe_file_name(title: &str) -> String {
 
 /// Writes the export into the app's cache (plus the recording, when included)
 /// and returns the files, for `export_deliver` to hand to the user.
+fn exports_dir<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+    Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("exports"))
+}
+
+/// Removes export folders older than `max_age`. Exports are copies of a
+/// session (outcome, transcript); they must not outlive the session, its
+/// deletion or the retention schedule. Each export gets its own folder, so
+/// only whole, finished exports are removed.
+pub fn clear_old_exports<R: Runtime>(app: &AppHandle<R>, max_age: std::time::Duration) {
+    let Ok(dir) = exports_dir(app) else { return };
+    let Ok(entries) = std::fs::read_dir(&dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .map(|age| age >= max_age)
+            .unwrap_or(true);
+        if path.is_dir() && old {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn api_export_session<R: Runtime>(
     app: AppHandle<R>,
@@ -656,12 +690,9 @@ pub async fn api_export_session<R: Runtime>(
         "md" => ("md", markdown(&doc, include).into_bytes()),
         other => return Err(format!("Unknown export format: {}", other)),
     };
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("exports")
-        .join(uuid::Uuid::new_v4().to_string());
+    // Earlier exports have been handed to the share sheet or copied to Downloads by now.
+    clear_old_exports(&app, std::time::Duration::from_secs(10 * 60));
+    let dir = exports_dir(&app)?.join(uuid::Uuid::new_v4().to_string());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{}.{}", safe_file_name(&doc.title), ext));
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
@@ -735,6 +766,27 @@ mod tests {
             consent: Some("Announced 28 July 2026 14:02 · DK · “Jeg optager …”".into()),
         }
     }
+    #[test]
+    fn the_consent_record_names_who_agreed() {
+        use crate::database::repositories::recording_extras::{ConsentParticipant, ConsentRecord};
+        let mut c = ConsentRecord {
+            announced_at: "not a date".into(),
+            region: "DE".into(),
+            language: "de".into(),
+            wording: "Ich zeichne auf.".into(),
+            strict: true,
+            participants: vec![
+                ConsentParticipant { name: "Mette".into(), agreed: true },
+                ConsentParticipant { name: "Jonas".into(), agreed: true },
+            ],
+        };
+        let text = consent_text(&c);
+        assert!(text.starts_with("Announced not a date · DE · “Ich zeichne auf.”"), "{text}");
+        assert!(text.ends_with("· Everyone agreed: Mette, Jonas"), "{text}");
+        c.participants.clear();
+        assert!(!consent_text(&c).contains("agreed"), "no tally without participants");
+    }
+
     const ALL: Include = Include { outcome: true, transcript: true, speakers: true, recording: false };
 
     #[test]

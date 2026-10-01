@@ -21,4 +21,4 @@ export function usePresentation(): Presentation {
 
 /** The centred card's surface (iPad and Mac prototype dialogs). */
 export const DIALOG_CARD =
-  'relative max-w-[calc(100%-32px)] rounded-[22px] border-[0.5px] border-ink/[0.18] bg-surface/[0.94] p-[26px] shadow-[0_30px_80px_rgba(17,17,16,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]';
+  'relative max-w-[calc(100%-32px)] rounded-[22px] border-[0.5px] border-ink/[0.18] bg-paper/[0.94] p-[26px] shadow-[0_30px_80px_rgba(14,13,28,0.3),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-[50px] backdrop-saturate-[1.8]';
