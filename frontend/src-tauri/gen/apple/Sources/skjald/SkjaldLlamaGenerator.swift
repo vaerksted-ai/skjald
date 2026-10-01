@@ -5,10 +5,11 @@
 // Rust side (summary_engine::client) is otherwise unchanged.
 //
 // llama.cpp comes in as the dynamic `llama.framework` from upstream's
-// xcframework (scripts/fetch-ios-llama-xcframework.sh), not as a crate: a
+// xcframework (scripts/fetch-ios-llama-framework.sh), not as a crate: a
 // static llama.cpp would carry a second copy of ggml into libapp.a next to
-// whisper-rs's, and the duplicate symbols do not link. A dynamic framework
-// keeps its ggml to itself.
+// the Whisper engine's (whisper-rs, or transcribe.cpp after its migration),
+// and the duplicate symbols do not link. A dynamic framework keeps its ggml
+// to itself.
 //
 // Created by name from tauri-plugin-recording-session (NSClassFromString), like
 // SkjaldLiveActivityController, so that package does not depend on llama.

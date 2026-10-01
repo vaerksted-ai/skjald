@@ -284,6 +284,12 @@ Components live in `frontend/src/components/ios/`.
   is an inline field (`HomeSearchField`) that replaces the title; results (`IosSearchResults`) match
   words, not meaning. Import goes to `/import`; **Record lives only in the floating pill**
   (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings (own shell).
+- Home's "Speech model downloading" card follows **every** transcription engine's download
+  events through `lib/speechModelDownload.ts` (`SPEECH_MODEL_DOWNLOAD_EVENTS`; tested by
+  `node tests/lib/speechModelDownload.test.mjs`, which also checks the names against the Rust
+  emitters). A new engine adds one entry there. Whisper signals a cancel with
+  `model-download-cancelled`, not a `status: "cancelled"` progress event like Parakeet, because
+  the existing Whisper progress listeners would read that as "downloading, 0%".
 - **Design tokens are v5, "Night edition"** (see "Skjald v5 design" below): CSS variables in
   `globals.css`, exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk,
   Source Serif 4, JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is
