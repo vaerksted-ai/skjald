@@ -13,9 +13,10 @@ const ANALYTICS_DEFAULT_OFF_MIGRATION_KEY = 'analyticsDefaultOffMigrationV1';
 const PRIVACY_POLICY_URL = 'https://github.com/vaerksted-ai/skjald/blob/main/PRIVACY_POLICY.md';
 
 /**
- * "Share anonymous usage data" (prototype `privacy`). Off by default. Turning it on starts
+ * "Share usage data" (the prototype said "anonymous"; the data carries a persistent random ID, so
+ * the row says what it is). Off by default. Turning it on starts
  * analytics at once; turning it off first shows what is collected (AnalyticsDataModal) and
- * only then stops. While it is on, the user's anonymous ID can be copied for a bug report.
+ * only then stops. While it is on, the user's random ID can be copied for a bug report.
  * Rows only, so it drops into any SettingsCard.
  */
 export function UsageDataRow() {
@@ -120,8 +121,8 @@ export function UsageDataRow() {
   return (
     <>
       <SwitchRow
-        title="Share anonymous usage"
-        description="Never audio or text."
+        title="Share usage data"
+        description="Never audio or text. Identified only by a random ID on this device."
         checked={isAnalyticsOptedIn}
         onCheckedChange={handleToggle}
         disabled={isProcessing}

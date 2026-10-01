@@ -28,7 +28,7 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
             <Shield aria-hidden className="h-6 w-6 shrink-0 text-accent" />
             What Analytics Collects
           </DialogTitle>
-          <DialogDescription className="sr-only">The anonymous usage data collected when analytics is enabled.</DialogDescription>
+          <DialogDescription className="sr-only">The usage data collected when analytics is enabled.</DialogDescription>
         </DialogHeader>
 
         {/* Content */}
@@ -39,7 +39,7 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
               <Info aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
               <div className="text-sm text-ink">
                 <p className="font-semibold mb-1">Your Privacy is Protected</p>
-                <p>Analytics is off by default. If you enable it, we collect <strong>anonymous usage data only</strong>. No meeting content, names, file paths, or personal information is ever collected.</p>
+                <p>Analytics is off by default. If you enable it, we collect <strong>usage data only</strong>, identified by a random ID generated on your device (never your name, email or account). No meeting content, names, file paths, or personal information is ever collected.</p>
               </div>
             </div>
           </div>
