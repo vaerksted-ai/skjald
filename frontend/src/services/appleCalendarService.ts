@@ -1,6 +1,6 @@
 /**
- * Apple Calendar through EventKit (iOS): the calendars already on the device, read-only, no sign-in.
- * See src-tauri/src/eventkit.rs. Off iOS `supported` is false and there are no events.
+ * Apple Calendar through EventKit (iOS and macOS): the calendars already on the device, read-only, no sign-in.
+ * See src-tauri/src/eventkit.rs. Elsewhere `supported` is false and there are no events.
  */
 
 import { invoke } from '@tauri-apps/api/core';
@@ -22,19 +22,29 @@ export function appleCalendarConnected(status: AppleCalendarStatus | null | unde
   return !!status && status.supported && status.state === 'authorized' && status.enabled !== false;
 }
 
+/** Where the person turns the permission back on. */
+export function appleCalendarSettingsPath(isMac: boolean): string {
+  return isMac ? 'System Settings › Privacy & Security › Calendars' : 'Settings › Skjald › Calendars';
+}
+
 /**
- * What to tell the person when the calendars cannot be read: iOS decides, and only iOS Settings can
- * change it. `null` while there is nothing to say.
+ * What to tell the person when the calendars cannot be read: the system decides, and only its
+ * settings can change it. `device` is the word from `deviceWordNow()` ("phone", "iPad", "Mac").
+ * `null` while there is nothing to say.
  */
-export function appleCalendarProblem(status: AppleCalendarStatus | null | undefined): string | null {
+export function appleCalendarProblem(
+  status: AppleCalendarStatus | null | undefined,
+  device: string = 'phone',
+): string | null {
   if (!status?.supported) return null;
+  const where = appleCalendarSettingsPath(device === 'Mac');
   switch (status.state) {
     case 'denied':
-      return 'Calendar access is off. Turn it on in Settings › Skjald › Calendars.';
+      return `Calendar access is off. Turn it on in ${where}.`;
     case 'restricted':
-      return 'Calendar access is restricted on this iPhone.';
+      return `Calendar access is restricted on this ${device}.`;
     case 'write_only':
-      return 'Skjald can add events but not read them. Allow full access in Settings › Skjald › Calendars.';
+      return `Skjald can add events but not read them. Allow full access in ${where}.`;
     default:
       return null;
   }

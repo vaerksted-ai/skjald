@@ -32,3 +32,12 @@ describe('the Meetings row value', () => {
     expect(calendarValue(['Apple', 'Google'])).toBe('Apple, Google');
   });
 });
+
+describe('device-aware problem copy', () => {
+  test('names the Mac and its System Settings path', () => {
+    expect(appleCalendarProblem({ supported: true, state: 'denied' }, 'Mac')).toContain('System Settings › Privacy & Security › Calendars');
+    expect(appleCalendarProblem({ supported: true, state: 'restricted' }, 'Mac')).toContain('this Mac');
+    expect(appleCalendarProblem({ supported: true, state: 'restricted' }, 'iPad')).toContain('this iPad');
+    expect(appleCalendarProblem({ supported: true, state: 'denied' }, 'phone')).toContain('Settings › Skjald');
+  });
+});

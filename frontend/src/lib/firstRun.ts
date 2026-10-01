@@ -112,7 +112,7 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
       title: 'See today\u2019s meetings.',
       body: `Skjald reads your calendar to show what is next. The events stay on this ${word}.`,
       points: [
-        { n: '01', text: device === 'iphone' || device === 'ipad' ? 'Works with Apple Calendar, Google and Outlook' : 'Works with Google and Outlook' },
+        { n: '01', text: device === 'iphone' || device === 'ipad' || device === 'mac' ? 'Works with Apple Calendar, Google and Outlook' : 'Works with Google and Outlook' },
         { n: '02', text: 'Uses title, time, place and attendees' },
         { n: '03', text: 'Disconnect any time in Settings' },
       ],

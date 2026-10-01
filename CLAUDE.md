@@ -390,11 +390,10 @@ extending it:
   notifications **scheduled ahead** (48 h, cap 60) from the connected Google/Outlook calendars and
   refreshed on open, foreground, calendar change and setting change (`lib/calendarReminders.ts`);
   **Apple Calendar is read through EventKit** (`plugins/tauri-plugin-eventkit`, `src/eventkit.rs`,
-  `services/appleCalendarService.ts`): read-only, iOS only, no sign-in, every calendar on the device,
+  `services/appleCalendarService.ts`): read-only, iOS and macOS, no sign-in, every calendar on the device (the Mac side is `src/eventkit_mac.rs`, objc2-event-kit, plus the `personal-information.calendars` entitlement; it feeds the desktop reminder poller too),
   alongside Google and Outlook (`services/calendarEvents.ts` merges all three). The permission is
   iOS's; "Turn off" only stops Skjald reading. There is no background refresh, so an event added while
-  the app is closed is picked up only at the next open. Writing outcomes back into events and the Mac
-  are not built. Mac: banner with Record / Not now, template menu-bar icon
+  the app is closed is picked up only at the next open. Writing outcomes back into events is not built. Mac: banner with Record / Not now, template menu-bar icon
   (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
   items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
   pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not

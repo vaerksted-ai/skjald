@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
+import { deviceWordNow } from '@/hooks/usePlatform';
 import { appleCalendarConnected, appleCalendarProblem, appleCalendarService, type AppleCalendarStatus } from '@/services/appleCalendarService';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
@@ -96,8 +97,8 @@ function CalendarRow({ provider }: { provider: CalendarProvider }) {
 }
 
 /**
- * The calendars already on this iPhone (EventKit): no sign-in. iOS owns the permission, so once it
- * is refused only iOS Settings can change it; "turning off" here just stops Skjald reading it.
+ * The calendars already on this device (EventKit): no sign-in. The system owns the permission, so once
+ * it is refused only the system settings can change it; "turning off" here just stops Skjald reading it.
  */
 function AppleCalendarRow() {
   const [status, setStatus] = useState<AppleCalendarStatus | null>(null);
@@ -110,14 +111,17 @@ function AppleCalendarRow() {
 
   if (!status?.supported) return null;
   const connected = appleCalendarConnected(status);
-  const problem = appleCalendarProblem(status);
+  const device = deviceWordNow();
+  const isMac = device === 'Mac';
+  const problem = appleCalendarProblem(status, device);
   const needsSettings = status.state === 'denied' || status.state === 'restricted' || status.state === 'write_only';
 
   const act = async () => {
     setWorking(true);
     try {
       if (needsSettings) {
-        await invoke('open_external_url', { url: 'app-settings:' });
+        if (isMac) await invoke('open_system_settings', { preferencePane: 'Privacy_Calendars' });
+        else await invoke('open_external_url', { url: 'app-settings:' });
       } else if (connected) {
         await appleCalendarService.disconnect();
       } else {
@@ -139,8 +143,8 @@ function AppleCalendarRow() {
       description={
         problem ??
         (connected
-          ? 'On. Every calendar on this iPhone, read here and nowhere else.'
-          : 'Uses the calendars already on this iPhone. No sign-in.')
+          ? `On. Every calendar on this ${device}, read here and nowhere else.`
+          : `Uses the calendars already on this ${device}. No sign-in.`)
       }
       actionLabel={working ? 'Working…' : needsSettings ? 'Open Settings' : connected ? 'Turn off' : idle}
       disabled={working}

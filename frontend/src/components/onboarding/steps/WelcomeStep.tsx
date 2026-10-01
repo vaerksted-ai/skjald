@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { MicOff } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { useOnboarding } from '@/contexts/OnboardingContext';
-import type { DeviceKind } from '@/hooks/usePlatform';
+import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
 import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView, type WelcomeStage } from '@/lib/firstRun';
 import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
@@ -101,7 +101,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
       if (status.state === 'authorized') {
         setStage('notifications');
       } else {
-        toast.error('Skjald cannot read your calendars', { description: appleCalendarProblem(status) ?? 'Access was not given.' });
+        toast.error('Skjald cannot read your calendars', { description: appleCalendarProblem(status, deviceWordNow()) ?? 'Access was not given.' });
       }
     } catch (error) {
       console.error('[Onboarding] Apple Calendar failed:', error);
