@@ -57,6 +57,12 @@ jobs:
         working-directory: frontend
         run: pnpm exec tsc --noEmit
 
+      # Hook-dependency findings are warnings; only real errors fail. The one rule turned off is
+      # react/no-unescaped-entities (the copy uses straight quotes on purpose).
+      - name: Lint
+        working-directory: frontend
+        run: pnpm lint
+
       # --isolate gives every test file a fresh global. Several suites mock the same modules
       # (@tauri-apps/api/core, next/navigation) and snapshot the "original" with a dynamic
       # import, so a mock left behind by one file breaks whichever file runs next, and file
@@ -94,6 +100,21 @@ jobs:
 
       - name: Check every target (tests, bins)
         run: cargo check -p skjald --all-targets
+
+  swift-logic:
+    name: Swift (pure logic)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # The reminder planner (a port of lib/calendarReminders.ts) and the watch's routing, consent
+      # and reminder-gating logic are plain Swift, so they run on the Mac with no iOS SDK.
+      - name: Reminder planner
+        run: ./frontend/scripts/test-reminder-planner.sh
+
+      - name: Watch logic
+        run: ./frontend/scripts/test-watch-logic.sh
 
   ios-compile:
     name: iOS (compile)
