@@ -647,9 +647,18 @@ async fn run_offline_clustering(
     .map_err(|e| anyhow!("Diarization task panicked: {}", e))?
 }
 
-/// Persists one `speaker_embeddings` sample for `speaker_id` and recomputes its
-/// centroid. Best-effort: logs and continues on failure, same as the existing
-/// matched-cluster reinforcement behavior this was extracted from.
+/// Persists one `speaker_embeddings` sample for `speaker_id`. Best-effort: logs and continues on
+/// failure, same as the existing matched-cluster reinforcement behavior this was extracted from.
+///
+/// `activate` recomputes the speaker's averaged voice print, which is what makes a voice
+/// recognisable in later meetings (`get_enrolled_speakers` only returns speakers that have one). It
+/// is true for a cluster that matched an already-named voice (reinforcing it). It is false for a
+/// brand-new, unnamed cluster: the sample is kept only so that naming the voice later can activate
+/// it (the audio is gone by then), and the voice is NOT matched against until someone names it.
+/// Samples of voices that are never named are purged (`purge_unnamed_samples`).
+/// How long a stored sample of a voice nobody named is kept (naming can still activate it).
+const UNNAMED_SAMPLE_DAYS: i64 = 30;
+
 async fn persist_cluster_embedding_sample(
     pool: &SqlitePool,
     meeting_id: &str,
@@ -739,7 +748,7 @@ async fn label_and_persist_clusters(
             );
             // Reinforcement: the comparison embedding was already computed above,
             // so persisting a new sample + recomputing the centroid is nearly free.
-            persist_cluster_embedding_sample(pool, meeting_id, &matched_speaker.id, cluster_embedding).await;
+            persist_cluster_embedding_sample(pool, meeting_id, &matched_speaker.id, cluster_embedding, true).await;
             matched_speaker.id.clone()
         } else {
             let mut display_name = format!("Speaker {}", next_new_speaker_number);
@@ -755,7 +764,7 @@ async fn label_and_persist_clusters(
                 .await
                 .map_err(|e| anyhow!("Failed to create speaker row: {}", e))?;
             if persist_new_cluster_embeddings {
-                persist_cluster_embedding_sample(pool, meeting_id, &speaker_id, cluster_embedding).await;
+                persist_cluster_embedding_sample(pool, meeting_id, &speaker_id, cluster_embedding, false).await;
             }
             speaker_id
         };
@@ -771,6 +780,7 @@ async fn label_and_persist_clusters(
 /// files are actually present. A failed/missing transient write (disk full, crash,
 /// app_data_dir unavailable, etc.) returns `None`, which gracefully falls back to
 /// legacy mixed-audio diarization rather than hard-failing.
+    activate: bool,
 fn resolve_online_paths<R: Runtime>(
     app: &AppHandle<R>,
     meeting: &crate::database::models::MeetingModel,
@@ -793,6 +803,9 @@ async fn run_diarization_inner<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
 ) -> Result<usize> {
+    if !activate {
+        return;
+    }
     let app_state = app
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;
@@ -879,6 +892,12 @@ async fn run_diarization_inner<R: Runtime>(
 
         let (sys_cluster_order, mut speaker_ids) = label_and_persist_clusters(
             pool,
+    // Voice data stays with voices someone named: clear the prints of unnamed voices and drop their
+    // stale samples. Best-effort.
+    if let Err(e) = SpeakerEmbeddingsRepository::purge_unnamed(pool, chrono::Duration::days(UNNAMED_SAMPLE_DAYS)).await {
+        warn!("Failed to purge the voice data of unnamed speakers: {}", e);
+    }
+
             meeting_id,
             &sys_segments,
             &sys_cluster_embeddings,
@@ -1189,3 +1208,50 @@ mod tests {
         assert!(!is_diarization_in_progress());
     }
 }
+
+    async fn voice_fixture(pool: &SqlitePool) {
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'M', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO speakers (id, display_name, created_at, updated_at) VALUES ('sp-new', 'Speaker 1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_new_unnamed_cluster_keeps_a_sample_but_gets_no_voice_print() {
+        let pool = crate::test_support::test_pool().await;
+        voice_fixture(&pool).await;
+        persist_cluster_embedding_sample(&pool, "m1", "sp-new", Some(&vec![0.5f32, 0.25, 0.125]), false).await;
+
+        let (samples,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = 'sp-new'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(samples, 1);
+        // No voice print: this voice is not matched against in later meetings until it is named.
+        assert!(SpeakersRepository::get_enrolled_speakers(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_cluster_that_matched_a_named_voice_reinforces_its_print() {
+        let pool = crate::test_support::test_pool().await;
+        voice_fixture(&pool).await;
+        persist_cluster_embedding_sample(&pool, "m1", "sp-new", Some(&vec![0.5f32, 0.25, 0.125]), true).await;
+        assert_eq!(SpeakersRepository::get_enrolled_speakers(&pool).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn naming_a_voice_activates_the_sample_that_was_kept() {
+        let pool = crate::test_support::test_pool().await;
+        voice_fixture(&pool).await;
+        persist_cluster_embedding_sample(&pool, "m1", "sp-new", Some(&vec![0.5f32, 0.25, 0.125]), false).await;
+        assert!(SpeakersRepository::get_enrolled_speakers(&pool).await.unwrap().is_empty());
+
+        assert!(voiceprint::activate_stored_sample(&pool, "sp-new", "m1").await.unwrap());
+        assert_eq!(SpeakersRepository::get_enrolled_speakers(&pool).await.unwrap().len(), 1);
+        // Nothing stored for another meeting: nothing to activate.
+        assert!(!voiceprint::activate_stored_sample(&pool, "sp-new", "m-other").await.unwrap());
+    }

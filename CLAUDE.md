@@ -488,8 +488,11 @@ extending it:
   has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
   `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
   (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
-  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
-  system-channel cluster, named or not, when the switch is on.
+  "Delete everything" already delete prints. Voice data stays with voices someone named:
+  a new, unnamed voice gets a stored sample but **no averaged voice print**, so it is never matched in
+  later meetings; naming it activates that sample (`voiceprint::activate_stored_sample`; the audio is
+  already deleted by then); unnamed voices' samples are purged after 30 days or once their meeting is
+  gone, and any legacy print on a "Speaker N" voice is cleared (`SpeakerEmbeddingsRepository::purge_unnamed`).
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
