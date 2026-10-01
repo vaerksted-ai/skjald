@@ -331,17 +331,30 @@ pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
     let mut summary_lines: Vec<&str> = vec![];
     let mut preamble_lines: Vec<&str> = vec![];
 
+    // The summary is translated into the meeting's language, headings included
+    // ("Opsummering", "Beslutninger"), so the English words below can miss every
+    // heading. Then the template's own order (Summary, Decisions, Actions) decides.
+    let english_headings = markdown.lines().any(|l| {
+        heading_title(l).is_some_and(|t| english_section(&t.to_lowercase()).is_some())
+    });
+    let mut positional = 0usize;
+
     for line in markdown.lines() {
         if let Some(title) = heading_title(line) {
             let t = title.to_lowercase();
-            section = if t.contains("decision") {
-                Section::Decisions
-            } else if t.contains("action") || t.contains("next step") || t.contains("to-do") || t.contains("todo") {
-                Section::Actions
-            } else if t.contains("summary") || t.contains("overview") {
-                Section::Summary
-            } else if line.trim_start().starts_with("# ") && section == Section::Preamble {
+            let is_doc_title = line.trim_start().starts_with("# ") && section == Section::Preamble;
+            section = if let Some(known) = english_section(&t) {
+                known
+            } else if is_doc_title {
                 Section::Preamble // the document title
+            } else if !english_headings {
+                positional += 1;
+                match positional {
+                    1 => Section::Summary,
+                    2 => Section::Decisions,
+                    3 => Section::Actions,
+                    _ => Section::Other,
+                }
             } else {
                 Section::Other
             };
@@ -369,6 +382,19 @@ pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
         .trim()
         .to_string();
     out
+}
+
+fn english_section(lowercase_title: &str) -> Option<Section> {
+    let t = lowercase_title;
+    if t.contains("decision") {
+        Some(Section::Decisions)
+    } else if t.contains("action") || t.contains("next step") || t.contains("to-do") || t.contains("todo") {
+        Some(Section::Actions)
+    } else if t.contains("summary") || t.contains("overview") {
+        Some(Section::Summary)
+    } else {
+        None
+    }
 }
 
 /// Splits a leading or trailing timestamp off an outcome item: "[21:14] Launch
@@ -575,6 +601,16 @@ mod tests {
         assert_eq!(split_owner("Write docs"), ("Write docs".into(), None));
         assert_eq!(split_owner("Ship it - Owner: Unassigned").1, None);
         assert_eq!(split_owner("Ship it (Owner: Jens)"), ("Ship it".into(), Some("Jens".into())));
+    }
+
+    #[test]
+    fn translated_headings_map_by_template_order() {
+        let o = parse_outcome_markdown(
+            "# Dansk Sproglig Udfordring\n\n## Opsummering\nEn kort samtale.\n\n## Nøglebeslutninger\n- Vi starter nu\n\n## Handlingspunkter\n- [ ] **Skriv** — Owner: Mette\n\n## Diskussion\nMere.",
+        );
+        assert_eq!(o.summary, "En kort samtale.");
+        assert_eq!(o.decisions, vec!["Vi starter nu"]);
+        assert_eq!(o.actions.len(), 1);
     }
 
     #[test]

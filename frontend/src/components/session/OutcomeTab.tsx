@@ -608,7 +608,9 @@ export function OutcomeTab({
               ? 'Writing it up…'
               : outcome.status === 'failed'
                 ? `I could not write this up${outcome.error ? `: ${outcome.error}` : ''}. The recording and the transcript are kept.`
-                : 'Nothing has been written for this meeting yet.'}
+                : outcome.status === 'completed'
+                  ? 'The write-up is saved but I could not read it. Write it up again to retry.'
+                  : 'Nothing has been written for this meeting yet.'}
           </p>
           {!writing && (
             <button
