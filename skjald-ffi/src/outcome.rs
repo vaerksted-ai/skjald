@@ -7,6 +7,7 @@
 
 use crate::{SkjaldCore, SkjaldError};
 use skjald_core::llm::builtin::{BuiltinGenerator, InProcessBuiltin, InProcessGenerator};
+use skjald_core::outcome::{NoHooks, OutcomeEnv, OutcomeHooks, RestTranscriber};
 use std::sync::{Arc, RwLock};
 
 /// Implemented in Swift. Both calls arrive on a Rust blocking thread.
@@ -21,6 +22,24 @@ pub trait LlmGenerator: Send + Sync {
 }
 
 static GENERATOR: RwLock<Option<Arc<dyn LlmGenerator>>> = RwLock::new(None);
+static HOOKS: RwLock<Option<Arc<dyn OutcomeHooks>>> = RwLock::new(None);
+static REST: RwLock<Option<Arc<dyn RestTranscriber>>> = RwLock::new(None);
+
+/// Rust-side registration for the work that follows a written outcome (tag-rule auto-send, the
+/// "outcome ready" notification, the markdown export). Nothing is registered by default.
+pub fn set_outcome_hooks(hooks: Option<Arc<dyn OutcomeHooks>>) {
+    if let Ok(mut slot) = HOOKS.write() {
+        *slot = hooks;
+    }
+}
+
+/// Rust-side registration for "Transcribe the rest", which needs the speech engines (the
+/// recording workstream's). Without one, `transcribe_rest` fails with a plain message.
+pub fn set_rest_transcriber(transcriber: Option<Arc<dyn RestTranscriber>>) {
+    if let Ok(mut slot) = REST.write() {
+        *slot = transcriber;
+    }
+}
 
 struct Foreign(Arc<dyn LlmGenerator>);
 
@@ -47,7 +66,20 @@ pub(crate) fn as_builtin(b: &Option<InProcessBuiltin>) -> Option<&dyn BuiltinGen
     b.as_ref().map(|b| b as &dyn BuiltinGenerator)
 }
 
-#[uniffi::export]
+fn outcome_env(core: &SkjaldCore) -> OutcomeEnv {
+    let hooks: Arc<dyn OutcomeHooks> = HOOKS
+        .read()
+        .ok()
+        .and_then(|slot| slot.clone())
+        .unwrap_or_else(|| Arc::new(NoHooks));
+    OutcomeEnv {
+        host: core.host.clone(),
+        builtin: builtin_for(core).map(|b| Arc::new(b) as Arc<dyn BuiltinGenerator>),
+        hooks,
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
     /// Registers (or, with `None`, removes) the Swift generator for the built-in model. Without
     /// one, asking or writing with the built-in provider fails with "On-device generation is not
@@ -56,5 +88,39 @@ impl SkjaldCore {
         if let Ok(mut slot) = GENERATOR.write() {
             *slot = generator;
         }
+    }
+
+    /// Writes (or rewrites) the session's outcome with the model configured for outcomes. Returns
+    /// once the write has started; it finishes in the background with an `outcome-written` event
+    /// (`{"meetingId"}`) or `outcome-failed` (`{"meetingId","error"}`), and the session's summary
+    /// status moves pending -> completed / failed meanwhile. `language` is the meeting's summary
+    /// language (its override, else the detected transcript language) as a BCP-47 code; `None`
+    /// lets the model follow the transcript. Fails at once when there is no transcript or no model.
+    pub async fn write_outcome(&self, meeting_id: String, language: Option<String>) -> Result<(), SkjaldError> {
+        skjald_core::outcome::write_outcome(outcome_env(self), self.pool.clone(), meeting_id, language)
+            .await
+            .map(|_| ())
+            .map_err(|message| SkjaldError::Failed { message })
+    }
+
+    /// "Transcribe the rest": appends only the audio the transcript is missing. Progress and the
+    /// end are `retranscription-progress`, `retranscription-complete` and `retranscription-error`
+    /// events. Needs the speech engines, so it fails with a plain message until the host has
+    /// registered them (`set_rest_transcriber`).
+    pub async fn transcribe_rest(&self, meeting_id: String) -> Result<(), SkjaldError> {
+        let transcriber = REST.read().ok().and_then(|slot| slot.clone());
+        let Some(transcriber) = transcriber else {
+            let message = "Transcribing the rest isn't available in this build".to_string();
+            skjald_core::host::Host::emit(
+                self.host.as_ref(),
+                skjald_core::outcome::RETRANSCRIPTION_ERROR,
+                serde_json::json!({ "meeting_id": meeting_id, "meetingId": meeting_id, "error": message }),
+            );
+            return Err(SkjaldError::Failed { message });
+        };
+        transcriber
+            .transcribe_rest(&self.pool, self.host.as_ref(), &meeting_id)
+            .await
+            .map_err(|message| SkjaldError::Failed { message })
     }
 }

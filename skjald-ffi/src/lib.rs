@@ -15,7 +15,7 @@ mod ask;
 pub mod events;
 mod importing;
 mod onboarding;
-mod outcome;
+pub mod outcome;
 mod recording;
 mod sessions;
 mod settings;

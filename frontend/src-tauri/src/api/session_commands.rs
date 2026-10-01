@@ -189,51 +189,7 @@ pub async fn api_get_recording_extras(
         .map_err(|e| format!("Failed to load the recording's notes and markers: {}", e))
 }
 
-/// The summary model's input for a meeting: `[mm:ss] Speaker: text` per line
-/// (the same shape the desktop summary flow sends), corrections applied, then
-/// the notes typed during the meeting so the outcome merges them.
-pub async fn outcome_input_text(pool: &SqlitePool, meeting_id: &str) -> Result<String, String> {
-    let lines = crate::database::repositories::meeting::MeetingsRepository::get_all_meeting_transcripts(pool, meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load transcript: {}", e))?;
-    let edits = TranscriptEditsRepository::list_for_meeting(pool, meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load transcript corrections: {}", e))?;
-    let resolved = crate::database::repositories::transcript_edit::apply_edits(&lines, &edits);
-    let speaker_ids: Vec<String> = resolved.iter().filter_map(|l| l.speaker_id.clone()).collect();
-    let names: std::collections::HashMap<String, String> =
-        crate::database::repositories::speaker::SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids)
-            .await
-            .map_err(|e| format!("Failed to load speakers: {}", e))?
-            .into_iter()
-            .map(|sp| (sp.id, sp.display_name))
-            .collect();
-    let stamp = |t: f64| {
-        let secs = t.max(0.0).floor() as u64;
-        format!("[{:02}:{:02}]", secs / 60, secs % 60)
-    };
-
-    let mut text: Vec<String> = resolved
-        .iter()
-        .map(|l| {
-            let when = l.t.map(stamp).unwrap_or_default();
-            match l.speaker_id.as_ref().and_then(|id| names.get(id)) {
-                Some(name) => format!("{} {}: {}", when, name, l.text),
-                None => format!("{} {}", when, l.text),
-            }
-        })
-        .collect();
-
-    let extras = RecordingExtrasRepository::load(pool, meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load notes: {}", e))?;
-    if !extras.notes.is_empty() {
-        text.push(String::new());
-        text.push("Notes typed during the meeting:".to_string());
-        text.extend(extras.notes.iter().map(|n| format!("{} {}", stamp(n.t), n.text)));
-    }
-    Ok(text.join("\n"))
-}
+pub use skjald_core::outcome::outcome_input_text;
 
 /// Writes (or rewrites) a meeting's outcome with the configured summary model,
 /// in the background: Processing calls this right after a recording is saved,
@@ -249,35 +205,14 @@ pub async fn api_write_outcome<R: Runtime>(
     // language), resolved by the frontend; None lets the model follow the transcript.
     summary_language: Option<String>,
 ) -> Result<crate::summary::commands::ProcessTranscriptResponse, String> {
-    let pool = state.db_manager.pool().clone();
-    let text = outcome_input_text(&pool, &meeting_id).await?;
-    if text.trim().is_empty() {
-        return Err("There is no transcript to write an outcome from yet".to_string());
-    }
-    let config = crate::database::repositories::setting::SettingsRepository::get_model_config(&pool)
-        .await
-        .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
-        .ok_or_else(|| "No summary model is set up".to_string())?;
-    crate::summary::commands::api_process_transcript(
-        app,
-        state,
-        text,
-        config.provider,
-        config.model,
-        Some(meeting_id),
-        None,
-        None,
-        None,
-        Some(OUTCOME_TEMPLATE.to_string()),
+    skjald_core::outcome::write_outcome(
+        crate::summary::env::outcome_env(&app),
+        state.db_manager.pool().clone(),
+        meeting_id,
         summary_language,
-        None,
     )
     .await
 }
-
-/// The desktop's default summary template: Summary / Key Decisions / Action
-/// Items, which is what the outcome parser splits.
-const OUTCOME_TEMPLATE: &str = "standard_meeting";
 
 pub use skjald_core::processing::ProcessingInfo;
 

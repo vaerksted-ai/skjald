@@ -3,7 +3,6 @@
 //! `llama-helper` sidecar (desktop) or the in-process generator (iOS), both behind
 //! `summary_engine::generate_with_builtin`.
 
-use reqwest::Client;
 use skjald_core::llm::builtin::{BoxFuture, BuiltinGenerator};
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
@@ -37,39 +36,4 @@ impl BuiltinGenerator for TauriBuiltin {
             .map_err(|e| e.to_string())
         })
     }
-}
-
-/// Same signature as before the move; `app_data_dir` is for the built-in provider.
-pub(crate) async fn generate_summary(
-    client: &Client,
-    provider: &LLMProvider,
-    model_name: &str,
-    api_key: &str,
-    system_prompt: &str,
-    user_prompt: &str,
-    ollama_endpoint: Option<&str>,
-    custom_openai_endpoint: Option<&str>,
-    max_tokens: Option<u32>,
-    temperature: Option<f32>,
-    top_p: Option<f32>,
-    app_data_dir: Option<&PathBuf>,
-    cancellation_token: Option<&CancellationToken>,
-) -> Result<LlmCompletion, String> {
-    let builtin = app_data_dir.map(|dir| TauriBuiltin { app_data_dir: dir.clone() });
-    skjald_core::llm::client::generate_summary(
-        client,
-        provider,
-        model_name,
-        api_key,
-        system_prompt,
-        user_prompt,
-        ollama_endpoint,
-        custom_openai_endpoint,
-        max_tokens,
-        temperature,
-        top_p,
-        builtin.as_ref().map(|b| b as &dyn BuiltinGenerator),
-        cancellation_token,
-    )
-    .await
 }

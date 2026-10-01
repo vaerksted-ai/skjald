@@ -740,17 +740,12 @@ async fn answer_language(pool: &SqlitePool, meeting_id: Option<&str>, requested:
         .fetch_optional(pool)
         .await
         .ok()??;
-    let raw = std::fs::read_to_string(std::path::Path::new(&folder?).join("metadata.json")).ok()?;
-    let value: Value = serde_json::from_str(&raw).ok()?;
-    let field = |name: &str| {
-        value
-            .get(name)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    let code = field("summary_language").or_else(|| field("detected_summary_language"))?;
+    let folder = folder?;
+    let folder = std::path::Path::new(&folder);
+    let code = crate::llm::metadata::read_summary_language_from_metadata(folder)
+        .ok()
+        .flatten()
+        .or_else(|| crate::llm::metadata::read_detected_summary_language_from_metadata(folder).ok().flatten())?;
     language_name_from_code(&code).map(String::from)
 }
 
@@ -1049,5 +1044,38 @@ mod tests {
                 .unwrap();
             assert_eq!(a, AskAnswer { found: false, answer: NOT_FOUND_ALL.into(), citations: vec![] });
         }
+    }
+
+    /// The whole path through `ask()`: configured provider, retrieval, a real HTTP completion,
+    /// citation validation against the stored (corrected) line.
+    #[tokio::test]
+    async fn ask_end_to_end_through_the_configured_provider() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        let endpoint = crate::outcome::pipeline_tests::serve(
+            "{\"found\": true, \"answer\": \"The 13th.\", \"cited_line_ids\": [\"L2\"]}",
+        )
+        .await;
+        let custom = json!({ "endpoint": endpoint, "model": "m", "apiKey": null, "maxTokens": null, "temperature": null, "topP": null });
+        sqlx::query(
+            "INSERT INTO settings (id, provider, model, whisperModel, customOpenAIConfig) VALUES ('1', 'custom-openai', 'm', 'large-v3', ?)",
+        )
+        .bind(custom.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let host = crate::outcome::pipeline_tests::RecordingHost::new();
+        let a = ask(&pool, host.as_ref(), None, Some("m1".into()), "When is the launch?".into(), None)
+            .await
+            .unwrap();
+        assert!(a.found);
+        assert_eq!(a.answer, "The 13th.");
+        assert_eq!(a.citations.len(), 1);
+        assert_eq!(a.citations[0].text, "We move the launch to the 13th.");
+
+        // No configured model: a plain sentence, nothing sent anywhere.
+        sqlx::query("DELETE FROM settings").execute(&pool).await.unwrap();
+        let err = ask(&pool, host.as_ref(), None, None, "launch?".into(), None).await.unwrap_err();
+        assert_eq!(err, "No summary model is set up");
     }
 }

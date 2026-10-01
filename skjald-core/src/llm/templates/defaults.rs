@@ -4,14 +4,15 @@
 /// when custom templates are not available.
 
 /// Daily standup template for engineering/product teams
-pub const DAILY_STANDUP: &str = include_str!("../../../templates/daily_standup.json");
+pub const DAILY_STANDUP: &str = include_str!("../../../../frontend/src-tauri/templates/daily_standup.json");
 
 /// Standard meeting notes template
-pub const STANDARD_MEETING: &str = include_str!("../../../templates/standard_meeting.json");
+pub const STANDARD_MEETING: &str = include_str!("../../../../frontend/src-tauri/templates/standard_meeting.json");
 
 /// Registry of all built-in templates
 ///
 /// Maps template identifiers to their embedded JSON content
+#[allow(dead_code)]
 pub fn get_builtin_templates() -> Vec<(&'static str, &'static str)> {
     vec![
         ("daily_standup", DAILY_STANDUP),

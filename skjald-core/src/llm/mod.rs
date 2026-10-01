@@ -6,7 +6,11 @@ pub mod builtin;
 pub mod builtin_models;
 pub mod client;
 pub mod config;
+pub mod language_detection;
+pub mod metadata;
 pub mod ollama_metadata;
+pub mod processor;
+pub mod templates;
 pub mod text;
 
 pub use builtin::{BuiltinGenerator, InProcessBuiltin, InProcessGenerator};
