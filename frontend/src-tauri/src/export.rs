@@ -148,13 +148,21 @@ pub async fn load_doc(pool: &SqlitePool, meeting_id: &str, include: Include) -> 
         actions: items(outcome.actions),
         notes: extras.notes.iter().map(|n| Item { t: Some(n.t).filter(|t| *t >= 0.0), text: n.text.clone() }).collect(),
         lines,
-        consent: extras.consent.map(|c| {
-            let when = chrono::DateTime::parse_from_rfc3339(&c.announced_at)
-                .map(|d| d.with_timezone(&chrono::Local).format("%-d %B %Y %H:%M").to_string())
-                .unwrap_or(c.announced_at);
-            format!("Announced {} · {} · “{}”", when, c.region, c.wording)
-        }),
+        consent: extras.consent.as_ref().map(consent_text),
     })
+}
+
+/// "Announced 28 July 2026 14:02 · DK · “…”", then, where people were asked one
+/// by one, who agreed ("Everyone agreed: Mette, Jonas").
+fn consent_text(c: &crate::database::repositories::recording_extras::ConsentRecord) -> String {
+    let when = chrono::DateTime::parse_from_rfc3339(&c.announced_at)
+        .map(|d| d.with_timezone(&chrono::Local).format("%-d %B %Y %H:%M").to_string())
+        .unwrap_or_else(|_| c.announced_at.clone());
+    let mut text = format!("Announced {} · {} · “{}”", when, c.region, c.wording);
+    if let Some(tally) = c.tally() {
+        text += &format!(" · {}", tally);
+    }
+    text
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +766,27 @@ mod tests {
             consent: Some("Announced 28 July 2026 14:02 · DK · “Jeg optager …”".into()),
         }
     }
+    #[test]
+    fn the_consent_record_names_who_agreed() {
+        use crate::database::repositories::recording_extras::{ConsentParticipant, ConsentRecord};
+        let mut c = ConsentRecord {
+            announced_at: "not a date".into(),
+            region: "DE".into(),
+            language: "de".into(),
+            wording: "Ich zeichne auf.".into(),
+            strict: true,
+            participants: vec![
+                ConsentParticipant { name: "Mette".into(), agreed: true },
+                ConsentParticipant { name: "Jonas".into(), agreed: true },
+            ],
+        };
+        let text = consent_text(&c);
+        assert!(text.starts_with("Announced not a date · DE · “Ich zeichne auf.”"), "{text}");
+        assert!(text.ends_with("· Everyone agreed: Mette, Jonas"), "{text}");
+        c.participants.clear();
+        assert!(!consent_text(&c).contains("agreed"), "no tally without participants");
+    }
+
     const ALL: Include = Include { outcome: true, transcript: true, speakers: true, recording: false };
 
     #[test]

@@ -2,33 +2,22 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
-import { sessionService, Tag } from '@/services/sessionService';
-import { buildTimeline, suggestTag, TimelineItem, TimelineSession, UpcomingEvent } from '@/lib/timeline';
+import type { UpcomingCalendarEvent } from '@/services/calendarService';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
+import { sessionService } from '@/services/sessionService';
+import { buildTimeline, TimelineItem, TimelineSession, UpcomingEvent } from '@/lib/timeline';
 
 /** Per-device Home UI state that survives relaunch (design handoff: `UI`). */
 interface HomeUiState {
-  /** null = "All". */
-  tagFilter: string | null;
-  foldedMonths: string[];
-  hasSwiped: boolean;
+  /** Foldable groups the person has opened: a month's "yyyy-MM", or "earlier". Everything else starts folded. */
+  unfolded: string[];
 }
 
 const UI_STORAGE_KEY = 'skjald.home.ui';
-const DEFAULT_UI: HomeUiState = { tagFilter: null, foldedMonths: [], hasSwiped: false };
+const DEFAULT_UI: HomeUiState = { unfolded: [] };
 /** The now line and "in 1 h 38" labels tick at this rate. */
 const CLOCK_MS = 30_000;
-
-type HomeSheet =
-  | { kind: 'plus' }
-  | { kind: 'delete'; session: TimelineSession }
-  | { kind: 'tag'; session: TimelineSession }
-  | { kind: 'send'; session: TimelineSession }
-  | null;
 
 export interface ModelDownload {
   percent: number;
@@ -37,22 +26,12 @@ export interface ModelDownload {
 interface IosHomeContextValue {
   items: TimelineItem[];
   sessions: TimelineSession[];
-  tags: Tag[];
   loaded: boolean;
-  ui: HomeUiState;
-  setTagFilter: (tag: string | null) => void;
-  toggleMonth: (monthKey: string) => void;
-  /** The one row whose swipe actions are showing, if any. */
-  openRowId: string | null;
-  setOpenRowId: (id: string | null) => void;
-  markSwiped: () => void;
-  sheet: HomeSheet;
-  openPlus: () => void;
-  askDelete: (session: TimelineSession) => void;
-  openTag: (session: TimelineSession) => void;
-  openSend: (session: TimelineSession) => void;
-  closeSheet: () => void;
-  confirmDelete: () => Promise<void>;
+  /** Fold or unfold a month or "Earlier" (by its group key). */
+  toggleGroup: (key: string) => void;
+  /** Home search: null while closed, else the field's text (the phone's inline search). */
+  search: string | null;
+  setSearch: (query: string | null) => void;
   download: ModelDownload | null;
   refresh: () => Promise<void>;
 }
@@ -65,11 +44,6 @@ export function useIosHome() {
   return ctx;
 }
 
-/** Sheets hide the floating Record pill; the shell needs to know without owning them. */
-export function useIosHomeSheetOpen(): boolean {
-  return useContext(IosHomeContext)?.sheet != null;
-}
-
 function loadUi(): HomeUiState {
   try {
     const raw = localStorage.getItem(UI_STORAGE_KEY);
@@ -80,24 +54,17 @@ function loadUi(): HomeUiState {
 }
 
 async function fetchUpcoming(): Promise<UpcomingCalendarEvent[]> {
-  const settled = await Promise.allSettled([
-    calendarService.getUpcomingEvents(20),
-    microsoftCalendarService.getUpcomingEvents(20),
-  ]);
-  return settled.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
+  return fetchUpcomingEvents(20);
 }
 
 export function IosHomeProvider({ children }: { children: React.ReactNode }) {
-  const { meetings, currentMeeting, setCurrentMeeting } = useSidebar();
-  const router = useRouter();
+  const { meetings } = useSidebar();
   const [sessions, setSessions] = useState<TimelineSession[]>([]);
-  const [tags, setTags] = useState<Tag[]>([]);
   const [calendar, setCalendar] = useState<UpcomingCalendarEvent[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [ui, setUi] = useState<HomeUiState>(DEFAULT_UI);
-  const [openRowId, setOpenRowId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<HomeSheet>(null);
+  const [search, setSearch] = useState<string | null>(null);
   const [download, setDownload] = useState<ModelDownload | null>(null);
 
   useEffect(() => setUi(loadUi()), []);
@@ -115,9 +82,7 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [timeline, tagList] = await Promise.all([sessionService.getTimeline(), sessionService.listTags()]);
-      setSessions(timeline);
-      setTags(tagList);
+      setSessions(await sessionService.getTimeline());
     } catch (error) {
       console.error('[IosHome] Failed to load sessions:', error);
     } finally {
@@ -174,86 +139,34 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     return () => unlisteners.forEach((p) => p.then((fn) => fn()));
   }, []);
 
-  const tagNames = useMemo(() => tags.map((t) => t.name), [tags]);
-
   const upcoming = useMemo<UpcomingEvent[]>(
     () =>
       calendar.map((e, i) => ({
         key: `${e.start}-${i}`,
         title: e.summary,
         start: new Date(e.start),
-        location: e.location,
-        tag: suggestTag(e.summary, e.attendees ?? [], tagNames),
+        id: e.id,
+        source: e.source,
+        attendees: e.attendees,
       })),
-    [calendar, tagNames],
+    [calendar],
   );
-
-  // A tag filter pointing at a tag that no longer exists falls back to All.
-  const tagFilter =
-    ui.tagFilter && tagNames.some((t) => t.toLowerCase() === ui.tagFilter!.toLowerCase()) ? ui.tagFilter : null;
 
   const items = useMemo(
-    () => buildTimeline({ sessions, upcoming, now, tagFilter, foldedMonths: ui.foldedMonths }),
-    [sessions, upcoming, now, tagFilter, ui.foldedMonths],
+    () => buildTimeline({ sessions, upcoming, now, unfolded: ui.unfolded }),
+    [sessions, upcoming, now, ui.unfolded],
   );
-
-  const confirmDelete = useCallback(async () => {
-    if (sheet?.kind !== 'delete') return;
-    const { session } = sheet;
-    setSheet(null);
-    setSessions((prev) => prev.filter((s) => s.id !== session.id));
-    try {
-      await sessionService.deleteMeeting(session.id);
-      if (currentMeeting?.id === session.id) setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
-      // On iPad/Mac the deleted session may be the one open beside the sidebar.
-      const open =
-        window.location.pathname.startsWith('/meeting-details') &&
-        new URLSearchParams(window.location.search).get('id') === session.id;
-      if (open) router.replace('/');
-    } catch (error) {
-      toast.error('The session could not be deleted', {
-        description: error instanceof Error ? error.message : String(error),
-      });
-    } finally {
-      refresh();
-    }
-  }, [sheet, currentMeeting, setCurrentMeeting, refresh, router]);
 
   const value: IosHomeContextValue = {
     items,
     sessions,
-    tags,
     loaded,
-    ui: { ...ui, tagFilter },
-    setTagFilter: (tag) => updateUi({ tagFilter: tag }),
-    toggleMonth: (mk) =>
+    toggleGroup: (key) =>
       updateUi({
-        foldedMonths: ui.foldedMonths.includes(mk) ? ui.foldedMonths.filter((m) => m !== mk) : [...ui.foldedMonths, mk],
+        unfolded: ui.unfolded.includes(key) ? ui.unfolded.filter((k) => k !== key) : [...ui.unfolded, key],
       }),
-    openRowId,
-    setOpenRowId,
-    markSwiped: () => {
-      if (!ui.hasSwiped) updateUi({ hasSwiped: true });
-    },
-    sheet,
-    openPlus: () => {
-      setOpenRowId(null);
-      setSheet({ kind: 'plus' });
-    },
-    askDelete: (session) => {
-      setOpenRowId(null);
-      setSheet({ kind: 'delete', session });
-    },
-    openTag: (session) => {
-      setOpenRowId(null);
-      setSheet({ kind: 'tag', session });
-    },
-    openSend: (session) => {
-      setOpenRowId(null);
-      setSheet({ kind: 'send', session });
-    },
-    closeSheet: () => setSheet(null),
-    confirmDelete,
+    search,
+    setSearch,
     download,
     refresh,
   };

@@ -70,20 +70,50 @@ pub async fn api_get_transcript_edits(
 /// overrides the speaker for this line only; "Every line from this voice"
 /// is `api_rename_speaker` instead, which renames the voice everywhere.
 /// Returns the stored correction, or null when the line is back to original.
+///
+/// `add_to_vocabulary` decides whether the corrected word goes into the vocabulary:
+/// `true` adds it even if "learn corrected words" is off, `false` never does, and
+/// omitting it lets that preference decide (then only a proper-noun-like word is learned,
+/// as with dictation). Learning is best-effort and never fails the correction.
 #[tauri::command]
-pub async fn api_edit_transcript_line(
+pub async fn api_edit_transcript_line<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, AppState>,
     meeting_id: String,
     line_id: String,
     text: Option<String>,
     speaker_id: Option<String>,
+    add_to_vocabulary: Option<bool>,
 ) -> Result<Option<TranscriptEdit>, String> {
     let pool = state.db_manager.pool();
     let edit = TranscriptEditsRepository::set(pool, &meeting_id, &line_id, text.as_deref(), speaker_id.as_deref())
         .await
         .map_err(|e| format!("Failed to save the correction: {}", e))?;
+
+    if let Some(corrected) = edit.as_ref().and_then(|e| e.text.as_deref()) {
+        let learn = add_to_vocabulary.unwrap_or_else(|| crate::app_preferences::load_app_preferences(&app).auto_add_to_dictionary);
+        if learn {
+            learn_from_line_edit(pool, &meeting_id, &line_id, corrected, add_to_vocabulary == Some(true)).await;
+        }
+    }
+
     crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
     Ok(edit)
+}
+
+/// Puts what a correction changed into the vocabulary. `explicit`: the user asked for it
+/// (any changed word), otherwise only proper-noun-like words. Best-effort.
+async fn learn_from_line_edit(pool: &SqlitePool, meeting_id: &str, line_id: &str, corrected: &str, explicit: bool) {
+    let original: Result<Option<(String,)>, _> =
+        sqlx::query_as("SELECT transcript FROM transcripts WHERE id = ? AND meeting_id = ?")
+            .bind(line_id)
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await;
+    let Ok(Some((original,))) = original else { return };
+    for c in crate::dictionary::correction::line_edit_corrections(&original, corrected, !explicit) {
+        crate::dictionary::contribute_correction(pool, &c.misheard, &c.corrected, "correction").await;
+    }
 }
 
 /// Sends a meeting's outcome to one destination now ("Send to <destination>").
@@ -129,9 +159,23 @@ pub async fn api_save_recording_extras(
     meeting_id: String,
     extras: RecordingExtras,
 ) -> Result<(), String> {
+    // Markers and notes journaled while recording join what the webview sent.
+    let extras = crate::audio::recording_extras::take_merged(extras);
     RecordingExtrasRepository::save(state.db_manager.pool(), &meeting_id, &extras)
         .await
         .map_err(|e| format!("Failed to save the recording's notes and markers: {}", e))
+}
+
+/// Remembers which calendar event the take that just started is for (a reminder's Record, the
+/// Home "Today" row), so the session is linked to it when saved. A bad id or source clears it.
+#[tauri::command]
+pub fn recording_set_calendar_event(id: Option<String>, source: Option<String>, attendees: Option<Vec<String>>) {
+    let link = match (id, source) {
+        (Some(id), Some(source)) => crate::database::repositories::recording_extras::CalendarEventLink::parse(&id, &source)
+            .map(|link| link.with_attendees(&attendees.unwrap_or_default())),
+        _ => None,
+    };
+    crate::audio::recording_extras::set_calendar_event(link);
 }
 
 #[tauri::command]
@@ -249,6 +293,15 @@ pub struct ProcessingInfo {
     pub rule_destination: Option<String>,
     /// Seconds writing the outcome should take on this device.
     pub estimate_seconds: f64,
+    /// Seconds of audio covered by the stored transcript (the last line's end);
+    /// null when there is no transcript.
+    pub transcribed_until: Option<f64>,
+    /// Seconds of the saved audio file; null when there is none or its length is unknown.
+    pub audio_duration: Option<f64>,
+    /// Why transcription stopped early. Only set when `partial`.
+    pub failure_reason: Option<String>,
+    /// The transcript ends more than 10 s before the audio does.
+    pub partial: bool,
 }
 
 /// Outcome-writing time per recorded second when this device has no history
@@ -309,14 +362,19 @@ pub async fn api_get_processing_info(
         None => None,
     };
     let duration = session.duration.unwrap_or(0.0);
+    let coverage = crate::record_flow::partial::load_coverage(pool, &meeting_id).await?;
     Ok(ProcessingInfo {
         title: session.title,
         duration,
         marker_count: extras.markers.len(),
-        imported: session.status == Some("imported"),
+        imported: matches!(session.status, Some("imported") | Some("watch")),
         tag: session.tag,
         rule_destination,
         estimate_seconds: duration * outcome_real_time_factor(pool).await,
+        transcribed_until: coverage.transcribed_until,
+        audio_duration: coverage.audio_duration,
+        failure_reason: coverage.failure_reason,
+        partial: coverage.partial,
     })
 }
 
@@ -325,6 +383,8 @@ pub async fn api_get_processing_info(
 pub struct OutcomeItem {
     pub t: Option<f64>,
     pub text: String,
+    /// Who the task is for, when the write-up named one (actions only).
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -348,6 +408,19 @@ pub struct SessionLine {
     pub speaker_name: Option<String>,
     pub text: String,
     pub edited: bool,
+    /// 0 to 1, from the engine's own word probabilities. Null when the engine gave none
+    /// (Parakeet before this existed, imported text, sessions from before it was kept).
+    /// A corrected line keeps the engine's original value here.
+    pub confidence: Option<f32>,
+    /// True only when `confidence` is under `LOW_CONFIDENCE_BELOW` and the line has not
+    /// been corrected. Never true on a null confidence.
+    pub low_confidence: bool,
+    /// The word the engine was least sure of, as it wrote it. Only while the line still
+    /// reads as the engine wrote it.
+    pub uncertain_word: Option<String>,
+    /// Where `uncertain_word` stands in `text`: Unicode scalar offsets, end exclusive.
+    pub uncertain_start: Option<u32>,
+    pub uncertain_end: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -380,6 +453,9 @@ pub struct SessionView {
     pub send_target: Option<SessionTarget>,
     pub outcome: SessionOutcome,
     pub extras: RecordingExtras,
+    /// The calendar event this was recorded for, when it was started from one. Nothing is
+    /// written back to the event yet.
+    pub calendar_event: Option<crate::database::repositories::recording_extras::CalendarEventLink>,
     pub lines: Vec<SessionLine>,
     pub speakers: Vec<SessionSpeaker>,
     /// The recording on disk, allowed for playback through the asset protocol.
@@ -419,7 +495,15 @@ pub async fn api_get_session<R: Runtime>(
         list.into_iter()
             .map(|item| {
                 let (t, text) = crate::webhooks::outcome::split_timestamp(&item);
-                OutcomeItem { t, text }
+                OutcomeItem { t, text, owner: None }
+            })
+            .collect::<Vec<_>>()
+    };
+    let with_owners = |list: Vec<OutcomeItem>| {
+        list.into_iter()
+            .map(|item| {
+                let (text, owner) = crate::webhooks::outcome::split_owner(&item.text);
+                OutcomeItem { t: item.t, text, owner }
             })
             .collect::<Vec<_>>()
     };
@@ -427,7 +511,7 @@ pub async fn api_get_session<R: Runtime>(
         status,
         summary: content.summary,
         decisions: items(content.decisions),
-        actions: items(content.actions),
+        actions: with_owners(items(content.actions)),
         error: process.and_then(|p| p.error),
     };
 
@@ -437,6 +521,11 @@ pub async fn api_get_session<R: Runtime>(
         .map_err(|e| format!("Failed to load transcript: {}", e))?;
     let ends: std::collections::HashMap<String, Option<f64>> =
         lines.iter().map(|l| (l.id.clone(), l.audio_end_time)).collect();
+    let originals: std::collections::HashMap<String, String> =
+        lines.iter().map(|l| (l.id.clone(), l.transcript.clone())).collect();
+    let confidences = crate::database::repositories::transcript_confidence::for_meeting(pool, &meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load transcript confidence: {}", e))?;
     let edits = TranscriptEditsRepository::list_for_meeting(pool, &meeting_id)
         .await
         .map_err(|e| format!("Failed to load transcript corrections: {}", e))?;
@@ -460,14 +549,27 @@ pub async fn api_get_session<R: Runtime>(
         .collect();
     let lines = resolved
         .into_iter()
-        .map(|l| SessionLine {
-            end: ends.get(&l.id).copied().flatten(),
-            speaker_name: l.speaker_id.as_ref().and_then(|id| names.get(id).cloned()),
-            id: l.id,
-            t: l.t,
-            speaker_id: l.speaker_id,
-            text: l.text,
-            edited: l.edited,
+        .map(|l| {
+            let view = crate::database::repositories::transcript_confidence::line_view(
+                confidences.get(&l.id),
+                originals.get(&l.id).map(String::as_str).unwrap_or(""),
+                &l.text,
+                l.edited,
+            );
+            SessionLine {
+                end: ends.get(&l.id).copied().flatten(),
+                speaker_name: l.speaker_id.as_ref().and_then(|id| names.get(id).cloned()),
+                id: l.id,
+                t: l.t,
+                speaker_id: l.speaker_id,
+                text: l.text,
+                edited: l.edited,
+                confidence: view.confidence,
+                low_confidence: view.low_confidence,
+                uncertain_word: view.uncertain_word,
+                uncertain_start: view.uncertain_start,
+                uncertain_end: view.uncertain_end,
+            }
         })
         .collect();
 
@@ -510,6 +612,9 @@ pub async fn api_get_session<R: Runtime>(
         extras: RecordingExtrasRepository::load(pool, &meeting_id)
             .await
             .map_err(|e| format!("Failed to load notes and markers: {}", e))?,
+        calendar_event: crate::database::repositories::recording_extras::CalendarEventLink::load(pool, &meeting_id)
+            .await
+            .map_err(|e| format!("Failed to load the calendar event: {}", e))?,
         lines,
         speakers,
         audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
@@ -751,7 +856,7 @@ pub struct TimelineSession {
     /// ISO 639-1 codes, in order. Empty until per-line language is stored.
     pub languages: Vec<String>,
     pub tag: Option<String>,
-    /// The one status word, or none: "sent" | "imported" | "partial" | "writing" | "new".
+    /// The one status word, or none: "sent" | "watch" | "imported" | "partial" | "writing" | "new".
     pub status: Option<&'static str>,
 }
 
@@ -788,6 +893,9 @@ fn status_word(row: &TimelineRow) -> Option<&'static str> {
     }
     if row.sent {
         return Some("sent");
+    }
+    if row.source == crate::watch_capture::SOURCE_WATCH {
+        return Some("watch");
     }
     if row.source == "import" {
         return Some("imported");
@@ -966,6 +1074,90 @@ mod tests {
         sqlx::query("UPDATE meetings SET source = 'import' WHERE id = 'i1'").execute(&pool).await.unwrap();
         summary(&pool, "i1", "completed").await;
         assert_eq!(load_timeline(&pool).await.unwrap()[0].status, Some("imported"));
+    }
+
+    #[tokio::test]
+    async fn a_watch_recording_reads_watch_until_sent() {
+        let pool = test_pool().await;
+        meeting(&pool, "w1", "2026-07-28T14:02:00+00:00", None).await;
+        sqlx::query("UPDATE meetings SET source = 'watch' WHERE id = 'w1'").execute(&pool).await.unwrap();
+        summary(&pool, "w1", "completed").await;
+        assert_eq!(load_timeline(&pool).await.unwrap()[0].status, Some("watch"));
+    }
+
+    async fn line_with_uncertain_word(pool: &SqlitePool) {
+        meeting(pool, "m1", "2026-07-28T14:02:00+00:00", None).await;
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, confidence, uncertain_word, uncertain_start, uncertain_end)
+             VALUES ('l1', 'm1', 'We signed with Bergmann today.', 'x', 1.0, 0.41, 'Bergmann', 15, 23)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_correction_the_user_asked_to_learn_reaches_the_vocabulary() {
+        use crate::database::repositories::dictionary::DictionaryRepository;
+        let pool = test_pool().await;
+        line_with_uncertain_word(&pool).await;
+        learn_from_line_edit(&pool, "m1", "l1", "We signed with Bergman & Co today.", true).await;
+        let terms = DictionaryRepository::list_all(&pool).await.unwrap();
+        assert_eq!(terms.len(), 1);
+        assert_eq!(terms[0].term, "Bergman & Co");
+        assert_eq!(terms[0].misheard.as_deref(), Some("Bergmann"));
+    }
+
+    #[tokio::test]
+    async fn learning_on_its_own_only_takes_proper_noun_like_words() {
+        use crate::database::repositories::dictionary::DictionaryRepository;
+        let pool = test_pool().await;
+        line_with_uncertain_word(&pool).await;
+        // Lowercase word swap: not learned automatically.
+        learn_from_line_edit(&pool, "m1", "l1", "We signed with Bergmann tomorrow.", false).await;
+        assert!(DictionaryRepository::list_all(&pool).await.unwrap().is_empty());
+        // The same swap when the user asked for it: learned.
+        learn_from_line_edit(&pool, "m1", "l1", "We signed with Bergmann tomorrow.", true).await;
+        assert_eq!(DictionaryRepository::list_all(&pool).await.unwrap()[0].term, "tomorrow");
+        // A proper noun is learned automatically.
+        learn_from_line_edit(&pool, "m1", "l1", "We signed with Bergman today.", false).await;
+        assert!(DictionaryRepository::list_all(&pool).await.unwrap().iter().any(|t| t.term == "Bergman"));
+    }
+
+    #[tokio::test]
+    async fn a_line_that_is_gone_teaches_nothing() {
+        use crate::database::repositories::dictionary::DictionaryRepository;
+        let pool = test_pool().await;
+        line_with_uncertain_word(&pool).await;
+        learn_from_line_edit(&pool, "m1", "missing", "Anything Else", true).await;
+        learn_from_line_edit(&pool, "other", "l1", "Anything Else", true).await;
+        assert!(DictionaryRepository::list_all(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_corrected_line_is_not_low_confidence_but_keeps_its_score() {
+        use crate::database::repositories::transcript_confidence::{for_meeting, line_view};
+        let pool = test_pool().await;
+        line_with_uncertain_word(&pool).await;
+        let lines = crate::database::repositories::meeting::MeetingsRepository::get_all_meeting_transcripts(&pool, "m1")
+            .await
+            .unwrap();
+        let scores = for_meeting(&pool, "m1").await.unwrap();
+
+        let before = crate::database::repositories::transcript_edit::apply_edits(&lines, &[]);
+        let view = line_view(scores.get("l1"), &lines[0].transcript, &before[0].text, before[0].edited);
+        assert!(view.low_confidence);
+        assert_eq!(view.uncertain_word.as_deref(), Some("Bergmann"));
+
+        TranscriptEditsRepository::set(&pool, "m1", "l1", Some("We signed with Bergman & Co today."), None)
+            .await
+            .unwrap();
+        let edits = TranscriptEditsRepository::list_for_meeting(&pool, "m1").await.unwrap();
+        let after = crate::database::repositories::transcript_edit::apply_edits(&lines, &edits);
+        let view = line_view(scores.get("l1"), &lines[0].transcript, &after[0].text, after[0].edited);
+        assert!(after[0].edited);
+        assert!(!view.low_confidence);
+        assert_eq!(view.confidence, Some(0.41));
     }
 
     #[test]

@@ -1,8 +1,12 @@
 'use client';
 
+import { minuteAnnouncement, spokenDuration } from '@/lib/spokenDuration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { DIALOG_CARD, usePresentation } from '../presentation';
+import { AlignLeft, Pause, Play } from 'lucide-react';
+import { ghostClock, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
+import { recordingService } from '@/services/recordingService';
+import type { MeetingLanguage } from '@/lib/meetingLanguage';
+import { MeetingLanguageControl } from './MeetingLanguageMenu';
 
 /** "12:41", or "1:02:41" past an hour. */
 export function formatClock(totalSeconds: number): string {
@@ -40,53 +44,6 @@ export function useRecordingClock(activeDuration: number | null, paused: boolean
   return shown.current;
 }
 
-/**
- * Ink bars (design prototypes): 46 on iPhone, 72 wider and taller on iPad/Mac.
- * Animated while recording; still while paused and, under Reduce Motion,
- * static at their full height.
- */
-export function Waveform({ running, variant = 'phone' }: { running: boolean; variant?: 'phone' | 'desk' }) {
-  const desk = variant === 'desk';
-  const bars = useMemo(
-    () =>
-      desk
-        ? Array.from({ length: 72 }, (_, i) => {
-            const n = Math.abs(Math.sin(i * 1.21) * 0.6 + Math.sin(i * 0.37) * 0.4);
-            const edge = 1 - Math.abs(i - 35.5) / 46;
-            return { h: Math.round(16 + n * 128 * edge), o: 0.26 + n * 0.62, s: 0.9 + (i % 6) * 0.2, d: (i % 9) * 0.11 };
-          })
-        : Array.from({ length: 46 }, (_, i) => {
-            const n = Math.abs(Math.sin(i * 1.37) * 0.62 + Math.sin(i * 0.41) * 0.38);
-            const edge = 1 - Math.abs(i - 22.5) / 30;
-            return { h: Math.round(14 + n * 112 * edge), o: 0.28 + n * 0.6, s: 0.9 + (i % 5) * 0.22, d: (i % 7) * 0.13 };
-          }),
-    [desk],
-  );
-  return (
-    <div
-      aria-hidden
-      className={
-        desk
-          ? 'flex h-[150px] w-full max-w-[760px] items-center justify-center gap-1'
-          : 'mt-11 flex h-[132px] items-center justify-center gap-[3px]'
-      }
-    >
-      {bars.map((b, i) => (
-        <div
-          key={i}
-          className="w-[3px] origin-center rounded-full bg-ink motion-reduce:!animate-none"
-          style={{
-            height: b.h,
-            opacity: b.o,
-            animation: `wv ${b.s}s ease-in-out ${b.d}s infinite`,
-            animationPlayState: running ? 'running' : 'paused',
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 /** A pulsing dot for recording states. */
 export function BlipDot({ className = '', pulsing = true }: { className?: string; pulsing?: boolean }) {
   return (
@@ -98,64 +55,315 @@ export function BlipDot({ className = '', pulsing = true }: { className?: string
 }
 
 /**
- * The bottom card that rises over the running recording (consent,
- * interruption): prototype radius 26, glass, over a light scrim.
+ * One line to say when the playback output is Bluetooth (recordings can sound sped up or
+ * distorted through it; the recording itself is fine). Null when it is not, or unknown.
  */
-export function RecordingCard({ open, label, children }: { open: boolean; label: string; children: React.ReactNode }) {
-  const presentation = usePresentation();
-  if (presentation === 'dialog') {
-    return (
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            className="absolute inset-0 z-[60] flex items-center justify-center bg-ink/[0.28]"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-          >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label={label}
-              className={`${DIALOG_CARD} w-[540px]`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-            >
-              {children}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    );
-  }
+export function useBluetoothPlaybackNotice(active: boolean): string | null {
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    recordingService
+      .getActiveAudioOutput()
+      .then((out) => {
+        if (live && out.is_bluetooth) {
+          setNotice('Playing through Bluetooth. Review this recording on speakers or wired headphones.');
+        }
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [active]);
+  return notice;
+}
+
+/**
+ * 48 bars, each with its own opacity, height, speed and delay (design prototype "Recording").
+ * Animated while recording; still while paused and, under Reduce Motion, at their full
+ * height. It is one button: a tap drops a marker, which stays as a white pin with a cyan
+ * ripple ring that plays once.
+ */
+function MarkerWave({
+  running,
+  wide,
+  markers,
+  onMark,
+}: {
+  running: boolean;
+  wide: boolean;
+  markers: number[];
+  onMark: () => void;
+}) {
+  const bars = useMemo(
+    () =>
+      Array.from({ length: 48 }, (_, i) => {
+        const n = Math.abs(Math.sin(i * 1.21) * 0.6 + Math.sin(i * 0.37) * 0.4);
+        const edge = 1 - Math.abs(i - 23.5) / 30;
+        return { h: Math.round(14 + n * 100 * edge), o: 0.3 + n * 0.65, s: 0.9 + (i % 6) * 0.2, d: (i % 9) * 0.11 };
+      }),
+    [],
+  );
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          className="absolute inset-0 z-[60] flex flex-col justify-end bg-ink/30 backdrop-blur-[2px]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-label={label}
-            className="rounded-t-[26px] border-t-[0.5px] border-glass-edge bg-surface/[0.94] px-6 pt-[22px] shadow-[0_-20px_50px_rgba(17,17,16,0.2)] backdrop-blur-[40px] backdrop-saturate-[1.8]"
-            style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
-          >
-            {children}
-          </motion.div>
-        </motion.div>
+    <button
+      type="button"
+      onClick={onMark}
+      aria-label="Tap to mark this moment"
+      className={`relative flex w-full items-center justify-center p-0 ${
+        wide ? 'h-[170px] max-w-[620px] gap-[5px]' : 'h-[150px] gap-1'
+      }`}
+    >
+      {bars.map((b, i) => (
+        <div
+          key={i}
+          aria-hidden
+          className={`shrink-0 rounded-full bg-on-sunset motion-reduce:!animate-none ${wide ? 'w-[5px]' : 'w-1'}`}
+          style={{
+            height: b.h,
+            opacity: b.o,
+            animation: `wv ${b.s}s ease-in-out ${b.d}s infinite`,
+            animationPlayState: running ? 'running' : 'paused',
+          }}
+        />
+      ))}
+      {markers.map((t, i) => {
+        const x = markPinX(t, i);
+        return (
+          <React.Fragment key={i}>
+            <span
+              aria-hidden
+              className="absolute top-2 h-1.5 w-1.5 rounded-full bg-on-sunset shadow-[0_0_10px_currentColor]"
+              style={{ left: `${x}%` }}
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute -top-3.5 h-10 w-10 animate-ripple rounded-full border-[1.5px] border-cyan shadow-[0_0_16px_currentColor] text-cyan"
+              style={{ left: `calc(${x}% - 17px)` }}
+            />
+          </React.Fragment>
+        );
+      })}
+    </button>
+  );
+}
+
+/** Pause, notes: 58 glass rounds on the sunset ground. */
+function RoundButton({
+  label,
+  onClick,
+  disabled,
+  pressed,
+  badge,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  /** For a toggle: whether it is on. */
+  pressed?: boolean;
+  badge?: number;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      disabled={disabled}
+      className={`relative flex h-[58px] w-[58px] items-center justify-center rounded-full border-[0.5px] border-on-sunset/40 text-on-sunset shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] on-sunset-glass transition-colors active:scale-[0.96] disabled:opacity-50 ${
+        pressed ? 'bg-on-sunset/[0.28]' : 'bg-on-sunset/[0.14] hover:bg-on-sunset/25'
+      }`}
+    >
+      {children}
+      {!!badge && (
+        <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-on-sunset px-1.5 text-[12px] font-semibold text-pink">
+          {badge}
+        </span>
       )}
-    </AnimatePresence>
+    </button>
+  );
+}
+
+/**
+ * The recording screen (design handoff v5, "Recording"): the sunset-deep ground takes the
+ * whole pane and powers on like a CRT with one scanline. Status pill and what is heard on
+ * top, the counter with its LCD ghost, the wave you tap to mark a moment, the live line and
+ * hint, and Pause · Done · Notes. Pausing drifts two VHS tracking bars; a call brings the
+ * inline `notice`. The same on iPhone (88 px counter) and iPad/Mac (132 px).
+ */
+export function RecordingFace({
+  variant,
+  seconds,
+  running,
+  paused,
+  interrupted,
+  languages,
+  language,
+  latestLine,
+  markers,
+  onMark,
+  transport,
+  notice,
+  playbackNotice,
+  children,
+}: {
+  variant: 'phone' | 'desk';
+  seconds: number;
+  running: boolean;
+  paused: boolean;
+  /** A call holds the microphone: the status says so. */
+  interrupted: boolean;
+  /** Languages heard so far. */
+  languages: string[];
+  /** "Language of this meeting": the choice, how to change it, and "on device" / "cloud". */
+  language: { choice: MeetingLanguage; onChange: (next: MeetingLanguage) => void; where: string };
+  latestLine: string;
+  /** Seconds at which each marker was dropped. */
+  markers: number[];
+  onMark: () => void;
+  transport: {
+    onTogglePause: () => void;
+    pauseDisabled: boolean;
+    onDone: () => void;
+    doneDisabled: boolean;
+    noteCount: number;
+    notesOpen: boolean;
+    onToggleNotes: () => void;
+  };
+  /** The inline glass card above the controls (a call, a low battery). */
+  notice?: React.ReactNode;
+  /** One line under the header, e.g. the Bluetooth playback warning. */
+  playbackNotice?: string | null;
+  /** Overlays inside the ground, such as the notes sheet. */
+  children?: React.ReactNode;
+}) {
+  const phone = variant === 'phone';
+  const clock = formatClock(seconds);
+  const line = paused ? '' : latestLine;
+  return (
+    <div
+      className="bg-sunset-deep text-on-sunset absolute inset-0 flex animate-crt flex-col overflow-hidden"
+      style={{ transformOrigin: 'center' }}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 h-[14%] animate-scan bg-gradient-to-b from-transparent via-on-sunset/[0.28] to-transparent"
+      />
+      {paused && (
+        <>
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 h-[3px] animate-tracking bg-on-sunset/35" />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 h-[9px] animate-tracking bg-on-sunset/[0.12]"
+            style={{ animationDelay: '-1.1s' }}
+          />
+        </>
+      )}
+
+      <div
+        className={`flex items-center justify-between gap-3 ${phone ? 'px-7' : 'px-8'}`}
+        style={{ paddingTop: phone ? 'calc(env(safe-area-inset-top) + 16px)' : '28px' }}
+      >
+        <div className="flex items-center gap-2 font-mono text-eyebrow uppercase">
+          <BlipDot className="bg-on-sunset" pulsing={running} />
+          <span role="status">{recordingStatusLabel(paused, interrupted)}</span>
+        </div>
+        <MeetingLanguageControl
+          choice={language.choice}
+          onChange={language.onChange}
+          heard={languages}
+          where={language.where}
+          phone={phone}
+        />
+      </div>
+      {playbackNotice && (
+        <p className={`mt-2 text-[13px] leading-[1.4] text-on-sunset/90 ${phone ? 'px-7' : 'px-8'}`}>{playbackNotice}</p>
+      )}
+
+      <div
+        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center ${
+          phone ? 'gap-[34px] px-7' : 'gap-9 px-10'
+        }`}
+      >
+        <div
+          role="timer"
+          aria-label={`Recorded ${spokenDuration(seconds)}`}
+          className={`relative font-mono leading-none tracking-[-0.05em] tabular-nums ${
+            phone ? 'text-[88px]' : 'text-[132px]'
+          }`}
+        >
+          <span aria-hidden className="pointer-events-none absolute inset-0 opacity-10">
+            {ghostClock(clock)}
+          </span>
+          {/* Announced once a minute, not every second. */}
+          <span aria-live="polite" className="sr-only">
+            {paused ? '' : minuteAnnouncement(seconds)}
+          </span>
+          <span
+            className={`relative ${
+              phone ? '[text-shadow:0_0_22px_rgba(255,255,255,0.45)]' : '[text-shadow:0_0_26px_rgba(255,255,255,0.45)]'
+            }`}
+          >
+            {clock}
+          </span>
+        </div>
+        <MarkerWave running={running} wide={!phone} markers={markers} onMark={onMark} />
+        <p
+          key={line}
+          aria-live="polite"
+          className={`animate-fade text-center font-serif leading-[1.45] [text-wrap:pretty] motion-safe:[animation-duration:.5s] ${
+            phone ? 'min-h-[62px] max-w-[320px] text-[21px]' : 'min-h-[72px] max-w-[560px] text-[26px]'
+          }`}
+        >
+          {line}
+        </p>
+        <p
+          aria-live="polite"
+          className={`font-mono text-eyebrow uppercase tracking-[0.1em] text-on-sunset/85 ${phone ? '-mt-[18px]' : '-mt-6'}`}
+        >
+          {markHint(markers.length)}
+        </p>
+      </div>
+
+      {notice}
+
+      <div
+        className="flex items-center justify-center gap-7 px-7"
+        style={{ paddingBottom: phone ? 'calc(env(safe-area-inset-bottom) + 24px)' : '40px', paddingTop: phone ? 0 : 8 }}
+      >
+        <RoundButton
+          label={paused ? 'Resume recording' : 'Pause recording'}
+          onClick={transport.onTogglePause}
+          disabled={transport.pauseDisabled}
+        >
+          {paused ? (
+            <Play aria-hidden className="h-[18px] w-[18px]" fill="currentColor" strokeWidth={0} />
+          ) : (
+            <Pause aria-hidden className="h-[18px] w-[18px]" fill="currentColor" strokeWidth={0} />
+          )}
+        </RoundButton>
+        <button
+          type="button"
+          aria-label="Done"
+          onClick={transport.onDone}
+          disabled={transport.doneDisabled}
+          className={`h-16 rounded-full bg-on-sunset text-[17px] font-semibold text-pink shadow-[0_16px_40px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.96] disabled:opacity-60 ${
+            phone ? 'px-9' : 'px-10'
+          }`}
+        >
+          Done
+        </button>
+        <RoundButton
+          label="Your notes"
+          onClick={transport.onToggleNotes}
+          pressed={transport.notesOpen}
+          badge={transport.noteCount}
+        >
+          <AlignLeft aria-hidden className="h-[18px] w-[18px]" strokeWidth={2} />
+        </RoundButton>
+      </div>
+      {children}
+    </div>
   );
 }

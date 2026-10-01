@@ -273,48 +273,318 @@ Components live in `frontend/src/components/ios/`.
   utility) rather than editing each page.
 - `IosShell` appends `viewport-fit=cover` to the viewport meta on mount; without it
   `env(safe-area-inset-*)` is always 0 and the nav bar sits under the notch.
-- **Home is the v2 one-timeline** (`components/ios/home/`, design handoff §2): its own glass
-  header (Today · Search · Plus · Settings + tag chips) overlays a list that scrolls under the
-  blur, padded by the header's measured height (`--ios-header-h`, set by `IosShell`). There is
-  no calendar screen any more - the calendar only feeds today's upcoming rows above the now
-  line. Home rows come from `api_get_timeline`; the pure grouping lives in `lib/timeline.ts`
-  (tested by `node tests/lib/timeline.test.mjs`). Every other route keeps `IosTopNav`. Search
-  has no route, so it opens `IosSearchSheet` over the app.
-- v2 design tokens (`surface`, `ink`, `hairline`, `record`, …) are CSS variables in
-  `globals.css` with `.dark` pairs, exposed by name in `tailwind.config.js`. The three fonts are
-  self-hosted in `public/fonts` (`app/fonts.css`); nothing is fetched from Google at runtime.
+- **Home is one list** (`components/ios/home/`; v5): the wordmark, search and the settings
+  avatar, over a list that scrolls under a scroll-edge fade, padded by the header's measured
+  height (`--ios-header-h`, set by `IosShell`). Today (upcoming calendar events, the one within
+  15 minutes gets a pink Record pill, plus today's sessions), Yesterday and Last week are open;
+  months and "Earlier" start **folded** (`IosHomeContext` persists the `unfolded` set). Rows show
+  title, date and a pink "· unfinished" when the transcript is partial. There are no tag chips and
+  no row actions on Home: Tag, Delete and Send live on the outcome screen. `HomeList` is shared by
+  the phone and the sidebar. Grouping is `lib/timeline.ts` (`tests/lib/timeline.test.mjs`). Search
+  is an inline field (`HomeSearchField`) that replaces the title; results (`IosSearchResults`) match
+  words, not meaning. Import goes to `/import`; **Record lives only in the floating pill**
+  (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings (own shell).
+- **Design tokens are v5, "Night edition"** (see "Skjald v5 design" below): CSS variables in
+  `globals.css`, exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk,
+  Source Serif 4, JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is
+  fetched from Google at runtime.
 
-**iPad and Mac shell (v2).** Everything that is not an iPhone renders `components/desk/DeskShell`
-(`app/layout.tsx`): the Home timeline in a 322 px glass sidebar (`DeskSidebar`), and the
-session, recording or settings as the detail pane. The old `components/Sidebar/index.tsx` UI
-is no longer mounted; `SidebarProvider` still is, and remains the source of meetings and of
-`handleRecordingToggle`.
+**iPad and Mac shell (v2, list from v5).** Everything that is not an iPhone renders
+`components/desk/DeskShell` (`app/layout.tsx`): the same Home list in a 340 px sidebar
+(`DeskSidebar`, Record pill and glass import button at its foot, ⌘R hint on Mac), and the
+session, recording or settings as the detail pane. `SidebarProvider` is the source of meetings
+and of `handleRecordingToggle`.
 
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
-  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `RecordingCard`
-  then draw the prototype's centred card instead of a bottom sheet. Tag picker, send, edit
-  line, consent and delete are therefore one implementation for all three devices. Home's
-  sheet state (`IosHomeProvider`) is shared too, which is how the sidebar's right-click
-  Tag · Send · Delete strip reaches the same dialogs.
+  provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
+  `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
+  picker, share, correct-a-line and delete are therefore one implementation for all
+  three devices.
 - **Copy says the device's name.** `deviceWordNow()` in `hooks/usePlatform.ts` gives
   "phone" / "iPad" / "Mac" / "computer" ("The recording stays on this Mac"). The consent
-  wording has an iPad/Mac variant ("på min maskine") - see `consentWordingFor(region, onPhone)`.
-- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, and
-  Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
+  wording lives in `lib/consentWording.ts` (the prototype's copy for Danmark, Deutschland and
+  France, **pending legal sign-off** - every string is marked); the region and whether everyone
+  must agree come from the core (`api_get_consent_settings`).
+- **Keyboard shortcuts** (`useDeskShortcuts` in `DeskShell`): ⌘R ⌘M ⌘F ⌘E ⌘↩ ⌘T ⌘I ⌘, ⇧⌘S
+  (Share) and Space. The shell dispatches `skjald:*` window events (`DESK_EVENTS` in `deskUi.tsx`) and the
   screen that owns the action listens. Ctrl replaces ⌘ off Apple devices.
 - **Mac window chrome**: `tauri.macos.conf.json` sets `titleBarStyle: Overlay` (traffic lights
   over the app's own 44 px bar, `data-tauri-drag-region`, needs `core:window:allow-start-dragging`)
   and the prototype's 1240 × 812 size. Windows/Linux keep native decorations.
-- After Stop, iPad/Mac go straight to `/meeting-details?id=…&source=recording`; `DeskSession`
-  writes the outcome (respecting Settings › auto-summary) under a "writing the outcome" banner.
-- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting
-  model choice) and the old `Sidebar/index.tsx` were removed with the code only they used.
-  Its tools live on in Session › More (`DeskSessionMore.tsx`): the outcome's language and
-  "write it again", transcribe again, separate speakers again, and Show in Finder. The
-  pre-recording permission warning is the sidebar's `PermissionCard`.
+- After Stop, **every device goes to `/processing?id=…`** (two reels and one italic line, then straight to the outcome).
+  If the transcript stopped early (`api_get_processing_info` says `partial`) it shows the
+  transcription-failed view with "Transcribe the rest" instead. iPad/Mac write the outcome
+  respecting Settings › auto-summary; the iPhone always writes it.
+- The pre-v2 desktop meeting page (BlockNote summary editor, template picker, per-meeting model
+  choice), the old `Sidebar/index.tsx` and, in v5, the Details panel were removed with the code
+  only they used. The outcome screen's overflow keeps "Write it up again", Tag, Show in Finder
+  and Delete. The pre-recording permission warning is the sidebar's `PermissionCard`.
 - The outcome is written in the meeting's summary language: `sessionService.writeOutcome`
   resolves it like the old page did (the meeting's override, else the detected transcript
   language) and passes it to `api_write_outcome`.
+
+**Skjald v5 design** ("Night edition", handoff in `design_handoff_skjald_v5/`; the prototype
+wins over the README on exact values; its `.dc.html` files are not in git). What to know before
+extending it:
+
+- **Tokens** are two themes: dark is the default on `:root`, `html.light` overrides it.
+  `ThemeProvider` (System / Dark / Light, stored by the core as `theme` via
+  `get/set_theme_preference`, cached in localStorage for a pre-paint script in `layout.tsx`) sets
+  the class. Colour has three jobs: sunset gradient (primary action, recording), pink (live
+  signal, labels, warnings: `signal`, `destructive`), cyan (links, search: `accent`). The v4 class
+  names (`paper`, `ink`, `surface`, `hairline`, `accent`, `signal`, `lift`) remain as aliases
+  onto the v5 values; new code prefers `page`, `fg`, `lede`, `dim`, `pink`, `cyan`, `bg-sunset`,
+  `bg-sunset-deep`, `text-on-sunset`. Values are pinned by `tests/config/design-tokens.test.ts`,
+  which fails if the v2 cream or v4 bronze palette returns. `.glass` / `.glass-sheet` are the
+  glass recipe; Reduce Transparency drops the blur and raises alpha to .92; Reduce Motion turns
+  every animation into a 200 ms fade. Motion: `crt`, `scan`, `ripple`, `tracking`, `spin-reel`,
+  `glow`, `sheet`, `wv`. `components/brand/Logo.tsx` draws the mark and wordmark.
+- **Session** (`components/session/`): `GlassTabs` (Outcome · Transcript · Notes, Radix Tabs),
+  `SessionBody` / `OutcomeTab` / `TranscriptTab` / `NotesTab`, one hook (`useSessionScreen`) shared
+  by the phone and desk screens, `AskBar`, `ShareContent`/`SharePopover`/`ShareSheet` (one tap
+  sends; Mail, each webhook destination by name, PDF, Word, Copy; Notion and Slack are not native,
+  only webhooks with that name), `EditLineDialog` (correct a line). Desk and phone screens own only
+  their chrome.
+- **Ask** is real: `api_ask` (`src-tauri/src/api/ask.rs`) answers from one session or all kept
+  sessions with the model configured for outcomes, requires citations that are validated
+  against the stored lines, and says so when the answer is not there. With a cloud provider
+  the question and the selected lines leave the device; Settings › Models says so.
+- **Consent and the persistence gate.** Region and the strict rule ("everyone must agree",
+  Germany) live in `src-tauri/src/consent.rs` (`RULES` is data; flipping `strict` is one line).
+  When strict, `recording_arm_persistence_hold` runs before start: audio is held in RAM (10
+  minute cap) and nothing reaches checkpoints until `recording_release_persistence_hold`;
+  `recording_discard_held` drops it. **Still on disk before consent: the meeting folder and
+  `metadata.json`.** The frontend holds its own IndexedDB writes the same way
+  (`lib/recordingSession.ts`). The consent record carries `strict` and `participants`.
+- **Record flow events** (frontend subscribes and keeps polling as a fallback): `outcome-written`,
+  `outcome-failed`, `send-complete`, `retranscription-*` (payload has `meetingId`),
+  `recording-persistence-hold-overflow`, and `recording-session-event` kinds `low_battery` (iOS,
+  <= 10%) and the existing interruption kinds. `api_get_processing_info` reports
+  `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
+  only the missing audio and never touches existing lines or corrections.
+- **Settings** (`components/settings/`, v5.1): grouped rows, one level, same on every device under
+  mono headings: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud
+  while `ENABLE_SKJALD_CLOUD`), Data (Privacy), Devices (Mac, desktop only: what v5 hides, i.e.
+  models, audio devices, dictation, local API, raw webhooks). General holds Theme, Outcome language
+  (a sub-page, `language`) and Announce before recording; Meetings is the calendar page; Process on
+  is a sub-page of Skjald Cloud. **Account, the Apple Watch section and OAuth connections (Notion,
+  Slack, Maskin) are not built: there is no backend or pairing detection behind them.** iPhone and
+  iPad have no model pickers. `model.ts` is the model (`settingsSections`), `rows.tsx` the flat row
+  primitives; iPhone renders a glass sheet -> page, iPad/Mac nav (210 px) + pane. The footer promise
+  ("Audio never leaves the phone...") is shown only when the processing record says the outcome
+  model is on the device. Transcription language is auto only per session, except the recording
+  screen's "Language of this meeting" menu (`set_recording_language`, later chunks only, resets each
+  recording; Whisper only, Parakeet ignores it).
+  `api_delete_everything` (`privacy/wipe.rs`) needs the typed phrase, keeps sessions on legal hold
+  and reports them. **Call audio on Mac is gated by macOS "System Audio Recording"
+  (a Core Audio process tap), not Screen Recording** as the design says, and is asked on the first
+  Record (sidebar permission card), not in onboarding;
+  `api_get_call_audio_permission` reads it through a private TCC call (a risk for App Store
+  distribution of a Mac build; the current Mac builds are ad-hoc DMGs).
+- **Send a file to Skjald (Open in / Share / Open With).** `Info.plist` declares
+  `CFBundleDocumentTypes` (public.audio, m4a, mp3, wav, caf, aac, aiff, movie/mpeg-4, plain-text; rank
+  Alternate, not opened in place), so there is **no app extension, no App Group, and it works on a free
+  Personal Team**. tao reports the file as `RunEvent::Opened { urls }` (iOS
+  `application:openURL:options:` / `scene:openURLContexts:`, macOS `application:openURLs:`);
+  `src/import_inbox.rs` keeps file URLs the importer reads, copies them to `<cache>/import-inbox/<id>/`
+  (an iOS `Inbox` file is moved, a Mac file is copied and left alone), stores the path as pending, and
+  emits `import-file-opened`. The webview (`components/ImportAudio/OpenedFileHandler.tsx`) takes it with
+  `import_take_pending_file` on mount and on the event, so cold launch works; while recording (or an import
+  runs) it waits and the sheet opens afterwards (`lib/openedFile.ts`). The inbox copy is deleted after the
+  import, when the sheet closes unused, and swept at launch. No security-scoped access is started: with
+  open-in-place off iOS hands over a copy inside the sandbox, and the Mac build is not sandboxed (if it
+  ever is, call `startAccessingSecurityScopedResource` before the copy). `.srt`/`.vtt` have no system UTI,
+  so only `.txt` transcripts are offered. macOS merges `src-tauri/Info.plist` into the bundle, so
+  `fileAssociations` was not used (unverified on a built bundle; fall back to it if the plist lacks the
+  key). **A true Share Extension** (Skjald in the share sheet's top row) was evaluated and not built: it
+  needs an `SkjaldShare` app-extension target, an App Group (`group.skjald.vaerksted.ai`) on both targets
+  with a shared container for the hand-off, then a `skjald://import?...` URL to open the app (an
+  extension cannot open its host reliably), plus extra signing profiles. App Groups are a capability a
+  free Personal Team may refuse to provision, and a failure there breaks signing of the **main** target
+  too, so the document-types route stays the default. Untested on a device (see docs/DEVICE_TESTING.md).
+- **v5.1 additions** (handoff `design_handoff_skjald_v5/`, README "v5.1 additions"): import is a
+  sheet that closes on Start, with a progress row at the top of the Home list
+  (`contexts/ImportJobContext.tsx`, `ImportProgressRow.tsx`); the outcome write happens in the
+  background. Recovery of a crashed recording is a card (`TranscriptRecovery`). Recording shows
+  storage, hard-to-hear and two-hours notices (`recording_health.rs`, thresholds are guesses).
+  Notifications: meeting reminder lead is Off / 5 / 10 / 15 min; on iOS reminders are local
+  notifications **scheduled ahead** (48 h, cap 60) from the connected Google/Outlook calendars and
+  refreshed on open, foreground, calendar change and setting change (`lib/calendarReminders.ts`);
+  **Apple Calendar is read through EventKit** (`plugins/tauri-plugin-eventkit`, `src/eventkit.rs`,
+  `services/appleCalendarService.ts`): read-only, iOS and macOS, no sign-in, the calendars on the device that count (the Mac side is `src/eventkit_mac.rs`, objc2-event-kit, plus the `personal-information.calendars` entitlement; it feeds the desktop reminder poller too),
+  alongside Google and Outlook (`services/calendarEvents.ts` merges all three). **Which calendars count:** subscribed (sports, TV, holidays) and birthday calendars are off by default, events marked free, all-day, cancelled or declined are skipped; the person's toggles (Settings > Calendars > "Calendars to use", grouped by account) are an explicit override map `apple_calendar_overrides` in app preferences that always wins, so new calendars follow their kind (`eventkit_calendars`, `eventkit_set_calendar_included`; pure rule in `lib/appleCalendars.ts`, mirrored in `eventkit.rs` and Swift `CalendarSelection`). Both readers apply it, and the reminder store carries `excludedCalendarIds` / `includedCalendarIds` so the iOS background task filters the same way. Not tested against a real calendar. The permission is
+  iOS's; "Turn off" only stops Skjald reading. **Background refresh (iOS, narrows the gap, does not
+  close it):** a native `BGAppRefreshTask` (`skjald.vaerksted.ai.refresh`,
+  `tauri-plugin-eventkit/ios/Sources/BackgroundReminderRefresh.swift`) runs with no webview, reads
+  the next 14 days of EventKit via the shared `EventKitReader`, plans with `ReminderPlanner.swift`
+  (a Swift port of `planReminders`: same ids, copy, 48 h horizon, cap 60, limit 20) and adds or
+  cancels `UNUserNotificationCenter` requests under the same bare-id identifiers as the webview
+  scheduler, so they never duplicate. It asks for a run >= 2 h out from itself, when the webview
+  writes the store (`eventkit_set_reminder_config`, payload `buildReminderStorePayload`) and on
+  entering background. **iOS decides if and when it runs** (a few times a day at best; not with Low
+  Power Mode, Background App Refresh off, or after a force-quit) and `EKEventStoreChanged` does not
+  wake a suspended app, so an event added while closed may still wait for the next open. It cannot
+  see Google/Outlook (OAuth lives in the Rust core): the webview store tags ids `eventKitIds` /
+  `otherIds`, and the native task cancels only ids it scheduled or that are EventKit-only, never
+  `otherIds`; the webview scheduler, which sees every source, cancels any stale one. Registration
+  is in `gen/apple/Sources/skjald/main.mm` before `ffi::start_app()` (**10th LOCAL MODIFICATION**,
+  lost if `tauri ios init` regenerates it; the class is found by name like
+  `SkjaldLiveActivityController`); Info.plist has `UIBackgroundModes: fetch` and
+  `BGTaskSchedulerPermittedIdentifiers`. Test the planner with
+  `frontend/scripts/test-reminder-planner.sh`. **Unverified on a device**; to trigger a run, pause the
+  app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
+  _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.refresh"]`; the last result is in
+  `UserDefaults` key `skjald.reminders.lastRefresh`. Writing outcomes back into events is not built. **Record knows its meeting:** events carry a stable `id` (EKEvent
+  `eventIdentifier`; Google/Graph event id), a `source` and, after `mergeDuplicateEvents`, the losers' ids in `alsoIds`.
+  The reminder's `extra` (strings only, the plugin's is `[String: String]`) holds `meetingLink`, `eventId`, `source`,
+  `title`, `start` and `attendees` (JSON array, <= 8 names x 40 chars), built by `buildReminderExtra`
+  (`lib/reminderRecordTarget.ts`) and its Swift twin `ReminderExtra` (`ReminderPlanner.swift`; pinned by both tests).
+  Record (`hooks/useMeetingReminderRecord`, IosShell and the iPad) and the Home Today pill set
+  `nextRecordingTarget`; `useRecordingStart` takes it once: title from the event, `recordingSession.calendarEvent`
+  and `calendarAttendees` (seed the consent list), and `recording_set_calendar_event` tells the core, which writes
+  `meetings.calendar_event_id` / `calendar_source` and `metadata.json` when the take is saved (`api_save_transcript`),
+  exposed as `SessionView.calendarEvent`. Mac banner: the poller passes the link (with attendees) to `show_calendar_reminder`.
+  **Attendees name the speakers:** the other attendees (never the person) are stored as JSON in `meetings.calendar_attendees`
+  (`CalendarEventLink.attendees`, also in `metadata.json`; `recording_set_calendar_event` takes `attendees`) and arrive as
+  `SessionView.calendarEvent.attendees`. The rename dialog on Outcome offers them as one-tap "From the invite" names
+  (`components/session/speakerNames.ts`: names no other speaker has first, "You" never); a tap saves like typing. Only with
+  exactly two speakers (the recording person's `speaker-me` and one unnamed voice) and exactly one other attendee does
+  Outcome ask "Is this {Name}?" (Yes / No, never auto-applied, "No" is remembered on the device). Erasure scrubs the
+  list (`privacy/erasure.rs`; a scrubbed entry is not offered). Older meetings, with no stored list, still fall back to
+  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field.
+  **Cold launch:** the notification plugin drops an action with no JS listener yet and never sent `extra`, so
+  the vendored plugin (`vendor/tauri-plugin-notification-2.3.3`, local patch) now sends `extra` and also stores the last
+  Record tap in `UserDefaults` (`skjald.reminders.pendingAction`), which the webview collects on mount through
+  `eventkit_take_pending_reminder_action`. Unverified on a device. A recurring event's occurrences share one
+  `eventIdentifier`; the session's start time tells them apart. Mac: banner with Record / Not now, template menu-bar icon
+  (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
+  items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
+  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
+  done (the UI is px-based).
+- **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
+  (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
+  the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
+- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `pages/ProcessOnPage.tsx`,
+  a Settings row under Skjald Cloud, behind the same flag). Device is the default and the only
+  mode that runs. The module holds the preference and the client contract (`CloudProcessor`:
+  submit, status, result, delete; the proposed Maskin API is in its header, **not agreed with
+  that team**). `BACKEND_AVAILABLE` is false until a real client exists, and while it is false
+  Cloud cannot be saved and a stored Cloud resolves to Device, so the processing record's
+  `processOn` (what happens, not what was chosen) and the footer promise never claim Cloud
+  when the audio stays here. Choosing Cloud without the plan opens the paywall. Nothing is
+  uploaded by this code: `UnavailableProcessor` refuses everything.
+- **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
+  overlay, and honours legal holds; the receipt never stores the searched name. The app does
+  **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at
+  rest" when the OS is verified to (FileVault on Mac; on iPhone/iPad a passcode is
+  set per LAContext **and** `data_protection.rs` read the `completeUntilFirstUserAuthentication` class back on
+  the app data tree, skipping `models/`; no passcode is a stated `false`: "Set a passcode so iOS can
+  encrypt..."). The class is deliberately not `complete` (recording continues while locked). Backups are
+  unchanged (exclusion would lose data on restore) and app-level encryption (SQLCipher) is evaluated and
+  deferred: see `docs/ENCRYPTION.md`. Not tested on a device (`docs/DEVICE_TESTING.md` section 10).
+  **Voice prints:** naming a voice stores a voice print (a speaker embedding) on the device and
+  `diarization.rs` matches it in later meetings, so speaker names ARE remembered across meetings
+  (the earlier "one meeting, never matched" wording was wrong and is gone). Settings › Privacy › Voices
+  has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
+  `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
+  (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
+  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
+  system-channel cluster, named or not, when the switch is on.
+
+**In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
+sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
+**purchase plumbing only**: there is no Cloud backend (accounts, sync, larger model, word
+metering). **`ENABLE_SKJALD_CLOUD` stays off until one exists** - turning it on sells a plan
+whose features are not there. Off, the webview asks StoreKit for nothing (the plugin's
+`Transaction.updates` listener still starts at launch, harmlessly).
+
+- `tauri-plugin-storekit` (Swift compiled by its `build.rs`, no `packages:` entry, like
+  `tauri-plugin-recording-session`), `src/storekit.rs` (commands `storekit_*`, `storekit-event`,
+  `{ supported: false }` off iOS) and `src/services/storeKit*.ts`. iPhone and iPad only; the Mac
+  DMG has no payment route and uses the dev stand-in under the flag.
+- Entitlement is StoreKit's on-device JWS verification only; nothing is checked server-side. A
+  refund or revocation is seen when StoreKit reports it, i.e. while the app runs.
+- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (a placeholder) and
+  must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
+  placeholders in `components/settings/plan.ts`.
+- **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
+  configuration (LOCAL MODIFICATION 9) supplies a 39 DKK monthly product, and Xcode's Debug >
+  StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
+  use a Sandbox Apple Account (App Store Connect > Users and Access > Sandbox).
+- **Personal Team**: the local `.storekit` route needs no App Store Connect. What we do not
+  know: whether a free Personal Team build can talk to the sandbox or real store on a device.
+  Products only exist once the owner has set them up in App Store Connect, which needs the paid
+  Apple Developer Program, and Apple's capability table lists In-App Purchase as a paid-program
+  capability; not verified on the iPhone SE.
+- **Owner, in App Store Connect**: the Paid Applications agreement (with tax and banking), the
+  app record for `skjald.vaerksted.ai`, a subscription group with the monthly product (id and
+  price as above), its localized name and description, a review screenshot of the paywall, and
+  the privacy policy URL.
+
+**Apple Watch capture (spike, branch `enhance/watch-capture`).** The watch records and queues
+audio and never transcribes (handoff README §7). `gen/apple/SkjaldWatch` is a native SwiftUI
+watchOS target (**LOCAL MODIFICATION 10** in `project.yml`): it records
+AAC (16 kHz, mono, 32 kbps) in one-minute chunks, queues them, and sends each chunk with
+`WCSession.transferFile`. **watchOS has no `AVAssetWriter`/`AVAssetExportSession`**, so the
+watch cannot join chunks; the phone does. `tauri-plugin-watch-capture` receives the chunks,
+joins them into `WatchInbox/<id>.m4a`, and Rust (`watch_capture.rs`) imports the file through
+the ordinary import pipeline, sets `meetings.source = 'watch'`, stores the markers, and only
+then acknowledges (by `transferUserInfo`) so the watch deletes its copy. The watch's id is
+written with the meeting in the same transaction (`meetings.watch_id`, unique; `ImportOrigin`
+in `audio/import.rs`), so a repeat finds its session and only redoes the idempotent steps
+(markers, acknowledgement). A failure before the acknowledgement leaves the file for the next
+launch. Home shows a WATCH tag. **Verified:** iOS
+`cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
+Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
+background recording (nothing keeps the watch app alive with the wrist down yet; the usual
+route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
+"Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
+watchos` (clean environment, unsigned when the outer build is) and copies the result into the
+bundle's `Watch/` folder; device builds only. Verified: the archive contains a WATCHOS
+binary, and a signed IPA carries all three bundles under one team. **Run `xcodegen generate`
+with `APPLE_DEVELOPMENT_TEAM` set**: the extension and watch targets take their team from it
+at generate time (the tauri CLI only writes it into the app target), else signing fails with
+"requires a development team".
+
+**The watch app is not in the first App Store build**: `SKJALD_EMBED_WATCH: "NO"` in `project.yml`
+makes the "Build and embed the watch app" phase a no-op (HealthKit review risk). Set it to `YES` and
+re-run `xcodegen generate` to embed it.
+
+**Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
+Recording follow the prototype (`ContentView.swift`; Ready is driven by the phone's
+`outcomeReady` userInfo, sent by `watch_capture.rs` on `outcome-written` for a watch session).
+`Routing.swift` is the send-now / cloud-direct / queue rule; **direct cloud upload is not
+implemented** (no cloud client; `Routing.directUploadImplemented` is false and it queues).
+`Consent.swift` + `RecordFlow.swift` are the wrist's announce / strict flow: where the region is
+strict the gate shows whatever Announce says, like the phone's `announcementRequired`. "Ask on
+iPhone" sends `consent_request` (needs the phone app running); the webview shows its participant
+card and answers `watch_consent_progress`; the record carries `consentRequestId`/`announcedAtMs`
+so the session gets a consent record naming who agreed. `Launcher.swift`: complication URL
+`skjaldwatch://record`, the Action button `StartRecordingIntent`, and the mirrored reminder's
+Record action (categories `meeting-reminder-call|room`, actions `record|dismiss`, same ids as
+`lib/calendarReminders.ts`). *Complication* (`SkjaldWatchComplication/`, **LOCAL MODIFICATION 11**,
+a dependency of SkjaldWatch): circular, rectangular, inline; next meeting travels through the App
+Group `group.skjald.vaerksted.ai.watch` (unverified on a Personal Team; without it the
+rectangular one just says "Tap to record"). *Phone*: the plugin also carries settings
+(`setContext` -> application context), `status`, `consentProgress`, `notifyOutcomeReady` and a
+Handoff continuation for "Open on iPhone" (`NSUserActivityTypes` in `Info.plist`; the delegate
+method is added at runtime and is **not verified on a device**). Rust commands: `watch_status`,
+`get/set_watch_settings`, `watch_sync_state`, `watch_consent_progress`; events
+`watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
+`frontend/scripts/test-watch-logic.sh`.
+
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
+compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
+`UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
+`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`send_last_requested`, and the core keeps the start/send ones for a minute
+(`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
+App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
+availability-guarded (deployment target stays 16.4). Web: `hooks/useSystemActions.ts`,
+`useWatchConsentRequests.ts`, `useWatchSync.ts` and `components/settings/pages/AppleWatchPage.tsx`
+exist but **must be mounted / registered** (see the branch report).
 
 **App icons.** Two separate defects here, and the second masked the first.
 
@@ -325,7 +595,15 @@ below), `actool` compiled the catalog to nothing and the app shipped with **no i
 all** - iOS drew its blank default. Fixing the setting alone would have shipped the Tauri
 logo; fixing the PNGs alone would have shipped nothing. Both are needed.
 
-Regenerate the real icons with:
+**v5: the icons are now drawn by `frontend/scripts/generate-app-icons.mjs`** (no dependencies;
+opaque colour-type-2 PNGs, so the alpha problem below no longer applies to the iOS set). It
+writes the AppIcon catalog (default + iOS 18 dark and tinted at 1024, and all legacy sizes) and
+the masters in `src-tauri/icons/appearances/`; the desktop set comes from
+`npx tauri icon src-tauri/icons/appearances/desktop-1024.png -o <scratch dir>` with the
+files that already exist in `icons/` copied over (`icon.icns` also becomes `app_icon.icns`).
+The "Light" variant has no iOS slot and is a master only.
+
+The v4 way, kept for reference. Regenerate the real icons with:
 
 ```bash
 cd frontend && npx tauri icon src-tauri/icons/icon_512x512@2x.png --ios-color '#000'
@@ -364,8 +642,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards eight hand-edits.
-- **`gen/apple/project.yml` carries eight LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards ten hand-edits.
+- **`gen/apple/project.yml` carries ten LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -408,6 +686,13 @@ any submission.
      llama`, `EXCLUDED_SOURCE_FILE_NAMES` for the Simulator, and the "Embed llama.framework"
      post-build phase that copies and signs it into the app. The app-side Swift is
      `Sources/skjald/SkjaldLlamaGenerator.swift`.
+  9. **`storeKitConfiguration: Skjald.storekit`** on the app target's `scheme:`, so a run
+     from Xcode buys the Skjald Cloud subscription against Xcode's local fake App Store (see
+     "In-App Purchase (Skjald Cloud)"). The file is `gen/apple/Skjald.storekit` (tracked, not
+     in `sources:`, so it is not bundled). It does not apply to an IPA installed with
+     `devicectl`. XcodeGen was not installed when this was added, so the `scheme:` key is
+     from its docs and unvalidated; if `xcodegen generate` rejects it, set the file by hand
+     under Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of
@@ -730,7 +1015,6 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
 
 **Developer Tools**:
 - Open DevTools: `Cmd+Shift+I` (macOS) or `Ctrl+Shift+I` (Windows)
-- Console Toggle: Built into app UI (console icon)
 - View Rust logs: Check terminal output
 
 ### Audio Pipeline Debugging

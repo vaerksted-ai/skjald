@@ -8,6 +8,7 @@ import { transcriptService } from '@/services/transcriptService';
 import { recordingService } from '@/services/recordingService';
 import { indexedDBService } from '@/services/indexedDBService';
 import { generateDefaultMeetingTitle } from '@/lib/utils';
+import { whenConsentAllows } from '@/lib/recordingSession';
 
 interface TranscriptContextType {
   transcripts: Transcript[];
@@ -109,35 +110,39 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
             // Use a better fallback that matches the backend's naming pattern
             const effectiveTitle = meetingName || generateDefaultMeetingTitle();
 
-            // Initialize meeting metadata in IndexedDB
-            await indexedDBService.saveMeetingMetadata({
-              meetingId,
-              title: effectiveTitle,
-              startTime: Date.now(),
-              lastUpdated: Date.now(),
-              transcriptCount: 0,
-              savedToSQLite: false,
-              folderPath: undefined // Will update shortly
-            });
-
             // Synchronize meeting title to state (fixes tray stop title issue)
             setMeetingTitle(effectiveTitle);
 
-            // Fetch folder path from backend and update metadata
-            // This ensures folder path is persisted even if app crashes
-            try {
-              const { invoke } = await import('@tauri-apps/api/core');
-              const folderPath = await invoke<string>('get_meeting_folder_path');
-              if (folderPath) {
-                const metadata = await indexedDBService.getMeetingMetadata(meetingId);
-                if (metadata) {
-                  metadata.folderPath = folderPath;
-                  await indexedDBService.saveMeetingMetadata(metadata);
+            // Initialize meeting metadata in IndexedDB. Where everyone must agree this waits
+            // until they have: a discarded take leaves no recovery copy behind.
+            const startTime = Date.now();
+            whenConsentAllows(async () => {
+              await indexedDBService.saveMeetingMetadata({
+                meetingId,
+                title: effectiveTitle,
+                startTime,
+                lastUpdated: Date.now(),
+                transcriptCount: 0,
+                savedToSQLite: false,
+                folderPath: undefined // Will update shortly
+              });
+
+              // Fetch folder path from backend and update metadata
+              // This ensures folder path is persisted even if app crashes
+              try {
+                const { invoke } = await import('@tauri-apps/api/core');
+                const folderPath = await invoke<string>('get_meeting_folder_path');
+                if (folderPath) {
+                  const metadata = await indexedDBService.getMeetingMetadata(meetingId);
+                  if (metadata) {
+                    metadata.folderPath = folderPath;
+                    await indexedDBService.saveMeetingMetadata(metadata);
+                  }
                 }
+              } catch (error) {
+                // Non-fatal - will be set on stop if recording completes normally
               }
-            } catch (error) {
-              // Non-fatal - will be set on stop if recording completes normally
-            }
+            });
           } catch (error) {
             console.error('Failed to initialize meeting in IndexedDB:', error);
           }
@@ -148,12 +153,14 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           try {
             if (currentMeetingId) {
               // Update folder path in IndexedDB
-              const metadata = await indexedDBService.getMeetingMetadata(currentMeetingId);
+              whenConsentAllows(async () => {
+                const metadata = await indexedDBService.getMeetingMetadata(currentMeetingId);
 
-              if (metadata && payload.folder_path) {
-                metadata.folderPath = payload.folder_path;
-                await indexedDBService.saveMeetingMetadata(metadata);
-              }
+                if (metadata && payload.folder_path) {
+                  metadata.folderPath = payload.folder_path;
+                  await indexedDBService.saveMeetingMetadata(metadata);
+                }
+              });
             }
           } catch (error) {
             console.error('Failed to update meeting metadata on stop:', error);
@@ -323,9 +330,9 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
           console.log(`✅ MAIN LISTENER: Buffered transcript with sequence_id ${update.sequence_id}. Buffer size: ${transcriptBuffer.size}, Last processed: ${lastProcessedSequence}`);
 
           // Save to IndexedDB (non-blocking)
+          // (Where everyone must agree, after they have.)
           if (currentMeetingId) {
-            indexedDBService.saveTranscript(currentMeetingId, update)
-              .catch(err => console.warn('IndexedDB save failed:', err));
+            whenConsentAllows(() => indexedDBService.saveTranscript(currentMeetingId, update));
           }
 
           // Clear any existing timer and set a new one

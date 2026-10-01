@@ -130,6 +130,30 @@ fn finalize_recording_start() {
 
 // Global recording manager and transcription task to keep them alive during recording
 static RECORDING_MANAGER: Mutex<Option<RecordingManager>> = Mutex::new(None);
+
+/// Set by `recording_arm_persistence_hold`, consumed (cleared) by the very next
+/// start attempt whether or not it succeeds, so a hold can never leak into a
+/// recording the frontend did not ask it for.
+static PERSISTENCE_HOLD_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// Emitted once if audio held for consent reaches its memory cap and is dropped.
+/// The frontend should end the take (discard).
+pub const HOLD_OVERFLOW_EVENT: &str = "recording-persistence-hold-overflow";
+
+/// Applies an armed hold to a fresh manager (before `start_recording`).
+fn apply_persistence_hold<R: Runtime>(app: &AppHandle<R>, manager: &mut RecordingManager, armed: bool) {
+    if !armed {
+        return;
+    }
+    let app = app.clone();
+    manager.set_persistence_hold(Arc::new(move || {
+        let _ = app.emit(
+            HOLD_OVERFLOW_EVENT,
+            serde_json::json!({ "capSeconds": super::persistence_gate::HOLD_CAP_SECONDS }),
+        );
+    }));
+    info!("Recording will be held in memory until consent is confirmed");
+}
 static TRANSCRIPTION_TASK: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 // Listener ID for proper cleanup - prevents microphone from staying active after recording stops
@@ -397,6 +421,11 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     meeting_name: Option<String>,
     platform: Option<crate::meeting_detector::MeetingPlatform>,
 ) -> Result<(), String> {
+    let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
+    if !IS_RECORDING.load(Ordering::SeqCst) {
+        super::recording_extras::reset();
+        crate::recording_health::reset_recording_language();
+    }
     info!(
         "Starting recording with default devices, meeting: {:?}, platform: {:?}",
         meeting_name,
@@ -500,6 +529,7 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     manager.set_meeting_name(Some(effective_meeting_name));
     manager.set_platform(platform.map(|p| p.as_slug().to_string()));
     manager.set_app_data_dir(app.path().app_data_dir().ok());
+    apply_persistence_hold(&app, &mut manager, hold_armed);
 
     // Set up error callback
     let app_for_error = app.clone();
@@ -587,6 +617,11 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     system_device_name: Option<String>,
     meeting_name: Option<String>,
 ) -> Result<(), String> {
+    let hold_armed = PERSISTENCE_HOLD_ARMED.swap(false, Ordering::SeqCst);
+    if !IS_RECORDING.load(Ordering::SeqCst) {
+        super::recording_extras::reset();
+        crate::recording_health::reset_recording_language();
+    }
     info!(
         "Starting recording with specific devices: mic={:?}, system={:?}, meeting={:?}",
         mic_device_name, system_device_name, meeting_name
@@ -686,6 +721,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     });
     manager.set_meeting_name(Some(effective_meeting_name));
     manager.set_app_data_dir(app.path().app_data_dir().ok());
+
+    apply_persistence_hold(&app, &mut manager, hold_armed);
 
     // Set up error callback
     let app_for_error = app.clone();
@@ -910,6 +947,7 @@ pub async fn stop_recording<R: Runtime>(
                             warn!("⏱️ Transcription worker did not stop 30s after skipping, abandoning it");
                             task_handle.abort();
                         }
+                        crate::record_flow::failure::record_drain_stalled();
                         let _ = app.emit(
                             "transcription-drain-stalled",
                             serde_json::json!({
@@ -1457,6 +1495,121 @@ pub async fn get_recording_meeting_name() -> Result<Option<String>, String> {
     } else {
         Ok(None)
     }
+}
+
+// ============================================================================
+// CONSENT HOLD ("Nothing is persisted until they agree")
+// ============================================================================
+
+/// Arms a hold for the NEXT start of a recording: until the hold is released the
+/// mixed audio stays in memory (capped at 10 minutes) and no audio checkpoint or
+/// transient sink file is written. `false` disarms. Consumed by the next start
+/// whether or not it succeeds.
+#[tauri::command]
+pub async fn recording_arm_persistence_hold(armed: bool) -> Result<(), String> {
+    PERSISTENCE_HOLD_ARMED.store(armed, Ordering::SeqCst);
+    Ok(())
+}
+
+fn hold_status_json(status: Option<super::persistence_gate::HoldStatus>) -> serde_json::Value {
+    let status = status.unwrap_or(super::persistence_gate::HoldStatus {
+        held: false,
+        state: super::persistence_gate::HoldState::Released,
+        buffered_seconds: 0.0,
+        cap_seconds: super::persistence_gate::HOLD_CAP_SECONDS,
+    });
+    serde_json::to_value(status).unwrap_or(serde_json::Value::Null)
+}
+
+/// `{ held, state: "held"|"released"|"discarded"|"overflowed", bufferedSeconds, capSeconds }`.
+/// A recording without a hold reports `held: false, state: "released"`.
+#[tauri::command]
+pub async fn recording_persistence_state() -> serde_json::Value {
+    let hold = RECORDING_MANAGER.lock().unwrap().as_ref().and_then(|m| m.hold_handle());
+    match hold {
+        Some(hold) => hold_status_json(Some(hold.status().await)),
+        None => hold_status_json(None),
+    }
+}
+
+/// Consent given: writes what was held (oldest first) and carries on normally.
+/// Returns the seconds of audio flushed. A no-op for a recording without a hold.
+#[tauri::command]
+pub async fn recording_release_persistence_hold() -> Result<f64, String> {
+    let (hold, saver) = {
+        let guard = RECORDING_MANAGER.lock().unwrap();
+        let manager = guard.as_ref().ok_or("No recording in progress")?;
+        (manager.hold_handle(), manager.incremental_saver())
+    };
+    let Some(hold) = hold else { return Ok(0.0) };
+    let seconds = hold.status().await.buffered_seconds;
+    let flushed = match saver {
+        Some(saver) => hold.release_into(&saver).await,
+        None => hold.release_into(&tokio::sync::Mutex::new(super::persistence_gate::NoSink)).await,
+    };
+    if let Some(manager) = RECORDING_MANAGER.lock().unwrap().as_mut() {
+        manager.start_pending_transient_writers();
+    }
+    super::recording_extras::flush(
+        RECORDING_MANAGER.lock().unwrap().as_ref().and_then(|m| m.get_meeting_folder()),
+    );
+    flushed.map_err(|e| format!("Some held audio could not be saved: {e}"))?;
+    Ok(seconds)
+}
+
+/// The take is thrown away: drops the held audio and transcript text, and drops
+/// everything captured from here on. Does not stop the recording - end it with
+/// `stop_recording` afterwards, which then saves nothing.
+#[tauri::command]
+pub async fn recording_discard_held() -> Result<(), String> {
+    let hold = {
+        let guard = RECORDING_MANAGER.lock().unwrap();
+        guard.as_ref().and_then(|m| m.hold_handle())
+    };
+    if let Some(hold) = hold {
+        hold.discard().await;
+        super::recording_extras::discard();
+        if let Some(manager) = RECORDING_MANAGER.lock().unwrap().as_mut() {
+            manager.discard_held_side_data();
+        }
+    }
+    Ok(())
+}
+
+// ============================================================================
+// MARKERS AND NOTES (journaled the moment they are made)
+// ============================================================================
+
+/// The meeting folder to journal into: None while the take is held for consent
+/// (nothing may reach disk until they agree) or before the folder exists.
+async fn journal_folder() -> Result<Option<std::path::PathBuf>, String> {
+    let (folder, hold) = {
+        let guard = RECORDING_MANAGER.lock().unwrap();
+        let manager = guard.as_ref().ok_or("No recording in progress")?;
+        (manager.get_meeting_folder(), manager.hold_handle())
+    };
+    if let Some(hold) = hold {
+        if hold.status().await.held {
+            return Ok(None);
+        }
+    }
+    Ok(folder)
+}
+
+/// A marker at `t` seconds into the active recording, kept at once.
+#[tauri::command]
+pub async fn recording_add_marker(t: f64) -> Result<(), String> {
+    let folder = journal_folder().await?;
+    super::recording_extras::record(folder, |j| j.add_marker(t));
+    Ok(())
+}
+
+/// A typed note at `t` seconds into the active recording, kept at once.
+#[tauri::command]
+pub async fn recording_add_note(t: f64, text: String) -> Result<(), String> {
+    let folder = journal_folder().await?;
+    super::recording_extras::record(folder, |j| j.add_note(t, &text));
+    Ok(())
 }
 
 // ============================================================================

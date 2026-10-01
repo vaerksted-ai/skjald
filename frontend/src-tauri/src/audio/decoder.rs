@@ -20,7 +20,9 @@ use super::audio_processing::{audio_to_mono, resample, resample_audio};
 use super::ffmpeg::find_ffmpeg_path;
 
 /// Extensions requiring ffmpeg pre-conversion (Symphonia lacks these demuxers/codecs)
-const FFMPEG_ONLY_EXTENSIONS: &[&str] = &["mkv", "webm", "wma"];
+const FFMPEG_ONLY_EXTENSIONS: &[&str] = &[
+    "mkv", "webm", "wma", "caf", "aiff", "aif", "opus", "amr", "3ga", "oga",
+];
 
 /// Progress callback for long-running operations
 /// Returns current progress (0-100) and a message
@@ -393,10 +395,133 @@ pub fn decode_audio_file(path: &Path) -> Result<DecodedAudio> {
     decode_audio_file_with_progress(path, None)
 }
 
+/// Open an audio file as a Symphonia media source.
+///
+/// Some MP4/M4A files carry a few stray bytes after the last top-level atom.
+/// Symphonia reads them as the start of another atom, hits EOF mid-header and
+/// fails the whole probe with "end of stream". For ISO-BMFF files we walk the
+/// top-level atoms and, when fewer than 8 bytes trail the last complete one,
+/// hide them from the demuxer.
+pub(crate) fn open_media_source(path: &Path) -> Result<Box<dyn symphonia::core::io::MediaSource>> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    struct Limited {
+        file: std::fs::File,
+        len: u64,
+    }
+    impl Read for Limited {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let pos = self.file.stream_position()?;
+            let remaining = self.len.saturating_sub(pos) as usize;
+            let n = buf.len().min(remaining);
+            if n == 0 {
+                return Ok(0);
+            }
+            self.file.read(&mut buf[..n])
+        }
+    }
+    impl Seek for Limited {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            match pos {
+                SeekFrom::End(off) => {
+                    let target = (self.len as i64 + off).max(0) as u64;
+                    self.file.seek(SeekFrom::Start(target))
+                }
+                other => self.file.seek(other),
+            }
+        }
+    }
+    impl symphonia::core::io::MediaSource for Limited {
+        fn is_seekable(&self) -> bool {
+            true
+        }
+        fn byte_len(&self) -> Option<u64> {
+            Some(self.len)
+        }
+    }
+
+    let mut file = std::fs::File::open(path)
+        .map_err(|e| anyhow!("Failed to open audio file '{}': {}", path.display(), e))?;
+    let file_len = file.metadata()?.len();
+
+    // Walk top-level atoms; any failure here just means "use the file as is".
+    let mut pos = 0u64;
+    let mut is_isobmff = false;
+    let mut header = [0u8; 16];
+    while pos + 8 <= file_len {
+        if file.seek(SeekFrom::Start(pos)).is_err() || file.read_exact(&mut header[..8]).is_err() {
+            break;
+        }
+        let mut size = u32::from_be_bytes([header[0], header[1], header[2], header[3]]) as u64;
+        if pos == 0 {
+            is_isobmff = &header[4..8] == b"ftyp";
+            if !is_isobmff {
+                break;
+            }
+        }
+        if size == 1 {
+            if file.read_exact(&mut header[8..16]).is_err() {
+                break;
+            }
+            size = u64::from_be_bytes(header[8..16].try_into().unwrap());
+        } else if size == 0 {
+            // Atom extends to end of file.
+            pos = file_len;
+            break;
+        }
+        if size < 8 || pos + size > file_len {
+            // Malformed or truncated atom: leave it to Symphonia.
+            pos = file_len;
+            break;
+        }
+        pos += size;
+    }
+
+    let trailing = file_len.saturating_sub(pos);
+    file.seek(SeekFrom::Start(0))?;
+    if is_isobmff && trailing > 0 && trailing < 8 {
+        warn!(
+            "Ignoring {} stray trailing byte(s) after the last atom in '{}'",
+            trailing,
+            path.display()
+        );
+        return Ok(Box::new(Limited { file, len: pos }));
+    }
+    Ok(Box::new(file))
+}
+
 /// Decode an audio file with optional progress callback
 pub fn decode_audio_file_with_progress(
     path: &Path,
     progress_callback: Option<ProgressCallback>,
+) -> Result<DecodedAudio> {
+    let force_ffmpeg = needs_ffmpeg_conversion(path);
+    match decode_audio_file_inner(path, progress_callback.as_ref(), force_ffmpeg) {
+        // Symphonia could not open or decode the file (e.g. Opus in Ogg, AMR,
+        // exotic codecs inside an m4a): give ffmpeg a chance before failing.
+        Err(e) if !force_ffmpeg && is_symphonia_unsupported(&e) && find_ffmpeg_path().is_some() => {
+            warn!(
+                "Symphonia could not decode '{}' ({}); retrying through ffmpeg",
+                path.display(),
+                e
+            );
+            decode_audio_file_inner(path, progress_callback.as_ref(), true)
+        }
+        other => other,
+    }
+}
+
+fn is_symphonia_unsupported(e: &anyhow::Error) -> bool {
+    let msg = e.to_string();
+    msg.contains("Failed to probe audio format")
+        || msg.contains("Failed to create decoder")
+        || msg.contains("No audio track found")
+}
+
+fn decode_audio_file_inner(
+    path: &Path,
+    progress_callback: Option<&ProgressCallback>,
+    force_ffmpeg: bool,
 ) -> Result<DecodedAudio> {
     info!("Decoding audio file: {}", path.display());
 
@@ -406,14 +531,14 @@ pub fn decode_audio_file_with_progress(
     // The _temp_wav_guard keeps the temp file alive until decoding completes,
     // then auto-deletes it when dropped (even on error/panic).
     let (_temp_wav_guard, decode_path): (Option<tempfile::TempPath>, Cow<'_, Path>) =
-        if needs_ffmpeg_conversion(path) {
+        if force_ffmpeg {
             info!(
                 "Format requires ffmpeg pre-conversion: .{}",
                 path.extension()
                     .and_then(|e| e.to_str())
                     .unwrap_or("unknown")
             );
-            let temp_path = convert_to_wav_with_ffmpeg(path, progress_callback.as_ref())?;
+            let temp_path = convert_to_wav_with_ffmpeg(path, progress_callback)?;
             let wav_path = temp_path.to_path_buf();
             (Some(temp_path), Cow::Owned(wav_path))
         } else {
@@ -421,10 +546,9 @@ pub fn decode_audio_file_with_progress(
         };
 
     // Open the file (use decode_path which may be the temp WAV)
-    let file = std::fs::File::open(decode_path.as_ref())
-        .map_err(|e| anyhow!("Failed to open audio file '{}': {}", decode_path.display(), e))?;
+    let source = open_media_source(decode_path.as_ref())?;
 
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(source, Default::default());
 
     // Set up format hint based on file extension
     let mut hint = Hint::new();

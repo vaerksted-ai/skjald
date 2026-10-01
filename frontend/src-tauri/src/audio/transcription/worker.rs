@@ -2,6 +2,7 @@
 //
 // Parallel transcription worker pool and chunk processing logic.
 
+use super::confidence::{self, LineConfidence};
 use super::engine::TranscriptionEngine;
 use super::provider::TranscriptionError;
 use crate::audio::AudioChunk;
@@ -189,7 +190,13 @@ pub struct TranscriptUpdate {
     pub sequence_id: u64,
     pub chunk_start_time: f64, // Legacy field, kept for compatibility
     pub is_partial: bool,
-    pub confidence: f32,
+    /// 0..1 from the engine's own word probabilities; null when the engine gave none.
+    pub confidence: Option<f32>,
+    /// The word the engine was least sure of, and where it stands in `text`
+    /// (Unicode scalar offsets, end exclusive).
+    pub uncertain_word: Option<String>,
+    pub uncertain_start: Option<u32>,
+    pub uncertain_end: Option<u32>,
     // NEW: Recording-relative timestamps for playback sync
     pub audio_start_time: f64, // Seconds from recording start (e.g., 125.3)
     pub audio_end_time: f64,   // Seconds from recording start (e.g., 128.6)
@@ -208,17 +215,21 @@ pub fn start_transcription_task<R: Runtime>(
         info!("🚀 Starting optimized parallel transcription task - guaranteeing zero chunk loss");
 
         TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+        confidence::live_reset();
         DRAIN_STARTED.store(false, Ordering::SeqCst);
         CHUNKS_SKIPPED.store(0, Ordering::SeqCst);
         FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
         CHUNKS_QUEUED.store(0, Ordering::SeqCst);
         CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
+        // A new session: forget why the previous one stopped early.
+        crate::record_flow::failure::reset();
 
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
             Ok(engine) => engine,
             Err(e) => {
                 error!("Failed to initialize transcription engine: {}", e);
+                crate::record_flow::failure::record_engine_unavailable(&e.to_string());
                 let _ = app.emit("transcription-error", serde_json::json!({
                     "error": e,
                     "userMessage": "Recording failed: Unable to initialize speech recognition. Please check your model settings.",
@@ -406,9 +417,9 @@ pub fn start_transcription_task<R: Runtime>(
                             }
 
                             match outcome {
-                                Ok((transcript, confidence_opt, is_partial)) => {
-                                    let confidence_str = match confidence_opt {
-                                        Some(c) => format!("{:.2}", c),
+                                Ok((transcript, line_confidence, is_partial)) => {
+                                    let confidence_str = match &line_confidence {
+                                        Some(c) => format!("{:.2}", c.confidence),
                                         None => "N/A".to_string(),
                                     };
 
@@ -451,6 +462,12 @@ pub fn start_transcription_task<R: Runtime>(
 
                                         // Emit transcript update with NEW recording-relative timestamps
 
+                                        // What the engine knew about this line, for the save at Stop.
+                                        if let Some(known) = &line_confidence {
+                                            confidence::live_record(audio_start_time, known);
+                                        }
+                                        let uncertain = line_confidence.as_ref().and_then(|c| c.uncertain.as_ref());
+
                                         let update = TranscriptUpdate {
                                             text: transcript,
                                             timestamp: format_current_timestamp(), // Wall-clock for reference
@@ -458,7 +475,11 @@ pub fn start_transcription_task<R: Runtime>(
                                             sequence_id,
                                             chunk_start_time: chunk_timestamp, // Legacy compatibility
                                             is_partial,
-                                            confidence: confidence_opt.unwrap_or(0.85), // Default for providers without confidence
+                                            // Real model output or nothing: no default is invented
+                                            confidence: line_confidence.as_ref().map(|c| c.confidence),
+                                            uncertain_word: uncertain.map(|w| w.text.clone()),
+                                            uncertain_start: uncertain.map(|w| w.start as u32),
+                                            uncertain_end: uncertain.map(|w| w.end as u32),
                                             // NEW: Recording-relative timestamps for sync
                                             audio_start_time,
                                             audio_end_time,
@@ -669,6 +690,8 @@ pub fn start_transcription_task<R: Runtime>(
                     MAX_VERIFICATION_ATTEMPTS, final_queued, final_completed
                 );
 
+                crate::record_flow::failure::record_chunk_loss((final_queued - final_completed) as u64);
+
                 // Emit critical error event
                 let _ = app.emit(
                     "transcript-chunk-loss-detected",
@@ -688,14 +711,14 @@ pub fn start_transcription_task<R: Runtime>(
 }
 
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)
-/// Returns: (text, confidence Option, is_partial)
+/// Returns: (text, line confidence Option, is_partial)
 async fn transcribe_chunk_with_provider<R: Runtime>(
     engine: &TranscriptionEngine,
     chunk: AudioChunk,
     app: &AppHandle<R>,
     initial_prompt: Option<String>,
     abort: Arc<AtomicBool>,
-) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
+) -> std::result::Result<(String, Option<LineConfidence>, bool), TranscriptionError> {
     // Convert to 16kHz mono for transcription
     let transcription_data = if chunk.sample_rate != 16000 {
         crate::audio::audio_processing::resample_audio(&chunk.data, chunk.sample_rate, 16000)
@@ -732,10 +755,10 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     match engine {
         TranscriptionEngine::Whisper(whisper_engine) => {
             // Get language preference from global state
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match whisper_engine
-                .transcribe_audio_with_confidence_abortable(
+                .transcribe_audio_scored_abortable(
                     speech_samples,
                     language,
                     initial_prompt,
@@ -743,18 +766,21 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                 )
                 .await
             {
-                Ok((text, confidence, is_partial)) => {
-                    let cleaned_text = text.trim().to_string();
+                Ok(scored) => {
+                    let cleaned_text = scored.text.trim().to_string();
                     if cleaned_text.is_empty() {
-                        return Ok((String::new(), Some(confidence), is_partial));
+                        return Ok((String::new(), scored.confidence, scored.is_partial));
                     }
 
                     info!(
-                        "Whisper transcription complete for chunk {}: '{}' (confidence: {:.2}, partial: {})",
-                        chunk.chunk_id, cleaned_text, confidence, is_partial
+                        "Whisper transcription complete for chunk {}: '{}' (confidence: {}, partial: {})",
+                        chunk.chunk_id,
+                        cleaned_text,
+                        scored.confidence.as_ref().map_or("N/A".to_string(), |c| format!("{:.2}", c.confidence)),
+                        scored.is_partial
                     );
 
-                    Ok((cleaned_text, Some(confidence), is_partial))
+                    Ok((cleaned_text, scored.confidence, scored.is_partial))
                 }
                 Err(e) => {
                     error!(
@@ -763,6 +789,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -787,8 +814,8 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                 });
             }
 
-            match parakeet_engine.transcribe_audio(speech_samples).await {
-                Ok(text) => {
+            match parakeet_engine.transcribe_audio_scored(speech_samples).await {
+                Ok((text, confidence)) => {
                     let cleaned_text = text.trim().to_string();
                     if cleaned_text.is_empty() {
                         return Ok((String::new(), None, false));
@@ -799,8 +826,8 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         chunk.chunk_id, cleaned_text
                     );
 
-                    // Parakeet doesn't provide confidence or partial results
-                    Ok((cleaned_text, None, false))
+                    // Parakeet gives no partial results
+                    Ok((cleaned_text, confidence, false))
                 }
                 Err(e) => {
                     error!(
@@ -809,6 +836,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -825,13 +853,13 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
         }
         TranscriptionEngine::Provider(provider) => {
             // NEW: Trait-based provider (clean, unified interface)
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match provider.transcribe(speech_samples, language).await {
                 Ok(result) => {
                     let cleaned_text = result.text.trim().to_string();
                     if cleaned_text.is_empty() {
-                        return Ok((String::new(), result.confidence, result.is_partial));
+                        return Ok((String::new(), result.line_confidence, result.is_partial));
                     }
 
                     let confidence_str = match result.confidence {
@@ -848,7 +876,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         result.is_partial
                     );
 
-                    Ok((cleaned_text, result.confidence, result.is_partial))
+                    Ok((cleaned_text, result.line_confidence, result.is_partial))
                 }
                 Err(e) => {
                     error!(
@@ -858,6 +886,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         e
                     );
 
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({

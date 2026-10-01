@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This application needs access to your microphone to record meeting audio.</string>
     <key>NSScreenCaptureUsageDescription</key>
@@ -18,10 +22,25 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <!-- Background App Refresh: the BGAppRefreshTask that keeps meeting reminders current
+             (tauri-plugin-eventkit BackgroundReminderRefresh.swift; registered in main.mm). -->
+        <string>fetch</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>skjald.vaerksted.ai.refresh</string>
     </array>
     <!-- iOS 17+: the recording Live Activity (lock screen / Dynamic Island timer + Stop). -->
     <key>NSSupportsLiveActivities</key>
     <true/>
+    <!--
+      Handoff from the Apple Watch: "Open on iPhone" on the watch's Ready screen offers this
+      activity; tauri-plugin-watch-capture continues it and opens the session.
+    -->
+    <key>NSUserActivityTypes</key>
+    <array>
+        <string>skjald.vaerksted.ai.open-session</string>
+    </array>
     <!--
       Microsoft Calendar's OAuth callback scheme for ASWebAuthenticationSession (see
       calendar/microsoft_commands.rs and plugins/tauri-plugin-web-auth). Not strictly
@@ -37,6 +56,70 @@
       multi-tenant) - see calendar/oauth.rs's `ios_client_id`/`ios_callback_scheme` and
       frontend/src-tauri/ios-secrets.env for where that actually lives.
     -->
+    <key>CFBundleDisplayName</key>
+    <string>Skjald</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <!--
+      Send a file to Skjald: "Open in" / Share > Skjald from Voice Memos, Files, WhatsApp and
+      Messages voice notes, Zoom recordings (iOS), and Open With / drop on the Dock icon (Mac).
+      No app extension, so it needs no App Group and works on a free Personal Team. Rank
+      Alternate: Skjald is offered, never made the default for a type. Not opened in place:
+      iOS hands over a copy in the app's own Inbox, so no security-scoped access is needed.
+      The core receives it as RunEvent::Opened (src/import_inbox.rs). Keep the types in step
+      with AUDIO_EXTENSIONS / TRANSCRIPT_EXTENSIONS; .srt and .vtt have no system type, so
+      only plain text transcripts (.txt) are offered.
+    -->
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <false/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio recording</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.audio</string>
+                <string>public.mpeg-4-audio</string>
+                <string>com.apple.m4a-audio</string>
+                <string>public.mp3</string>
+                <string>com.microsoft.waveform-audio</string>
+                <string>com.apple.coreaudio-format</string>
+                <string>public.aac-audio</string>
+                <string>public.aiff-audio</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Video recording</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.movie</string>
+                <string>public.mpeg-4</string>
+                <string>com.apple.quicktime-movie</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Text transcript</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

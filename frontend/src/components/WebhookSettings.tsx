@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
-import { useIsIOSPhone } from '@/hooks/usePlatform';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
@@ -21,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from './ui/dropdown-menu';
-import { MoreVertical, Plus, RefreshCw, Send, Trash2, Pencil, History, Copy } from 'lucide-react';
+import { MoreVertical, RefreshCw, Send, Trash2, Pencil, History, Copy } from 'lucide-react';
 import {
   webhookService,
   Webhook,
@@ -29,7 +27,8 @@ import {
   WebhookPayloadMode,
   WEBHOOK_EVENT_TYPES,
 } from '@/services/webhookService';
-import { confirmAction } from '@/lib/confirmAction';
+import { ConfirmDialog } from './settings/ConfirmDialog';
+import { ButtonRow, SettingsCard, SettingsRow } from './settings/rows';
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   'transcription.completed': 'Transcription completed',
@@ -62,8 +61,15 @@ const emptyForm: WebhookFormState = {
   payloadMode: 'metadata_only',
 };
 
+type Confirming = { kind: 'delete' | 'regenerate'; webhook: Webhook };
+
+/**
+ * The raw webhooks (Settings > Connections > Webhooks and local API > Developer): every webhook
+ * with its event types and payload mode, a test ping, the delivery history, and the signing
+ * secret. Destinations (the ones Share sends to) are the same webhooks, shown by name on the
+ * page above.
+ */
 export function WebhookSettings() {
-  const isIOSPhone = useIsIOSPhone();
   const [webhooks, setWebhooks] = useState<Webhook[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -71,6 +77,7 @@ export function WebhookSettings() {
   const [form, setForm] = useState<WebhookFormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [historyWebhook, setHistoryWebhook] = useState<Webhook | null>(null);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
 
   const loadWebhooks = useCallback(async () => {
     try {
@@ -155,7 +162,6 @@ export function WebhookSettings() {
   };
 
   const handleDelete = async (webhook: Webhook) => {
-    if (!(await confirmAction(`Delete webhook for ${webhook.url}? This cannot be undone.`, { okLabel: 'Delete' }))) return;
     try {
       await webhookService.deleteWebhook(webhook.id);
       toast.success('Webhook deleted');
@@ -178,13 +184,6 @@ export function WebhookSettings() {
   };
 
   const handleRegenerateSecret = async (webhook: Webhook) => {
-    if (
-      !(await confirmAction(
-        'Regenerate the signing secret for this webhook? Any existing integration using the old secret will need to be updated.',
-        { okLabel: 'Regenerate' }
-      ))
-    )
-      return;
     try {
       const newSecret = await webhookService.regenerateSecret(webhook.id);
       toast.success('Secret regenerated', {
@@ -220,103 +219,96 @@ export function WebhookSettings() {
   };
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex items-center justify-between">
-        <p className="text-xs text-muted-foreground">
-          Get notified when Skjald events happen, like a finished transcription.
-        </p>
-        <Button type="button" size="sm" onClick={openCreateForm}>
-          <Plus className="h-4 w-4" />
-          Add webhook
-        </Button>
-      </div>
-
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Loading webhooks...</p>
-      ) : webhooks.length === 0 ? (
-        <p
-          className={cn(
-            'text-sm text-muted-foreground border border-dashed border-border p-4 text-center',
-            isIOSPhone ? 'rounded-2xl' : 'rounded-md'
-          )}
-        >
-          No webhooks configured yet.
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {webhooks.map((webhook) => (
-            <div
-              key={webhook.id}
-              className={cn(
-                'border-border',
-                isIOSPhone ? 'rounded-2xl border bg-muted/40 p-4' : 'border rounded-md p-3'
-              )}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <span className="text-sm font-medium text-foreground break-all">{webhook.url}</span>
-                  {webhook.description && (
-                    <p className="text-xs text-muted-foreground mt-0.5">{webhook.description}</p>
-                  )}
-                  <div className="flex items-center gap-1 flex-wrap mt-1.5">
-                    {parseEventTypes(webhook.event_types).map((eventType) => (
-                      <span
-                        key={eventType}
-                        className="inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
-                      >
-                        {formatEventType(eventType)}
-                      </span>
-                    ))}
-                    {webhook.payload_mode === 'full_content' && (
-                      <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-                        Full content
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <Switch
-                    checked={webhook.enabled}
-                    onCheckedChange={(checked) => handleToggle(webhook, checked)}
-                  />
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon">
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => openEditForm(webhook)}>
-                        <Pencil className="h-4 w-4" /> Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleSendTestPing(webhook)}>
-                        <Send className="h-4 w-4" /> Send test ping
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setHistoryWebhook(webhook)}>
-                        <History className="h-4 w-4" /> Delivery history
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => copySecret(webhook.secret)}>
-                        <Copy className="h-4 w-4" /> Copy secret
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => handleRegenerateSecret(webhook)}>
-                        <RefreshCw className="h-4 w-4" /> Regenerate secret
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => handleDelete(webhook)}
-                        className="text-red-600 focus:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" /> Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
+    <>
+      <SettingsCard
+        title="Webhooks"
+        description="Get notified when Skjald events happen, like a finished transcription."
+      >
+        {loading && <SettingsRow description="Loading webhooks…" />}
+        {!loading && webhooks.length === 0 && <SettingsRow description="No webhooks configured yet." />}
+        {webhooks.map((webhook) => (
+          <SettingsRow
+            key={webhook.id}
+            title={<span className="break-all">{webhook.url}</span>}
+            description={webhook.description ?? undefined}
+            control={
+              <div className="flex shrink-0 items-center gap-2">
+                <Switch
+                  size="md"
+                  aria-label={`${webhook.url} enabled`}
+                  checked={webhook.enabled}
+                  onCheckedChange={(checked) => handleToggle(webhook, checked)}
+                />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="ghost" size="icon" aria-label="More" className="h-11 w-11">
+                      <MoreVertical className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => openEditForm(webhook)}>
+                      <Pencil className="h-4 w-4" /> Edit
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleSendTestPing(webhook)}>
+                      <Send className="h-4 w-4" /> Send test ping
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setHistoryWebhook(webhook)}>
+                      <History className="h-4 w-4" /> Delivery history
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => copySecret(webhook.secret)}>
+                      <Copy className="h-4 w-4" /> Copy secret
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setConfirming({ kind: 'regenerate', webhook })}>
+                      <RefreshCw className="h-4 w-4" /> Regenerate secret
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setConfirming({ kind: 'delete', webhook })}
+                      className="text-signal focus:text-signal"
+                    >
+                      <Trash2 className="h-4 w-4" /> Delete
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
+            }
+          >
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {parseEventTypes(webhook.event_types).map((eventType) => (
+                <span
+                  key={eventType}
+                  className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[12px] font-medium text-accent"
+                >
+                  {formatEventType(eventType)}
+                </span>
+              ))}
+              {webhook.payload_mode === 'full_content' && (
+                <span className="inline-flex items-center rounded-full bg-signal/10 px-2 py-0.5 text-[12px] font-medium text-signal">
+                  Full content
+                </span>
+              )}
             </div>
-          ))}
-        </div>
-      )}
+          </SettingsRow>
+        ))}
+        <ButtonRow title="Add webhook" actionLabel="Add" onAction={openCreateForm} />
+      </SettingsCard>
+
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => !open && setConfirming(null)}
+        title={confirming?.kind === 'delete' ? 'Delete this webhook?' : 'Regenerate the signing secret?'}
+        body={
+          confirming?.kind === 'delete'
+            ? `${confirming.webhook.url} stops receiving events. This cannot be undone.`
+            : 'Any existing integration using the old secret will need to be updated.'
+        }
+        confirmLabel={confirming?.kind === 'delete' ? 'Delete' : 'Regenerate'}
+        onConfirm={() => {
+          if (!confirming) return;
+          if (confirming.kind === 'delete') handleDelete(confirming.webhook);
+          else handleRegenerateSecret(confirming.webhook);
+        }}
+      />
 
       {/* Add/Edit Dialog */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
@@ -354,10 +346,10 @@ export function WebhookSettings() {
               <Label className="block mb-1">Events</Label>
               <div className="space-y-1.5">
                 {WEBHOOK_EVENT_TYPES.map((eventType) => (
-                  <label key={eventType} className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <label key={eventType} className="flex min-h-11 items-center gap-2 text-sm text-muted-foreground">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-input text-blue-600 focus:ring-blue-500"
+                      className="h-4 w-4 accent-accent"
                       checked={form.eventTypes.includes(eventType)}
                       onChange={() => toggleEventType(eventType)}
                     />
@@ -374,7 +366,7 @@ export function WebhookSettings() {
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 accent-accent"
                     checked={form.payloadMode === 'metadata_only'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'metadata_only' }))}
                   />
@@ -389,13 +381,13 @@ export function WebhookSettings() {
                   <input
                     type="radio"
                     name="payloadMode"
-                    className="mt-0.5 h-4 w-4 border-input text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 accent-accent"
                     checked={form.payloadMode === 'full_content'}
                     onChange={() => setForm((prev) => ({ ...prev, payloadMode: 'full_content' }))}
                   />
                   <span>
                     <span className="block font-medium">Full content</span>
-                    <span className="block text-xs text-amber-600">
+                    <span className="block text-xs font-medium text-accent">
                       Full content sends your meeting transcript text to this external URL over
                       the internet. Only enable this for endpoints you trust.
                     </span>
@@ -420,16 +412,16 @@ export function WebhookSettings() {
       {historyWebhook && (
         <WebhookDeliveryHistory webhook={historyWebhook} onClose={() => setHistoryWebhook(null)} />
       )}
-    </div>
+    </>
   );
 }
 
 function statusBadgeClass(status: WebhookDelivery['status']): string {
   switch (status) {
     case 'success':
-      return 'bg-green-50 text-green-700';
+      return 'bg-accent-soft text-accent';
     case 'failed':
-      return 'bg-red-50 text-red-700';
+      return 'bg-signal/10 text-signal';
     default:
       return 'bg-muted text-muted-foreground';
   }

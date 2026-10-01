@@ -21,6 +21,16 @@ use tokio::fs;
 use tokio::io::AsyncWriteExt;
 use crate::config::WHISPER_MODEL_CATALOG;
 use super::acceleration::{whisper_context_acceleration_for, WhisperCompiledBackend};
+use crate::audio::transcription::confidence::{summarize, LineConfidence, ScoredToken};
+
+/// What one transcription call produced: the text, and how sure the model was of it.
+#[derive(Debug, Clone)]
+pub struct ScoredTranscript {
+    pub text: String,
+    /// From the model's own token probabilities; `None` when it wrote no word.
+    pub confidence: Option<LineConfidence>,
+    pub is_partial: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ModelStatus {
@@ -560,24 +570,27 @@ impl WhisperEngine {
         repeated_words as f32 / total_words
     }
     
-    /// Transcribe audio with streaming support for partial results and adaptive quality
-    pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<(String, f32, bool)> {
-        self.transcribe_audio_with_confidence_abortable(audio_data, language, initial_prompt, None).await
+    /// Transcribe audio and score the result with the model's own token probabilities.
+    pub async fn transcribe_audio_scored(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<ScoredTranscript> {
+        self.transcribe_audio_scored_abortable(audio_data, language, initial_prompt, None).await
     }
 
-    /// Like `transcribe_audio_with_confidence`, but stops as soon as `abort` is set: whisper
+    /// Like `transcribe_audio_scored`, but stops as soon as `abort` is set: whisper
     /// polls it between ggml graph computations, so an encode that would take 30 s ends within
     /// a moment. An aborted call returns `Ok` with empty text rather than an error.
-    pub async fn transcribe_audio_with_confidence_abortable(
+    ///
+    /// `confidence` comes from the probability whisper.cpp gave each token it wrote (see
+    /// `audio::transcription::confidence`); it is `None` when no word token was produced.
+    pub async fn transcribe_audio_scored_abortable(
         &self,
         audio_data: Vec<f32>,
         language: Option<String>,
         initial_prompt: Option<String>,
         abort: Option<Arc<AtomicBool>>,
-    ) -> Result<(String, f32, bool)> {
+    ) -> Result<ScoredTranscript> {
         let aborted = || abort.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed));
         if aborted() {
-            return Ok((String::new(), 0.0, true));
+            return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true });
         }
 
         let ctx_lock = self.current_context.read().await;
@@ -663,7 +676,7 @@ impl WhisperEngine {
             let mut state = ctx.create_state()?;
             if let Err(e) = state.full(params, &audio_data) {
                 if aborted() {
-                    return Ok((String::new(), 0.0, true));
+                    return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true });
                 }
                 return Err(e.into());
             }
@@ -673,8 +686,11 @@ impl WhisperEngine {
             // Suppressor dropped here, stderr restored
         };
         let mut result = String::new();
-        let mut total_confidence = 0.0;
-        let mut segment_count = 0;
+        let mut scored_tokens: Vec<ScoredToken> = Vec::new();
+
+        // Every token id from end-of-text upwards is special (end/start markers, language and
+        // task tags, timestamps). Words are all below it.
+        let first_special_token = ctx.token_eot();
 
         let num_segments = num_segments?;
         for i in 0..num_segments {
@@ -683,15 +699,26 @@ impl WhisperEngine {
                 Err(_) => continue,
             };
 
-            // Calculate confidence based on segment length and duration (simplified approach)
-            let segment_length = segment_text.len() as f32;
-            let segment_confidence = if segment_length > 0.0 {
-                (segment_length / 100.0).min(0.9) + 0.1 // 0.1 to 1.0 confidence based on text length
-            } else {
-                0.1
-            };
-            total_confidence += segment_confidence;
-            segment_count += 1;
+            // The model's own probability for each word piece of this segment.
+            if let Ok(n_tokens) = state.full_n_tokens(i) {
+                let mut first_word_piece = true;
+                for t in 0..n_tokens {
+                    let Ok(id) = state.full_get_token_id(i, t) else { continue };
+                    if id >= first_special_token {
+                        continue;
+                    }
+                    let (Ok(piece), Ok(prob)) = (state.full_get_token_text_lossy(i, t), state.full_get_token_prob(i, t)) else {
+                        continue;
+                    };
+                    // A segment always starts a new word, whether or not whisper wrote the space.
+                    if first_word_piece && !piece.starts_with(char::is_whitespace) {
+                        scored_tokens.push(ScoredToken::new(format!(" {}", piece), prob));
+                    } else {
+                        scored_tokens.push(ScoredToken::new(piece, prob));
+                    }
+                    first_word_piece = false;
+                }
+            }
 
             let cleaned_text = segment_text.trim();
             if !cleaned_text.is_empty() {
@@ -704,14 +731,13 @@ impl WhisperEngine {
 
         let final_result = result.trim().to_string();
         let cleaned_result = Self::clean_repetitive_text(&final_result);
-
-        let avg_confidence = if segment_count > 0 {
-            total_confidence / segment_count as f32
+        let confidence = if cleaned_result.is_empty() {
+            None
         } else {
-            0.0
+            summarize(&scored_tokens, &cleaned_result)
         };
 
-        Ok((cleaned_result, avg_confidence, is_partial))
+        Ok(ScoredTranscript { text: cleaned_result, confidence, is_partial })
     }
 
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<String> {
@@ -1334,6 +1360,79 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
     use tokio::time::{timeout, Duration};
+
+    /// Real-audio check of the token-probability confidence. Needs a model and a speech
+    /// recording, so it only runs on request:
+    ///
+    /// SKJALD_TEST_MODEL_DIR=<dir with ggml-<model>.bin> SKJALD_TEST_MODEL=large-v3-turbo \
+    /// SKJALD_TEST_WAV=<speech file> cargo test -p skjald --lib real_audio_confidence -- --ignored --nocapture
+    ///
+    /// Transcribes the clip as it is, reversed (unintelligible speech) and buried in noise,
+    /// prints what came back, and checks the numbers are probabilities and that garbled
+    /// audio scores below clear audio.
+    #[tokio::test]
+    #[ignore]
+    async fn real_audio_confidence_is_sensible() {
+        let dir = std::env::var("SKJALD_TEST_MODEL_DIR").expect("SKJALD_TEST_MODEL_DIR");
+        let model = std::env::var("SKJALD_TEST_MODEL").unwrap_or_else(|_| "large-v3-turbo".to_string());
+        let wav = std::env::var("SKJALD_TEST_WAV").expect("SKJALD_TEST_WAV");
+
+        let engine = WhisperEngine::new_with_models_dir(Some(PathBuf::from(dir))).unwrap();
+        engine.discover_models().await.unwrap();
+        engine.load_model(&model).await.unwrap();
+
+        let decoded = crate::audio::decoder::decode_audio_file(std::path::Path::new(&wav)).unwrap();
+        let clear = decoded.to_whisper_format();
+        let mut reversed = clear.clone();
+        reversed.reverse();
+        let noisy = |gain: f32| -> Vec<f32> {
+            clear
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    // deterministic pseudo-noise
+                    let n = (((i as u64).wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33) as f32 / 2147483648.0) - 0.5;
+                    (s * 0.3 + n * gain).clamp(-1.0, 1.0)
+                })
+                .collect()
+        };
+
+        let mut scores = Vec::new();
+        let variants = [
+            ("clear", clear.clone()),
+            ("reversed", reversed),
+            ("noise 0.6", noisy(0.6)),
+            ("noise 2", noisy(2.0)),
+            ("noise 4", noisy(4.0)),
+        ];
+        for (label, samples) in variants {
+            let scored = engine.transcribe_audio_scored(samples, None, None).await.unwrap();
+            println!("{label:>9}: {:?}", scored.text);
+            match &scored.confidence {
+                Some(c) => println!(
+                    "           confidence {:.3}, low={}, uncertain={:?}",
+                    c.confidence,
+                    crate::audio::transcription::confidence::is_low_confidence(Some(c.confidence)),
+                    c.uncertain
+                ),
+                None => println!("           no confidence"),
+            }
+            if let Some(c) = &scored.confidence {
+                assert!((0.0..=1.0).contains(&c.confidence), "{label}: {}", c.confidence);
+            }
+            scores.push((label, scored.confidence.map(|c| c.confidence)));
+        }
+        // The confidence is the least certain word's probability, so a clean clip with one
+        // shaky name can score below a lightly noisy copy of itself; what must hold is that the
+        // unintelligible variants score below the best of the intelligible ones.
+        let score = |label: &str| scores.iter().find(|(l, _)| *l == label).and_then(|(_, s)| *s);
+        let best_intelligible = score("clear").unwrap().max(score("noise 0.6").unwrap_or(0.0));
+        for label in ["reversed", "noise 2"] {
+            if let Some(garbled) = score(label) {
+                assert!(garbled < best_intelligible, "{label} ({garbled}) should score below intelligible speech ({best_intelligible})");
+            }
+        }
+    }
 
     fn tiny_model(models: &[ModelInfo]) -> &ModelInfo {
         models

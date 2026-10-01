@@ -204,6 +204,17 @@ pub struct TranscriptSegment {
     pub audio_end_time: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    /// 0..1, from the engine's own word probabilities; None when it gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
+    /// The word the engine was least sure of, and where it stands in `text`
+    /// (Unicode scalar offsets, end exclusive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_word: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_end: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1012,10 +1023,16 @@ pub async fn api_save_meeting_title<R: Runtime>(
         meeting_id,
         auth_token.is_some()
     );
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("A meeting needs a title".to_string());
+    }
     let pool = state.db_manager.pool();
     match MeetingsRepository::update_meeting_title(pool, &meeting_id, &title).await {
         Ok(true) => {
             log_info!("Successfully saved meeting title");
+            crate::meeting_markdown::sync_metadata_title(pool, &meeting_id, &title).await;
+            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
             Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
         }
         Ok(false) => {
@@ -1141,6 +1158,13 @@ pub async fn api_save_transcript<R: Runtime>(
             format!("Invalid transcript data format: {}. Please check the data structure.", e)
         })?;
 
+    // What the live transcriber knew about each line (confidence, least-certain word).
+    let mut transcripts_to_save = transcripts_to_save;
+    crate::audio::transcription::confidence::live_apply(&mut transcripts_to_save);
+    for segment in transcripts_to_save.iter_mut() {
+        crate::audio::transcription::confidence::sanitize(segment);
+    }
+
     // Log parsed segments count and first segment details
     if let Some(first_seg) = transcripts_to_save.first() {
         log_debug!("First parsed segment: text='{}', audio_start_time={:?}, audio_end_time={:?}, duration={:?}",
@@ -1169,6 +1193,19 @@ pub async fn api_save_transcript<R: Runtime>(
                 "Successfully saved transcript and created meeting with id: {}",
                 meeting_id
             );
+
+            // Why the live transcriber stopped early, if it did (Transcription failed screen).
+            crate::record_flow::failure::persist_pending(pool, &meeting_id).await;
+
+            // The calendar event this take was started for (reminder Record, Home "Today").
+            if let Some(link) = crate::audio::recording_extras::take_calendar_event() {
+                if let Err(e) = link.store(pool, &meeting_id).await {
+                    log_error!("Failed to link meeting {} to its calendar event: {}", meeting_id, e);
+                }
+                if let Some(folder) = folder_path.as_deref() {
+                    crate::meeting_markdown::sync_metadata_calendar_event(folder, &link);
+                }
+            }
 
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 

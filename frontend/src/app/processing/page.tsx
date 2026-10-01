@@ -10,7 +10,10 @@ function ProcessingPage() {
   return <IosProcessingScreen meetingId={meetingId} />;
 }
 
-/** Processing after a recording is saved (iPhone). Query: `?id=<meeting id>`. */
+/**
+ * After a recording is saved or a file imported, on every device: Processing, or the
+ * failed-transcription screen when the transcript stops early. Query: `?id=<meeting id>`.
+ */
 export default function Page() {
   return (
     <Suspense fallback={null}>

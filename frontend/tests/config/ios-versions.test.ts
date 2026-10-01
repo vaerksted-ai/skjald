@@ -12,10 +12,25 @@ const appVersion = JSON.parse(read('frontend/src-tauri/tauri.conf.json')).versio
 const projectYml = read('frontend/src-tauri/gen/apple/project.yml');
 
 describe('iOS project versions', () => {
-  test('the app and the Live Activity extension carry the tauri.conf.json version', () => {
-    const versions = [...projectYml.matchAll(/CFBundle(?:ShortVersionString|Version):\s*"?([\d.]+)"?/g)].map((m) => m[1]);
-    expect(versions.length).toBe(4);
-    for (const version of versions) expect(version).toBe(appVersion);
+  test('the app, the Live Activity extension, the watch app and its complication carry the tauri.conf.json version', () => {
+    const shorts = [...projectYml.matchAll(/CFBundleShortVersionString:\s*"?([\d.]+)"?/g)].map((m) => m[1]);
+    expect(shorts.length).toBe(4);
+    for (const version of shorts) expect(version).toBe(appVersion);
+  });
+
+  // App Store Connect wants CFBundleVersion to rise on every upload, and ITMS-90473 wants the
+  // extensions' to equal the app's. It is an integer build number, separate from the version.
+  test('every target shares one integer build number', () => {
+    const builds = [...projectYml.matchAll(/CFBundleVersion:\s*"?([^"\s]+)"?/g)].map((m) => m[1]);
+    expect(builds.length).toBe(4);
+    for (const build of builds) expect(build).toBe(builds[0]);
+    // Either a literal integer, or read back from the project's CURRENT_PROJECT_VERSION (which
+    // agvtool stamps on `tauri ios build`), and that setting must itself be an integer.
+    if (builds[0] === '$(CURRENT_PROJECT_VERSION)') {
+      expect(projectYml.match(/CURRENT_PROJECT_VERSION:\s*"?(\d+)"?/)?.[1]).toBeDefined();
+    } else {
+      expect(builds[0]).toMatch(/^\d+$/);
+    }
   });
 
   test('the deployment target agrees across project.yml, tauri.ios.conf.json and CI', () => {

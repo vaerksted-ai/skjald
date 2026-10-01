@@ -7,6 +7,8 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { recordingService } from '@/services/recordingService';
 import Analytics from '@/lib/analytics';
 import { generateDefaultMeetingTitle } from '@/lib/utils';
+import { nextRecordingTarget, recordingStartOptions, type RecordingStartOptions } from '@/lib/reminderRecordTarget';
+import { recordingSession } from '@/lib/recordingSession';
 import {
   getProviderCommands,
   hasDownloadingModel,
@@ -64,6 +66,27 @@ export function useRecordingStart(
 
   // Generate meeting title with timestamp
   const generateMeetingTitle = useCallback(() => generateDefaultMeetingTitle(), []);
+
+  // A Record that came from a calendar event (a reminder, the Home "Today" row) left that event
+  // behind: the take is titled after it, linked to it, and its attendees start the consent list.
+  // Taken once, here, because the start may run after a navigation or the app finishing launching.
+  // Must run before the STARTING status, which begins the take (`recordingSession.begin`).
+  const resolveStart = useCallback((): RecordingStartOptions => {
+    const options = recordingStartOptions(nextRecordingTarget.take(), generateMeetingTitle());
+    recordingSession.setCalendarEvent(options.calendarEvent, options.attendees);
+    return options;
+  }, [generateMeetingTitle]);
+
+  // The backend started: it keeps the link until the take is saved as a meeting.
+  const rememberCalendarEvent = useCallback((options: RecordingStartOptions) => {
+    if (!options.calendarEvent) return;
+    invoke('recording_set_calendar_event', {
+      ...options.calendarEvent,
+      attendees: options.attendees,
+    }).catch((error) =>
+      console.warn('[recording] could not remember the calendar event:', error),
+    );
+  }, []);
 
   // Check if the currently configured transcription provider is ready to use
   const checkTranscriptionReady = useCallback(async (): Promise<boolean> => {
@@ -136,7 +159,8 @@ export function useRecordingStart(
 
       console.log('Transcription provider ready - setting up meeting title and state');
 
-      const randomTitle = generateMeetingTitle();
+      const startOptions = resolveStart();
+      const randomTitle = startOptions.title;
       setMeetingTitle(randomTitle);
 
       // Set STARTING status before initiating backend recording
@@ -150,6 +174,7 @@ export function useRecordingStart(
         randomTitle
       );
       console.log('Backend recording started successfully');
+      rememberCalendarEvent(startOptions);
 
       // Update state after successful backend start
       // Note: RECORDING status will be set by RecordingStateContext event listener
@@ -189,7 +214,7 @@ export function useRecordingStart(
     } finally {
       isStartingRef.current = false;
     }
-  }, [generateMeetingTitle, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkTranscriptionReady, checkIfModelDownloading, notReadyDescription, transcriptionProvider, selectedDevices, showModal, setStatus]);
+  }, [resolveStart, rememberCalendarEvent, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkTranscriptionReady, checkIfModelDownloading, notReadyDescription, transcriptionProvider, selectedDevices, showModal, setStatus]);
 
   // Check for autoStartRecording flag and start recording automatically
   useEffect(() => {
@@ -229,8 +254,9 @@ export function useRecordingStart(
 
           // Start the actual backend recording
           try {
-            // Generate meeting title
-            const generatedMeetingTitle = generateMeetingTitle();
+            // Meeting title (the calendar event's, if Record came from one)
+            const startOptions = resolveStart();
+            const generatedMeetingTitle = startOptions.title;
 
             // Set STARTING status before initiating backend recording
             setStatus(RecordingStatus.STARTING, 'Initializing recording...');
@@ -242,6 +268,7 @@ export function useRecordingStart(
               generatedMeetingTitle
             );
             console.log('Auto-start backend recording result:', result);
+            rememberCalendarEvent(startOptions);
 
             // Update UI state after successful backend start
             // Note: RECORDING status will be set by RecordingStateContext event listener
@@ -279,7 +306,8 @@ export function useRecordingStart(
     isAutoStarting,
     isRecordingConfigLoaded,
     selectedDevices,
-    generateMeetingTitle,
+    resolveStart,
+    rememberCalendarEvent,
     setMeetingTitle,
     setIsRecording,
     clearTranscripts,
@@ -327,8 +355,9 @@ export function useRecordingStart(
       }
 
       try {
-        // Generate meeting title
-        const generatedMeetingTitle = generateMeetingTitle();
+        // Meeting title (the calendar event's, if Record came from one)
+        const startOptions = resolveStart();
+        const generatedMeetingTitle = startOptions.title;
 
         // Set STARTING status before initiating backend recording
         setStatus(RecordingStatus.STARTING, 'Initializing recording...');
@@ -340,6 +369,7 @@ export function useRecordingStart(
           generatedMeetingTitle
         );
         console.log('Backend recording result:', result);
+        rememberCalendarEvent(startOptions);
 
         // Update UI state after successful backend start
         // Note: RECORDING status will be set by RecordingStateContext event listener
@@ -378,7 +408,8 @@ export function useRecordingStart(
     isRecording,
     isAutoStarting,
     selectedDevices,
-    generateMeetingTitle,
+    resolveStart,
+    rememberCalendarEvent,
     setMeetingTitle,
     setIsRecording,
     clearTranscripts,

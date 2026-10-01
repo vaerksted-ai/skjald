@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 pub struct CalendarEvent {
+    /// Google's event id (stable for the event, unique within its calendar).
+    pub id: String,
     pub summary: String,
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -30,6 +32,8 @@ struct EventsListResponse {
 
 #[derive(Deserialize)]
 struct RawEvent {
+    #[serde(default)]
+    id: String,
     #[serde(default)]
     summary: String,
     start: RawEventTime,
@@ -132,6 +136,7 @@ pub async fn list_events_in_window(
                 .and_then(|ep| ep.uri)
                 .or(raw.hangout_link);
             Some(CalendarEvent {
+                id: raw.id,
                 summary: raw.summary,
                 start,
                 end,

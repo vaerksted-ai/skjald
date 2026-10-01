@@ -33,10 +33,11 @@ impl TranscriptionProvider for ParakeetProvider {
             );
         }
 
-        match self.engine.transcribe_audio(audio).await {
-            Ok(text) => Ok(TranscriptResult {
+        match self.engine.transcribe_audio_scored(audio).await {
+            Ok((text, scored)) => Ok(TranscriptResult {
                 text: text.trim().to_string(),
-                confidence: None, // Parakeet doesn't provide confidence scores
+                confidence: scored.as_ref().map(|c| c.confidence),
+                line_confidence: scored,
                 is_partial: false, // Parakeet doesn't provide partial results
             }),
             Err(e) => Err(TranscriptionError::EngineFailed(e.to_string())),

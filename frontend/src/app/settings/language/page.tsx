@@ -1,11 +1,8 @@
 'use client';
 
-import { LanguageSettings } from '@/components/LanguageSettings';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function IosLanguageSettingsPage() {
-  return (
-    <div className="px-5 py-6">
-      <LanguageSettings />
-    </div>
-  );
+/** Settings › Language (the route kept from before v5). */
+export default function Page() {
+  return <SettingsRouter initial="language" />;
 }

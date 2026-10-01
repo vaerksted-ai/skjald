@@ -26,14 +26,18 @@ const UPCOMING_EVENTS_WINDOW_DAYS: i64 = 14;
 /// Number of upcoming events surfaced on the home page.
 const UPCOMING_EVENTS_LIMIT: usize = 3;
 
+/// What the person sees when this build has no Google credentials. The variable name is for
+/// whoever built the app, so it goes to the log, not the toast.
+const GOOGLE_UNAVAILABLE: &str = "Google Calendar isn't available in this version of Skjald.";
+
 fn missing_client_id() -> String {
-    "Google Calendar isn't configured (missing SKJALD_GOOGLE_CLIENT_ID environment variable)."
-        .to_string()
+    log::warn!("Google Calendar: SKJALD_GOOGLE_CLIENT_ID is not set");
+    GOOGLE_UNAVAILABLE.to_string()
 }
 
 fn missing_client_secret() -> String {
-    "Google Calendar isn't configured (missing SKJALD_GOOGLE_CLIENT_SECRET environment variable)."
-        .to_string()
+    log::warn!("Google Calendar: SKJALD_GOOGLE_CLIENT_SECRET is not set");
+    GOOGLE_UNAVAILABLE.to_string()
 }
 
 #[derive(Serialize)]
@@ -320,6 +324,10 @@ async fn get_valid_access_token(
 
 #[derive(Serialize)]
 pub struct UpcomingCalendarEvent {
+    /// The provider's event id; with `source`, a stable identity for the event.
+    pub id: String,
+    /// "google".
+    pub source: &'static str,
     pub summary: String,
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -361,6 +369,8 @@ pub async fn api_get_upcoming_calendar_events(
         .filter(|event| event.end > now)
         .take(limit.unwrap_or(UPCOMING_EVENTS_LIMIT))
         .map(|event| UpcomingCalendarEvent {
+            id: event.id,
+            source: "google",
             summary: event.summary,
             start: event.start,
             end: event.end,

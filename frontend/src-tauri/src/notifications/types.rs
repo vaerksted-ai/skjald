@@ -11,8 +11,8 @@ pub struct Notification {
     pub icon: Option<String>,
     pub sound: bool,
     pub actions: Vec<NotificationAction>,
-    /// Line under the title. The notification plugin has no subtitle, so it
-    /// becomes the first line of the body.
+    /// Line under the title. Rendered as a real subtitle on iOS; on desktop,
+    /// where the plugin has none, it becomes the first line of the body.
     #[serde(default)]
     pub subtitle: Option<String>,
     /// Action-button category registered with the notification plugin
@@ -34,6 +34,8 @@ pub enum NotificationType {
     Test, // For testing notifications
     /// A meeting's outcome has been written while the app was not in front.
     OutcomeReady,
+    /// An imported recording finished while the app was not in front.
+    ImportFinished,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

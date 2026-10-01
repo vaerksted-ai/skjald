@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod correction;
+pub mod suggest;
 
 use log::{info, warn};
 use sqlx::SqlitePool;

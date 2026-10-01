@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
@@ -9,13 +9,13 @@ import { useRecordingClock } from '@/components/ios/recording/recordingUi';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
+import { useOutcomeReadyNotifications } from '@/hooks/useOutcomeReadyNotifications';
 import { deviceKindNow } from '@/hooks/usePlatform';
-import { IosHomeProvider } from '@/components/ios/home/IosHomeContext';
-import { IosHomeOverlays } from '@/components/ios/IosShell';
+import { IosHomeProvider, useIosHome } from '@/components/ios/home/IosHomeContext';
 import { PresentationProvider } from '@/components/ios/presentation';
 import { useRecordingSessionBridge } from '@/components/ios/recording/useRecordingSessionBridge';
 import { DeskSidebar } from './DeskSidebar';
-import { DESK_EVENTS } from './deskUi';
+import { DESK_EVENTS, useDeskKind } from './deskUi';
 
 /** True while typing, so Space and the letter shortcuts stay with the field. */
 function isEditable(target: EventTarget | null): boolean {
@@ -24,7 +24,7 @@ function isEditable(target: EventTarget | null): boolean {
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
 
-/** A dialog or confirmation is open; shortcuts must not act behind it. */
+/** A dialog, confirmation or popover is open (Radix popovers are role=dialog, Share's included); shortcuts must not act behind it. */
 function dialogOpen(): boolean {
   return document.querySelector('[role="dialog"], [role="alertdialog"]') !== null;
 }
@@ -39,11 +39,11 @@ const BUSY = new Set<RecordingStatus>([
 
 /**
  * Keyboard (design handoff §15, Mac): ⌘R record/stop · ⌘M mark · ⌘F search ·
- * ⌘E export · ⌘↩ send to default · ⌘T tag · ⌘I import · ⌘, settings ·
- * Space pause/play. Ctrl stands in for ⌘ off the Mac.
+ * ⌘E export · ⌘↩ send to default · ⇧⌘S share · ⌘T tag ·
+ * ⌘I import · ⌘, settings · Space pause/play. Ctrl stands in for ⌘ off the Mac.
  *
  * While typing only ⌘F and ⌘, act (⌘↩ in a note must never send the outcome),
- * and nothing that opens or sends acts behind an open dialog. Space is only
+ * and nothing that opens or sends acts behind an open dialog (⇧⌘S too). Space is only
  * taken when something handles it, so it still scrolls and presses buttons.
  */
 function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
@@ -53,7 +53,11 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
   const { openImportDialog } = useImportDialog();
   const { stopRecording, pauseRecording, resumeRecording } = useGlobalRecordingControls();
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
-  const now = { isRecording, isPaused, status, seconds, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router };
+  const { search, setSearch } = useIosHome();
+  const openSearch = () => {
+    if (search === null) setSearch('');
+  };
+  const now = { isRecording, isPaused, status, seconds, handleRecordingToggle, openImportDialog, stopRecording, pauseRecording, resumeRecording, router, openSearch };
   const latest = useRef(now);
   latest.current = now;
 
@@ -79,11 +83,20 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
         if (handledByPage) e.preventDefault();
         return;
       }
-      if (e.altKey || e.shiftKey) return;
+      if (e.altKey && e.shiftKey) return;
+      const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
+      if (e.altKey || e.shiftKey) {
+        // ⇧⌘S share. By key code: ⌥ changes the character a key types.
+        if (typing || dialogOpen()) return;
+        if (e.shiftKey && e.code === 'KeyS') {
+          e.preventDefault();
+          fire(DESK_EVENTS.share);
+        }
+        return;
+      }
       const key = e.key.toLowerCase();
       if (typing && key !== 'f' && key !== ',') return;
       if (dialogOpen() && ['enter', 't', 'e', 'i', 'r'].includes(key)) return;
-      const fire = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
       switch (key) {
         case 'r':
           e.preventDefault();
@@ -100,8 +113,12 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
           break;
         case 'f':
           e.preventDefault();
-          searchRef.current?.focus();
-          searchRef.current?.select();
+          // The field is opened by this; a field that is already open just takes focus.
+          s.openSearch();
+          requestAnimationFrame(() => {
+            searchRef.current?.focus();
+            searchRef.current?.select();
+          });
           break;
         case 'e':
           e.preventDefault();
@@ -132,27 +149,11 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
 
 /**
  * Mac window chrome: with `titleBarStyle: Overlay` (tauri.macos.conf.json) the
- * traffic lights sit on this 44 px glass bar, which also drags the window.
+ * traffic lights sit on this 48 px bar, flat on the ground, which also drags the
+ * window. No shortcut hints: ⌘R is on the Record pill, the rest are unlabelled.
  */
 function MacTitleBar() {
-  return (
-    <div
-      data-tauri-drag-region
-      className="relative z-40 flex h-11 shrink-0 select-none items-center gap-4 border-b-[0.5px] border-ink/[0.16] bg-surface/[0.72] pl-[88px] pr-4 shadow-[inset_0_0.5px_0_rgba(255,255,255,0.85)] backdrop-blur-[30px] backdrop-saturate-[1.8]"
-    >
-      <div data-tauri-drag-region className="text-[13px] font-semibold text-ink-secondary">
-        Skjald
-      </div>
-      <div
-        data-tauri-drag-region
-        className="ml-auto flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink-muted"
-      >
-        <span data-tauri-drag-region>⌘R record</span>
-        <span data-tauri-drag-region>⌘I import</span>
-        <span data-tauri-drag-region>⌘, settings</span>
-      </div>
-    </div>
-  );
+  return <div data-tauri-drag-region className="relative z-40 h-12 shrink-0 select-none" />;
 }
 
 /**
@@ -174,22 +175,26 @@ function useShowRecordingWhenStarted() {
 function DeskShellInner({ children }: { children: React.ReactNode }) {
   const searchRef = useRef<HTMLInputElement>(null);
   useShowRecordingWhenStarted();
-  const [mac, setMac] = useState(false);
-  useEffect(() => setMac(deviceKindNow() === 'mac'), []);
+  const kind = useDeskKind();
   useDeskShortcuts(searchRef);
   // iPad: call interruptions and the Live Activity (no-ops on the Mac).
   useRecordingSessionBridge();
+  useOutcomeReadyNotifications();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-surface text-ink">
-      {mac && <MacTitleBar />}
+    <div className="relative flex h-screen flex-col overflow-hidden bg-ground text-fg">
+      <div aria-hidden className="ambient-glow ambient-glow-desk" />
+      {kind === 'mac' && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">
-        <DeskSidebar searchRef={searchRef} />
+        <DeskSidebar searchRef={searchRef} kind={kind} />
         {/* Dialogs render inside this pane, over the detail and not the sidebar
             (design prototype). `desk-shell` re-points the pages' h-screen roots. */}
-        <main className="desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <main
+          className={`desk-shell relative flex min-w-0 flex-1 flex-col overflow-hidden ${
+            kind === 'mac' ? 'glass mb-3 mr-3 !rounded-[14px]' : ''
+          }`}
+        >
           {children}
-          <IosHomeOverlays />
         </main>
       </div>
     </div>

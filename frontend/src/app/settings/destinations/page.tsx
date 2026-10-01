@@ -1,8 +1,8 @@
 'use client';
 
-import { IosDestinationsScreen } from '@/components/ios/settings/IosDestinationsScreen';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-/** Settings › Destinations. */
+/** Settings › Where outcomes go (the route kept from before v5). */
 export default function Page() {
-  return <IosDestinationsScreen />;
+  return <SettingsRouter initial="destinations" />;
 }

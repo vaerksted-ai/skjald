@@ -68,7 +68,7 @@ export function IosTagPicker({
                 aria-pressed={on}
                 onClick={() => onPick(on ? null : tag)}
                 className={`min-h-11 rounded-full border-[1.5px] px-[15px] py-[9px] text-[14.5px] font-semibold transition-colors ${
-                  on ? 'border-ink bg-ink text-surface' : 'border-hairline text-ink-secondary hover:border-ink-muted'
+                  on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary hover:border-ink-muted'
                 }`}
               >
                 {tag}
@@ -78,7 +78,7 @@ export function IosTagPicker({
         </div>
       )}
       <div className="mt-3.5 flex items-center gap-2.5">
-        <div className="flex min-h-[46px] flex-1 items-center rounded-[13px] border-[0.5px] border-ink/[0.16] bg-white/60 px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
+        <div className="flex min-h-[46px] flex-1 items-center rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
           <input
             type="text"
             value={draft}
@@ -94,7 +94,7 @@ export function IosTagPicker({
         <button
           type="button"
           onClick={add}
-          className="h-[46px] rounded-[13px] bg-ink px-4 text-[14.5px] font-semibold text-surface active:opacity-90"
+          className="h-[46px] rounded-[13px] bg-ink px-4 text-[14.5px] font-semibold text-paper active:opacity-90"
         >
           Add
         </button>

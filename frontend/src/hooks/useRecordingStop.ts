@@ -10,7 +10,7 @@ import { storageService } from '@/services/storageService';
 import { transcriptService } from '@/services/transcriptService';
 import Analytics from '@/lib/analytics';
 import { recordingSession } from '@/lib/recordingSession';
-import { isIOSPhoneNow } from '@/hooks/usePlatform';
+import { consentService } from '@/services/consentService';
 import { createSingleFlight } from '@/lib/singleFlight';
 import {
   applyPinnedSummaryLanguageToMeeting,
@@ -151,6 +151,18 @@ export function useRecordingStop(
   const runRecordingStop = useCallback(async (isCallApi: boolean) => {
     if (recordingStoppedDataRef.current) {
       await recordingStoppedDataRef.current;
+    }
+
+    // Stopped from outside the announcement card (tray, a shortcut) before everyone agreed:
+    // nothing was kept, so nothing is saved - no meeting, no transcript, no recovery copy.
+    if (recordingSession.get().heldForConsent) {
+      await consentService.abandonHeldTake();
+      clearTranscripts();
+      setIsMeetingActive(false);
+      setIsRecording(false);
+      setIsRecordingDisabled(false);
+      setStatus(RecordingStatus.IDLE);
+      return;
     }
 
     // Set status to STOPPING immediately
@@ -412,20 +424,12 @@ export function useRecordingStop(
           // Mark as completed
           setStatus(RecordingStatus.COMPLETED);
 
-          // iPhone (v2): straight to Processing, which writes the outcome and
-          // reports progress; no toast, no detour through the session page.
-          if (isIOSPhoneNow()) {
-            router.push(`/processing?id=${meetingId}`);
-            clearTranscripts();
-            setStatus(RecordingStatus.IDLE);
-          } else {
-            // iPad/Mac (v2): straight to the new session, which writes the
-            // outcome under a "writing the outcome" banner.
-            router.push(`/meeting-details?id=${meetingId}&source=recording`);
-            clearTranscripts();
-            Analytics.trackPageView('meeting_details');
-            setStatus(RecordingStatus.IDLE);
-          }
+          // Straight to Processing on every device: it writes the outcome and
+          // reports progress (or, when the transcriber stopped early, says what is
+          // missing); no toast, no detour through the session page.
+          router.push(`/processing?id=${meetingId}`);
+          clearTranscripts();
+          setStatus(RecordingStatus.IDLE);
           // Track meeting completion analytics
           try {
             // Calculate meeting duration from transcript timestamps

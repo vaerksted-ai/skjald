@@ -45,6 +45,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 "$SCRIPT_DIR/scripts/build-llama-helper.sh" debug
 
 echo "Building Tauri app..."
-pnpm run tauri dev
+source "$SCRIPT_DIR/scripts/dev-log.sh"
+run_logged pnpm run tauri dev
 sleep
 

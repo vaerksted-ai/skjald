@@ -205,6 +205,9 @@ pub struct RecordingManager {
     // its start time, so anything asked afterwards (the saved metadata, the analytics
     // event) would otherwise see `None` / 0.
     final_durations: Option<FinalDurations>,
+    // Consent hold: the transient mic/system sinks are created but not started while
+    // audio is held, so no speech reaches disk before consent. Started on release.
+    pending_transient_sinks: Option<(mpsc::UnboundedReceiver<Vec<f32>>, mpsc::UnboundedReceiver<Vec<f32>>, PathBuf)>,
 }
 
 /// Wall-clock, active (pause-free) and paused seconds of a finished recording.
@@ -236,7 +239,51 @@ impl RecordingManager {
             app_data_dir: None,
             transient_writer_handles: None,
             final_durations: None,
+            pending_transient_sinks: None,
         }
+    }
+
+    /// Keeps the recording in memory until `release_hold` (see persistence_gate.rs).
+    /// Call before `start_recording`. `on_overflow` runs once if the memory cap is hit.
+    pub fn set_persistence_hold(&mut self, on_overflow: Arc<dyn Fn() + Send + Sync>) {
+        self.recording_saver.set_hold(
+            super::persistence_gate::HoldHandle::new(super::persistence_gate::HOLD_CAP_SECONDS),
+            on_overflow,
+        );
+    }
+
+    pub fn hold_handle(&self) -> Option<super::persistence_gate::HoldHandle> {
+        self.recording_saver.hold_handle()
+    }
+
+    pub fn incremental_saver(
+        &self,
+    ) -> Option<Arc<tokio::sync::Mutex<super::incremental_saver::IncrementalAudioSaver>>> {
+        self.recording_saver.incremental_saver()
+    }
+
+    /// Consent given: start the transient sink writers that were waiting for it.
+    pub fn start_pending_transient_writers(&mut self) {
+        if let Some((mic_rx, sys_rx, dir)) = self.pending_transient_sinks.take() {
+            let mic_handle = super::transient_sink::spawn_transient_writer(
+                mic_rx,
+                dir.join(super::transient_sink::MIC_ONLY_FILENAME),
+                48000,
+            );
+            let sys_handle = super::transient_sink::spawn_transient_writer(
+                sys_rx,
+                dir.join(super::transient_sink::SYS_ONLY_FILENAME),
+                48000,
+            );
+            self.transient_writer_handles = Some((mic_handle, sys_handle));
+        }
+    }
+
+    /// The held take is thrown away: forget held transcript text and the waiting
+    /// sinks (dropping their receivers frees what they queued).
+    pub fn discard_held_side_data(&mut self) {
+        self.recording_saver.clear_transcript_segments();
+        self.pending_transient_sinks = None;
     }
 
     // Remove app handle storage for now - will be passed directly when saving
@@ -342,17 +389,22 @@ impl RecordingManager {
                 (self.app_data_dir.clone(), meeting_folder_name)
             {
                 let dir = super::transient_sink::transient_dir(&app_data_dir, &folder_name);
-                let mic_handle = super::transient_sink::spawn_transient_writer(
-                    mic_rx,
-                    dir.join(super::transient_sink::MIC_ONLY_FILENAME),
-                    48000,
-                );
-                let sys_handle = super::transient_sink::spawn_transient_writer(
-                    sys_rx,
-                    dir.join(super::transient_sink::SYS_ONLY_FILENAME),
-                    48000,
-                );
-                self.transient_writer_handles = Some((mic_handle, sys_handle));
+                if self.recording_saver.hold_handle().is_some() {
+                    // Held for consent: nothing is written until release.
+                    self.pending_transient_sinks = Some((mic_rx, sys_rx, dir));
+                } else {
+                    let mic_handle = super::transient_sink::spawn_transient_writer(
+                        mic_rx,
+                        dir.join(super::transient_sink::MIC_ONLY_FILENAME),
+                        48000,
+                    );
+                    let sys_handle = super::transient_sink::spawn_transient_writer(
+                        sys_rx,
+                        dir.join(super::transient_sink::SYS_ONLY_FILENAME),
+                        48000,
+                    );
+                    self.transient_writer_handles = Some((mic_handle, sys_handle));
+                }
             }
         }
 

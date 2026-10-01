@@ -2,6 +2,8 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Deserialize;
 
 pub struct CalendarEvent {
+    /// Graph's event id.
+    pub id: String,
     pub summary: String,
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -28,6 +30,8 @@ struct EventsListResponse {
 
 #[derive(Deserialize)]
 struct RawEvent {
+    #[serde(default)]
+    id: String,
     #[serde(default)]
     subject: String,
     start: RawEventTime,
@@ -133,6 +137,7 @@ pub async fn list_events_in_window(
             let end = parse_graph_datetime(&raw.end.date_time)?;
             let meeting_link = raw.online_meeting.and_then(|m| m.join_url);
             Some(CalendarEvent {
+                id: raw.id,
                 summary: raw.subject,
                 start,
                 end,

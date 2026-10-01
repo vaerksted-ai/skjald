@@ -1,0 +1,18 @@
+[package]
+name = "tauri-plugin-storekit"
+version = "0.1.0"
+description = "iOS-only in-house Tauri plugin: StoreKit 2 for the Skjald Cloud subscription (products, purchase, restore, entitlements, manage subscriptions) and a stream of entitlement changes."
+edition = "2021"
+links = "tauri-plugin-storekit"
+
+[lib]
+name = "tauri_plugin_storekit"
+path = "src/lib.rs"
+
+[build-dependencies]
+tauri-plugin = { version = "2.5", features = ["build"] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2.6", default-features = false, features = ["wry"] }

@@ -12,6 +12,7 @@ pub mod summary;
 pub mod tag;
 pub mod transcript;
 pub mod transcript_chunk;
+pub mod transcript_confidence;
 pub mod transcript_edit;
 pub mod webhook;
 pub mod webhook_delivery;

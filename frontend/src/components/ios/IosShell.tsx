@@ -1,30 +1,21 @@
 'use client';
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
-import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useMeetingReminderRecord } from '@/hooks/useMeetingReminderRecord';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
-import { IosSearchSheet } from './IosSearchSheet';
-import { IosHomeProvider, useIosHome, useIosHomeSheetOpen } from './home/IosHomeContext';
+import { IosHomeProvider } from './home/IosHomeContext';
 import { IosHomeHeader } from './home/IosHomeHeader';
-import { IosPlusSheet } from './home/IosPlusSheet';
-import { IosDeleteDialog } from './home/IosDeleteDialog';
 import { invoke } from '@tauri-apps/api/core';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
 import { useRecordingSessionBridge } from './recording/useRecordingSessionBridge';
-import { IosTagPicker } from './session/IosTagPicker';
-import { IosSendSheet } from './session/IosSendSheet';
-import { Destination, sessionService } from '@/services/sessionService';
-import { toast } from 'sonner';
-import { isIOSPhoneNow } from '@/hooks/usePlatform';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
-  MEETING_REMINDER_ACTION_RECORD,
 } from '@/lib/calendarReminders';
 
 /**
@@ -46,94 +37,12 @@ export function IosShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Home's sheets (Plus, Tag, Send) and delete confirmation, over the whole shell.
- * The iPad/Mac shell reuses them as centred dialogs (components/desk).
- */
-export function IosHomeOverlays() {
-  const { sheet, closeSheet, confirmDelete, tags, refresh } = useIosHome();
-  const [destinations, setDestinations] = useState<Destination[]>([]);
-  useEffect(() => {
-    if (sheet?.kind === 'tag')
-      sessionService
-        .listDestinations()
-        .then(setDestinations)
-        .catch(() => {});
-  }, [sheet?.kind]);
-  const { handleRecordingToggle } = useSidebar();
-  const router = useRouter();
-  return (
-    <>
-      <IosPlusSheet
-        open={sheet?.kind === 'plus'}
-        onClose={closeSheet}
-        onRecord={() => {
-          closeSheet();
-          handleRecordingToggle();
-        }}
-        onImport={() => {
-          closeSheet();
-          router.push('/import');
-        }}
-      />
-      <IosDeleteDialog
-        title={sheet?.kind === 'delete' ? sheet.session.title : null}
-        onKeep={closeSheet}
-        onDelete={confirmDelete}
-      />
-      <IosTagPicker
-        open={sheet?.kind === 'tag'}
-        sessionTitle={sheet?.kind === 'tag' ? sheet.session.title : ''}
-        currentTag={sheet?.kind === 'tag' ? (sheet.session.tag ?? null) : null}
-        tags={tags.map((t) => t.name)}
-        destinations={destinations.map((d) => ({ name: d.name, autoTag: d.auto_tag }))}
-        onPick={async (tag) => {
-          if (sheet?.kind !== 'tag') return;
-          try {
-            await sessionService.setMeetingTag(sheet.session.id, tag);
-          } catch (e) {
-            toast.error(e instanceof Error ? e.message : String(e));
-          }
-          closeSheet();
-          refresh();
-        }}
-        onClose={closeSheet}
-      />
-      <IosSendSheet
-        open={sheet?.kind === 'send'}
-        meetingId={sheet?.kind === 'send' ? sheet.session.id : null}
-        tag={sheet?.kind === 'send' ? (sheet.session.tag ?? null) : null}
-        onClose={() => {
-          closeSheet();
-          refresh();
-        }}
-        onDone={() => {
-          closeSheet();
-          refresh();
-        }}
-        onShareFile={() => {
-          const id = sheet?.kind === 'send' ? sheet.session.id : null;
-          closeSheet();
-          // iPhone has an Export screen; iPad/Mac export from the session's toolbar.
-          if (id)
-            router.push(
-              isIOSPhoneNow()
-                ? `/export?id=${encodeURIComponent(id)}`
-                : `/meeting-details?id=${encodeURIComponent(id)}&export=1`,
-            );
-        }}
-      />
-    </>
-  );
-}
-
 function IosShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isRecording, status } = useRecordingState();
-  const { handleRecordingToggle } = useSidebar();
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  // Record on a meeting reminder: starts the recording for that meeting (cold launch included).
+  const { onReminderAction } = useMeetingReminderRecord();
   const router = useRouter();
-  const sheetOpen = useIosHomeSheetOpen();
   // Call interruptions, Live Activity Stop, and the Live Activity itself.
   useRecordingSessionBridge();
   // `/` hosts both Home and the live recording view; Home chrome only applies
@@ -151,7 +60,10 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     const apply = () => shell.style.setProperty('--ios-header-h', `${header.offsetHeight}px`);
     apply();
     const observer = new ResizeObserver(apply);
-    observer.observe(header);
+    // Border box: the header's top padding is env(safe-area-inset-top), which only becomes
+    // non-zero once viewport-fit=cover is applied (below). The default content-box
+    // observation ignores padding, so the list would stay padded for a header ~47px short.
+    observer.observe(header, { box: 'border-box' });
     return () => observer.disconnect();
   }, [isHome]);
 
@@ -173,14 +85,14 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Meeting-reminder action buttons (Record/Ignore) - registered once. The listener always
-  // calls the *latest* `handleRecordingToggle` via a ref, so it only needs to be set up a
-  // single time rather than re-subscribing whenever sidebar context re-renders.
-  const handleRecordingToggleRef = useRef(handleRecordingToggle);
+  // calls the *latest* handler via a ref, so it only needs to be set up a single time rather
+  // than re-subscribing whenever the context re-renders.
+  const onReminderActionRef = useRef(onReminderAction);
   const routerRef = useRef(router);
   useEffect(() => {
-    handleRecordingToggleRef.current = handleRecordingToggle;
+    onReminderActionRef.current = onReminderAction;
     routerRef.current = router;
-  }, [handleRecordingToggle, router]);
+  }, [onReminderAction, router]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
@@ -192,8 +104,8 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
       const outcomeRoute = outcomeReadyRoute(event);
       if (outcomeRoute) {
         routerRef.current.push(outcomeRoute);
-      } else if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        handleRecordingToggleRef.current();
+      } else {
+        onReminderActionRef.current(event);
       }
     }).then((unsub) => {
       // Unmounted before the subscription resolved: drop it now, or it leaks.
@@ -242,18 +154,19 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     (pathname === '/' && !isHome) || pathname === '/processing' || pathname.startsWith('/meeting-details');
   // The pill: on Home, and on other screens while recording so it can always be
   // stopped. Hidden while a sheet is open (design handoff §2).
-  const showRecordBar = (isHome || (isRecording && !fullBleed)) && !sheetOpen;
+  const showRecordBar = (isHome || (isRecording && !fullBleed));
 
   return (
-    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-surface">
+    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-ground">
+      {isHome && <div aria-hidden className="ambient-glow" />}
       {isHome ? (
-        <IosHomeHeader ref={homeHeaderRef} onOpenSearch={() => setIsSearchOpen(true)} />
+        <IosHomeHeader ref={homeHeaderRef} />
       ) : fullBleed ? null : (
         <IosTopNav />
       )}
 
       <main
-        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto'}`}
+        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
         style={{
           // Home pads its own scroll area (under the header, above the pill).
           paddingBottom:
@@ -269,9 +182,6 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
 
       {showRecordBar && <IosRecordBar />}
 
-      {isSearchOpen && <IosSearchSheet onClose={() => setIsSearchOpen(false)} />}
-
-      <IosHomeOverlays />
     </div>
   );
 }

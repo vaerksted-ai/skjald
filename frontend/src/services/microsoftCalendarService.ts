@@ -9,6 +9,11 @@
 import { invoke } from '@tauri-apps/api/core';
 import { CalendarConnectionStatus, UpcomingCalendarEvent } from './calendarService';
 
+/** Tells the reminder scheduler (`lib/calendarReminders.ts`) the set of calendars changed. */
+function notifyCalendarChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('skjald:calendar-changed'));
+}
+
 export class MicrosoftCalendarService {
   async getStatus(): Promise<CalendarConnectionStatus | null> {
     return invoke<CalendarConnectionStatus | null>('api_get_microsoft_calendar_connection_status');
@@ -21,11 +26,14 @@ export class MicrosoftCalendarService {
 
   /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */
   async connect(): Promise<string> {
-    return invoke<string>('api_connect_microsoft_calendar');
+    const email = await invoke<string>('api_connect_microsoft_calendar');
+    notifyCalendarChanged();
+    return email;
   }
 
   async disconnect(): Promise<void> {
-    return invoke<void>('api_disconnect_microsoft_calendar');
+    await invoke<void>('api_disconnect_microsoft_calendar');
+    notifyCalendarChanged();
   }
 }
 

@@ -7,6 +7,8 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
+import { recordingSession } from '@/lib/recordingSession';
+import { consentService } from './consentService';
 
 export interface RecordingState {
   is_recording: boolean;
@@ -103,11 +105,20 @@ export class RecordingService {
     systemDeviceName: string | null,
     meetingName: string
   ): Promise<void> {
-    return withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
-      micDeviceName,
-      systemDeviceName,
-      meetingName
-    }));
+    // Where everyone must agree, the take is held in memory from its first sample; that has to be
+    // armed before the start. Never fails: an unarmed start is reported by the announcement card.
+    await consentService.armHoldForStart();
+    try {
+      return await withStartTimeout(invoke('start_recording_with_devices_and_meeting', {
+        micDeviceName,
+        systemDeviceName,
+        meetingName
+      }));
+    } catch (error) {
+      // A start that lost a race to a live recording says nothing about that recording's hold.
+      if (!String(error).includes('already in progress')) consentService.disarmHold();
+      throw error;
+    }
   }
 
   /**
@@ -135,6 +146,24 @@ export class RecordingService {
    */
   async resumeRecording(): Promise<void> {
     return invoke('resume_recording');
+  }
+
+  /**
+   * Keeps a marker at once, natively, so a crash does not lose it (merged into the
+   * meeting's extras on save). Best effort: the webview's own copy is still saved on stop.
+   */
+  async addMarker(t: number): Promise<void> {
+    return invoke('recording_add_marker', { t });
+  }
+
+  /** Same for a typed note. */
+  async addNote(t: number, text: string): Promise<void> {
+    return invoke('recording_add_note', { t, text });
+  }
+
+  /** Where the recording will be played back: a Bluetooth output sounds off on review. */
+  async getActiveAudioOutput(): Promise<{ device_name: string; is_bluetooth: boolean; sample_rate: number | null; device_type: string }> {
+    return invoke('get_active_audio_output');
   }
 
   // Event Listeners
@@ -279,3 +308,12 @@ export class RecordingService {
 
 // Export singleton instance
 export const recordingService = new RecordingService();
+
+recordingSession.setJournal({
+  marker: (t) => {
+    recordingService.addMarker(t).catch((error) => console.warn('[recording] marker not journaled:', error));
+  },
+  note: (t, text) => {
+    recordingService.addNote(t, text).catch((error) => console.warn('[recording] note not journaled:', error));
+  },
+});

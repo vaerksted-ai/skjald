@@ -2,6 +2,12 @@
 
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useRouter } from 'next/navigation';
+import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useSystemActions } from '@/hooks/useSystemActions';
+import { useWatchSync } from '@/hooks/useWatchSync';
+import { sessionService } from '@/services/sessionService';
+import { watchService } from '@/services/watchService';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -37,7 +43,8 @@ export function closeInterruption(): void {
 /**
  * iPhone recording glue, mounted once in IosShell so it works on any screen:
  * - a phone call taking the microphone pauses the recording and opens the
- *   interruption sheet; the call ending (with iOS's "should resume") resumes;
+ *   interruption card; the call ending (with iOS's "should resume") resumes;
+ * - a low battery opens the same card while the recording carries on;
  * - Stop on the Live Activity stops the recording;
  * - the Live Activity starts, follows pause/resume, and ends with the recording.
  */
@@ -46,8 +53,37 @@ export function useRecordingSessionBridge(): void {
   const { meetingTitle } = useTranscripts();
   const { stopRecording } = useGlobalRecordingControls();
 
+  const { handleRecordingToggle } = useSidebar();
+  const router = useRouter();
+
   const live = useRef({ isRecording, isPaused, activeDuration, stopRecording });
   live.current = { isRecording, isPaused, activeDuration, stopRecording };
+
+  // The Watch's two webview-only facts (announcement line, next meeting), and what the Lock
+  // Screen, Control Center, Shortcuts and the Action button ask for.
+  useWatchSync();
+  useSystemActions({
+    isRecording,
+    onMark: () => recordingSession.mark(live.current.activeDuration ?? 0),
+    onStart: () => {
+      if (!live.current.isRecording) handleRecordingToggle();
+    },
+    // "Send the last outcome": open the newest session with its Send popover.
+    onSendLast: () => {
+      void sessionService.getTimeline().then((sessions) => {
+        const newest = [...sessions].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0];
+        if (newest) router.push(`/meeting-details?id=${encodeURIComponent(newest.id)}&tab=outcome&send=1`);
+      });
+    },
+  });
+
+  // "Open on iPhone" on the watch (Handoff) opens that session.
+  useEffect(() => {
+    const unlisten = watchService.onOpenSession((id) => router.push(`/meeting-details?id=${encodeURIComponent(id)}`));
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [router]);
 
   useEffect(() => {
     const unlisten = recordingSessionService.onEvent(async (event) => {
@@ -67,6 +103,9 @@ export function useRecordingSessionBridge(): void {
           if (event.shouldResume && recordingSession.get().interruptedAt !== null) {
             await resumeAfterInterruption();
           }
+          break;
+        case 'low_battery':
+          if (now.isRecording && typeof event.level === 'number') recordingSession.batteryLow(event.level);
           break;
         case 'stop_requested':
           if (recordingSession.get().interruptedAt !== null) closeInterruption();

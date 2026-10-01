@@ -65,7 +65,7 @@ impl Default for RetentionSettings {
     }
 }
 
-async fn get_setting(pool: &SqlitePool, key: &str) -> Option<String> {
+pub(crate) async fn get_setting(pool: &SqlitePool, key: &str) -> Option<String> {
     sqlx::query_as::<_, (String,)>("SELECT value FROM app_settings WHERE key = ?")
         .bind(key)
         .fetch_optional(pool)
@@ -75,7 +75,7 @@ async fn get_setting(pool: &SqlitePool, key: &str) -> Option<String> {
         .map(|r| r.0)
 }
 
-async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<(), sqlx::Error> {
+pub(crate) async fn set_setting(pool: &SqlitePool, key: &str, value: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
@@ -175,7 +175,7 @@ pub(crate) fn inside_roots(folder: &Path, roots: &[PathBuf]) -> bool {
 /// metadata files, checkpoints), then the folder if nothing else is left. Never
 /// a blind recursive delete of a path read from the database, and nothing
 /// outside the recordings folders.
-fn remove_session_files(folder: &Path, roots: &[PathBuf]) {
+pub(crate) fn remove_session_files(folder: &Path, roots: &[PathBuf]) {
     if !inside_roots(folder, roots) {
         log::warn!("retention: not touching {:?}, outside the recordings folders", folder);
         return;

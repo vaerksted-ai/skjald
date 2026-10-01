@@ -110,3 +110,5 @@ frontend/src-tauri/gen/apple/skjald_iOS/Info.plist
 
 # Playwright MCP local artifacts
 .playwright-mcp/
+# Claude Code subagent worktrees
+.claude/worktrees/
