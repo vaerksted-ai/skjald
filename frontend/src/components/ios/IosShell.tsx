@@ -4,7 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
-import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import { useMeetingReminderRecord } from '@/hooks/useMeetingReminderRecord';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
 import { IosHomeProvider } from './home/IosHomeContext';
@@ -16,7 +16,6 @@ import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
-  MEETING_REMINDER_ACTION_RECORD,
 } from '@/lib/calendarReminders';
 
 /**
@@ -41,7 +40,8 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 function IosShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isRecording, status } = useRecordingState();
-  const { handleRecordingToggle } = useSidebar();
+  // Record on a meeting reminder: starts the recording for that meeting (cold launch included).
+  const { onReminderAction } = useMeetingReminderRecord();
   const router = useRouter();
   // Call interruptions, Live Activity Stop, and the Live Activity itself.
   useRecordingSessionBridge();
@@ -82,14 +82,14 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Meeting-reminder action buttons (Record/Ignore) - registered once. The listener always
-  // calls the *latest* `handleRecordingToggle` via a ref, so it only needs to be set up a
-  // single time rather than re-subscribing whenever sidebar context re-renders.
-  const handleRecordingToggleRef = useRef(handleRecordingToggle);
+  // calls the *latest* handler via a ref, so it only needs to be set up a single time rather
+  // than re-subscribing whenever the context re-renders.
+  const onReminderActionRef = useRef(onReminderAction);
   const routerRef = useRef(router);
   useEffect(() => {
-    handleRecordingToggleRef.current = handleRecordingToggle;
+    onReminderActionRef.current = onReminderAction;
     routerRef.current = router;
-  }, [handleRecordingToggle, router]);
+  }, [onReminderAction, router]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
@@ -101,8 +101,8 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
       const outcomeRoute = outcomeReadyRoute(event);
       if (outcomeRoute) {
         routerRef.current.push(outcomeRoute);
-      } else if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        handleRecordingToggleRef.current();
+      } else {
+        onReminderActionRef.current(event);
       }
     }).then((unsub) => {
       // Unmounted before the subscription resolved: drop it now, or it leaks.

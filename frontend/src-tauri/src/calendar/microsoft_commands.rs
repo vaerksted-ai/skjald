@@ -302,6 +302,10 @@ async fn get_valid_access_token(
 
 #[derive(Serialize)]
 pub struct UpcomingCalendarEvent {
+    /// The provider's event id; with `source`, a stable identity for the event.
+    pub id: String,
+    /// "microsoft".
+    pub source: &'static str,
     pub summary: String,
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -344,6 +348,8 @@ pub async fn api_get_upcoming_microsoft_calendar_events(
         .filter(|event| event.end > now)
         .take(limit.unwrap_or(UPCOMING_EVENTS_LIMIT))
         .map(|event| UpcomingCalendarEvent {
+            id: event.id,
+            source: "microsoft",
             summary: event.summary,
             start: event.start,
             end: event.end,

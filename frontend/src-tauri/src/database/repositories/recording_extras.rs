@@ -120,6 +120,53 @@ pub struct TypedNote {
 /// `TypedNote::t` for a note added after the recording (shown without a moment).
 pub const NOTE_AFTERWARDS: f64 = -1.0;
 
+/// The calendar event a session was recorded for: the provider's event id and which provider
+/// ('apple' | 'google' | 'microsoft'). Stored on the meeting row (`calendar_event_id`,
+/// `calendar_source`). A later feature writes the outcome back to the event; nothing does yet.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarEventLink {
+    pub id: String,
+    pub source: String,
+}
+
+/// An id longer than this is not an event id.
+const MAX_EVENT_ID_LEN: usize = 1024;
+
+impl CalendarEventLink {
+    /// A link from what the webview or a reminder sends. `None` for a blank or oversized id or a
+    /// source that is not one of the three calendars, so junk never reaches the database.
+    pub fn parse(id: &str, source: &str) -> Option<Self> {
+        let id = id.trim();
+        let source = source.trim().to_ascii_lowercase();
+        if id.is_empty() || id.len() > MAX_EVENT_ID_LEN || !matches!(source.as_str(), "apple" | "google" | "microsoft") {
+            return None;
+        }
+        Some(Self { id: id.to_string(), source })
+    }
+
+    /// Links `meeting_id` to this event.
+    pub async fn store(&self, pool: &SqlitePool, meeting_id: &str) -> Result<(), SqlxError> {
+        sqlx::query("UPDATE meetings SET calendar_event_id = ?, calendar_source = ? WHERE id = ?")
+            .bind(&self.id)
+            .bind(&self.source)
+            .bind(meeting_id)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The event a session was recorded for, if it was started from one.
+    pub async fn load(pool: &SqlitePool, meeting_id: &str) -> Result<Option<Self>, SqlxError> {
+        let row: Option<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT calendar_event_id, calendar_source FROM meetings WHERE id = ?")
+                .bind(meeting_id)
+                .fetch_optional(pool)
+                .await?;
+        Ok(row.and_then(|(id, source)| Self::parse(&id?, &source?)))
+    }
+}
+
 pub struct RecordingExtrasRepository;
 
 impl RecordingExtrasRepository {
@@ -260,6 +307,29 @@ mod tests {
                 TypedNote { t: 300.0, text: "   ".into() },
             ],
         }
+    }
+
+    #[test]
+    fn a_calendar_link_needs_an_id_and_a_known_source() {
+        assert_eq!(
+            CalendarEventLink::parse("  AB12:cd  ", "Apple"),
+            Some(CalendarEventLink { id: "AB12:cd".into(), source: "apple".into() })
+        );
+        assert!(CalendarEventLink::parse("", "google").is_none());
+        assert!(CalendarEventLink::parse("   ", "google").is_none());
+        assert!(CalendarEventLink::parse("abc", "notion").is_none());
+        assert!(CalendarEventLink::parse(&"x".repeat(MAX_EVENT_ID_LEN + 1), "microsoft").is_none());
+    }
+
+    #[tokio::test]
+    async fn the_calendar_link_round_trips_and_is_null_for_other_sessions() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        assert_eq!(CalendarEventLink::load(&pool, "m1").await.unwrap(), None);
+        let link = CalendarEventLink::parse("evt-1", "google").unwrap();
+        link.store(&pool, "m1").await.unwrap();
+        assert_eq!(CalendarEventLink::load(&pool, "m1").await.unwrap(), Some(link));
+        assert_eq!(CalendarEventLink::load(&pool, "missing").await.unwrap(), None);
     }
 
     #[tokio::test]

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::database::repositories::recording_extras::{Marker, RecordingExtras, TypedNote};
+use crate::database::repositories::recording_extras::{CalendarEventLink, Marker, RecordingExtras, TypedNote};
 
 pub const JOURNAL_FILE: &str = "extras-journal.json";
 
@@ -90,11 +90,15 @@ struct Live {
     journal: ExtrasJournal,
     /// Where the take's meeting folder is, once known; the file mirror goes here.
     folder: Option<PathBuf>,
+    /// The calendar event this take was started for (a reminder's Record, the Home "Today"
+    /// row). Written onto the meeting row when the take is saved (`api_save_transcript`).
+    calendar_event: Option<CalendarEventLink>,
 }
 
 static LIVE: Mutex<Live> = Mutex::new(Live {
     journal: ExtrasJournal { markers: Vec::new(), notes: Vec::new() },
     folder: None,
+    calendar_event: None,
 });
 
 /// A new recording: forget the last one's journal.
@@ -102,6 +106,19 @@ pub fn reset() {
     let mut live = LIVE.lock().unwrap();
     live.journal = ExtrasJournal::default();
     live.folder = None;
+    live.calendar_event = None;
+}
+
+/// Remembers which calendar event the running take is for. Call after the start succeeded
+/// (a new start clears it).
+pub fn set_calendar_event(link: Option<CalendarEventLink>) {
+    LIVE.lock().unwrap().calendar_event = link;
+}
+
+/// The calendar event the take was started for, handed over once: the save that creates the
+/// meeting row takes it, so a later import cannot inherit it.
+pub fn take_calendar_event() -> Option<CalendarEventLink> {
+    LIVE.lock().unwrap().calendar_event.take()
 }
 
 /// Journals a marker or note. `folder` is the meeting folder when disk may be written now
@@ -163,6 +180,16 @@ mod tests {
             notes: notes.iter().map(|&(t, text)| TypedNote { t, text: text.into() }).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_calendar_event_is_handed_over_once_and_cleared_by_reset() {
+        set_calendar_event(CalendarEventLink::parse("evt-9", "apple"));
+        assert_eq!(take_calendar_event().map(|l| l.id), Some("evt-9".to_string()));
+        assert!(take_calendar_event().is_none());
+        set_calendar_event(CalendarEventLink::parse("evt-10", "google"));
+        reset();
+        assert!(take_calendar_event().is_none());
     }
 
     #[test]

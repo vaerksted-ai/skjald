@@ -25,6 +25,23 @@ describe('a take', () => {
     expect(recordingSession.get().consentSettings).toEqual(settings);
   });
 
+  test('the calendar event the start was for survives begin and is gone after the take', () => {
+    recordingSession.setCalendarEvent({ id: 'ek-1', source: 'apple' }, ['Mette', 'Jonas']);
+    recordingSession.begin();
+    expect(recordingSession.get().calendarEvent).toEqual({ id: 'ek-1', source: 'apple' });
+    // Seeded from the event's attendees, as the consent screen does.
+    recordingSession.seedParticipants(recordingSession.get().calendarAttendees);
+    expect(recordingSession.get().participants.map((p) => p.name)).toEqual(['Mette', 'Jonas']);
+    recordingSession.reset();
+    expect(recordingSession.get().calendarEvent).toBeNull();
+    expect(recordingSession.get().calendarAttendees).toEqual([]);
+  });
+
+  test('a take that was not for an event has none', () => {
+    recordingSession.begin();
+    expect(recordingSession.get().calendarEvent).toBeNull();
+  });
+
   test('hand-added participants survive a calendar seed; ticking works', () => {
     recordingSession.begin();
     recordingSession.addParticipant('Anders');

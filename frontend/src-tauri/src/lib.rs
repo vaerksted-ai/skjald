@@ -1076,6 +1076,7 @@ pub fn run() {
             api::session_commands::api_get_timeline,
             api::session_commands::api_mark_meeting_opened,
             api::session_commands::api_save_recording_extras,
+            api::session_commands::recording_set_calendar_event,
             api::session_commands::api_get_recording_extras,
             api::session_commands::api_write_outcome,
             api::session_commands::api_get_processing_info,
@@ -1141,9 +1142,10 @@ pub fn run() {
             eventkit::eventkit_disconnect,
             eventkit::eventkit_upcoming_events,
             eventkit::eventkit_set_reminder_config,
-            // Microsoft Calendar commands
+            eventkit::eventkit_take_pending_reminder_action,
             eventkit::eventkit_calendars,
             eventkit::eventkit_set_calendar_included,
+            // Microsoft Calendar commands
             calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
             calendar::microsoft_commands::api_connect_microsoft_calendar,
             calendar::microsoft_commands::api_disconnect_microsoft_calendar,

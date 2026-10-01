@@ -5,6 +5,7 @@
  * about and checked without React.
  */
 import { format, isSameDay, startOfDay, subDays } from 'date-fns';
+import type { EventSource } from './reminderRecordTarget';
 
 export type SessionStatus = 'sent' | 'watch' | 'imported' | 'partial' | 'writing' | 'new';
 
@@ -31,6 +32,11 @@ export interface UpcomingEvent {
   key: string;
   title: string;
   start: Date;
+  /** The calendar event's id and source (what Record links the session to). */
+  id?: string;
+  source?: EventSource;
+  /** The other attendees' names, to pre-fill the consent screen. */
+  attendees?: string[];
 }
 
 /** A group of sessions. `count` is null for Today, which is not counted. */

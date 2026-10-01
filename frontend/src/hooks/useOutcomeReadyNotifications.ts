@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { deviceKindNow } from '@/hooks/usePlatform';
 import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
 import { registerMeetingReminderActionType, subscribeMeetingReminderActions } from '@/lib/calendarReminders';
+import { useMeetingReminderRecord } from '@/hooks/useMeetingReminderRecord';
 
 /**
  * The "<title> is ready" notification on the iPad, which has no IosShell: registers its
@@ -15,6 +16,10 @@ export function useOutcomeReadyNotifications() {
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
+  // The meeting reminder's Record button, which the iPad has no shell to handle.
+  const { onReminderAction } = useMeetingReminderRecord();
+  const onReminderActionRef = useRef(onReminderAction);
+  onReminderActionRef.current = onReminderAction;
 
   useEffect(() => {
     if (deviceKindNow() !== 'ipad') return;
@@ -27,6 +32,7 @@ export function useOutcomeReadyNotifications() {
     subscribeMeetingReminderActions((event) => {
       const route = outcomeReadyRoute(event);
       if (route) routerRef.current.push(route);
+      else onReminderActionRef.current(event);
     }).then((unsub) => {
       if (unmounted) unsub();
       else unsubscribe = unsub;

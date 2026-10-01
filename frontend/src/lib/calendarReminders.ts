@@ -36,6 +36,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
 import { nativeCalendarSelection, type AppleCalendar } from '@/lib/appleCalendars';
 import { reminderLeadMinutes } from '@/lib/notificationPrefs';
+import { buildReminderExtra, type EventSource } from '@/lib/reminderRecordTarget';
 import {
   OUTCOME_READY_ACTION_TYPES,
   outcomeReadySendActionTypes,
@@ -149,10 +150,15 @@ export interface PendingEvent {
   meetingLink: string | null;
   /** Which connected calendar the event came from; the native background refresh needs to know. */
   sources?: EventSource[];
+  /** The event's id and the calendar that id belongs to (the merge winner's); what Record links to. */
+  id?: string;
+  source?: EventSource;
+  /** The other attendees' names; the notification carries a capped copy for the consent screen. */
+  attendees?: string[];
 }
 
 /** Apple Calendar is read natively too; Google and Outlook only through the Rust core. */
-export type EventSource = 'apple' | 'google' | 'microsoft';
+export type { EventSource };
 
 /**
  * Works around a real bug in `tauri-plugin-notification` v2.3.3's iOS `Schedule.at` handling
@@ -192,6 +198,9 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
       start: new Date(event.start),
       meetingLink: event.meeting_link,
       sources: event.sources,
+      id: event.id,
+      source: event.source,
+      attendees: event.attendees,
     }));
 
   return toPendingEvents(await fetchUpcomingEvents(FETCH_LIMIT));
@@ -290,6 +299,12 @@ export interface PlannedReminder extends MeetingReminderContent {
   meetingLink: string | null;
   /** Every source that produced this reminder (one meeting on two calendars has two). */
   sources: EventSource[];
+  /**
+   * The notification's extra data (all strings): `meetingLink`, and what Record needs to know
+   * which meeting it is for (`eventId`, `source`, `title`, `start`, `attendees`). See
+   * `reminderRecordTarget.ts`; `ReminderPlanner.swift` builds the same keys.
+   */
+  extra: Record<string, string>;
 }
 
 /**
@@ -324,6 +339,14 @@ export function planReminders(
       fireAt,
       meetingLink: event.meetingLink,
       sources: [...(event.sources ?? [])],
+      extra: buildReminderExtra({
+        meetingLink: event.meetingLink,
+        id: event.id,
+        source: event.source,
+        title: event.summary,
+        start: event.start,
+        attendees: event.attendees,
+      }),
     };
     seen.set(id, reminder);
     planned.push(reminder);
@@ -360,12 +383,18 @@ export interface ReminderStorePayload {
   bodyRoom: string;
   eventKitIds: number[];
   otherIds: number[];
+  /** Apple calendars that are off (the person's choice or their kind's default). */
+  excludedCalendarIds: string[];
+  /** Apple calendars that are on although their kind is off by default (subscribed, birthdays). */
+  includedCalendarIds: string[];
 }
 
 export function buildReminderStorePayload(input: {
   leadMinutes: number | null;
   appleEnabled: boolean;
   planned: readonly PlannedReminder[];
+  /** The device's calendars with their effective choice; omitted when not known. */
+  calendars?: readonly AppleCalendar[];
 }): ReminderStorePayload {
   const other = new Set<number>();
   const eventKit = new Set<number>();
@@ -383,18 +412,13 @@ export function buildReminderStorePayload(input: {
     categoryRoom: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
     // Derived from the real title function so the copy cannot drift.
     titleNow: meetingReminderTitle('{title}', 0),
-  /** Apple calendars that are off (the person's choice or their kind's default). */
-  excludedCalendarIds: string[];
-  /** Apple calendars that are on although their kind is off by default (subscribed, birthdays). */
-  includedCalendarIds: string[];
     titleOne: meetingReminderTitle('{title}', 1).replace(' 1 ', ' {n} '),
     titleMany: meetingReminderTitle('{title}', 2).replace(' 2 ', ' {n} '),
     bodyCall: REMINDER_BODY_CALL,
     bodyRoom: REMINDER_BODY_ROOM,
     eventKitIds: [...eventKit].sort((a, b) => a - b),
     otherIds: [...other].sort((a, b) => a - b),
-  /** The device's calendars with their effective choice; omitted when not known. */
-  calendars?: readonly AppleCalendar[];
+    ...nativeCalendarSelection(input.calendars ?? []),
   };
 }
 
@@ -418,7 +442,6 @@ let rerun = false;
  * closed. Safe to call repeatedly: already-scheduled reminders are left alone, and reminders
  * for events that no longer appear (past, moved, deleted, reminders turned off or a different
  * lead chosen) are canceled. Calls that overlap are folded into one follow-up run.
-    ...nativeCalendarSelection(input.calendars ?? []),
  *
  * Background: this runs in the webview, which only runs while the app does, so the list is
  * refreshed when the app opens, returns to the front, a calendar is connected or disconnected,
@@ -467,6 +490,7 @@ async function runSchedule(): Promise<void> {
   }
   const leadMinutes = reminderLeadMinutes(settings.notification_preferences);
   const appleEnabled = await appleCalendarService.status().then(appleCalendarConnected).catch(() => false);
+  const calendars = appleEnabled ? await appleCalendarService.calendars().catch(() => []) : [];
   if (leadMinutes === null) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
@@ -490,7 +514,6 @@ async function runSchedule(): Promise<void> {
   if (stalePendingIds.length > 0) {
     await cancel(stalePendingIds).catch((error) => {
       console.warn('[calendarReminders] failed to cancel stale reminders:', error);
-  const calendars = appleEnabled ? await appleCalendarService.calendars().catch(() => []) : [];
     });
   }
 
@@ -504,7 +527,7 @@ async function runSchedule(): Promise<void> {
       body: reminder.body,
       schedule: Schedule.at(toBuggyIosScheduleDate(reminder.fireAt)),
       actionTypeId: reminder.actionTypeId,
-      extra: { meetingLink: reminder.meetingLink ?? '' },
+      extra: reminder.extra,
     });
   }
 
