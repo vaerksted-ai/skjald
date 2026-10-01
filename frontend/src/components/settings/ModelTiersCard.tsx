@@ -45,7 +45,7 @@ function TierRow({
 }: {
   title: string;
   tiers: Tiers;
-  current: { model?: string } | null;
+  current: { provider?: string; model?: string } | null;
   statusOf: (model: TierModel) => TierStatus;
   onChoose: (tier: Tier) => void;
   onCancel: (model: TierModel) => void;
@@ -96,7 +96,7 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
   const { setTranscriptModelConfig, transcriptModelConfig } = useConfig();
   const [speech, setSpeech] = useState<Tiers | null>(null);
   const [writer, setWriter] = useState<Tiers | null>(null);
-  const [writerCurrent, setWriterCurrent] = useState<{ model?: string } | null>(null);
+  const [writerCurrent, setWriterCurrent] = useState<{ provider?: string; model?: string } | null>(null);
   const [status, setStatus] = useState<Record<string, TierStatus>>({});
   // A Large model that was chosen before it was installed: switch to it when it lands.
   const pending = useRef<{ speech: TierModel | null; writer: TierModel | null }>({ speech: null, writer: null });
@@ -122,7 +122,7 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
     };
     await invoke('api_save_model_config', config);
     await emit('model-config-updated', config);
-    setWriterCurrent({ model: model.model });
+    setWriterCurrent({ provider: model.provider, model: model.model });
   }, []);
 
   /** Reads every tier's state, and finishes a switch that was waiting for its download. */
@@ -185,7 +185,7 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
       const [engine, writerModel, stored] = await Promise.all([
         invoke<{ provider: string; model: string }>('api_get_recommended_transcript_engine'),
         invoke<string>('builtin_ai_get_recommended_model'),
-        invoke<{ model?: string } | null>('api_get_model_config').catch(() => null),
+        invoke<{ provider?: string; model?: string } | null>('api_get_model_config').catch(() => null),
       ]);
       if (!live) return;
       const s = speechTiers(engine, touch);
@@ -228,13 +228,19 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
         toast.success(`${model.name} is in use`);
         return;
       }
-      // Not installed: download it, keep the old model meanwhile, switch when it lands.
+      // Not installed: download it, keep the old model meanwhile, switch when it lands. The download
+      // command only returns once it is done, so mark it downloading now: that re-renders, starts the
+      // polling (progress) and shows the Cancel button.
       pending.current[kind] = model;
+      setStatus((prev) => ({ ...prev, [key(model)]: { kind: 'downloading', progress: 0 } }));
       await download(model);
       await refresh(speech, writer);
     } catch (e) {
+      // A cancelled download rejects too; that is not an error to report.
+      const cancelled = pending.current[kind] !== model;
       pending.current[kind] = null;
-      toast.error(`${model.name} could not be downloaded`, { description: message(e) });
+      await refresh(speech, writer);
+      if (!cancelled) toast.error(`${model.name} could not be downloaded`, { description: message(e) });
     }
   };
 

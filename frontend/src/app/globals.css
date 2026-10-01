@@ -432,6 +432,37 @@
     outline-offset: 2px;
   }
 
+  /* Native feel: no grey tap flash, no double-tap-zoom delay, and chrome (buttons, links,
+     rows) is not text: no selection or iOS callout on a long press. Content stays
+     selectable: transcript lines, notes, the outcome, inputs. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  a,
+  button,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='switch'],
+  [role='radio'],
+  label {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='switch'],
+  nav a {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
   /* Press feedback (README "Motion": scale 0.96-0.99). */
   .press {
     transition: transform 0.12s ease;

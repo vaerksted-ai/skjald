@@ -91,11 +91,15 @@ export function writerTiers(recommended: string): Tiers {
   };
 }
 
-/** Which tier a stored model is. Null for a model that is neither (a custom one): nothing is selected. */
+/**
+ * Which tier a stored model is. Null for a model that is neither (a custom one): nothing is selected.
+ * The provider must match too, so an Ollama or cloud model that shares a name is not mistaken for one.
+ */
 export function activeTier(current: { provider?: string; model?: string } | null, tiers: Tiers): Tier | null {
   if (!current?.model) return null;
-  if (tiers.large && current.model === tiers.large.model) return 'large';
-  if (current.model === tiers.standard.model) return 'standard';
+  const is = (m: TierModel) => current.model === m.model && current.provider === m.provider;
+  if (tiers.large && is(tiers.large)) return 'large';
+  if (is(tiers.standard)) return 'standard';
   return null;
 }
 

@@ -45,12 +45,16 @@ describe('writerTiers', () => {
 describe('activeTier', () => {
   const tiers = writerTiers('qwen3.5:2b');
   test('reads the stored model back as a tier', () => {
-    expect(activeTier({ model: 'qwen3.5:2b' }, tiers)).toBe('standard');
-    expect(activeTier({ model: 'qwen3.5:4b' }, tiers)).toBe('large');
+    expect(activeTier({ provider: 'builtin-ai', model: 'qwen3.5:2b' }, tiers)).toBe('standard');
+    expect(activeTier({ provider: 'builtin-ai', model: 'qwen3.5:4b' }, tiers)).toBe('large');
   });
   test('a custom model selects neither', () => {
-    expect(activeTier({ model: 'llama3:8b' }, tiers)).toBeNull();
+    expect(activeTier({ provider: 'builtin-ai', model: 'llama3:8b' }, tiers)).toBeNull();
     expect(activeTier(null, tiers)).toBeNull();
+  });
+  test('the same name from another provider selects neither', () => {
+    expect(activeTier({ provider: 'ollama', model: 'qwen3.5:2b' }, tiers)).toBeNull();
+    expect(activeTier({ model: 'qwen3.5:2b' }, tiers)).toBeNull();
   });
 });
 

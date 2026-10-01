@@ -63,7 +63,7 @@ export function HomeList({
                 type="button"
                 onClick={() => toggleGroup(item.key)}
                 aria-expanded={!item.folded}
-                className={`${cls} min-h-11`}
+                className={`${cls} min-h-11 active:opacity-55`}
               >
                 {inner}
               </button>
@@ -97,7 +97,7 @@ export function HomeList({
                       handleRecordingToggle();
                     }}
                     // 32 px as drawn; the pseudo-element lifts the hit area to 44.
-                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-colors before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
+                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-[background-color,transform] duration-100 active:scale-[0.96] before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
                       compact ? 'h-[30px]' : 'h-8'
                     }`}
                   >
@@ -115,7 +115,7 @@ export function HomeList({
                 type="button"
                 onClick={() => onOpen(item.session)}
                 aria-current={selected ? 'page' : undefined}
-                className={`flex w-full animate-fade items-baseline gap-3 border-t border-rule text-left transition-colors hover:text-cyan ${rowPad} ${
+                className={`flex w-full animate-fade items-baseline gap-3 border-t border-rule text-left transition-[color,opacity] duration-100 hover:text-cyan active:opacity-55 ${rowPad} ${
                   selected ? 'text-cyan' : 'text-fg'
                 }`}
               >

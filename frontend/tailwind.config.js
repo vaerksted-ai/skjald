@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ['class'],
+    // hover: only where a pointer can hover, so a tap on a phone never leaves a row stuck highlighted.
+    future: { hoverOnlyWhenSupported: true },
     content: [
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
