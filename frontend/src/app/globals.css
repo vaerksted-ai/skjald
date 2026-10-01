@@ -583,6 +583,14 @@ html.light[data-reduce-transparency='true'] {
     @apply border-border;
   }
 
+  /* No sideways scrolling anywhere: that is what makes a web view feel like a web page. `hidden`
+     still lets WKWebView pan a scroller whose child is too wide; `clip` makes the axis
+     not scrollable at all. */
+  html {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
   /* html, */
   body {
     @apply bg-background text-foreground;
@@ -815,4 +823,24 @@ html.light[data-reduce-transparency='true'] {
   .desk-shell .min-h-screen {
     min-height: 100%;
   }
+}
+/* Unlayered, so it outweighs Tailwind's overflow utilities. On touch screens no vertical
+   scroller can be panned sideways, on any page, sheet or dialog: a wide child is clipped
+   instead of dragging the page. */
+@media (pointer: coarse) {
+  .overflow-y-auto,
+  .overflow-y-scroll,
+  .overflow-auto,
+  .ios-shell main {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+}
+
+.overflow-y-auto.overflow-x-hidden {
+  overflow-x: clip;
+}
+
+.ios-shell main {
+  touch-action: pan-y;
 }

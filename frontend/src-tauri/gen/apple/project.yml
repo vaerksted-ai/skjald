@@ -7,6 +7,12 @@ options:
     # iOS dyld refuses the app at launch.
     iOS: 16.4
 fileGroups: [../../src]
+# agvtool (run by `tauri ios build` to stamp the build number) needs these two settings, and
+# CFBundleVersion must read the setting back. Without them the archive step fails.
+settings:
+  base:
+    VERSIONING_SYSTEM: apple-generic
+    CURRENT_PROJECT_VERSION: "1"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
 # in as a local SPM dependency. Plugin Swift packages are normally auto-discovered by
@@ -78,7 +84,7 @@ targets:
         # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
         CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
     scheme:
@@ -138,14 +144,14 @@ targets:
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: Accelerate.framework
+      # Passcode check (tauri-plugin-recording-session, LAContext) for the at-rest claim.
+      - sdk: LocalAuthentication.framework
       - sdk: WebKit.framework
       - sdk: AuthenticationServices.framework
       # See the "5th LOCAL MODIFICATION" packages: entry above.
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
       # LOCAL MODIFICATION (7th): the Live Activity widget extension. ActivityKit and
-      # Passcode check (tauri-plugin-recording-session, LAContext) for the at-rest claim.
-      - sdk: LocalAuthentication.framework
       # AppIntents are weak-linked (Live Activity buttons need iOS 17; the app deploys to 16.4); every use is
       # behind `#available`. (tauri-plugin-recording-session needs no entry here: its Swift
       # is compiled by the plugin's build.rs and arrives inside libapp.a, like the
@@ -271,7 +277,7 @@ targets:
         # Must equal the app's version above (skjald_iOS info), or the App Store rejects
         # the upload (ITMS-90473). Bump both together with tauri.conf.json.
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
@@ -301,7 +307,7 @@ targets:
       properties:
         CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
         WKRunsIndependentlyOfCompanionApp: false
@@ -355,7 +361,7 @@ targets:
       properties:
         CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -364,7 +370,7 @@ targets:
         com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.complication
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.widget
         DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES

@@ -93,7 +93,7 @@ export function IosSettingsScreen({
       <div ref={root} className="fixed inset-0 z-30 bg-page">
         <IosSheet open onClose={onClose} label="Settings">
           <div
-            className="max-h-[calc(100dvh-96px)] overflow-y-auto overflow-x-hidden overscroll-contain"
+            className="max-h-[calc(100dvh-96px)] touch-pan-y overflow-y-auto overflow-x-hidden overscroll-contain"
             style={{ scrollbarWidth: 'none' }}
           >
             <SheetHeader onUpgrade={flags.skjaldCloud && (plan?.plan ?? 'free') === 'free' ? () => onOpen('cloud') : null} />
