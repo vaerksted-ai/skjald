@@ -29,7 +29,7 @@ You can turn each of these off in system Settings. Skjald keeps working without 
 - **Google or Outlook calendar** (iPhone, iPad and Mac). If you connect one, Skjald reads events from that provider with your permission. The connection tokens are stored on your device. Disconnecting deletes them. Google's or Microsoft's own privacy policy applies to their side.
 - **Cloud language models** (Mac, optional). If you choose Claude, Groq or OpenRouter for outcomes or Ask, the text you select is sent to that provider under their terms. Settings › Models tells you when this is on. The default is a model that runs on the device, and iPhone and iPad use only that.
 - **Model downloads.** Skjald downloads speech and language models from their public hosts. The request reveals your IP address to that host, as any download does. No meeting data is involved.
-- **Usage analytics, optional and off by default.** If you turn it on in Settings, Skjald sends anonymous usage and error information (for example which features are used, app version, crash reports) to PostHog. It never includes audio, transcripts, titles, names or anything from your calendar. Turn it off at any time.
+- **Usage analytics, optional and off by default.** If you turn it on in Settings, Skjald sends usage and error information (for example which features are used, app version, crash reports) to PostHog, identified only by a random ID generated on your device, never your name, email or account. It never includes audio, transcripts, titles, names or anything from your calendar. Turn it off at any time.
 
 ## Recording other people
 

@@ -8,23 +8,21 @@ Store Connect, and I am not a lawyer.
 The privacy policy text is `PRIVACY_POLICY.md` (also `site/privacy.html`). The privacy manifests are the
 `PrivacyInfo.xcprivacy` files listed at the end.
 
-## The decision that shapes the label
+## The decision: Label A
 
+**Decided: Label A, "Data Linked to You" (Identifiers, Usage Data, Diagnostics), all for Analytics, no tracking.**
 Skjald stores and processes everything on the device. The only thing that can leave it without the person
 sending something is **optional usage analytics** (PostHog), which is **off by default** and turned on in
-Settings. Apple makes you disclose data collection even when it is optional. So there are two honest
-labels:
+Settings. Apple requires disclosing data collection even when it is optional, so the label says so.
 
-| | Label | What it takes |
-|---|---|---|
-| **A. As built today** | "Data Linked to You": Identifiers, Usage Data, Diagnostics (all for Analytics, no tracking) | Nothing. The tables below are for this. |
-| **B. Cleanest for a privacy-first app** | **"Data Not Collected"** | Compile analytics out of the iOS/iPadOS build (the `posthog-rs` client and `analytics/` commands). Then answer "No" to "Do you or your third-party partners collect data from this app?" and delete the collected-data entries from `Sources/PrivacyInfo.xcprivacy`. |
+(The alternative was "Data Not Collected", by compiling analytics out of the iOS build and removing the
+collected-data entries from `Sources/PrivacyInfo.xcprivacy`. Not chosen. It is still available later: it
+only needs the analytics client removed and the manifest, label and policy changed together.)
 
-I recommend **B** for the App Store build if the analytics are not essential: it matches the product's
-promise and removes a whole class of review questions. Keep analytics in the Mac build if you want them.
-If you keep analytics on iOS, use **A**.
+The privacy policy matches this: analytics are "identified only by a random ID generated on your device,
+never your name, email or account", not "anonymous", because the id persists.
 
-## Label A: answers for the "As built" option
+## Label A: the answers to enter
 
 **Do you or your third-party partners collect data from this app?** Yes.
 
@@ -113,12 +111,12 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
    (`fetch-ios-llama-framework.sh`) and the statically linked ONNX Runtime / whisper. Apple requires a
    manifest for listed "commonly used SDKs"; these probably are not on the list, but confirm in the
    report.
-3. If you take option B, remove the three `NSPrivacyCollectedDataType` entries from
-   `Sources/PrivacyInfo.xcprivacy` so the manifest and the label agree.
+3. Keep the three `NSPrivacyCollectedDataType` entries in `Sources/PrivacyInfo.xcprivacy`: the manifest and
+   the label must agree.
 
 ## Before you press Submit
 
-- [ ] Decide A or B, and make the manifest, the label and `PRIVACY_POLICY.md` all say the same thing.
+- [ ] The label (A), the manifest and `PRIVACY_POLICY.md` all say the same thing: optional analytics, a random id, no tracking.
 - [ ] Policy URL is live and matches `PRIVACY_POLICY.md` (voice prints and calendars are in it).
 - [ ] Generated the privacy report from a real archive and reconciled it with the manifests.
 - [ ] Decided what to do if HealthKit is questioned (above).
