@@ -22,6 +22,10 @@ const SW_SHOW: i32 = 5;
 
 #[tauri::command]
 pub fn show_console() -> Result<String, String> {
+    #[cfg(feature = "mas")]
+    {
+        return Err("The log console is not available in the App Store version.".to_string());
+    }
     #[cfg(target_os = "windows")]
     unsafe {
         let console_window = GetConsoleWindow();
@@ -67,6 +71,10 @@ pub fn show_console() -> Result<String, String> {
 
 #[tauri::command]
 pub fn hide_console() -> Result<String, String> {
+    #[cfg(feature = "mas")]
+    {
+        return Err("The log console is not available in the App Store version.".to_string());
+    }
     #[cfg(target_os = "windows")]
     unsafe {
         let console_window = GetConsoleWindow();
@@ -108,6 +116,10 @@ pub fn hide_console() -> Result<String, String> {
 
 #[tauri::command]
 pub fn toggle_console() -> Result<String, String> {
+    #[cfg(feature = "mas")]
+    {
+        return Err("The log console is not available in the App Store version.".to_string());
+    }
     #[cfg(target_os = "windows")]
     unsafe {
         let console_window = GetConsoleWindow();

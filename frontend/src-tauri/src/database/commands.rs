@@ -263,10 +263,7 @@ pub async fn open_database_folder(app: AppHandle) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg(&folder_path)
-            .spawn()
-            .map_err(|e| format!("Failed to open folder: {}", e))?;
+        crate::utils::open_target(&folder_path)?;
     }
 
     #[cfg(target_os = "linux")]

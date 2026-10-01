@@ -71,7 +71,7 @@ pub fn derive_status(supported: bool, preflight: Preflight, requested_before: bo
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "mas")))]
 mod tcc {
     use super::Preflight;
     use std::ffi::{c_char, c_int, c_void, CStr};
@@ -109,12 +109,14 @@ mod tcc {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", not(feature = "mas")))]
 fn os_preflight() -> Preflight {
     tcc::audio_capture_preflight()
 }
 
-#[cfg(not(target_os = "macos"))]
+// The Mac App Store build does not call the private TCC preflight; it relies on the marker saved
+// when the permission was requested (see `status_from`).
+#[cfg(any(not(target_os = "macos"), feature = "mas"))]
 fn os_preflight() -> Preflight {
     Preflight::Unknown
 }
