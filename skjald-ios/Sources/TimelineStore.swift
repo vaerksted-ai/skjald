@@ -19,6 +19,9 @@ final class TimelineStore: ObservableObject {
 
     private var core: SkjaldCore?
 
+    /// The open core, for the feature screens (opens and migrates the database on first use).
+    func coreHandle() async throws -> SkjaldCore { try await openCoreIfNeeded() }
+
     private func openCoreIfNeeded() async throws -> SkjaldCore {
         if let core { return core }
         let opened = try await openCore(dbPath: databaseURL.path)
@@ -45,6 +48,7 @@ final class TimelineStore: ObservableObject {
         do {
             _ = try await openCoreIfNeeded()  // creates and migrates the database first
             try DemoData.seed(databaseAt: databaseURL)
+            try SessionDemoData.seed(databaseAt: databaseURL)
         } catch {
             errorMessage = String(describing: error)
         }
