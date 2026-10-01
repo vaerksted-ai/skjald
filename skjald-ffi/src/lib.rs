@@ -16,6 +16,7 @@ pub mod events;
 mod home;
 mod importing;
 mod onboarding;
+pub mod outcome;
 mod recording;
 mod sessions;
 mod settings;

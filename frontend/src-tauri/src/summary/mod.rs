@@ -12,6 +12,7 @@
 pub use skjald_core::custom_openai::CustomOpenAIConfig;
 
 pub mod commands;
+pub mod env;
 pub(crate) mod language_detection;
 pub mod llm_client;
 pub(crate) mod metadata;

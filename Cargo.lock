@@ -6422,6 +6422,7 @@ dependencies = [
  "log",
  "once_cell",
  "rand 0.8.6",
+ "regex",
  "reqwest 0.11.27",
  "serde",
  "serde_json",
@@ -6436,6 +6437,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "whatlang",
  "zip 2.4.2",
 ]
 
