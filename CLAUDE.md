@@ -482,6 +482,14 @@ extending it:
   encrypt..."). The class is deliberately not `complete` (recording continues while locked). Backups are
   unchanged (exclusion would lose data on restore) and app-level encryption (SQLCipher) is evaluated and
   deferred: see `docs/ENCRYPTION.md`. Not tested on a device (`docs/DEVICE_TESTING.md` section 10).
+  **Voice prints:** naming a voice stores a voice print (a speaker embedding) on the device and
+  `diarization.rs` matches it in later meetings, so speaker names ARE remembered across meetings
+  (the earlier "one meeting, never matched" wording was wrong and is gone). Settings › Privacy › Voices
+  has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
+  `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
+  (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
+  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
+  system-channel cluster, named or not, when the switch is on.
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
