@@ -8,6 +8,8 @@ import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView
 import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import { watchService } from '@/services/watchService';
+import { showWatchSection } from '@/lib/watch';
 import { toast } from 'sonner';
 import { OnboardingProgress } from '../shared/OnboardingProgress';
 import {
@@ -31,6 +33,15 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   const { permissions, setPermissionStatus, setPermissionsSkipped, goNext } = useOnboarding();
   const [stage, setStage] = useState<WelcomeStage>('intro');
   const [busy, setBusy] = useState(false);
+  // The last screen is the watch, and only while one is paired.
+  const [watchPaired, setWatchPaired] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    watchService.status().then((status) => !cancelled && setWatchPaired(showWatchSection(status)));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   // A window-focus recheck can arrive while a request is still open.
   const asking = useRef(false);
   const view = welcomeView(permissions.microphone, false);
@@ -71,6 +82,9 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     return () => window.removeEventListener('focus', onFocus);
   }, [view, refused]);
 
+  // After the reminders: the watch screen if a watch is paired, else on to the model download.
+  const afterReminders = useCallback(() => (watchPaired ? setStage('watch') : goNext()), [watchPaired, goNext]);
+
   // Explain first, then let the system ask (`start_notification_system` raises the prompt).
   const turnOnReminders = useCallback(async () => {
     setBusy(true);
@@ -80,9 +94,9 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
       console.error('[Onboarding] Notification setup failed:', error);
     } finally {
       setBusy(false);
-      goNext();
+      afterReminders();
     }
-  }, [goNext]);
+  }, [afterReminders]);
 
   // Only Google and Outlook connect; a refusal or a closed browser leaves the step where it is.
   // The device's own calendars (iOS only): no sign-in, one system prompt.
@@ -142,7 +156,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     };
     return (
       <div className="flex w-full max-w-[500px] animate-fade flex-col items-center text-center">
-        <OnboardingProgress {...welcomeProgress('microphone')} />
+        <OnboardingProgress {...welcomeProgress('microphone', watchPaired)} />
         <span className="glass flex h-[58px] w-[58px] items-center justify-center text-pink">
           <MicOff aria-hidden className="h-6 w-6" strokeWidth={1.8} />
         </span>
@@ -166,7 +180,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
 
   const copy = welcomeCopy(device);
   const onMicrophone = stage === 'microphone';
-  const progress = <OnboardingProgress {...welcomeProgress(stage)} />;
+  const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired)} />;
   if (stage === 'calendar') {
     return (
       <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
@@ -220,8 +234,34 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
           <button type="button" onClick={() => void turnOnReminders()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
             {copy.notifications.turnOn}
           </button>
-          <button type="button" onClick={goNext} className={SECONDARY_BUTTON}>
+          <button type="button" onClick={afterReminders} className={SECONDARY_BUTTON}>
             {copy.notNow}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === 'watch') {
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.watch.title}</h1>
+        <p className={FIRST_RUN_BODY}>{copy.watch.body}</p>
+        <ul className="mt-1.5">
+          {copy.watch.points.map((point) => (
+            <li key={point.n} className={FIRST_RUN_POINT}>
+              <span className={FIRST_RUN_POINT_NUMBER}>{point.n}</span>
+              <span>{point.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1.5 flex gap-2.5">
+          <button type="button" onClick={goNext} className={`${PRIMARY_BUTTON} flex-1`}>
+            {copy.watch.install}
+          </button>
+          <button type="button" onClick={goNext} className={SECONDARY_BUTTON}>
+            {copy.watch.none}
           </button>
         </div>
       </div>

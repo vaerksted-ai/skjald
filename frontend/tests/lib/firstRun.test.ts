@@ -247,10 +247,12 @@ describe('empty Home', () => {
 });
 
 describe('first run progress and copy fixes', () => {
-  test('the bar counts four steps until a watch step exists', () => {
+  test('the bar counts four steps without a paired watch and five with one', () => {
     expect(welcomeProgress('intro')).toEqual({ step: 1, of: 4, label: 'Step 1 of 4' });
     expect(welcomeProgress('calendar').step).toBe(3);
     expect(welcomeProgress('notifications').step).toBe(4);
+    expect(welcomeProgress('intro', true)).toEqual({ step: 1, of: 5, label: 'Step 1 of 5' });
+    expect(welcomeProgress('watch', true)).toEqual({ step: 5, of: 5, label: 'Step 5 of 5' });
   });
 
   test('uploads and the microphone permission are said as designed', () => {

@@ -43,18 +43,27 @@ export function firstRunDeviceWord(device: DeviceKind): string {
 }
 
 /** The screens of the first step: what Skjald is, the microphone, then the reminders. */
-export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications';
+export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications' | 'watch';
 
 /**
  * The progress bar on top (README v5.1: Intro, Microphone, Calendar, Notifications, Apple Watch,
- * then the model download). The Apple Watch step is left out until something can tell whether a
- * watch is paired, so the count says 4, not 5. The model download is its own screen and not counted.
+ * then the model download). The Apple Watch step is there only while a watch is paired ("the
+ * watch step is skipped if no watch is paired"), so the count is 5 with a watch and 4 without.
+ * The model download is its own screen and not counted.
  */
 export const WELCOME_STAGES: readonly WelcomeStage[] = ['intro', 'microphone', 'calendar', 'notifications'];
 
-export function welcomeProgress(stage: WelcomeStage): { step: number; of: number; label: string } {
-  const of = WELCOME_STAGES.length;
-  const step = WELCOME_STAGES.indexOf(stage) + 1;
+export function welcomeStages(watchPaired: boolean): readonly WelcomeStage[] {
+  return watchPaired ? [...WELCOME_STAGES, 'watch'] : WELCOME_STAGES;
+}
+
+export function welcomeProgress(
+  stage: WelcomeStage,
+  watchPaired = false,
+): { step: number; of: number; label: string } {
+  const stages = welcomeStages(watchPaired);
+  const of = stages.length;
+  const step = stages.indexOf(stage) + 1;
   return { step, of, label: `Step ${step} of ${of}` };
 }
 
@@ -76,6 +85,8 @@ export interface WelcomeCopy {
   calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string; apple: string };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
   notifications: { title: string; body: string; turnOn: string };
+  /** Only while a watch is paired; Skjald is installed on it by the Watch app, so there is nothing to allow. */
+  watch: { title: string; body: string; points: readonly WelcomePoint[]; install: string; none: string };
   notNow: string;
 }
 
@@ -124,6 +135,17 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
       title: 'A reminder before each meeting',
       body: 'Skjald tells you 5 minutes ahead, so you remember to record. It also tells you when a write-up is ready. Nothing is sent anywhere.',
       turnOn: 'Turn on reminders',
+    },
+    watch: {
+      title: 'Record from your wrist.',
+      body: 'If you wear an Apple Watch, Skjald installs on it. Recordings are saved on the watch and sent to the phone.',
+      points: [
+        { n: '01', text: 'Start from the meeting reminder' },
+        { n: '02', text: 'Sent when the phone is near' },
+        { n: '03', text: 'Skip this if you have no watch' },
+      ],
+      install: 'Install on Apple Watch',
+      none: 'No watch',
     },
     notNow: 'Not now',
   };
