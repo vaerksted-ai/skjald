@@ -33,7 +33,7 @@ pub async fn sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &st
 
 /// `metadata.json` with the calendar event the take was started for (`calendar_event_id`,
 /// `calendar_source`, and `calendar_attendees` when there are any). Anything that is not a JSON object is returned unchanged.
-pub(crate) fn with_calendar_event(
+pub fn with_calendar_event(
     mut value: serde_json::Value,
     link: &crate::database::repositories::recording_extras::CalendarEventLink,
 ) -> serde_json::Value {

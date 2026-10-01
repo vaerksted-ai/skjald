@@ -1,0 +1,410 @@
+import SwiftUI
+
+enum SessionTab: String, CaseIterable {
+    case outcome, transcript, notes
+
+    var label: String {
+        switch self {
+        case .outcome: return "Outcome"
+        case .transcript: return "Transcript"
+        case .notes: return "Notes"
+        }
+    }
+}
+
+/// The line the "Correct a line" sheet is editing (lineCorrection.ts `EditTarget`).
+struct SessionEditTarget: Identifiable, Equatable {
+    let lineId: String
+    let t: Double?
+    let speakerId: String?
+    let text: String
+    let confidence: Float?
+    let lowConfidence: Bool
+    let uncertainWord: String?
+
+    var id: String { lineId }
+
+    init(_ line: SessionLine) {
+        lineId = line.id
+        t = line.t
+        speakerId = line.speakerId
+        text = line.text
+        confidence = line.confidence
+        lowConfidence = line.lowConfidence
+        uncertainWord = line.uncertainWord
+    }
+}
+
+/// A short message over the screen (the web app's sonner toasts).
+struct SessionToast: Equatable, Identifiable {
+    let id = UUID()
+    var title: String
+    var detail: String?
+    var isError = true
+    var isLoading = false
+}
+
+/// Everything the Session screen shares: the session and its refresh while the outcome is being
+/// written, the tab, tags, the correct-a-line flow, writing the outcome again, and deleting. The
+/// view owns only its chrome (useSessionScreen.ts is the spec).
+@MainActor
+final class SessionModel: ObservableObject {
+    let sessionId: String
+
+    @Published private(set) var session: SessionView?
+    @Published private(set) var error: String?
+    @Published var tab: SessionTab
+    @Published var focusLine: String?
+    @Published private(set) var tags: [String] = []
+    @Published private(set) var rules: [SessionTagRule] = []
+    @Published private(set) var voices: [SessionVoice] = []
+    @Published var tagOpen = false
+    @Published var editing: SessionEditTarget?
+    @Published var renaming = false
+    /// The voice whose "Who is this?" card is open.
+    @Published var renamingVoice: SessionVoice?
+    @Published var reprocessOpen = false
+    @Published var deleteAsked = false
+    /// Transcribing the recording again, before the outcome is written again.
+    @Published private(set) var reprocessing: String?
+    /// "Transcribe the rest" is offered (the processing record says the transcript stopped early).
+    @Published private(set) var partial = false
+    @Published var toast: SessionToast?
+
+    let audio = SessionAudio()
+
+    /// Set by the screen: the open core and a way to refresh the Home list.
+    var coreProvider: (() async throws -> SkjaldCore)?
+    var refreshHome: () async -> Void = {}
+    var actions: OutcomeActions { OutcomeActions.current }
+
+    private var pollTask: Task<Void, Never>?
+    private var eventsTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
+
+    init(sessionId: String, initialTab: SessionTab = .outcome, focusLineId: String? = nil) {
+        self.sessionId = sessionId
+        self.tab = initialTab
+        self.focusLine = focusLineId
+    }
+
+    deinit {
+        pollTask?.cancel()
+        eventsTask?.cancel()
+    }
+
+    private func message(_ error: Error) -> String {
+        if let e = error as? SkjaldError, case .Failed(let message) = e { return message }
+        return String(describing: error)
+    }
+
+    func showToast(_ title: String, detail: String? = nil, isError: Bool = true) {
+        let t = SessionToast(title: title, detail: detail, isError: isError)
+        toast = t
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled, self?.toast?.id == t.id { self?.toast = nil }
+        }
+    }
+
+    // MARK: Loading
+
+    /// First load: the session, tags, the tag rules, the voices; marks it opened; follows the core's events.
+    func start() async {
+        _ = await load()
+        await loadTags()
+        if let core = try? await coreProvider?() {
+            try? await core.markMeetingOpened(meetingId: sessionId)
+            if let info = try? await core.processingInfo(meetingId: sessionId) { partial = info.partial }
+        }
+        subscribe()
+    }
+
+    @discardableResult
+    func load() async -> Bool {
+        guard let core = try? await coreProvider?() else { return false }
+        do {
+            let loaded = try await core.openedSession(sessionId)
+            session = loaded.session
+            voices = loaded.voices
+            error = nil
+            audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
+            managePolling()
+            return true
+        } catch {
+            self.error = message(error)
+            return false
+        }
+    }
+
+    func loadTags() async {
+        guard let core = try? await coreProvider?() else { return }
+        if let list = try? await core.listTags() { tags = list.map(\.name) }
+        if let rules = try? await core.tagRules() { self.rules = rules }
+    }
+
+    func reloadVoices() async {
+        guard let core = try? await coreProvider?() else { return }
+        if let list = try? await core.sessionVoices(meetingId: sessionId) { voices = list }
+    }
+
+    /// While the outcome is being written, pick it up when it lands (every 3 s, as the web does).
+    private func managePolling() {
+        if session?.outcome.status == "pending" {
+            guard pollTask == nil else { return }
+            pollTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    if Task.isCancelled { break }
+                    await self?.load()
+                    await self?.refreshHome()
+                }
+            }
+        } else {
+            pollTask?.cancel()
+            pollTask = nil
+        }
+    }
+
+    /// The core pushes `outcome-written`, `outcome-failed` and `retranscription-*`; polling is the fallback.
+    private func subscribe() {
+        guard eventsTask == nil else { return }
+        let id = sessionId
+        eventsTask = Task { [weak self] in
+            for await event in CoreEvents.shared.stream() {
+                guard let self, !Task.isCancelled else { return }
+                guard let object = try? JSONSerialization.jsonObject(with: Data(event.payloadJSON.utf8)) as? [String: Any],
+                      (object["meetingId"] as? String ?? object["meeting_id"] as? String) == id else { continue }
+                await self.handle(event.name, payload: object)
+            }
+        }
+    }
+
+    private func handle(_ name: String, payload: [String: Any]) async {
+        switch name {
+        case "outcome-written":
+            await load(); await refreshHome()
+        case "outcome-failed":
+            await load(); await refreshHome()
+        case "retranscription-progress":
+            if reprocessing != nil {
+                let text = payload["message"] as? String ?? "Transcribing again\u{2026}"
+                reprocessing = text
+                toast = SessionToast(title: text, isError: false, isLoading: true)
+            }
+        case "retranscription-complete":
+            guard reprocessing != nil else { return }
+            reprocessing = nil
+            toast = nil
+            await load()
+            await writeOutcome()
+        case "retranscription-error":
+            guard reprocessing != nil else { return }
+            reprocessing = nil
+            toast = nil
+            showToast("The recording could not be transcribed again", detail: payload["error"] as? String)
+        default:
+            break
+        }
+    }
+
+    // MARK: Tabs
+
+    func changeTab(_ next: SessionTab) {
+        focusLine = nil
+        tab = next
+        // The player lives on the Transcript tab; do not leave it playing unseen.
+        if next != .transcript { audio.pause() }
+    }
+
+    /// Opens a moment in the transcript and plays it.
+    func jumpTo(_ t: Double) {
+        tab = .transcript
+        audio.playFrom(t)
+    }
+
+    // MARK: Outcome
+
+    func writeOutcome() async {
+        do { try await actions.writeOutcome(sessionId, nil) } catch { showToast(message(error)) }
+        await load()
+        await refreshHome()
+    }
+
+    /// Opens the "Transcribe again" sheet: the language to listen for, then go.
+    func reprocess() {
+        guard session?.audioPath != nil, session?.folderPath != nil, reprocessing == nil else { return }
+        reprocessOpen = true
+    }
+
+    /// Transcribes the whole recording again in `chosen` (a language code, or auto), then writes the
+    /// outcome again (when `retranscription-complete` arrives). The choice is for this run only.
+    func startReprocess(language chosen: String) async {
+        reprocessOpen = false
+        guard session?.audioPath != nil, session?.folderPath != nil, reprocessing == nil else { return }
+        let language: String? = chosen == "auto" ? nil : chosen
+        reprocessing = "Transcribing again\u{2026}"
+        toast = SessionToast(title: "Transcribing again\u{2026}", isError: false, isLoading: true)
+        do {
+            try await actions.retranscribe(sessionId, language)
+        } catch {
+            reprocessing = nil
+            toast = nil
+            showToast("The recording could not be transcribed again", detail: message(error))
+        }
+    }
+
+    /// "Transcribe the rest": appends only the audio the transcript is missing.
+    func transcribeRest() async {
+        do {
+            try await actions.transcribeRest(sessionId)
+            partial = false
+        } catch {
+            showToast("The recording could not be transcribed", detail: message(error))
+        }
+        await load()
+    }
+
+    // MARK: Title, tag, delete
+
+    /// Saves a new title. An empty or unchanged one is dropped; the old title stays.
+    func rename(to next: String) async {
+        renaming = false
+        let title = next.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let session, !title.isEmpty, title != session.title, let core = try? await coreProvider?() else { return }
+        do {
+            try await core.saveMeetingTitle(meetingId: sessionId, title: title)
+            await load()
+            await refreshHome()
+        } catch {
+            showToast("The title could not be saved", detail: message(error))
+        }
+    }
+
+    /// Starts renaming from the menu: the title lives on the Outcome tab, so go there first.
+    func startRename() {
+        changeTab(.outcome)
+        renaming = true
+    }
+
+    func pickTag(_ tag: String?) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            if let tag { _ = try await core.createTag(name: tag) }
+            _ = try await core.setMeetingTag(meetingId: sessionId, tag: tag)
+            tagOpen = false
+            await load()
+            await loadTags()
+            await refreshHome()
+        } catch {
+            showToast(message(error))
+        }
+    }
+
+    /// Deletes the meeting; the caller leaves the screen when this returns true.
+    func deleteMeeting() async -> Bool {
+        guard let core = try? await coreProvider?() else { return false }
+        do {
+            audio.stop()
+            try await core.deleteMeeting(meetingId: sessionId)
+            await refreshHome()
+            return true
+        } catch {
+            showToast("The meeting could not be deleted", detail: message(error))
+            return false
+        }
+    }
+
+    // MARK: Corrections and names
+
+    /// Saves a "Correct a line" result (useSessionScreen.ts `saveEdit`).
+    func saveEdit(_ target: SessionEditTarget, result: SessionLogic.EditResult) async {
+        guard let session, let original = session.lines.first(where: { $0.id == target.lineId }), let core = try? await coreProvider?() else { return }
+        let plan = SessionLogic.planCorrection(originalText: original.text, originalSpeakerId: original.speakerId, result: result, speakers: session.speakers)
+        do {
+            if let rename = plan.renameVoice {
+                _ = try await core.renameSpeaker(meetingId: sessionId, speakerId: rename.speakerId, displayName: rename.name)
+            }
+            if let edit = plan.edit {
+                _ = try await core.editTranscriptLine(
+                    meetingId: sessionId, lineId: original.id, text: edit.text, speakerId: edit.speakerId, addToVocabulary: edit.addToVocabulary
+                )
+            }
+            editing = nil
+            await load()
+        } catch {
+            showToast("The correction could not be saved", detail: message(error))
+        }
+    }
+
+    /// Names one voice (or clears its name). A name applies in every meeting the voice is in.
+    func nameVoice(_ voice: SessionVoice, name: String) async -> Bool {
+        guard let core = try? await coreProvider?() else { return false }
+        do {
+            _ = try await core.nameVoice(speakerId: voice.id, name: name)
+            await load()
+            return true
+        } catch {
+            showToast("The name could not be saved", detail: message(error))
+            return false
+        }
+    }
+
+    /// The doubt card's choice: corrects every line that doubted the word and puts it in Vocabulary.
+    /// Returns the confirmation to show, or nil when nothing could be changed.
+    func fixDoubt(_ doubt: SessionLogic.Doubt, heard: String?, choice: String) async -> Bool {
+        guard let session, let core = try? await coreProvider?() else { return false }
+        do {
+            var changed = 0
+            for line in SessionLogic.linesToFix(session.lines, word: doubt.word) {
+                let replacing: [String?] = line.id == doubt.lineId ? [line.uncertainWord, heard] : [line.uncertainWord]
+                let text = SessionLogic.applyChoice(line.text, replacing: replacing, choice: choice)
+                if text == line.text { continue }
+                // `true`: the corrected word goes to Vocabulary, which is what "I will remember it" rests on.
+                _ = try await core.editTranscriptLine(meetingId: sessionId, lineId: line.id, text: text, speakerId: nil, addToVocabulary: true)
+                changed += 1
+            }
+            if changed == 0 {
+                showToast("I could not find that word in the line any more")
+                return false
+            }
+            await load()
+            return true
+        } catch {
+            showToast("The correction could not be saved", detail: message(error))
+            return false
+        }
+    }
+
+    func addNote(_ text: String) async -> Bool {
+        guard let core = try? await coreProvider?() else { return false }
+        do {
+            _ = try await core.addSessionNote(meetingId: sessionId, text: text)
+            await load()
+            return true
+        } catch {
+            showToast("The note could not be saved", detail: message(error))
+            return false
+        }
+    }
+
+    func lineSuggestions(lineId: String) async -> SessionLineSuggestions? {
+        guard let core = try? await coreProvider?() else { return nil }
+        return try? await core.lineSuggestions(meetingId: sessionId, lineId: lineId)
+    }
+}
+
+/// The session and its voices in one core round trip.
+struct SessionLoad {
+    let session: SessionView
+    let voices: [SessionVoice]
+}
+
+extension SkjaldCore {
+    func openedSession(_ id: String) async throws -> SessionLoad {
+        let view = try await self.session(meetingId: id)
+        let voices = (try? await sessionVoices(meetingId: id)) ?? []
+        return SessionLoad(session: view, voices: voices)
+    }
+}

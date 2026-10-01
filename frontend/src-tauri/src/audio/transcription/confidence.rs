@@ -14,31 +14,14 @@ use once_cell::sync::Lazy;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// A line is "low confidence" when its confidence is below this.
-///
-/// A line's confidence is the probability of its least certain word (see [`summarize`]),
-/// so this says: the engine was less sure than a coin flip of at least one word on the
-/// line. That is the moment a person should look, and it is the number the Edit dialog
-/// shows next to the word ("Low confidence · 41%. It heard "Bergmann"").
-///
-/// What real Whisper output looked like (large-v3-turbo, this repo's test clip): clear
-/// speech 0.66 at its least sure word (a first name it spelled "Meta" for "Mette") and 0.94
-/// or more when it had no such word; the same clip reversed (Whisper invents fluent
-/// English from it) 0.40; the clip drowned in noise 0.21 ("エンディング"). Whisper is
-/// over-confident, so 0.5 catches the garbled lines and lets a merely uncertain name
-/// through; 0.7 would catch that too, at the price of flagging more ordinary lines. It is
-/// the one number to tune once there is real meeting audio to tune on.
-pub const LOW_CONFIDENCE_BELOW: f32 = 0.5;
+// `LOW_CONFIDENCE_BELOW`, `is_low_confidence` and `range_matches` moved to `skjald-core`
+// (the session screen reads them); re-exported so this module's path is unchanged.
+pub use skjald_core::sessions::confidence::{is_low_confidence, range_matches, LOW_CONFIDENCE_BELOW};
 
 /// Probabilities are clamped to this before the log, so one exact zero cannot pull a
 /// whole line to 0.
 const MIN_PROB: f64 = 1e-6;
 
-/// `lowConfidence`: a known confidence under the threshold. A missing confidence is
-/// never low (nothing is known, so nothing is claimed).
-pub fn is_low_confidence(confidence: Option<f32>) -> bool {
-    confidence.is_some_and(|c| c < LOW_CONFIDENCE_BELOW)
-}
 
 /// One piece the engine wrote (a Whisper token, a Parakeet SentencePiece) and the
 /// probability it gave it. `piece` is the raw text: a leading space (or the
@@ -171,16 +154,6 @@ fn locate_word(text: &str, word: &str, occurrence: usize) -> Option<(usize, usiz
         }
     }
     None
-}
-
-/// True when `text` really has `word` at `start..end` (Unicode scalar offsets). Stored
-/// offsets are checked with this before they are shown, because text can be edited or
-/// cleaned after the engine wrote it.
-pub fn range_matches(text: &str, word: &str, start: usize, end: usize) -> bool {
-    if end <= start || end - start != word.chars().count() {
-        return false;
-    }
-    text.chars().skip(start).take(end - start).eq(word.chars())
 }
 
 /// The line's confidence and least-certain word, from the pieces the engine wrote.

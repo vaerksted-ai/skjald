@@ -86,35 +86,18 @@ pub async fn api_edit_transcript_line<R: Runtime>(
     speaker_id: Option<String>,
     add_to_vocabulary: Option<bool>,
 ) -> Result<Option<TranscriptEdit>, String> {
-    let pool = state.db_manager.pool();
-    let edit = TranscriptEditsRepository::set(pool, &meeting_id, &line_id, text.as_deref(), speaker_id.as_deref())
-        .await
-        .map_err(|e| format!("Failed to save the correction: {}", e))?;
-
-    if let Some(corrected) = edit.as_ref().and_then(|e| e.text.as_deref()) {
-        let learn = add_to_vocabulary.unwrap_or_else(|| crate::app_preferences::load_app_preferences(&app).auto_add_to_dictionary);
-        if learn {
-            learn_from_line_edit(pool, &meeting_id, &line_id, corrected, add_to_vocabulary == Some(true)).await;
-        }
-    }
-
-    crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
-    Ok(edit)
-}
-
-/// Puts what a correction changed into the vocabulary. `explicit`: the user asked for it
-/// (any changed word), otherwise only proper-noun-like words. Best-effort.
-async fn learn_from_line_edit(pool: &SqlitePool, meeting_id: &str, line_id: &str, corrected: &str, explicit: bool) {
-    let original: Result<Option<(String,)>, _> =
-        sqlx::query_as("SELECT transcript FROM transcripts WHERE id = ? AND meeting_id = ?")
-            .bind(line_id)
-            .bind(meeting_id)
-            .fetch_optional(pool)
-            .await;
-    let Ok(Some((original,))) = original else { return };
-    for c in crate::dictionary::correction::line_edit_corrections(&original, corrected, !explicit) {
-        crate::dictionary::contribute_correction(pool, &c.misheard, &c.corrected, "correction").await;
-    }
+    let learn = skjald_core::sessions::LearnWords::from_option(add_to_vocabulary, || {
+        crate::app_preferences::load_app_preferences(&app).auto_add_to_dictionary
+    });
+    skjald_core::sessions::edit_transcript_line(
+        state.db_manager.pool(),
+        &meeting_id,
+        &line_id,
+        text.as_deref(),
+        speaker_id.as_deref(),
+        learn,
+    )
+    .await
 }
 
 /// Sends a meeting's outcome to one destination now ("Send to <destination>").
@@ -289,94 +272,10 @@ pub async fn api_get_processing_info(
     skjald_core::processing::get_processing_info(state.db_manager.pool(), &meeting_id).await
 }
 
-/// An outcome item with the moment it refers to, when the model gave one.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct OutcomeItem {
-    pub t: Option<f64>,
-    pub text: String,
-    /// Who the task is for, when the write-up named one (actions only).
-    pub owner: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionOutcome {
-    /// Summary status: "completed", "pending", "failed", "cancelled", or "none".
-    pub status: String,
-    pub summary: String,
-    pub decisions: Vec<OutcomeItem>,
-    pub actions: Vec<OutcomeItem>,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionLine {
-    pub id: String,
-    pub t: Option<f64>,
-    pub end: Option<f64>,
-    pub speaker_id: Option<String>,
-    pub speaker_name: Option<String>,
-    pub text: String,
-    pub edited: bool,
-    /// 0 to 1, from the engine's own word probabilities. Null when the engine gave none
-    /// (Parakeet before this existed, imported text, sessions from before it was kept).
-    /// A corrected line keeps the engine's original value here.
-    pub confidence: Option<f32>,
-    /// True only when `confidence` is under `LOW_CONFIDENCE_BELOW` and the line has not
-    /// been corrected. Never true on a null confidence.
-    pub low_confidence: bool,
-    /// The word the engine was least sure of, as it wrote it. Only while the line still
-    /// reads as the engine wrote it.
-    pub uncertain_word: Option<String>,
-    /// Where `uncertain_word` stands in `text`: Unicode scalar offsets, end exclusive.
-    pub uncertain_start: Option<u32>,
-    pub uncertain_end: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSpeaker {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionTarget {
-    pub id: String,
-    pub name: String,
-}
-
-/// Everything the Session screen shows (design handoff §7).
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionView {
-    pub id: String,
-    pub title: String,
-    pub started_at: String,
-    pub duration: Option<f64>,
-    pub languages: Vec<String>,
-    pub tag: Option<String>,
-    /// The destination the tag sends to on its own, if any.
-    pub rule_destination: Option<String>,
-    /// What "Send to <destination>" targets: the tag's rule, else the first destination.
-    pub send_target: Option<SessionTarget>,
-    pub outcome: SessionOutcome,
-    pub extras: RecordingExtras,
-    /// The calendar event this was recorded for, when it was started from one. Nothing is
-    /// written back to the event yet.
-    pub calendar_event: Option<crate::database::repositories::recording_extras::CalendarEventLink>,
-    pub lines: Vec<SessionLine>,
-    pub speakers: Vec<SessionSpeaker>,
-    /// The recording on disk, allowed for playback through the asset protocol.
-    pub audio_path: Option<String>,
-    pub audio_bytes: Option<u64>,
-    /// The session's folder (transcribe again, open in Finder).
-    pub folder_path: Option<String>,
-    /// Speaker separation is running for this session.
-    pub diarization_running: bool,
-}
+// Moved to `skjald-core` (the SwiftUI app reads the same session); re-exported so paths are unchanged.
+pub use skjald_core::sessions::{
+    is_placeholder_name, voices, OutcomeItem, SessionLine, SessionOutcome, SessionSpeaker, SessionTarget, SessionView, Voice,
+};
 
 #[tauri::command]
 pub async fn api_get_session<R: Runtime>(
@@ -384,155 +283,17 @@ pub async fn api_get_session<R: Runtime>(
     state: State<'_, AppState>,
     meeting_id: String,
 ) -> Result<SessionView, String> {
-    let pool = state.db_manager.pool();
-    let meeting = crate::database::repositories::meeting::MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load the session: {}", e))?
-        .ok_or_else(|| "Session not found".to_string())?;
-    let timeline = load_timeline(pool)
-        .await
-        .map_err(|e| format!("Failed to load the session: {}", e))?
-        .into_iter()
-        .find(|s| s.id == meeting_id)
-        .ok_or_else(|| "Session not found".to_string())?;
-
-    // Outcome.
-    let process = crate::database::repositories::summary::SummaryProcessesRepository::get_summary_data(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load the outcome: {}", e))?;
-    let status = process.as_ref().map(|p| p.status.to_lowercase()).unwrap_or_else(|| "none".into());
-    let content = crate::webhooks::outcome::load_outcome(pool, &meeting_id).await?.unwrap_or_default();
-    let items = |list: Vec<String>| {
-        list.into_iter()
-            .map(|item| {
-                let (t, text) = crate::webhooks::outcome::split_timestamp(&item);
-                OutcomeItem { t, text, owner: None }
-            })
-            .collect::<Vec<_>>()
-    };
-    let with_owners = |list: Vec<OutcomeItem>| {
-        list.into_iter()
-            .map(|item| {
-                let (text, owner) = crate::webhooks::outcome::split_owner(&item.text);
-                OutcomeItem { t: item.t, text, owner }
-            })
-            .collect::<Vec<_>>()
-    };
-    let outcome = SessionOutcome {
-        status,
-        summary: content.summary,
-        decisions: items(content.decisions),
-        actions: with_owners(items(content.actions)),
-        error: process.and_then(|p| p.error),
-    };
-
-    // Transcript with corrections and speaker names.
-    let lines = crate::database::repositories::meeting::MeetingsRepository::get_all_meeting_transcripts(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load transcript: {}", e))?;
-    let ends: std::collections::HashMap<String, Option<f64>> =
-        lines.iter().map(|l| (l.id.clone(), l.audio_end_time)).collect();
-    let originals: std::collections::HashMap<String, String> =
-        lines.iter().map(|l| (l.id.clone(), l.transcript.clone())).collect();
-    let confidences = crate::database::repositories::transcript_confidence::for_meeting(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load transcript confidence: {}", e))?;
-    let edits = TranscriptEditsRepository::list_for_meeting(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load transcript corrections: {}", e))?;
-    let resolved = crate::database::repositories::transcript_edit::apply_edits(&lines, &edits);
-    let mut speaker_ids: Vec<String> = Vec::new();
-    for id in resolved.iter().filter_map(|l| l.speaker_id.clone()) {
-        if !speaker_ids.contains(&id) {
-            speaker_ids.push(id);
-        }
-    }
-    let names: std::collections::HashMap<String, String> =
-        crate::database::repositories::speaker::SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids)
-            .await
-            .map_err(|e| format!("Failed to load speakers: {}", e))?
-            .into_iter()
-            .map(|sp| (sp.id, sp.display_name))
-            .collect();
-    let speakers = speaker_ids
-        .iter()
-        .filter_map(|id| names.get(id).map(|name| SessionSpeaker { id: id.clone(), name: name.clone() }))
-        .collect();
-    let lines = resolved
-        .into_iter()
-        .map(|l| {
-            let view = crate::database::repositories::transcript_confidence::line_view(
-                confidences.get(&l.id),
-                originals.get(&l.id).map(String::as_str).unwrap_or(""),
-                &l.text,
-                l.edited,
-            );
-            SessionLine {
-                end: ends.get(&l.id).copied().flatten(),
-                speaker_name: l.speaker_id.as_ref().and_then(|id| names.get(id).cloned()),
-                id: l.id,
-                t: l.t,
-                speaker_id: l.speaker_id,
-                text: l.text,
-                edited: l.edited,
-                confidence: view.confidence,
-                low_confidence: view.low_confidence,
-                uncertain_word: view.uncertain_word,
-                uncertain_start: view.uncertain_start,
-                uncertain_end: view.uncertain_end,
-            }
-        })
-        .collect();
-
-    // Destinations: the tag's rule, else the first one added.
-    let destinations = WebhooksRepository::list(pool)
-        .await
-        .map_err(|e| format!("Failed to load destinations: {}", e))?;
-    let rule = timeline.tag.as_deref().and_then(|tag| {
-        destinations
-            .iter()
-            .find(|w| w.enabled && w.auto_tag.as_deref().map(|t| t.eq_ignore_ascii_case(tag)).unwrap_or(false))
-    });
-    let first = destinations.iter().filter(|w| w.enabled).last(); // list() is newest first
-    let target = rule.or(first).map(|w| SessionTarget {
-        id: w.id.clone(),
-        name: w.name.clone().unwrap_or_else(|| w.url.clone()),
-    });
-
-    // The recording, allowed for this one file only.
-    let audio_path = meeting.folder_path.as_deref().and_then(|folder| {
-        let path = crate::audio::retranscription::find_audio_file(std::path::Path::new(folder)).ok()?;
+    let mut view = skjald_core::sessions::get_session(state.db_manager.pool(), &meeting_id).await?;
+    // The recording, allowed for playback for this one file only.
+    if let Some(path) = view.audio_path.clone() {
         use tauri::Manager;
         if let Err(e) = app.asset_protocol_scope().allow_file(&path) {
             log::warn!("Could not allow the recording for playback: {}", e);
-            return None;
+            view.audio_path = None;
+            view.audio_bytes = None;
         }
-        Some(path.to_string_lossy().to_string())
-    });
-
-    Ok(SessionView {
-        id: timeline.id,
-        title: timeline.title,
-        started_at: timeline.started_at,
-        duration: timeline.duration,
-        languages: timeline.languages,
-        tag: timeline.tag,
-        rule_destination: rule.map(|w| w.name.clone().unwrap_or_else(|| w.url.clone())),
-        send_target: target,
-        outcome,
-        extras: RecordingExtrasRepository::load(pool, &meeting_id)
-            .await
-            .map_err(|e| format!("Failed to load notes and markers: {}", e))?,
-        calendar_event: crate::database::repositories::recording_extras::CalendarEventLink::load(pool, &meeting_id)
-            .await
-            .map_err(|e| format!("Failed to load the calendar event: {}", e))?,
-        lines,
-        speakers,
-        audio_bytes: audio_path.as_ref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len()),
-        audio_path,
-        folder_path: meeting.folder_path.clone(),
-        diarization_running: meeting.diarization_status == "running",
-    })
+    }
+    Ok(view)
 }
 
 /// "Add a note" on a saved session.
@@ -542,102 +303,26 @@ pub async fn api_add_session_note(
     meeting_id: String,
     text: String,
 ) -> Result<crate::database::repositories::recording_extras::TypedNote, String> {
-    if text.trim().is_empty() {
-        return Err("The note is empty".to_string());
-    }
-    RecordingExtrasRepository::add_note(state.db_manager.pool(), &meeting_id, &text)
-        .await
-        .map_err(|e| format!("Failed to save the note: {}", e))
-}
-
-/// A voice, as the Speakers screen lists it.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Voice {
-    pub id: String,
-    pub name: String,
-    /// False while the name is still diarization's placeholder ("Speaker 2").
-    pub named: bool,
-    pub lines: i64,
-    /// Share of the session's talk time (0..1); across all sessions for the
-    /// Settings list.
-    pub share: f64,
-    /// Sessions the voice appears in (Settings list; 1 for a single session).
-    pub sessions: i64,
-}
-
-/// Diarization names new voices "Speaker 1", "Speaker 2", …
-pub fn is_placeholder_name(name: &str) -> bool {
-    let name = name.trim();
-    name.strip_prefix("Speaker ")
-        .map(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase()))
-        .unwrap_or(false)
-}
-
-async fn voices(pool: &SqlitePool, meeting_id: Option<&str>) -> Result<Vec<Voice>, sqlx::Error> {
-    let rows: Vec<(String, String, i64, f64, i64)> = sqlx::query_as(
-        "SELECT s.id, s.display_name, COUNT(t.id),
-                COALESCE(SUM(COALESCE(t.audio_end_time - t.audio_start_time, t.duration, 0)), 0),
-                COUNT(DISTINCT t.meeting_id)
-         FROM speakers s JOIN transcripts t ON t.speaker_id = s.id
-         WHERE s.id != 'speaker-me' AND (?1 IS NULL OR t.meeting_id = ?1)
-         GROUP BY s.id ORDER BY 4 DESC",
-    )
-    .bind(meeting_id)
-    .fetch_all(pool)
-    .await?;
-    let total: f64 = rows.iter().map(|r| r.3.max(0.0)).sum();
-    Ok(rows
-        .into_iter()
-        .map(|(id, name, lines, talk, sessions)| Voice {
-            named: !is_placeholder_name(&name),
-            id,
-            name,
-            lines,
-            share: if total > 0.0 { talk.max(0.0) / total } else { 0.0 },
-            sessions,
-        })
-        .collect())
+    skjald_core::sessions::add_session_note(state.db_manager.pool(), &meeting_id, &text).await
 }
 
 /// Voices in one session, most talk first (Speakers from the transcript).
 #[tauri::command]
 pub async fn api_get_session_voices(state: State<'_, AppState>, meeting_id: String) -> Result<Vec<Voice>, String> {
-    voices(state.db_manager.pool(), Some(&meeting_id))
-        .await
-        .map_err(|e| format!("Failed to load speakers: {}", e))
+    skjald_core::sessions::session_voices(state.db_manager.pool(), &meeting_id).await
 }
 
 /// Every voice across sessions (Settings › Speakers, bulk naming).
 #[tauri::command]
 pub async fn api_list_voices(state: State<'_, AppState>) -> Result<Vec<Voice>, String> {
-    voices(state.db_manager.pool(), None)
-        .await
-        .map_err(|e| format!("Failed to load speakers: {}", e))
+    skjald_core::sessions::all_voices(state.db_manager.pool()).await
 }
 
 /// Names a voice everywhere it appears. An empty name clears it back to a
 /// placeholder ("Speaker 3").
 #[tauri::command]
 pub async fn api_name_voice(state: State<'_, AppState>, speaker_id: String, name: String) -> Result<String, String> {
-    if speaker_id == crate::database::repositories::speaker::ME_SPEAKER_ID {
-        return Err("The \"Me\" voice keeps its name".to_string());
-    }
-    let pool = state.db_manager.pool();
-    let name = match name.trim() {
-        "" => {
-            let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM speakers WHERE id != 'speaker-me'")
-                .fetch_one(pool)
-                .await
-                .map_err(|e| e.to_string())?;
-            format!("Speaker {}", n)
-        }
-        name => name.to_string(),
-    };
-    crate::database::repositories::speaker::SpeakersRepository::rename_speaker(pool, &speaker_id, &name)
-        .await
-        .map_err(|e| format!("Failed to name the speaker: {}", e))?;
-    Ok(name)
+    skjald_core::sessions::name_voice(state.db_manager.pool(), &speaker_id, &name).await
 }
 
 pub use skjald_core::home::{search_moments, Moment};
@@ -676,19 +361,14 @@ pub async fn api_get_timeline(state: State<'_, AppState>) -> Result<Vec<Timeline
 /// the first open is kept.
 #[tauri::command]
 pub async fn api_mark_meeting_opened(state: State<'_, AppState>, meeting_id: String) -> Result<(), String> {
-    sqlx::query("UPDATE meetings SET opened_at = ? WHERE id = ? AND opened_at IS NULL")
-        .bind(chrono::Utc::now().to_rfc3339())
-        .bind(&meeting_id)
-        .execute(state.db_manager.pool())
-        .await
-        .map_err(|e| format!("Failed to mark the session opened: {}", e))?;
-    Ok(())
+    skjald_core::sessions::mark_meeting_opened(state.db_manager.pool(), &meeting_id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+    use skjald_core::sessions::learn_from_line_edit;
     use chrono::Utc;
 
     async fn meeting(pool: &SqlitePool, id: &str, started: &str, ended: Option<&str>) {

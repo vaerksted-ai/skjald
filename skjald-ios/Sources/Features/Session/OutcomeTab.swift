@@ -1,0 +1,414 @@
+import SwiftUI
+
+/// The Outcome tab (OutcomeTab.tsx, design handoff v5): the date line, the title, the lede Skjald
+/// wrote in serif, Decided (ruled items), To do (tap to tick), Who spoke (tap to name) and one inline
+/// "did you mean" card.
+struct OutcomeTab: View {
+    @ObservedObject var model: SessionModel
+    let session: SessionView
+
+    @State private var done: [Int] = []
+
+    private var doneKey: String { "skjald.actions-done.\(session.id)" }
+
+    var body: some View {
+        let outcome = session.outcome
+        let hasContent = SessionLogic.hasContent(outcome)
+        let writing = outcome.status == "pending"
+
+        VStack(alignment: .leading, spacing: 0) {
+            SessionEyebrow(text: SessionLogic.outcomeWhen(startedAt: session.startedAt, duration: session.duration))
+
+            EditableTitle(
+                title: session.title,
+                editing: model.renaming,
+                onEditingChange: { model.renaming = $0 },
+                onSave: { next in Task { await model.rename(to: next) } }
+            )
+            .padding(.top, 12)
+
+            if !hasContent {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(SessionLogic.emptyOutcomeText(status: outcome.status, error: outcome.error))
+                        .font(Theme.serif(19)).italic()
+                        .leading(19, 1.5)
+                        .foregroundStyle(Theme.lede)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(writing ? .updatesFrequently : [])
+                    if !writing {
+                        Button { Task { await model.writeOutcome() } } label: {
+                            Text("Write it up")
+                                .font(Theme.body(14, weight: .semibold))
+                                .foregroundStyle(Theme.foreground)
+                                .padding(.horizontal, 18)
+                                .frame(minHeight: 44)
+                                .sessionGlass(Capsule())
+                        }
+                        .sessionPress()
+                        .padding(.top, 20)
+                    }
+                }
+                .padding(.top, 24)
+            } else {
+                if outcome.status == "failed" {
+                    Text("Writing it up again failed\(outcome.error.map { ": \($0)" } ?? ""). This is the earlier write-up.")
+                        .font(Theme.body(14))
+                        .leading(14, 1.5)
+                        .foregroundStyle(Theme.dim)
+                        .padding(.top, 16)
+                }
+                if !outcome.summary.isEmpty {
+                    Text(outcome.summary)
+                        .font(Theme.serif(19))
+                        .leading(19, 1.5)
+                        .foregroundStyle(Theme.lede)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 24)
+                }
+                if !outcome.decisions.isEmpty {
+                    decided(outcome.decisions).padding(.top, 36)
+                }
+                if !outcome.actions.isEmpty {
+                    todo(outcome.actions).padding(.top, 32)
+                }
+            }
+
+            WhoSpoke(model: model, session: session)
+            DoubtCard(model: model, session: session)
+
+            if let consent = session.consent {
+                Text("Consent: announced \u{00B7} \(Self.regionLabel(consent.region)).")
+                    .font(Theme.body(13))
+                    .leading(13, 1.5)
+                    .foregroundStyle(Theme.dim)
+                    .padding(.top, 36)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transition(.opacity)
+        .onAppear { loadDone() }
+        .onChange(of: session.id) { _ in loadDone() }
+    }
+
+    // MARK: Sections
+
+    private func decided(_ items: [SessionOutcomeItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SessionSectionLabel(text: "Decided")
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                VStack(spacing: 0) {
+                    SessionRule()
+                    Text(item.text)
+                        .font(Theme.body(16))
+                        .leading(16, 1.45)
+                        .foregroundStyle(Theme.foreground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 14)
+                }
+            }
+        }
+    }
+
+    private func todo(_ items: [SessionOutcomeItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SessionSectionLabel(text: "To do")
+            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                let isDone = done.contains(i)
+                VStack(spacing: 0) {
+                    SessionRule()
+                    Button { toggle(i) } label: {
+                        HStack(alignment: .top, spacing: 12) {
+                            ZStack {
+                                Circle()
+                                    .strokeBorder(isDone ? Theme.pink : Theme.foreground.opacity(0.30), lineWidth: 1.5)
+                                    .background(Circle().fill(isDone ? Theme.pink : .clear))
+                                if isDone {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .heavy))
+                                        .foregroundStyle(SessionStyle.onSunset)
+                                }
+                            }
+                            .frame(width: 20, height: 20)
+                            .padding(.top, 2)
+                            Group {
+                                if let owner = item.owner {
+                                    Text(item.text) + Text(" \u{00B7} \(owner)").foregroundColor(Theme.dim)
+                                } else {
+                                    Text(item.text)
+                                }
+                            }
+                            .font(Theme.body(16))
+                            .leading(16, 1.45)
+                            .strikethrough(isDone)
+                            .foregroundStyle(isDone ? Theme.dim : Theme.foreground)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.vertical, 14)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityValue(isDone ? "Done" : "Not done")
+                }
+            }
+        }
+    }
+
+    // MARK: Per-device convenience (localStorage in the web app)
+
+    private func loadDone() {
+        if let data = UserDefaults.standard.data(forKey: doneKey),
+           let list = try? JSONDecoder().decode([Int].self, from: data) {
+            done = list
+        } else {
+            done = []
+        }
+    }
+
+    private func toggle(_ i: Int) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        done = done.contains(i) ? done.filter { $0 != i } : done + [i]
+        if let data = try? JSONEncoder().encode(done) { UserDefaults.standard.set(data, forKey: doneKey) }
+    }
+
+    /// `consentWordingFor(region).label`: the prototype's names for the three regions, else the
+    /// English region name.
+    static func regionLabel(_ region: String) -> String {
+        switch region {
+        case "DK": return "Danmark"
+        case "DE": return "Deutschland"
+        case "FR": return "France"
+        default:
+            if region.isEmpty { return region }
+            return Locale(identifier: "en").localizedString(forRegionCode: region) ?? region
+        }
+    }
+}
+
+// MARK: - Title
+
+/// The meeting's title: tap to rename. Return or leaving the field saves; an empty or unchanged
+/// title keeps the old one.
+private struct EditableTitle: View {
+    let title: String
+    let editing: Bool
+    let onEditingChange: (Bool) -> Void
+    let onSave: (String) -> Void
+
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    private var font: Font { Theme.body(32, weight: .bold) }
+
+    var body: some View {
+        Group {
+            if editing {
+                TextField("", text: $draft, axis: .vertical)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit { focused = false }
+                    .onChange(of: draft) { value in
+                        // The web field turns a newline into a space.
+                        if value.contains("\n") { draft = value.replacingOccurrences(of: "\n", with: " ") }
+                    }
+                    .onChange(of: focused) { isFocused in
+                        if !isFocused { onSave(draft) }
+                    }
+                    .onAppear {
+                        draft = title
+                        focused = true
+                    }
+                    .accessibilityLabel("Meeting title")
+            } else {
+                Button { onEditingChange(true) } label: {
+                    Text(title).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rename \u{201C}\(title)\u{201D}")
+            }
+        }
+        .font(font)
+        .tracking(SessionStyle.tracking(-0.035, size: 32))
+        .leading(32, 1.1)
+        .foregroundStyle(Theme.foreground)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Who spoke
+
+private struct WhoSpoke: View {
+    @ObservedObject var model: SessionModel
+    let session: SessionView
+
+    @State private var declined: String?
+
+    private var attendees: [String] { session.calendarEvent?.attendees ?? [] }
+    private var guess: SessionLogic.SpeakerGuess? {
+        SessionLogic.singleGuest(speakers: session.speakers, voices: model.voices, attendees: attendees)
+    }
+    private var declinedKey: String { "skjald.speaker-guess-declined.\(session.id)" }
+
+    private static let tones: [Color] = [Theme.pink, SessionStyle.violet, Theme.cyan]
+
+    var body: some View {
+        if !model.voices.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SessionSectionLabel(text: "Who spoke").padding(.top, 32)
+                SessionFlow(spacing: 8) {
+                    ForEach(Array(model.voices.enumerated()), id: \.element.id) { i, voice in
+                        chip(voice, index: i)
+                    }
+                }
+                .padding(.top, 12)
+
+                if let guess, declined != guess.name {
+                    GuessCard(guess: guess, onYes: {
+                        if let voice = model.voices.first(where: { $0.id == guess.voiceId }) {
+                            _ = await model.nameVoice(voice, name: guess.name)
+                        }
+                    }, onNo: {
+                        declined = guess.name
+                        UserDefaults.standard.set(guess.name, forKey: declinedKey)
+                    })
+                    .padding(.top, 20)
+                    .transition(.opacity)
+                }
+            }
+            .onAppear { declined = UserDefaults.standard.string(forKey: declinedKey) }
+        }
+    }
+
+    private func chip(_ voice: SessionVoice, index: Int) -> some View {
+        let body = HStack(spacing: 8) {
+            Text(SessionLogic.speakerInitial(voice.name, named: voice.named))
+                .font(Theme.body(12, weight: .semibold))
+                .foregroundStyle(SessionStyle.onSunset)
+                .frame(width: 22, height: 22)
+                .background(Self.tones[index % Self.tones.count], in: Circle())
+                .accessibilityHidden(true)
+            Text(voice.name).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
+            Text(SessionLogic.shareLabel(voice.share)).font(Theme.body(14)).foregroundStyle(Theme.dim)
+        }
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 6)
+        .frame(minHeight: 38)
+        .sessionGlass(Capsule())
+        return Group {
+            if voice.id == sessionMeSpeakerId {
+                body
+            } else {
+                Button { model.renamingVoice = voice } label: { body }
+                    .sessionPress()
+                    .accessibilityLabel("\(voice.name), \(SessionLogic.shareLabel(voice.share)) of the talk. Rename")
+            }
+        }
+    }
+}
+
+/// The inline "did you mean" card for a voice: only asked when the meeting has two speakers and the
+/// invite names exactly one other person. A question, never applied by itself.
+private struct GuessCard: View {
+    let guess: SessionLogic.SpeakerGuess
+    let onYes: () async -> Void
+    let onNo: () -> Void
+    @State private var busy = false
+
+    var body: some View {
+        let prompt = SessionLogic.speakerGuessPrompt(guess)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(prompt.question)
+                .font(Theme.body(16, weight: .semibold)).leading(16, 1.35)
+                .foregroundStyle(Theme.foreground)
+            Text(prompt.reason)
+                .font(Theme.body(14)).leading(14, 1.5)
+                .foregroundStyle(Theme.muted)
+                .padding(.top, 4)
+            HStack(spacing: 6) {
+                SessionSunsetButton(title: "Yes", disabled: busy) {
+                    busy = true
+                    Task { await onYes(); busy = false }
+                }
+                SessionOutlineButton(title: "No", horizontal: 22, disabled: busy, action: onNo)
+            }
+            .padding(.top, 10)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .sessionGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+// MARK: - The name I was not sure about
+
+/// One inline card for the lowest-confidence word in the transcript, with what it may have meant. A
+/// choice corrects every line that doubted that word and puts it in Vocabulary; the card is then
+/// replaced by one confirming line.
+private struct DoubtCard: View {
+    @ObservedObject var model: SessionModel
+    let session: SessionView
+
+    @State private var suggestions: SessionLineSuggestions?
+    @State private var fixedWith: String?
+    @State private var busy = false
+
+    private var doubt: SessionLogic.Doubt? { SessionLogic.pickDoubt(session.lines) }
+
+    var body: some View {
+        Group {
+            if let fixedWith {
+                Text(SessionLogic.fixedConfirmation(fixedWith))
+                    .font(Theme.serif(16)).italic()
+                    .foregroundStyle(Theme.cyan)
+                    .padding(.top, 28)
+                    .transition(.opacity)
+            } else if let doubt, let options = suggestions?.options, !options.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(SessionLogic.doubtPrompt(doubt))
+                        .font(Theme.body(14)).leading(14, 1.5)
+                        .foregroundStyle(Theme.muted)
+                    SessionFlow(spacing: 6) {
+                        ForEach(options, id: \.self) { option in
+                            Button {
+                                guard !busy else { return }
+                                busy = true
+                                Task {
+                                    if await model.fixDoubt(doubt, heard: suggestions?.heard, choice: option) {
+                                        withAnimation(.easeOut(duration: 0.2)) { fixedWith = option }
+                                    }
+                                    busy = false
+                                }
+                            } label: {
+                                Text(option)
+                                    .font(Theme.body(14, weight: .semibold))
+                                    .foregroundStyle(Theme.foreground)
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 44)
+                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .contentShape(Capsule())
+                            }
+                            .sessionPress()
+                            .disabled(busy)
+                            .opacity(busy ? 0.5 : 1)
+                        }
+                    }
+                    .padding(.top, 10)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .sessionGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .padding(.top, 28)
+                .transition(.opacity)
+            }
+        }
+        .task(id: doubt?.lineId) {
+            suggestions = nil
+            guard let id = doubt?.lineId else { return }
+            suggestions = await model.lineSuggestions(lineId: id)
+        }
+    }
+}
