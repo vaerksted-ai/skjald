@@ -12,6 +12,16 @@ pub mod partial;
 pub mod processing;
 pub mod timeline;
 
+// One module per native-app feature. Move a feature's logic out of the Tauri crate into its own
+// module here (submodules are fine), so workstreams do not edit the same lines of this file.
+pub mod ask;
+pub mod importing;
+pub mod onboarding;
+pub mod recording;
+pub mod sessions;
+pub mod settings;
+pub mod sharing;
+
 #[cfg(test)]
 pub mod test_support;
 

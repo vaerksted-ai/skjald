@@ -9,6 +9,19 @@ use std::sync::Arc;
 
 uniffi::setup_scaffolding!();
 
+// One module per feature, so feature work lands in its own file. lib.rs holds only the shared
+// contract (SkjaldError, SkjaldCore, open_core, the home timeline); do not grow it per feature.
+mod ask;
+pub mod events;
+mod importing;
+mod onboarding;
+mod recording;
+mod sessions;
+mod settings;
+mod sharing;
+
+pub use events::{EventListener, FfiHost};
+
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum SkjaldError {
     #[error("{message}")]
@@ -89,16 +102,23 @@ impl From<skjald_core::processing::ProcessingInfo> for ProcessingInfo {
 /// A handle on Skjald's data. Open it once at launch and keep it.
 #[derive(uniffi::Object)]
 pub struct SkjaldCore {
-    pool: sqlx::SqlitePool,
+    /// Feature modules read this directly.
+    pub(crate) pool: sqlx::SqlitePool,
+    /// Pushes events to Swift. Core code that must emit takes `&dyn skjald_core::host::Host`;
+    /// pass `self.host.as_ref()`.
+    pub(crate) host: Arc<FfiHost>,
 }
 
-/// Opens (creating and migrating if needed) the database at `db_path`.
+/// Opens (creating and migrating if needed) the database at `db_path`. The database's folder is
+/// the app data directory (`Host::app_data_dir`).
 #[uniffi::export(async_runtime = "tokio")]
 pub async fn open_core(db_path: String) -> Result<Arc<SkjaldCore>, SkjaldError> {
-    let pool = skjald_core::database::open_database(&PathBuf::from(db_path))
+    let path = PathBuf::from(db_path);
+    let pool = skjald_core::database::open_database(&path)
         .await
         .map_err(SkjaldError::from_display)?;
-    Ok(Arc::new(SkjaldCore { pool }))
+    let data_dir = path.parent().map(PathBuf::from).unwrap_or_default();
+    Ok(Arc::new(SkjaldCore { pool, host: Arc::new(FfiHost::new(data_dir)) }))
 }
 
 #[uniffi::export(async_runtime = "tokio")]

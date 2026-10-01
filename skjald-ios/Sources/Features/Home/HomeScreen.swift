@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Home: every session, newest first, grouped by day.
-struct TimelineView: View {
+/// Home: every session, newest first, grouped by day. Owned by the home workstream.
+struct HomeScreen: View {
     @EnvironmentObject private var store: TimelineStore
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $router.path) {
             Group {
                 if let message = store.errorMessage, store.sessions.isEmpty {
                     MessageView(title: "Couldn't open Skjald", detail: message)
@@ -16,7 +17,7 @@ struct TimelineView: View {
                         ForEach(groups, id: \.title) { group in
                             Section(group.title) {
                                 ForEach(group.sessions) { session in
-                                    NavigationLink(value: session.id) { SessionRow(session: session) }
+                                    NavigationLink(value: Route.session(id: session.id)) { SessionRow(session: session) }
                                 }
                             }
                         }
@@ -26,11 +27,7 @@ struct TimelineView: View {
                 }
             }
             .navigationTitle("Skjald")
-            .navigationDestination(for: String.self) { id in
-                if let session = store.sessions.first(where: { $0.id == id }) {
-                    SessionDetail(session: session)
-                }
-            }
+            .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
             #if DEBUG
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -44,6 +41,7 @@ struct TimelineView: View {
             }
             #endif
         }
+        .sheet(item: $router.presentedSheet) { SheetContent(sheet: $0) }
     }
 
     private var groups: [DayGroup] { DayGroup.group(store.sessions) }
@@ -105,40 +103,5 @@ private struct SessionRow: View {
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
-    }
-}
-
-private struct SessionDetail: View {
-    @EnvironmentObject private var store: TimelineStore
-    let session: TimelineSession
-    @State private var info: ProcessingInfo?
-    @State private var failure: String?
-
-    var body: some View {
-        List {
-            Section {
-                LabeledContent("Recorded", value: Formatting.subtitle(for: session))
-                if let tag = session.tag { LabeledContent("Tag", value: tag) }
-            }
-            if let info {
-                Section("Processing") {
-                    LabeledContent("Length", value: Formatting.duration(info.duration))
-                    LabeledContent("Writing the outcome", value: "about \(Formatting.duration(info.estimateSeconds))")
-                    LabeledContent("Markers", value: String(info.markerCount))
-                    if info.partial {
-                        Text(info.failureReason ?? "The transcript stops before the end of the recording.")
-                            .foregroundStyle(.orange)
-                    }
-                }
-            } else if let failure {
-                Section { Text(failure).foregroundStyle(.secondary) }
-            }
-        }
-        .navigationTitle(session.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            do { info = try await store.processingInfo(for: session.id) }
-            catch { failure = String(describing: error) }
-        }
     }
 }

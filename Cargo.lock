@@ -6430,6 +6430,8 @@ dependencies = [
 name = "skjald-ffi"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "skjald-core",
  "sqlx",
  "thiserror 2.0.18",
