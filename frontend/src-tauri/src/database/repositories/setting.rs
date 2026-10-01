@@ -212,6 +212,7 @@ impl SettingsRepository {
         let api_key_column = match provider {
             "localWhisper" => "whisperApiKey",
             "parakeet" => return Ok(None), // Parakeet doesn't need an API key
+            "hviske" => return Ok(None),   // Local model, no API key
             "deepgram" => "deepgramApiKey",
             "elevenLabs" => "elevenLabsApiKey",
             "groq" => "groqApiKey",
@@ -344,5 +345,22 @@ impl SettingsRepository {
         .await?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod hviske_config_tests {
+    use super::*;
+    use crate::test_support::test_pool;
+
+    /// The Danish model has no API key. Reading its config used to fail with "Invalid provider",
+    /// which made the recording silently fall back to Parakeet.
+    #[tokio::test]
+    async fn hviske_config_reads_back_without_an_api_key() {
+        let pool = test_pool().await;
+        SettingsRepository::save_transcript_config(&pool, "hviske", "hviske-v5-tiny").await.unwrap();
+        let config = SettingsRepository::get_transcript_config(&pool).await.unwrap().unwrap();
+        assert_eq!((config.provider.as_str(), config.model.as_str()), ("hviske", "hviske-v5-tiny"));
+        assert_eq!(SettingsRepository::get_transcript_api_key(&pool, "hviske").await.unwrap(), None);
     }
 }

@@ -1128,7 +1128,6 @@ pub fn run() {
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
             hviske_engine::hviske_status,
-            hviske_engine::set_use_hviske,
             voice_privacy::get_remember_voices,
             voice_privacy::set_remember_voices,
             voice_privacy::forget_voice_prints,
