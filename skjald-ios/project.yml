@@ -1,0 +1,57 @@
+name: SkjaldNative
+
+# The native SwiftUI app. It shares the Rust core (skjald-core) through skjald-ffi; the Tauri app in
+# frontend/ is separate and unchanged.
+#
+# Generate the project with:   xcodegen generate     (the .xcodeproj is not tracked)
+# The signing team is deliberately NOT here. Pass it per build, as the Tauri iOS build does:
+#   xcodebuild ... DEVELOPMENT_TEAM=$APPLE_DEVELOPMENT_TEAM -allowProvisioningUpdates
+
+options:
+  bundleIdPrefix: skjald.vaerksted.ai
+  deploymentTarget:
+    iOS: "16.4"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # The "Build Rust core" phase writes into the source tree.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  SkjaldNative:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    settings:
+      base:
+        # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native
+        PRODUCT_NAME: Skjald Native
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
+        OTHER_LDFLAGS: "-lskjald_ffi -lc++"
+    preBuildScripts:
+      - name: Build Rust core
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          if [ "$CONFIGURATION" = "Release" ]; then PROFILE=release; else PROFILE=debug; fi
+          case "$PLATFORM_NAME" in
+            iphoneos) SLICE=device ;;
+            iphonesimulator) SLICE=simulator ;;
+            *) echo "unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
+          esac
+          "$SRCROOT/scripts/build-core.sh" "$PROFILE" "$SLICE"
