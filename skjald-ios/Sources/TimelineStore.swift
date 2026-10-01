@@ -26,6 +26,11 @@ final class TimelineStore: ObservableObject {
         return opened
     }
 
+    /// The shared handle on the core (opened on first use), for features that call it directly.
+    func coreHandle() async throws -> SkjaldCore {
+        try await openCoreIfNeeded()
+    }
+
     func load() async {
         do {
             sessions = try await openCoreIfNeeded().timeline()

@@ -1,15 +1,14 @@
 use crate::database::models::{Webhook, WebhookDelivery};
 use crate::database::repositories::webhook::WebhooksRepository;
 use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
-use crate::webhooks::signing::sign_payload;
+use super::signing::sign_payload;
 use chrono::{Duration as ChronoDuration, Utc};
-use log::{error, warn};
+use log::{error, info, warn};
 use once_cell::sync::Lazy;
 use sqlx::SqlitePool;
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
-use tracing::info;
 
 /// First retry delay; each later one doubles, up to `RETRY_CEILING_SECS`.
 const RETRY_BASE_SECS: i64 = 60;
@@ -303,7 +302,8 @@ pub async fn resume_pending_deliveries(pool: SqlitePool) {
 mod tests {
     use super::*;
     use crate::database::models::WebhookDelivery;
-    use crate::test_support::{test_pool, TestReceiver};
+    use crate::sharing::test_receiver::TestReceiver;
+    use crate::test_support::test_pool;
 
     #[test]
     fn classifies_retryable_status_codes() {

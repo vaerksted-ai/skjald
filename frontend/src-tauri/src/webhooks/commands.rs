@@ -184,72 +184,14 @@ pub fn spawn_startup_resume(pool: sqlx::SqlitePool) {
 // Skjald v2 destinations: named webhooks with an optional per-tag rule.
 // ---------------------------------------------------------------------------
 
-/// A destination as the Destinations list shows it. The signing secret is
-/// deliberately absent: it is shown once, on the New webhook form.
-#[derive(Serialize)]
-pub struct Destination {
-    pub id: String,
-    pub name: String,
-    pub url: String,
-    pub send_transcript: bool,
-    pub send_consent: bool,
-    pub auto_tag: Option<String>,
-    pub enabled: bool,
-    /// Latest finished attempt; a failure stays until a later send succeeds.
-    pub last_result: Option<DestinationResult>,
-}
-
-#[derive(Serialize)]
-pub struct DestinationResult {
-    pub ok: bool,
-    pub status: String,
-    pub response_status_code: Option<i64>,
-    pub last_error: Option<String>,
-    pub attempt_count: i64,
-    pub max_attempts: i64,
-    pub at: chrono::DateTime<chrono::Utc>,
-}
-
-fn to_destination(webhook: Webhook, last: Option<&WebhookDelivery>) -> Destination {
-    Destination {
-        send_transcript: webhook.send_transcript(),
-        name: webhook.name.clone().unwrap_or_else(|| webhook.url.clone()),
-        id: webhook.id,
-        url: webhook.url,
-        send_consent: webhook.send_consent,
-        auto_tag: webhook.auto_tag,
-        enabled: webhook.enabled,
-        last_result: last.map(|d| DestinationResult {
-            ok: d.status == "success",
-            status: d.status.clone(),
-            response_status_code: d.response_status_code,
-            last_error: d.last_error.clone(),
-            attempt_count: d.attempt_count,
-            max_attempts: d.max_attempts,
-            at: d.updated_at,
-        }),
-    }
-}
+// The destination list's types and loader moved to `skjald-core` (`sharing::destinations`).
+pub use skjald_core::sharing::destinations::{to_destination, Destination, DestinationResult};
 
 /// Oldest first, so "the first destination" (the Send default when a tag has
 /// no rule) is the one the user added first.
 #[tauri::command]
 pub async fn api_list_destinations(state: State<'_, AppState>) -> Result<Vec<Destination>, String> {
-    let pool = state.db_manager.pool();
-    let mut webhooks = WebhooksRepository::list(pool)
-        .await
-        .map_err(|e| format!("Failed to list destinations: {}", e))?;
-    webhooks.reverse();
-    let latest = WebhookDeliveriesRepository::latest_result_per_webhook(pool)
-        .await
-        .map_err(|e| format!("Failed to load delivery results: {}", e))?;
-    Ok(webhooks
-        .into_iter()
-        .map(|w| {
-            let last = latest.iter().find(|d| d.webhook_id == w.id);
-            to_destination(w, last)
-        })
-        .collect())
+    skjald_core::sharing::destinations::list_destinations(state.db_manager.pool()).await
 }
 
 /// A fresh signing secret for the New webhook form (shown once, then only

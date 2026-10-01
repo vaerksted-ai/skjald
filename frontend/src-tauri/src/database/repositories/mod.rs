@@ -5,7 +5,7 @@ pub mod local_api_settings;
 pub mod meeting;
 pub mod microsoft_calendar;
 // Moved to `skjald-core`; re-exported so `crate::database::repositories::<name>` still resolves.
-pub use skjald_core::database::repositories::{recording_extras, tag, webhook};
+pub use skjald_core::database::repositories::{recording_extras, tag, webhook, webhook_delivery};
 pub mod setting;
 pub mod speaker;
 pub mod speaker_embeddings;
@@ -14,4 +14,3 @@ pub mod transcript;
 pub mod transcript_chunk;
 pub mod transcript_confidence;
 pub mod transcript_edit;
-pub mod webhook_delivery;

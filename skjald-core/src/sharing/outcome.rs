@@ -14,13 +14,10 @@
 //! destination already has this meeting's outcome. The recording never travels.
 
 use crate::database::models::{Webhook, WebhookDelivery};
-use crate::database::repositories::meeting::MeetingsRepository;
-use crate::database::repositories::speaker::SpeakersRepository;
-use crate::database::repositories::summary::SummaryProcessesRepository;
-use crate::database::repositories::transcript_edit::{apply_edits, TranscriptEditsRepository};
+use super::read::{self, apply_edits};
 use crate::database::repositories::webhook::{OUTCOME_CREATED, OUTCOME_UPDATED};
 use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
-use crate::webhooks::delivery_worker;
+use super::delivery_worker;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -97,7 +94,7 @@ struct OutcomePayload {
 /// running, failed or was cancelled keeps the previous result (summary
 /// service), and that earlier outcome is still the one to show and send.
 pub async fn load_outcome(pool: &SqlitePool, meeting_id: &str) -> Result<Option<OutcomeContent>, String> {
-    let process = SummaryProcessesRepository::get_summary_data(pool, meeting_id)
+    let process = read::summary_process(pool, meeting_id)
         .await
         .map_err(|e| format!("Failed to load outcome: {}", e))?;
     let markdown = process
@@ -117,14 +114,14 @@ pub async fn build_outcome_payload(
     webhook: &Webhook,
     device: &DeviceInfo,
 ) -> Result<serde_json::Value, String> {
-    let meeting = MeetingsRepository::get_meeting_metadata(pool, meeting_id)
+    let meeting = read::meeting_metadata(pool, meeting_id)
         .await
         .map_err(|e| format!("Failed to load meeting: {}", e))?
         .ok_or_else(|| "Meeting not found".to_string())?;
     let outcome = load_outcome(pool, meeting_id)
         .await?
         .ok_or_else(|| "This meeting has no outcome yet".to_string())?;
-    let lines = MeetingsRepository::get_all_meeting_transcripts(pool, meeting_id)
+    let lines = read::all_transcripts(pool, meeting_id)
         .await
         .map_err(|e| format!("Failed to load transcript: {}", e))?;
 
@@ -139,7 +136,7 @@ pub async fn build_outcome_payload(
     );
 
     let transcript = if webhook.send_transcript() {
-        let edits = TranscriptEditsRepository::list_for_meeting(pool, meeting_id)
+        let edits = read::edits_for_meeting(pool, meeting_id)
             .await
             .map_err(|e| format!("Failed to load transcript corrections: {}", e))?;
         let resolved = apply_edits(&lines, &edits);
@@ -149,7 +146,7 @@ pub async fn build_outcome_payload(
             .collect::<std::collections::HashSet<_>>()
             .into_iter()
             .collect();
-        let names: HashMap<String, String> = SpeakersRepository::get_speakers_by_ids(pool, &speaker_ids)
+        let names: HashMap<String, String> = read::speakers_by_ids(pool, &speaker_ids)
             .await
             .map_err(|e| format!("Failed to load speakers: {}", e))?
             .into_iter()
@@ -538,17 +535,17 @@ fn strip_inline(s: &str) -> String {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn device_model() -> String {
+pub fn device_model() -> String {
     sysctl_string("hw.model").unwrap_or_else(|| "Mac".to_string())
 }
 
 #[cfg(target_os = "ios")]
-pub(crate) fn device_model() -> String {
+pub fn device_model() -> String {
     sysctl_string("hw.machine").unwrap_or_else(|| "iOS".to_string())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-pub(crate) fn device_model() -> String {
+pub fn device_model() -> String {
     std::env::consts::OS.to_string()
 }
 
@@ -585,9 +582,9 @@ fn sysctl_string(name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::database::repositories::tag::TagsRepository;
-    use crate::database::repositories::transcript_edit::TranscriptEditsRepository;
     use crate::database::repositories::webhook::WebhooksRepository;
-    use crate::test_support::{test_pool, TestReceiver};
+    use crate::sharing::test_receiver::TestReceiver;
+    use crate::test_support::test_pool;
     use chrono::Utc;
     use std::time::Duration;
 
@@ -728,7 +725,11 @@ mod tests {
     async fn transcript_is_included_when_allowed_with_edits_applied() {
         let pool = test_pool().await;
         seed_meeting(&pool).await;
-        TranscriptEditsRepository::set(&pool, "m1", "l2", Some("Let's lock the scope."), None).await.unwrap();
+        sqlx::query("INSERT INTO transcript_edits (meeting_id, line_id, text, speaker_id, created_at) VALUES ('m1', 'l2', 'Let''s lock the scope.', NULL, ?)")
+            .bind(Utc::now())
+            .execute(&pool)
+            .await
+            .unwrap();
         let hook = WebhooksRepository::create_destination(&pool, "CRM webhook", "https://x.test/h", None, true, true)
             .await
             .unwrap();

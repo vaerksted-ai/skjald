@@ -6,9 +6,8 @@ use crate::database::repositories::recording_extras::{RecordingExtras, Recording
 use crate::database::repositories::tag::{TagError, TagsRepository};
 use crate::database::repositories::transcript_edit::TranscriptEditsRepository;
 use crate::database::repositories::webhook::WebhooksRepository;
-use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
 use crate::state::AppState;
-use crate::webhooks::outcome::{self, DeviceInfo};
+use crate::webhooks::outcome::DeviceInfo;
 pub use skjald_core::timeline::{load_timeline, TimelineSession};
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -127,18 +126,8 @@ pub async fn api_send_outcome<R: Runtime>(
     meeting_id: String,
     webhook_id: String,
 ) -> Result<WebhookDelivery, String> {
-    let pool = state.db_manager.pool();
-    let webhook = WebhooksRepository::get(pool, &webhook_id)
-        .await
-        .map_err(|e| format!("Failed to load destination: {}", e))?
-        .ok_or_else(|| "Destination not found".to_string())?;
     let device = DeviceInfo::current(app.package_info().version.to_string());
-    let delivery = outcome::send_outcome(pool, &meeting_id, webhook, &device).await?;
-    Ok(
-        outcome::wait_for_first_attempt(pool, &delivery.id, std::time::Duration::from_secs(15))
-            .await
-            .unwrap_or(delivery),
-    )
+    skjald_core::sharing::destinations::send_outcome_now(state.db_manager.pool(), &meeting_id, &webhook_id, &device).await
 }
 
 /// Every outcome delivery for a meeting, newest first -- the session's `sent` list.
@@ -147,9 +136,7 @@ pub async fn api_list_meeting_sends(
     state: State<'_, AppState>,
     meeting_id: String,
 ) -> Result<Vec<WebhookDelivery>, String> {
-    WebhookDeliveriesRepository::list_for_meeting(state.db_manager.pool(), &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load sends: {}", e))
+    skjald_core::sharing::destinations::list_meeting_sends(state.db_manager.pool(), &meeting_id).await
 }
 
 /// Stores what the recording screen collected (consent record, markers, gaps,
@@ -776,6 +763,7 @@ pub async fn api_mark_meeting_opened(state: State<'_, AppState>, meeting_id: Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::repositories::webhook_delivery::WebhookDeliveriesRepository;
     use crate::test_support::test_pool;
     use chrono::Utc;
 

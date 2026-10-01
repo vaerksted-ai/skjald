@@ -11,6 +11,7 @@ struct SkjaldApp: App {
                 .environmentObject(store)
                 .environmentObject(router)
                 .task { await store.load() }
+                .shareToastHost()
         }
     }
 }

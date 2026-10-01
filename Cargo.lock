@@ -6415,15 +6415,21 @@ dependencies = [
  "anyhow",
  "chrono",
  "hex",
+ "hmac",
+ "log",
+ "once_cell",
  "rand 0.8.6",
+ "reqwest 0.11.27",
  "serde",
  "serde_json",
+ "sha2",
  "sqlx",
  "symphonia",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "uuid",
+ "zip 2.4.2",
 ]
 
 [[package]]
