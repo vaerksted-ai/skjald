@@ -6,43 +6,13 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tokio::sync::Mutex;
 
-use super::model_manager::{DownloadProgress, ModelInfo, ModelManager};
+use super::model_manager::{ModelInfo, ModelManager};
 
-const QWEN35_4B_RECOMMENDED_RAM_GB: u64 = 14;
-
-pub(crate) fn summary_model_priority(model_name: &str) -> u8 {
-    match model_name {
-        "qwen3.5:4b" => 4,
-        "qwen3.5:2b" => 3,
-        "gemma3:4b" => 2,
-        "gemma3:1b" => 1,
-        _ => 0,
-    }
-}
-
-#[cfg_attr(target_os = "ios", allow(dead_code))]
-pub(crate) fn recommend_summary_model(_is_macos: bool, system_ram_gb: u64) -> &'static str {
-    if system_ram_gb >= QWEN35_4B_RECOMMENDED_RAM_GB {
-        "qwen3.5:4b"
-    } else {
-        "qwen3.5:2b"
-    }
-}
-
-/// iPhone and iPad: the model runs inside the app, whose memory ceiling is
-/// well under the device's RAM (jetsam), and next to the speech model. RAM is
-/// in MiB because devices report less than their marketed size: a "6 GB"
-/// iPhone has about 5.6 GiB.
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-pub(crate) fn recommend_ios_summary_model(ram_mib: u64) -> &'static str {
-    if ram_mib >= 7 * 1024 {
-        "qwen3.5:4b" // 8 GB devices
-    } else if ram_mib >= 5 * 1024 {
-        "qwen3.5:2b" // 6 GB devices
-    } else {
-        "gemma3:1b" // 3-4 GB devices
-    }
-}
+// The catalogue-side rules moved to skjald-core so the native app shares them.
+#[allow(unused_imports)]
+pub(crate) use skjald_core::onboarding::builtin_ai::{
+    recommend_ios_summary_model, recommend_summary_model, summary_model_priority,
+};
 
 pub(crate) fn get_recommended_summary_model_for_current_system() -> Result<&'static str, String> {
     #[cfg(target_os = "ios")]
@@ -177,66 +147,10 @@ pub async fn builtin_ai_download_model<R: Runtime>(
             .ok_or_else(|| "Model manager not initialized".to_string())?
             .clone() // Clone the Arc, not the ModelManager
     };
-    // IMPORTANT: Only emit "downloading" status here, never "completed"
-    // Completion event is emitted AFTER download task fully finishes (validation, etc.)
-    let app_clone = app.clone();
-    let model_name_clone = model_name.clone();
-    let progress_callback = Box::new(move |progress: DownloadProgress| {
-        let _ = app_clone.emit(
-            "builtin-ai-download-progress",
-            serde_json::json!({
-                "model": model_name_clone,
-                "progress": progress.percent,
-                "downloaded_mb": progress.downloaded_mb,
-                "total_mb": progress.total_mb,
-                "speed_mbps": progress.speed_mbps,
-                "status": "downloading"  // Always "downloading", never "completed" from progress callback
-            }),
-        );
-    });
-
-    match manager
-        .download_model_detailed(&model_name, Some(progress_callback))
-        .await
-    {
-        Ok(_) => {
-            // Download task completed successfully (validation passed, status set to Available)
-            let _ = app.emit(
-                "builtin-ai-download-progress",
-                serde_json::json!({
-                    "model": model_name,
-                    "progress": 100,
-                    "downloaded_mb": 0,  // Not used by completion handler
-                    "total_mb": 0,       // Not used by completion handler
-                    "speed_mbps": 0,     // Not used by completion handler
-                    "status": "completed"
-                }),
-            );
-            Ok(())
-        },
-        Err(e) => {
-            let error_msg = e.to_string();
-
-            // Check if this is a cancellation error (marked with "CANCELLED:" prefix)
-            // Don't emit error event for cancellations - cancel command already emits cancelled event
-            if !error_msg.starts_with("CANCELLED:") {
-                // Emit error via progress event for frontend to display (only for real errors)
-                let _ = app.emit(
-                    "builtin-ai-download-progress",
-                    serde_json::json!({
-                        "model": model_name,
-                        "progress": 0,
-                        "downloaded_mb": 0,
-                        "total_mb": 0,
-                        "speed_mbps": 0,
-                        "status": "error",
-                        "error": error_msg
-                    }),
-                );
-            }
-            Err(error_msg)
-        }
-    }
+    // The progress and completion events are emitted by the core (see
+    // `builtin_ai::download_with_events` for the contract).
+    let host = crate::onboarding::AppHandleHost(app.clone());
+    skjald_core::onboarding::builtin_ai::download_with_events(&manager, &host, &model_name).await
 }
 
 /// Cancel an ongoing model download

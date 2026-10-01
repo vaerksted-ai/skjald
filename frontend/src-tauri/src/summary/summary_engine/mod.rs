@@ -3,8 +3,9 @@
 
 pub mod client;
 pub mod commands;
-pub mod model_manager;
-pub mod models;
+// The catalogue and the model manager moved to skjald-core (onboarding::builtin_ai); the old
+// paths keep working through these aliases.
+pub use skjald_core::onboarding::builtin_ai::{manager as model_manager, models};
 pub mod sidecar;
 
 // Re-export commonly used types

@@ -28,7 +28,11 @@ bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
 url = "2.5.0"
 hmac = "0.12"
 sha2 = "0.10"
-reqwest = { version = "0.11", features = ["json"] }
 # Sharing: webhook delivery (signed POSTs), Word export (a .docx is a zip) and logging.
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 once_cell = "1.17.1"
+# Model downloads (onboarding/): the same stack the Tauri crate uses.
+reqwest = { version = "0.11", features = ["json", "stream"] }
+futures-util = "0.3"
+tokio-util = "0.7"
+dirs = "5.0.1"
