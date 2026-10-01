@@ -1,17 +1,21 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
-import { useRecordingState } from '@/contexts/RecordingStateContext';
-import { useSidebar } from '@/components/Sidebar/SidebarProvider';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { MotionConfig } from 'framer-motion';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
+import { useMeetingReminderRecord } from '@/hooks/useMeetingReminderRecord';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
-import { IosSearchSheet } from './IosSearchSheet';
+import { IosHomeProvider } from './home/IosHomeContext';
+import { IosHomeHeader } from './home/IosHomeHeader';
+import { invoke } from '@tauri-apps/api/core';
+import { outcomeReadyRoute } from '@/lib/outcomeReadyNotifications';
+import { useRecordingSessionBridge } from './recording/useRecordingSessionBridge';
 import {
   registerMeetingReminderActionType,
   scheduleCalendarReminders,
   subscribeMeetingReminderActions,
-  MEETING_REMINDER_ACTION_RECORD,
 } from '@/lib/calendarReminders';
 
 /**
@@ -23,10 +27,45 @@ import {
  * globals.css - otherwise every page would be a full viewport tall *below* the nav bar.
  */
 export function IosShell({ children }: { children: React.ReactNode }) {
+  return (
+    // "user": framer-motion honours Reduce Motion for every sheet and swipe.
+    <MotionConfig reducedMotion="user">
+      <IosHomeProvider>
+        <IosShellInner>{children}</IosShellInner>
+      </IosHomeProvider>
+    </MotionConfig>
+  );
+}
+
+function IosShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isRecording } = useRecordingState();
-  const { handleRecordingToggle } = useSidebar();
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const { isRecording, status } = useRecordingState();
+  // Record on a meeting reminder: starts the recording for that meeting (cold launch included).
+  const { onReminderAction } = useMeetingReminderRecord();
+  const router = useRouter();
+  // Call interruptions, Live Activity Stop, and the Live Activity itself.
+  useRecordingSessionBridge();
+  // `/` hosts both Home and the live recording view; Home chrome only applies
+  // while the timeline is showing (same condition as app/page.tsx).
+  const isHome = pathname === '/' && (status === RecordingStatus.IDLE || status === RecordingStatus.ERROR);
+
+  // Home's glass header overlays its list (which scrolls underneath the blur);
+  // the list pads itself by the header's live height.
+  const shellRef = useRef<HTMLDivElement>(null);
+  const homeHeaderRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const header = homeHeaderRef.current;
+    const shell = shellRef.current;
+    if (!isHome || !header || !shell) return;
+    const apply = () => shell.style.setProperty('--ios-header-h', `${header.offsetHeight}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    // Border box: the header's top padding is env(safe-area-inset-top), which only becomes
+    // non-zero once viewport-fit=cover is applied (below). The default content-box
+    // observation ignores padding, so the list would stay padded for a header ~47px short.
+    observer.observe(header, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, [isHome]);
 
   // env(safe-area-inset-*) is always 0 unless the viewport opts into the full screen,
   // which would otherwise put the nav bar under the notch and the record bar under the
@@ -46,26 +85,37 @@ export function IosShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Meeting-reminder action buttons (Record/Ignore) - registered once. The listener always
-  // calls the *latest* `handleRecordingToggle` via a ref, so it only needs to be set up a
-  // single time rather than re-subscribing whenever sidebar context re-renders.
-  const handleRecordingToggleRef = useRef(handleRecordingToggle);
+  // calls the *latest* handler via a ref, so it only needs to be set up a single time rather
+  // than re-subscribing whenever the context re-renders.
+  const onReminderActionRef = useRef(onReminderAction);
+  const routerRef = useRef(router);
   useEffect(() => {
-    handleRecordingToggleRef.current = handleRecordingToggle;
-  }, [handleRecordingToggle]);
+    onReminderActionRef.current = onReminderAction;
+    routerRef.current = router;
+  }, [onReminderAction, router]);
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
+    let unmounted = false;
     registerMeetingReminderActionType().catch((error) => {
       console.warn('[IosShell] Failed to register meeting reminder action types:', error);
     });
     subscribeMeetingReminderActions((event) => {
-      if (event.actionId === MEETING_REMINDER_ACTION_RECORD) {
-        handleRecordingToggleRef.current();
+      const outcomeRoute = outcomeReadyRoute(event);
+      if (outcomeRoute) {
+        routerRef.current.push(outcomeRoute);
+      } else {
+        onReminderActionRef.current(event);
       }
     }).then((unsub) => {
-      unsubscribe = unsub;
+      // Unmounted before the subscription resolved: drop it now, or it leaks.
+      if (unmounted) unsub();
+      else unsubscribe = unsub;
     });
-    return () => unsubscribe?.();
+    return () => {
+      unmounted = true;
+      unsubscribe?.();
+    };
   }, []);
 
   // No background execution on iOS (see CLAUDE.md's iOS section), so upcoming calendar
@@ -80,7 +130,14 @@ export function IosShell({ children }: { children: React.ReactNode }) {
     };
     schedule();
 
+    // "Outcome ready" notifies only while the app is not in front (the Rust side
+    // cannot see page visibility on iOS).
+    const reportForeground = () =>
+      invoke('set_app_foreground', { foreground: document.visibilityState === 'visible' }).catch(() => {});
+    reportForeground();
+
     const handleVisibilityChange = () => {
+      reportForeground();
       if (document.visibilityState === 'visible') {
         schedule();
       }
@@ -91,18 +148,33 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 
   // The record bar belongs to the sessions screen, but stays reachable everywhere while
   // a recording is running so it can always be paused or stopped.
-  const showRecordBar = pathname === '/' || isRecording;
+  // Recording (`/` while not idle) and Processing are full-bleed: no nav bar, no pill.
+  // Session (/meeting-details) draws its own glass header and Send bar.
+  const fullBleed =
+    (pathname === '/' && !isHome) || pathname === '/processing' || pathname.startsWith('/meeting-details');
+  // The pill: on Home, and on other screens while recording so it can always be
+  // stopped. Hidden while a sheet is open (design handoff §2).
+  const showRecordBar = (isHome || (isRecording && !fullBleed));
 
   return (
-    <div className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-background">
-      <IosTopNav onOpenSearch={() => setIsSearchOpen(true)} />
+    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-ground">
+      {isHome && <div aria-hidden className="ambient-glow" />}
+      {isHome ? (
+        <IosHomeHeader ref={homeHeaderRef} />
+      ) : fullBleed ? null : (
+        <IosTopNav />
+      )}
 
       <main
-        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
         style={{
-          paddingBottom: showRecordBar
-            ? 'calc(env(safe-area-inset-bottom) + 96px)'
-            : 'env(safe-area-inset-bottom)',
+          // Home pads its own scroll area (under the header, above the pill).
+          paddingBottom:
+            isHome || fullBleed
+              ? undefined
+              : showRecordBar
+                ? 'calc(env(safe-area-inset-bottom) + 96px)'
+                : 'env(safe-area-inset-bottom)',
         }}
       >
         {children}
@@ -110,7 +182,6 @@ export function IosShell({ children }: { children: React.ReactNode }) {
 
       {showRecordBar && <IosRecordBar />}
 
-      {isSearchOpen && <IosSearchSheet onClose={() => setIsSearchOpen(false)} />}
     </div>
   );
 }

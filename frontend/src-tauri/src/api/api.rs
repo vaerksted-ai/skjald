@@ -204,6 +204,17 @@ pub struct TranscriptSegment {
     pub audio_end_time: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
+    /// 0..1, from the engine's own word probabilities; None when it gave none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
+    /// The word the engine was least sure of, and where it stands in `text`
+    /// (Unicode scalar offsets, end exclusive).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_word: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_end: Option<u32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -781,9 +792,20 @@ pub async fn api_delete_meeting<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
+    // Delete promises "Recording, transcript, outcome and notes are removed from
+    // this phone", so the meeting's own folder (audio, transcript files) goes too.
+    let folder_path = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|m| m.folder_path);
+
     match MeetingsRepository::delete_meeting(pool, &meeting_id).await {
         Ok(true) => {
             log_info!("Successfully deleted meeting {}", meeting_id);
+            if let Some(folder) = folder_path {
+                remove_meeting_folder(&_app, std::path::Path::new(&folder)).await;
+            }
             Ok(serde_json::json!({
                 "status": "success",
                 "message": "Meeting deleted successfully"
@@ -801,6 +823,45 @@ pub async fn api_delete_meeting<R: Runtime>(
             Err(format!("Failed to delete meeting: {}", e))
         }
     }
+}
+
+/// Removes a deleted meeting's folder, but only one that lives inside a
+/// recordings folder Skjald manages (the configured one or the default) --
+/// never an arbitrary path that happens to be stored on the row.
+async fn remove_meeting_folder<R: Runtime>(app: &AppHandle<R>, folder: &std::path::Path) {
+    if !folder.exists() {
+        return; // already gone
+    }
+    let roots = crate::retention::recordings_roots(app).await;
+    if !crate::retention::inside_roots(folder, &roots) {
+        log_warn!("Not removing meeting folder outside the recordings folder: {:?}", folder);
+        return;
+    }
+    if let Err(e) = std::fs::remove_dir_all(folder) {
+        log_error!("Failed to remove meeting folder {:?}: {}", folder, e);
+    }
+}
+
+/// "Discard these 7 seconds": removes the folder a just-stopped, unsaved
+/// recording was written to. Refuses a folder any saved meeting still points
+/// at, and (like delete) anything outside the recordings folder.
+#[tauri::command]
+pub async fn api_discard_recording_folder<R: Runtime>(
+    app: AppHandle<R>,
+    state: tauri::State<'_, AppState>,
+    folder_path: String,
+) -> Result<(), String> {
+    let pool = state.db_manager.pool();
+    let referenced: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM meetings WHERE folder_path = ? LIMIT 1")
+        .bind(&folder_path)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("Failed to check the recording folder: {}", e))?;
+    if referenced.is_some() {
+        return Err("That recording belongs to a saved session".to_string());
+    }
+    remove_meeting_folder(&app, std::path::Path::new(&folder_path)).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -962,10 +1023,16 @@ pub async fn api_save_meeting_title<R: Runtime>(
         meeting_id,
         auth_token.is_some()
     );
+    let title = title.trim().to_string();
+    if title.is_empty() {
+        return Err("A meeting needs a title".to_string());
+    }
     let pool = state.db_manager.pool();
     match MeetingsRepository::update_meeting_title(pool, &meeting_id, &title).await {
         Ok(true) => {
             log_info!("Successfully saved meeting title");
+            crate::meeting_markdown::sync_metadata_title(pool, &meeting_id, &title).await;
+            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
             Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
         }
         Ok(false) => {
@@ -1091,6 +1158,13 @@ pub async fn api_save_transcript<R: Runtime>(
             format!("Invalid transcript data format: {}. Please check the data structure.", e)
         })?;
 
+    // What the live transcriber knew about each line (confidence, least-certain word).
+    let mut transcripts_to_save = transcripts_to_save;
+    crate::audio::transcription::confidence::live_apply(&mut transcripts_to_save);
+    for segment in transcripts_to_save.iter_mut() {
+        crate::audio::transcription::confidence::sanitize(segment);
+    }
+
     // Log parsed segments count and first segment details
     if let Some(first_seg) = transcripts_to_save.first() {
         log_debug!("First parsed segment: text='{}', audio_start_time={:?}, audio_end_time={:?}, duration={:?}",
@@ -1119,6 +1193,19 @@ pub async fn api_save_transcript<R: Runtime>(
                 "Successfully saved transcript and created meeting with id: {}",
                 meeting_id
             );
+
+            // Why the live transcriber stopped early, if it did (Transcription failed screen).
+            crate::record_flow::failure::persist_pending(pool, &meeting_id).await;
+
+            // The calendar event this take was started for (reminder Record, Home "Today").
+            if let Some(link) = crate::audio::recording_extras::take_calendar_event() {
+                if let Err(e) = link.store(pool, &meeting_id).await {
+                    log_error!("Failed to link meeting {} to its calendar event: {}", meeting_id, e);
+                }
+                if let Some(folder) = folder_path.as_deref() {
+                    crate::meeting_markdown::sync_metadata_calendar_event(folder, &link);
+                }
+            }
 
             crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
 
@@ -1345,7 +1432,7 @@ pub async fn open_meeting_folder<R: Runtime>(
 
     // Get meeting with folder_path
     let meeting: Option<MeetingModel> = sqlx::query_as(
-        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?",
+        "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?",
     )
     .bind(&meeting_id)
     .fetch_optional(pool)

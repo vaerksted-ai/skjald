@@ -53,8 +53,9 @@ impl TranscriptsRepository {
         for segment in transcripts {
             let transcript_id = format!("transcript-{}", Uuid::new_v4());
             let result = sqlx::query(
-                "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
+                                          confidence, uncertain_word, uncertain_start, uncertain_end)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             )
             .bind(&transcript_id)
             .bind(&meeting_id)
@@ -63,6 +64,10 @@ impl TranscriptsRepository {
             .bind(segment.audio_start_time)
             .bind(segment.audio_end_time)
             .bind(segment.duration)
+            .bind(segment.confidence)
+            .bind(&segment.uncertain_word)
+            .bind(segment.uncertain_start)
+            .bind(segment.uncertain_end)
             .execute(&mut *transaction)
             .await;
 
@@ -222,6 +227,10 @@ mod tests {
                 audio_start_time: Some(0.0),
                 audio_end_time: Some(1.0),
                 duration: Some(1.0),
+                confidence: None,
+                uncertain_word: None,
+                uncertain_start: None,
+                uncertain_end: None,
             },
             TranscriptSegment {
                 id: "seg-2".to_string(),
@@ -230,6 +239,10 @@ mod tests {
                 audio_start_time: Some(1.0),
                 audio_end_time: Some(2.0),
                 duration: Some(1.0),
+                confidence: None,
+                uncertain_word: None,
+                uncertain_start: None,
+                uncertain_end: None,
             },
         ];
         let meeting_id = TranscriptsRepository::save_transcript(
@@ -274,6 +287,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_live_save_stores_confidence_and_leaves_missing_confidence_null() {
+        let pool = test_pool().await;
+        let segment = |text: &str, start: f64, confidence: Option<f32>, word: Option<&str>| TranscriptSegment {
+            id: "x".to_string(),
+            text: text.to_string(),
+            timestamp: "00:00".to_string(),
+            audio_start_time: Some(start),
+            audio_end_time: Some(start + 1.0),
+            duration: Some(1.0),
+            confidence,
+            uncertain_word: word.map(str::to_string),
+            uncertain_start: word.map(|_| 4),
+            uncertain_end: word.map(|_| 12),
+        };
+        let segments = vec![
+            segment("met Bergmann", 0.0, Some(0.41), Some("Bergmann")),
+            segment("all good", 1.0, None, None),
+        ];
+        let meeting_id = TranscriptsRepository::save_transcript(&pool, "T", &segments, None, None, None, None)
+            .await
+            .unwrap();
+
+        let rows: Vec<(String, Option<f64>, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT transcript, confidence, uncertain_word, uncertain_start FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time",
+        )
+        .bind(&meeting_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!((rows[0].1.unwrap() - 0.41).abs() < 1e-6);
+        assert_eq!((rows[0].2.as_deref(), rows[0].3), (Some("Bergmann"), Some(4)));
+        assert_eq!(rows[1].1, None);
+        assert_eq!(rows[1].2, None);
+    }
+
+    #[tokio::test]
     async fn update_transcript_texts_rolls_back_on_missing_id() {
         let pool = test_pool().await;
 
@@ -284,6 +333,10 @@ mod tests {
             audio_start_time: Some(0.0),
             audio_end_time: Some(1.0),
             duration: Some(1.0),
+            confidence: None,
+            uncertain_word: None,
+            uncertain_start: None,
+            uncertain_end: None,
         }];
         let meeting_id = TranscriptsRepository::save_transcript(
             &pool,

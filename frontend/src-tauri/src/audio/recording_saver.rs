@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use super::recording_state::AudioChunk;
 use super::audio_processing::create_meeting_folder;
 use super::incremental_saver::IncrementalAudioSaver;
+use super::persistence_gate::{HoldHandle, Offer};
 
 /// Structured transcript segment for JSON export
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,7 +21,9 @@ pub struct TranscriptSegment {
     pub audio_end_time: f64,   // Seconds from recording start
     pub duration: f64,          // Segment duration in seconds
     pub display_time: String,   // Formatted time for display like "[02:15]"
-    pub confidence: f32,
+    /// 0..1 from the engine's own word probabilities; null when it gave none.
+    #[serde(default)]
+    pub confidence: Option<f32>,
     pub sequence_id: u64,
 }
 
@@ -55,6 +58,14 @@ pub struct RecordingSaver {
     metadata: Option<MeetingMetadata>,
     transcript_segments: Arc<Mutex<Vec<TranscriptSegment>>>,
     is_saving: Arc<Mutex<bool>>,
+    // When the user stopped recording (RFC 3339). Stamped as soon as the streams stop, so
+    // `completed_at` doesn't include the time spent draining transcription and saving.
+    stopped_at: Option<String>,
+    // Consent hold (see persistence_gate.rs): while held, mixed audio stays in memory
+    // and nothing reaches `.checkpoints/`. `None` for an ordinary recording.
+    hold: Option<HoldHandle>,
+    // Called once if the hold's memory cap is reached and the held audio is dropped.
+    on_hold_overflow: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl RecordingSaver {
@@ -67,6 +78,39 @@ impl RecordingSaver {
             metadata: None,
             transcript_segments: Arc::new(Mutex::new(Vec::new())),
             is_saving: Arc::new(Mutex::new(false)),
+            stopped_at: None,
+            hold: None,
+            on_hold_overflow: None,
+        }
+    }
+
+    /// Hold audio in memory until `release_hold`. Call before `start_accumulation`.
+    pub fn set_hold(&mut self, hold: HoldHandle, on_overflow: Arc<dyn Fn() + Send + Sync>) {
+        self.hold = Some(hold);
+        self.on_hold_overflow = Some(on_overflow);
+    }
+
+    pub fn hold_handle(&self) -> Option<HoldHandle> {
+        self.hold.clone()
+    }
+
+    /// The incremental saver, for flushing a released hold into.
+    pub fn incremental_saver(&self) -> Option<Arc<AsyncMutex<IncrementalAudioSaver>>> {
+        self.incremental_saver.clone()
+    }
+
+    /// Drops the held transcript text too: nothing of a discarded take may reach
+    /// `transcripts.json`.
+    pub fn clear_transcript_segments(&self) {
+        if let Ok(mut segments) = self.transcript_segments.lock() {
+            segments.clear();
+        }
+    }
+
+    /// Record that the recording has just been stopped (first call wins).
+    pub fn mark_stopped(&mut self) {
+        if self.stopped_at.is_none() {
+            self.stopped_at = Some(chrono::Utc::now().to_rfc3339());
         }
     }
 
@@ -134,7 +178,7 @@ impl RecordingSaver {
             audio_end_time: 0.0,
             duration: 0.0,
             display_time: "[00:00]".to_string(),
-            confidence: 1.0,
+            confidence: None,
             sequence_id: 0,
         };
         self.add_transcript_segment(segment);
@@ -187,6 +231,8 @@ impl RecordingSaver {
         let is_saving_clone = self.is_saving.clone();
         let incremental_saver_arc = self.incremental_saver.clone();
         let save_audio = auto_save;
+        let hold = self.hold.clone();
+        let on_hold_overflow = self.on_hold_overflow.clone();
 
         tokio::spawn(async move {
             info!("Recording saver accumulation task started (save_audio: {})", save_audio);
@@ -205,6 +251,29 @@ impl RecordingSaver {
 
                 // Only process audio chunks if auto_save is enabled
                 if save_audio {
+                    // Consent hold: keep the chunk in memory (or drop it) until released.
+                    // The gate stays locked while a released chunk is written, so a hold
+                    // being flushed by `release_hold` finishes before any newer chunk.
+                    let (chunk, _gate_guard) = match &hold {
+                        Some(hold) => {
+                            let mut gate = hold.gate.lock().await;
+                            match gate.offer(chunk) {
+                                Offer::Pass(chunk) => (chunk, Some(gate)),
+                                Offer::Kept | Offer::Dropped => continue,
+                                Offer::Overflow => {
+                                    drop(gate);
+                                    if hold.take_overflow_report() {
+                                        warn!("Held audio reached its memory cap - discarding it");
+                                        if let Some(notify) = &on_hold_overflow {
+                                            notify();
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                        None => (chunk, None),
+                    };
                     // Add chunk to incremental saver
                     if let Some(saver_arc) = &incremental_saver_arc {
                         let mut saver_guard = saver_arc.lock().await;
@@ -384,6 +453,17 @@ impl RecordingSaver {
         // Give time for final chunks
         tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
 
+        // Stopped while still held for consent (or after the hold was discarded): no
+        // audio was ever written and none may be. Drop what is held, keep nothing.
+        if let Some(hold) = &self.hold {
+            if hold.status().await.state != super::persistence_gate::HoldState::Released {
+                hold.discard().await;
+                self.clear_transcript_segments();
+                info!("Recording ended without consent - nothing was saved");
+                return Ok(None);
+            }
+        }
+
         // Check if incremental saver exists (indicates auto_save was enabled)
         let should_save_audio = self.incremental_saver.is_some();
 
@@ -430,7 +510,11 @@ impl RecordingSaver {
         // Update metadata to completed status with actual recording duration
         if let (Some(folder), Some(mut metadata)) = (&self.meeting_folder, self.metadata.clone()) {
             metadata.status = "completed".to_string();
-            metadata.completed_at = Some(chrono::Utc::now().to_rfc3339());
+            metadata.completed_at = Some(
+                self.stopped_at
+                    .clone()
+                    .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
+            );
 
             // Use actual recording duration from RecordingState (more accurate than transcript segments)
             // Falls back to last transcript segment if duration not provided
@@ -517,5 +601,24 @@ impl RecordingSaver {
 impl Default for RecordingSaver {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod stop_time_tests {
+    use super::RecordingSaver;
+
+    #[test]
+    fn the_first_stop_time_wins() {
+        let mut saver = RecordingSaver::new();
+        assert!(saver.stopped_at.is_none());
+
+        saver.mark_stopped();
+        let first = saver.stopped_at.clone();
+        assert!(first.is_some());
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        saver.mark_stopped();
+        assert_eq!(saver.stopped_at, first);
     }
 }

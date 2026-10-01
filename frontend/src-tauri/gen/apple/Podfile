@@ -1,7 +1,7 @@
 # Uncomment the next line to define a global platform for your project
 
 target 'skjald_iOS' do
-platform :ios, '15.1'
+platform :ios, '16.4'
   # Pods for skjald_iOS
 end
 

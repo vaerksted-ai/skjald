@@ -2,8 +2,20 @@ name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
   deploymentTarget:
-    iOS: 15.1
+    # 16.4, not 15.1: llama.framework (the on-device outcome model) is built minos 16.4
+    # and imports Accelerate's new-LAPACK symbols, which only exist from 16.4; on an older
+    # iOS dyld refuses the app at launch.
+    iOS: 16.4
 fileGroups: [../../src]
+# agvtool (run by `tauri ios build` to stamp the build number) needs these two settings, and
+# CFBundleVersion must read the setting back. Without them the archive step fails.
+settings:
+  base:
+    VERSIONING_SYSTEM: apple-generic
+    CURRENT_PROJECT_VERSION: "1"
+    # The Apple Watch app is not in the first App Store submission (HealthKit review risk, see
+    # docs/APP_STORE_PRIVACY.md). Set to YES to build and embed it again.
+    SKJALD_EMBED_WATCH: "NO"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
 # in as a local SPM dependency. Plugin Swift packages are normally auto-discovered by
@@ -53,6 +65,10 @@ targets:
         buildPhase: resources
         type: folder
       - path: LaunchScreen.storyboard
+      # LOCAL MODIFICATION (7th): the recording Live Activity's attributes and Stop intent,
+      # compiled into both this target and SkjaldLiveActivity below (ActivityKit matches an
+      # activity to its widget by this type).
+      - path: Shared
     info:
       path: skjald_iOS/Info.plist
       properties:
@@ -68,11 +84,21 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
+        CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.1
-        CFBundleVersion: "0.4.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
     scheme:
+      # LOCAL MODIFICATION (9th): the Run action uses Skjald.storekit, so a run from Xcode
+      # can buy the Skjald Cloud subscription against a local, fake App Store (no App Store
+      # Connect, no sandbox account). Applies only to runs launched from Xcode; an IPA
+      # installed with devicectl talks to the real (sandbox or production) App Store.
+      # The product id in Skjald.storekit must match SKJALD_CLOUD_PRODUCT_ID
+      # (src/services/storeKitPlanService.ts). Not validated: xcodegen was not installed
+      # when this was written, and this syntax is from its documentation.
+      storeKitConfiguration: Skjald.storekit
       environmentVariables:
         RUST_BACKTRACE: full
         RUST_LOG: info
@@ -101,6 +127,15 @@ targets:
         LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
         ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
         EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # LOCAL MODIFICATION (8th): llama.framework, the on-device outcome model (see
+        # SkjaldLlamaGenerator.swift and scripts/fetch-ios-llama-framework.sh). Linked by
+        # build setting rather than as a dependency because upstream ships no Simulator
+        # slice: device builds link it and embed it in the "Embed llama.framework" phase
+        # below; Simulator builds leave the
+        # generator out, and the plugin then reports that there is no on-device model.
+        FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Frameworks
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -framework llama
+        EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]: SkjaldLlamaGenerator.swift
       groups: [app]
     dependencies:
       - framework: libapp.a
@@ -112,12 +147,37 @@ targets:
       - sdk: Security.framework
       - sdk: UIKit.framework
       - sdk: Accelerate.framework
+      # Passcode check (tauri-plugin-recording-session, LAContext) for the at-rest claim.
+      - sdk: LocalAuthentication.framework
       - sdk: WebKit.framework
       - sdk: AuthenticationServices.framework
       # See the "5th LOCAL MODIFICATION" packages: entry above.
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
+      # LOCAL MODIFICATION (7th): the Live Activity widget extension. ActivityKit and
+      # AppIntents are weak-linked (Live Activity buttons need iOS 17; the app deploys to 16.4); every use is
+      # behind `#available`. (tauri-plugin-recording-session needs no entry here: its Swift
+      # is compiled by the plugin's build.rs and arrives inside libapp.a, like the
+      # notification plugin's. A second local package whose directory is also named `ios`
+      # would collide with TauriPluginWebAuth - SwiftPM derives a local package's identity
+      # from its directory name - and xcodebuild fails with "multiple references with the
+      # same GUID".)
+      - sdk: ActivityKit.framework
+        weak: true
+      - sdk: AppIntents.framework
+        weak: true
+      - target: SkjaldLiveActivity
+        embed: true
+      # The Apple Watch app (LOCAL MODIFICATION 10, below) is deliberately NOT an Xcode
+      # dependency: see the "Build and embed the watch app" phase under postBuildScripts.
     preBuildScripts:
+      # LOCAL MODIFICATION (8th): stage llama.framework before anything compiles against it.
+      - script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          "$SRCROOT/../../../scripts/fetch-ios-llama-framework.sh"
+        name: Stage llama.framework
+        basedOnDependencyAnalysis: false
       # LOCAL MODIFICATION (not produced by `tauri ios init`): the staging block below is
       # hand-added. Re-apply it if gen/apple is ever regenerated from scratch.
       #
@@ -155,3 +215,172 @@ targets:
         outputFiles:
           - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
           - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+    postBuildScripts:
+      # LOCAL MODIFICATION (8th): copy llama.framework into the app and sign it (it is not a
+      # dependency Xcode embeds itself - see FRAMEWORK_SEARCH_PATHS above). Runs before the
+      # app's own code signing, which follows the last build phase. Headers and module map
+      # are only needed to compile, so they stay out of the bundle.
+      - script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          DEST="${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}"
+          mkdir -p "$DEST"
+          rm -rf "$DEST/llama.framework"
+          rsync -a --exclude Headers --exclude Modules "$SRCROOT/Frameworks/llama.framework" "$DEST/"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
+          fi
+        name: Embed llama.framework
+        basedOnDependencyAnalysis: false
+      # LOCAL MODIFICATION (10th): build the Apple Watch app and put it in the bundle's Watch/
+      # folder. It cannot be an Xcode target dependency: `tauri ios build` passes `-sdk
+      # iphoneos`, which forces every target, the watch app included, onto the iOS SDK (WatchKit
+      # does not exist there). So this phase runs its own xcodebuild for watchOS, in a clean
+      # environment so the outer build's SDK settings do not leak in. Device builds only (a
+      # simulator build has no watch to pair). Signing follows the outer build: unsigned when
+      # it is, else automatic with the same team. The outer build then signs the whole app.
+      - script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          [ "${SKJALD_EMBED_WATCH:-NO}" = YES ] || { echo "watch app not embedded (SKJALD_EMBED_WATCH != YES)"; exit 0; }
+          WATCH_DIR="${TARGET_TEMP_DIR:?}/SkjaldWatch"
+          rm -rf "$WATCH_DIR"
+          mkdir -p "$WATCH_DIR"
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" = NO ]; then
+            SIGNING="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
+          else
+            SIGNING="-allowProvisioningUpdates DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-}"
+          fi
+          env -i HOME="$HOME" PATH="$PATH" DEVELOPER_DIR="${DEVELOPER_DIR:-}" \
+            /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
+            -configuration "${CONFIGURATION:?}" \
+            CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
+            $SIGNING build
+          DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cp -R "$WATCH_DIR/products/SkjaldWatch.app" "$DEST/"
+        name: Build and embed the watch app
+        basedOnDependencyAnalysis: false
+  # LOCAL MODIFICATION (7th): widget extension drawing the recording Live Activity (lock
+  # screen + Dynamic Island: timer and Stop). iOS 17+, since its Stop button is a
+  # LiveActivityIntent. Its Info.plist is generated from `info:` below and gitignored, like
+  # skjald_iOS/Info.plist. Signing follows the app (APPLE_DEVELOPMENT_TEAM); the bundle id
+  # must stay prefixed with the app's.
+  SkjaldLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SkjaldLiveActivity
+      - path: Shared
+    info:
+      path: SkjaldLiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        # Must equal the app's version above (skjald_iOS info), or the App Store rejects
+        # the upload (ITMS-90473). Bump both together with tauri.conf.json.
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.LiveActivity
+        DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+  # LOCAL MODIFICATION (10th): the Apple Watch capture app (gen/apple/SkjaldWatch): records AAC
+  # chunks, queues them, sends them to the phone over WatchConnectivity. It never transcribes.
+  # A single-target watchOS app (WKApplication), built and embedded by a script phase on skjald_iOS. Its bundle id is
+  # prefixed with the app's, and the companion id must equal the app's. Info.plist and
+  # the entitlements are generated and gitignored.
+  SkjaldWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: SkjaldWatch
+      - path: SkjaldWatchShared
+    info:
+      path: SkjaldWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
+        WKRunsIndependentlyOfCompanionApp: false
+        WKBackgroundModes: [workout-processing]
+        NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
+        # The complication opens skjaldwatch://record.
+        CFBundleURLTypes:
+          - CFBundleURLName: skjald.vaerksted.ai.watchkitapp
+            CFBundleURLSchemes: [skjaldwatch]
+    entitlements:
+      path: SkjaldWatch/SkjaldWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        # Shared with the complication (next meeting). See SkjaldWatchShared/SharedState.swift.
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
+    settings:
+      base:
+        PRODUCT_NAME: SkjaldWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "4"
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp
+        DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        SDKROOT: watchos
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: AVFoundation.framework
+      - sdk: WatchConnectivity.framework
+      - sdk: HealthKit.framework
+      - sdk: WidgetKit.framework
+      - sdk: AppIntents.framework
+        weak: true
+      - target: SkjaldWatchComplication
+        embed: true
+  # LOCAL MODIFICATION (11th): the watch complication (circular, rectangular, inline). A
+  # WidgetKit extension inside the watch app. Built by the same watchOS xcodebuild that
+  # builds SkjaldWatch (it is that target's dependency), never by the iOS one.
+  SkjaldWatchComplication:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: SkjaldWatchComplication
+      - path: SkjaldWatchShared
+    info:
+      path: SkjaldWatchComplication/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.4.1
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: SkjaldWatchComplication/SkjaldWatchComplication.entitlements
+      properties:
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.widget
+        DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        SDKROOT: watchos
+        TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

@@ -26,6 +26,23 @@ pub async fn initialize_notification_manager<R: Runtime>(
     Ok(manager)
 }
 
+/// The OS notification permission, read without asking: "granted", "denied" or "prompt"
+/// (not asked yet). Settings uses it to say "Reminders are off" when the user refused.
+#[tauri::command]
+pub fn notification_permission_state(app_handle: AppHandle<Wry>) -> Result<String, String> {
+    use tauri_plugin_notification::{NotificationExt, PermissionState};
+    let state = app_handle
+        .notification()
+        .permission_state()
+        .map_err(|e| format!("Failed to read the notification permission: {}", e))?;
+    Ok(match state {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        PermissionState::Prompt | PermissionState::PromptWithRationale => "prompt",
+    }
+    .to_string())
+}
+
 /// Get notification settings
 #[tauri::command]
 pub async fn get_notification_settings(

@@ -4,6 +4,8 @@ pub mod system;
 pub mod settings;
 pub mod commands;
 pub mod manager;
+pub mod outcome_ready;
+pub mod events;
 
 // Re-export main types for easy access
 pub use types::{

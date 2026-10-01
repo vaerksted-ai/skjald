@@ -17,6 +17,18 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tokio = { version = "1.32.0", features = ["full"] }
 
+# Dev builds: optimise the dependencies and lightly optimise the app crate. At opt-level 0 the
+# audio path (symphonia decode, rubato resampling, VAD) ran ~10x slower than release, so
+# importing a 30 minute recording took many minutes. `[profile]` is only honoured here at the
+# workspace root. Debug info and overflow checks stay on, and our own code is still
+# breakpoint-friendly enough at opt-level 1. The first build after changing this recompiles
+# every dependency.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.skjald]
+opt-level = 1
+
 # LOCAL PATCH: tauri-plugin-notification 2.3.3's iOS Swift `toActiveNotification` force-unwraps
 # an in-memory, per-process notification map, crashing `willPresent`/`didReceive` (silently
 # dropping the foreground banner, or an action-button tap) for any local notification - like our

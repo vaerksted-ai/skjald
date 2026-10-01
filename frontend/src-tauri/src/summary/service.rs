@@ -354,7 +354,7 @@ impl SummaryService {
         let provider = match LLMProvider::from_str(&model_provider) {
             Ok(p) => p,
             Err(e) => {
-                Self::fail_and_cleanup(&pool, &meeting_id, started_at, &e).await;
+                Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, &e).await;
                 return;
             }
         };
@@ -368,12 +368,12 @@ impl SummaryService {
                 Ok(Some(key)) if !key.is_empty() => key,
                 Ok(None) | Ok(Some(_)) => {
                     let err_msg = format!("API key not found for {}", &model_provider);
-                    Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
+                    Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, &err_msg).await;
                     return;
                 }
                 Err(e) => {
                     let err_msg = format!("Failed to retrieve API key for {}: {}", &model_provider, e);
-                    Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
+                    Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, &err_msg).await;
                     return;
                 }
             }
@@ -409,12 +409,12 @@ impl SummaryService {
                     }
                     Ok(None) => {
                         let err_msg = "Custom OpenAI provider selected but no configuration found";
-                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, err_msg).await;
+                        Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, err_msg).await;
                         return;
                     }
                     Err(e) => {
                         let err_msg = format!("Failed to retrieve custom OpenAI config: {}", e);
-                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
+                        Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, &err_msg).await;
                         return;
                     }
                 }
@@ -495,7 +495,7 @@ impl SummaryService {
             Ok(template) => template,
             Err(e) => {
                 let err_msg = format!("Failed to load template '{}': {}", template_id, e);
-                Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
+                Self::fail_and_cleanup(&_app, &pool, &meeting_id, started_at, &err_msg).await;
                 return;
             }
         };
@@ -585,7 +585,7 @@ impl SummaryService {
                 ) {
                     Ok(result) => result,
                     Err(error) => {
-                        Self::update_process_failed(&pool, &meeting_id, started_at, &error).await;
+                        Self::update_process_failed(&_app, &pool, &meeting_id, started_at, &error).await;
                         Self::cleanup_cancellation_token(&meeting_id, started_at);
                         return;
                     }
@@ -615,6 +615,16 @@ impl SummaryService {
                         }
                         info!("Summary saved successfully for meeting_id: {}", meeting_id);
                         crate::meeting_markdown::regenerate_meeting_markdown(&pool, &meeting_id).await;
+                        // Prompt the open screens; they also poll, this just makes it immediate.
+                        crate::record_flow::events::emit_outcome_written(&_app, &meeting_id);
+                        // Tag rule auto-send + the one "outcome ready" notification.
+                        tauri::async_runtime::spawn(
+                            crate::notifications::outcome_ready::handle_outcome_written(
+                                _app.clone(),
+                                pool.clone(),
+                                meeting_id.clone(),
+                            ),
+                        );
                     }
                     Ok(false) => warn!("Skipped stale summary completion for meeting_id: {}", meeting_id),
                     Err(error) => error!(
@@ -632,7 +642,10 @@ impl SummaryService {
                 .await
                 {
                     Ok(false) => warn!("Skipped stale summary cancellation for meeting_id: {}", meeting_id),
-                    Ok(true) => info!("Summary generation was cancelled for meeting_id: {}", meeting_id),
+                    Ok(true) => {
+                        info!("Summary generation was cancelled for meeting_id: {}", meeting_id);
+                        crate::record_flow::events::emit_outcome_failed(&_app, &meeting_id, &error);
+                    }
                     Err(db_error) => error!(
                         "Failed to update DB status to cancelled for {}: {}",
                         meeting_id, db_error
@@ -640,24 +653,26 @@ impl SummaryService {
                 }
             }
             Err(error) => {
-                Self::update_process_failed(&pool, &meeting_id, started_at, &error).await;
+                Self::update_process_failed(&_app, &pool, &meeting_id, started_at, &error).await;
             }
         }
         Self::cleanup_cancellation_token(&meeting_id, started_at);
     }
 
     /// Updates the summary process status to failed with error message
-    async fn fail_and_cleanup(
+    async fn fail_and_cleanup<R: tauri::Runtime>(
+        app: &AppHandle<R>,
         pool: &SqlitePool,
         meeting_id: &str,
         started_at: DateTime<Utc>,
         error_msg: &str,
     ) {
-        Self::update_process_failed(pool, meeting_id, started_at, error_msg).await;
+        Self::update_process_failed(app, pool, meeting_id, started_at, error_msg).await;
         Self::cleanup_cancellation_token(meeting_id, started_at);
     }
 
-    async fn update_process_failed(
+    async fn update_process_failed<R: tauri::Runtime>(
+        app: &AppHandle<R>,
         pool: &SqlitePool,
         meeting_id: &str,
         started_at: DateTime<Utc>,
@@ -676,7 +691,7 @@ impl SummaryService {
         .await
         {
             Ok(false) => warn!("Skipped stale summary failure for meeting_id: {}", meeting_id),
-            Ok(true) => {}
+            Ok(true) => crate::record_flow::events::emit_outcome_failed(app, meeting_id, error_msg),
             Err(e) => error!(
                 "Failed to update DB status to failed for {}: {}",
                 meeting_id, e

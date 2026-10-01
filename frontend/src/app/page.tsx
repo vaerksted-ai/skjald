@@ -1,34 +1,25 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { useState, useEffect } from 'react';
 import { RecordingControls } from '@/components/RecordingControls';
-import { TranscriptionLanguageSelector, languageName } from '@/components/TranscriptionLanguageSelector';
-import { LatestTranscriptLine } from '@/components/LatestTranscriptLine';
-import { formatDuration } from '@/lib/utils';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
-import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
-import { TranscriptPanel } from './_components/TranscriptPanel';
 import { EmptyHomeView } from './_components/EmptyHomeView';
-import { IosSessionsList } from '@/components/ios/IosSessionsList';
+import { IosHomeTimeline } from '@/components/ios/home/IosHomeTimeline';
+import { IosRecordingScreen } from '@/components/ios/recording/IosRecordingScreen';
+import { DeskRecordingScreen } from '@/components/desk/DeskRecordingScreen';
 import { useIsIOSPhone } from '@/hooks/usePlatform';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
-import { SummaryPanel } from '@/components/MeetingDetails/SummaryPanel';
-import { MeetingOptionsMenu } from '@/components/MeetingDetails/MeetingOptionsMenu';
-import { ModelConfig } from '@/components/ModelSettingsModal';
 import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
 import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { useDraftNotes } from '@/hooks/useDraftNotes';
-import { useTemplates } from '@/hooks/meeting-details/useTemplates';
 import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
 import { toast } from 'sonner';
@@ -37,25 +28,18 @@ import { useRouter } from 'next/navigation';
 export default function Home() {
   // Local page state (not moved to contexts)
   const [isRecording, setIsRecordingState] = useState(false);
-  const [barHeights, setBarHeights] = useState(['58%', '76%', '58%']);
   const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
-  const [activeTab, setActiveTab] = useState<'summary' | 'transcript'>('summary');
-  const recordingStartRef = useRef<string>(new Date().toISOString());
 
-  // Use contexts for state management
-  const { meetingTitle, setMeetingTitle, transcripts, copyTranscript } = useTranscripts();
-  const { transcriptModelConfig, modelConfig, setModelConfig, selectedLanguage } = useConfig();
+  const { transcriptModelConfig } = useConfig();
   const recordingState = useRecordingState();
 
   // Extract status from global state
-  const { status, isStopping, isProcessing, isSaving } = recordingState;
+  const { status } = recordingState;
 
   // Hooks
   const { hasMicrophone } = usePermissionCheck();
-  const { meetings, setCurrentMeeting, setIsMeetingActive, isCollapsed: sidebarCollapsed, refetchMeetings } = useSidebar();
-  // The iPhone shell has no sidebar to clear, and its own record bar owns the bottom edge.
+  const { meetings, setCurrentMeeting, setIsMeetingActive, refetchMeetings } = useSidebar();
   const isIOSPhone = useIsIOSPhone();
-  const contentOffset = isIOSPhone ? '0' : sidebarCollapsed ? '4rem' : '16rem';
   const router = useRouter();
 
   // useIsIOSPhone() starts false on every mount and only corrects itself once its
@@ -106,10 +90,9 @@ export default function Home() {
 
   // Draft notes editor (local-only state until the meeting is saved to SQLite)
   const draftNotes = useDraftNotes();
-  const templates = useTemplates();
 
   // Get handleRecordingStop function (state comes from global context)
-  const { handleRecordingStop, savedMeetingId, savedMeetingFolderPath } = useRecordingStop(
+  const { handleRecordingStop } = useRecordingStop(
     setIsRecordingState,
     setIsRecordingDisabled,
     draftNotes.getDraftNotes
@@ -118,8 +101,6 @@ export default function Home() {
   // Recovery hook
   const {
     recoverableMeetings,
-    isLoading: isLoadingRecovery,
-    isRecovering,
     checkForRecoverableTranscripts,
     recoverMeeting,
     loadMeetingTranscripts,
@@ -188,7 +169,7 @@ export default function Home() {
       const result = await recoverMeeting(meetingId);
 
       if (result.success) {
-        toast.success('Meeting recovered successfully!', {
+        toast.success('Meeting recovered successfully.', {
           description: result.audioRecoveryStatus?.status === 'success'
             ? 'Transcripts and audio recovered'
             : 'Transcripts recovered (no audio available)',
@@ -234,69 +215,10 @@ export default function Home() {
     }
   };
 
-  useEffect(() => {
-    if (recordingState.isRecording) {
-      const interval = setInterval(() => {
-        setBarHeights(prev => {
-          const newHeights = [...prev];
-          newHeights[0] = Math.random() * 20 + 10 + 'px';
-          newHeights[1] = Math.random() * 20 + 10 + 'px';
-          newHeights[2] = Math.random() * 20 + 10 + 'px';
-          return newHeights;
-        });
-      }, 300);
-
-      return () => clearInterval(interval);
-    }
-  }, [recordingState.isRecording]);
-
-  // Computed values using global status
-  const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
-  const isTranscriptionComplete = status === RecordingStatus.COMPLETED;
   // Blank homepage with recent meetings until a recording is actually underway;
   // ERROR is included so a failed start doesn't strand the user on an empty recording screen.
   const showIdleHomepage = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
   const latestMeeting = meetings[0];
-
-  // Synthesized meeting object for SummaryPanel/MeetingOptionsMenu - there's no
-  // real SQLite row until the recording stops and saves.
-  const meeting = {
-    id: savedMeetingId || 'draft',
-    title: meetingTitle,
-    created_at: recordingStartRef.current,
-  };
-
-  const handleOpenMeetingFolder = async () => {
-    if (!savedMeetingId) return;
-    try {
-      await invoke('open_meeting_folder', { meetingId: savedMeetingId });
-    } catch (error) {
-      console.error('Failed to open meeting folder:', error);
-      toast.error('Failed to open recording folder');
-    }
-  };
-
-  // Save model config to backend database and sync via event
-  const handleSaveModelConfig = async (config?: ModelConfig) => {
-    if (!config) return;
-    try {
-      await invoke('api_save_model_config', {
-        provider: config.provider,
-        model: config.model,
-        whisperModel: config.whisperModel,
-        apiKey: config.apiKey ?? null,
-        ollamaEndpoint: config.ollamaEndpoint ?? null,
-      });
-
-      const { emit } = await import('@tauri-apps/api/event');
-      await emit('model-config-updated', config);
-
-      toast.success('Model settings saved successfully');
-    } catch (error) {
-      console.error('Failed to save model config:', error);
-      toast.error('Failed to save model settings');
-    }
-  };
 
   return (
     <div className="flex flex-col h-screen bg-background">
@@ -319,129 +241,14 @@ export default function Home() {
       <div className="flex flex-1 overflow-hidden">
         {showIdleHomepage ? (
           isIOSPhone ? (
-            <IosSessionsList />
+            <IosHomeTimeline />
           ) : latestMeeting ? null : (
             <EmptyHomeView />
           )
+        ) : isIOSPhone ? (
+          <IosRecordingScreen />
         ) : (
-          <Tabs
-            value={activeTab}
-            onValueChange={(v) => setActiveTab(v as 'summary' | 'transcript')}
-            className="flex-1 min-w-0 flex flex-col"
-          >
-            <div className="sticky top-0 z-20 flex h-[62px] shrink-0 items-center gap-3 border-b border-border/60 bg-background/80 px-6 backdrop-blur-xl">
-              <TabsList className="rounded-full border border-border/60 bg-muted/70 p-[3px] shadow-inner">
-                <TabsTrigger
-                  value="summary"
-                  className="rounded-full px-4 py-1.5 text-[13px] font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-                >
-                  Summary
-                </TabsTrigger>
-                <TabsTrigger
-                  value="transcript"
-                  className="rounded-full px-4 py-1.5 text-[13px] font-semibold text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-                >
-                  Transcript
-                </TabsTrigger>
-              </TabsList>
-              <div className="ml-auto flex items-center gap-2">
-                <MeetingOptionsMenu
-                  transcriptCount={transcripts.length}
-                  onCopyTranscript={copyTranscript}
-                  onOpenMeetingFolder={handleOpenMeetingFolder}
-                  meetingId={savedMeetingId ?? undefined}
-                  meetingFolderPath={savedMeetingFolderPath}
-                  showTranscriptActions={isTranscriptionComplete}
-                  showSummaryActions={false}
-                  showSummaryGroup={isTranscriptionComplete}
-                  modelConfig={modelConfig}
-                  setModelConfig={setModelConfig}
-                  onSaveModelConfig={handleSaveModelConfig}
-                  onGenerateSummary={async () => { }}
-                  customPrompt={''}
-                  availableTemplates={templates.availableTemplates}
-                  selectedTemplate={templates.selectedTemplate}
-                  onTemplateSelect={templates.handleTemplateSelection}
-                  isModelConfigLoading={false}
-                  onCopySummary={async () => { }}
-                  hasSummary={false}
-                  languageValue={null}
-                  languageLabel="Auto"
-                  onLanguageChange={() => { }}
-                />
-              </div>
-            </div>
-
-            {recordingState.isRecording && (
-              <div className="flex flex-col items-center gap-3 pb-4 pt-6 shrink-0">
-                <div className="flex items-center gap-2">
-                  <div
-                    className={`h-2 w-2 rounded-full ${recordingState.isPaused ? 'bg-warning' : 'animate-pulse bg-destructive'
-                      }`}
-                  />
-                  <span className="mono-label text-muted-foreground">
-                    {recordingState.isPaused ? 'Paused' : 'Recording'}
-                  </span>
-                </div>
-                <div className="font-mono text-5xl font-medium tabular-nums text-foreground">
-                  {formatDuration(Math.floor(recordingState.activeDuration ?? 0))}
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="mono-label rounded-full border border-border bg-muted/50 px-2.5 py-1 text-muted-foreground">
-                    {languageName(selectedLanguage)}
-                  </span>
-                  <div className="flex h-5 items-end gap-1">
-                    {barHeights.map((height, index) => (
-                      <div
-                        key={index}
-                        className={`w-1 rounded-full transition-all duration-200 ${recordingState.isPaused ? 'bg-warning' : 'bg-destructive'
-                          }`}
-                        style={{
-                          height: recordingState.isPaused ? '4px' : height,
-                          opacity: recordingState.isPaused ? 0.6 : 1,
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <LatestTranscriptLine />
-              </div>
-            )}
-
-            <TabsContent
-              value="summary"
-              forceMount
-              className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
-            >
-              <SummaryPanel
-                meeting={meeting}
-                meetingTitle={meetingTitle}
-                onTitleChange={setMeetingTitle}
-                isEditingTitle={draftNotes.isEditingTitle}
-                onStartEditTitle={draftNotes.onStartEditTitle}
-                onFinishEditTitle={draftNotes.onFinishEditTitle}
-                summaryRef={draftNotes.blockNoteSummaryRef}
-                aiSummary={null}
-                summaryStatus="idle"
-                onSaveSummary={draftNotes.onSaveSummary}
-                onSummaryChange={draftNotes.onSummaryChange}
-                onDirtyChange={draftNotes.onDirtyChange}
-                summaryError={null}
-                onRegenerateSummary={draftNotes.onRegenerateSummary}
-                getSummaryStatusMessage={draftNotes.getSummaryStatusMessage}
-              />
-            </TabsContent>
-            <TabsContent
-              value="transcript"
-              className="flex-1 min-h-0 mt-0 flex flex-col data-[state=inactive]:hidden"
-            >
-              <TranscriptPanel
-                isProcessingStop={isProcessingStop}
-                isStopping={isStopping}
-                showModal={showModal}
-              />
-            </TabsContent>
-          </Tabs>
+          <DeskRecordingScreen />
         )}
 
         {/* Non-visual recording-session listeners (transcript errors, etc.) */}
@@ -456,34 +263,15 @@ export default function Home() {
             />
           )}
 
-        {/* Language picker - reachable pre-recording; the Sidebar footer is the sole start/stop control.
-            The iPhone shell has no picker here: detection is automatic there and the design has
-            no language button on the sessions screen. */}
-        {!isIOSPhone &&
-          !isRecording &&
-          status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
-          status !== RecordingStatus.SAVING && (
-            <div
-              className="fixed left-0 right-0 z-10"
-              style={{ bottom: '3rem' }}
-            >
-              <div
-                className="flex justify-center transition-[margin] duration-300"
-                style={{
-                  marginLeft: contentOffset
-                }}
-              >
-                <TranscriptionLanguageSelector />
-              </div>
-            </div>
-          )}
-
         {/* Status Overlays - Processing and Saving */}
-        <StatusOverlays
-          isProcessing={status === RecordingStatus.PROCESSING_TRANSCRIPTS && !recordingState.isRecording}
-          isSaving={status === RecordingStatus.SAVING}
-          contentOffset={contentOffset}
-        />
+        {/* iPad/Mac: the recording screen says it is saving itself. */}
+        {isIOSPhone && (
+          <StatusOverlays
+            isProcessing={status === RecordingStatus.PROCESSING_TRANSCRIPTS && !recordingState.isRecording}
+            isSaving={status === RecordingStatus.SAVING}
+            contentOffset="0"
+          />
+        )}
       </div>
     </div>
   );

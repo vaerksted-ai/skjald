@@ -330,9 +330,12 @@ pub fn ios_client_id() -> Result<String, String> {
     option_env!("SKJALD_GOOGLE_IOS_CLIENT_ID")
         .map(str::to_string)
         .ok_or_else(|| {
-            "Google Calendar isn't configured for iOS (missing SKJALD_GOOGLE_IOS_CLIENT_ID in \
-             frontend/src-tauri/ios-secrets.env - see that file's comments)."
-                .to_string()
+            // The detail is for whoever built the app; the person gets the plain line.
+            log::warn!(
+                "Google Calendar: SKJALD_GOOGLE_IOS_CLIENT_ID is not set \
+                 (frontend/src-tauri/ios-secrets.env)"
+            );
+            "Google Calendar isn't available in this version of Skjald.".to_string()
         })
 }
 

@@ -63,7 +63,7 @@ impl MeetingsRepository {
 
         // Get meeting details
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -148,7 +148,7 @@ impl MeetingsRepository {
             .await?;
 
         let meetings = sqlx::query_as::<_, MeetingModel>(
-            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            "SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings ORDER BY created_at DESC LIMIT ? OFFSET ?",
         )
         .bind(limit)
         .bind(offset)
@@ -170,7 +170,7 @@ impl MeetingsRepository {
         }
 
         let meeting: Option<MeetingModel> =
-            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status FROM meetings WHERE id = ?")
+            sqlx::query_as("SELECT id, title, created_at, updated_at, folder_path, platform, started_at, ended_at, diarization_status, tag FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;
@@ -222,6 +222,23 @@ impl MeetingsRepository {
         .await?;
 
         Ok(!rows.is_empty())
+    }
+
+    /// Claims the one outcome_ready notification a meeting ever gets. True
+    /// for exactly one caller; false if it was already claimed (or the meeting
+    /// is gone).
+    pub async fn try_claim_outcome_notification(
+        pool: &SqlitePool,
+        meeting_id: &str,
+    ) -> Result<bool, SqlxError> {
+        let result = sqlx::query(
+            "UPDATE meetings SET outcome_notified_at = ? WHERE id = ? AND outcome_notified_at IS NULL",
+        )
+        .bind(Utc::now())
+        .bind(meeting_id)
+        .execute(pool)
+        .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     /// Flips any meeting stuck at `running` to `failed` at app startup,
@@ -398,7 +415,16 @@ async fn delete_meeting_with_transaction(
         .execute(&mut *transaction)
         .await?;
 
-    // 4. Finally, delete the meeting
+    // 4. Outcome deliveries keep a full copy of what was sent (outcome, notes,
+    //    consent, possibly the transcript). The foreign key would only null the
+    //    meeting id and keep that copy, so remove them with the meeting; this
+    //    also stops any pending retry.
+    sqlx::query("DELETE FROM webhook_deliveries WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut *transaction)
+        .await?;
+
+    // 5. Finally, delete the meeting
     let result = sqlx::query("DELETE FROM meetings WHERE id = ?")
         .bind(meeting_id)
         .execute(&mut *transaction)
@@ -486,6 +512,15 @@ mod tests {
             !second,
             "a later caller for the same meeting must not also win the claim"
         );
+    }
+
+    #[tokio::test]
+    async fn outcome_notification_claim_wins_exactly_once() {
+        let pool = test_pool().await;
+        insert_meeting_with_status(&pool, "m1", "completed").await;
+        assert!(MeetingsRepository::try_claim_outcome_notification(&pool, "m1").await.unwrap());
+        assert!(!MeetingsRepository::try_claim_outcome_notification(&pool, "m1").await.unwrap());
+        assert!(!MeetingsRepository::try_claim_outcome_notification(&pool, "missing").await.unwrap());
     }
 
     #[tokio::test]

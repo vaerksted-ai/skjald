@@ -23,6 +23,79 @@ pub async fn regenerate_meeting_markdown(pool: &SqlitePool, meeting_id: &str) {
     }
 }
 
+/// Keeps `metadata.json`'s `meeting_name` in step with a renamed meeting. Best-effort like
+/// `meeting.md`: a folder without the file (or without a `folder_path`) is left alone.
+pub async fn sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &str) {
+    if let Err(e) = try_sync_metadata_title(pool, meeting_id, title).await {
+        error!("Failed to update metadata.json title for {}: {}", meeting_id, e);
+    }
+}
+
+/// `metadata.json` with the calendar event the take was started for (`calendar_event_id`,
+/// `calendar_source`, and `calendar_attendees` when there are any). Anything that is not a JSON object is returned unchanged.
+pub(crate) fn with_calendar_event(
+    mut value: serde_json::Value,
+    link: &crate::database::repositories::recording_extras::CalendarEventLink,
+) -> serde_json::Value {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("calendar_event_id".into(), serde_json::Value::String(link.id.clone()));
+        object.insert("calendar_source".into(), serde_json::Value::String(link.source.clone()));
+        if !link.attendees.is_empty() {
+            object.insert("calendar_attendees".into(), serde_json::json!(link.attendees));
+        }
+    }
+    value
+}
+
+/// Writes the calendar event into the meeting folder's `metadata.json`. Best-effort like the
+/// title sync: a folder without the file is left alone.
+pub fn sync_metadata_calendar_event(
+    folder_path: &str,
+    link: &crate::database::repositories::recording_extras::CalendarEventLink,
+) {
+    let path = PathBuf::from(folder_path).join("metadata.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return;
+    };
+    let updated = with_calendar_event(value, link);
+    let tmp = path.with_extension("json.tmp");
+    let written = serde_json::to_string_pretty(&updated)
+        .map_err(std::io::Error::other)
+        .and_then(|text| std::fs::write(&tmp, text))
+        .and_then(|_| std::fs::rename(&tmp, &path));
+    if let Err(e) = written {
+        error!("Failed to write the calendar event into {}: {}", path.display(), e);
+    }
+}
+
+async fn try_sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &str) -> Result<()> {
+    let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await? else {
+        return Ok(());
+    };
+    let Some(folder_path) = meeting.folder_path.filter(|p| !p.trim().is_empty()) else {
+        return Ok(());
+    };
+    let path = PathBuf::from(folder_path).join("metadata.json");
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let mut value: serde_json::Value = serde_json::from_str(&raw).context("metadata.json is not valid JSON")?;
+    let Some(object) = value.as_object_mut() else {
+        return Ok(());
+    };
+    if !object.contains_key("meeting_name") {
+        return Ok(());
+    }
+    object.insert("meeting_name".to_string(), serde_json::Value::String(title.to_string()));
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(&value)?)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
 async fn try_regenerate(pool: &SqlitePool, meeting_id: &str) -> Result<()> {
     let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await? else {
         return Ok(());
@@ -210,6 +283,19 @@ fn markdown_temp_path(folder: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn metadata_gets_the_calendar_event_and_keeps_the_rest() {
+        let link = crate::database::repositories::recording_extras::CalendarEventLink::parse("evt-1", "google").unwrap();
+        let updated = with_calendar_event(json!({ "meeting_name": "Standup" }), &link);
+        assert_eq!(updated, json!({ "meeting_name": "Standup", "calendar_event_id": "evt-1", "calendar_source": "google" }));
+        assert_eq!(with_calendar_event(json!([1]), &link), json!([1]));
+        let with_people = link.with_attendees(&["Mette"]);
+        assert_eq!(
+            with_calendar_event(json!({}), &with_people),
+            json!({ "calendar_event_id": "evt-1", "calendar_source": "google", "calendar_attendees": ["Mette"] })
+        );
+    }
 
     #[test]
     fn prefers_pre_rendered_markdown_field() {

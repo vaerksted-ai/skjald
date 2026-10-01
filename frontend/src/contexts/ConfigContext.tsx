@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode, useRef } from 'react';
 import { TranscriptModelProps } from '@/components/TranscriptSettings';
-import { SelectedDevices } from '@/components/DeviceSelection';
+import type { SelectedDevices } from '@/lib/audioDevices';
 import { configService, ModelConfig } from '@/services/configService';
 import { invoke } from '@tauri-apps/api/core';
 import Analytics from '@/lib/analytics';
@@ -36,6 +36,10 @@ export interface NotificationSettings {
     show_meeting_reminders: boolean;
     show_system_errors: boolean;
     meeting_reminder_minutes: number[];
+    /** "Import finished" (core default on; absent in files saved before v5.1). */
+    show_import_finished?: boolean;
+    /** Desktop: keep reminding while the main window is closed. */
+    show_reminders_when_window_closed?: boolean;
   };
 }
 
@@ -154,13 +158,15 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     return true;
   });
 
-  // Summary configs
+  // Summary configs. On by default: v2 writes the outcome as soon as a recording is
+  // saved (the iPhone's Processing screen always does), so off would leave every new
+  // session saying "No outcome has been written" until the user finds the setting.
   const [isAutoSummary, setisAutoSummary] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('isAutoSummary');
-      return saved !== null ? saved === 'true' : false
+      return saved !== null ? saved === 'true' : true
     }
-    return false;
+    return true;
   });
 
   // Preference settings state (lazy loaded)

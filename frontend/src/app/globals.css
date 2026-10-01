@@ -60,6 +60,97 @@
   }
 }
 
+/* Skjald v5 motion (design_handoff_skjald_v5, "Vice" prototype). Each is under 900 ms
+   except the ones that loop by design (wv, blip, tracking, spin, glow). Reduce Motion
+   swaps every one of them for a 200 ms fade, see the media query below. */
+@keyframes wv {
+  0%,
+  100% {
+    transform: scaleY(0.2);
+  }
+
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes crt {
+  0% {
+    transform: scaleY(0.006) scaleX(1.08);
+    opacity: 0.7;
+  }
+
+  45% {
+    transform: scaleY(1.02) scaleX(1.01);
+    opacity: 1;
+  }
+
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes scan {
+  from {
+    top: -12%;
+    opacity: 0.9;
+  }
+
+  to {
+    top: 112%;
+    opacity: 0;
+  }
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 0.95;
+  }
+
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+
+@keyframes tracking {
+  from {
+    top: -8%;
+  }
+
+  to {
+    top: 108%;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes glow {
+  0%,
+  100% {
+    box-shadow: 0 10px 30px rgba(255, 79, 163, 0.35);
+  }
+
+  50% {
+    box-shadow: 0 10px 40px rgba(255, 79, 163, 0.6);
+  }
+}
+
+@keyframes sheet {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: none;
+  }
+}
+
 .animate-fade-in-up {
   animation: fade-in-up 0.5s ease-out forwards;
 }
@@ -77,73 +168,427 @@
 }
 
 @layer base {
+  /* Skjald v5 "Night edition" tokens (design_handoff_skjald_v5/README.md, section 2).
+     RGB channels so Tailwind can apply alpha: bg-ink/40.
+
+     :root is Dark, the default. `html.light` overrides it. ThemeProvider
+     (components/ThemeProvider.tsx) puts `dark` or `light` on <html> from the user's
+     choice, else the system appearance; a script in layout.tsx does it before first
+     paint so there is no flash.
+
+     The v4 names (paper, surface, ink, hairline, accent, signal, lift) are kept as
+     aliases so the ~900 existing class usages follow the new palette without a diff in
+     every component. Colour has three jobs: sunset = the primary action and recording,
+     pink = live signal / labels / warnings (`signal`, `destructive`), cyan = links,
+     search, secondary emphasis (`accent`). tests/config/design-tokens.test.ts pins
+     every value here. */
   :root {
-    --background: 60 20% 98%;
-    --foreground: 20 3% 7%;
-    --card: 0 0% 100%;
-    --card-foreground: 20 3% 7%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 20 3% 7%;
-    --primary: 240 6% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 6% 95%;
-    --secondary-foreground: 240 9% 4%;
-    --muted: 240 6% 95%;
-    --muted-foreground: 240 1% 46%;
-    --accent: 221 83% 53%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
+    /* Self-hosted families, declared in fonts.css. */
+    --font-schibsted-grotesk: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
+    --font-source-serif: 'Source Serif 4', Georgia, serif;
+    --font-jetbrains-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    color-scheme: dark;
+
+    /* README names (dark). */
+    --page: 14 13 28;                /* #0E0D1C  outer canvas */
+    --bg: 21 19 40;                  /* #151328  app background */
+    --fg: 243 238 246;               /* #F3EEF6 */
+    --lede: 217 211 230;             /* #D9D3E6 */
+    --muted: 169 163 188;            /* #A9A3BC */
+    --dim: 145 137 176;             /* #9189B0 (5:1, v5.1) */
+    --dimmer: 74 68 102;             /* #4A4466 */
+    --pink: 255 79 163;              /* #FF4FA3 */
+    --cyan: 92 230 255;              /* #5CE6FF */
+    --rule: rgba(243, 238, 246, 0.1);
+    --border-a: rgba(243, 238, 246, 0.2);
+    --glass: rgba(243, 238, 246, 0.08);
+    --seg-on: rgba(243, 238, 246, 0.16);
+    --track: rgba(243, 238, 246, 0.12);
+    --sheet: rgba(30, 27, 52, 0.8);
+    --scrim: rgba(14, 13, 28, 0.5);
+    --sheen: rgba(255, 255, 255, 0.18);
+    --hover: rgba(255, 255, 255, 0.08);
+    /* Prototype extras the README omits. */
+    --bg-a: rgba(21, 19, 40, 0.96);
+    --bg-0: rgba(21, 19, 40, 0);
+    --grab: rgba(243, 238, 246, 0.25);
+    --shadow: rgba(14, 13, 28, 0.5);
+    --pink-bd: rgba(255, 79, 163, 0.55);
+    --pink-fill: rgba(255, 79, 163, 0.1);
+    --pink-fill-2: rgba(255, 79, 163, 0.2);
+    --cyan-bd: rgba(92, 230, 255, 0.5);
+    --cyan-fill: rgba(92, 230, 255, 0.06);
+
+    --sunset: linear-gradient(135deg, #ff8a5b 0%, rgb(var(--pink)) 60%, #7a4bff 100%);
+    --sunset-deep: linear-gradient(160deg, #b8336e 0%, #7a2e8f 55%, #3d2a8f 100%);
+
+    /* v4 aliases, opaque channels for the ones that take alpha. */
+    --paper: 21 19 40;               /* bg */
+    --surface: 30 27 52;             /* sheet, opaque */
+    --surface-2: 38 34 64;
+    --ink: 243 238 246;              /* fg */
+    --ink-hover: 255 250 255;
+    --ink-deep: 30 27 52;
+    --ink-secondary: 217 211 230;    /* lede */
+    --ink-muted: 169 163 188;        /* muted */
+    --ink-disabled: 145 137 176;     /* dim */
+    --ink-faint: 111 104 144;
+    --hairline: 43 41 61;            /* rule over bg, opaque */
+    --line-strong: 65 63 81;         /* border over bg, opaque */
+    --line-stronger: 74 68 102;      /* dimmer */
+    --accent-rgb: 92 230 255;        /* cyan */
+    --accent-hover: 140 240 255;
+    --signal: 255 79 163;            /* pink */
+    --lift: 44 40 74;                /* raised field fill (used at .5-.85 alpha) */
+
+    /* Liquid Glass (README recipe). Composed by .glass below. */
+    --glass-edge: rgba(243, 238, 246, 0.2);
+    --glass-border: rgba(243, 238, 246, 0.2);
+    --glass-blur: blur(24px) saturate(160%);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    --glass-sheet: rgba(30, 27, 52, 0.8);
+    --sheet-blur: blur(40px) saturate(160%);
+    --glass-solid: rgba(243, 238, 246, 0.08);
+
+    /* shadcn tokens (HSL channels). */
+    --background: 245.7 35.6% 11.6%;         /* bg */
+    --foreground: 277.5 30.8% 94.9%;         /* fg */
+    --card: 247.2 31.6% 15.5%;
+    --card-foreground: 277.5 30.8% 94.9%;
+    --popover: 247.2 31.6% 15.5%;
+    --popover-foreground: 277.5 30.8% 94.9%;
+    --primary: 277.5 30.8% 94.9%;
+    --primary-foreground: 245.7 35.6% 11.6%;
+    --secondary: 247.2 31.6% 15.5%;
+    --secondary-foreground: 277.5 30.8% 94.9%;
+    --muted: 247.2 31.6% 15.5%;
+    --muted-foreground: 254.4 15.7% 68.8%;   /* muted */
+    --accent: 189.2 100% 68%;                /* cyan #5CE6FF */
+    --accent-foreground: 245.7 35.6% 11.6%;
+    --destructive: 331.4 100% 65.5%;         /* pink #FF4FA3 */
+    --destructive-foreground: 245.7 35.6% 11.6%;
     --success: 142 76% 36%;
     --success-foreground: 0 0% 98%;
     --warning: 32 95% 44%;
     --warning-foreground: 0 0% 98%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
-    --ring: 221 83% 53%;
+    --border: 246.7 12.5% 20%;
+    --input: 246.7 12.5% 20%;
+    --ring: 189.2 100% 68%;
     --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --chart-1: 331 100% 65%;
+    --chart-2: 189 100% 68%;
+    --chart-3: 262 100% 65%;
+    --chart-4: 18 100% 68%;
+    --chart-5: 250 16% 69%;
   }
 
-  .dark {
-    --background: 240 9% 4%;
-    --foreground: 0 0% 98%;
-    --card: 240 9% 7%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 9% 7%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 6% 10%;
-    --secondary: 240 4% 12%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 4% 12%;
-    --muted-foreground: 240 2% 64%;
-    --accent: 230 94% 82%;
-    --accent-foreground: 240 9% 4%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 240 9% 4%;
-    --success: 142 71% 45%;
-    --success-foreground: 240 9% 4%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 240 9% 4%;
-    --border: 240 4% 15%;
-    --input: 240 4% 15%;
-    --ring: 230 94% 82%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+  :root.light {
+    color-scheme: light;
+
+    --page: 236 233 243;             /* #ECE9F3 */
+    --bg: 247 245 251;               /* #F7F5FB */
+    --fg: 27 23 48;                  /* #1B1730 */
+    --lede: 44 39 69;                /* #2C2745 */
+    --muted: 94 88 120;              /* #5E5878 */
+    --dim: 106 100 132;             /* #6A6484 (5:1, v5.1) */
+    --dimmer: 185 180 204;           /* #B9B4CC */
+    --pink: 224 52 138;              /* #E0348A */
+    --cyan: 11 147 181;              /* #0B93B5 */
+    --rule: rgba(27, 23, 48, 0.1);
+    --border-a: rgba(27, 23, 48, 0.14);
+    --glass: rgba(255, 255, 255, 0.6);
+    --seg-on: rgba(255, 255, 255, 0.95);
+    --track: rgba(27, 23, 48, 0.1);
+    --sheet: rgba(247, 245, 251, 0.82);
+    --scrim: rgba(27, 23, 48, 0.25);
+    --sheen: rgba(255, 255, 255, 0.95);
+    --hover: rgba(27, 23, 48, 0.06);
+    --bg-a: rgba(247, 245, 251, 0.96);
+    --bg-0: rgba(247, 245, 251, 0);
+    --grab: rgba(27, 23, 48, 0.2);
+    --shadow: rgba(27, 23, 48, 0.18);
+    --pink-bd: rgba(224, 52, 138, 0.5);
+    --pink-fill: rgba(224, 52, 138, 0.08);
+    --pink-fill-2: rgba(224, 52, 138, 0.16);
+    --cyan-bd: rgba(11, 147, 181, 0.5);
+    --cyan-fill: rgba(11, 147, 181, 0.06);
+
+    --paper: 247 245 251;
+    --surface: 236 233 243;
+    --surface-2: 228 224 238;
+    --ink: 27 23 48;
+    --ink-hover: 44 39 69;
+    --ink-deep: 44 39 69;
+    --ink-secondary: 44 39 69;
+    --ink-muted: 94 88 120;
+    --ink-disabled: 106 100 132;
+    --ink-faint: 138 132 163;
+    --hairline: 225 223 231;
+    --line-strong: 203 201 210;
+    --line-stronger: 185 180 204;
+    --accent-rgb: 11 147 181;
+    --accent-hover: 8 116 143;
+    --signal: 224 52 138;
+    --lift: 255 255 255;
+
+    --glass-edge: rgba(27, 23, 48, 0.14);
+    --glass-border: rgba(27, 23, 48, 0.14);
+    --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --glass-sheet: rgba(247, 245, 251, 0.82);
+    --glass-solid: rgba(255, 255, 255, 0.6);
+
+    --background: 260 42.9% 97.3%;
+    --foreground: 249.6 35.2% 13.9%;
+    --card: 258 29.4% 93.3%;
+    --card-foreground: 249.6 35.2% 13.9%;
+    --popover: 260 42.9% 97.3%;
+    --popover-foreground: 249.6 35.2% 13.9%;
+    --primary: 249.6 35.2% 13.9%;
+    --primary-foreground: 260 42.9% 97.3%;
+    --secondary: 258 29.4% 93.3%;
+    --secondary-foreground: 249.6 35.2% 13.9%;
+    --muted: 258 29.4% 93.3%;
+    --muted-foreground: 251.2 15.4% 40.8%;
+    --accent: 192 88.5% 37.6%;               /* cyan #0B93B5 */
+    --accent-foreground: 260 42.9% 97.3%;
+    --destructive: 330 73.5% 54.1%;          /* pink #E0348A */
+    --destructive-foreground: 260 42.9% 97.3%;
+    --border: 253.3 9.1% 86%;
+    --input: 253.3 9.1% 86%;
+    --ring: 192 88.5% 37.6%;
+  }
+}
+
+/* Liquid Glass: every floating thing (README "Glass recipe"): sheets, popovers, the
+   segmented control, the Ask bar, round icon buttons. Text on the page is flat, no glass.
+   Defaults to a pill; a rounded-* utility overrides the radius. */
+@layer components {
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    border-radius: 999px;
+  }
+
+  /* Sheets and popovers: the `sheet` fill and a heavier blur. */
+  .glass-sheet {
+    background: var(--sheet);
+    -webkit-backdrop-filter: var(--sheet-blur);
+    backdrop-filter: var(--sheet-blur);
+    border: 0.5px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* Primary action and the recording state: the sunset gradient. Text on it is white. */
+  .bg-sunset {
+    background: var(--sunset);
+  }
+
+  .bg-sunset-deep {
+    background: var(--sunset-deep);
+  }
+
+  /* The Record key is the only thing that breathes at rest. */
+  .animate-glow {
+    animation: glow 3.2s ease-in-out infinite;
+  }
+
+  /* Scroll-edge fade under a top bar: no bottom border. On iPhone put it *below* the
+     status bar (z-index under it). */
+  .scroll-edge-top {
+    background: linear-gradient(to bottom, var(--bg-a) 40%, var(--bg-0));
+  }
+
+  /* The same fade, mirrored, for a list that scrolls under a floating Record button
+     (README: a 40 % fade). */
+  .scroll-edge-bottom {
+    background: linear-gradient(to top, var(--bg-a) 40%, var(--bg-0));
+  }
+
+  /* The violet-pink light under Home (v5 prototype): 420 px, bottom centre. */
+  .ambient-glow {
+    position: absolute;
+    left: -80px;
+    right: -80px;
+    bottom: -200px;
+    height: 420px;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 100%, var(--pink-fill-2) 0%, rgba(122, 75, 255, 0.14) 40%, var(--bg-0) 72%);
+  }
+  .ambient-glow-desk {
+    left: 0;
+    right: auto;
+    width: 340px;
+    bottom: 0;
+    height: 420px;
+    background: radial-gradient(ellipse at 30% 100%, var(--pink-fill-2) 0%, rgba(122, 75, 255, 0.14) 40%, var(--bg-0) 72%);
+  }
+
+  /* Visible focus (v5.1 accessibility pass): 2 px cyan. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--cyan));
+    outline-offset: 2px;
+  }
+
+  /* Native feel: no grey tap flash, no double-tap-zoom delay, and chrome (buttons, links,
+     rows) is not text: no selection or iOS callout on a long press. Content stays
+     selectable: transcript lines, notes, the outcome, inputs. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  a,
+  button,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='switch'],
+  [role='radio'],
+  label {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [role='switch'],
+  nav a {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Press feedback (README "Motion": scale 0.96-0.99). */
+  .press {
+    transition: transform 0.12s ease;
+  }
+
+  .press:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Reduce Transparency / Increase Contrast (README): drop the blur, raise glass alpha to
+   .92. WKWebView honours prefers-contrast; prefers-reduced-transparency is not universal
+   yet, so html[data-reduce-transparency="true"] is the hook a native bridge can set
+   from the system accessibility setting. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass: rgba(30, 27, 52, 0.92);
+    --glass-sheet: rgba(30, 27, 52, 0.92);
+    --sheet: rgba(30, 27, 52, 0.92);
+    --glass-blur: none;
+    --sheet-blur: none;
+  }
+
+  :root.light {
+    --glass: rgba(255, 255, 255, 0.92);
+    --glass-sheet: rgba(247, 245, 251, 0.92);
+    --sheet: rgba(247, 245, 251, 0.92);
+  }
+
+  .frosted-card {
+    backdrop-filter: none;
+  }
+
+  :root .on-sunset-glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: rgb(255 255 255 / 0.3);
+  }
+}
+
+html[data-reduce-transparency='true'] {
+  --glass: rgba(30, 27, 52, 0.92);
+  --glass-sheet: rgba(30, 27, 52, 0.92);
+  --sheet: rgba(30, 27, 52, 0.92);
+  --glass-blur: none;
+  --sheet-blur: none;
+}
+
+html[data-reduce-transparency='true'] .on-sunset-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: rgb(255 255 255 / 0.3);
+}
+
+html.light[data-reduce-transparency='true'] {
+  --glass: rgba(255, 255, 255, 0.92);
+  --glass-sheet: rgba(247, 245, 251, 0.92);
+  --sheet: rgba(247, 245, 251, 0.92);
+}
+
+/* Reduce Motion (README): every animation becomes a 200 ms fade. The waveform bars stay
+   static, and looping ones (blip, spin, glow) stop rather than fade. The recording screen's
+   scan and tracking bars and the marker ripple fade in over the same 200 ms instead of
+   vanishing (the scan line flashes once and goes; the tracking bars and the ring stay). */
+@keyframes reduced-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reduced-flash {
+  0%,
+  100% {
+    opacity: 0;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade,
+  .animate-rise,
+  .animate-slidein,
+  .animate-fade-in,
+  .animate-fade-in-up,
+  .animate-sheet,
+  .animate-crt,
+  .animate-ripple,
+  .animate-tracking {
+    animation: reduced-fade 0.2s ease both;
+  }
+
+  .animate-scan {
+    animation: reduced-flash 0.2s ease both;
+  }
+
+  .animate-blip,
+  .animate-spinner,
+  .animate-spin-reel,
+  .animate-glow,
+  .animate-vibrate {
+    animation: none;
+  }
+
+  .press:active {
+    transform: none;
   }
 }
 
 @layer base {
   * {
     @apply border-border;
+  }
+
+  /* No sideways scrolling anywhere: that is what makes a web view feel like a web page. `hidden`
+     still lets WKWebView pan a scroller whose child is too wide; `clip` makes the axis
+     not scrollable at all. */
+  html {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
   }
 
   /* html, */
@@ -175,18 +620,18 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: #d1d5db;
+    background: rgb(var(--line-stronger));
     border-radius: 3px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: #9ca3af;
+    background: rgb(var(--dim));
   }
 
   /* Firefox scrollbar */
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #d1d5db transparent;
+    scrollbar-color: rgb(var(--line-stronger)) transparent;
   }
 
   /* Hidden scrollbar, still scrollable */
@@ -277,7 +722,7 @@
   /* Reading-mode content (AI summary / notes): serif body copy + mono-label
      section headings, matching the design mockup's typography. */
   .summary-reading .bn-block-content[data-content-type="paragraph"] {
-    font-family: var(--font-newsreader), Georgia, serif !important;
+    font-family: var(--font-source-serif), Georgia, serif !important;
     font-size: 18px !important;
     line-height: 1.6 !important;
     color: hsl(var(--foreground) / 0.85) !important;
@@ -297,7 +742,7 @@
   .summary-reading .bn-block-content[data-content-type="bulletListItem"],
   .summary-reading .bn-block-content[data-content-type="numberedListItem"],
   .summary-reading .bn-block-content[data-content-type="checkListItem"] {
-    border-top: 0.5px solid rgba(17, 17, 16, 0.1) !important;
+    border-top: 0.5px solid var(--rule) !important;
     padding-top: 10px !important;
     padding-bottom: 10px !important;
     font-size: 15px !important;
@@ -317,7 +762,7 @@
   /* Transcript rows: larger reading size, with the bold "Speaker: [MM:SS]"
      prefix restyled as a small muted mono label. */
   .transcript-editor .bn-block-content[data-content-type="paragraph"] {
-    border-top: 0.5px solid rgba(17, 17, 16, 0.08) !important;
+    border-top: 0.5px solid var(--rule) !important;
     padding-top: 12px !important;
     padding-bottom: 12px !important;
     font-size: 17px !important;
@@ -334,11 +779,18 @@
     margin-right: 2px !important;
   }
 
+  /* Cards and buttons that float on the sunset recording ground: a blur that Reduce
+     Transparency (see below) turns into a flatter, more opaque fill. */
+  .on-sunset-glass {
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+  }
+
   .frosted-card {
-    border: 0.5px solid rgba(17, 17, 16, 0.14);
-    border-radius: 16px;
-    background: rgba(240, 237, 231, 0.66);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    border: 0.5px solid var(--border-a);
+    border-radius: 18px;
+    background: rgb(var(--surface) / 0.66);
+    box-shadow: inset 0 1px 0 var(--sheen);
     backdrop-filter: blur(20px);
   }
 
@@ -361,4 +813,34 @@
   .ios-shell .min-h-screen {
     min-height: 100%;
   }
+
+  /* The iPad/Mac shell (components/desk) hosts pages beside its sidebar, under
+     the Mac title bar, so the same re-pointing applies there. */
+  .desk-shell .h-screen {
+    height: 100%;
+  }
+
+  .desk-shell .min-h-screen {
+    min-height: 100%;
+  }
+}
+/* Unlayered, so it outweighs Tailwind's overflow utilities. On touch screens no vertical
+   scroller can be panned sideways, on any page, sheet or dialog: a wide child is clipped
+   instead of dragging the page. */
+@media (pointer: coarse) {
+  .overflow-y-auto,
+  .overflow-y-scroll,
+  .overflow-auto,
+  .ios-shell main {
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+}
+
+.overflow-y-auto.overflow-x-hidden {
+  overflow-x: clip;
+}
+
+.ios-shell main {
+  touch-action: pan-y;
 }

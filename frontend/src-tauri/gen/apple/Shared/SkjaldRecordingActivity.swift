@@ -1,0 +1,92 @@
+// LOCAL MODIFICATION (not produced by `tauri ios init`): the recording Live Activity.
+// Compiled into BOTH the app target and the SkjaldLiveActivity widget extension (see
+// project.yml) - ActivityKit matches an activity to its widget by this type, so each
+// side needs its own copy of the same definition.
+
+import ActivityKit
+import AppIntents
+import Foundation
+
+@available(iOS 16.1, *)
+struct SkjaldRecordingAttributes: ActivityAttributes {
+  public struct ContentState: Codable, Hashable {
+    /// Paused: the widget shows the frozen `elapsedSeconds` instead of a running timer.
+    var paused: Bool
+    /// Recording start less paused time, so a system timer from here shows active time.
+    var timerStart: Date
+    var elapsedSeconds: Double
+  }
+
+  /// The session title, for the expanded Dynamic Island.
+  var title: String
+}
+
+/// Stop on the lock screen / Dynamic Island. A `LiveActivityIntent` runs in the
+/// app's process (which keeps running while recording, via the audio background
+/// mode), where the recording-session plugin relays this notification to Rust,
+/// and Rust to the webview, which stops the recording like the in-app Stop does.
+@available(iOS 17.0, *)
+struct StopRecordingIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "Stop recording"
+  static var openAppWhenRun: Bool = false
+
+  func perform() async throws -> some IntentResult {
+    NotificationCenter.default.post(name: Notification.Name("skjald.liveActivity.stopRequested"), object: nil)
+    return .result()
+  }
+}
+
+// MARK: System actions (v5.1 "System integration")
+//
+// Mark on the Live Activity, and Start / Stop / Mark / Send the last outcome from Shortcuts, the
+// Lock Screen and Control Center button, and the Action button. All of them run in the app's
+// process and do the same thing: say what was asked. `tauri-plugin-recording-session` turns it
+// into a `recording-session-event` (`mark_requested`, `start_requested`, `stop_requested`,
+// `send_last_requested`) that the webview acts on, because the recording state lives there.
+
+enum SkjaldSystemAction {
+  static let notification = Notification.Name("skjald.systemAction")
+  static let pendingKey = "skjald.pendingSystemActions"
+
+  /// Kept in defaults as well as posted: an intent that launches the app cold runs before the
+  /// plugin exists, and the plugin reads what is waiting when it starts.
+  static func request(_ kind: String) {
+    var pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
+    pending.append(kind)
+    UserDefaults.standard.set(pending, forKey: pendingKey)
+    NotificationCenter.default.post(name: notification, object: nil)
+  }
+
+  /// Everything waiting, oldest first; empties the list.
+  static func drain() -> [String] {
+    let pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
+    UserDefaults.standard.removeObject(forKey: pendingKey)
+    return pending
+  }
+}
+
+/// Mark on the Lock Screen and Dynamic Island: a moment to come back to, at the current time.
+@available(iOS 17.0, *)
+struct MarkRecordingIntent: LiveActivityIntent {
+  static var title: LocalizedStringResource = "Add a mark"
+  static var openAppWhenRun: Bool = false
+
+  func perform() async throws -> some IntentResult {
+    SkjaldSystemAction.request("mark_requested")
+    return .result()
+  }
+}
+
+/// The Lock Screen / Control Center Record button and the iPhone Action button. The app opens,
+/// and the record flow asks to announce first if that is on.
+@available(iOS 16.0, *)
+struct StartRecordingControlIntent: AppIntent {
+  static var title: LocalizedStringResource = "Start recording"
+  static var description = IntentDescription("Starts recording a meeting.")
+  static var openAppWhenRun: Bool = true
+
+  func perform() async throws -> some IntentResult {
+    SkjaldSystemAction.request("start_requested")
+    return .result()
+  }
+}

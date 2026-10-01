@@ -259,7 +259,7 @@ export default function DictationHudPage() {
   const meetingBadgeVisible = meetingState !== null && (meetingFlashing || meetingPinned || hovered)
 
   const meetingBadgeColor =
-    meetingState === 'recording' ? 'bg-red-500' : meetingState === 'complete' ? 'bg-green-500' : 'bg-primary/80'
+    meetingState === 'recording' ? 'bg-signal' : meetingState === 'complete' ? 'bg-success' : 'bg-primary/80'
 
   const meetingBadgeLabel =
     meetingState === 'recording'
@@ -426,7 +426,7 @@ export default function DictationHudPage() {
                   {dictationLanguage === 'auto' ? (
                     <Globe className="h-4 w-4" />
                   ) : (
-                    <span className="text-[11px] font-bold">{dictationLanguage}</span>
+                    <span className="text-[12px] font-bold">{dictationLanguage}</span>
                   )}
                 </span>
               </button>
@@ -466,7 +466,7 @@ export default function DictationHudPage() {
           <div className="flex items-center gap-1.5">
             {state === 'transcribing' ? (
               <>
-                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400" />
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-primary-foreground" />
                 <span className="whitespace-nowrap text-sm font-medium">Transcribing…</span>
               </>
             ) : (

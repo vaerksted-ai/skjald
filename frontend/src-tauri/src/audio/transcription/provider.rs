@@ -42,6 +42,8 @@ impl std::error::Error for TranscriptionError {}
 pub struct TranscriptResult {
     pub text: String,
     pub confidence: Option<f32>, // None if provider doesn't support confidence scores
+    /// The same, with the least-certain word (None when there is no confidence).
+    pub line_confidence: Option<super::confidence::LineConfidence>,
     pub is_partial: bool,
 }
 

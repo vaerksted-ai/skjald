@@ -1,0 +1,179 @@
+/**
+ * The Home list (design handoff v5, "Home"): today's upcoming calendar events, then
+ * recorded sessions in groups. Today, Yesterday and Last week are always open; months
+ * and "Earlier" are folded until the person opens them. Pure, so it can be reasoned
+ * about and checked without React.
+ */
+import { format, isSameDay, startOfDay, subDays } from 'date-fns';
+import type { EventSource } from './reminderRecordTarget';
+
+export type SessionStatus = 'sent' | 'watch' | 'imported' | 'partial' | 'writing' | 'new';
+
+/** A recorded session, as `api_get_timeline` returns it. */
+export interface TimelineSession {
+  id: string;
+  title: string;
+  startedAt: string;
+  endedAt?: string | null;
+  /** Seconds. */
+  duration?: number | null;
+  languages: string[];
+  tag?: string | null;
+  status?: SessionStatus | null;
+  /**
+   * Where the session came from ('watch' for one handed over by the Watch). The core's
+   * timeline does not send this yet; Home shows the WATCH tag once it does.
+   */
+  source?: string | null;
+}
+
+/** A calendar event later today. */
+export interface UpcomingEvent {
+  key: string;
+  title: string;
+  start: Date;
+  /** The calendar event's id and source (what Record links the session to). */
+  id?: string;
+  source?: EventSource;
+  /** The other attendees' names, to pre-fill the consent screen. */
+  attendees?: string[];
+}
+
+/** A group of sessions. `count` is null for Today, which is not counted. */
+export interface TimelineGroup {
+  key: string;
+  label: string;
+  count: number | null;
+  /** Months and "Earlier" fold; Today, Yesterday and Last week do not. */
+  foldable: boolean;
+  folded: boolean;
+}
+
+export type TimelineItem =
+  | ({ kind: 'group' } & TimelineGroup)
+  | { kind: 'upcoming'; key: string; event: UpcomingEvent; time: string; soon: boolean }
+  | { kind: 'session'; key: string; session: TimelineSession; when: string; unfinished: boolean; fromWatch: boolean };
+
+export const STATUS_LABEL: Record<SessionStatus, string> = {
+  sent: 'Sent',
+  watch: 'Watch',
+  imported: 'Imported',
+  partial: 'Partial',
+  writing: 'Writing…',
+  new: 'New',
+};
+
+/** An upcoming row gets the Record pill when the event starts within this. */
+export const SOON_MS = 15 * 60 * 1000;
+
+/** How many month groups sit below Last week before the rest is "Earlier". */
+const MONTH_GROUPS = 3;
+
+export interface BuildTimelineInput {
+  sessions: TimelineSession[];
+  upcoming: UpcomingEvent[];
+  now: Date;
+  /** Keys of the foldable groups the person has opened (a month's "yyyy-MM", or "earlier"). */
+  unfolded: string[];
+}
+
+/** "48 min"; a session under a minute still reads "1 min". */
+export function formatDurationMinutes(seconds: number): string {
+  return `${Math.max(1, Math.round(seconds / 60))} min`;
+}
+
+/** `14:02 · 48 min · DA, EN · Roadmap · Sent` (rendered uppercase by the row's style). */
+export function sessionMeta(s: TimelineSession): string {
+  const parts = [format(new Date(s.startedAt), 'HH:mm')];
+  if (s.duration && s.duration > 0) parts.push(formatDurationMinutes(s.duration));
+  if (s.languages.length) parts.push(s.languages.map((l) => l.toUpperCase()).join(', '));
+  if (s.tag) parts.push(s.tag);
+  if (s.status) parts.push(STATUS_LABEL[s.status]);
+  return parts.join(' · ');
+}
+
+export const monthKeyOf = (d: Date) => format(d, 'yyyy-MM');
+
+function monthLabel(d: Date, now: Date): string {
+  return d.getFullYear() === now.getFullYear() ? format(d, 'MMMM') : format(d, 'MMMM yyyy');
+}
+
+/** The row's right-aligned date: the time today, the weekday this week, else "9 Jul". */
+export function rowWhen(start: Date, now: Date): string {
+  const today = startOfDay(now);
+  if (start >= today) return format(start, 'HH:mm');
+  if (start >= subDays(today, 7)) return format(start, 'EEE');
+  return start.getFullYear() === now.getFullYear() ? format(start, 'd MMM') : format(start, 'd MMM yyyy');
+}
+
+/** `sessions` newest first, as `api_get_timeline` returns them. */
+export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimelineInput): TimelineItem[] {
+  const today = startOfDay(now);
+  const yesterday = subDays(today, 1);
+  const weekStart = subDays(today, 7);
+
+  const buckets = new Map<string, TimelineSession[]>();
+  const monthOrder: string[] = [];
+  const monthLabels = new Map<string, string>();
+  for (const s of sessions) {
+    const start = new Date(s.startedAt);
+    let key: string;
+    if (start >= today) key = 'today';
+    else if (start >= yesterday) key = 'yesterday';
+    else if (start >= weekStart) key = 'lastweek';
+    else {
+      const mk = monthKeyOf(start);
+      if (!monthLabels.has(mk)) {
+        monthLabels.set(mk, monthLabel(start, now));
+        monthOrder.push(mk);
+      }
+      key = monthOrder.indexOf(mk) < MONTH_GROUPS ? mk : 'earlier';
+    }
+    buckets.set(key, [...(buckets.get(key) ?? []), s]);
+  }
+
+  const upcomingToday = upcoming
+    .filter((e) => e.start > now && isSameDay(e.start, now))
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+
+  const layout: { key: string; label: string; foldable: boolean }[] = [
+    { key: 'today', label: 'Today', foldable: false },
+    { key: 'yesterday', label: 'Yesterday', foldable: false },
+    { key: 'lastweek', label: 'Last week', foldable: false },
+    ...monthOrder.slice(0, MONTH_GROUPS).map((mk) => ({ key: mk, label: monthLabels.get(mk)!, foldable: true })),
+    { key: 'earlier', label: 'Earlier', foldable: true },
+  ];
+
+  const items: TimelineItem[] = [];
+  for (const { key, label, foldable } of layout) {
+    const list = buckets.get(key) ?? [];
+    const isToday = key === 'today';
+    // Today is also where the upcoming events live; the rest are omitted when empty.
+    if (!list.length && !(isToday && upcomingToday.length)) continue;
+    const folded = foldable && !unfolded.includes(key);
+    items.push({ kind: 'group', key, label, count: isToday ? null : list.length, foldable, folded });
+    if (isToday) {
+      for (const event of upcomingToday) {
+        items.push({
+          kind: 'upcoming',
+          key: `up-${event.key}`,
+          event,
+          time: format(event.start, 'HH:mm'),
+          soon: event.start.getTime() - now.getTime() <= SOON_MS,
+        });
+      }
+    }
+    if (folded) continue;
+    for (const s of list) {
+      items.push({
+        kind: 'session',
+        key: `s-${s.id}`,
+        session: s,
+        when: rowWhen(new Date(s.startedAt), now),
+        unfinished: s.status === 'partial',
+        fromWatch: s.status === 'watch',
+      });
+    }
+  }
+  return items;
+}

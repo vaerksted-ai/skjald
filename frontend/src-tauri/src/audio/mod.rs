@@ -13,6 +13,7 @@ pub mod vad;
 pub mod devices;
 pub mod capture;
 pub mod permissions;
+pub mod call_audio_permission;
 
 // NEW: Device detection and diagnostics for adaptive buffering
 pub mod device_detection;
@@ -27,6 +28,8 @@ pub mod recording_manager;
 pub mod recording_commands;
 pub mod recording_preferences;
 pub mod recording_saver;
+pub mod recording_extras;  // Crash-safe journal of markers and typed notes
+pub mod persistence_gate;  // Holds audio in memory until consent is given
 pub mod incremental_saver;  // NEW: Incremental audio saving with checkpoints
 pub mod level_monitor;
 pub mod simple_level_monitor;
@@ -54,6 +57,7 @@ pub mod retranscription;
 
 // Import module (import external audio files as new meetings)
 pub mod import;
+pub mod transcript_import;
 
 // Speaker diarization module (post-hoc batch job clustering "who said what")
 pub mod diarization;

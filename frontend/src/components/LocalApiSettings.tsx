@@ -1,22 +1,31 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { Button } from './ui/button';
-import { Input } from './ui/input';
-import { Label } from './ui/label';
-import { Switch } from './ui/switch';
-import { RefreshCw, Copy } from 'lucide-react';
 import { localApiService, LocalApiStatus } from '@/services/localApiService';
-import { cn } from '@/lib/utils';
-import { useIsIOSPhone } from '@/hooks/usePlatform';
+import { localApiAddress } from './settings/destinations';
+import { ConfirmDialog } from './settings/ConfirmDialog';
 
-export function LocalApiSettings() {
-  const isIOSPhone = useIsIOSPhone();
+import { ButtonRow, InputRow, PathRow, SettingsCard, SettingsRow, SwitchRow } from './settings/rows';
+import { useSettingsDevice } from './settings/nav';
+import { settingsDeviceName } from './settings/model';
+
+/**
+ * Settings > Connections > Webhooks and local API > "Local API" (prototype `advanced`): a REST
+ * API on the loopback address for scripts and tools on the device. The key is stored hashed, so
+ * it is shown once, when it is made; a lost one is regenerated, not read back.
+ *
+ * v5.1: the switch is one row of a top card ("Serves meetings on this Mac."), with `lead` (the
+ * Models row) under it; the address, port and token sit in their own card below while it is on.
+ */
+export function LocalApiSettings({ lead }: { lead?: ReactNode }) {
+  const device = useSettingsDevice();
   const [status, setStatus] = useState<LocalApiStatus | null>(null);
-  const [loading, setLoading] = useState(true);
   const [portDraft, setPortDraft] = useState('');
   const [savingPort, setSavingPort] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [confirmingKey, setConfirmingKey] = useState(false);
+  // The key just made, kept on screen until the page is left.
+  const [newKey, setNewKey] = useState<string | null>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -26,8 +35,6 @@ export function LocalApiSettings() {
     } catch (err) {
       console.error('Error loading local API status:', err);
       toast.error('Failed to load local API status');
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -36,10 +43,7 @@ export function LocalApiSettings() {
   }, [loadStatus]);
 
   const showNewKey = (key: string) => {
-    toast.success('API key generated', {
-      description: `${key} (copied to clipboard). It will not be shown again.`,
-      duration: 15000,
-    });
+    setNewKey(key);
     navigator.clipboard.writeText(key).catch(() => {});
   };
 
@@ -47,10 +51,11 @@ export function LocalApiSettings() {
     setToggling(true);
     try {
       if (enabled) {
-        const newKey = await localApiService.enable();
-        if (newKey) showNewKey(newKey);
+        const key = await localApiService.enable();
+        if (key) showNewKey(key);
       } else {
         await localApiService.disable();
+        setNewKey(null);
       }
       await loadStatus();
     } catch (err) {
@@ -82,17 +87,9 @@ export function LocalApiSettings() {
   };
 
   const handleRegenerateKey = async () => {
-    if (
-      !confirm(
-        'Regenerate the local API key? Any script or tool using the current key will need to be updated.'
-      )
-    )
-      return;
-
     setRegenerating(true);
     try {
-      const newKey = await localApiService.regenerateKey();
-      showNewKey(newKey);
+      showNewKey(await localApiService.regenerateKey());
       await loadStatus();
     } catch (err) {
       console.error('Error regenerating local API key:', err);
@@ -102,117 +99,89 @@ export function LocalApiSettings() {
     }
   };
 
-  const copyBaseUrl = async (port: number) => {
-    const url = `http://127.0.0.1:${port}/api/v1`;
+  const copy = async (text: string, done: string) => {
     try {
-      await navigator.clipboard.writeText(url);
-      toast.success('Base URL copied to clipboard');
+      await navigator.clipboard.writeText(text);
+      toast.success(done);
     } catch {
-      toast.error('Failed to copy base URL');
+      toast.error('Failed to copy');
     }
   };
 
-  if (loading || !status) {
-    return <p className="text-sm text-muted-foreground">Loading local API settings...</p>;
-  }
+  const baseUrl = status ? `${localApiAddress(status.port)}/api/v1` : '';
+  const keySince = status?.key_created_at
+    ? new Date(status.key_created_at).toLocaleString(undefined, { hour12: false })
+    : null;
 
   return (
-    <div className="space-y-4 pb-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-foreground">
-            Local REST API{' '}
-            <span
-              className={`ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                status.running ? 'bg-green-50 text-green-700' : 'bg-muted text-muted-foreground'
-              }`}
-            >
-              {status.running ? 'Running' : 'Stopped'}
-            </span>
-          </p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Lets local scripts and tools read your meetings, transcripts, and summaries over
-            HTTP. Loopback-only — never reachable from other machines.
-          </p>
-        </div>
-        <Switch checked={status.enabled} disabled={toggling} onCheckedChange={handleToggle} />
-      </div>
-
-      {status.enabled && (
-        <div
-          className={cn(
-            'space-y-4 border-border',
-            isIOSPhone ? 'rounded-2xl border bg-muted/40 p-4' : 'border rounded-md p-3'
-          )}
-        >
-          <div>
-            <Label htmlFor="local-api-port" className="block mb-1">
-              Port
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="local-api-port"
-                type="number"
-                min={1024}
-                max={65535}
-                value={portDraft}
-                onChange={(e) => setPortDraft(e.target.value)}
-                className="max-w-[120px]"
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={savingPort || portDraft === String(status.port)}
-                onClick={handleSavePort}
-              >
-                {savingPort ? 'Saving...' : 'Save'}
-              </Button>
-            </div>
-          </div>
-
-          <div>
-            <Label className="block mb-1">Base URL</Label>
-            <div className="flex items-center gap-2">
-              <code className="text-xs bg-muted rounded px-2 py-1 text-muted-foreground">
-                http://127.0.0.1:{status.port}/api/v1
-              </code>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                onClick={() => copyBaseUrl(status.port)}
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-
-          <div>
-            <Label className="block mb-1">API key</Label>
-            <p className="text-xs text-muted-foreground mb-2">
-              {status.has_api_key
-                ? `Active${status.key_created_at ? ` since ${new Date(status.key_created_at).toLocaleString(undefined, { hour12: false })}` : ''}. Send it as "Authorization: Bearer <key>".`
-                : 'No API key yet.'}
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
+    <>
+      <SettingsCard>
+        <SwitchRow
+          title="Local API"
+          description={
+            status?.enabled && !status.running
+              ? 'On, but not listening. Check that the port is free.'
+              : `Serves meetings on this ${settingsDeviceName(device)}.`
+          }
+          checked={!!status?.enabled}
+          disabled={!status || toggling}
+          onCheckedChange={handleToggle}
+        />
+        {lead}
+      </SettingsCard>
+      {status?.enabled && (
+        <SettingsCard title="Local API" description="Bound to 127.0.0.1, never exposed to the network.">
+          <>
+            <PathRow
+              title="Address"
+              path={baseUrl}
+              actions={[{ label: 'Copy', onClick: () => copy(baseUrl, 'Base URL copied to clipboard') }]}
+            />
+            <InputRow
+              title="Port"
+              description="1024 to 65535. The API restarts on the new port."
+              mono
+              value={portDraft}
+              onChange={setPortDraft}
+              onEnter={handleSavePort}
+              action={{
+                label: savingPort ? 'Saving…' : 'Save',
+                onClick: handleSavePort,
+                disabled: savingPort || portDraft === String(status.port),
+              }}
+            />
+            <ButtonRow
+              title="Token"
+              description={
+                status.has_api_key
+                  ? `Active${keySince ? ` since ${keySince}` : ''}. Send it as "Authorization: Bearer <token>". It is shown once, so a lost one is replaced, not read back.`
+                  : 'No token yet.'
+              }
+              actionLabel={regenerating ? 'Regenerating…' : 'Regenerate'}
               disabled={regenerating}
-              onClick={handleRegenerateKey}
-            >
-              <RefreshCw className="h-4 w-4" />
-              {regenerating ? 'Regenerating...' : 'Regenerate key'}
-            </Button>
-          </div>
-
-          <p className="text-xs text-muted-foreground">
-            See <code>docs/local-api.md</code> in the Skjald repository for the full endpoint
-            reference.
-          </p>
-        </div>
+              onAction={() => setConfirmingKey(true)}
+            />
+            {newKey && (
+              <PathRow
+                title="New token · shown once"
+                description="Copied to your clipboard. Keep it somewhere safe."
+                path={newKey}
+                actions={[{ label: 'Copy', onClick: () => copy(newKey, 'Token copied to clipboard') }]}
+              />
+            )}
+            <SettingsRow description="See docs/local-api.md in the Skjald repository for the full endpoint reference." />
+          </>
+        </SettingsCard>
       )}
-    </div>
+
+      <ConfirmDialog
+        open={confirmingKey}
+        onOpenChange={setConfirmingKey}
+        title="Regenerate the token?"
+        body="Any script or tool using the current token will need to be updated."
+        confirmLabel="Regenerate"
+        onConfirm={handleRegenerateKey}
+      />
+    </>
   );
 }

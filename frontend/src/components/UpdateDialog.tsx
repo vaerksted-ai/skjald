@@ -181,25 +181,25 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="sm:max-w-[500px]"
+        className="max-w-[500px]"
         onEscapeKeyDown={handleEscapeKeyDown}
         onInteractOutside={handleInteractOutside}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle className="flex items-center gap-2.5">
             {isDownloading ? (
               <>
-                <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+                <Loader2 aria-hidden className="h-5 w-5 animate-spin text-accent" />
                 Downloading Update
               </>
             ) : error ? (
               <>
-                <AlertCircle className="h-5 w-5 text-red-600" />
+                <AlertCircle aria-hidden className="h-5 w-5 text-signal" />
                 Update Error
               </>
             ) : (
               <>
-                <Download className="h-5 w-5 text-blue-600" />
+                <Download aria-hidden className="h-5 w-5 text-accent" />
                 Update Available
               </>
             )}
@@ -223,7 +223,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">New Version:</span>
-                  <span className="font-medium text-blue-600">{updateInfo.version}</span>
+                  <span className="font-medium text-accent">{updateInfo.version}</span>
                 </div>
                 {updateInfo.date && (
                   <div className="flex justify-between text-sm">
@@ -234,7 +234,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
               </div>
 
               {updateInfo.body && (
-                <div className="bg-muted rounded-lg p-3 max-h-40 overflow-y-auto">
+                <div className="max-h-40 overflow-y-auto rounded-card border-[0.5px] border-ink/[0.14] bg-surface/70 p-3">
                   <p className="text-sm text-muted-foreground whitespace-pre-wrap">
                     {updateInfo.body}
                   </p>
@@ -246,9 +246,9 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
           {isDownloading && progress && (
             <div className="space-y-2">
               <div className="relative">
-                <div className="w-full bg-muted rounded-full h-3">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-hairline">
                   <div
-                    className="bg-blue-600 h-3 rounded-full transition-all duration-300 ease-out"
+                    className="h-full rounded-full bg-accent transition-[width] duration-300 ease-out"
                     style={{ width: `${Math.min(progress.percentage, 100)}%` }}
                   />
                 </div>
@@ -268,8 +268,8 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
           )}
 
           {error && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-              <p className="text-sm text-red-800">{error}</p>
+            <div role="alert" className="rounded-[13px] border border-signal/[0.28] bg-signal/5 p-3">
+              <p className="text-sm text-ink">{error}</p>
             </div>
           )}
         </div>
@@ -280,8 +280,8 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
               <Button variant="outline" onClick={() => handleOpenChange(false)}>
                 Later
               </Button>
-              <Button onClick={handleDownloadAndInstall} className="bg-blue-600 hover:bg-blue-700">
-                <Download className="h-4 w-4 mr-2" />
+              <Button onClick={handleDownloadAndInstall}>
+                <Download aria-hidden className="h-4 w-4" />
                 Download & Install
               </Button>
             </>

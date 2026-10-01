@@ -344,13 +344,15 @@ impl ParallelProcessor {
         let language = crate::get_language_preference_internal();
 
         // Transcribe with timeout to prevent hanging
-        let transcription_future = engine.transcribe_audio(chunk.data.clone(), language, None);
+        let transcription_future = engine.transcribe_audio_scored(chunk.data.clone(), language, None);
         let timeout_duration = tokio::time::Duration::from_secs(120); // 2 minute timeout per chunk
 
-        let text = tokio::time::timeout(timeout_duration, transcription_future)
+        let scored = tokio::time::timeout(timeout_duration, transcription_future)
             .await
             .map_err(|_| anyhow!("Transcription timeout for chunk {}", chunk.id))?
             .map_err(|e| anyhow!("Transcription failed for chunk {}: {}", chunk.id, e))?;
+        let confidence_score = scored.confidence.as_ref().map(|c| c.confidence);
+        let text = scored.text;
 
         let processing_time = start_time.elapsed().as_millis() as u64;
 
@@ -360,7 +362,7 @@ impl ParallelProcessor {
             processing_time_ms: processing_time,
             model_used: model_name.to_string(),
             start_time_ms: chunk.start_time_ms,
-            confidence_score: None, // TODO: Add confidence scoring if available
+            confidence_score,
         };
 
         debug!("Worker {} completed chunk {} in {}ms",

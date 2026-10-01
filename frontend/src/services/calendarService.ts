@@ -7,6 +7,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import type { EventSource } from '@/lib/reminderRecordTarget';
 
 export interface CalendarConnectionStatus {
   email: string;
@@ -14,11 +15,31 @@ export interface CalendarConnectionStatus {
 }
 
 export interface UpcomingCalendarEvent {
+  /**
+   * The provider's event id (EventKit's `eventIdentifier`, Google's or Graph's event id). With
+   * `source`, a stable identity for the event; Record on a reminder links the session to it.
+   * Absent only for events from a build that predates it.
+   */
+  id?: string;
+  /** Which calendar produced the event (the winner, when sources are merged). */
+  source?: EventSource;
+  /** The same meeting's ids from the other calendars it was merged with (`calendarEvents.ts`). */
+  alsoIds?: string[];
   summary: string;
   start: string;
   end: string;
   calendar_link: string | null;
   meeting_link: string | null;
+  location: string | null;
+  /** Other attendees' names (the user excluded). */
+  attendees: string[];
+  /** Set when sources are merged (`calendarEvents.ts`); the reminder scheduler uses it. */
+  sources?: EventSource[];
+}
+
+/** Tells the reminder scheduler (`lib/calendarReminders.ts`) the set of calendars changed. */
+function notifyCalendarChanged(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('skjald:calendar-changed'));
 }
 
 export class CalendarService {
@@ -33,11 +54,14 @@ export class CalendarService {
 
   /** Runs the full OAuth consent flow (opens the system browser) and returns the connected email. */
   async connect(): Promise<string> {
-    return invoke<string>('api_connect_google_calendar');
+    const email = await invoke<string>('api_connect_google_calendar');
+    notifyCalendarChanged();
+    return email;
   }
 
   async disconnect(): Promise<void> {
-    return invoke<void>('api_disconnect_google_calendar');
+    await invoke<void>('api_disconnect_google_calendar');
+    notifyCalendarChanged();
   }
 }
 

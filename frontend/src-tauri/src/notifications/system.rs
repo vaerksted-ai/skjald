@@ -30,9 +30,21 @@ impl<R: Runtime> SystemNotificationHandler<R> {
         // Use Tauri notification for all platforms
         log_info!("Showing Tauri notification: {}", notification.title);
 
-        let builder = self.app_handle.notification().builder()
-            .title(&notification.title)
-            .body(&notification.body);
+        let mut builder = self.app_handle.notification().builder()
+            .title(&notification.title);
+
+        // The plugin has no subtitle, so it becomes the first line of the body.
+        builder = match &notification.subtitle {
+            Some(subtitle) => builder.body(format!("{}\n{}", subtitle, notification.body)),
+            None => builder.body(&notification.body),
+        };
+
+        if let Some(action_type_id) = &notification.action_type_id {
+            builder = builder.action_type_id(action_type_id);
+        }
+        for (key, value) in &notification.extra {
+            builder = builder.extra(key, value);
+        }
 
         match builder.show() {
             Ok(_) => {

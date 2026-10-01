@@ -2,15 +2,19 @@
 //
 // Parallel transcription worker pool and chunk processing logic.
 
+use super::confidence::{self, LineConfidence};
 use super::engine::TranscriptionEngine;
 use super::provider::TranscriptionError;
 use crate::audio::AudioChunk;
 use crate::dictionary;
 use crate::state::AppState;
 use log::{error, info, warn};
+use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Once};
+use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 // Sequence counter for transcript updates
@@ -23,6 +27,148 @@ static PARAKEET_PROMPT_UNSUPPORTED_WARNED: Once = Once::new();
 
 // Speech detection flag - reset per recording session
 static SPEECH_DETECTED_EMITTED: AtomicBool = AtomicBool::new(false);
+
+// ---- The drain: transcribing what is still queued once the recording has stopped ----
+//
+// Chunks are VAD speech bursts and whisper pads each one to a 30 s window, so on a machine
+// without a GPU every chunk costs about the same (~35 s for large-v3-turbo on an Intel Mac)
+// however short it is. Stop waits for the queue to empty, so these are shared with the
+// frontend: progress while it drains, and a way to give up on it.
+
+/// Set by `skip_pending_transcription`: stop transcribing what is queued. An `Arc` because
+/// whisper polls it through a raw pointer for the length of the encode it is aborting.
+static TRANSCRIPTION_SKIP: Lazy<Arc<AtomicBool>> = Lazy::new(|| Arc::new(AtomicBool::new(false)));
+/// The recording has stopped and no more chunks are coming; only then is there a drain to skip.
+static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
+static CHUNKS_QUEUED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
+static CHUNKS_COMPLETED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
+static CHUNKS_SKIPPED: AtomicU64 = AtomicU64::new(0);
+/// `transcription-falling-behind` is sent once per recording.
+static FALLING_BEHIND_WARNED: AtomicBool = AtomicBool::new(false);
+/// Queued speech that would take longer than this to transcribe means live transcription
+/// has stopped being live.
+const FALLING_BEHIND_SECS: f64 = 30.0;
+
+// ---- Merging queued chunks into one whisper call ----
+//
+// Whisper encodes a fixed 30 s window whatever the audio's length, so a 1 s clip costs as much
+// as a 25 s one. Chunks that are already waiting when the worker gets to them are therefore
+// transcribed together, up to one window. Nothing is ever held back to wait for a partner: with
+// an empty queue (a GPU keeping up) a chunk goes through alone, exactly as before.
+
+/// Speech (plus the silence between segments) that goes into one call; a little under the window.
+const MERGE_MAX_SECS: f64 = 28.0;
+/// Silence put between merged segments so whisper still hears separate utterances.
+const MERGE_GAP_SECS: f64 = 0.3;
+/// Segments further apart than this are different turns of the conversation and keep their own row.
+const MERGE_MAX_PAUSE_SECS: f64 = 4.0;
+
+/// What merging looks at of a queued chunk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Span {
+    start: f64,
+    secs: f64,
+    sample_rate: u32,
+}
+
+fn chunk_secs(chunk: &AudioChunk) -> f64 {
+    chunk.data.len() as f64 / chunk.sample_rate.max(1) as f64
+}
+
+fn spans_of(pending: &VecDeque<AudioChunk>) -> Vec<Span> {
+    pending
+        .iter()
+        .map(|c| Span { start: c.timestamp, secs: chunk_secs(c), sample_rate: c.sample_rate })
+        .collect()
+}
+
+/// How many chunks from the front of `spans` go into the next whisper call (0 for none).
+fn merge_len(spans: &[Span]) -> usize {
+    let Some(first) = spans.first() else { return 0 };
+    let mut total = first.secs;
+    let mut end = first.start + first.secs;
+    let mut count = 1;
+    for next in &spans[1..] {
+        let with_next = total + MERGE_GAP_SECS + next.secs;
+        if next.sample_rate != first.sample_rate
+            || next.start - end > MERGE_MAX_PAUSE_SECS
+            || with_next > MERGE_MAX_SECS
+        {
+            break;
+        }
+        total = with_next;
+        end = next.start + next.secs;
+        count += 1;
+    }
+    count
+}
+
+/// How many whisper calls it takes to clear `spans`.
+fn merged_call_count(mut spans: &[Span]) -> usize {
+    let mut calls = 0;
+    while !spans.is_empty() {
+        spans = &spans[merge_len(spans)..];
+        calls += 1;
+    }
+    calls
+}
+
+/// One chunk out of several, at the first one's timestamp, with a short silence between them.
+fn merge_chunks(batch: Vec<AudioChunk>) -> Option<AudioChunk> {
+    let mut chunks = batch.into_iter();
+    let mut merged = chunks.next()?;
+    let gap = vec![0.0f32; (MERGE_GAP_SECS * merged.sample_rate as f64) as usize];
+    for next in chunks {
+        merged.data.extend_from_slice(&gap);
+        merged.data.extend_from_slice(&next.data);
+    }
+    Some(merged)
+}
+
+/// How many chunks the worker has finished with so far, transcribed or skipped.
+pub fn transcription_chunks_completed() -> u64 {
+    CHUNKS_COMPLETED.load(Ordering::SeqCst)
+}
+
+/// Stop transcribing the chunks still queued after a stop. The chunk in flight is aborted
+/// mid-encode, so the stop finishes within a second or two. Returns how many chunks were
+/// still unfinished, or an error while the recording is still running (skipping then would
+/// silently drop the live transcript).
+pub fn skip_pending_transcription() -> Result<u64, &'static str> {
+    if !DRAIN_STARTED.load(Ordering::SeqCst) {
+        return Err("The recording is still running; there is no transcription backlog to skip");
+    }
+    let pending = CHUNKS_QUEUED
+        .load(Ordering::SeqCst)
+        .saturating_sub(CHUNKS_COMPLETED.load(Ordering::SeqCst));
+    TRANSCRIPTION_SKIP.store(true, Ordering::SeqCst);
+    info!("⏭️ Skipping transcription of {} unfinished chunk(s)", pending);
+    Ok(pending)
+}
+
+fn emit_transcription_progress<R: Runtime>(
+    app: &AppHandle<R>,
+    worker_id: usize,
+    completed: u64,
+    queued: u64,
+    avg_chunk_ms: Option<u64>,
+) {
+    let progress_percentage = if queued > 0 {
+        (completed as f64 / queued as f64 * 100.0) as u32
+    } else {
+        100
+    };
+
+    let _ = app.emit("transcription-progress", serde_json::json!({
+        "worker_id": worker_id,
+        "chunks_completed": completed,
+        "chunks_queued": queued,
+        "progress_percentage": progress_percentage,
+        "message": format!("Worker {} processing... ({}/{})", worker_id, completed, queued),
+        "avg_chunk_ms": avg_chunk_ms,
+        "chunks_skipped": CHUNKS_SKIPPED.load(Ordering::SeqCst),
+    }));
+}
 
 /// Reset the speech detected flag for a new recording session
 pub fn reset_speech_detected_flag() {
@@ -44,7 +190,13 @@ pub struct TranscriptUpdate {
     pub sequence_id: u64,
     pub chunk_start_time: f64, // Legacy field, kept for compatibility
     pub is_partial: bool,
-    pub confidence: f32,
+    /// 0..1 from the engine's own word probabilities; null when the engine gave none.
+    pub confidence: Option<f32>,
+    /// The word the engine was least sure of, and where it stands in `text`
+    /// (Unicode scalar offsets, end exclusive).
+    pub uncertain_word: Option<String>,
+    pub uncertain_start: Option<u32>,
+    pub uncertain_end: Option<u32>,
     // NEW: Recording-relative timestamps for playback sync
     pub audio_start_time: f64, // Seconds from recording start (e.g., 125.3)
     pub audio_end_time: f64,   // Seconds from recording start (e.g., 128.6)
@@ -62,11 +214,22 @@ pub fn start_transcription_task<R: Runtime>(
     tokio::spawn(async move {
         info!("🚀 Starting optimized parallel transcription task - guaranteeing zero chunk loss");
 
+        TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+        confidence::live_reset();
+        DRAIN_STARTED.store(false, Ordering::SeqCst);
+        CHUNKS_SKIPPED.store(0, Ordering::SeqCst);
+        FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
+        CHUNKS_QUEUED.store(0, Ordering::SeqCst);
+        CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
+        // A new session: forget why the previous one stopped early.
+        crate::record_flow::failure::reset();
+
         // Initialize transcription engine (Whisper or Parakeet based on config)
         let transcription_engine = match super::engine::get_or_init_transcription_engine(&app).await {
             Ok(engine) => engine,
             Err(e) => {
                 error!("Failed to initialize transcription engine: {}", e);
+                crate::record_flow::failure::record_engine_unavailable(&e.to_string());
                 let _ = app.emit("transcription-error", serde_json::json!({
                     "error": e,
                     "userMessage": "Recording failed: Unable to initialize speech recognition. Please check your model settings.",
@@ -83,8 +246,8 @@ pub fn start_transcription_task<R: Runtime>(
         let work_receiver = Arc::new(tokio::sync::Mutex::new(work_receiver));
 
         // Track completion: AtomicU64 for chunks queued, AtomicU64 for chunks completed
-        let chunks_queued = Arc::new(AtomicU64::new(0));
-        let chunks_completed = Arc::new(AtomicU64::new(0));
+        let chunks_queued = CHUNKS_QUEUED.clone();
+        let chunks_completed = CHUNKS_COMPLETED.clone();
         let input_finished = Arc::new(AtomicBool::new(false));
 
         // Shared-dictionary prompt: refreshed periodically (rather than once at task start)
@@ -150,24 +313,66 @@ pub fn start_transcription_task<R: Runtime>(
                     warn!("⚠️ Worker {} pre-validation: {} model not loaded - chunks may be skipped", worker_id, engine_name);
                 }
 
+                // Wall time spent on whisper calls that ran to completion, for the queue-drain estimate
+                let mut processing_ms_total: u64 = 0;
+                let mut calls_timed: u64 = 0;
+                let abort_flag = TRANSCRIPTION_SKIP.clone();
+                // Chunks taken off the channel but not transcribed yet. Only Whisper pays a fixed
+                // window per call, so only it merges them (see `merge_len`). Holding them here rather
+                // than in the channel is fine while NUM_WORKERS is 1.
+                let merge_enabled = matches!(engine_clone, TranscriptionEngine::Whisper(_));
+                let mut pending: VecDeque<AudioChunk> = VecDeque::new();
+
                 loop {
-                    // Try to get a chunk to process
-                    let chunk = {
+                    // The next chunk to process, or several that share one call
+                    let batch: Vec<AudioChunk> = {
                         let mut receiver = work_receiver_clone.lock().await;
-                        receiver.recv().await
+                        if pending.is_empty() {
+                            if let Some(chunk) = receiver.recv().await {
+                                pending.push_back(chunk);
+                            }
+                        }
+                        while let Ok(chunk) = receiver.try_recv() {
+                            pending.push_back(chunk);
+                        }
+                        let take = if merge_enabled {
+                            merge_len(&spans_of(&pending))
+                        } else {
+                            pending.len().min(1)
+                        };
+                        pending.drain(..take).collect()
                     };
+                    // Every chunk in the batch is counted as done when it is
+                    let batch_size = batch.len() as u64;
+                    let span_end = batch.last().map(|c| c.timestamp + chunk_secs(c));
+                    let chunk = merge_chunks(batch);
 
                     match chunk {
                         Some(chunk) => {
+                            // "Skip transcription" was pressed: count the rest as done, untranscribed
+                            if abort_flag.load(Ordering::SeqCst) {
+                                CHUNKS_SKIPPED.fetch_add(batch_size, Ordering::SeqCst);
+                                let completed = chunks_completed_clone.fetch_add(batch_size, Ordering::SeqCst) + batch_size;
+                                emit_transcription_progress(
+                                    &app_clone,
+                                    worker_id,
+                                    completed,
+                                    chunks_queued_clone.load(Ordering::SeqCst),
+                                    (calls_timed > 0).then(|| processing_ms_total / calls_timed),
+                                );
+                                continue;
+                            }
+
                             // PERFORMANCE OPTIMIZATION: Reduce logging in hot path
                             // Only log every 10th chunk per worker to reduce I/O overhead
                             let should_log_this_chunk = chunk.chunk_id % 10 == 0;
 
-                            if should_log_this_chunk {
+                            if should_log_this_chunk || batch_size > 1 {
                                 info!(
-                                    "👷 Worker {} processing chunk {} with {} samples",
+                                    "👷 Worker {} processing chunk {}{} with {} samples",
                                     worker_id,
                                     chunk.chunk_id,
+                                    if batch_size > 1 { format!(" and {} more queued after it, in one pass", batch_size - 1) } else { String::new() },
                                     chunk.data.len()
                                 );
                             }
@@ -176,26 +381,45 @@ pub fn start_transcription_task<R: Runtime>(
                             if !engine_clone.is_model_loaded().await {
                                 warn!("⚠️ Worker {}: Model unloaded, but continuing to preserve chunk {}", worker_id, chunk.chunk_id);
                                 // Still count as completed even if we can't process
-                                chunks_completed_clone.fetch_add(1, Ordering::SeqCst);
+                                chunks_completed_clone.fetch_add(batch_size, Ordering::SeqCst);
                                 continue;
                             }
 
                             let chunk_timestamp = chunk.timestamp;
-                            let chunk_duration = chunk.data.len() as f64 / chunk.sample_rate as f64;
+                            // Merged segments drop the silence between them, so the row spans the recording time instead
+                            let chunk_duration = match span_end {
+                                Some(end) if batch_size > 1 => end - chunk_timestamp,
+                                _ => chunk.data.len() as f64 / chunk.sample_rate as f64,
+                            };
 
                             // Transcribe with provider-agnostic approach
                             let prompt_snapshot = initial_prompt_clone.read().await.clone();
-                            match transcribe_chunk_with_provider(
+                            let started = Instant::now();
+                            let outcome = transcribe_chunk_with_provider(
                                 &engine_clone,
                                 chunk,
                                 &app_clone,
                                 prompt_snapshot,
+                                abort_flag.clone(),
                             )
-                            .await
-                            {
-                                Ok((transcript, confidence_opt, is_partial)) => {
-                                    let confidence_str = match confidence_opt {
-                                        Some(c) => format!("{:.2}", c),
+                            .await;
+                            let took_ms = started.elapsed().as_millis() as u64;
+
+                            if abort_flag.load(Ordering::SeqCst) {
+                                // Cut short by "skip": empty text means it never finished, and
+                                // says nothing about how fast this machine is.
+                                if matches!(&outcome, Ok((text, _, _)) if text.is_empty()) {
+                                    CHUNKS_SKIPPED.fetch_add(batch_size, Ordering::SeqCst);
+                                }
+                            } else {
+                                processing_ms_total += took_ms;
+                                calls_timed += 1;
+                            }
+
+                            match outcome {
+                                Ok((transcript, line_confidence, is_partial)) => {
+                                    let confidence_str = match &line_confidence {
+                                        Some(c) => format!("{:.2}", c.confidence),
                                         None => "N/A".to_string(),
                                     };
 
@@ -238,6 +462,12 @@ pub fn start_transcription_task<R: Runtime>(
 
                                         // Emit transcript update with NEW recording-relative timestamps
 
+                                        // What the engine knew about this line, for the save at Stop.
+                                        if let Some(known) = &line_confidence {
+                                            confidence::live_record(audio_start_time, known);
+                                        }
+                                        let uncertain = line_confidence.as_ref().and_then(|c| c.uncertain.as_ref());
+
                                         let update = TranscriptUpdate {
                                             text: transcript,
                                             timestamp: format_current_timestamp(), // Wall-clock for reference
@@ -245,7 +475,11 @@ pub fn start_transcription_task<R: Runtime>(
                                             sequence_id,
                                             chunk_start_time: chunk_timestamp, // Legacy compatibility
                                             is_partial,
-                                            confidence: confidence_opt.unwrap_or(0.85), // Default for providers without confidence
+                                            // Real model output or nothing: no default is invented
+                                            confidence: line_confidence.as_ref().map(|c| c.confidence),
+                                            uncertain_word: uncertain.map(|w| w.text.clone()),
+                                            uncertain_start: uncertain.map(|w| w.start as u32),
+                                            uncertain_end: uncertain.map(|w| w.end as u32),
                                             // NEW: Recording-relative timestamps for sync
                                             audio_start_time,
                                             audio_end_time,
@@ -268,12 +502,12 @@ pub fn start_transcription_task<R: Runtime>(
                                         TranscriptionError::AudioTooShort { .. } => {
                                             // Skip silently, this is expected for very short chunks
                                             info!("Worker {}: {}", worker_id, e);
-                                            chunks_completed_clone.fetch_add(1, Ordering::SeqCst);
+                                            chunks_completed_clone.fetch_add(batch_size, Ordering::SeqCst);
                                             continue;
                                         }
                                         TranscriptionError::ModelNotLoaded => {
                                             warn!("Worker {}: Model unloaded during transcription", worker_id);
-                                            chunks_completed_clone.fetch_add(1, Ordering::SeqCst);
+                                            chunks_completed_clone.fetch_add(batch_size, Ordering::SeqCst);
                                             continue;
                                         }
                                         _ => {
@@ -284,13 +518,17 @@ pub fn start_transcription_task<R: Runtime>(
                                 }
                             }
 
-                            // Mark chunk as completed
+                            // Mark the chunks as completed
                             let completed =
-                                chunks_completed_clone.fetch_add(1, Ordering::SeqCst) + 1;
+                                chunks_completed_clone.fetch_add(batch_size, Ordering::SeqCst) + batch_size;
                             let queued = chunks_queued_clone.load(Ordering::SeqCst);
 
-                            // PERFORMANCE: Only log progress every 5th chunk to reduce I/O overhead
-                            if completed % 5 == 0 || should_log_this_chunk {
+                            // PERFORMANCE: Only log progress every 5th chunk to reduce I/O overhead,
+                            // but every call while draining: they are far apart and someone is waiting.
+                            if completed / 5 != (completed - batch_size) / 5
+                                || should_log_this_chunk
+                                || input_finished_clone.load(Ordering::SeqCst)
+                            {
                                 info!(
                                     "Worker {}: Progress {}/{} chunks ({:.1}%)",
                                     worker_id,
@@ -300,20 +538,59 @@ pub fn start_transcription_task<R: Runtime>(
                                 );
                             }
 
-                            // Emit progress event for frontend
-                            let progress_percentage = if queued > 0 {
-                                (completed as f64 / queued as f64 * 100.0) as u32
+                            // What is left, as whisper calls: merged chunks share one, so this is
+                            // fewer than the chunks left. Take in whatever arrived meanwhile first.
+                            {
+                                let mut receiver = work_receiver_clone.lock().await;
+                                while let Ok(chunk) = receiver.try_recv() {
+                                    pending.push_back(chunk);
+                                }
+                            }
+                            let calls_left = if merge_enabled {
+                                merged_call_count(&spans_of(&pending))
                             } else {
-                                100
+                                pending.len()
                             };
+                            let chunks_left = queued.saturating_sub(completed);
+                            let ms_per_call = (calls_timed > 0).then(|| processing_ms_total / calls_timed);
+                            // The frontend multiplies `avg_chunk_ms` by the chunks it has left, so with
+                            // chunks sharing calls it is what one queued chunk costs, not one call.
+                            let avg_chunk_ms = ms_per_call.map(|ms| {
+                                if chunks_left == 0 {
+                                    ms
+                                } else {
+                                    ((ms as f64 * calls_left.max(1) as f64 / chunks_left as f64).round() as u64).max(1)
+                                }
+                            });
 
-                            let _ = app_clone.emit("transcription-progress", serde_json::json!({
-                                "worker_id": worker_id,
-                                "chunks_completed": completed,
-                                "chunks_queued": queued,
-                                "progress_percentage": progress_percentage,
-                                "message": format!("Worker {} processing... ({}/{})", worker_id, completed, queued)
-                            }));
+                            // Emit progress event for frontend
+                            emit_transcription_progress(&app_clone, worker_id, completed, queued, avg_chunk_ms);
+
+                            // Still recording, but the queue would take a long time to clear: tell the
+                            // user now rather than when Stop hangs.
+                            if !input_finished_clone.load(Ordering::SeqCst) {
+                                if let Some(ms_per_call) = ms_per_call {
+                                    let est_seconds = calls_left as f64 * ms_per_call as f64 / 1000.0;
+                                    if chunks_left >= 2
+                                        && est_seconds > FALLING_BEHIND_SECS
+                                        && !FALLING_BEHIND_WARNED.swap(true, Ordering::SeqCst)
+                                    {
+                                        warn!(
+                                            "🐢 Transcription is falling behind: {} chunk(s) queued, ~{:.0}s to clear ({} '{}')",
+                                            chunks_left, est_seconds, engine_name, current_model
+                                        );
+                                        let _ = app_clone.emit("transcription-falling-behind", serde_json::json!({
+                                            "provider": engine_name,
+                                            "model": current_model,
+                                            "backlog": chunks_left,
+                                            "est_seconds": est_seconds.round() as u64,
+                                            // Parakeet stays fast on CPU-only machines, Whisper large models do not
+                                            "suggest_provider": matches!(engine_clone, TranscriptionEngine::Whisper(_))
+                                                .then_some("parakeet"),
+                                        }));
+                                    }
+                                }
+                            }
                         }
                         None => {
                             // No more chunks available
@@ -364,6 +641,7 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Signal that input is finished
         input_finished.store(true, Ordering::SeqCst);
+        DRAIN_STARTED.store(true, Ordering::SeqCst);
         drop(work_sender); // Close the channel to signal workers
 
         let total_chunks_queued = chunks_queued.load(Ordering::SeqCst);
@@ -412,6 +690,8 @@ pub fn start_transcription_task<R: Runtime>(
                     MAX_VERIFICATION_ATTEMPTS, final_queued, final_completed
                 );
 
+                crate::record_flow::failure::record_chunk_loss((final_queued - final_completed) as u64);
+
                 // Emit critical error event
                 let _ = app.emit(
                     "transcript-chunk-loss-detected",
@@ -431,13 +711,14 @@ pub fn start_transcription_task<R: Runtime>(
 }
 
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)
-/// Returns: (text, confidence Option, is_partial)
+/// Returns: (text, line confidence Option, is_partial)
 async fn transcribe_chunk_with_provider<R: Runtime>(
     engine: &TranscriptionEngine,
     chunk: AudioChunk,
     app: &AppHandle<R>,
     initial_prompt: Option<String>,
-) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
+    abort: Arc<AtomicBool>,
+) -> std::result::Result<(String, Option<LineConfidence>, bool), TranscriptionError> {
     // Convert to 16kHz mono for transcription
     let transcription_data = if chunk.sample_rate != 16000 {
         crate::audio::audio_processing::resample_audio(&chunk.data, chunk.sample_rate, 16000)
@@ -474,24 +755,32 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     match engine {
         TranscriptionEngine::Whisper(whisper_engine) => {
             // Get language preference from global state
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match whisper_engine
-                .transcribe_audio_with_confidence(speech_samples, language, initial_prompt)
+                .transcribe_audio_scored_abortable(
+                    speech_samples,
+                    language,
+                    initial_prompt,
+                    Some(abort),
+                )
                 .await
             {
-                Ok((text, confidence, is_partial)) => {
-                    let cleaned_text = text.trim().to_string();
+                Ok(scored) => {
+                    let cleaned_text = scored.text.trim().to_string();
                     if cleaned_text.is_empty() {
-                        return Ok((String::new(), Some(confidence), is_partial));
+                        return Ok((String::new(), scored.confidence, scored.is_partial));
                     }
 
                     info!(
-                        "Whisper transcription complete for chunk {}: '{}' (confidence: {:.2}, partial: {})",
-                        chunk.chunk_id, cleaned_text, confidence, is_partial
+                        "Whisper transcription complete for chunk {}: '{}' (confidence: {}, partial: {})",
+                        chunk.chunk_id,
+                        cleaned_text,
+                        scored.confidence.as_ref().map_or("N/A".to_string(), |c| format!("{:.2}", c.confidence)),
+                        scored.is_partial
                     );
 
-                    Ok((cleaned_text, Some(confidence), is_partial))
+                    Ok((cleaned_text, scored.confidence, scored.is_partial))
                 }
                 Err(e) => {
                     error!(
@@ -500,6 +789,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -524,8 +814,8 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                 });
             }
 
-            match parakeet_engine.transcribe_audio(speech_samples).await {
-                Ok(text) => {
+            match parakeet_engine.transcribe_audio_scored(speech_samples).await {
+                Ok((text, confidence)) => {
                     let cleaned_text = text.trim().to_string();
                     if cleaned_text.is_empty() {
                         return Ok((String::new(), None, false));
@@ -536,8 +826,8 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         chunk.chunk_id, cleaned_text
                     );
 
-                    // Parakeet doesn't provide confidence or partial results
-                    Ok((cleaned_text, None, false))
+                    // Parakeet gives no partial results
+                    Ok((cleaned_text, confidence, false))
                 }
                 Err(e) => {
                     error!(
@@ -546,6 +836,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -562,13 +853,13 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
         }
         TranscriptionEngine::Provider(provider) => {
             // NEW: Trait-based provider (clean, unified interface)
-            let language = crate::get_language_preference_internal();
+            let language = crate::recording_health::recording_language();
 
             match provider.transcribe(speech_samples, language).await {
                 Ok(result) => {
                     let cleaned_text = result.text.trim().to_string();
                     if cleaned_text.is_empty() {
-                        return Ok((String::new(), result.confidence, result.is_partial));
+                        return Ok((String::new(), result.line_confidence, result.is_partial));
                     }
 
                     let confidence_str = match result.confidence {
@@ -585,7 +876,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         result.is_partial
                     );
 
-                    Ok((cleaned_text, result.confidence, result.is_partial))
+                    Ok((cleaned_text, result.line_confidence, result.is_partial))
                 }
                 Err(e) => {
                     error!(
@@ -595,6 +886,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         e
                     );
 
+                    crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
                         &serde_json::json!({
@@ -649,5 +941,88 @@ fn format_recording_time(seconds: f64) -> String {
         fn drops_empty_and_whitespace_only() {
             assert!(!should_emit_transcript(""));
             assert!(!should_emit_transcript("   "));
+        }
+
+        fn span(start: f64, secs: f64) -> Span {
+            Span { start, secs, sample_rate: 48_000 }
+        }
+
+        #[test]
+        fn short_segments_waiting_in_the_queue_share_one_call() {
+            // The 20 s test recording: four short segments queued behind the one being transcribed
+            let queued = [span(5.0, 1.1), span(7.0, 1.8), span(9.5, 1.8), span(11.5, 8.2)];
+            assert_eq!(merge_len(&queued), 4);
+            assert_eq!(merged_call_count(&queued), 1);
+        }
+
+        #[test]
+        fn a_call_never_holds_more_than_one_whisper_window() {
+            let queued = [span(0.0, 12.0), span(12.5, 12.0), span(25.0, 12.0)];
+            // 12 + 0.3 + 12 fits, another 12 does not
+            assert_eq!(merge_len(&queued), 2);
+            assert_eq!(merged_call_count(&queued), 2);
+        }
+
+        #[test]
+        fn a_long_pause_starts_a_new_row() {
+            let queued = [span(0.0, 2.0), span(10.0, 2.0)];
+            assert_eq!(merge_len(&queued), 1);
+            assert_eq!(merged_call_count(&queued), 2);
+        }
+
+        #[test]
+        fn a_segment_longer_than_the_window_goes_alone() {
+            let queued = [span(0.0, 40.0), span(41.0, 1.0)];
+            assert_eq!(merge_len(&queued), 1);
+        }
+
+        #[test]
+        fn different_sample_rates_are_never_mixed() {
+            let queued = [span(0.0, 1.0), Span { start: 1.5, secs: 1.0, sample_rate: 16_000 }];
+            assert_eq!(merge_len(&queued), 1);
+        }
+
+        #[test]
+        fn an_empty_queue_needs_no_calls() {
+            assert_eq!(merge_len(&[]), 0);
+            assert_eq!(merged_call_count(&[]), 0);
+        }
+
+        #[test]
+        fn merged_chunk_keeps_the_first_timestamp_and_separates_segments_with_silence() {
+            use crate::audio::recording_state::DeviceType;
+            let chunk = |id: u64, timestamp: f64, samples: usize| AudioChunk {
+                data: vec![0.5; samples],
+                sample_rate: 16_000,
+                timestamp,
+                chunk_id: id,
+                device_type: DeviceType::Microphone,
+            };
+            let merged = merge_chunks(vec![chunk(3, 5.0, 16_000), chunk(4, 7.0, 8_000)]).unwrap();
+            assert_eq!(merged.chunk_id, 3);
+            assert_eq!(merged.timestamp, 5.0);
+            // 1 s + 0.3 s of silence + 0.5 s
+            assert_eq!(merged.data.len(), 16_000 + 4_800 + 8_000);
+            assert!(merged.data[16_000..20_800].iter().all(|&s| s == 0.0));
+            assert!(merge_chunks(vec![]).is_none());
+            assert_eq!(merge_chunks(vec![chunk(9, 1.0, 100)]).unwrap().data.len(), 100);
+        }
+
+        #[test]
+        fn skip_is_refused_while_recording_and_counts_the_backlog_after_stop() {
+            // Statics are shared, and this is the only test that touches them.
+            DRAIN_STARTED.store(false, Ordering::SeqCst);
+            TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+            assert!(skip_pending_transcription().is_err());
+            assert!(!TRANSCRIPTION_SKIP.load(Ordering::SeqCst), "a refused skip must not drop the live transcript");
+
+            CHUNKS_QUEUED.store(5, Ordering::SeqCst);
+            CHUNKS_COMPLETED.store(2, Ordering::SeqCst);
+            DRAIN_STARTED.store(true, Ordering::SeqCst);
+            assert_eq!(skip_pending_transcription(), Ok(3));
+            assert!(TRANSCRIPTION_SKIP.load(Ordering::SeqCst));
+
+            TRANSCRIPTION_SKIP.store(false, Ordering::SeqCst);
+            DRAIN_STARTED.store(false, Ordering::SeqCst);
         }
     }

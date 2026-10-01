@@ -18,8 +18,10 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 use super::audio_processing::create_meeting_folder;
-use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::transcription::confidence::{score_key, ScoreMap};
 use super::constants::AUDIO_EXTENSIONS;
+use super::transcript_import::{is_transcript_extension, parse_transcript, TRANSCRIPT_EXTENSIONS};
 use super::recording_preferences::get_default_recordings_folder;
 
 /// Global flag to track if import is in progress
@@ -112,6 +114,159 @@ pub fn is_import_in_progress() -> bool {
     IMPORT_IN_PROGRESS.load(Ordering::SeqCst)
 }
 
+/// Attach an audio file to a meeting that has none (a text-transcript import, or a session
+/// whose recording went missing). The transcript is left exactly as it is: nothing is
+/// transcribed again, so its lines and corrections stay. With no `source_path` the user is
+/// asked to pick the file. Returns `None` if they cancel.
+#[tauri::command]
+pub async fn attach_recording_command<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+    source_path: Option<String>,
+) -> Result<Option<AudioFileInfo>, String> {
+    let source_path = match source_path {
+        Some(p) => p,
+        None => {
+            let app_clone = app.clone();
+            let picked = tokio::task::spawn_blocking(move || {
+                app_clone
+                    .dialog()
+                    .file()
+                    .add_filter("Audio", &AUDIO_EXTENSIONS.iter().copied().collect::<Vec<_>>())
+                    .blocking_pick_file()
+            })
+            .await
+            .map_err(|e| format!("File dialog task failed: {}", e))?;
+            match picked {
+                Some(p) => picked_path(p)?,
+                None => return Ok(None),
+            }
+        }
+    };
+
+    attach_recording(&app, &meeting_id, Path::new(&source_path))
+        .await
+        .map(Some)
+        .map_err(|e| {
+            error!("Attaching a recording to {} failed: {:#}", meeting_id, e);
+            e.to_string()
+        })
+}
+
+/// The filesystem path of a file the picker returned. On iOS the picker hands back a
+/// `file://` URL, which `Path::new` cannot open; `into_path` resolves either form.
+fn picked_path(picked: tauri_plugin_dialog::FilePath) -> Result<String, String> {
+    picked
+        .into_path()
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|e| format!("Could not open the chosen file: {}", e))
+}
+
+async fn attach_recording<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_id: &str,
+    source: &Path,
+) -> Result<AudioFileInfo> {
+    use crate::database::repositories::meeting::MeetingsRepository;
+
+    let is_transcript = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or(false, is_transcript_extension);
+    if is_transcript {
+        return Err(anyhow!("That is a text file. Choose an audio or video recording."));
+    }
+
+    let src = source.to_path_buf();
+    let info = tokio::task::spawn_blocking(move || validate_audio_file(&src))
+        .await
+        .map_err(|e| anyhow!("Validation task join error: {}", e))??;
+
+    let state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| anyhow!("App state not available"))?;
+    let pool = state.db_manager.pool();
+    let meeting = MeetingsRepository::get_meeting_metadata(pool, meeting_id)
+        .await
+        .map_err(|e| anyhow!("Failed to load the meeting: {}", e))?
+        .ok_or_else(|| anyhow!("Meeting not found"))?;
+
+    let existing = meeting
+        .folder_path
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|f| f.is_dir());
+    let folder = match existing {
+        Some(folder) => {
+            if super::retranscription::find_audio_file(&folder).is_ok() {
+                return Err(anyhow!("This meeting already has a recording"));
+            }
+            folder
+        }
+        None => {
+            let app_data_dir = app.path().app_data_dir().ok();
+            let base = get_default_recordings_folder(app_data_dir.as_deref());
+            let folder = create_meeting_folder(&base, &meeting.title, false)?;
+            sqlx::query("UPDATE meetings SET folder_path = ? WHERE id = ?")
+                .bind(folder.to_string_lossy().to_string())
+                .bind(meeting_id)
+                .execute(pool)
+                .await
+                .map_err(|e| anyhow!("Failed to save the meeting folder: {}", e))?;
+            folder
+        }
+    };
+
+    let ext = source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_else(|| "mp4".to_string());
+    let dest_name = format!("audio.{}", ext);
+    let dest = folder.join(&dest_name);
+    let temp = folder.join(format!(".{}.tmp", dest_name));
+
+    let (from, to_temp, to_dest) = (source.to_path_buf(), temp.clone(), dest.clone());
+    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        std::fs::copy(&from, &to_temp)?;
+        std::fs::rename(&to_temp, &to_dest)
+    })
+    .await
+    .map_err(|e| anyhow!("Copy task join error: {}", e))?
+    .map_err(|e| anyhow!("Failed to copy the recording: {}", e))?;
+
+    if let Err(e) = record_audio_in_metadata(&folder, &dest_name, info.duration_seconds) {
+        warn!("Failed to update metadata.json: {}", e);
+    }
+
+    info!("Attached {} to meeting {}", dest.display(), meeting_id);
+    let _ = app.emit(
+        "recording-attached",
+        serde_json::json!({ "meetingId": meeting_id, "duration_seconds": info.duration_seconds }),
+    );
+    Ok(info)
+}
+
+/// Point metadata.json at the attached file, keeping whatever else it holds.
+fn record_audio_in_metadata(folder: &Path, audio_filename: &str, duration_seconds: f64) -> Result<()> {
+    let path = folder.join("metadata.json");
+    let temp = folder.join(".metadata.json.tmp");
+    let mut json: serde_json::Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({ "version": "1.0", "status": "completed" }));
+    if let Some(obj) = json.as_object_mut() {
+        obj.insert("audio_file".into(), serde_json::json!(audio_filename));
+        let has_duration = obj.get("duration_seconds").and_then(|d| d.as_f64()).map_or(false, |d| d > 0.0);
+        if !has_duration {
+            obj.insert("duration_seconds".into(), serde_json::json!(duration_seconds));
+        }
+    }
+    std::fs::write(&temp, serde_json::to_string_pretty(&json)?)?;
+    std::fs::rename(&temp, &path)?;
+    Ok(())
+}
+
 /// Cancel ongoing import
 pub fn cancel_import() {
     IMPORT_CANCELLED.store(true, Ordering::SeqCst);
@@ -132,11 +287,13 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
         .map(|e| e.to_lowercase())
         .unwrap_or_default();
 
-    if !AUDIO_EXTENSIONS.contains(&extension.as_str()) {
+    let is_transcript = is_transcript_extension(&extension);
+    if !is_transcript && !AUDIO_EXTENSIONS.contains(&extension.as_str()) {
         return Err(anyhow!(
-            "Unsupported format: .{}. Supported: {}",
+            "Unsupported format: .{}. Supported: {}, {}",
             extension,
-            AUDIO_EXTENSIONS.join(", ")
+            AUDIO_EXTENSIONS.join(", "),
+            TRANSCRIPT_EXTENSIONS.join(", ")
         ));
     }
 
@@ -144,6 +301,12 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
     let metadata = std::fs::metadata(path)
         .map_err(|e| anyhow!("Cannot read file: {}", e))?;
     let size_bytes = metadata.len();
+
+    if size_bytes == 0 {
+        return Err(anyhow!(
+            "The file is empty (0 bytes). If it lives in iCloud or another cloud folder, wait for it to finish downloading and try again."
+        ));
+    }
 
     // Check file size limit
     if size_bytes > MAX_FILE_SIZE_BYTES {
@@ -160,6 +323,19 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
         .and_then(|s| s.to_str())
         .unwrap_or("Imported Audio")
         .to_string();
+
+    // A text transcript: parse it now so a bad file fails here, and report its span.
+    if is_transcript {
+        let bytes = std::fs::read(path).map_err(|e| anyhow!("Cannot read file: {}", e))?;
+        let parsed = parse_transcript(&bytes)?;
+        return Ok(AudioFileInfo {
+            path: path.to_string_lossy().to_string(),
+            filename,
+            duration_seconds: parsed.duration_seconds(),
+            size_bytes,
+            format: extension.to_uppercase(),
+        });
+    }
 
     // Try fast metadata-only validation first
     let duration_seconds = match extract_duration_from_metadata(path) {
@@ -190,6 +366,18 @@ pub fn validate_audio_file(path: &Path) -> Result<AudioFileInfo> {
     })
 }
 
+/// Turn a symphonia probe failure into something a person can act on.
+fn probe_error(e: symphonia::core::errors::Error) -> anyhow::Error {
+    use symphonia::core::errors::Error;
+    match &e {
+        Error::IoError(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => anyhow!(
+            "The audio file is incomplete or damaged (it ends before its header could be read). Re-export or re-download it and try again."
+        ),
+        Error::Unsupported(_) => anyhow!("This audio format is not recognised: {}", e),
+        _ => anyhow!("Failed to probe audio format: {}", e),
+    }
+}
+
 /// Extract duration from audio file metadata without full decode
 /// Returns error if metadata is unavailable, triggering fallback to full decode
 fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
@@ -199,10 +387,9 @@ fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
     use symphonia::core::probe::Hint;
 
     // Open the file
-    let file = std::fs::File::open(path)
-        .map_err(|e| anyhow!("Failed to open audio file: {}", e))?;
+    let source = super::decoder::open_media_source(path)?;
 
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    let mss = MediaSourceStream::new(source, Default::default());
 
     // Set up format hint based on file extension
     let mut hint = Hint::new();
@@ -218,7 +405,7 @@ fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
-        .map_err(|e| anyhow!("Failed to probe audio format: {}", e))?;
+        .map_err(probe_error)?;
 
     let format = probed.format;
 
@@ -251,6 +438,16 @@ fn extract_duration_from_metadata(path: &Path) -> Result<f64> {
     Ok(duration_seconds)
 }
 
+/// Where an import came from, when it is not the Import page: written with the meeting, in the
+/// same transaction, so a session can never exist without its origin.
+#[derive(Debug, Clone)]
+pub struct ImportOrigin {
+    /// `meetings.source`.
+    pub source: &'static str,
+    /// The Apple Watch's id for the recording (`meetings.watch_id`, unique).
+    pub watch_id: Option<String>,
+}
+
 /// Start import of an audio file
 pub async fn start_import<R: Runtime>(
     app: AppHandle<R>,
@@ -259,6 +456,8 @@ pub async fn start_import<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = ImportGuard::acquire().map_err(|e| anyhow!(e))?;
@@ -274,6 +473,8 @@ pub async fn start_import<R: Runtime>(
         language,
         model,
         provider,
+        created_at,
+        origin,
     )
     .await;
 
@@ -296,6 +497,7 @@ pub async fn start_import<R: Runtime>(
             );
         }
         Err(e) => {
+            error!("Import failed: {:#}", e);
             let _ = app.emit(
                 "import-error",
                 ImportError {
@@ -316,12 +518,22 @@ async fn run_import<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
     let source = PathBuf::from(&source_path);
 
     // Validate source file
     if !source.exists() {
         return Err(anyhow!("Source file not found: {}", source.display()));
+    }
+
+    if source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or(false, is_transcript_extension)
+    {
+        return run_transcript_import(app, source, title, created_at).await;
     }
 
     info!(
@@ -548,7 +760,9 @@ async fn run_import<R: Runtime>(
 
     // Process each speech segment
     let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new();
+    let mut scores = ScoreMap::new();
     let mut total_confidence = 0.0f32;
+    let mut scored_count = 0usize;
 
     for (i, segment) in processable_segments.iter().enumerate() {
         if IMPORT_CANCELLED.load(Ordering::SeqCst) {
@@ -581,45 +795,49 @@ async fn run_import<R: Runtime>(
         }
 
         // Transcribe
-        let (text, conf) = if use_parakeet {
+        let (text, line_confidence) = if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
-            let text = engine
-                .transcribe_audio(segment.samples.clone())
+            engine
+                .transcribe_audio_scored(segment.samples.clone())
                 .await
-                .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?;
-            (text, 0.9f32)
+                .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?
         } else {
             let engine = whisper_engine.as_ref().unwrap();
-            let (text, conf, _) = engine
-                .transcribe_audio_with_confidence(segment.samples.clone(), language.clone(), None)
+            let scored = engine
+                .transcribe_audio_scored(segment.samples.clone(), language.clone(), None)
                 .await
                 .map_err(|e| anyhow!("Whisper transcription failed on segment {}: {}", i, e))?;
-            (text, conf)
+            (scored.text, scored.confidence)
         };
 
         let trimmed = text.trim();
         if !trimmed.is_empty() {
             debug!(
-                "Segment {}/{}: {:.1}s, conf={:.2}, text='{}'",
-                i + 1, processable_count, segment_duration_sec, conf,
+                "Segment {}/{}: {:.1}s, conf={}, text='{}'",
+                i + 1, processable_count, segment_duration_sec,
+                line_confidence.as_ref().map_or("N/A".to_string(), |c| format!("{:.2}", c.confidence)),
                 if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
             );
+            if let Some(known) = line_confidence {
+                total_confidence += known.confidence;
+                scored_count += 1;
+                scores.insert(score_key(segment.start_timestamp_ms), known);
+            }
             all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
-            total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);
         }
     }
 
     let transcribed_count = all_transcripts.len();
-    let avg_confidence = if transcribed_count > 0 {
-        total_confidence / transcribed_count as f32
+    let avg_confidence = if scored_count > 0 {
+        format!("{:.2}", total_confidence / scored_count as f32)
     } else {
-        0.0
+        "N/A".to_string()
     };
 
     info!(
-        "Transcription complete: {} segments transcribed out of {}, avg confidence: {:.2}",
+        "Transcription complete: {} segments transcribed out of {}, avg confidence: {}",
         transcribed_count, processable_count, avg_confidence
     );
 
@@ -632,7 +850,7 @@ async fn run_import<R: Runtime>(
     emit_progress(&app, "saving", 85, "Creating meeting...");
 
     // Create transcript segments
-    let segments = create_transcript_segments(&all_transcripts);
+    let segments = create_scored_transcript_segments(&all_transcripts, &scores);
 
     // Save to database
     let app_state = app
@@ -644,6 +862,8 @@ async fn run_import<R: Runtime>(
         &title,
         &segments,
         meeting_folder.to_string_lossy().to_string(),
+        created_at,
+        origin.as_ref(),
     )
     .await?;
 
@@ -659,8 +879,9 @@ async fn run_import<R: Runtime>(
         &meeting_id,
         &title,
         duration_seconds,
-        &dest_filename,
+        Some(&dest_filename),
         "import",
+        created_at,
     ) {
         warn!("Failed to write metadata.json: {}", e);
     }
@@ -676,6 +897,146 @@ async fn run_import<R: Runtime>(
         segments_count: segments.len(),
         duration_seconds,
     })
+}
+
+/// Import a text transcript (SRT, VTT, TXT) as a new meeting. No audio is involved:
+/// nothing is transcribed and the meeting has no recording until one is attached.
+async fn run_transcript_import<R: Runtime>(
+    app: AppHandle<R>,
+    source: PathBuf,
+    title: String,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<ImportResult> {
+    use crate::database::repositories::speaker::SpeakersRepository;
+    use std::collections::HashMap;
+
+    emit_progress(&app, "copying", 10, "Reading the transcript...");
+
+    let src = source.clone();
+    let bytes = tokio::task::spawn_blocking(move || std::fs::read(&src))
+        .await
+        .map_err(|e| anyhow!("Read task join error: {}", e))?
+        .map_err(|e| anyhow!("Failed to read transcript: {}", e))?;
+    let parsed = parse_transcript(&bytes)?;
+    let duration_seconds = parsed.duration_seconds();
+
+    info!(
+        "Parsed transcript: {} lines, {:.0}s, timings {}",
+        parsed.lines.len(),
+        duration_seconds,
+        if parsed.timed { "from the file" } else { "estimated" }
+    );
+
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        return Err(anyhow!("Import cancelled"));
+    }
+
+    let app_data_dir = app.path().app_data_dir().ok();
+    let base_folder = get_default_recordings_folder(app_data_dir.as_deref());
+    let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
+
+    // Keep the original next to the parsed copy. "source.<ext>" is not an audio extension,
+    // so `find_audio_file` never mistakes it for a recording.
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("txt").to_lowercase();
+    if let Err(e) = std::fs::write(meeting_folder.join(format!("source.{}", ext)), &bytes) {
+        warn!("Failed to keep the original transcript file: {}", e);
+    }
+
+    emit_progress(&app, "saving", 60, "Creating meeting...");
+
+    let tuples: Vec<(String, f64, f64)> = parsed
+        .lines
+        .iter()
+        .map(|l| (l.text.clone(), l.start_seconds * 1000.0, l.end_seconds * 1000.0))
+        .collect();
+    let segments = super::common::create_transcript_segments(&tuples);
+
+    let app_state = app
+        .try_state::<AppState>()
+        .ok_or_else(|| anyhow!("App state not available"))?;
+    let pool = app_state.db_manager.pool();
+
+    let meeting_id = create_meeting_with_transcripts(
+        pool,
+        &title,
+        &segments,
+        meeting_folder.to_string_lossy().to_string(),
+        created_at,
+        None,
+    )
+    .await?;
+
+    // Speaker labels from the file, one speaker per distinct name.
+    let mut speaker_ids: HashMap<String, String> = HashMap::new();
+    let mut assignments: Vec<(String, String)> = Vec::new();
+    for (segment, line) in segments.iter().zip(&parsed.lines) {
+        let Some(name) = &line.speaker else { continue };
+        let id = match speaker_ids.get(name) {
+            Some(id) => id.clone(),
+            None => {
+                let id = format!("speaker-{}", Uuid::new_v4());
+                SpeakersRepository::create_speaker(pool, &id, name)
+                    .await
+                    .map_err(|e| anyhow!("Failed to create speaker '{}': {}", name, e))?;
+                speaker_ids.insert(name.clone(), id.clone());
+                id
+            }
+        };
+        assignments.push((segment.id.clone(), id));
+    }
+    if !assignments.is_empty() {
+        SpeakersRepository::assign_transcript_speakers(pool, &meeting_id, &assignments)
+            .await
+            .map_err(|e| anyhow!("Failed to assign speakers: {}", e))?;
+    }
+
+    emit_progress(&app, "saving", 90, "Writing transcript files...");
+    if let Err(e) = write_transcripts_json(&meeting_folder, &segments) {
+        warn!("Failed to write transcripts.json: {}", e);
+    }
+    if let Err(e) = write_import_metadata(
+        &meeting_folder,
+        &meeting_id,
+        &title,
+        duration_seconds,
+        None,
+        "import",
+        created_at,
+    ) {
+        warn!("Failed to write metadata.json: {}", e);
+    }
+
+    crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
+
+    emit_progress(&app, "complete", 100, "Import complete");
+
+    Ok(ImportResult {
+        meeting_id,
+        title,
+        segments_count: segments.len(),
+        duration_seconds,
+    })
+}
+
+/// The date a session took place, from the import page: a full RFC 3339 instant, or a
+/// plain `YYYY-MM-DD` (taken as noon in the local time zone, so the day never slips
+/// across midnight when shown in another zone).
+pub fn parse_meeting_date(raw: Option<&str>) -> Result<Option<chrono::DateTime<chrono::Utc>>> {
+    use chrono::TimeZone;
+    let Some(raw) = raw.map(str::trim).filter(|r| !r.is_empty()) else {
+        return Ok(None);
+    };
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(raw) {
+        return Ok(Some(dt.with_timezone(&chrono::Utc)));
+    }
+    let date = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .map_err(|_| anyhow!("'{}' is not a date (expected YYYY-MM-DD)", raw))?;
+    let noon = date.and_hms_opt(12, 0, 0).unwrap();
+    let local = chrono::Local
+        .from_local_datetime(&noon)
+        .earliest()
+        .ok_or_else(|| anyhow!("'{}' is not a valid local date", raw))?;
+    Ok(Some(local.with_timezone(&chrono::Utc)))
 }
 
 /// Emit progress event
@@ -697,9 +1058,13 @@ async fn create_meeting_with_transcripts(
     title: &str,
     segments: &[TranscriptSegment],
     folder_path: String,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<&ImportOrigin>,
 ) -> Result<String> {
     let meeting_id = format!("meeting-{}", Uuid::new_v4());
     let now = chrono::Utc::now();
+    // The date the meeting actually happened on, when the user set one.
+    let created = created_at.unwrap_or(now);
 
     // Start transaction
     let mut conn = pool.acquire().await.map_err(|e| anyhow!("DB error: {}", e))?;
@@ -709,14 +1074,16 @@ async fn create_meeting_with_transcripts(
 
     // Insert meeting
     sqlx::query(
-        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO meetings (id, title, created_at, updated_at, folder_path, source, watch_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&meeting_id)
     .bind(title)
-    .bind(now)
+    .bind(created)
     .bind(now)
     .bind(&folder_path)
+    .bind(origin.map(|o| o.source).unwrap_or("import"))
+    .bind(origin.and_then(|o| o.watch_id.as_deref()))
     .execute(&mut *tx)
     .await
     .map_err(|e| anyhow!("Failed to create meeting: {}", e))?;
@@ -724,8 +1091,9 @@ async fn create_meeting_with_transcripts(
     // Insert transcripts
     for segment in segments {
         sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
+                                      confidence, uncertain_word, uncertain_start, uncertain_end)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&segment.id)
         .bind(&meeting_id)
@@ -734,6 +1102,10 @@ async fn create_meeting_with_transcripts(
         .bind(segment.audio_start_time)
         .bind(segment.audio_end_time)
         .bind(segment.duration)
+        .bind(segment.confidence)
+        .bind(&segment.uncertain_word)
+        .bind(segment.uncertain_start)
+        .bind(segment.uncertain_end)
         .execute(&mut *tx)
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
@@ -886,12 +1258,13 @@ fn write_import_metadata(
     meeting_id: &str,
     title: &str,
     duration_seconds: f64,
-    audio_filename: &str,
+    audio_filename: Option<&str>,
     source: &str,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<()> {
     let metadata_path = folder.join("metadata.json");
     let temp_path = folder.join(".metadata.json.tmp");
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = created_at.unwrap_or_else(chrono::Utc::now).to_rfc3339();
 
     let json = serde_json::json!({
         "version": "1.0",
@@ -931,7 +1304,14 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
         app_clone
             .dialog()
             .file()
-            .add_filter("Audio Files", &AUDIO_EXTENSIONS.iter().map(|s| *s).collect::<Vec<_>>())
+            .add_filter(
+                "Audio and transcripts",
+                &AUDIO_EXTENSIONS
+                    .iter()
+                    .chain(TRANSCRIPT_EXTENSIONS.iter())
+                    .copied()
+                    .collect::<Vec<_>>(),
+            )
             .blocking_pick_file()
     })
     .await
@@ -939,7 +1319,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
 
     match file_path {
         Some(path) => {
-            let path_str = path.to_string();
+            let path_str = picked_path(path)?;
             info!("User selected: {}", path_str);
 
             match validate_audio_file(Path::new(&path_str)) {
@@ -961,7 +1341,10 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
 #[tauri::command]
 pub async fn validate_audio_file_command(path: String) -> Result<AudioFileInfo, String> {
     info!("Validating audio file: {}", path);
-    validate_audio_file(Path::new(&path)).map_err(|e| e.to_string())
+    validate_audio_file(Path::new(&path)).map_err(|e| {
+        error!("Audio file validation failed for '{}': {:#}", path, e);
+        e.to_string()
+    })
 }
 
 /// Start importing an audio file
@@ -973,7 +1356,13 @@ pub async fn start_import_audio_command<R: Runtime>(
     language: Option<String>,
     model: Option<String>,
     provider: Option<String>,
+    // Import page (v2): the session's tag, applied once the meeting exists.
+    // Never sends anything by itself.
+    tag: Option<String>,
+    // The day the meeting took place (`YYYY-MM-DD` or RFC 3339); defaults to now.
+    created_at: Option<String>,
 ) -> Result<ImportStarted, String> {
+    let created_at = parse_meeting_date(created_at.as_deref()).map_err(|e| e.to_string())?;
     // Check if import is already in progress (guard will be acquired in start_import)
     if IMPORT_IN_PROGRESS.load(Ordering::SeqCst) {
         return Err("Import already in progress".to_string());
@@ -981,11 +1370,30 @@ pub async fn start_import_audio_command<R: Runtime>(
 
     // Spawn import in background
     tauri::async_runtime::spawn(async move {
-        let result = start_import(app, source_path, title, language, model, provider).await;
+        let tag_app = app.clone();
+        let inbox_path = source_path.clone();
+        let result = start_import(app, source_path, title, language, model, provider, created_at, None).await;
 
-        if let Err(e) = result {
-            error!("Import failed: {}", e);
+        match result {
+            Ok(done) => {
+                if let Some(tag) = tag.filter(|t| !t.trim().is_empty()) {
+                    if let Some(state) = tag_app.try_state::<AppState>() {
+                        if let Err(e) = crate::database::repositories::tag::TagsRepository::set_meeting_tag(
+                            state.db_manager.pool(),
+                            &done.meeting_id,
+                            Some(&tag),
+                        )
+                        .await
+                        {
+                            error!("Failed to tag imported session {}: {}", done.meeting_id, e);
+                        }
+                    }
+                }
+            }
+            Err(e) => error!("Import failed: {}", e),
         }
+        // A file another app sent us lives in the import inbox; it has been read (or failed).
+        crate::import_inbox::discard_if_inbox(&tag_app, &inbox_path);
     });
 
     Ok(ImportStarted {
@@ -1012,6 +1420,7 @@ pub async fn is_import_in_progress_command() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::audio::common::create_transcript_segments;
 
     #[test]
     fn test_audio_extensions() {
@@ -1103,7 +1512,7 @@ mod tests {
     fn test_validate_audio_file_wrong_extension() {
         // Create a temporary file with wrong extension
         let temp_dir = std::env::temp_dir();
-        let temp_file = temp_dir.join("test_audio.txt");
+        let temp_file = temp_dir.join("test_audio.docx");
         let _ = std::fs::write(&temp_file, b"dummy content");
 
         let result = validate_audio_file(&temp_file);
@@ -1186,6 +1595,10 @@ mod tests {
                 audio_start_time: Some(0.0),
                 audio_end_time: Some(1.5),
                 duration: Some(1.5),
+                confidence: None,
+                uncertain_word: None,
+                uncertain_start: None,
+                uncertain_end: None,
             },
             TranscriptSegment {
                 id: "t-2".to_string(),
@@ -1194,6 +1607,10 @@ mod tests {
                 audio_start_time: Some(2.0),
                 audio_end_time: Some(3.5),
                 duration: Some(1.5),
+                confidence: None,
+                uncertain_word: None,
+                uncertain_start: None,
+                uncertain_end: None,
             },
         ];
 
@@ -1226,8 +1643,9 @@ mod tests {
             "meeting-123",
             "Test Meeting",
             1800.0,
-            "audio.mp4",
+            Some("audio.mp4"),
             "import",
+            None,
         );
         assert!(result.is_ok(), "write_import_metadata failed: {:?}", result);
 
@@ -1323,5 +1741,83 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod trailing_bytes_tests {
+    use super::*;
+
+    /// Minimal M4A-shaped file: ftyp + empty mdat + 3 stray bytes must probe
+    /// past the atoms instead of failing with "end of stream".
+    #[test]
+    fn stray_trailing_bytes_are_ignored_for_isobmff() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0, 0, 0, 0x14, b'f', b't', b'y', b'p', b'M', b'4', b'A', b' ', 0, 0, 0, 0, b'M', b'4', b'A', b' ']);
+        bytes.extend_from_slice(&[0, 0, 0, 8, b'm', b'd', b'a', b't']);
+        let clean_len = bytes.len() as u64;
+        bytes.extend_from_slice(&[0, 0, 0]);
+        let path = std::env::temp_dir().join("skjald_trailing_bytes_test.m4a");
+        std::fs::write(&path, &bytes).unwrap();
+
+        use std::io::Read;
+        let mut src = super::super::decoder::open_media_source(&path).unwrap();
+        assert_eq!(src.byte_len(), Some(clean_len));
+        let mut out = Vec::new();
+        src.read_to_end(&mut out).unwrap();
+        assert_eq!(out.len() as u64, clean_len);
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod date_tests {
+    use super::parse_meeting_date;
+    use chrono::{Datelike, Local};
+
+    #[test]
+    fn plain_date_lands_on_that_local_day() {
+        let d = parse_meeting_date(Some("2026-03-14")).unwrap().unwrap();
+        let local = d.with_timezone(&Local);
+        assert_eq!((local.year(), local.month(), local.day()), (2026, 3, 14));
+    }
+
+    #[test]
+    fn rfc3339_and_empty_and_garbage() {
+        assert!(parse_meeting_date(Some("2026-03-14T09:30:00+01:00")).unwrap().is_some());
+        assert!(parse_meeting_date(Some("  ")).unwrap().is_none());
+        assert!(parse_meeting_date(None).unwrap().is_none());
+        assert!(parse_meeting_date(Some("14/03/2026")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod attach_metadata_tests {
+    use super::record_audio_in_metadata;
+
+    #[test]
+    fn keeps_existing_fields_and_existing_duration() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("metadata.json"),
+            r#"{"meeting_name":"Kept","audio_file":null,"duration_seconds":90.0}"#,
+        )
+        .unwrap();
+        record_audio_in_metadata(dir.path(), "audio.m4a", 1800.0).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.path().join("metadata.json")).unwrap()).unwrap();
+        assert_eq!(v["meeting_name"], "Kept");
+        assert_eq!(v["audio_file"], "audio.m4a");
+        assert_eq!(v["duration_seconds"], 90.0);
+    }
+
+    #[test]
+    fn creates_metadata_when_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        record_audio_in_metadata(dir.path(), "audio.wav", 12.5).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.path().join("metadata.json")).unwrap()).unwrap();
+        assert_eq!(v["audio_file"], "audio.wav");
+        assert_eq!(v["duration_seconds"], 12.5);
     }
 }

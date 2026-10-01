@@ -1,13 +1,6 @@
-import { Label } from './ui/label';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from './ui/select';
+import { SettingsCard } from './settings/rows';
 
 export interface TranscriptModelProps {
     provider: 'localWhisper' | 'parakeet' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
@@ -21,83 +14,33 @@ export interface TranscriptModelSettingsProps {
     onModelSelect?: () => void;
 }
 
-// Whisper and Parakeet are both local, offline engines - grouped under one "Built-in AI"
-// provider option (mirroring the summarization provider picker's builtin-ai entry), with
-// both model lists shown underneath once it's selected. The remaining options aren't wired
-// up in the Rust transcription engine yet (see audio/transcription/engine.rs
-// validate_transcription_model_ready), so they're shown disabled as a preview of what's planned.
-const isBuiltInProvider = (provider: TranscriptModelProps['provider']) =>
-    provider === 'localWhisper' || provider === 'parakeet';
-
+/**
+ * The transcription models kept on this device (Settings > Models > "Downloaded models", and the
+ * "Speech recognition setup required" dialog): Whisper and Parakeet, both offline, in one card.
+ * Only these two engines exist in the core (audio/transcription/engine.rs), so there is no
+ * provider to choose here.
+ */
 export function TranscriptModelSettings({ transcriptModelConfig, setTranscriptModelConfig, onModelSelect }: TranscriptModelSettingsProps) {
-    const providerSelectValue = isBuiltInProvider(transcriptModelConfig.provider)
-        ? 'builtin-ai'
-        : transcriptModelConfig.provider;
-
-    const handleWhisperModelSelect = (modelName: string) => {
-        // Always update config when model is selected, regardless of current provider
-        // This ensures the model is set when user switches back
-        setTranscriptModelConfig({
-            ...transcriptModelConfig,
-            provider: 'localWhisper', // Ensure provider is set correctly
-            model: modelName
-        });
-        // Close modal after selection
-        if (onModelSelect) {
-            onModelSelect();
-        }
-    };
-
-    const handleParakeetModelSelect = (modelName: string) => {
-        // Always update config when model is selected, regardless of current provider
-        // This ensures the model is set when user switches back
-        setTranscriptModelConfig({
-            ...transcriptModelConfig,
-            provider: 'parakeet', // Ensure provider is set correctly
-            model: modelName
-        });
-        // Close modal after selection
-        if (onModelSelect) {
-            onModelSelect();
-        }
+    // Always update the config when a model is selected, whatever the current provider, so the
+    // model is set when the user switches back. Then let the caller close its dialog.
+    const select = (provider: 'localWhisper' | 'parakeet') => (modelName: string) => {
+        setTranscriptModelConfig({ ...transcriptModelConfig, provider, model: modelName });
+        onModelSelect?.();
     };
 
     return (
-        <div className="space-y-4">
-            <div>
-                <Label className="block text-sm font-medium text-muted-foreground mb-3">
-                    Transcription Provider
-                </Label>
-                <Select value={providerSelectValue}>
-                    <SelectTrigger className="w-full sm:w-72">
-                        <SelectValue placeholder="Select provider" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="builtin-ai">Built-in AI (Offline, No API needed)</SelectItem>
-                        <SelectItem value="deepgram" disabled>Deepgram (Coming soon)</SelectItem>
-                        <SelectItem value="elevenLabs" disabled>ElevenLabs (Coming soon)</SelectItem>
-                        <SelectItem value="groq" disabled>Groq (Coming soon)</SelectItem>
-                        <SelectItem value="openai" disabled>OpenAI (Coming soon)</SelectItem>
-                    </SelectContent>
-                </Select>
-            </div>
-
-            {isBuiltInProvider(transcriptModelConfig.provider) && (
-                <div>
-                    <ModelManager
-                        selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
-                        onModelSelect={handleWhisperModelSelect}
-                        autoSave={true}
-                        extraAdvancedContent={
-                            <ParakeetModelManager
-                                selectedModel={transcriptModelConfig.provider === 'parakeet' ? transcriptModelConfig.model : undefined}
-                                onModelSelect={handleParakeetModelSelect}
-                                autoSave={true}
-                            />
-                        }
-                    />
-                </div>
-            )}
-        </div>
+        <SettingsCard title="Downloaded models" description="Kept on this device. Remove the ones you do not use.">
+            <ModelManager
+                selectedModel={transcriptModelConfig.provider === 'localWhisper' ? transcriptModelConfig.model : undefined}
+                onModelSelect={select('localWhisper')}
+                autoSave={true}
+            >
+                <ParakeetModelManager
+                    selectedModel={transcriptModelConfig.provider === 'parakeet' ? transcriptModelConfig.model : undefined}
+                    onModelSelect={select('parakeet')}
+                    autoSave={true}
+                />
+            </ModelManager>
+        </SettingsCard>
     );
 }

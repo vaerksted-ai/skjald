@@ -13,6 +13,11 @@ const STOPWORDS: &[&str] = &[
     "december", "today", "tomorrow", "yesterday", "morning", "afternoon", "evening",
 ];
 
+/// A common word that is capitalised by convention, not because it is a name.
+pub fn is_stopword(word: &str) -> bool {
+    STOPWORDS.contains(&word.to_lowercase().as_str())
+}
+
 /// A correction swap is only worth learning from if both sides are short - a real
 /// proper-noun correction swaps a word or two, not a paragraph rewrite.
 const MAX_HUNK_WORDS: usize = 4;
@@ -98,6 +103,49 @@ pub fn detect_corrections(before: &str, after: &str, inserted_text: &str) -> Vec
     corrections
 }
 
+/// Words of a transcript line for comparing an original with its correction. Like
+/// `tokenize`, but an "&" stays a word so a name such as "Bergman & Co" survives whole.
+fn line_words(text: &str) -> Vec<&str> {
+    text.split_whitespace()
+        .map(|raw| raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '&'))
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// What a corrected transcript line taught: each word or short phrase of `original` that
+/// `corrected` replaced (misheard) and what it became (corrected). Only replacements of
+/// up to `MAX_HUNK_WORDS` words either side count, so rewriting a sentence teaches
+/// nothing. `only_proper_nouns` applies the same proper-noun filter as dictation (used
+/// when the app learns on its own); when the user asked for the word to be added it is
+/// off, and any replaced word counts.
+pub fn line_edit_corrections(original: &str, corrected: &str, only_proper_nouns: bool) -> Vec<Correction> {
+    if original == corrected {
+        return Vec::new();
+    }
+    let before = line_words(original);
+    let after = line_words(corrected);
+    let diff = TextDiff::from_slices(&before, &after);
+
+    let mut out = Vec::new();
+    for op in diff.ops() {
+        let DiffOp::Replace { old_index, old_len, new_index, new_len } = *op else { continue };
+        if old_len == 0 || new_len == 0 || old_len > MAX_HUNK_WORDS || new_len > MAX_HUNK_WORDS {
+            continue;
+        }
+        let old_words = &before[old_index..old_index + old_len];
+        let new_words = &after[new_index..new_index + new_len];
+        // A lone "&" is not a word to learn.
+        if !new_words.iter().any(|w| w.chars().any(char::is_alphanumeric)) {
+            continue;
+        }
+        if only_proper_nouns && !looks_like_correction(new_words) {
+            continue;
+        }
+        out.push(Correction { misheard: old_words.join(" "), corrected: new_words.join(" ") });
+    }
+    out
+}
+
 fn tokenize(text: &str) -> Vec<&str> {
     text.split_whitespace()
         .map(|raw| raw.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -126,7 +174,7 @@ fn looks_like_correction(words: &[&str]) -> bool {
         return false;
     }
 
-    words.iter().all(|w| {
+    words.iter().filter(|w| **w != "&").all(|w| {
         let is_capitalized = w.chars().next().is_some_and(|c| c.is_uppercase());
         let is_acronym = w.len() <= 6 && w.chars().all(|c| c.is_uppercase() || c.is_numeric());
         (is_capitalized || is_acronym) && !STOPWORDS.contains(&w.to_lowercase().as_str())
@@ -159,6 +207,36 @@ mod tests {
         let before = "Notes: cloud code test. Also remember to buy milk today.";
         let after = "Notes: cloud code test. Also remember to buy bread today.";
         assert!(detect_corrections(before, after, "cloud code").is_empty());
+    }
+
+    #[test]
+    fn a_line_correction_keeps_a_name_with_an_ampersand_whole() {
+        let got = line_edit_corrections("We met Bergmann at noon.", "We met Bergman & Co at noon.", false);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].misheard, "Bergmann");
+        assert_eq!(got[0].corrected, "Bergman & Co");
+    }
+
+    #[test]
+    fn an_explicit_line_correction_learns_any_word_but_the_automatic_one_is_picky() {
+        let before = "I think we should right this down.";
+        let after = "I think we should write this down.";
+        let explicit = line_edit_corrections(before, after, false);
+        assert_eq!(explicit.len(), 1);
+        assert_eq!((explicit[0].misheard.as_str(), explicit[0].corrected.as_str()), ("right", "write"));
+        assert!(line_edit_corrections(before, after, true).is_empty());
+        // A proper noun passes both.
+        assert_eq!(line_edit_corrections("ask cloud about it", "ask Claude about it", true).len(), 1);
+    }
+
+    #[test]
+    fn a_line_correction_ignores_punctuation_and_rewrites() {
+        assert!(line_edit_corrections("Hello there.", "Hello there", false).is_empty());
+        assert!(line_edit_corrections("Hello there.", "Hello there.", false).is_empty());
+        // A rewrite of more than a few words teaches nothing.
+        assert!(line_edit_corrections("one two three four five six", "alpha beta gamma delta epsilon zeta", false).is_empty());
+        // Only adding a word is not a replacement.
+        assert!(line_edit_corrections("met Bergmann", "met Bergmann today", false).is_empty());
     }
 
     #[test]

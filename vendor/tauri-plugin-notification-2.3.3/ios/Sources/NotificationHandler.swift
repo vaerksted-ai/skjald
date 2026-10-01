@@ -66,6 +66,22 @@ public class NotificationHandler: NSObject, NotificationHandlerProtocol {
       inputValue = inputType.userText
     }
 
+    // LOCAL PATCH (skjald): `trigger` drops the event when no JS listener is registered, which is
+    // always the case for a tap that launches the app cold (the webview does not exist yet).
+    // Keep the last tapped meeting-reminder Record where the app's own EventKit plugin can hand it
+    // to the webview once it is up (`takePendingReminderAction`), together with the notification's
+    // extra data, which the event below does not carry. Same key as that plugin.
+    let content = originalNotificationRequest.content
+    if content.categoryIdentifier.hasPrefix("meeting-reminder"), actionIdValue == "record" {
+      UserDefaults.standard.set(
+        [
+          "actionId": actionIdValue,
+          "extra": content.userInfo["__EXTRA__"] ?? [String: String](),
+          "at": Date().timeIntervalSince1970,
+        ] as [String: Any],
+        forKey: "skjald.reminders.pendingAction")
+    }
+
     try? self.plugin?.trigger(
       "actionPerformed",
       data: ReceivedNotification(
@@ -91,7 +107,10 @@ public class NotificationHandler: NSObject, NotificationHandlerProtocol {
       body: request.content.body,
       sound: notificationRequest?.sound ?? "",
       actionTypeId: request.content.categoryIdentifier,
-      attachments: notificationRequest?.attachments
+      attachments: notificationRequest?.attachments,
+      // LOCAL PATCH (skjald): the extra data the notification was scheduled with. Upstream never
+      // sent it, so a tap handler could not tell which meeting a reminder was for.
+      extra: request.content.userInfo["__EXTRA__"] as? [String: String]
     )
   }
 
@@ -117,6 +136,7 @@ struct ActiveNotification: Encodable {
   let sound: String
   let actionTypeId: String
   let attachments: [NotificationAttachment]?
+  let extra: [String: String]?
 }
 
 struct ReceivedNotification: Encodable {

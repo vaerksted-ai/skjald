@@ -28,8 +28,8 @@ const UPCOMING_EVENTS_WINDOW_DAYS: i64 = 14;
 const UPCOMING_EVENTS_LIMIT: usize = 3;
 
 fn missing_client_id() -> String {
-    "Microsoft Calendar isn't configured (missing SKJALD_MICROSOFT_CLIENT_ID environment variable)."
-        .to_string()
+    log::warn!("Microsoft Calendar: SKJALD_MICROSOFT_CLIENT_ID is not set");
+    "Microsoft Outlook Calendar isn't available in this version of Skjald.".to_string()
 }
 
 #[derive(Serialize)]
@@ -302,6 +302,10 @@ async fn get_valid_access_token(
 
 #[derive(Serialize)]
 pub struct UpcomingCalendarEvent {
+    /// The provider's event id; with `source`, a stable identity for the event.
+    pub id: String,
+    /// "microsoft".
+    pub source: &'static str,
     pub summary: String,
     pub start: DateTime<Utc>,
     pub end: DateTime<Utc>,
@@ -309,6 +313,9 @@ pub struct UpcomingCalendarEvent {
     pub calendar_link: Option<String>,
     /// "Join" link -- the video call, if the event has one.
     pub meeting_link: Option<String>,
+    pub location: Option<String>,
+    /// Other attendees' names (the user excluded), for suggesting a tag.
+    pub attendees: Vec<String>,
 }
 
 /// Lists the next `limit` events (default `UPCOMING_EVENTS_LIMIT`, the home page's teaser
@@ -341,11 +348,20 @@ pub async fn api_get_upcoming_microsoft_calendar_events(
         .filter(|event| event.end > now)
         .take(limit.unwrap_or(UPCOMING_EVENTS_LIMIT))
         .map(|event| UpcomingCalendarEvent {
+            id: event.id,
+            source: "microsoft",
             summary: event.summary,
             start: event.start,
             end: event.end,
             calendar_link: event.html_link,
             meeting_link: event.meeting_link,
+            location: event.location,
+            attendees: event
+                .attendees
+                .into_iter()
+                .filter(|a| !a.is_self)
+                .map(|a| a.display_name.filter(|n| !n.trim().is_empty()).unwrap_or(a.email))
+                .collect(),
         })
         .collect())
 }

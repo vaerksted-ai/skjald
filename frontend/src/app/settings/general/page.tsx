@@ -1,11 +1,8 @@
 'use client';
 
-import { PreferenceSettings } from '@/components/PreferenceSettings';
+import { SettingsRouter } from '@/components/settings/SettingsRouter';
 
-export default function IosGeneralSettingsPage() {
-  return (
-    <div className="px-5 py-6">
-      <PreferenceSettings />
-    </div>
-  );
+/** Settings › General. */
+export default function Page() {
+  return <SettingsRouter initial="general" />;
 }

@@ -30,6 +30,9 @@ pub struct ContinuousVadProcessor {
     speech_start_sample: usize,
     // State tracking for smart logging
     last_logged_state: bool,
+    /// Whole millions of samples of speech already warned about, so a long unbroken
+    /// stretch warns once per million instead of once per chunk.
+    warned_speech_millions: usize,
 }
 
 impl ContinuousVadProcessor {
@@ -84,6 +87,7 @@ impl ContinuousVadProcessor {
             speech_start_sample: 0,
             // Initialize state tracking
             last_logged_state: false,
+            warned_speech_millions: 0,
         })
     }
 
@@ -240,8 +244,13 @@ impl ContinuousVadProcessor {
     fn process_chunk(&mut self, chunk: &[f32]) -> Result<()> {
         // Track accumulated speech buffer size to detect memory issues
         let current_speech_size = self.current_speech.len();
-        if current_speech_size > 1_000_000 {
-            // More than ~62 seconds of accumulated speech at 16kHz
+        let millions = current_speech_size / 1_000_000;
+        if millions < self.warned_speech_millions || current_speech_size == 0 {
+            self.warned_speech_millions = millions; // a segment ended; warn again next time
+        }
+        if millions > self.warned_speech_millions {
+            // Every ~62 seconds of accumulated speech at 16kHz
+            self.warned_speech_millions = millions;
             warn!("VAD: Accumulated speech buffer is large: {} samples ({:.1}s) - possible memory issue",
                   current_speech_size, current_speech_size as f64 / 16000.0);
         }

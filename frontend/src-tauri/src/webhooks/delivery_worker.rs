@@ -11,11 +11,21 @@ use std::pin::Pin;
 use std::time::Duration;
 use tracing::info;
 
-/// Delay before each retry, indexed by `attempt_count - 1` at the moment a retry
-/// is scheduled: +1m, +5m, +30m, +2h. Combined with the default `max_attempts`
-/// of 5, this yields 1 immediate attempt + 4 retries before a delivery is marked
-/// terminally `failed`.
-const RETRY_SCHEDULE_SECS: [i64; 4] = [60, 300, 1800, 7200];
+/// First retry delay; each later one doubles, up to `RETRY_CEILING_SECS`.
+const RETRY_BASE_SECS: i64 = 60;
+/// Backoff ceiling: once reached, retries continue every 30 minutes.
+const RETRY_CEILING_SECS: i64 = 30 * 60;
+/// A delivery keeps retrying for at most this long after it was created, even
+/// if it still has attempts left (`max_attempts`, 48 by default). After that it
+/// is marked `failed` and waits for the user ("Retry now").
+const RETRY_WINDOW_SECS: i64 = 24 * 60 * 60;
+
+/// Delay before the retry that follows attempt number `attempt_count`
+/// (1-based): 1m, 2m, 4m, 8m, 16m, then 30m.
+fn retry_delay_secs(attempt_count: i64) -> i64 {
+    let doublings = (attempt_count - 1).clamp(0, 16) as u32;
+    (RETRY_BASE_SECS << doublings).min(RETRY_CEILING_SECS)
+}
 
 /// Shorter than the 300s timeout used for local LLM calls (`summary/llm_client.rs`)
 /// since this client calls untrusted third-party endpoints and must not let a
@@ -45,6 +55,19 @@ fn attempt_delivery<'a>(
     delivery: WebhookDelivery,
 ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
     Box::pin(async move {
+        // A manual "Retry now" and a scheduled retry can both be in flight for
+        // the same delivery. Whichever runs second sees the row has moved on
+        // (no longer pending, or a higher attempt count) and stands down.
+        match WebhookDeliveriesRepository::get(pool, &delivery.id).await {
+            Ok(Some(current))
+                if current.status == "pending" && current.attempt_count == delivery.attempt_count => {}
+            Ok(_) => return,
+            Err(e) => {
+                error!("Failed to reload webhook delivery {}: {}", delivery.id, e);
+                return;
+            }
+        }
+
         let attempt_count = delivery.attempt_count + 1;
         let timestamp = Utc::now().timestamp();
         let signature = sign_payload(&webhook.secret, timestamp, &delivery.payload);
@@ -143,11 +166,12 @@ async fn schedule_retry_or_fail(
     error_msg: &str,
     retryable: bool,
 ) {
-    let retry_index = (attempt_count - 1) as usize;
+    let delay_secs = retry_delay_secs(attempt_count);
+    let next_retry_at = Utc::now() + ChronoDuration::seconds(delay_secs);
+    let within_window =
+        next_retry_at <= delivery.created_at + ChronoDuration::seconds(RETRY_WINDOW_SECS);
 
-    if retryable && attempt_count < delivery.max_attempts && retry_index < RETRY_SCHEDULE_SECS.len() {
-        let delay_secs = RETRY_SCHEDULE_SECS[retry_index];
-        let next_retry_at = Utc::now() + ChronoDuration::seconds(delay_secs);
+    if retryable && attempt_count < delivery.max_attempts && within_window {
 
         let _ = WebhookDeliveriesRepository::record_attempt(
             pool,
@@ -192,6 +216,34 @@ async fn schedule_retry_or_fail(
         )
         .await;
     }
+}
+
+/// "Retry now": attempts a delivery immediately, whether it is waiting for a
+/// scheduled retry (`pending`) or has given up (`failed`, which resets it to
+/// pending first). Returns false if the delivery already succeeded.
+pub async fn retry_now(pool: &SqlitePool, delivery_id: &str) -> Result<bool, String> {
+    let delivery = WebhookDeliveriesRepository::get(pool, delivery_id)
+        .await
+        .map_err(|e| format!("Failed to load delivery: {}", e))?
+        .ok_or_else(|| "Delivery not found".to_string())?;
+
+    match delivery.status.as_str() {
+        "pending" => {}
+        "failed" => {
+            WebhookDeliveriesRepository::reset_for_manual_retry(pool, delivery_id)
+                .await
+                .map_err(|e| format!("Failed to reset delivery for retry: {}", e))?;
+        }
+        _ => return Ok(false),
+    }
+
+    let webhook = WebhooksRepository::get(pool, &delivery.webhook_id)
+        .await
+        .map_err(|e| format!("Failed to load webhook: {}", e))?
+        .ok_or_else(|| "Webhook for this delivery no longer exists".to_string())?;
+
+    spawn_attempt(pool.clone(), webhook, delivery);
+    Ok(true)
 }
 
 /// Crash-safe resume: at startup, re-schedules any delivery left in `pending`
@@ -403,7 +455,7 @@ mod tests {
 
         spawn_attempt(pool.clone(), webhook, delivery.clone());
 
-        // The retry itself won't fire for another ~60s (RETRY_SCHEDULE_SECS[0]),
+        // The retry itself won't fire for another ~60s (retry_delay_secs(1)),
         // well outside this test's window — just wait for the first attempt to
         // be recorded as a scheduled (still-pending) retry.
         let start = std::time::Instant::now();
@@ -426,6 +478,91 @@ mod tests {
         let next_retry = updated.next_retry_at.expect("a retry should be scheduled");
         let delay = (next_retry - chrono::Utc::now()).num_seconds();
         assert!((45..=65).contains(&delay), "expected ~60s retry delay, got {delay}s");
+    }
+
+    #[test]
+    fn backoff_doubles_to_a_thirty_minute_ceiling() {
+        let delays: Vec<i64> = (1..=8).map(retry_delay_secs).collect();
+        assert_eq!(delays, vec![60, 120, 240, 480, 960, 1800, 1800, 1800]);
+    }
+
+    #[test]
+    fn forty_eight_attempts_fit_inside_the_twenty_four_hour_window() {
+        // Retries follow attempts 1..=47; the 48th attempt must land inside 24 h.
+        let total: i64 = (1..crate::database::repositories::webhook_delivery::MAX_ATTEMPTS)
+            .map(retry_delay_secs)
+            .sum();
+        assert!(total <= RETRY_WINDOW_SECS, "48 attempts take {total}s");
+        assert!(total > RETRY_WINDOW_SECS * 3 / 4, "retries should span most of the day, got {total}s");
+    }
+
+    #[tokio::test]
+    async fn gives_up_once_the_next_retry_would_fall_outside_twenty_four_hours() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        receiver.set_status(503);
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        sqlx::query("UPDATE webhook_deliveries SET created_at = ? WHERE id = ?")
+            .bind(chrono::Utc::now() - chrono::Duration::hours(24))
+            .bind(&delivery.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut aged = WebhookDeliveriesRepository::get(&pool, &delivery.id).await.unwrap().unwrap();
+        aged.attempt_count = 0;
+
+        spawn_attempt(pool.clone(), webhook, aged);
+
+        let updated = wait_for_status(&pool, &delivery.id, "failed", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, 1);
+        assert!(updated.max_attempts > 1, "it had attempts left; the window ended it");
+    }
+
+    #[tokio::test]
+    async fn a_superseded_attempt_stands_down() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        let (webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+
+        // Someone else (a manual retry) already made attempt 1.
+        WebhookDeliveriesRepository::record_attempt(&pool, &delivery.id, "pending", 1, None, None, Some(503), None)
+            .await
+            .unwrap();
+
+        // The stale copy still thinks it's about to make attempt 1.
+        attempt_delivery(&pool, &webhook, delivery.clone()).await;
+
+        assert!(receiver.captured().is_empty());
+        let row = WebhookDeliveriesRepository::get(&pool, &delivery.id).await.unwrap().unwrap();
+        assert_eq!(row.attempt_count, 1);
+    }
+
+    #[tokio::test]
+    async fn retry_now_sends_a_delivery_that_is_waiting_for_its_next_retry() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        let (_webhook, delivery) =
+            create_webhook_and_delivery(&pool, &receiver.url, "metadata_only", r#"{"a":1}"#).await;
+        WebhookDeliveriesRepository::record_attempt(
+            &pool,
+            &delivery.id,
+            "pending",
+            1,
+            Some(chrono::Utc::now() + chrono::Duration::minutes(10)),
+            Some("502"),
+            Some(502),
+            None,
+        )
+        .await
+        .unwrap();
+
+        assert!(retry_now(&pool, &delivery.id).await.unwrap());
+
+        let updated = wait_for_status(&pool, &delivery.id, "success", Duration::from_secs(2)).await;
+        assert_eq!(updated.attempt_count, 2);
     }
 
     #[tokio::test]
