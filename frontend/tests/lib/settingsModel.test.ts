@@ -102,7 +102,7 @@ describe('labels and titles', () => {
     expect(settingsLabel('general')).toBe('General');
     expect(settingsCrumb('general')).toBe('General');
     expect(settingsParentOf('language')).toBe('general');
-    expect(settingsCrumb('language')).toBe('General › Outcome language');
+    expect(settingsCrumb('language')).toBe('General › Language');
   });
 
   test('Process on is a page of Skjald Cloud', () => {

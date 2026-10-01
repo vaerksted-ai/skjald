@@ -220,7 +220,7 @@ export function NotificationCards() {
 }
 
 /**
- * Settings > General: Theme, Outcome language (opens its page), the Announce switch, and on desktop what starts and shows Skjald.
+ * Settings > General: Theme, Language (opens its page: spoken and outcome), the Announce switch, and on desktop what starts and shows Skjald.
  *
  * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
  * - "On this <device>", desktop only: "Show in Dock" / "Show in taskbar".
@@ -319,7 +319,7 @@ export function GeneralPage() {
       <ThemeCard />
 
       <SettingsCard>
-        <ValueRow title="Outcome language" value={summary.language} onPress={() => open('language')} />
+        <ValueRow title="Language" value={summary.language} onPress={() => open('language')} />
         <AnnounceRow />
       </SettingsCard>
       <SettingsNote className="-mt-3 mb-6">Off, Record starts at once and no announcement is shown.</SettingsNote>

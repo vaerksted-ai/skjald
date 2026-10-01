@@ -145,7 +145,7 @@ interface SubPageDef {
 }
 
 const SUB_PAGES: readonly SubPageDef[] = [
-  { key: 'language', parent: 'general', label: 'Outcome language' },
+  { key: 'language', parent: 'general', label: 'Language' },
   { key: 'processOn', parent: 'cloud', label: 'Process on', flag: 'skjaldCloud' },
   { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
   { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
