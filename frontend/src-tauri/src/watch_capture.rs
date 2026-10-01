@@ -345,7 +345,7 @@ async fn import_received<R: Runtime>(app: AppHandle<R>, event: tauri_plugin_watc
                     tokio::time::sleep(Duration::from_secs(5)).await;
                     waited += 1;
                 }
-                match start_import(app.clone(), event.path.clone(), title.clone(), None, None, None, Some(origin.clone())).await {
+                match start_import(app.clone(), event.path.clone(), title.clone(), None, None, None, None, Some(origin.clone())).await {
                     Ok(done) => break done.meeting_id,
                     Err(e) => match delays.next() {
                         Some(delay) => {
