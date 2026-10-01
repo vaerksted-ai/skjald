@@ -134,7 +134,17 @@ targets:
         # below; Simulator builds leave the
         # generator out, and the plugin then reports that there is no on-device model.
         FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Frameworks
-        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -framework llama
+        # libapp.a is named BEFORE -framework llama on purpose. whisper-rs statically links its
+        # own ggml; llama.framework carries another, different one. ld64 binds an undefined
+        # symbol to the first input that defines it, so with the framework first, Whisper's
+        # ggml_backend_alloc_ctx_tensors_from_buft bound to llama's copy, which called back
+        # into Whisper's Metal buffer type with a different struct layout: a null deref in
+        # ggml_backend_metal_device_acq the moment a recording loaded the model. With the
+        # archive first, the executable defines its own ggml and the framework keeps using
+        # its own internally (two-level namespace). Verify after a link change:
+        #   nm -m skjald.app/skjald | grep ggml_backend_alloc_ctx_tensors_from_buft$
+        # must show it defined in the executable, not "from llama".
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION)/libapp.a -framework llama
         EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]: SkjaldLlamaGenerator.swift
       groups: [app]
     dependencies:
