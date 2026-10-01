@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves your iPhone.</string>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves your iPhone.</string>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This application needs access to your microphone to record meeting audio.</string>
     <key>NSScreenCaptureUsageDescription</key>
@@ -22,6 +22,13 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <!-- Background App Refresh: the BGAppRefreshTask that keeps meeting reminders current
+             (tauri-plugin-eventkit BackgroundReminderRefresh.swift; registered in main.mm). -->
+        <string>fetch</string>
+    </array>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>skjald.vaerksted.ai.refresh</string>
     </array>
     <!-- iOS 17+: the recording Live Activity (lock screen / Dynamic Island timer + Stop). -->
     <key>NSSupportsLiveActivities</key>

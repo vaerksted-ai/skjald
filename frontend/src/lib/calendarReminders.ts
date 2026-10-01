@@ -32,6 +32,8 @@ import type { UpcomingCalendarEvent } from '@/services/calendarService';
 import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
 import { webhookService } from '@/services/webhookService';
+import { invoke } from '@tauri-apps/api/core';
+import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
 import { reminderLeadMinutes } from '@/lib/notificationPrefs';
 import {
   OUTCOME_READY_ACTION_TYPES,
@@ -144,7 +146,12 @@ export interface PendingEvent {
   start: Date;
   /** `null` for events with no video link on the invite - the "record the room" case. */
   meetingLink: string | null;
+  /** Which connected calendar the event came from; the native background refresh needs to know. */
+  sources?: EventSource[];
 }
+
+/** Apple Calendar is read natively too; Google and Outlook only through the Rust core. */
+export type EventSource = 'apple' | 'google' | 'microsoft';
 
 /**
  * Works around a real bug in `tauri-plugin-notification` v2.3.3's iOS `Schedule.at` handling
@@ -183,6 +190,7 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
       summary: event.summary,
       start: new Date(event.start),
       meetingLink: event.meeting_link,
+      sources: event.sources,
     }));
 
   return toPendingEvents(await fetchUpcomingEvents(FETCH_LIMIT));
@@ -218,6 +226,10 @@ function reminderId(startMs: number, minutesBefore: number): number {
   return hash >>> 1;
 }
 
+/** The two bodies. The call one has a `{platform}` slot; the native refresh fills it the same way. */
+export const REMINDER_BODY_CALL = '{platform} call. Skjald records the room, not the call audio.';
+export const REMINDER_BODY_ROOM = 'No link on the invite, so record the room from here.';
+
 export interface MeetingReminderContent {
   title: string;
   body: string;
@@ -250,14 +262,14 @@ export function meetingReminderContent(
     const platform = inferMeetingPlatformLabel(meetingLink);
     return {
       title,
-      body: `${platform} call. Skjald records the room, not the call audio.`,
+      body: REMINDER_BODY_CALL.replace('{platform}', platform),
       actionTypeId: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
     };
   }
 
   return {
     title,
-    body: 'No link on the invite, so record the room from here.',
+    body: REMINDER_BODY_ROOM,
     actionTypeId: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
   };
 }
@@ -275,6 +287,8 @@ export interface PlannedReminder extends MeetingReminderContent {
   id: number;
   fireAt: Date;
   meetingLink: string | null;
+  /** Every source that produced this reminder (one meeting on two calendars has two). */
+  sources: EventSource[];
 }
 
 /**
@@ -289,24 +303,101 @@ export function planReminders(
   cap: number = MAX_SCHEDULED_REMINDERS,
 ): PlannedReminder[] {
   const planned: PlannedReminder[] = [];
-  const seen = new Set<number>();
+  const seen = new Map<number, PlannedReminder>();
   for (const event of events) {
     const startMs = event.start.getTime();
     const fireAt = new Date(startMs - leadMinutes * 60_000);
     if (fireAt.getTime() <= now + PAST_TIME_BUFFER_MS) continue;
     if (fireAt.getTime() > now + horizonMs) continue;
     const id = reminderId(startMs, leadMinutes);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    planned.push({
+    const duplicate = seen.get(id);
+    if (duplicate) {
+      for (const source of event.sources ?? []) {
+        if (!duplicate.sources.includes(source)) duplicate.sources.push(source);
+      }
+      continue;
+    }
+    const reminder: PlannedReminder = {
       ...meetingReminderContent(event.summary, leadMinutes, event.meetingLink),
       id,
       fireAt,
       meetingLink: event.meetingLink,
-    });
+      sources: [...(event.sources ?? [])],
+    };
+    seen.set(id, reminder);
+    planned.push(reminder);
   }
   planned.sort((a, b) => a.fireAt.getTime() - b.fireAt.getTime());
   return planned.slice(0, cap);
+}
+
+/**
+ * What the native background refresh (`tauri-plugin-eventkit` BackgroundReminderRefresh.swift,
+ * a `BGAppRefreshTask` with no webview) reads from `UserDefaults` to do what this scheduler does
+ * for the EventKit events: the lead time and on/off, the category ids and copy templates, and
+ * which pending reminder ids came from which source.
+ *
+ * The source split exists because that task can read only EventKit. It may cancel a stale
+ * reminder only if it is EventKit's (`eventKitIds`), and must never cancel one for a Google or
+ * Outlook event (`otherIds`). A reminder that both kinds of source produced (the same meeting on
+ * two calendars) counts as `otherIds`, i.e. it is not cancelled natively. Ids are the notification
+ * ids `planReminders` makes, which the native planner reproduces exactly.
+ */
+export interface ReminderStorePayload {
+  version: 1;
+  enabled: boolean;
+  leadMinutes: number | null;
+  /** Skjald may read the device's calendars (not switched off, permission granted). */
+  appleEnabled: boolean;
+  categoryCall: string;
+  categoryRoom: string;
+  /** Title templates: `{title}` and `{n}` slots. */
+  titleNow: string;
+  titleOne: string;
+  titleMany: string;
+  bodyCall: string;
+  bodyRoom: string;
+  eventKitIds: number[];
+  otherIds: number[];
+}
+
+export function buildReminderStorePayload(input: {
+  leadMinutes: number | null;
+  appleEnabled: boolean;
+  planned: readonly PlannedReminder[];
+}): ReminderStorePayload {
+  const other = new Set<number>();
+  const eventKit = new Set<number>();
+  for (const reminder of input.planned) {
+    // A reminder with no known source is treated as "other": never cancelled natively.
+    if (reminder.sources.some((source) => source !== 'apple') || reminder.sources.length === 0) other.add(reminder.id);
+    else eventKit.add(reminder.id);
+  }
+  return {
+    version: 1,
+    enabled: input.leadMinutes !== null,
+    leadMinutes: input.leadMinutes,
+    appleEnabled: input.appleEnabled,
+    categoryCall: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
+    categoryRoom: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
+    // Derived from the real title function so the copy cannot drift.
+    titleNow: meetingReminderTitle('{title}', 0),
+    titleOne: meetingReminderTitle('{title}', 1).replace(' 1 ', ' {n} '),
+    titleMany: meetingReminderTitle('{title}', 2).replace(' 2 ', ' {n} '),
+    bodyCall: REMINDER_BODY_CALL,
+    bodyRoom: REMINDER_BODY_ROOM,
+    eventKitIds: [...eventKit].sort((a, b) => a - b),
+    otherIds: [...other].sort((a, b) => a - b),
+  };
+}
+
+/** Writes the store for the native refresh and (re)asks iOS for its next run. Best effort. */
+async function writeReminderStore(payload: ReminderStorePayload): Promise<void> {
+  try {
+    await invoke('eventkit_set_reminder_config', { config: payload });
+  } catch (error) {
+    console.warn('[calendarReminders] failed to write the background refresh store:', error);
+  }
 }
 
 let inFlight: Promise<void> | null = null;
@@ -321,12 +412,18 @@ let rerun = false;
  * for events that no longer appear (past, moved, deleted, reminders turned off or a different
  * lead chosen) are canceled. Calls that overlap are folded into one follow-up run.
  *
- * What this cannot do: the events come from the connected Google / Outlook calendars over
- * the network, and iOS gives the app no background refresh here, so the list is only
- * refreshed when the app opens, returns to the front, a calendar is connected or
- * disconnected, or the reminder setting changes. An event added to the calendar while
- * Skjald has not been opened gets no reminder until the next time it is. Apple's own
- * Calendar (EventKit) is not read at all.
+ * Background: this runs in the webview, which only runs while the app does, so the list is
+ * refreshed when the app opens, returns to the front, a calendar is connected or disconnected,
+ * or the reminder setting changes. Between those, a native `BGAppRefreshTask`
+ * (`tauri-plugin-eventkit` BackgroundReminderRefresh.swift) re-plans the *Apple Calendar*
+ * (EventKit) events with a Swift port of `planReminders` whenever iOS grants it a run (no
+ * guarantee; typically a few times a day). It cannot see Google / Outlook, whose OAuth lives in
+ * the Rust core, so an event added there while Skjald is closed is still picked up only on the
+ * next open. Each run writes the store that task reads (`buildReminderStorePayload`).
+ *
+ * This scheduler has the full view of every source, so it cancels any pending reminder that is
+ * no longer wanted, including ones the native task scheduled (same ids, so no duplicates). The
+ * native task, with only the EventKit view, cancels solely EventKit-sourced ones.
  *
  * This app doesn't schedule any other kind of notification today, so every currently
  * `pending()` notification is assumed to belong to this scheduler - if that changes, this
@@ -361,16 +458,19 @@ async function runSchedule(): Promise<void> {
     return;
   }
   const leadMinutes = reminderLeadMinutes(settings.notification_preferences);
+  const appleEnabled = await appleCalendarService.status().then(appleCalendarConnected).catch(() => false);
   if (leadMinutes === null) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
     }
+    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [] }));
     return;
   }
 
   const events = await fetchPendingEvents();
-  const desired = new Map(planReminders(events, leadMinutes, Date.now()).map((r) => [r.id, r]));
+  const planned = planReminders(events, leadMinutes, Date.now());
+  const desired = new Map(planned.map((r) => [r.id, r]));
 
   const alreadyPending = await pending().catch((error) => {
     console.warn('[calendarReminders] failed to read pending notifications:', error);
@@ -398,6 +498,8 @@ async function runSchedule(): Promise<void> {
       extra: { meetingLink: reminder.meetingLink ?? '' },
     });
   }
+
+  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned }));
 }
 
 /** Fired by the calendar services after a calendar is connected or disconnected. */

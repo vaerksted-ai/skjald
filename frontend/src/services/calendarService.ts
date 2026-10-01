@@ -22,6 +22,8 @@ export interface UpcomingCalendarEvent {
   location: string | null;
   /** Other attendees' names (the user excluded). */
   attendees: string[];
+  /** Set when sources are merged (`calendarEvents.ts`); the reminder scheduler uses it. */
+  sources?: ('apple' | 'google' | 'microsoft')[];
 }
 
 /** Tells the reminder scheduler (`lib/calendarReminders.ts`) the set of calendars changed. */

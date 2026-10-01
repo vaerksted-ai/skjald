@@ -62,6 +62,32 @@ Denies the request_access command without any pre-configured scope.
 <tr>
 <td>
 
+`eventkit:allow-set-reminder-config`
+
+</td>
+<td>
+
+Enables the set_reminder_config command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`eventkit:deny-set-reminder-config`
+
+</td>
+<td>
+
+Denies the set_reminder_config command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `eventkit:allow-status`
 
 </td>

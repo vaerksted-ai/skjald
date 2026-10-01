@@ -20,8 +20,13 @@ export function mergeDuplicateEvents(events: readonly UpcomingCalendarEvent[]): 
     const key = sameMeeting(event);
     const kept = byMeeting.get(key);
     if (!kept) {
-      byMeeting.set(key, { ...event, attendees: [...event.attendees] });
+      byMeeting.set(key, { ...event, attendees: [...event.attendees], ...(event.sources ? { sources: [...event.sources] } : {}) });
       continue;
+    }
+    // Remember every source that listed it: the reminder store needs to know a meeting is also
+    // on Google/Outlook (calendarReminders.ts, `buildReminderStorePayload`).
+    for (const source of event.sources ?? []) {
+      if (!kept.sources?.includes(source)) kept.sources = [...(kept.sources ?? []), source];
     }
     kept.calendar_link ??= event.calendar_link;
     kept.meeting_link ??= event.meeting_link;
@@ -49,6 +54,9 @@ export async function fetchUpcomingEvents(limit: number): Promise<UpcomingCalend
     calendarService.getUpcomingEvents(limit),
     microsoftCalendarService.getUpcomingEvents(limit),
   ]);
-  const all = settled.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
+  const sources = ['apple', 'google', 'microsoft'] as const;
+  const all = settled.flatMap((r, i) =>
+    r.status === 'fulfilled' && Array.isArray(r.value) ? r.value.map((e) => ({ ...e, sources: [sources[i]] })) : []
+  );
   return mergeDuplicateEvents(all).sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }

@@ -139,3 +139,25 @@ pub async fn eventkit_upcoming_events<R: Runtime>(app: AppHandle<R>, limit: Opti
         Ok(Vec::new())
     }
 }
+
+/// Hands the iOS background reminder refresh (`BGAppRefreshTask`, no webview) what it needs: the
+/// lead time, on/off, the category ids and copy, and which pending reminder ids came from which
+/// source. The webview calls it every time it (re)schedules reminders (`lib/calendarReminders.ts`).
+/// Also asks iOS for the next background run. A no-op off iOS.
+#[tauri::command]
+pub async fn eventkit_set_reminder_config<R: Runtime>(app: AppHandle<R>, config: Value) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_eventkit::EventKitExt;
+        let json = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || app.eventkit().set_reminder_config(json))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (app, config);
+        Ok(())
+    }
+}

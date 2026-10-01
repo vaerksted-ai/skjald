@@ -392,8 +392,28 @@ extending it:
   **Apple Calendar is read through EventKit** (`plugins/tauri-plugin-eventkit`, `src/eventkit.rs`,
   `services/appleCalendarService.ts`): read-only, iOS and macOS, no sign-in, every calendar on the device (the Mac side is `src/eventkit_mac.rs`, objc2-event-kit, plus the `personal-information.calendars` entitlement; it feeds the desktop reminder poller too),
   alongside Google and Outlook (`services/calendarEvents.ts` merges all three). The permission is
-  iOS's; "Turn off" only stops Skjald reading. There is no background refresh, so an event added while
-  the app is closed is picked up only at the next open. Writing outcomes back into events is not built. Mac: banner with Record / Not now, template menu-bar icon
+  iOS's; "Turn off" only stops Skjald reading. **Background refresh (iOS, narrows the gap, does not
+  close it):** a native `BGAppRefreshTask` (`skjald.vaerksted.ai.refresh`,
+  `tauri-plugin-eventkit/ios/Sources/BackgroundReminderRefresh.swift`) runs with no webview, reads
+  the next 14 days of EventKit via the shared `EventKitReader`, plans with `ReminderPlanner.swift`
+  (a Swift port of `planReminders`: same ids, copy, 48 h horizon, cap 60, limit 20) and adds or
+  cancels `UNUserNotificationCenter` requests under the same bare-id identifiers as the webview
+  scheduler, so they never duplicate. It asks for a run >= 2 h out from itself, when the webview
+  writes the store (`eventkit_set_reminder_config`, payload `buildReminderStorePayload`) and on
+  entering background. **iOS decides if and when it runs** (a few times a day at best; not with Low
+  Power Mode, Background App Refresh off, or after a force-quit) and `EKEventStoreChanged` does not
+  wake a suspended app, so an event added while closed may still wait for the next open. It cannot
+  see Google/Outlook (OAuth lives in the Rust core): the webview store tags ids `eventKitIds` /
+  `otherIds`, and the native task cancels only ids it scheduled or that are EventKit-only, never
+  `otherIds`; the webview scheduler, which sees every source, cancels any stale one. Registration
+  is in `gen/apple/Sources/skjald/main.mm` before `ffi::start_app()` (**10th LOCAL MODIFICATION**,
+  lost if `tauri ios init` regenerates it; the class is found by name like
+  `SkjaldLiveActivityController`); Info.plist has `UIBackgroundModes: fetch` and
+  `BGTaskSchedulerPermittedIdentifiers`. Test the planner with
+  `frontend/scripts/test-reminder-planner.sh`. **Unverified on a device**; to trigger a run, pause the
+  app in Xcode's debugger and run `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
+  _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.refresh"]`; the last result is in
+  `UserDefaults` key `skjald.reminders.lastRefresh`. Writing outcomes back into events is not built. Mac: banner with Record / Not now, template menu-bar icon
   (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
   items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
   pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not

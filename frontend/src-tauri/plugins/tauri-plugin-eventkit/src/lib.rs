@@ -7,6 +7,9 @@
 //! - `request_access`: raises the system prompt once (iOS 17's full access, or the legacy
 //!   request before it) and answers the new status. Blocks until the person answers.
 //! - `events`: upcoming timed events from every calendar on the device, soonest first.
+//! - `set_reminder_config`: stores the reminder settings for the native background refresh
+//!   (`BackgroundReminderRefresh.swift`, a `BGAppRefreshTask` that runs without the webview) and
+//!   asks iOS for its next run.
 //!
 //! Skjald only ever reads: it never creates, changes or deletes an event.
 
@@ -59,6 +62,18 @@ struct EventsArgs {
     limit: u32,
 }
 
+#[derive(Serialize)]
+struct ReminderConfigArgs {
+    /// The webview's reminder store payload as JSON text, kept verbatim in `UserDefaults`.
+    json: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Acknowledged {
+    #[allow(dead_code)]
+    ok: bool,
+}
+
 impl<R: Runtime> EventKit<R> {
     pub fn status(&self) -> Result<Status, PluginInvokeError> {
         self.0.run_mobile_plugin::<Status>("status", ())
@@ -70,6 +85,10 @@ impl<R: Runtime> EventKit<R> {
 
     pub fn events(&self, from_ms: i64, to_ms: i64, limit: u32) -> Result<Events, PluginInvokeError> {
         self.0.run_mobile_plugin::<Events>("events", EventsArgs { from_ms, to_ms, limit })
+    }
+
+    pub fn set_reminder_config(&self, json: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Acknowledged>("setReminderConfig", ReminderConfigArgs { json }).map(|_| ())
     }
 }
 
