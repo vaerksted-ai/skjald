@@ -150,7 +150,9 @@ unsafe fn describe_calendar(calendar: &EKCalendar) -> MacCalendar {
 /// (`overrides`: the person's explicit choices, see `eventkit::calendar_included`) starting in
 /// `[from_ms, to_ms]`, soonest first.
 pub fn events(from_ms: i64, to_ms: i64, limit: usize, overrides: &HashMap<String, bool>) -> Vec<MacEvent> {
-    if status() != "authorized" {
+    let state = status();
+    if state != "authorized" {
+        log::info!("eventkit(mac): not reading events, access is '{}'", state);
         return Vec::new();
     }
     let store = unsafe { EKEventStore::new() };
@@ -164,13 +166,16 @@ pub fn events(from_ms: i64, to_ms: i64, limit: usize, overrides: &HashMap<String
         .collect();
     // `None` would mean every calendar, so "none selected" must not reach the predicate.
     if chosen.is_empty() {
+        log::info!("eventkit(mac): no calendars count (all excluded or none on this Mac)");
         return Vec::new();
     }
+    log::info!("eventkit(mac): reading {} calendar(s)", chosen.len());
     let chosen = NSArray::from_retained_slice(&chosen);
     let found = unsafe {
         let predicate = store.predicateForEventsWithStartDate_endDate_calendars(&start, &end, Some(&chosen));
         store.eventsMatchingPredicate(&predicate)
     };
+    log::info!("eventkit(mac): {} event(s) in the window before filtering", found.len());
     let mut keyed: Vec<(f64, MacEvent)> = found
         .iter()
         .filter(|event| unsafe {
