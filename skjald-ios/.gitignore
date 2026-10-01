@@ -4,3 +4,4 @@ Sources/Generated/
 *.xcodeproj/
 build/
 DerivedData/
+Frameworks/

@@ -1,56 +1,11 @@
 use crate::summary::llm_client::{generate_summary, LLMProvider};
 use crate::summary::templates::Template;
-use once_cell::sync::Lazy;
-use regex::Regex;
 use reqwest::Client;
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
+pub use skjald_core::llm::text::{clean_llm_markdown_detailed, contains_reasoning_marker, language_name_from_code, rough_token_count, CleanedLlmMarkdown};
 
-static THINK_ENVELOPE_REGEX: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?is)<think(?:ing)?(?:\s+[^>]*)?>.*?</think(?:ing)?\s*>").unwrap()
-});
-static THINK_MARKER_REGEX: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"(?is)</?think(?:ing)?(?:\s+[^>]*)?>").unwrap());
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CleanedLlmMarkdown {
-    pub markdown: String,
-    pub reasoning_stripped: bool,
-}
-
-pub fn clean_llm_markdown_detailed(raw: &str) -> CleanedLlmMarkdown {
-    let visible = THINK_ENVELOPE_REGEX.replace_all(raw, "");
-    let reasoning_stripped = visible.as_ref() != raw;
-    let trimmed = visible.trim();
-    const PREFIXES: &[&str] = &["```markdown\n", "```\n", "```markdown\r\n", "```\r\n"];
-    const SUFFIX: &str = "```";
-    let markdown = PREFIXES
-        .iter()
-        .find_map(|prefix| {
-            (trimmed.starts_with(prefix) && trimmed.ends_with(SUFFIX))
-                .then(|| trimmed[prefix.len()..trimmed.len() - SUFFIX.len()].trim())
-        })
-        .unwrap_or(trimmed)
-        .to_string();
-
-    if THINK_MARKER_REGEX.is_match(&markdown) {
-        warn!(
-            raw_len = raw.len(),
-            sanitized_len = markdown.len(),
-            "LLM output contains an unterminated reasoning marker"
-        );
-    }
-
-    CleanedLlmMarkdown {
-        markdown,
-        reasoning_stripped,
-    }
-}
-
-pub(crate) fn contains_reasoning_marker(markdown: &str) -> bool {
-    THINK_MARKER_REGEX.is_match(markdown)
-}
 
 pub fn require_visible_markdown(stage: &str, cleaned: &CleanedLlmMarkdown) -> Result<(), String> {
     if contains_reasoning_marker(&cleaned.markdown) {
@@ -155,53 +110,6 @@ fn english_markdown_after_normalization_result(
     }
 }
 
-/// Maps a BCP-47 tag to the English language name used inside LLM prompts.
-///
-/// LLMs respond far more reliably to "in Spanish" than to "in es". Regional
-/// tags (`pt-BR`, `en_GB`) are normalised to their base language; Chinese
-/// variants are disambiguated. Unknown codes return None so the caller falls
-/// back to English rather than injecting a literal ISO code into the prompt.
-pub(crate) fn language_name_from_code(code: &str) -> Option<&'static str> {
-    let normalised = code.to_ascii_lowercase().replace('_', "-");
-    let lookup: &str = match normalised.as_str() {
-        "zh-cn" => "zh",
-        "zh-tw" => return Some("Traditional Chinese"),
-        other => other.split('-').next().unwrap_or(other),
-    };
-    match lookup {
-        "en" => Some("English"),
-        "zh" => Some("Chinese"),
-        "de" => Some("German"),
-        "es" => Some("Spanish"),
-        "ru" => Some("Russian"),
-        "ko" => Some("Korean"),
-        "fr" => Some("French"),
-        "ja" => Some("Japanese"),
-        "pt" => Some("Portuguese"),
-        "it" => Some("Italian"),
-        "nl" => Some("Dutch"),
-        "pl" => Some("Polish"),
-        "ar" => Some("Arabic"),
-        "hi" => Some("Hindi"),
-        "ta" => Some("Tamil"),
-        "tr" => Some("Turkish"),
-        "vi" => Some("Vietnamese"),
-        "th" => Some("Thai"),
-        "id" => Some("Indonesian"),
-        "sv" => Some("Swedish"),
-        "cs" => Some("Czech"),
-        "da" => Some("Danish"),
-        "fi" => Some("Finnish"),
-        "el" => Some("Greek"),
-        "he" => Some("Hebrew"),
-        "hu" => Some("Hungarian"),
-        "no" => Some("Norwegian"),
-        "ro" => Some("Romanian"),
-        "uk" => Some("Ukrainian"),
-        _ => None,
-    }
-}
-
 fn translation_system_prompt(target_language: &str) -> String {
     format!(
         r#"You are a precise translator. Translate the provided Markdown document into {target_language} while preserving structure exactly.
@@ -252,11 +160,6 @@ fn build_final_report_system_prompt(
     )
 }
 
-/// Rough token count estimation using character count
-pub fn rough_token_count(s: &str) -> usize {
-    let char_count = s.chars().count();
-    (char_count as f64 * 0.35).ceil() as usize
-}
 
 /// Chunks text into overlapping segments based on token count
 /// Uses character-based chunking for proper Unicode support

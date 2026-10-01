@@ -16,7 +16,9 @@ pub mod timeline;
 // module here (submodules are fine), so workstreams do not edit the same lines of this file.
 pub mod ask;
 pub mod importing;
+pub mod llm;
 pub mod onboarding;
+pub mod outcome;
 pub mod recording;
 pub mod sessions;
 pub mod settings;

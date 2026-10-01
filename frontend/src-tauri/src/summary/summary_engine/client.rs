@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use once_cell::sync::Lazy;
-use serde::{Deserialize, Serialize};
 use std::sync::RwLock;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -20,32 +19,8 @@ use super::sidecar::SidecarManager;
 // Request/Response Types
 // ============================================================================
 
-#[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Request {
-    Generate {
-        prompt: String,
-        max_tokens: Option<i32>,
-        context_size: Option<u32>,
-        model_path: Option<String>,
-        // Sampling parameters
-        temperature: Option<f32>,
-        top_k: Option<i32>,
-        top_p: Option<f32>,
-        presence_penalty: Option<f32>,
-        frequency_penalty: Option<f32>,
-        repeat_penalty: Option<f32>,
-        penalty_last_n: Option<i32>,
-        stop_tokens: Option<Vec<String>>,
-    },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum Response {
-    Response { text: String, error: Option<String> },
-    Error { message: String },
-}
+// Shared with the native app: the sidecar protocol lives in skjald-core.
+use skjald_core::llm::builtin::{Request, Response};
 
 // ============================================================================
 // Global Sidecar Manager

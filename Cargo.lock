@@ -6415,7 +6415,11 @@ dependencies = [
  "anyhow",
  "chrono",
  "hex",
+ "log",
+ "once_cell",
  "rand 0.8.6",
+ "regex",
+ "reqwest 0.11.27",
  "serde",
  "serde_json",
  "sqlx",
@@ -6423,6 +6427,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
+ "tracing",
  "uuid",
 ]
 
