@@ -253,9 +253,9 @@ describe('first run progress and copy fixes', () => {
     expect(welcomeProgress('notifications').step).toBe(4);
   });
 
-  test('uploads and the only permission are said as designed', () => {
+  test('uploads and the microphone permission are said as designed', () => {
     expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
-    expect(welcomeCopy('iphone').microphone.body).toStartWith('That is the only permission it asks for. ');
+    expect(welcomeCopy('iphone').microphone.body).toStartWith('That is the one permission Skjald needs to record. ');
   });
 
   test('the calendar step offers only Google and Outlook', () => {

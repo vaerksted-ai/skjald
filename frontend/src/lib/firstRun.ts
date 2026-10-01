@@ -100,7 +100,7 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
     next: 'Continue',
     microphone: {
       title: 'Skjald needs the microphone.',
-      body: `That is the only permission it asks for. Audio is transcribed on this ${word} and never leaves it unless you turn on Skjald Cloud.`,
+      body: `That is the one permission Skjald needs to record. Audio is transcribed on this ${word} and never leaves it unless you turn on Skjald Cloud.`,
       points: [
         { n: '01', text: 'Microphone, only while recording' },
         { n: '02', text: 'No account, no upload' },

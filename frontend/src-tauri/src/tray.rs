@@ -538,6 +538,8 @@ pub async fn set_menu_bar_icon(_enabled: bool) -> Result<(), String> {
 
 #[cfg(not(target_os = "ios"))]
 pub(crate) use desktop::focus_main_window;
+#[cfg(not(target_os = "ios"))]
+pub(crate) use desktop::menu_bar_icon_enabled;
 
 #[cfg(target_os = "ios")]
 pub fn create_tray<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> tauri::Result<()> {

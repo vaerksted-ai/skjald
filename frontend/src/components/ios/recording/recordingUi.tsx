@@ -1,5 +1,6 @@
 'use client';
 
+import { minuteAnnouncement, spokenDuration } from '@/lib/spokenDuration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignLeft, Pause, Play } from 'lucide-react';
 import { ghostClock, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
@@ -287,13 +288,17 @@ export function RecordingFace({
       >
         <div
           role="timer"
-          aria-label={`Recorded ${clock}`}
+          aria-label={`Recorded ${spokenDuration(seconds)}`}
           className={`relative font-mono leading-none tracking-[-0.05em] tabular-nums ${
             phone ? 'text-[88px]' : 'text-[132px]'
           }`}
         >
           <span aria-hidden className="pointer-events-none absolute inset-0 opacity-10">
             {ghostClock(clock)}
+          </span>
+          {/* Announced once a minute, not every second. */}
+          <span aria-live="polite" className="sr-only">
+            {paused ? '' : minuteAnnouncement(seconds)}
           </span>
           <span
             className={`relative ${

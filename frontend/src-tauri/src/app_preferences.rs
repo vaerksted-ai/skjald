@@ -120,6 +120,11 @@ pub async fn set_app_preferences<R: Runtime>(
 /// persisting it), so the toggle in Settings takes effect without requiring a restart.
 #[tauri::command]
 pub async fn set_show_in_dock<R: Runtime>(app: AppHandle<R>, show: bool) -> Result<(), String> {
+    // Never hide both the Dock icon and the menu bar icon: the app would have no way back in.
+    #[cfg(not(target_os = "ios"))]
+    if !show && !crate::tray::menu_bar_icon_enabled(&app) {
+        return Err("Turn on the menu bar icon first, so Skjald stays reachable.".into());
+    }
     let mut prefs = load_app_preferences(&app);
     prefs.show_in_dock = show;
     save_app_preferences(&app, &prefs).map_err(|e| e.to_string())?;
