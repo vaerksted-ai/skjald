@@ -47,6 +47,18 @@ pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'st
     }
 }
 
+/// iPhone and iPad: Whisper in a quantized size that fits next to the outcome model within the
+/// app's memory ceiling. RAM is in MiB because devices report less than their marketed size
+/// (a "6 GB" iPhone has about 5.6 GiB), the same thresholds as `recommend_ios_summary_model`.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn recommend_ios_transcript_engine(ram_mib: u64) -> (&'static str, &'static str) {
+    if ram_mib >= 5 * 1024 {
+        ("localWhisper", "large-v3-turbo-q5_0") // 6 GB and up
+    } else {
+        ("localWhisper", "small-q5_1") // 3-4 GB devices
+    }
+}
+
 /// Recommends a transcript engine (provider, model) for the system this binary is running on.
 ///
 /// GPU availability comes from `whisper_gpu_usable`, which is the same decision the Whisper
@@ -54,13 +66,19 @@ pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'st
 /// hardware. The build alone is not enough: every macOS build is a Metal build, but an Intel
 /// Mac has no GPU Whisper can use and runs large-v3-turbo at ~35 s per chunk.
 ///
-/// iOS is Metal-accelerated like macOS, so Whisper runs fine there - but Parakeet is the
-/// better default on-device: it's a fraction of the download size and faster on battery,
-/// which matters more on a phone than the accuracy edge Whisper large-v3-turbo offers.
-/// Whisper large-v3-turbo remains available as an advanced choice on iOS.
+/// iOS is Metal-accelerated like macOS and gets Whisper, not Parakeet: Parakeet ignores the
+/// language setting and its Danish is weak, while Whisper honours it (see
+/// `recommend_ios_transcript_engine` for the size by device RAM).
 pub fn recommend_transcript_engine_for_current_system() -> (&'static str, &'static str) {
-    if cfg!(target_os = "ios") {
-        return ("parakeet", DEFAULT_PARAKEET_MODEL);
+    #[cfg(target_os = "ios")]
+    {
+        let ram_mib = {
+            use sysinfo::System;
+            let mut sys = System::new();
+            sys.refresh_memory();
+            sys.total_memory() / (1024 * 1024)
+        };
+        return recommend_ios_transcript_engine(ram_mib);
     }
 
     recommend_transcript_engine(crate::whisper_engine::whisper_gpu_usable())
@@ -76,6 +94,13 @@ mod tests {
             recommend_transcript_engine(true),
             ("localWhisper", DEFAULT_WHISPER_MODEL)
         );
+    }
+
+    #[test]
+    fn iphones_get_whisper_sized_by_ram() {
+        assert_eq!(recommend_ios_transcript_engine(3800), ("localWhisper", "small-q5_1"));
+        assert_eq!(recommend_ios_transcript_engine(5700), ("localWhisper", "large-v3-turbo-q5_0"));
+        assert_eq!(recommend_ios_transcript_engine(7800), ("localWhisper", "large-v3-turbo-q5_0"));
     }
 
     #[test]

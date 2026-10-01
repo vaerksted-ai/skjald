@@ -207,6 +207,20 @@ export const ENGINE_OPTIONS: readonly EngineOption[] = [
   },
   {
     provider: 'localWhisper',
+    model: 'large-v3-turbo-q5_0',
+    name: 'Whisper large-v3-turbo (compact)',
+    description: 'Near the full model\'s accuracy in a third of the size. Reads Danish and other languages well.',
+    sizeMb: 547,
+  },
+  {
+    provider: 'localWhisper',
+    model: 'small-q5_1',
+    name: 'Whisper small (compact)',
+    description: 'The smallest Whisper worth using; for phones with less memory.',
+    sizeMb: 181,
+  },
+  {
+    provider: 'localWhisper',
     model: 'large-v3',
     name: 'Whisper large-v3',
     description: 'Full precision, highest possible accuracy. Slower and larger than the default.',
