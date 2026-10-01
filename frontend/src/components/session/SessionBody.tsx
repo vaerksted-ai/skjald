@@ -3,6 +3,7 @@
 import React from 'react';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
 import type { SessionView } from '@/services/sessionService';
+import { ReprocessDialog } from './ReprocessDialog';
 import { EditLineDialog } from './EditLineDialog';
 import { editTargetFor } from './lineCorrection';
 import { NotesTab } from './NotesTab';
@@ -55,6 +56,13 @@ export function SessionOverlays({ screen, session }: { screen: Screen; session: 
         destinations={screen.destinations.map((d) => ({ name: d.name, autoTag: d.auto_tag }))}
         onPick={screen.pickTag}
         onClose={() => screen.setTagOpen(false)}
+      />
+      <ReprocessDialog
+        open={screen.reprocessOpen}
+        initialLanguage={screen.reprocessLanguage}
+        canChooseLanguage={screen.canChooseReprocessLanguage}
+        onCancel={() => screen.setReprocessOpen(false)}
+        onStart={screen.startReprocess}
       />
       <EditLineDialog
         meetingId={session.id}

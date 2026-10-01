@@ -63,6 +63,7 @@ export function useSessionScreen({
   const [renaming, setRenaming] = useState(false);
   /** Transcribing the recording again, before the outcome is written again. */
   const [reprocessing, setReprocessing] = useState<string | null>(null);
+  const [reprocessOpen, setReprocessOpen] = useState(false);
   const { selectedLanguage, transcriptModelConfig } = useConfig();
 
   const load = useCallback(async () => {
@@ -104,18 +105,21 @@ export function useSessionScreen({
     refreshHome();
   }, [meetingId, load, refreshHome]);
 
-  /**
-   * Transcribes the whole recording again, then writes the outcome again. Asks first: the new
-   * transcript replaces the lines, so corrections and speaker names are lost.
-   */
-  const reprocess = async () => {
+  /** Opens the "Transcribe again" sheet: the language to listen for, then go. */
+  const reprocess = () => {
     if (!session?.audioPath || !session.folderPath || reprocessing) return;
-    const ok = await confirmAction(
-      'Transcribe the recording again and write it up again? The transcript is replaced, so corrections and speaker names are lost.',
-      { title: 'Transcribe again', okLabel: 'Transcribe again' },
-    );
-    if (!ok) return;
-    const language = transcriptModelConfig.provider === 'parakeet' || selectedLanguage === 'auto' ? null : selectedLanguage;
+    setReprocessOpen(true);
+  };
+
+  /**
+   * Transcribes the whole recording again in `chosen` (a language code, or auto), then writes the
+   * outcome again. The new transcript replaces the lines, so corrections and speaker names are lost;
+   * the sheet says so. The choice is for this run only.
+   */
+  const startReprocess = async (chosen: string) => {
+    setReprocessOpen(false);
+    if (!session?.audioPath || !session.folderPath || reprocessing) return;
+    const language = transcriptModelConfig.provider === 'parakeet' || chosen === 'auto' ? null : chosen;
     const toastId = `reprocess-${meetingId}`;
     const show = (text: string) => {
       setReprocessing(text);
@@ -303,6 +307,11 @@ export function useSessionScreen({
     writeOutcome,
     reprocess,
     reprocessing,
+    reprocessOpen,
+    setReprocessOpen,
+    startReprocess,
+    reprocessLanguage: selectedLanguage,
+    canChooseReprocessLanguage: transcriptModelConfig.provider !== 'parakeet',
     jumpTo,
     openCitation,
     pickTag,
