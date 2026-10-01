@@ -13,6 +13,11 @@ pub async fn api_get_audit_trail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::SqlitePool;
+
+    fn ts(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+        chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Utc))
+    }
     use crate::database::repositories::recording_extras::{
         ConsentParticipant, ConsentRecord, RecordingExtras, RecordingExtrasRepository, TypedNote,
     };

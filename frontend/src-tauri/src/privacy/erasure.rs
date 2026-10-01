@@ -71,6 +71,8 @@ pub async fn api_list_erasure_receipts(state: tauri::State<'_, crate::state::App
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sqlx::SqlitePool;
+    use std::path::{Path, PathBuf};
     use crate::database::repositories::recording_extras::{
         ConsentParticipant, ConsentRecord, RecordingExtras, RecordingExtrasRepository, TypedNote,
     };
