@@ -15,6 +15,8 @@ SLICE="${2:-device}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
+# Honour CARGO_TARGET_DIR (parallel worktrees share one build folder); default is <repo>/target.
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
 case "$SLICE" in
   device) TRIPLE=aarch64-apple-ios ;;
@@ -31,11 +33,11 @@ cd "$ROOT"
 IPHONEOS_DEPLOYMENT_TARGET=16.4 cargo build -p skjald-ffi --lib --target "$TRIPLE" ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"}
 
 mkdir -p "$HERE/Core/$SLICE" "$HERE/Core/include" "$HERE/Sources/Generated"
-cp "$ROOT/target/$TRIPLE/$PROFILE/libskjald_ffi.a" "$HERE/Core/$SLICE/libskjald_ffi.a"
+cp "$TARGET_DIR/$TRIPLE/$PROFILE/libskjald_ffi.a" "$HERE/Core/$SLICE/libskjald_ffi.a"
 
 # Bindings are generated from the host build of the same crate (the iOS static lib cannot be loaded).
 cargo build -p skjald-ffi --lib
-HOST_LIB="$ROOT/target/debug/libskjald_ffi.dylib"
+HOST_LIB="$TARGET_DIR/debug/libskjald_ffi.dylib"
 GEN="$(mktemp -d)"
 trap 'rm -rf "$GEN"' EXIT
 cargo run -q -p skjald-ffi --bin uniffi-bindgen -- generate --library "$HOST_LIB" --language swift --out-dir "$GEN"

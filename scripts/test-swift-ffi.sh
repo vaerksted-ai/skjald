@@ -8,15 +8,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 cd "$ROOT"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
 cargo build -p skjald-ffi
-LIB="$ROOT/target/debug/libskjald_ffi.dylib"
+LIB="$TARGET_DIR/debug/libskjald_ffi.dylib"
 cargo run -q -p skjald-ffi --bin uniffi-bindgen -- generate \
     --library "$LIB" --language swift --out-dir "$OUT"
 cp "$OUT/skjald_ffiFFI.modulemap" "$OUT/module.modulemap"
 
-swiftc -swift-version 5 -I "$OUT" -L "$ROOT/target/debug" -lskjald_ffi \
-    -Xlinker -rpath -Xlinker "$ROOT/target/debug" \
+swiftc -swift-version 5 -I "$OUT" -L "$TARGET_DIR/debug" -lskjald_ffi \
+    -Xlinker -rpath -Xlinker "$TARGET_DIR/debug" \
     skjald-ffi/harness/main.swift "$OUT/skjald_ffi.swift" -o "$OUT/harness"
 
 DB="$OUT/test.sqlite"
