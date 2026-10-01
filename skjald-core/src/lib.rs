@@ -6,6 +6,7 @@
 pub mod audio_files;
 pub mod custom_openai;
 pub mod database;
+pub mod home;
 pub mod host;
 pub mod markers;
 pub mod partial;

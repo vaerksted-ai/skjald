@@ -20,6 +20,11 @@ do {
     } catch {
         print("unknown id -> \(error)")
     }
+    // home: word search over transcript lines
+    let hits = try await core.searchMoments(query: "BUDGET")
+    print("search: \(hits.count)")
+    for h in hits { print("hit \(h.meetingId) \(h.lineId) \(h.text)") }
+    print("search empty: \(try await core.searchMoments(query: "  ").count)")
 } catch {
     print("failed: \(error)")
     exit(1)

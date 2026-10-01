@@ -29,10 +29,15 @@ sqlite3 "$DB" "INSERT INTO meetings (id,title,created_at,updated_at,started_at,e
   ('m1','Budget review','2026-09-30T09:00:00Z','2026-09-30T10:00:00Z','2026-09-30T09:00:00Z','2026-09-30T09:48:00Z','recording'),
   ('m2','Standup','2026-10-01T08:00:00Z','2026-10-01T08:15:00Z','2026-10-01T08:00:00Z','2026-10-01T08:15:00Z','import');"
 
+sqlite3 "$DB" "INSERT INTO transcripts (id,meeting_id,transcript,timestamp,audio_start_time) VALUES ('l1','m1','The budget is approved','t',12);"
+
 echo "== two sessions"
 "$OUT/harness" "$DB" | tee "$OUT/two.txt"
 grep -q "^sessions: 2$" "$OUT/two.txt"
 grep -q "^- m2 | Standup .*duration=900.0 | status=imported$" "$OUT/two.txt"   # newest first
 grep -q "^- m1 | Budget review .*duration=2880.0 | status=none$" "$OUT/two.txt"
 grep -q "Session not found" "$OUT/two.txt"
+grep -q "^search: 1$" "$OUT/two.txt"
+grep -q "^hit m1 l1 The budget is approved$" "$OUT/two.txt"
+grep -q "^search empty: 0$" "$OUT/two.txt"
 echo "OK"
