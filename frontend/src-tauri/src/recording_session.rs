@@ -262,6 +262,28 @@ pub mod stop_pending {
     }
 }
 
+/// What the last Stop reported (folder, name, platform, times): the `recording-stopped` payload.
+/// A suspended webview misses that event, and without the folder it decides there is nothing
+/// to save, so the take is never written to the library. It collects this with the pending stop.
+pub mod stopped_info {
+    use std::sync::Mutex;
+
+    static LAST: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+
+    pub fn set(info: serde_json::Value) {
+        *LAST.lock().unwrap_or_else(|p| p.into_inner()) = Some(info);
+    }
+    pub fn take() -> Option<serde_json::Value> {
+        LAST.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+}
+
+/// The `recording-stopped` payload of the last Stop, once; clears it.
+#[tauri::command]
+pub fn recording_session_take_stopped_info() -> Option<serde_json::Value> {
+    stopped_info::take()
+}
+
 /// True once if a core-side Stop still needs its post-stop save; clears it.
 #[tauri::command]
 pub fn recording_session_take_pending_stop() -> bool {

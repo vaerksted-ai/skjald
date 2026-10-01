@@ -75,6 +75,7 @@ pub mod openrouter;
 pub mod local_api;
 pub mod meeting_markdown;
 pub mod parakeet_engine;
+pub mod hviske_engine;
 pub mod state;
 pub mod summary;
 #[cfg(test)]
@@ -1126,6 +1127,8 @@ pub fn run() {
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
+            hviske_engine::hviske_status,
+            hviske_engine::set_use_hviske,
             voice_privacy::get_remember_voices,
             voice_privacy::set_remember_voices,
             voice_privacy::forget_voice_prints,
@@ -1140,6 +1143,7 @@ pub fn run() {
             recording_session::recording_session_reactivate_audio,
             recording_session::recording_session_take_pending_actions,
             recording_session::recording_session_take_pending_stop,
+            recording_session::recording_session_take_stopped_info,
             recording_session::recording_session_peek_pending_stop,
             watch_capture::watch_status,
             watch_capture::get_watch_settings,

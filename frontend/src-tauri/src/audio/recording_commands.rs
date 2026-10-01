@@ -1303,18 +1303,18 @@ pub async fn stop_recording<R: Runtime>(
 
     // Emit final stop event with folder_path, meeting_name, platform, and the
     // real recording start/end times for frontend to save
-    app.emit(
-        "recording-stopped",
-        serde_json::json!({
-            "message": "Recording stopped - frontend will save after all transcripts received",
-            "folder_path": folder_path_str,
-            "meeting_name": meeting_name_str,
-            "platform": platform,
-            "started_at": started_at,
-            "ended_at": ended_at
-        }),
-    )
-    .map_err(|e| e.to_string())?;
+    let stopped_payload = serde_json::json!({
+        "message": "Recording stopped - frontend will save after all transcripts received",
+        "folder_path": folder_path_str,
+        "meeting_name": meeting_name_str,
+        "platform": platform,
+        "started_at": started_at,
+        "ended_at": ended_at
+    });
+    // Kept for a webview that was suspended and missed the event (see `stopped_info`).
+    crate::recording_session::stopped_info::set(stopped_payload.clone());
+    app.emit("recording-stopped", stopped_payload)
+        .map_err(|e| e.to_string())?;
 
     // Update tray menu to reflect stopped state
     crate::tray::update_tray_menu(&app);

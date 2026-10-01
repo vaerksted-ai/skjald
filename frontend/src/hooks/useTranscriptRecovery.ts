@@ -118,9 +118,6 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
 
       // 2. Load all transcripts
       const transcripts = await loadMeetingTranscripts(meetingId);
-      if (transcripts.length === 0) {
-        throw new Error('No transcripts found for this meeting');
-      }
 
       // 3. Check for folder path
       let folderPath = metadata.folderPath;
@@ -133,6 +130,13 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
         } catch (error) {
           folderPath = undefined;
         }
+      }
+
+      // A take with audio but no lines (the app was away when it ended, so nothing was transcribed
+      // live) is still worth keeping: it is saved with its audio and the rest is transcribed from
+      // that. With neither audio nor lines there is nothing to recover.
+      if (transcripts.length === 0 && !folderPath) {
+        throw new Error('No transcripts found for this meeting');
       }
 
       // 4. Attempt audio recovery if folder path exists
