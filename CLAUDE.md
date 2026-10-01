@@ -390,8 +390,8 @@ extending it:
   notifications **scheduled ahead** (48 h, cap 60) from the connected Google/Outlook calendars and
   refreshed on open, foreground, calendar change and setting change (`lib/calendarReminders.ts`);
   **Apple Calendar is read through EventKit** (`plugins/tauri-plugin-eventkit`, `src/eventkit.rs`,
-  `services/appleCalendarService.ts`): read-only, iOS and macOS, no sign-in, every calendar on the device (the Mac side is `src/eventkit_mac.rs`, objc2-event-kit, plus the `personal-information.calendars` entitlement; it feeds the desktop reminder poller too),
-  alongside Google and Outlook (`services/calendarEvents.ts` merges all three). The permission is
+  `services/appleCalendarService.ts`): read-only, iOS and macOS, no sign-in, the calendars on the device that count (the Mac side is `src/eventkit_mac.rs`, objc2-event-kit, plus the `personal-information.calendars` entitlement; it feeds the desktop reminder poller too),
+  alongside Google and Outlook (`services/calendarEvents.ts` merges all three). **Which calendars count:** subscribed (sports, TV, holidays) and birthday calendars are off by default, events marked free, all-day, cancelled or declined are skipped; the person's toggles (Settings > Calendars > "Calendars to use", grouped by account) are an explicit override map `apple_calendar_overrides` in app preferences that always wins, so new calendars follow their kind (`eventkit_calendars`, `eventkit_set_calendar_included`; pure rule in `lib/appleCalendars.ts`, mirrored in `eventkit.rs` and Swift `CalendarSelection`). Both readers apply it, and the reminder store carries `excludedCalendarIds` / `includedCalendarIds` so the iOS background task filters the same way. Not tested against a real calendar. The permission is
   iOS's; "Turn off" only stops Skjald reading. **Background refresh (iOS, narrows the gap, does not
   close it):** a native `BGAppRefreshTask` (`skjald.vaerksted.ai.refresh`,
   `tauri-plugin-eventkit/ios/Sources/BackgroundReminderRefresh.swift`) runs with no webview, reads

@@ -5,6 +5,12 @@ struct EkEventsArgs: Decodable {
   let fromMs: Int64
   let toMs: Int64
   let limit: Int
+  /// The person's explicit calendar choices (`calendarIdentifier` -> on/off).
+  let overrides: [String: Bool]?
+}
+
+struct EkCalendarsReply: Encodable {
+  let calendars: [EkCalendar]
 }
 
 struct EkStatusReply: Encodable {
@@ -22,6 +28,10 @@ struct EkReminderConfigArgs: Decodable {
 
 struct EkOk: Encodable {
   let ok: Bool
+}
+
+struct EkPendingActionReply: Encodable {
+  let action: EkPendingAction?
 }
 
 /// iOS-only, read-only EventKit. Skjald never creates, changes or deletes an event. The reading
@@ -47,7 +57,13 @@ class EventKitPlugin: Plugin {
     }
     let start = Date(timeIntervalSince1970: Double(args.fromMs) / 1000)
     let end = Date(timeIntervalSince1970: Double(args.toMs) / 1000)
-    invoke.resolve(EkEventsReply(events: reader.events(from: start, to: end, limit: args.limit)))
+    let selection = CalendarSelection(overrides: args.overrides ?? [:])
+    invoke.resolve(
+      EkEventsReply(events: reader.events(from: start, to: end, limit: args.limit, selection: selection)))
+  }
+
+  @objc public func calendars(_ invoke: Invoke) {
+    invoke.resolve(EkCalendarsReply(calendars: reader.calendars()))
   }
 
   /// Hands the background refresh what it needs without a webview: lead time, on/off, the
@@ -66,6 +82,14 @@ class EventKitPlugin: Plugin {
     // by-name lookup.
     SkjaldBackgroundRefresh.scheduleNext()
     invoke.resolve(EkOk(ok: true))
+  }
+
+  /// The meeting-reminder Record the person last tapped, handed over once. The notification
+  /// plugin delivers a tapped action only to a registered JS listener, so a tap that launches the
+  /// app cold would be lost; the vendored plugin also writes it to `UserDefaults`
+  /// (`PendingReminderAction.key`) and the webview collects it here once it is up.
+  @objc public func takePendingReminderAction(_ invoke: Invoke) {
+    invoke.resolve(EkPendingActionReply(action: PendingReminderAction.take()))
   }
 }
 

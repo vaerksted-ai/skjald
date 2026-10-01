@@ -1142,6 +1142,8 @@ pub fn run() {
             eventkit::eventkit_upcoming_events,
             eventkit::eventkit_set_reminder_config,
             // Microsoft Calendar commands
+            eventkit::eventkit_calendars,
+            eventkit::eventkit_set_calendar_included,
             calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
             calendar::microsoft_commands::api_connect_microsoft_calendar,
             calendar::microsoft_commands::api_disconnect_microsoft_calendar,

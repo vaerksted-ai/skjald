@@ -9,10 +9,16 @@
 //! Every command exists on every platform so the frontend can call it unconditionally: elsewhere
 //! (Windows, Linux) `eventkit_status` says `{ supported: false }` and the event list is empty.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 use tauri::{AppHandle, Runtime};
 
 const ENABLED_KEY: &str = "apple_calendar_enabled";
+/// The person's explicit calendar choices, `{ [calendarIdentifier]: true | false }`. A calendar
+/// without an entry follows its kind (`calendar_included`), so new calendars default sensibly and
+/// an explicit choice always wins.
+const OVERRIDES_KEY: &str = "apple_calendar_overrides";
 /// How far ahead Home, reminders and the watch look, as the Google and Outlook sources do.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 const WINDOW_DAYS: i64 = 14;
@@ -33,6 +39,25 @@ fn set_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
     let store = app.store("app_preferences.json").map_err(|e| e.to_string())?;
     store.set(ENABLED_KEY, Value::Bool(on));
     store.save().map_err(|e| e.to_string())
+}
+
+/// Whether a calendar counts: the person's choice if they made one, else its kind's default
+/// (subscribed and birthday calendars are off). Mirrors `src/lib/appleCalendars.ts` and the Swift
+/// `CalendarSelection`.
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos", test)), allow(dead_code))]
+pub(crate) fn calendar_included(kind: &str, explicit: Option<bool>) -> bool {
+    explicit.unwrap_or(kind != "subscription" && kind != "birthday")
+}
+
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
+fn overrides<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, bool> {
+    use tauri_plugin_store::StoreExt;
+    app.store("app_preferences.json")
+        .ok()
+        .and_then(|store| store.get(OVERRIDES_KEY))
+        .and_then(|v| v.as_object().cloned())
+        .map(|map| map.into_iter().filter_map(|(id, v)| v.as_bool().map(|b| (id, b))).collect())
+        .unwrap_or_default()
 }
 
 /// `{ supported, state, enabled }`. `state` is `not_determined`, `authorized`, `write_only`,
@@ -121,9 +146,72 @@ pub async fn eventkit_disconnect<R: Runtime>(app: AppHandle<R>) -> Result<(), St
     set_enabled(&app, false)
 }
 
+/// Every calendar on the device: `[{ id, title, sourceTitle, kind, allowsWrites, included }]`,
+/// `included` being the effective choice. Empty when unsupported or not permitted.
+#[tauri::command]
+pub async fn eventkit_calendars<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Value>, String> {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    {
+        // (id, title, source title, kind, allows writes)
+        #[cfg(target_os = "ios")]
+        let found: Vec<(String, String, String, String, bool)> = {
+            use tauri_plugin_eventkit::EventKitExt;
+            let handle = app.clone();
+            tauri::async_runtime::spawn_blocking(move || handle.eventkit().calendars())
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?
+                .calendars
+                .into_iter()
+                .map(|c| (c.id, c.title, c.source_title, c.kind, c.allows_writes))
+                .collect()
+        };
+        #[cfg(target_os = "macos")]
+        let found: Vec<(String, String, String, String, bool)> = tauri::async_runtime::spawn_blocking(crate::eventkit_mac::calendars)
+            .await
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|c| (c.id, c.title, c.source_title, c.kind.to_string(), c.allows_writes))
+            .collect();
+        let chosen = overrides(&app);
+        return Ok(found
+            .into_iter()
+            .map(|(id, title, source_title, kind, allows_writes)| {
+                let included = calendar_included(&kind, chosen.get(&id).copied());
+                json!({
+                    "id": id,
+                    "title": title,
+                    "sourceTitle": source_title,
+                    "kind": kind,
+                    "allowsWrites": allows_writes,
+                    "included": included,
+                })
+            })
+            .collect());
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    {
+        let _ = app;
+        Ok(Vec::new())
+    }
+}
+
+/// Records the person's explicit choice for one calendar. It always wins over the kind's default.
+#[tauri::command]
+pub async fn eventkit_set_calendar_included<R: Runtime>(app: AppHandle<R>, id: String, included: bool) -> Result<(), String> {
+    use tauri_plugin_store::StoreExt;
+    let store = app.store("app_preferences.json").map_err(|e| e.to_string())?;
+    let mut map = store.get(OVERRIDES_KEY).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    map.insert(id, Value::Bool(included));
+    store.set(OVERRIDES_KEY, Value::Object(map));
+    store.save().map_err(|e| e.to_string())
+}
+
 /// One upcoming event from the device's calendars, whichever platform read it.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub struct AppleEvent {
+    /// `EKEvent.eventIdentifier`; empty if EventKit gave none.
+    pub id: String,
     pub summary: String,
     pub start: String,
     pub end: String,
@@ -143,18 +231,20 @@ pub async fn upcoming<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Result<Ve
     let from_ms = now.timestamp_millis();
     let to_ms = (now + chrono::Duration::days(WINDOW_DAYS)).timestamp_millis();
     let limit = limit.min(200);
+    let chosen = overrides(app);
 
     #[cfg(target_os = "ios")]
     let events: Vec<AppleEvent> = {
         use tauri_plugin_eventkit::EventKitExt;
         let handle = app.clone();
-        tauri::async_runtime::spawn_blocking(move || handle.eventkit().events(from_ms, to_ms, limit as u32))
+        tauri::async_runtime::spawn_blocking(move || handle.eventkit().events(from_ms, to_ms, limit as u32, chosen))
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?
             .events
             .into_iter()
             .map(|e| AppleEvent {
+                id: e.id,
                 summary: e.summary,
                 start: e.start,
                 end: e.end,
@@ -166,11 +256,12 @@ pub async fn upcoming<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Result<Ve
     };
     #[cfg(target_os = "macos")]
     let events: Vec<AppleEvent> =
-        tauri::async_runtime::spawn_blocking(move || crate::eventkit_mac::events(from_ms, to_ms, limit))
+        tauri::async_runtime::spawn_blocking(move || crate::eventkit_mac::events(from_ms, to_ms, limit, &chosen))
             .await
             .map_err(|e| e.to_string())?
             .into_iter()
             .map(|e| AppleEvent {
+                id: e.id,
                 summary: e.summary,
                 start: e.start,
                 end: e.end,
@@ -188,7 +279,7 @@ pub async fn upcoming<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Result<Ve
 }
 
 /// The next `limit` timed events on the device's calendars, soonest first, in the shape of the
-/// other calendar sources (`UpcomingCalendarEvent`): `{ summary, start, end, calendar_link,
+/// other calendar sources (`UpcomingCalendarEvent`): `{ id, source, summary, start, end, calendar_link,
 /// meeting_link, location, attendees }`. Empty when unsupported, switched off or not permitted.
 #[tauri::command]
 pub async fn eventkit_upcoming_events<R: Runtime>(app: AppHandle<R>, limit: Option<usize>) -> Result<Vec<Value>, String> {
@@ -199,6 +290,8 @@ pub async fn eventkit_upcoming_events<R: Runtime>(app: AppHandle<R>, limit: Opti
             .into_iter()
             .map(|e| {
                 json!({
+                    "id": e.id,
+                    "source": "apple",
                     "summary": e.summary,
                     "start": e.start,
                     "end": e.end,
@@ -236,5 +329,47 @@ pub async fn eventkit_set_reminder_config<R: Runtime>(app: AppHandle<R>, config:
     {
         let _ = (app, config);
         Ok(())
+    }
+}
+
+/// The meeting-reminder Record the person last tapped, once: `{ actionId, extra, at }` or null.
+/// The webview collects it on launch, when the notification plugin's own event had no listener
+/// to reach (`lib/pendingReminderAction.ts`). Null off iOS.
+#[tauri::command]
+pub async fn eventkit_take_pending_reminder_action<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_eventkit::EventKitExt;
+        return tauri::async_runtime::spawn_blocking(move || app.eventkit().take_pending_reminder_action())
+            .await
+            .map_err(|e| e.to_string())?
+            .map(|action| action.unwrap_or(Value::Null))
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = app;
+        Ok(Value::Null)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subscribed_and_birthday_calendars_are_off_by_default() {
+        for kind in ["local", "caldav", "exchange", "something-new"] {
+            assert!(calendar_included(kind, None), "{kind}");
+        }
+        assert!(!calendar_included("subscription", None));
+        assert!(!calendar_included("birthday", None));
+    }
+
+    #[test]
+    fn an_explicit_choice_always_wins() {
+        assert!(calendar_included("subscription", Some(true)));
+        assert!(calendar_included("birthday", Some(true)));
+        assert!(!calendar_included("caldav", Some(false)));
     }
 }

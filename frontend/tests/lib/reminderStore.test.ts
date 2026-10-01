@@ -34,6 +34,17 @@ describe('background refresh store payload', () => {
     });
   });
 
+  test('carries the calendar selection for the native task', () => {
+    const calendars = [
+      { id: 'w', title: 'Work', sourceTitle: 'iCloud', kind: 'caldav' as const, included: false },
+      { id: 'h', title: 'Holidays', sourceTitle: 'Subscribed', kind: 'subscription' as const, included: true },
+    ];
+    const payload = buildReminderStorePayload({ leadMinutes: 5, appleEnabled: true, planned: [], calendars });
+    expect(payload.excludedCalendarIds).toEqual(['w']);
+    expect(payload.includedCalendarIds).toEqual(['h']);
+    expect(buildReminderStorePayload({ leadMinutes: 5, appleEnabled: true, planned: [] }).excludedCalendarIds).toEqual([]);
+  });
+
   test('reminders off writes enabled false', () => {
     const payload = buildReminderStorePayload({ leadMinutes: null, appleEnabled: true, planned: [] });
     expect(payload.enabled).toBe(false);

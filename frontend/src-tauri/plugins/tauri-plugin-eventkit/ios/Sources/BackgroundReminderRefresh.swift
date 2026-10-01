@@ -125,9 +125,11 @@ public final class SkjaldBackgroundRefresh: NSObject {
       // Same window and limit as the webview (14 days, 20 soonest, drop what already ended).
       let end = now.addingTimeInterval(14 * 24 * 60 * 60)
       let formatter = ISO8601DateFormatter()
-      let events = reader.events(from: now, to: end, limit: ReminderPlanner.fetchLimit).compactMap { e -> ReminderEvent? in
+      let events = reader.events(
+        from: now, to: end, limit: ReminderPlanner.fetchLimit, selection: CalendarSelection(config: config)).compactMap { e -> ReminderEvent? in
         guard let start = formatter.date(from: e.start), let finish = formatter.date(from: e.end), finish > now else { return nil }
-        return ReminderEvent(summary: e.summary, start: start, meetingLink: e.meetingLink)
+        return ReminderEvent(
+          summary: e.summary, start: start, meetingLink: e.meetingLink, id: e.id, source: "apple", attendees: e.attendees)
       }
       desired = ReminderPlanner.plan(events: events, leadMinutes: lead, now: now, config: config)
     }
@@ -142,12 +144,13 @@ public final class SkjaldBackgroundRefresh: NSObject {
       if isExpired() { break }
       let interval = reminder.fireAt.timeIntervalSince(now)
       if interval <= 1 { continue }
-      // Same shape the notification plugin builds: bare id, category, `__EXTRA__.meetingLink`.
+      // Same shape the notification plugin builds: bare id, category, `__EXTRA__` (all strings:
+      // `meetingLink` and the record target, see `ReminderExtra`).
       let content = UNMutableNotificationContent()
       content.title = reminder.title
       content.body = reminder.body
       content.categoryIdentifier = reminder.category
-      content.userInfo = ["__EXTRA__": ["meetingLink": reminder.meetingLink ?? ""]]
+      content.userInfo = ["__EXTRA__": reminder.extra]
       let request = UNNotificationRequest(
         identifier: reminder.identifier, content: content,
         trigger: UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false))

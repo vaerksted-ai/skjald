@@ -78,7 +78,7 @@ struct Main {
     check(ReminderPlanner.plan(events: many, leadMinutes: 5, now: now, config: config, cap: 3).count == 3, "custom cap")
 
     // Sync: the ownership rules.
-    func r(_ id: Int) -> PlannedReminder { PlannedReminder(id: id, fireAt: now.addingTimeInterval(600), title: "", body: "", category: "", meetingLink: nil) }
+    func r(_ id: Int) -> PlannedReminder { PlannedReminder(id: id, fireAt: now.addingTimeInterval(600), title: "", body: "", category: "", meetingLink: nil, extra: [:]) }
     // 1 desired + already pending; 2 desired, missing (add); 3 pending EventKit-sourced, no longer desired (cancel);
     // 4 pending from Google (never cancel); 5 pending, ours from an earlier native run (cancel);
     // 6 pending, unknown to both (leave); 7 in both eventKit and other lists (leave).
@@ -92,6 +92,55 @@ struct Main {
     // Reminders off / Apple switched off: nothing desired, own ones cancelled, Google's untouched.
     let off = ReminderSync.diff(desired: [], pendingIds: ["3", "4"], owned: [], eventKitIds: ["3"], otherIds: ["4"])
     check(off.toCancel == ["3"] && off.toAdd.isEmpty, "off cancels only EventKit-sourced")
+
+    // Calendar selection: kind defaults, explicit choices win (mirrors tests/lib/appleCalendars.test.ts).
+    let none = CalendarSelection.all
+    check(none.isIncluded(id: "x", kind: "caldav") && none.isIncluded(id: "x", kind: "local") && none.isIncluded(id: "x", kind: "exchange"), "work kinds on by default")
+    check(!none.isIncluded(id: "x", kind: "subscription") && !none.isIncluded(id: "x", kind: "birthday"), "subscribed and birthday off by default")
+    let chosen = CalendarSelection(excluded: ["work", "both"], included: ["holidays", "both"])
+    check(!chosen.isIncluded(id: "work", kind: "caldav"), "explicit off wins over the kind")
+    check(chosen.isIncluded(id: "holidays", kind: "subscription"), "explicit on wins over the kind")
+    check(!chosen.isIncluded(id: "both", kind: "caldav"), "off wins if an id is in both lists")
+    check(!chosen.isIncluded(id: "new", kind: "subscription") && chosen.isIncluded(id: "new", kind: "caldav"), "a new calendar follows its kind")
+    var cfg = ReminderConfig()
+    cfg.excludedCalendarIds = ["a"]
+    cfg.includedCalendarIds = ["b"]
+    check(CalendarSelection(config: cfg) == CalendarSelection(overrides: ["a": false, "b": true]), "from the store payload")
+    check(CalendarSelection(config: ReminderConfig()) == .all, "an older store without the lists selects by kind")
+
+    // The notification's extra data: what Record needs (mirrors tests/lib/reminderRecordTarget.test.ts,
+    // which pins the same strings for the same event).
+    let withEvent = ReminderPlanner.plan(
+      events: [
+        ReminderEvent(
+          summary: "Standup", start: date("2026-10-01T09:00:00Z"), meetingLink: "https://zoom.us/j/1", id: "ek-1", source: "apple",
+          attendees: ["Mette", "  Jonas  ", "   ", "Søren/Ø"])
+      ], leadMinutes: 5, now: now, config: config)
+    let extra = withEvent[0].extra
+    check(extra["meetingLink"] == "https://zoom.us/j/1", "extra keeps meetingLink")
+    check(extra["eventId"] == "ek-1" && extra["source"] == "apple", "extra carries the event id and source")
+    check(extra["title"] == "Standup", "extra title is the event's, not the notification's")
+    check(extra["start"] == "2026-10-01T09:00:00Z", "extra start is ISO, whole seconds: \(extra["start"] ?? "nil")")
+    check(extra["attendees"] == #"["Mette","Jonas","Søren/Ø"]"#, "attendees are a JSON array, blanks dropped: \(extra["attendees"] ?? "nil")")
+    check(Set(extra.keys) == ["meetingLink", "eventId", "source", "title", "start", "attendees"], "no other keys")
+    // No identity: the id and source keys are left out, title and start stay.
+    let anon = ReminderPlanner.plan(
+      events: [ReminderEvent(summary: "Walk", start: date("2026-10-01T09:00:00Z"), meetingLink: nil)], leadMinutes: 5, now: now, config: config)[0].extra
+    check(anon["eventId"] == nil && anon["source"] == nil && anon["meetingLink"] == "" && anon["title"] == "Walk", "extra without identity")
+    check(anon["attendees"] == "[]", "empty attendees")
+    // An unknown source is not linked.
+    check(ReminderExtra.build(meetingLink: nil, id: "x", source: "notion", title: "t", start: now, attendees: [])["eventId"] == nil, "unknown source")
+    // Caps: 8 names of at most 40 scalars, title at most 120.
+    let longNames = (0..<12).map { "n\($0)" + String(repeating: "x", count: 60) }
+    let capped8 = ReminderExtra.capAttendees(longNames)
+    check(capped8.count == 8 && capped8.allSatisfy { $0.unicodeScalars.count <= 40 }, "attendee caps")
+    check(ReminderExtra.clip(String(repeating: "é", count: 200), 120).unicodeScalars.count == 120, "title cap")
+    let bigTitle = ReminderExtra.build(meetingLink: nil, id: nil, source: nil, title: String(repeating: "t", count: 500), start: now, attendees: [])
+    check(bigTitle["title"]?.count == 120, "extra title is capped")
+    // The pending-action store written by the notification plugin and collected by the webview.
+    let pending = PendingReminderAction.parse(["actionId": "record", "extra": ["title": "Standup", "n": 3], "at": 1_790_000_000.0])
+    check(pending?.actionId == "record" && pending?.extra == ["title": "Standup"], "pending action keeps string extras only")
+    check(PendingReminderAction.parse(["actionId": "", "at": 1.0]) == nil && PendingReminderAction.parse(["actionId": "record"]) == nil, "bad pending action")
 
     if failures > 0 { print("\(failures) failure(s)"); exit(1) }
     print("reminder planner: all checks passed")

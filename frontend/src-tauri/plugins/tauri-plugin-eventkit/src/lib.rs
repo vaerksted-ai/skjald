@@ -7,9 +7,12 @@
 //! - `request_access`: raises the system prompt once (iOS 17's full access, or the legacy
 //!   request before it) and answers the new status. Blocks until the person answers.
 //! - `events`: upcoming timed events from every calendar on the device, soonest first.
+//! - `calendars`: every event calendar on the device (id, title, account, kind).
 //! - `set_reminder_config`: stores the reminder settings for the native background refresh
 //!   (`BackgroundReminderRefresh.swift`, a `BGAppRefreshTask` that runs without the webview) and
 //!   asks iOS for its next run.
+//! - `take_pending_reminder_action`: the meeting reminder's Record tap that launched the app,
+//!   kept by the vendored notification plugin because no webview listener existed yet.
 //!
 //! Skjald only ever reads: it never creates, changes or deletes an event.
 
@@ -53,6 +56,24 @@ pub struct Events {
     pub events: Vec<Event>,
 }
 
+/// One calendar. `kind`: `local` | `caldav` | `exchange` | `subscription` | `birthday`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Calendar {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub source_title: String,
+    pub kind: String,
+    #[serde(default)]
+    pub allows_writes: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Calendars {
+    pub calendars: Vec<Calendar>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct EventsArgs {
@@ -60,6 +81,8 @@ struct EventsArgs {
     from_ms: i64,
     to_ms: i64,
     limit: u32,
+    /// The person's explicit calendar choices (calendar id -> on/off).
+    overrides: std::collections::HashMap<String, bool>,
 }
 
 #[derive(Serialize)]
@@ -83,12 +106,29 @@ impl<R: Runtime> EventKit<R> {
         self.0.run_mobile_plugin::<Status>("requestAccess", ())
     }
 
-    pub fn events(&self, from_ms: i64, to_ms: i64, limit: u32) -> Result<Events, PluginInvokeError> {
-        self.0.run_mobile_plugin::<Events>("events", EventsArgs { from_ms, to_ms, limit })
+    pub fn events(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+        limit: u32,
+        overrides: std::collections::HashMap<String, bool>,
+    ) -> Result<Events, PluginInvokeError> {
+        self.0.run_mobile_plugin::<Events>("events", EventsArgs { from_ms, to_ms, limit, overrides })
+    }
+
+    pub fn calendars(&self) -> Result<Calendars, PluginInvokeError> {
+        self.0.run_mobile_plugin::<Calendars>("calendars", ())
     }
 
     pub fn set_reminder_config(&self, json: String) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Acknowledged>("setReminderConfig", ReminderConfigArgs { json }).map(|_| ())
+    }
+
+    /// The meeting-reminder Record the person last tapped (`{ actionId, extra, at }`), handed over
+    /// once; `None` when there is none. See `takePendingReminderAction` in `EventKitPlugin.swift`.
+    pub fn take_pending_reminder_action(&self) -> Result<Option<serde_json::Value>, PluginInvokeError> {
+        let reply = self.0.run_mobile_plugin::<serde_json::Value>("takePendingReminderAction", ())?;
+        Ok(reply.get("action").filter(|a| !a.is_null()).cloned())
     }
 }
 

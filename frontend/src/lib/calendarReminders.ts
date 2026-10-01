@@ -34,6 +34,7 @@ import { notificationSettingsService } from '@/services/notificationSettingsServ
 import { webhookService } from '@/services/webhookService';
 import { invoke } from '@tauri-apps/api/core';
 import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
+import { nativeCalendarSelection, type AppleCalendar } from '@/lib/appleCalendars';
 import { reminderLeadMinutes } from '@/lib/notificationPrefs';
 import {
   OUTCOME_READY_ACTION_TYPES,
@@ -382,12 +383,18 @@ export function buildReminderStorePayload(input: {
     categoryRoom: MEETING_REMINDER_ACTION_TYPE_ROOM_ID,
     // Derived from the real title function so the copy cannot drift.
     titleNow: meetingReminderTitle('{title}', 0),
+  /** Apple calendars that are off (the person's choice or their kind's default). */
+  excludedCalendarIds: string[];
+  /** Apple calendars that are on although their kind is off by default (subscribed, birthdays). */
+  includedCalendarIds: string[];
     titleOne: meetingReminderTitle('{title}', 1).replace(' 1 ', ' {n} '),
     titleMany: meetingReminderTitle('{title}', 2).replace(' 2 ', ' {n} '),
     bodyCall: REMINDER_BODY_CALL,
     bodyRoom: REMINDER_BODY_ROOM,
     eventKitIds: [...eventKit].sort((a, b) => a - b),
     otherIds: [...other].sort((a, b) => a - b),
+  /** The device's calendars with their effective choice; omitted when not known. */
+  calendars?: readonly AppleCalendar[];
   };
 }
 
@@ -411,6 +418,7 @@ let rerun = false;
  * closed. Safe to call repeatedly: already-scheduled reminders are left alone, and reminders
  * for events that no longer appear (past, moved, deleted, reminders turned off or a different
  * lead chosen) are canceled. Calls that overlap are folded into one follow-up run.
+    ...nativeCalendarSelection(input.calendars ?? []),
  *
  * Background: this runs in the webview, which only runs while the app does, so the list is
  * refreshed when the app opens, returns to the front, a calendar is connected or disconnected,
@@ -464,7 +472,7 @@ async function runSchedule(): Promise<void> {
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
     }
-    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [] }));
+    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [], calendars }));
     return;
   }
 
@@ -482,6 +490,7 @@ async function runSchedule(): Promise<void> {
   if (stalePendingIds.length > 0) {
     await cancel(stalePendingIds).catch((error) => {
       console.warn('[calendarReminders] failed to cancel stale reminders:', error);
+  const calendars = appleEnabled ? await appleCalendarService.calendars().catch(() => []) : [];
     });
   }
 
@@ -499,7 +508,7 @@ async function runSchedule(): Promise<void> {
     });
   }
 
-  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned }));
+  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned, calendars }));
 }
 
 /** Fired by the calendar services after a calendar is connected or disconnected. */
