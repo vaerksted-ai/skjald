@@ -61,6 +61,13 @@ export const processingService = {
   /** Transcribes only the audio after `transcribedUntil` and appends the lines. */
   transcribeRest: (meetingId: string, language: string | null) =>
     invoke<void>('api_transcribe_rest', { meetingId, language }),
+  /**
+   * Transcribes the whole recording again with the configured model and replaces every line
+   * (corrections and speaker names included). Returns once the run has started; follow it with
+   * `watchTranscribeRest`, which listens to the same events.
+   */
+  retranscribe: (meetingId: string, meetingFolderPath: string, language: string | null, provider: string | null) =>
+    invoke<unknown>('start_retranscription_command', { meetingId, meetingFolderPath, language, model: null, provider }),
 };
 
 /**

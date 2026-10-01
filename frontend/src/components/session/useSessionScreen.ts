@@ -7,7 +7,9 @@ import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
+import { useConfig } from '@/contexts/ConfigContext';
 import { confirmAction } from '@/lib/confirmAction';
+import { processingService, watchTranscribeRest } from '@/services/processingService';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
 import type { AskCitationTarget } from './AskBar';
 import { type EditResult, type EditTarget, planCorrection } from './lineCorrection';
@@ -59,6 +61,9 @@ export function useSessionScreen({
   const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [renaming, setRenaming] = useState(false);
+  /** Transcribing the recording again, before the outcome is written again. */
+  const [reprocessing, setReprocessing] = useState<string | null>(null);
+  const { selectedLanguage, transcriptModelConfig } = useConfig();
 
   const load = useCallback(async () => {
     try {
@@ -98,6 +103,48 @@ export function useSessionScreen({
     load();
     refreshHome();
   }, [meetingId, load, refreshHome]);
+
+  /**
+   * Transcribes the whole recording again, then writes the outcome again. Asks first: the new
+   * transcript replaces the lines, so corrections and speaker names are lost.
+   */
+  const reprocess = async () => {
+    if (!session?.audioPath || !session.folderPath || reprocessing) return;
+    const ok = await confirmAction(
+      'Transcribe the recording again and write it up again? The transcript is replaced, so corrections and speaker names are lost.',
+      { title: 'Transcribe again', okLabel: 'Transcribe again' },
+    );
+    if (!ok) return;
+    const language = transcriptModelConfig.provider === 'parakeet' || selectedLanguage === 'auto' ? null : selectedLanguage;
+    const toastId = `reprocess-${meetingId}`;
+    const show = (text: string) => {
+      setReprocessing(text);
+      toast.loading(text, { id: toastId });
+    };
+    show('Transcribing again…');
+    const stop = watchTranscribeRest(meetingId, {
+      onProgress: (p) => show(p.message ?? 'Transcribing again…'),
+      onComplete: async () => {
+        stop();
+        setReprocessing(null);
+        toast.dismiss(toastId);
+        await load();
+        writeOutcome();
+      },
+      onError: (error) => {
+        stop();
+        setReprocessing(null);
+        toast.error('The recording could not be transcribed again', { id: toastId, description: error });
+      },
+    });
+    try {
+      await processingService.retranscribe(meetingId, session.folderPath, language, transcriptModelConfig.provider ?? null);
+    } catch (e) {
+      stop();
+      setReprocessing(null);
+      toast.error('The recording could not be transcribed again', { id: toastId, description: message(e) });
+    }
+  };
 
   // While the outcome is being written, pick it up when it lands.
   useEffect(() => {
@@ -254,6 +301,8 @@ export function useSessionScreen({
     load,
     refreshHome,
     writeOutcome,
+    reprocess,
+    reprocessing,
     jumpTo,
     openCitation,
     pickTag,

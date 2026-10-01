@@ -31,17 +31,23 @@ struct StopRecordingIntent: LiveActivityIntent {
   static var openAppWhenRun: Bool = false
 
   func perform() async throws -> some IntentResult {
+    // Ask for the stop first, then dismiss the activity right away: the real stop (flushing
+    // and encoding the take) takes a moment, and until the activity went away the button
+    // looked like it had done nothing. The core ends it again afterwards, which is harmless.
     NotificationCenter.default.post(name: Notification.Name("skjald.liveActivity.stopRequested"), object: nil)
+    for activity in Activity<SkjaldRecordingAttributes>.activities {
+      await activity.end(nil, dismissalPolicy: .immediate)
+    }
     return .result()
   }
 }
 
 // MARK: System actions (v5.1 "System integration")
 //
-// Mark on the Live Activity, and Start / Stop / Mark / Send the last outcome from Shortcuts, the
+// Start / Stop / Send the last outcome from Shortcuts, the
 // Lock Screen and Control Center button, and the Action button. All of them run in the app's
 // process and do the same thing: say what was asked. `tauri-plugin-recording-session` turns it
-// into a `recording-session-event` (`mark_requested`, `start_requested`, `stop_requested`,
+// into a `recording-session-event` (`start_requested`, `stop_requested`,
 // `send_last_requested`) that the webview acts on, because the recording state lives there.
 
 enum SkjaldSystemAction {

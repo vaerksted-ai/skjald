@@ -85,11 +85,12 @@ export function IosSessionScreen({
             <SessionMenu
               meetingId={meetingId}
               folderPath={session.folderPath}
-              busy={writing}
+              busy={writing || !!screen.reprocessing}
               tag={session.tag}
               hasRecording={!!session.audioPath}
               onAddRecording={screen.attachRecording}
               onWriteAgain={screen.writeOutcome}
+              onReprocess={screen.reprocess}
               onRename={screen.startRename}
               onTag={() => screen.setTagOpen(true)}
               onDelete={screen.deleteMeeting}
