@@ -1,6 +1,14 @@
 import EventKit
 import Foundation
 
+struct EkCalendar: Encodable {
+  let id: String
+  let title: String
+  let sourceTitle: String
+  let kind: String
+  let allowsWrites: Bool
+}
+
 struct EkEvent: Encodable {
   let id: String
   let summary: String
@@ -14,8 +22,9 @@ struct EkEvent: Encodable {
 /// Read-only EventKit access, shared by the plugin's `events` command (webview) and the
 /// background refresh task (no webview). Skjald never creates, changes or deletes an event.
 ///
-/// Reads timed events from every calendar on the device. Declined and cancelled events and
-/// all-day events are left out: none of them is a meeting to be reminded of.
+/// Reads timed events from the calendars that count (`CalendarSelection`: subscribed and birthday
+/// calendars are off unless the person turned them on). Declined, cancelled, all-day and free
+/// events are left out: none of them is a meeting to be reminded of.
 final class EventKitReader {
   let store = EKEventStore()
 
@@ -48,13 +57,48 @@ final class EventKitReader {
     }
   }
 
-  /// Timed, not-cancelled, not-declined events overlapping [start, end], soonest first.
-  func events(from start: Date, to end: Date, limit: Int) -> [EkEvent] {
+  /// Every event calendar on the device. `included` is for Rust to fill in from the overrides.
+  func calendars() -> [EkCalendar] {
     guard stateName() == "authorized" else { return [] }
-    let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
+    return store.calendars(for: .event).map(EventKitReader.describe)
+  }
+
+  static func kindName(_ type: EKCalendarType) -> String {
+    switch type {
+    case .local: return "local"
+    case .calDAV: return "caldav"
+    case .exchange: return "exchange"
+    case .subscription: return "subscription"
+    case .birthday: return "birthday"
+    @unknown default: return "local"
+    }
+  }
+
+  private static func describe(_ calendar: EKCalendar) -> EkCalendar {
+    EkCalendar(
+      id: calendar.calendarIdentifier,
+      title: calendar.title,
+      sourceTitle: calendar.source?.title ?? "",
+      kind: kindName(calendar.type),
+      allowsWrites: calendar.allowsContentModifications)
+  }
+
+  /// Timed, not-cancelled, not-declined, not-free events from the selected calendars overlapping
+  /// [start, end], soonest first.
+  func events(
+    from start: Date, to end: Date, limit: Int, selection: CalendarSelection = .all
+  ) -> [EkEvent] {
+    guard stateName() == "authorized" else { return [] }
+    let chosen = store.calendars(for: .event).filter {
+      selection.isIncluded(id: $0.calendarIdentifier, kind: EventKitReader.kindName($0.type))
+    }
+    // `calendars: nil` would mean every calendar, so "none selected" must not reach it.
+    guard !chosen.isEmpty else { return [] }
+    let predicate = store.predicateForEvents(withStart: start, end: end, calendars: chosen)
     return store.events(matching: predicate)
       .filter { event in
-        !event.isAllDay && event.status != .canceled && !EventKitReader.declined(event)
+        !event.isAllDay && event.status != .canceled && event.availability != .free
+          && !EventKitReader.declined(event)
       }
       .sorted { $0.startDate < $1.startDate }
       .prefix(max(0, limit))

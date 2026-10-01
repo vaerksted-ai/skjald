@@ -8,7 +8,8 @@ import { appleCalendarConnected, appleCalendarProblem, appleCalendarService, typ
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { ConfirmDialog } from './settings/ConfirmDialog';
-import { ButtonRow, SettingsCard } from './settings/rows';
+import { calendarNote, groupCalendarsBySource, type AppleCalendar } from '@/lib/appleCalendars';
+import { ButtonRow, SettingsCard, SettingsEyebrow, SwitchRow } from './settings/rows';
 
 type CalendarProvider = 'google' | 'microsoft';
 
@@ -153,9 +154,69 @@ function AppleCalendarRow() {
   );
 }
 
+/**
+ * Which of the device's calendars count for Home and reminders. Subscribed and birthday calendars
+ * start off; a toggle is the person's explicit choice and always wins. Shown while Apple Calendar is on.
+ */
+function AppleCalendarsCard() {
+  const [status, setStatus] = useState<AppleCalendarStatus | null>(null);
+  const [calendars, setCalendars] = useState<AppleCalendar[]>([]);
+
+  const load = useCallback(async () => {
+    const next = await appleCalendarService.status();
+    setStatus(next);
+    setCalendars(appleCalendarConnected(next) ? await appleCalendarService.calendars() : []);
+  }, []);
+  useEffect(() => {
+    void load();
+    const reload = () => void load();
+    window.addEventListener('skjald:calendar-changed', reload);
+    return () => window.removeEventListener('skjald:calendar-changed', reload);
+  }, [load]);
+
+  if (!appleCalendarConnected(status) || calendars.length === 0) return null;
+  const device = deviceWordNow();
+
+  const toggle = async (calendar: AppleCalendar, included: boolean) => {
+    setCalendars((current) => current.map((c) => (c.id === calendar.id ? { ...c, included } : c)));
+    try {
+      await appleCalendarService.setCalendarIncluded(calendar.id, included);
+    } catch (err) {
+      console.error('Apple Calendar:', err);
+      toast.error('Could not change that calendar', { description: String(err) });
+      void load();
+    }
+  };
+
+  return (
+    <SettingsCard
+      title="Calendars to use"
+      description={`Pick the calendars on this ${device} that count for Home and meeting reminders. Events marked free, all-day, cancelled or declined are always skipped.`}
+    >
+      {groupCalendarsBySource(calendars).map((group) => (
+        <div key={group.source}>
+          <SettingsEyebrow className="pt-4 text-dim">{group.source}</SettingsEyebrow>
+          <div className="divide-y divide-rule">
+            {group.calendars.map((calendar) => (
+              <SwitchRow
+                key={calendar.id}
+                title={calendar.title}
+                description={calendarNote(calendar.kind) ?? undefined}
+                checked={calendar.included}
+                onCheckedChange={(on) => void toggle(calendar, on)}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+    </SettingsCard>
+  );
+}
+
 /** Settings > Meetings > "Calendars" (prototype `connections`): Google and Outlook, connect or disconnect. */
 export function CalendarSettings() {
   return (
+    <>
     <SettingsCard
       title="Calendars"
       description="Titles and attendees inside a meeting's recorded window are read live to suggest speaker names. Nothing is stored unless you apply a suggestion."
@@ -164,5 +225,7 @@ export function CalendarSettings() {
       <CalendarRow provider="google" />
       <CalendarRow provider="microsoft" />
     </SettingsCard>
+    <AppleCalendarsCard />
+    </>
   );
 }

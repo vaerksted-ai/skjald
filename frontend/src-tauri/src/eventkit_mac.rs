@@ -12,14 +12,18 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2::sel;
-use objc2_event_kit::{EKEntityType, EKEvent, EKEventStatus, EKEventStore, EKParticipant, EKParticipantStatus};
-use objc2_foundation::{NSDate, NSError, NSObjectProtocol};
+use objc2_event_kit::{EKCalendar, EKEntityType, EKEvent, EKEventAvailability, EKEventStatus, EKEventStore, EKParticipant, EKParticipantStatus};
+use objc2_foundation::{NSArray, NSDate, NSError, NSObjectProtocol};
+
+use std::collections::HashMap;
 
 /// How long to wait for the person to answer the system prompt.
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// One timed event, in the shape `eventkit.rs` turns into the other calendar sources' JSON.
 pub struct MacEvent {
+    /// `EKEvent.eventIdentifier` (shared by every occurrence of a recurring event). Empty if EventKit gave none.
+    pub id: String,
     pub summary: String,
     pub start: String,
     pub end: String,
@@ -28,7 +32,27 @@ pub struct MacEvent {
     pub attendees: Vec<String>,
 }
 
+/// One calendar, in the shape `eventkit.rs` turns into the command's JSON.
+pub struct MacCalendar {
+    pub id: String,
+    pub title: String,
+    pub source_title: String,
+    pub kind: &'static str,
+    pub allows_writes: bool,
+}
+
 // ---------------------------------------------------------------- pure mapping
+
+/// `EKCalendarType` as the frontend names it, identical to the iOS plugin.
+pub(crate) fn kind_name(raw: isize) -> &'static str {
+    match raw {
+        1 => "caldav",
+        2 => "exchange",
+        3 => "subscription",
+        4 => "birthday",
+        _ => "local",
+    }
+}
 
 /// The authorization status as the frontend names it, identical to the iOS plugin:
 /// `not_determined` | `authorized` | `write_only` | `denied` | `restricted`. Before macOS 14 the
@@ -103,21 +127,58 @@ pub fn request_access() -> Result<&'static str, String> {
     Ok(status())
 }
 
-/// Timed, not cancelled and not declined events starting in `[from_ms, to_ms]`, soonest first.
-pub fn events(from_ms: i64, to_ms: i64, limit: usize) -> Vec<MacEvent> {
+pub fn calendars() -> Vec<MacCalendar> {
+    if status() != "authorized" {
+        return Vec::new();
+    }
+    let store = unsafe { EKEventStore::new() };
+    let found = unsafe { store.calendarsForEntityType(EKEntityType::Event) };
+    found.iter().map(|c| unsafe { describe_calendar(&c) }).collect()
+}
+
+unsafe fn describe_calendar(calendar: &EKCalendar) -> MacCalendar {
+    MacCalendar {
+        id: calendar.calendarIdentifier().to_string(),
+        title: calendar.title().to_string(),
+        source_title: calendar.source().map(|s| s.title().to_string()).unwrap_or_default(),
+        kind: kind_name(calendar.r#type().0),
+        allows_writes: calendar.allowsContentModifications(),
+    }
+}
+
+/// Timed, not cancelled, not declined and not free events from the calendars that count
+/// (`overrides`: the person's explicit choices, see `eventkit::calendar_included`) starting in
+/// `[from_ms, to_ms]`, soonest first.
+pub fn events(from_ms: i64, to_ms: i64, limit: usize, overrides: &HashMap<String, bool>) -> Vec<MacEvent> {
     if status() != "authorized" {
         return Vec::new();
     }
     let store = unsafe { EKEventStore::new() };
     let start = NSDate::dateWithTimeIntervalSince1970(from_ms as f64 / 1000.0);
     let end = NSDate::dateWithTimeIntervalSince1970(to_ms as f64 / 1000.0);
+    let chosen: Vec<Retained<EKCalendar>> = unsafe { store.calendarsForEntityType(EKEntityType::Event) }
+        .iter()
+        .filter(|c| unsafe {
+            crate::eventkit::calendar_included(kind_name(c.r#type().0), overrides.get(&c.calendarIdentifier().to_string()).copied())
+        })
+        .collect();
+    // `None` would mean every calendar, so "none selected" must not reach the predicate.
+    if chosen.is_empty() {
+        return Vec::new();
+    }
+    let chosen = NSArray::from_retained_slice(&chosen);
     let found = unsafe {
-        let predicate = store.predicateForEventsWithStartDate_endDate_calendars(&start, &end, None);
+        let predicate = store.predicateForEventsWithStartDate_endDate_calendars(&start, &end, Some(&chosen));
         store.eventsMatchingPredicate(&predicate)
     };
     let mut keyed: Vec<(f64, MacEvent)> = found
         .iter()
-        .filter(|event| unsafe { !event.isAllDay() && event.status() != EKEventStatus::Canceled && !declined(event) })
+        .filter(|event| unsafe {
+            !event.isAllDay()
+                && event.status() != EKEventStatus::Canceled
+                && event.availability() != EKEventAvailability::Free
+                && !declined(event)
+        })
         .map(|event| unsafe { (event.startDate().timeIntervalSince1970(), describe(&event)) })
         .collect();
     keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -150,6 +211,7 @@ unsafe fn describe(event: &EKEvent) -> MacEvent {
     let url = event.URL().and_then(|u| u.absoluteString()).map(|u| u.to_string());
     let notes = event.notes().map(|n| n.to_string());
     MacEvent {
+        id: event.eventIdentifier().map(|i| i.to_string()).unwrap_or_default(),
         summary: event.title().to_string(),
         start: iso(event.startDate().timeIntervalSince1970()),
         end: iso(event.endDate().timeIntervalSince1970()),
@@ -189,6 +251,16 @@ mod tests {
         assert_eq!(attendee_name(None, "mailto:ada@x.org").as_deref(), Some("ada"));
         assert_eq!(attendee_name(Some(""), "mailto:bob@x.org").as_deref(), Some("bob"));
         assert_eq!(attendee_name(None, "mailto:"), None);
+    }
+
+    #[test]
+    fn kinds_match_the_ios_plugin() {
+        assert_eq!(kind_name(0), "local");
+        assert_eq!(kind_name(1), "caldav");
+        assert_eq!(kind_name(2), "exchange");
+        assert_eq!(kind_name(3), "subscription");
+        assert_eq!(kind_name(4), "birthday");
+        assert_eq!(kind_name(99), "local");
     }
 
     #[test]

@@ -5,6 +5,7 @@
 
 import { invoke } from '@tauri-apps/api/core';
 import type { UpcomingCalendarEvent } from './calendarService';
+import type { AppleCalendar } from '@/lib/appleCalendars';
 
 export type AppleCalendarState = 'not_determined' | 'authorized' | 'write_only' | 'denied' | 'restricted';
 
@@ -69,6 +70,15 @@ export const appleCalendarService = {
   /** Stops using the device's calendars. The permission stays in iOS Settings. */
   async disconnect(): Promise<void> {
     await invoke<void>('eventkit_disconnect');
+    notifyCalendarChanged();
+  },
+
+  /** Every calendar on the device with whether it counts. Empty when unsupported or not permitted. */
+  calendars: (): Promise<AppleCalendar[]> => invoke<AppleCalendar[]>('eventkit_calendars').catch(() => []),
+
+  /** The person's explicit choice for one calendar; it always wins over the kind's default. */
+  async setCalendarIncluded(id: string, included: boolean): Promise<void> {
+    await invoke<void>('eventkit_set_calendar_included', { id, included });
     notifyCalendarChanged();
   },
 
