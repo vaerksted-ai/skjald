@@ -470,8 +470,7 @@ export function partLabel(_kind: 'speech' | 'outcome', part: InstallPart): strin
   }
 }
 
-/** The prototype's line under the Wi-Fi switch, and the one under the rows. */
-export const WIFI_ONLY = { title: 'Only on Wi‑Fi', note: 'Pause on mobile data, continue at home.' } as const;
+/** The line under the rows. (The prototype's "Only on Wi-Fi" switch is not built: no download setting.) */
 export const RECORD_MEANWHILE = 'You can record meanwhile. They queue and get written up when the model lands.';
 
 // --- Empty Home -------------------------------------------------------------------------

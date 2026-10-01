@@ -20,7 +20,6 @@ import {
   overallPercent,
   PART_NAMES,
   RECORD_MEANWHILE,
-  WIFI_ONLY,
   parseEngineValue,
   partLabel,
   summaryOption,
@@ -147,9 +146,6 @@ export function InstallStep({ device }: { device: DeviceKind }) {
   const [opening, setOpening] = useState(false);
   const [pickSpeech, setPickSpeech] = useState(false);
   const [pickOutcome, setPickOutcome] = useState(false);
-  // "Only on Wi-Fi" is the prototype's switch, on by default. No download setting exists in the core
-  // yet, so this only remembers the choice on this screen and does not change how downloads run.
-  const [wifiOnly, setWifiOnly] = useState(true);
   const touch = device === 'iphone' || device === 'ipad';
 
   // Default to what this system recommends until the person picks something else.
@@ -335,15 +331,10 @@ export function InstallStep({ device }: { device: DeviceKind }) {
         />
       </ul>
 
-      <div className="border-y border-rule">
-        {touch ? (
-          <SwitchRow
-            title={WIFI_ONLY.title}
-            description={WIFI_ONLY.note}
-            checked={wifiOnly}
-            onCheckedChange={setWifiOnly}
-          />
-        ) : (
+      {/* The prototype's "Only on Wi-Fi" switch is left out: the core has no download setting for it
+          yet, so it would promise something it does not do. Phones show no switch here. */}
+      {!touch && (
+        <div className="border-y border-rule">
           <SwitchRow
             title={`Write outcomes on this ${name}`}
             description={
@@ -358,8 +349,8 @@ export function InstallStep({ device }: { device: DeviceKind }) {
               setSelectedSummaryModel(on ? recommendedSummaryModel : '');
             }}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {failure && (
         <p role="alert" className="mt-4 text-[14px] leading-[1.45] text-pink">
