@@ -1,0 +1,276 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { emit } from '@tauri-apps/api/event';
+import { toast } from 'sonner';
+import { useConfig } from '@/contexts/ConfigContext';
+import {
+  LARGE_WRITER_NOTE,
+  activeTier,
+  speechTiers,
+  tierLine,
+  writerTiers,
+  type Tier,
+  type TierModel,
+  type TierStatus,
+  type Tiers,
+} from '@/lib/modelTiers';
+import { builtinStatus, engineStatus, type BuiltinStatus, type EngineStatus } from './modelRows';
+import { RowButton, SegmentedControl, SettingsCard, SettingsNote } from './rows';
+
+const TIER_OPTIONS = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'large', label: 'Large' },
+] as const;
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function toTierStatus(state: ReturnType<typeof engineStatus>['state'], progress: number): TierStatus {
+  if (state === 'available') return { kind: 'ready' };
+  if (state === 'downloading') return { kind: 'downloading', progress };
+  if (state === 'error' || state === 'corrupted') return { kind: 'error' };
+  return { kind: 'missing' };
+}
+
+/** One row: Transcriber or Writer, with its Standard / Large choice and the state of each. */
+function TierRow({
+  title,
+  tiers,
+  current,
+  statusOf,
+  onChoose,
+  onCancel,
+  note,
+}: {
+  title: string;
+  tiers: Tiers;
+  current: { model?: string } | null;
+  statusOf: (model: TierModel) => TierStatus;
+  onChoose: (tier: Tier) => void;
+  onCancel: (model: TierModel) => void;
+  note?: string;
+}) {
+  const active = activeTier(current, tiers);
+  const rows: [Tier, TierModel][] = [['standard', tiers.standard]];
+  if (tiers.large) rows.push(['large', tiers.large]);
+  const downloading = rows.find(([, m]) => statusOf(m).kind === 'downloading');
+  return (
+    <div className="py-[15px]">
+      <div className="text-row-title text-fg">{title}</div>
+      <div className="mt-3">
+        <SegmentedControl
+          label={title}
+          options={tiers.large ? TIER_OPTIONS : TIER_OPTIONS.slice(0, 1)}
+          value={active ?? undefined}
+          onValueChange={onChoose}
+        />
+      </div>
+      <ul className="mt-3 space-y-1.5">
+        {rows.map(([tier, model]) => (
+          <li key={tier} className="flex items-baseline gap-2 text-[13px] leading-[1.45] text-ink-muted">
+            <span className="w-[68px] shrink-0 font-semibold text-fg">{tier === 'standard' ? 'Standard' : 'Large'}</span>
+            <span className="min-w-0 flex-1">
+              {model.name} · {tierLine(model, statusOf(model), active === tier)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {downloading && (
+        <div className="mt-2">
+          <RowButton onClick={() => onCancel(downloading[1])}>Cancel the download</RowButton>
+        </div>
+      )}
+      {note && active === 'large' && <SettingsNote>{note}</SettingsNote>}
+    </div>
+  );
+}
+
+/**
+ * Settings > Models (design handoff, "Settings follow-up: upgrade and models"): the Transcriber and
+ * the Writer each have a Standard and a Large model. Choosing Large downloads it first while the
+ * old model stays in use, then switches to it; Standard is instant. Standard is what this device
+ * recommends, Large is one step up (`lib/modelTiers.ts`).
+ */
+export function ModelTiersCard({ touch }: { touch: boolean }) {
+  const { setTranscriptModelConfig, transcriptModelConfig } = useConfig();
+  const [speech, setSpeech] = useState<Tiers | null>(null);
+  const [writer, setWriter] = useState<Tiers | null>(null);
+  const [writerCurrent, setWriterCurrent] = useState<{ model?: string } | null>(null);
+  const [status, setStatus] = useState<Record<string, TierStatus>>({});
+  // A Large model that was chosen before it was installed: switch to it when it lands.
+  const pending = useRef<{ speech: TierModel | null; writer: TierModel | null }>({ speech: null, writer: null });
+
+  const key = (m: TierModel) => `${m.provider}:${m.model}`;
+
+  const applySpeech = useCallback(
+    async (model: TierModel) => {
+      await invoke('api_save_transcript_config', { provider: model.provider, model: model.model, apiKey: null });
+      setTranscriptModelConfig((prev) => ({ ...prev, provider: model.provider as 'localWhisper' | 'parakeet', model: model.model }));
+    },
+    [setTranscriptModelConfig],
+  );
+
+  const applyWriter = useCallback(async (model: TierModel) => {
+    const stored = await invoke<{ whisperModel?: string } | null>('api_get_model_config').catch(() => null);
+    const config = {
+      provider: 'builtin-ai',
+      model: model.model,
+      whisperModel: stored?.whisperModel ?? 'large-v3',
+      apiKey: null,
+      ollamaEndpoint: null,
+    };
+    await invoke('api_save_model_config', config);
+    await emit('model-config-updated', config);
+    setWriterCurrent({ model: model.model });
+  }, []);
+
+  /** Reads every tier's state, and finishes a switch that was waiting for its download. */
+  const refresh = useCallback(
+    async (s: Tiers | null, w: Tiers | null) => {
+      if (!s || !w) return;
+      const next: Record<string, TierStatus> = {};
+      try {
+        const whisper = await invoke<{ name: string; status: EngineStatus }[]>('whisper_get_available_models');
+        for (const m of whisper) {
+          const info = engineStatus(m.status);
+          next[`localWhisper:${m.name}`] = toTierStatus(info.state, info.progress);
+        }
+      } catch {
+        /* The engine may not be set up yet; the rows then read as not installed. */
+      }
+      try {
+        const parakeet = await invoke<{ name: string; status: EngineStatus }[]>('parakeet_get_available_models');
+        for (const m of parakeet) {
+          const info = engineStatus(m.status);
+          next[`parakeet:${m.name}`] = toTierStatus(info.state, info.progress);
+        }
+      } catch {
+        /* Parakeet is not on every build. */
+      }
+      try {
+        const builtin = await invoke<{ name: string; status: BuiltinStatus }[]>('builtin_ai_list_models');
+        for (const m of builtin) {
+          const info = builtinStatus(m.status);
+          next[`builtin-ai:${m.name}`] = toTierStatus(info.state, info.progress);
+        }
+      } catch {
+        /* Nothing listed: the rows read as not installed. */
+      }
+      setStatus(next);
+
+      for (const kind of ['speech', 'writer'] as const) {
+        const wanted = pending.current[kind];
+        if (wanted && next[key(wanted)]?.kind === 'ready') {
+          pending.current[kind] = null;
+          try {
+            await (kind === 'speech' ? applySpeech(wanted) : applyWriter(wanted));
+            toast.success(`${wanted.name} is ready and in use`);
+          } catch (e) {
+            toast.error('The model could not be switched', { description: message(e) });
+          }
+        } else if (wanted && next[key(wanted)]?.kind === 'error') {
+          pending.current[kind] = null;
+          toast.error(`${wanted.name} could not be downloaded`, { description: 'The earlier model is still in use.' });
+        }
+      }
+    },
+    [applySpeech, applyWriter],
+  );
+
+  // What this device recommends, and what is in use now.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const [engine, writerModel, stored] = await Promise.all([
+        invoke<{ provider: string; model: string }>('api_get_recommended_transcript_engine'),
+        invoke<string>('builtin_ai_get_recommended_model'),
+        invoke<{ model?: string } | null>('api_get_model_config').catch(() => null),
+      ]);
+      if (!live) return;
+      const s = speechTiers(engine, touch);
+      const w = writerTiers(writerModel);
+      setSpeech(s);
+      setWriter(w);
+      setWriterCurrent(stored);
+      await invoke('whisper_init').catch(() => {});
+      await refresh(s, w);
+    })().catch((e) => console.warn('[models] could not read the recommended models:', e));
+    return () => {
+      live = false;
+    };
+  }, [touch, refresh]);
+
+  // While anything downloads (or a switch waits for one), look again every second.
+  const busy = Object.values(status).some((s) => s.kind === 'downloading') || !!pending.current.speech || !!pending.current.writer;
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => void refresh(speech, writer), 1000);
+    return () => clearInterval(timer);
+  }, [busy, refresh, speech, writer]);
+
+  const statusOf = (model: TierModel): TierStatus => status[key(model)] ?? { kind: 'missing' };
+
+  const download = async (model: TierModel) => {
+    const command =
+      model.provider === 'builtin-ai' ? 'builtin_ai_download_model' : model.provider === 'parakeet' ? 'parakeet_download_model' : 'whisper_download_model';
+    await invoke(command, { modelName: model.model });
+  };
+
+  const choose = (kind: 'speech' | 'writer', tiers: Tiers) => async (tier: Tier) => {
+    const model = tier === 'large' ? tiers.large : tiers.standard;
+    if (!model) return;
+    const apply = kind === 'speech' ? applySpeech : applyWriter;
+    try {
+      if (statusOf(model).kind === 'ready') {
+        pending.current[kind] = null;
+        await apply(model);
+        toast.success(`${model.name} is in use`);
+        return;
+      }
+      // Not installed: download it, keep the old model meanwhile, switch when it lands.
+      pending.current[kind] = model;
+      await download(model);
+      await refresh(speech, writer);
+    } catch (e) {
+      pending.current[kind] = null;
+      toast.error(`${model.name} could not be downloaded`, { description: message(e) });
+    }
+  };
+
+  const cancel = (kind: 'speech' | 'writer') => async (model: TierModel) => {
+    pending.current[kind] = null;
+    const command =
+      model.provider === 'builtin-ai' ? 'builtin_ai_cancel_download' : model.provider === 'parakeet' ? 'parakeet_cancel_download' : 'whisper_cancel_download';
+    await invoke(command, { modelName: model.model }).catch((e) => toast.error('Could not cancel', { description: message(e) }));
+    await refresh(speech, writer);
+  };
+
+  if (!speech || !writer) return null;
+
+  return (
+    <SettingsCard title="Models" description="Standard fits this device. Large reads harder audio better, and is a bigger download.">
+      <TierRow
+        title="Transcriber"
+        tiers={speech}
+        current={transcriptModelConfig}
+        statusOf={statusOf}
+        onChoose={choose('speech', speech)}
+        onCancel={cancel('speech')}
+      />
+      <div className="border-t border-rule" />
+      <TierRow
+        title="Writer"
+        tiers={writer}
+        current={writerCurrent}
+        statusOf={statusOf}
+        onChoose={choose('writer', writer)}
+        onCancel={cancel('writer')}
+        note={LARGE_WRITER_NOTE}
+      />
+      <SettingsNote>
+        Choosing Large downloads it first. The model in use keeps working until the new one is ready.
+      </SettingsNote>
+    </SettingsCard>
+  );
+}

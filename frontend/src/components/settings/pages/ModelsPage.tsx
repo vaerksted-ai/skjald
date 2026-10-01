@@ -4,11 +4,14 @@ import { SummaryModelSettings } from '@/components/SummaryModelSettings';
 import { TranscriptModelSettings } from '@/components/TranscriptModelSettings';
 import { useConfig } from '@/contexts/ConfigContext';
 import { outcomeProvidersFor } from '../modelRows';
+import { ModelTiersCard } from '../ModelTiersCard';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
 /**
- * Settings > Transcription > Models (sub-page `models`).
+ * Settings > Models. Every device opens with the spec's Standard / Large choice for the Transcriber
+ * and the Writer (`ModelTiersCard`); an iPhone and an iPad stop there. The desktop keeps the
+ * per-model pickers below it:
  *
  * Design rows (prototype `models`):
  * - "Downloaded models" ("Kept on this device. Remove the ones you do not use."): one row per
@@ -23,13 +26,20 @@ import { useSettingsNav } from '../nav';
 export function ModelsPage() {
   const { device } = useSettingsNav();
   const { transcriptModelConfig, setTranscriptModelConfig } = useConfig();
+  const touch = device === 'iphone' || device === 'ipad';
   return (
     <>
-      <TranscriptModelSettings
-        transcriptModelConfig={transcriptModelConfig}
-        setTranscriptModelConfig={setTranscriptModelConfig}
-      />
-      <SummaryModelSettings providers={outcomeProvidersFor(device)} deviceName={settingsDeviceName(device)} />
+      <ModelTiersCard touch={touch} />
+      {/* The per-model pickers stay on the desktop, under the two choices above. */}
+      {!touch && (
+        <>
+          <TranscriptModelSettings
+            transcriptModelConfig={transcriptModelConfig}
+            setTranscriptModelConfig={setTranscriptModelConfig}
+          />
+          <SummaryModelSettings providers={outcomeProvidersFor(device)} deviceName={settingsDeviceName(device)} />
+        </>
+      )}
     </>
   );
 }
