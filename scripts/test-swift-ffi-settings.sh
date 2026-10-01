@@ -16,9 +16,11 @@ cargo run -q -p skjald-ffi --bin uniffi-bindgen -- generate \
     --library "$LIB" --language swift --out-dir "$OUT"
 cp "$OUT/skjald_ffiFFI.modulemap" "$OUT/module.modulemap"
 
+# Top-level code needs a file called main.swift.
+cp skjald-ffi/harness/settings_main.swift "$OUT/main.swift"
 swiftc -swift-version 5 -I "$OUT" -L "$TARGET_DIR/debug" -lskjald_ffi \
     -Xlinker -rpath -Xlinker "$TARGET_DIR/debug" \
-    skjald-ffi/harness/settings_main.swift "$OUT/skjald_ffi.swift" -o "$OUT/settings-harness"
+    "$OUT/main.swift" "$OUT/skjald_ffi.swift" -o "$OUT/settings-harness"
 
 mkdir -p "$OUT/data"
 "$OUT/settings-harness" "$OUT/data/test.sqlite" | tee "$OUT/result.txt"
