@@ -181,7 +181,7 @@ describe('resolveSettingsKey', () => {
   test('keeps a known key and falls back for anything else', () => {
     expect(resolveSettingsKey('privacy')).toBe('privacy');
     expect(resolveSettingsKey('retention')).toBe(DEFAULT_SETTINGS_KEY);
-    expect(resolveSettingsKey('models')).toBe(DEFAULT_SETTINGS_KEY);
+    expect(resolveSettingsKey('plan')).toBe(DEFAULT_SETTINGS_KEY);
     expect(resolveSettingsKey('')).toBe(DEFAULT_SETTINGS_KEY);
     expect(resolveSettingsKey(null)).toBe(DEFAULT_SETTINGS_KEY);
     expect(resolveSettingsKey(undefined)).toBe(DEFAULT_SETTINGS_KEY);
