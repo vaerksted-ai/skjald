@@ -25,7 +25,7 @@ pub async fn test_pool() -> SqlitePool {
         .await
         .expect("connect to in-memory sqlite db");
 
-    sqlx::migrate!("./migrations")
+    skjald_core::MIGRATOR
         .run(&pool)
         .await
         .expect("run migrations against test db");

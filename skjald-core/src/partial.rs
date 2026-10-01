@@ -1,6 +1,6 @@
 //! How much of a recording is transcribed, and why not all of it.
 
-use crate::audio::retranscription::find_audio_file;
+use crate::audio_files::find_audio_file;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};

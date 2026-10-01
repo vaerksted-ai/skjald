@@ -8,8 +8,14 @@ description = "Skjald's UI-agnostic core: queries and rules with no Tauri depend
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono"] }
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono", "migrate", "macros"] }
 chrono = { version = "0.4.31", features = ["serde"] }
-
-[dev-dependencies]
+uuid = { version = "1.0", features = ["v4", "serde"] }
+rand = "0.8.5"
+hex = "0.4"
+anyhow = { workspace = true }
 tokio = { workspace = true }
+tempfile = "3.3.0"
+# Reads a recording's length from its container header (partial.rs).
+symphonia = { version = "0.5.4", features = ["aac", "alac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
+thiserror = "2.0.16"

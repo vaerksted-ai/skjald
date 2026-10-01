@@ -279,104 +279,14 @@ pub async fn api_write_outcome<R: Runtime>(
 /// Items, which is what the outcome parser splits.
 const OUTCOME_TEMPLATE: &str = "standard_meeting";
 
-/// What the Processing screen shows for a just-saved session.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ProcessingInfo {
-    pub title: String,
-    /// Seconds recorded.
-    pub duration: f64,
-    pub marker_count: usize,
-    /// An imported file rather than a recording (changes the estimate sentence).
-    pub imported: bool,
-    pub tag: Option<String>,
-    /// Destination name when the tag has an automatic rule.
-    pub rule_destination: Option<String>,
-    /// Seconds writing the outcome should take on this device.
-    pub estimate_seconds: f64,
-    /// Seconds of audio covered by the stored transcript (the last line's end);
-    /// null when there is no transcript.
-    pub transcribed_until: Option<f64>,
-    /// Seconds of the saved audio file; null when there is none or its length is unknown.
-    pub audio_duration: Option<f64>,
-    /// Why transcription stopped early. Only set when `partial`.
-    pub failure_reason: Option<String>,
-    /// The transcript ends more than 10 s before the audio does.
-    pub partial: bool,
-}
-
-/// Outcome-writing time per recorded second when this device has no history
-/// yet: about 2 minutes for a 48-minute meeting (the design's reference).
-const DEFAULT_OUTCOME_SECONDS_PER_SECOND: f64 = 120.0 / (48.0 * 60.0);
-
-/// This device's real-time factor for writing outcomes: the median ratio of
-/// summary processing time to recording length over past sessions.
-async fn outcome_real_time_factor(pool: &SqlitePool) -> f64 {
-    let rows: Vec<(f64, Option<String>, Option<String>, Option<f64>)> = sqlx::query_as(
-        "SELECT sp.processing_time, m.started_at, m.ended_at,
-                (SELECT MAX(t.audio_end_time) FROM transcripts t WHERE t.meeting_id = m.id)
-         FROM summary_processes sp JOIN meetings m ON m.id = sp.meeting_id
-         WHERE sp.status = 'completed' AND sp.processing_time > 0
-         ORDER BY sp.updated_at DESC LIMIT 20",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-    let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
-    let mut ratios: Vec<f64> = rows
-        .into_iter()
-        .filter_map(|(processing, started, ended, last_line)| {
-            let length = match (started.as_deref().and_then(parse), ended.as_deref().and_then(parse)) {
-                (Some(a), Some(b)) => (b - a).num_milliseconds() as f64 / 1000.0,
-                _ => last_line.unwrap_or(0.0),
-            };
-            (length > 60.0).then(|| processing / length)
-        })
-        .collect();
-    if ratios.is_empty() {
-        return DEFAULT_OUTCOME_SECONDS_PER_SECOND;
-    }
-    ratios.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    ratios[ratios.len() / 2]
-}
+pub use skjald_core::processing::ProcessingInfo;
 
 #[tauri::command]
 pub async fn api_get_processing_info(
     state: State<'_, AppState>,
     meeting_id: String,
 ) -> Result<ProcessingInfo, String> {
-    let pool = state.db_manager.pool();
-    let session = load_timeline(pool)
-        .await
-        .map_err(|e| format!("Failed to load the session: {}", e))?
-        .into_iter()
-        .find(|s| s.id == meeting_id)
-        .ok_or_else(|| "Session not found".to_string())?;
-    let extras = RecordingExtrasRepository::load(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load markers: {}", e))?;
-    let rule_destination = match session.tag.as_deref() {
-        Some(tag) => WebhooksRepository::find_by_auto_tag(pool, tag)
-            .await
-            .map_err(|e| format!("Failed to load the tag's rule: {}", e))?
-            .map(|w| w.name.unwrap_or(w.url)),
-        None => None,
-    };
-    let duration = session.duration.unwrap_or(0.0);
-    let coverage = crate::record_flow::partial::load_coverage(pool, &meeting_id).await?;
-    Ok(ProcessingInfo {
-        title: session.title,
-        duration,
-        marker_count: extras.markers.len(),
-        imported: matches!(session.status, Some("imported") | Some("watch")),
-        tag: session.tag,
-        rule_destination,
-        estimate_seconds: duration * outcome_real_time_factor(pool).await,
-        transcribed_until: coverage.transcribed_until,
-        audio_duration: coverage.audio_duration,
-        failure_reason: coverage.failure_reason,
-        partial: coverage.partial,
-    })
+    skjald_core::processing::get_processing_info(state.db_manager.pool(), &meeting_id).await
 }
 
 /// An outcome item with the moment it refers to, when the model gave one.

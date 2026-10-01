@@ -199,7 +199,7 @@ impl CalendarEventLink {
             let link = Self::parse(&id?, &source?)?;
             // Unreadable JSON reads as "no attendees". A name erasure scrubbed is not offered.
             let names: Vec<String> = attendees.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
-            let names: Vec<String> = names.into_iter().filter(|n| !n.contains(crate::privacy::matching::MARKER)).collect();
+            let names: Vec<String> = names.into_iter().filter(|n| !n.contains(crate::markers::MARKER)).collect();
             Some(link.with_attendees(&names))
         }))
     }
