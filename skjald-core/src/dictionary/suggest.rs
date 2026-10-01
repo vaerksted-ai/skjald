@@ -257,7 +257,7 @@ pub async fn gather_candidates(pool: &SqlitePool, meeting_id: &str) -> Result<Ve
         .fetch_all(pool)
         .await?;
     for (name,) in speakers {
-        if !crate::api::session_commands::is_placeholder_name(&name) {
+        if !crate::sessions::is_placeholder_name(&name) {
             out.push(Candidate::new(name, Source::Name, 1));
         }
     }

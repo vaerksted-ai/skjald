@@ -162,13 +162,7 @@ pub(crate) async fn recordings_roots<R: Runtime>(app: &AppHandle<R>) -> Vec<Path
 /// True for a folder strictly inside one of `roots` (never a root itself).
 /// A path read from the database is only ever deleted from if this holds.
 pub(crate) fn inside_roots(folder: &Path, roots: &[PathBuf]) -> bool {
-    let Ok(folder) = folder.canonicalize() else {
-        return false;
-    };
-    roots
-        .iter()
-        .filter_map(|r| r.canonicalize().ok())
-        .any(|root| folder != root && folder.starts_with(&root))
+    skjald_core::sessions::inside_roots(folder, roots)
 }
 
 /// Removes what Skjald writes into a session folder (audio, transcript and

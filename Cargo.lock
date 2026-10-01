@@ -6413,16 +6413,20 @@ name = "skjald-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bytemuck",
  "chrono",
  "hex",
+ "log",
  "rand 0.8.6",
  "serde",
  "serde_json",
+ "similar",
  "sqlx",
  "symphonia",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

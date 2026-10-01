@@ -1,4 +1,4 @@
-use crate::api::{MeetingDetails, MeetingTranscript};
+use crate::sessions::{MeetingDetails, MeetingTranscript};
 use crate::database::models::{MeetingModel, Transcript};
 use crate::database::repositories::speaker::SpeakersRepository;
 use chrono::Utc;

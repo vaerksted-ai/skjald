@@ -1,4 +1,396 @@
 //! Session screen: Outcome / Transcript / Notes, speakers, tags, line corrections.
 //!
-//! Owned by the "session" feature. Add `#[uniffi::export] impl SkjaldCore { ... }` blocks and
-//! records here; do not edit lib.rs beyond what the contract allows (see lib.rs).
+//! Owned by the "session" feature. Thin wrappers over `skjald_core::sessions`; the records below
+//! mirror the Tauri `SessionView` (camelCase there, snake_case here) so Swift sees plain structs.
+
+use crate::{SkjaldCore, SkjaldError};
+use skjald_core::database::repositories::recording_extras as extras;
+use skjald_core::database::repositories::tag::TagsRepository;
+use skjald_core::sessions as core;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionOutcomeItem {
+    /// Seconds into the recording the item refers to, when the write-up gave one.
+    pub t: Option<f64>,
+    pub text: String,
+    /// Who the task is for (actions only).
+    pub owner: Option<String>,
+}
+
+impl From<core::OutcomeItem> for SessionOutcomeItem {
+    fn from(i: core::OutcomeItem) -> Self {
+        SessionOutcomeItem { t: i.t, text: i.text, owner: i.owner }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionOutcome {
+    /// "completed" | "pending" | "failed" | "cancelled" | "none".
+    pub status: String,
+    pub summary: String,
+    pub decisions: Vec<SessionOutcomeItem>,
+    pub actions: Vec<SessionOutcomeItem>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionLine {
+    pub id: String,
+    pub t: Option<f64>,
+    pub end: Option<f64>,
+    pub speaker_id: Option<String>,
+    pub speaker_name: Option<String>,
+    pub text: String,
+    pub edited: bool,
+    pub confidence: Option<f32>,
+    pub low_confidence: bool,
+    pub uncertain_word: Option<String>,
+    /// Unicode scalar offsets into `text`, end exclusive.
+    pub uncertain_start: Option<u32>,
+    pub uncertain_end: Option<u32>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionSpeaker {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionTarget {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionNote {
+    /// Seconds into the recording; negative (-1) for a note added afterwards.
+    pub t: f64,
+    pub text: String,
+}
+
+impl From<extras::TypedNote> for SessionNote {
+    fn from(n: extras::TypedNote) -> Self {
+        SessionNote { t: n.t, text: n.text }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionGap {
+    pub t: f64,
+    pub duration: f64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionConsentParticipant {
+    pub name: String,
+    pub agreed: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionConsent {
+    pub announced_at: String,
+    pub region: String,
+    pub language: String,
+    pub wording: String,
+    pub strict: bool,
+    pub participants: Vec<SessionConsentParticipant>,
+    /// "Everyone agreed: ..." / "Agreed: ..." text, when participants were recorded.
+    pub tally: Option<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionCalendarEventLink {
+    pub id: String,
+    pub source: String,
+    /// The other attendees' names (never the person).
+    pub attendees: Vec<String>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionView {
+    pub id: String,
+    pub title: String,
+    pub started_at: String,
+    pub duration: Option<f64>,
+    pub languages: Vec<String>,
+    pub tag: Option<String>,
+    pub rule_destination: Option<String>,
+    pub send_target: Option<SessionTarget>,
+    pub outcome: SessionOutcome,
+    pub notes: Vec<SessionNote>,
+    /// Seconds into the recording of each marker.
+    pub markers: Vec<f64>,
+    pub gaps: Vec<SessionGap>,
+    pub consent: Option<SessionConsent>,
+    pub calendar_event: Option<SessionCalendarEventLink>,
+    pub lines: Vec<SessionLine>,
+    pub speakers: Vec<SessionSpeaker>,
+    /// Absolute path of the recording on disk.
+    pub audio_path: Option<String>,
+    pub audio_bytes: Option<u64>,
+    pub folder_path: Option<String>,
+    pub diarization_running: bool,
+}
+
+impl From<core::SessionView> for SessionView {
+    fn from(v: core::SessionView) -> Self {
+        SessionView {
+            id: v.id,
+            title: v.title,
+            started_at: v.started_at,
+            duration: v.duration,
+            languages: v.languages,
+            tag: v.tag,
+            rule_destination: v.rule_destination,
+            send_target: v.send_target.map(|t| SessionTarget { id: t.id, name: t.name }),
+            outcome: SessionOutcome {
+                status: v.outcome.status,
+                summary: v.outcome.summary,
+                decisions: v.outcome.decisions.into_iter().map(Into::into).collect(),
+                actions: v.outcome.actions.into_iter().map(Into::into).collect(),
+                error: v.outcome.error,
+            },
+            notes: v.extras.notes.into_iter().map(Into::into).collect(),
+            markers: v.extras.markers.into_iter().map(|m| m.t).collect(),
+            gaps: v
+                .extras
+                .gaps
+                .into_iter()
+                .map(|g| SessionGap { t: g.t, duration: g.duration, reason: g.reason })
+                .collect(),
+            consent: v.extras.consent.map(|c| {
+                let tally = c.tally();
+                SessionConsent {
+                    announced_at: c.announced_at,
+                    region: c.region,
+                    language: c.language,
+                    wording: c.wording,
+                    strict: c.strict,
+                    participants: c
+                        .participants
+                        .into_iter()
+                        .map(|p| SessionConsentParticipant { name: p.name, agreed: p.agreed })
+                        .collect(),
+                    tally,
+                }
+            }),
+            calendar_event: v
+                .calendar_event
+                .map(|e| SessionCalendarEventLink { id: e.id, source: e.source, attendees: e.attendees }),
+            lines: v
+                .lines
+                .into_iter()
+                .map(|l| SessionLine {
+                    id: l.id,
+                    t: l.t,
+                    end: l.end,
+                    speaker_id: l.speaker_id,
+                    speaker_name: l.speaker_name,
+                    text: l.text,
+                    edited: l.edited,
+                    confidence: l.confidence,
+                    low_confidence: l.low_confidence,
+                    uncertain_word: l.uncertain_word,
+                    uncertain_start: l.uncertain_start,
+                    uncertain_end: l.uncertain_end,
+                })
+                .collect(),
+            speakers: v.speakers.into_iter().map(|s| SessionSpeaker { id: s.id, name: s.name }).collect(),
+            audio_path: v.audio_path,
+            audio_bytes: v.audio_bytes,
+            folder_path: v.folder_path,
+            diarization_running: v.diarization_running,
+        }
+    }
+}
+
+/// A voice in a session (Speakers).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionVoice {
+    pub id: String,
+    pub name: String,
+    /// False while the name is still diarization's placeholder ("Speaker 2").
+    pub named: bool,
+    pub lines: i64,
+    pub share: f64,
+    pub sessions: i64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionSpeakerRenameResult {
+    pub speaker_id: String,
+    pub display_name: String,
+    /// The name matched another speaker in the meeting, so the two were merged.
+    pub merged: bool,
+}
+
+/// What a correction left on a line (the original is kept underneath).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionLineEdit {
+    pub line_id: String,
+    pub text: Option<String>,
+    pub speaker_id: Option<String>,
+}
+
+/// The word the engine was unsure of and up to three words it may have meant.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionLineSuggestions {
+    pub heard: Option<String>,
+    pub options: Vec<String>,
+}
+
+/// A destination as the tag picker's rule sentence needs it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionTagRule {
+    /// The destination's name (its URL when it has none).
+    pub name: String,
+    /// The tag that sends to it on its own, if any.
+    pub auto_tag: Option<String>,
+}
+
+/// A tag as the picker lists it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SessionTag {
+    pub name: String,
+}
+
+impl SkjaldCore {
+    /// The recordings folders a deleted session's folder may be removed from. The iOS app records
+    /// into `<data dir>/skjald-recordings` (see `get_default_recordings_folder`).
+    fn recordings_roots(&self) -> Vec<PathBuf> {
+        use skjald_core::host::Host;
+        vec![self.host.app_data_dir().join("skjald-recordings")]
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl SkjaldCore {
+    /// Everything the Session screen shows.
+    pub async fn session(&self, meeting_id: String) -> Result<SessionView, SkjaldError> {
+        core::get_session(&self.pool, &meeting_id).await.map(Into::into).map_err(SkjaldError::from_display)
+    }
+
+    /// Records that the session was opened (clears its "New" status). Only the first open counts.
+    pub async fn mark_meeting_opened(&self, meeting_id: String) -> Result<(), SkjaldError> {
+        core::mark_meeting_opened(&self.pool, &meeting_id).await.map_err(SkjaldError::from_display)
+    }
+
+    pub async fn save_meeting_title(&self, meeting_id: String, title: String) -> Result<(), SkjaldError> {
+        core::save_meeting_title(&self.pool, &meeting_id, &title).await.map_err(SkjaldError::from_display)
+    }
+
+    /// Deletes the session, its recording and its files.
+    pub async fn delete_meeting(&self, meeting_id: String) -> Result<(), SkjaldError> {
+        let roots = self.recordings_roots();
+        core::delete_meeting(&self.pool, &meeting_id, &roots).await.map_err(SkjaldError::from_display)
+    }
+
+    /// "Add a note" on a saved session.
+    pub async fn add_session_note(&self, meeting_id: String, text: String) -> Result<SessionNote, SkjaldError> {
+        core::add_session_note(&self.pool, &meeting_id, &text).await.map(Into::into).map_err(SkjaldError::from_display)
+    }
+
+    /// Voices in one session, most talk first.
+    pub async fn session_voices(&self, meeting_id: String) -> Result<Vec<SessionVoice>, SkjaldError> {
+        core::session_voices(&self.pool, &meeting_id)
+            .await
+            .map(|list| {
+                list.into_iter()
+                    .map(|v| SessionVoice { id: v.id, name: v.name, named: v.named, lines: v.lines, share: v.share, sessions: v.sessions })
+                    .collect()
+            })
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Names a voice everywhere it appears. An empty name goes back to a placeholder. Returns the
+    /// name now stored.
+    pub async fn name_voice(&self, speaker_id: String, name: String) -> Result<String, SkjaldError> {
+        core::name_voice(&self.pool, &speaker_id, &name).await.map_err(SkjaldError::from_display)
+    }
+
+    /// Renames a speaker in one meeting. A name another speaker there already has is a merge.
+    /// (Voice enrolment, which the desktop runs after a rename, is not wired here.)
+    pub async fn rename_speaker(
+        &self,
+        meeting_id: String,
+        speaker_id: String,
+        display_name: String,
+    ) -> Result<SessionSpeakerRenameResult, SkjaldError> {
+        core::rename_speaker(&self.pool, &meeting_id, &speaker_id, &display_name)
+            .await
+            .map(|o| SessionSpeakerRenameResult {
+                speaker_id: o.result.speaker_id,
+                display_name: o.result.display_name,
+                merged: o.result.merged,
+            })
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Corrects one line (the original is kept). `speaker_id` changes the speaker for this line
+    /// only. `add_to_vocabulary`: `true` always learns the corrected word, `false` never, `None`
+    /// lets the "learn corrected words" preference decide. Returns the stored correction, or `None`
+    /// when the line is back to the original.
+    pub async fn edit_transcript_line(
+        &self,
+        meeting_id: String,
+        line_id: String,
+        text: Option<String>,
+        speaker_id: Option<String>,
+        add_to_vocabulary: Option<bool>,
+    ) -> Result<Option<SessionLineEdit>, SkjaldError> {
+        use skjald_core::host::Host;
+        let data_dir = self.host.app_data_dir();
+        let learn = core::LearnWords::from_option(add_to_vocabulary, || core::auto_add_to_dictionary_preference(&data_dir));
+        core::edit_transcript_line(&self.pool, &meeting_id, &line_id, text.as_deref(), speaker_id.as_deref(), learn)
+            .await
+            .map(|edit| edit.map(|e| SessionLineEdit { line_id: e.line_id, text: e.text, speaker_id: e.speaker_id }))
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// What the engine heard on a line it was unsure of, and words it may have meant.
+    pub async fn line_suggestions(&self, meeting_id: String, line_id: String) -> Result<SessionLineSuggestions, SkjaldError> {
+        skjald_core::dictionary::suggest::for_line(&self.pool, &meeting_id, &line_id)
+            .await
+            .map(|s| SessionLineSuggestions { heard: s.heard, options: s.options })
+            .map_err(|e| SkjaldError::Failed { message: format!("Failed to look for alternatives: {}", e) })
+    }
+
+    /// Every tag, for the tag picker.
+    pub async fn list_tags(&self) -> Result<Vec<SessionTag>, SkjaldError> {
+        TagsRepository::list(&self.pool)
+            .await
+            .map(|tags| tags.into_iter().map(|t| SessionTag { name: t.name }).collect())
+            .map_err(|e| SkjaldError::Failed { message: format!("Failed to list tags: {}", e) })
+    }
+
+    /// Every destination with the tag it sends for, for "Tag sends its outcome to X on its own".
+    pub async fn tag_rules(&self) -> Result<Vec<SessionTagRule>, SkjaldError> {
+        skjald_core::database::repositories::webhook::WebhooksRepository::list(&self.pool)
+            .await
+            .map(|list| {
+                list.into_iter()
+                    .map(|w| SessionTagRule { name: w.name.clone().unwrap_or_else(|| w.url.clone()), auto_tag: w.auto_tag })
+                    .collect()
+            })
+            .map_err(|e| SkjaldError::Failed { message: format!("Failed to load destinations: {}", e) })
+    }
+
+    /// Creates a tag, or returns the existing one with the same name in any casing.
+    pub async fn create_tag(&self, name: String) -> Result<SessionTag, SkjaldError> {
+        TagsRepository::ensure(&self.pool, &name)
+            .await
+            .map(|t| SessionTag { name: t.name })
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Tags (or with `None`, untags) a session. Never sends anything.
+    pub async fn set_meeting_tag(&self, meeting_id: String, tag: Option<String>) -> Result<Option<SessionTag>, SkjaldError> {
+        TagsRepository::set_meeting_tag(&self.pool, &meeting_id, tag.as_deref())
+            .await
+            .map(|t| t.map(|t| SessionTag { name: t.name }))
+            .map_err(SkjaldError::from_display)
+    }
+}

@@ -1,8 +1,8 @@
 //! What the transcription engine knew about each stored line (see
-//! `audio::transcription::confidence`). Read separately from `Transcript` so the row model
+//! `sessions::confidence`). Read separately from `Transcript` so the row model
 //! that many callers build does not grow, and so a NULL stays a NULL.
 
-use crate::audio::transcription::confidence::{is_low_confidence, range_matches};
+use crate::sessions::confidence::{is_low_confidence, range_matches};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 

@@ -6,8 +6,10 @@
 pub mod audio_files;
 pub mod custom_openai;
 pub mod database;
+pub mod dictionary;
 pub mod host;
 pub mod markers;
+pub mod meeting_markdown;
 pub mod partial;
 pub mod processing;
 pub mod timeline;

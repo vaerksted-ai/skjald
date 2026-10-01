@@ -72,7 +72,7 @@ pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
 pub mod local_api;
-pub mod meeting_markdown;
+pub use skjald_core::meeting_markdown;
 pub mod parakeet_engine;
 pub mod state;
 pub mod summary;
