@@ -167,7 +167,7 @@ struct SessionScreen: View {
             .sessionPress()
             .accessibilityLabel("Back")
 
-            GlassTabs(items: SessionTab.allCases, value: model.tab) { model.changeTab($0) }
+            SessionGlassTabs(items: SessionTab.allCases, value: model.tab) { model.changeTab($0) }
 
             Button {
                 model.audio.pause()
@@ -271,10 +271,10 @@ struct SessionScreen: View {
 
 // MARK: - Glass tabs
 
-/// The session's glass segmented control (GlassTabs.tsx): a pill with a 3 pt inset; each segment is
+/// The session's glass segmented control (SessionGlassTabs.tsx): a pill with a 3 pt inset; each segment is
 /// 34 pt high, 13 semibold, and the selected one is `seg-on`. It fills the space between the header's
 /// buttons.
-private struct GlassTabs: View {
+private struct SessionGlassTabs: View {
     let items: [SessionTab]
     let value: SessionTab
     let onChange: (SessionTab) -> Void

@@ -14,6 +14,23 @@ do {
         let info = try await core.processingInfo(meetingId: first.id)
         print("processing: title=\(info.title) duration=\(info.duration) partial=\(info.partial) estimate=\(info.estimateSeconds)")
     }
+    // Sharing: destinations, copy text, files, email draft.
+    print("share destinations: \(try await core.shareListDestinations().count)")
+    if let first = sessions.first {
+        let copy = try await core.shareCopyText(meetingId: first.id, done: [])
+        print("share copy: \(copy.components(separatedBy: "\n").first ?? "")")
+        let files = try await core.shareExportFiles(
+            meetingId: first.id, format: "md",
+            include: ShareExportOptions(outcome: true, transcript: true, speakers: true, recording: false))
+        let text = try String(contentsOfFile: files[0], encoding: .utf8)
+        print("share md: \(files.count) file, starts=\(text.components(separatedBy: "\n").first ?? "")")
+        let pdf = try await core.shareExportFiles(
+            meetingId: first.id, format: "pdf",
+            include: ShareExportOptions(outcome: true, transcript: true, speakers: true, recording: false))
+        print("share pdf: \(try Data(contentsOf: URL(fileURLWithPath: pdf[0])).prefix(8).map { String(UnicodeScalar($0)) }.joined())")
+        let draft = try await core.shareEmailDraft(meetingId: first.id)
+        print("share email: subject=\(draft.subject) mailto=\(draft.mailto.hasPrefix("mailto:?subject="))")
+    }
     do {
         _ = try await core.processingInfo(meetingId: "does-not-exist")
         print("ERROR: expected a failure")

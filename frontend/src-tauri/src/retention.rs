@@ -40,7 +40,7 @@ pub fn start_daily_sweep<R: Runtime>(app: &AppHandle<R>) {
                 Err(e) => log::error!("retention: sweep failed: {}", e),
             }
             // Exported files are copies of sessions; do not let them outlive the schedule.
-            crate::export::clear_old_exports(&app, std::time::Duration::from_secs(60 * 60));
+            crate::export::clear_old_staged_exports(&app, std::time::Duration::from_secs(60 * 60));
             tokio::time::sleep(std::time::Duration::from_secs(24 * 60 * 60)).await;
         }
     });

@@ -7,7 +7,6 @@ use crate::{SkjaldCore, SkjaldError};
 use skjald_core::database::repositories::recording_extras as extras;
 use skjald_core::database::repositories::tag::TagsRepository;
 use skjald_core::sessions as core;
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SessionOutcomeItem {
@@ -257,14 +256,8 @@ pub struct SessionTag {
     pub name: String,
 }
 
-impl SkjaldCore {
-    /// The recordings folders a deleted session's folder may be removed from. The iOS app records
-    /// into `<data dir>/skjald-recordings` (see `get_default_recordings_folder`).
-    fn recordings_roots(&self) -> Vec<PathBuf> {
-        use skjald_core::host::Host;
-        vec![self.host.app_data_dir().join("skjald-recordings")]
-    }
-}
+// `recordings_roots()` (the folders a deleted session's files may be removed from) is defined once,
+// in settings.rs.
 
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {

@@ -71,7 +71,7 @@ private struct SheetChip: View {
 }
 
 /// A row with a label and a switch (`border-y border-hairline`).
-private struct SwitchRow: View {
+private struct SessionSwitchRow: View {
     let title: String
     var detail: String?
     var titleSize: CGFloat = 14.5
@@ -163,7 +163,7 @@ struct EditLineSheet: View {
                 if speakerChanged {
                     VStack(spacing: 0) {
                         Rectangle().fill(SessionStyle.hairline).frame(height: 1)
-                        SwitchRow(
+                        SessionSwitchRow(
                             title: "Every line from this voice",
                             detail: everyLine ? "Renames this voice everywhere it appears, in every session." : "Only this line changes.",
                             isOn: $everyLine
@@ -192,7 +192,7 @@ struct EditLineSheet: View {
                         .padding(.top, 10)
                         VStack(spacing: 0) {
                             Rectangle().fill(Theme.foreground.opacity(0.10)).frame(height: 1)
-                            SwitchRow(title: "Add the choice to Vocabulary", titleSize: 13.5, isOn: $addToVocabulary)
+                            SessionSwitchRow(title: "Add the choice to Vocabulary", titleSize: 13.5, isOn: $addToVocabulary)
                                 .padding(.top, 11)
                         }
                         .padding(.top, 12)

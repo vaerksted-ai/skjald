@@ -21,7 +21,7 @@ impl SkjaldCore {
     /// The recordings folders the app manages: file deletions (retention, erasure, "Delete
     /// everything") are confined to session folders inside these. Same place the Tauri app's iOS
     /// build records into.
-    fn recordings_roots(&self) -> Vec<PathBuf> {
+    pub(crate) fn recordings_roots(&self) -> Vec<PathBuf> {
         vec![self.data_dir().join("skjald-recordings")]
     }
 }

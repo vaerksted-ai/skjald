@@ -15,6 +15,7 @@ struct SkjaldApp: App {
             AppShell()
                 .environmentObject(store)
                 .environmentObject(router)
+                .shareToastHost()
         }
     }
 }

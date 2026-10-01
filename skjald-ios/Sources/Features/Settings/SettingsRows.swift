@@ -6,23 +6,12 @@ import UIKit
 // rows/SettingsDialog.tsx. One set for every Settings page. Values are the web's Tailwind values in points.
 
 // MARK: Local tokens
-// Not in Theme.swift yet (the home workstream owns it). Same names as the web's tokens; if Theme.swift
-// gains them, delete these.
+// Tokens Theme.swift (home workstream) does not have; the ones it does have were removed at integration.
 extension Theme {
-    /// `--seg-on`: the selected pill of a segmented control.
-    static let segOn = Color.dynamic(dark: 0xF3EEF6, light: 0xFFFFFF, alpha: 0.16, lightAlpha: 0.95)
-    /// `--track`: an unchecked switch, a progress track.
-    static let track = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.12, lightAlpha: 0.10)
-    /// `--scrim`: behind a dialog.
-    static let scrim = Color.dynamic(dark: 0x0E0D1C, light: 0x1B1730, alpha: 0.5, lightAlpha: 0.25)
     /// `--glass-edge`: the 0.5 pt border of glass (the light value is .14, Theme.border's is .20).
     static let glassEdge = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.2, lightAlpha: 0.14)
     /// `--glass-sheet`.
     static let glassSheet = Color.dynamic(dark: 0x1E1B34, light: 0xF7F5FB, alpha: 0.8, lightAlpha: 0.82)
-    /// `--pink-fill` (10 %): a selected chip.
-    static let pinkFill = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A, alpha: 0.10, lightAlpha: 0.08)
-    /// `--pink-fill-2` (20 %): a chosen "who asked" chip.
-    static let pinkFill2 = Color.dynamic(dark: 0xFF4FA3, light: 0xE0348A, alpha: 0.20, lightAlpha: 0.16)
     /// Background under the sheet: the web's `bg-a` (96 % of the app background).
     static let backgroundFade = Color.dynamic(dark: 0x151328, light: 0xF7F5FB, alpha: 0.96)
 }
