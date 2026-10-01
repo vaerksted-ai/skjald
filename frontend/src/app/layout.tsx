@@ -10,7 +10,7 @@ import { useIsIOSPhone } from '@/hooks/usePlatform'
 import AnalyticsProvider from '@/components/AnalyticsProvider'
 import { Toaster, toast } from 'sonner'
 import "sonner/dist/styles.css"
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { ThemeProvider } from '@/components/ThemeProvider'
@@ -25,7 +25,7 @@ import { OnboardingFlow } from '@/components/onboarding'
 import { DownloadProgressToastProvider } from '@/components/shared/DownloadProgressToast'
 import { UpdateCheckProvider } from '@/components/UpdateCheckProvider'
 import { RecordingPostProcessingProvider } from '@/contexts/RecordingPostProcessingProvider'
-import { ImportAudioDialog, ImportDropOverlay } from '@/components/ImportAudio'
+import { ImportAudioDialog, ImportDropOverlay, OpenedFileHandler } from '@/components/ImportAudio'
 import { WatchConsentCard } from '@/components/recording/WatchConsentCard'
 import { ImportDialogProvider } from '@/contexts/ImportDialogContext'
 import { ImportJobProvider } from '@/contexts/ImportJobContext'
@@ -49,6 +49,8 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
   const [showDropOverlay, setShowDropOverlay] = useState(false)
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [importFilePath, setImportFilePath] = useState<string | null>(null)
+  // Set when Start was pressed on the file the sheet holds (the import then owns the file).
+  const importStartedRef = useRef(false)
 
   useEffect(() => {
     // Check onboarding status first
@@ -174,13 +176,24 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
   const handleImportDialogClose = useCallback((open: boolean) => {
     setShowImportDialog(open);
     if (!open) {
+      // A file another app sent sits in the core's import inbox; if it was not imported, drop it.
+      if (importFilePath && !importStartedRef.current) {
+        invoke('import_discard_inbox_file', { path: importFilePath }).catch(() => {})
+      }
+      importStartedRef.current = false
       setImportFilePath(null);
     }
-  }, []);
+  }, [importFilePath]);
 
   // Handler for ImportDialogProvider - opens import dialog from any child component
+  // A file sent while the sheet is already open replaces the one shown there; a replaced file
+  // another app sent is dropped from the inbox (the core ignores any other path).
   const handleOpenImportDialog = useCallback((filePath?: string | null) => {
-    setImportFilePath(filePath ?? null);
+    setImportFilePath((previous) => {
+      const next = filePath ?? null;
+      if (previous && previous !== next) invoke('import_discard_inbox_file', { path: previous }).catch(() => {});
+      return next;
+    });
     setShowImportDialog(true);
   }, []);
 
@@ -226,7 +239,10 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                               open={showImportDialog}
                               onOpenChange={handleImportDialogClose}
                               preselectedFile={importFilePath}
+                              onComplete={() => { importStartedRef.current = true }}
                             />
+                            {/* A file sent from another app (Open in, Share, Open With) */}
+                            {!showOnboarding && onboardingCompleted && <OpenedFileHandler />}
                             <WatchConsentCard />
                           </ImportJobProvider>
                           </ImportDialogProvider>

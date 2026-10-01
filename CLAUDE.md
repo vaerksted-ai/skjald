@@ -381,6 +381,27 @@ extending it:
   Record (sidebar permission card), not in onboarding;
   `api_get_call_audio_permission` reads it through a private TCC call (a risk for App Store
   distribution of a Mac build; the current Mac builds are ad-hoc DMGs).
+- **Send a file to Skjald (Open in / Share / Open With).** `Info.plist` declares
+  `CFBundleDocumentTypes` (public.audio, m4a, mp3, wav, caf, aac, aiff, movie/mpeg-4, plain-text; rank
+  Alternate, not opened in place), so there is **no app extension, no App Group, and it works on a free
+  Personal Team**. tao reports the file as `RunEvent::Opened { urls }` (iOS
+  `application:openURL:options:` / `scene:openURLContexts:`, macOS `application:openURLs:`);
+  `src/import_inbox.rs` keeps file URLs the importer reads, copies them to `<cache>/import-inbox/<id>/`
+  (an iOS `Inbox` file is moved, a Mac file is copied and left alone), stores the path as pending, and
+  emits `import-file-opened`. The webview (`components/ImportAudio/OpenedFileHandler.tsx`) takes it with
+  `import_take_pending_file` on mount and on the event, so cold launch works; while recording (or an import
+  runs) it waits and the sheet opens afterwards (`lib/openedFile.ts`). The inbox copy is deleted after the
+  import, when the sheet closes unused, and swept at launch. No security-scoped access is started: with
+  open-in-place off iOS hands over a copy inside the sandbox, and the Mac build is not sandboxed (if it
+  ever is, call `startAccessingSecurityScopedResource` before the copy). `.srt`/`.vtt` have no system UTI,
+  so only `.txt` transcripts are offered. macOS merges `src-tauri/Info.plist` into the bundle, so
+  `fileAssociations` was not used (unverified on a built bundle; fall back to it if the plist lacks the
+  key). **A true Share Extension** (Skjald in the share sheet's top row) was evaluated and not built: it
+  needs an `SkjaldShare` app-extension target, an App Group (`group.skjald.vaerksted.ai`) on both targets
+  with a shared container for the hand-off, then a `skjald://import?...` URL to open the app (an
+  extension cannot open its host reliably), plus extra signing profiles. App Groups are a capability a
+  free Personal Team may refuse to provision, and a failure there breaks signing of the **main** target
+  too, so the document-types route stays the default. Untested on a device (see docs/DEVICE_TESTING.md).
 - **v5.1 additions** (handoff `design_handoff_skjald_v5/`, README "v5.1 additions"): import is a
   sheet that closes on Start, with a progress row at the top of the Home list
   (`contexts/ImportJobContext.tsx`, `ImportProgressRow.tsx`); the outcome write happens in the

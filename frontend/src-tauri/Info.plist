@@ -60,6 +60,66 @@
     <string>Skjald</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <!--
+      Send a file to Skjald: "Open in" / Share > Skjald from Voice Memos, Files, WhatsApp and
+      Messages voice notes, Zoom recordings (iOS), and Open With / drop on the Dock icon (Mac).
+      No app extension, so it needs no App Group and works on a free Personal Team. Rank
+      Alternate: Skjald is offered, never made the default for a type. Not opened in place:
+      iOS hands over a copy in the app's own Inbox, so no security-scoped access is needed.
+      The core receives it as RunEvent::Opened (src/import_inbox.rs). Keep the types in step
+      with AUDIO_EXTENSIONS / TRANSCRIPT_EXTENSIONS; .srt and .vtt have no system type, so
+      only plain text transcripts (.txt) are offered.
+    -->
+    <key>LSSupportsOpeningDocumentsInPlace</key>
+    <false/>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Audio recording</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.audio</string>
+                <string>public.mpeg-4-audio</string>
+                <string>com.apple.m4a-audio</string>
+                <string>public.mp3</string>
+                <string>com.microsoft.waveform-audio</string>
+                <string>com.apple.coreaudio-format</string>
+                <string>public.aac-audio</string>
+                <string>public.aiff-audio</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Video recording</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.movie</string>
+                <string>public.mpeg-4</string>
+                <string>com.apple.quicktime-movie</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>Text transcript</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.plain-text</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

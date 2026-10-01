@@ -96,6 +96,36 @@ cd frontend && npx tauri ios build --debug -t aarch64 --export-method debugging
 - [ ] Dynamic Type at the largest accessibility size: note which screens clip (the UI is px-based; this is a known gap).
 - [ ] Reduce Motion and Reduce Transparency: nothing disappears; animations fall back to a short fade.
 
+## Send a file to Skjald (Open in, Share, Open With)
+
+Written without a device or another app; none of it has been run. No app extension: Skjald is
+offered under "Copy to Skjald" / "Open in" (not in the share sheet's top row). Declared in
+`frontend/src-tauri/Info.plist`, received as `RunEvent::Opened` (`src/import_inbox.rs`).
+
+1. Rebuild and reinstall (a plist change needs a fresh install). Voice Memos > a memo > Share > scroll
+   the app row, or "Save to Files" first. Skjald should appear (maybe under "More"). Tap it: the app
+   opens with the import sheet on the file, title filled in.
+2. Files app > long-press a .m4a / .mp3 / .wav / .caf > Share > Skjald. Same.
+3. WhatsApp or Messages voice note (an .opus / .m4a), a Zoom recording (.mp4 / .m4a) and a .txt
+   transcript. An .opus or .mp4 may not list Skjald if the sending app exports a type we did not
+   declare: note which, that is a plist gap, not a bug.
+4. Cold launch: force-quit Skjald, then Share a file to it. The sheet must open on first paint
+   (the path waits in the core until the webview takes it). Do it again while the app is in the
+   background (warm).
+5. Recording: start a recording, switch to Voice Memos, send a file to Skjald. The recording must not
+   stop or notice; on returning, a toast says the file waits. After Stop the sheet opens on it.
+   Same while an import runs ("One at a time" must not be what you see; it opens after).
+6. Dismiss the sheet without importing, then check the file is gone: the app cache folder
+   `import-inbox` is empty (Xcode > Devices > Download Container). Also after a finished import.
+7. Send a .pdf: Skjald should not be offered. Send a corrupt .m4a: the sheet shows the validation
+   error, not a crash.
+8. Mac: right-click a .m4a > Open With > Skjald; drop a file on the Dock icon (app closed and open).
+   Check `plutil -p /Applications/skjald.app/Contents/Info.plist` has `CFBundleDocumentTypes`;
+   if the Tauri bundler dropped it, add `bundle > fileAssociations` instead. The original file must
+   still be where it was.
+9. The import sheet's footer line ("Or share any audio file...") shows on iPhone, iPad and Mac.
+10. Free Personal Team: confirm nothing here needed an App Group or a capability (it should not).
+
 ## Where to look when something fails
 
 - Rust logs on iOS do not reach the console: use `xcrun devicectl device process launch --console …`, or Console.app filtered to the device.

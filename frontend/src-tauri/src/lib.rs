@@ -54,6 +54,7 @@ pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
 pub mod eventkit;
+pub mod import_inbox;
 #[cfg(target_os = "macos")]
 pub mod eventkit_mac;
 pub mod watch_capture;
@@ -512,6 +513,8 @@ pub fn run() {
         .manage(calendar::state::CalendarOAuthState::default())
         .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
+            // Files sent to the app and never imported (a crash, a sheet dismissed in the dark).
+            import_inbox::sweep(_app.handle());
             #[cfg(target_os = "windows")]
             match _app.path().resolve(
                 "onnxruntime.dll",
@@ -1143,6 +1146,8 @@ pub fn run() {
             eventkit::eventkit_upcoming_events,
             eventkit::eventkit_set_reminder_config,
             eventkit::eventkit_take_pending_reminder_action,
+            import_inbox::import_take_pending_file,
+            import_inbox::import_discard_inbox_file,
             eventkit::eventkit_calendars,
             eventkit::eventkit_set_calendar_included,
             // Microsoft Calendar commands
@@ -1156,6 +1161,11 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app_handle, event| {
             match event {
+                // A file sent to Skjald: Open in / Share (iOS), Open With / Dock drop (Mac).
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
+                tauri::RunEvent::Opened { urls } => {
+                    import_inbox::handle_opened(_app_handle, urls);
+                }
                 #[cfg(target_os = "macos")]
                 tauri::RunEvent::Reopen { .. } => {
                     tray::focus_main_window(_app_handle);

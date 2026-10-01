@@ -1371,6 +1371,7 @@ pub async fn start_import_audio_command<R: Runtime>(
     // Spawn import in background
     tauri::async_runtime::spawn(async move {
         let tag_app = app.clone();
+        let inbox_path = source_path.clone();
         let result = start_import(app, source_path, title, language, model, provider, created_at, None).await;
 
         match result {
@@ -1391,6 +1392,8 @@ pub async fn start_import_audio_command<R: Runtime>(
             }
             Err(e) => error!("Import failed: {}", e),
         }
+        // A file another app sent us lives in the import inbox; it has been read (or failed).
+        crate::import_inbox::discard_if_inbox(&tag_app, &inbox_path);
     });
 
     Ok(ImportStarted {

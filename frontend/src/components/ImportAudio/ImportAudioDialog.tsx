@@ -7,7 +7,8 @@ import { useImportJob } from '@/contexts/ImportJobContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
-import { deviceWordNow, useIsIOSPhone } from '@/hooks/usePlatform';
+import { deviceKindNow, deviceWordNow, useIsIOSPhone } from '@/hooks/usePlatform';
+import { SHARE_FOOTER, shareFooterVisible } from '@/lib/openedFile';
 import { isTranscriptFormat } from '@/constants/audioFormats';
 import { importDateForCore, todayLocalISO } from '@/lib/importDate';
 import { stripExtension } from '@/lib/importJob';
@@ -77,6 +78,16 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // A file sent while the sheet is already open (Open With, a Dock drop) replaces the one shown.
+  const shownFileRef = useRef(preselectedFile);
+  useEffect(() => {
+    const previous = shownFileRef.current;
+    shownFileRef.current = preselectedFile;
+    if (!open || isProcessing || !preselectedFile || preselectedFile === previous) return;
+    validateFile(preselectedFile).then((info) => info && setTitle(stripExtension(info.filename)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedFile]);
+
   const selectedModel = useMemo((): ModelOption | undefined => {
     const i = selectedModelKey?.indexOf(':') ?? -1;
     if (!selectedModelKey || i === -1) return undefined;
@@ -98,9 +109,10 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
     const name = title.trim() || stripExtension(fileInfo.filename);
     const model = selectedModel?.name ?? transcriptModelConfig.model ?? null;
     const provider = selectedModel?.provider ?? transcriptModelConfig.provider ?? null;
-    // Closes now; the progress row on Home shows the rest.
-    close();
+    // Closes now; the progress row on Home shows the rest. onComplete first: the layout then
+    // knows the file now belongs to the import when the sheet reports closed.
     onComplete?.();
+    close();
     await begin(
       fileInfo.path,
       name,
@@ -152,6 +164,9 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
               <ChevronRight aria-hidden className="h-3.5 w-3.5 text-dim" strokeWidth={2} />
             </button>
           </div>
+          {shareFooterVisible(deviceKindNow()) && (
+            <p className="mt-1 border-t border-rule pt-4 text-[13px] leading-[1.45] text-dim">{SHARE_FOOTER}</p>
+          )}
         </>
       ) : (
         <div className="animate-fade">
