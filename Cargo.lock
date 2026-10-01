@@ -6416,6 +6416,7 @@ dependencies = [
  "chrono",
  "hex",
  "rand 0.8.6",
+ "regex",
  "serde",
  "serde_json",
  "sqlx",
