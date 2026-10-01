@@ -19,3 +19,9 @@ tempfile = "3.3.0"
 # Reads a recording's length from its container header (partial.rs).
 symphonia = { version = "0.5.4", features = ["aac", "alac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
 thiserror = "2.0.16"
+# Model downloads (onboarding/): the same stack the Tauri crate uses.
+reqwest = { version = "0.11", features = ["json", "stream"] }
+futures-util = "0.3"
+tokio-util = "0.7"
+log = "0.4"
+dirs = "5.0.1"
