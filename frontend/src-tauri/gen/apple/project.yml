@@ -144,6 +144,8 @@ targets:
       - package: TauriPluginWebAuth
         product: tauri-plugin-web-auth
       # LOCAL MODIFICATION (7th): the Live Activity widget extension. ActivityKit and
+      # Passcode check (tauri-plugin-recording-session, LAContext) for the at-rest claim.
+      - sdk: LocalAuthentication.framework
       # AppIntents are weak-linked (Live Activity buttons need iOS 17; the app deploys to 16.4); every use is
       # behind `#available`. (tauri-plugin-recording-session needs no entry here: its Swift
       # is compiled by the plugin's build.rs and arrives inside libapp.a, like the

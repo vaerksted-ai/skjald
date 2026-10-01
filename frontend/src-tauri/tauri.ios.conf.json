@@ -6,7 +6,8 @@
         "externalBin": [],
         "iOS": {
             "frameworks": [
-                "Accelerate"
+                "Accelerate",
+                "LocalAuthentication"
             ],
             "minimumSystemVersion": "16.4"
         }

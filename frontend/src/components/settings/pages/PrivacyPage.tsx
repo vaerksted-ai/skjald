@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { DeleteEverythingDialog } from '../DeleteEverythingDialog';
 import { SETTINGS_FLAGS } from '../model';
 import { useSettingsNav } from '../nav';
-import { privacyStatusLine } from '../privacy';
+import { SPEAKER_NAMES, privacyStatusLine } from '../privacy';
 import type { StorageView } from '../retention';
 import { SettingsCard, ValueRow } from '../rows';
 import { UsageDataRow } from '../rows/UsageDataRow';
@@ -95,9 +95,9 @@ export function PrivacyPage() {
       <SettingsCard title="Usage data">
         <UsageDataRow />
         <ValueRow
-          title="Speaker names"
-          description="Names belong to one meeting. Voices are never matched across meetings."
-          value="Per meeting"
+          title={SPEAKER_NAMES.title}
+          description={SPEAKER_NAMES.description(deviceWordNow())}
+          value={SPEAKER_NAMES.value}
         />
       </SettingsCard>
       <DeleteEverythingDialog open={deleting} onOpenChange={setDeleting} />

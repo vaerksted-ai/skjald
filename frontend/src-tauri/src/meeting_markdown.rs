@@ -32,7 +32,7 @@ pub async fn sync_metadata_title(pool: &SqlitePool, meeting_id: &str, title: &st
 }
 
 /// `metadata.json` with the calendar event the take was started for (`calendar_event_id`,
-/// `calendar_source`, and `calendar_attendees` when there are any). Anything that is not a JSON object is returned unchanged.
+/// `calendar_source`). Anything that is not a JSON object is returned unchanged.
 pub(crate) fn with_calendar_event(
     mut value: serde_json::Value,
     link: &crate::database::repositories::recording_extras::CalendarEventLink,
@@ -40,9 +40,6 @@ pub(crate) fn with_calendar_event(
     if let Some(object) = value.as_object_mut() {
         object.insert("calendar_event_id".into(), serde_json::Value::String(link.id.clone()));
         object.insert("calendar_source".into(), serde_json::Value::String(link.source.clone()));
-        if !link.attendees.is_empty() {
-            object.insert("calendar_attendees".into(), serde_json::json!(link.attendees));
-        }
     }
     value
 }
@@ -290,11 +287,6 @@ mod tests {
         let updated = with_calendar_event(json!({ "meeting_name": "Standup" }), &link);
         assert_eq!(updated, json!({ "meeting_name": "Standup", "calendar_event_id": "evt-1", "calendar_source": "google" }));
         assert_eq!(with_calendar_event(json!([1]), &link), json!([1]));
-        let with_people = link.with_attendees(&["Mette"]);
-        assert_eq!(
-            with_calendar_event(json!({}), &with_people),
-            json!({ "calendar_event_id": "evt-1", "calendar_source": "google", "calendar_attendees": ["Mette"] })
-        );
     }
 
     #[test]

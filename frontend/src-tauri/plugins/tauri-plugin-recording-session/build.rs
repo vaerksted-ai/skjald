@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "share_files",
     "generate",
     "cancel_generate",
+    "protect_data",
+    "passcode_status",
 ];
 
 fn main() {

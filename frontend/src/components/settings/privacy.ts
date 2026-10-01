@@ -372,7 +372,15 @@ export function storageSentence(record: ProcessingRecord, device: string): strin
   const { audio, text } = record.retention;
   let data: string;
   if (record.encryptedAtRest === true) {
-    data = `Application data, encrypted at rest${record.encryptedAtRestBy === 'fileVault' ? ' by FileVault' : ''}.`;
+    const by =
+      record.encryptedAtRestBy === 'fileVault'
+        ? ' by FileVault'
+        : record.encryptedAtRestBy === 'dataProtection'
+          ? ' by iOS Data Protection'
+          : '';
+    data = `Application data, encrypted at rest${by}.`;
+  } else if (record.encryptedAtRest === false && record.encryptedAtRestBy === 'passcode') {
+    data = `Application data on this ${device}. Set a passcode so iOS can encrypt what is stored on this ${device}.`;
   } else if (record.encryptedAtRest === false) {
     data = `Application data on this ${device}. The disk is not encrypted.`;
   } else {
@@ -676,3 +684,15 @@ export function wipeSummary(report: WipeReport): string {
   }
   return parts.join(' ');
 }
+
+/**
+ * The Privacy row about speaker names. Naming a voice keeps a voice print on this device, and later
+ * meetings use it to recognise that person. It never leaves the device, and "Remove a person" deletes
+ * it with their name.
+ */
+export const SPEAKER_NAMES = {
+  title: 'Speaker names',
+  value: 'Remembered',
+  description: (device: string) =>
+    `Name a voice once and Skjald recognises it in later meetings. The voice print stays on this ${device}. Remove a person deletes it.`,
+} as const;

@@ -25,6 +25,7 @@ import {
   transcriptionLabel,
   usesCloudWords,
   wipeSummary,
+  SPEAKER_NAMES,
 } from '../../src/components/settings/privacy';
 import type {
   AuditEvent,
@@ -321,6 +322,28 @@ describe('the encryption claim', () => {
   test('is turned round when the disk is shown not to be encrypted', () => {
     expect(storageSentence(record({ encryptedAtRest: false, encryptedAtRestBy: 'fileVault' }), 'Mac')).toBe(
       'Application data on this Mac. The disk is not encrypted. Recordings deleted after 30 days. Transcripts are kept.',
+    );
+  });
+
+  test('names iOS Data Protection on a phone that showed it', () => {
+    expect(
+      storageSentence(record({ encryptedAtRest: true, encryptedAtRestBy: 'dataProtection', passcodeSet: true }), 'iPhone'),
+    ).toBe('Application data, encrypted at rest by iOS Data Protection. Recordings deleted after 30 days. Transcripts are kept.');
+  });
+
+  test('asks for a passcode, and does not claim encryption, when the phone has none', () => {
+    const sentence = storageSentence(
+      record({ encryptedAtRest: false, encryptedAtRestBy: 'passcode', passcodeSet: false }),
+      'iPhone',
+    );
+    expect(sentence).toContain('Set a passcode so iOS can encrypt what is stored on this iPhone.');
+    expect(sentence).not.toContain('encrypted at rest');
+    expect(sentence).not.toContain('disk');
+  });
+
+  test('says nothing about encryption when a passcode is set but the files were not verified', () => {
+    expect(storageSentence(record({ encryptedAtRest: null, encryptedAtRestBy: null, passcodeSet: true }), 'iPhone')).not.toContain(
+      'encrypted',
     );
   });
 
@@ -622,5 +645,18 @@ describe('Delete everything', () => {
 
   test('an empty device says so', () => {
     expect(wipeSummary({ ...report, sessionsDeleted: 0 })).toBe('There were no meetings to delete.');
+  });
+});
+
+describe('the speaker names row', () => {
+  test('says voices are remembered across meetings, on the device, and how to remove one', () => {
+    expect(SPEAKER_NAMES.value).toBe('Remembered');
+    const text = SPEAKER_NAMES.description('iPhone');
+    expect(text).toContain('later meetings');
+    expect(text).toContain('stays on this iPhone');
+    expect(text).toContain('Remove a person');
+    // The old claim, which was false.
+    expect(text).not.toContain('one meeting');
+    expect(text).not.toContain('never matched');
   });
 });

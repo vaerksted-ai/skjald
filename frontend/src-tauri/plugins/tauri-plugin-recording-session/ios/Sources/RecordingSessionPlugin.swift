@@ -1,4 +1,5 @@
 import AVFoundation
+import LocalAuthentication
 import Tauri
 import UIKit
 
@@ -14,6 +15,12 @@ struct ShareFilesArgs: Decodable {
 struct GenerateArgs: Decodable {
   let request: String
   let id: String
+}
+
+struct ProtectDataArgs: Decodable {
+  let paths: [String]
+  /// Directory names not walked (the downloaded models: large, not sensitive).
+  let skip: [String]
 }
 
 struct CancelGenerateArgs: Decodable {
@@ -288,6 +295,68 @@ class RecordingSessionPlugin: Plugin {
     let args = try invoke.parseArgs(CancelGenerateArgs.self)
     _ = generatorClass?.perform(NSSelectorFromString("cancel:"), with: args.id)
     invoke.resolve([:])
+  }
+
+  // MARK: Data Protection
+
+  /// Sets `completeUntilFirstUserAuthentication` on everything under `paths` that has another
+  /// class, then reads each item's class back. Idempotent; never throws. That class (not
+  /// `complete`) is deliberate: a recording must keep writing while the phone is locked.
+  /// Resolves with `total`, `changed`, `failed` (could not set) and `mismatched` (the class read
+  /// back is not the one asked for, e.g. on a Simulator, which has no Data Protection).
+  @objc public func protectData(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ProtectDataArgs.self)
+    DispatchQueue.global(qos: .utility).async {
+      let wanted = FileProtectionType.completeUntilFirstUserAuthentication
+      let fm = FileManager.default
+      var total = 0, changed = 0, failed = 0, mismatched = 0
+
+      func protect(_ url: URL) {
+        total += 1
+        let current = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+        if current != wanted {
+          do {
+            try fm.setAttributes([.protectionKey: wanted], ofItemAtPath: url.path)
+            changed += 1
+          } catch {
+            failed += 1
+            return
+          }
+          let after = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+          if after != wanted { mismatched += 1 }
+        }
+      }
+
+      for path in args.paths {
+        let root = URL(fileURLWithPath: path)
+        guard fm.fileExists(atPath: root.path) else { continue }
+        protect(root)
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: []) else { continue }
+        for case let url as URL in walker {
+          if args.skip.contains(url.lastPathComponent) {
+            walker.skipDescendants()
+            continue
+          }
+          protect(url)
+        }
+      }
+      invoke.resolve(["total": total, "changed": changed, "failed": failed, "mismatched": mismatched])
+    }
+  }
+
+  /// Whether the device has a passcode. `canEvaluatePolicy(.deviceOwnerAuthentication)` is true
+  /// when a passcode is set (Face ID / Touch ID cannot be enrolled without one) and fails with
+  /// `.passcodeNotSet` when none is. Any other failure is "unknown" (`passcodeSet` omitted).
+  @objc public func passcodeStatus(_ invoke: Invoke) {
+    var error: NSError?
+    let context = LAContext()
+    if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) {
+      invoke.resolve(["passcodeSet": true])
+    } else if let code = error?.code, code == LAError.passcodeNotSet.rawValue {
+      invoke.resolve(["passcodeSet": false])
+    } else {
+      invoke.resolve([:])
+    }
   }
 
   // MARK: Audio session

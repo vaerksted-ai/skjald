@@ -67,8 +67,14 @@ pub struct ProcessingRecord {
     /// storage, but whether a passcode protects the key cannot be read from
     /// here). Skjald itself adds no encryption: see `app_level_encryption`.
     pub encrypted_at_rest: Option<bool>,
-    /// What `encrypted_at_rest` rests on: "fileVault", or null when unknown.
+    /// What `encrypted_at_rest` rests on: "fileVault" (Mac), "dataProtection" (iPhone and iPad:
+    /// a passcode is set and the app's files were verified to carry iOS Data Protection class
+    /// `completeUntilFirstUserAuthentication`), "passcode" (iPhone and iPad with no passcode:
+    /// `encrypted_at_rest` is false), or null when unknown.
     pub encrypted_at_rest_by: Option<String>,
+    /// iPhone and iPad only: whether a passcode is set (`null` elsewhere or when iOS cannot say).
+    /// Without one iOS cannot protect the data key, so nothing is encrypted in a useful sense.
+    pub passcode_set: Option<bool>,
     /// Always false: the database and the recordings are ordinary files. Skjald
     /// has no encryption of its own; any at-rest protection is the system's.
     pub app_level_encryption: bool,
@@ -125,6 +131,28 @@ pub struct HostFacts {
     /// See [`ProcessingRecord::encrypted_at_rest`].
     pub disk_encrypted: Option<bool>,
     pub disk_encrypted_by: Option<String>,
+    /// iOS: whether a passcode is set; `None` where not asked or not answered.
+    pub passcode_set: Option<bool>,
+    /// iOS: whether every file under the app's data directories was read back with Data
+    /// Protection class `completeUntilFirstUserAuthentication`; `None` where not checked.
+    pub data_protection_verified: Option<bool>,
+}
+
+/// What may honestly be said about encryption at rest, and what it rests on. The claim is made
+/// only when it was shown: FileVault on, or (iOS) a passcode set *and* the files read back with
+/// the protection class. A device with no passcode is shown *not* to protect; anything else is
+/// unknown, which the UI says nothing about.
+pub fn at_rest_claim(host: &HostFacts) -> (Option<bool>, Option<String>) {
+    if host.passcode_set == Some(false) {
+        return (Some(false), Some("passcode".to_string()));
+    }
+    if host.disk_encrypted.is_some() {
+        return (host.disk_encrypted, host.disk_encrypted_by.clone());
+    }
+    if host.passcode_set == Some(true) && host.data_protection_verified == Some(true) {
+        return (Some(true), Some("dataProtection".to_string()));
+    }
+    (None, None)
 }
 
 pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<ProcessingRecord, String> {
@@ -187,6 +215,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         .await
         .map_err(db("consent regions"))?;
 
+    let (encrypted_at_rest, encrypted_at_rest_by) = at_rest_claim(&host);
     Ok(ProcessingRecord {
         device: host.device,
         device_kind: host.device_kind,
@@ -198,8 +227,9 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
             delete_audio_after_outcome: retention.delete_audio_after_outcome,
         },
         destinations,
-        encrypted_at_rest: host.disk_encrypted,
-        encrypted_at_rest_by: host.disk_encrypted_by,
+        encrypted_at_rest,
+        encrypted_at_rest_by,
+        passcode_set: host.passcode_set,
         app_level_encryption: false,
         consent_regions_used: regions.into_iter().map(|(r,)| r).collect(),
         process_on: crate::cloud_processing::effective(pool).await.as_str().to_string(),
@@ -220,8 +250,8 @@ fn probe_disk_encryption() -> (Option<bool>, Option<String>) {
     }
 }
 
-/// iPhone and iPad encrypt app storage, but whether a passcode protects the
-/// key is not something an app can read here; other platforms are not probed.
+/// Not probed here: iPhone and iPad are answered by `data_protection` (passcode and Data
+/// Protection class), other platforms are not probed.
 #[cfg(not(target_os = "macos"))]
 fn probe_disk_encryption() -> (Option<bool>, Option<String>) {
     (None, None)
@@ -241,13 +271,26 @@ fn device_kind(model: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn api_get_processing_record(state: tauri::State<'_, crate::state::AppState>) -> Result<ProcessingRecord, String> {
+pub async fn api_get_processing_record(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, crate::state::AppState>,
+) -> Result<ProcessingRecord, String> {
     let device = crate::webhooks::outcome::device_model();
     let (disk_encrypted, disk_encrypted_by) =
         tokio::task::spawn_blocking(probe_disk_encryption).await.unwrap_or((None, None));
+    // iOS: asks now, so the record reflects a passcode removed since launch, and re-applies and
+    // re-reads the protection class (idempotent). Elsewhere both are None.
+    let (passcode_set, data_protection_verified) = crate::data_protection::probe(&app).await;
     build_record(
         state.db_manager.pool(),
-        HostFacts { device_kind: device_kind(&device), device, disk_encrypted, disk_encrypted_by },
+        HostFacts {
+            device_kind: device_kind(&device),
+            device,
+            disk_encrypted,
+            disk_encrypted_by,
+            passcode_set,
+            data_protection_verified,
+        },
     )
     .await
 }
@@ -259,7 +302,61 @@ mod tests {
     use crate::test_support::test_pool;
 
     fn host() -> HostFacts {
-        HostFacts { device: "Mac14,2".into(), device_kind: "Mac".into(), disk_encrypted: Some(true), disk_encrypted_by: Some("fileVault".into()) }
+        HostFacts {
+            device: "Mac14,2".into(),
+            device_kind: "Mac".into(),
+            disk_encrypted: Some(true),
+            disk_encrypted_by: Some("fileVault".into()),
+            passcode_set: None,
+            data_protection_verified: None,
+        }
+    }
+
+    fn phone(passcode_set: Option<bool>, verified: Option<bool>) -> HostFacts {
+        HostFacts {
+            device: "iPhone15,2".into(),
+            device_kind: "iPhone".into(),
+            disk_encrypted: None,
+            disk_encrypted_by: None,
+            passcode_set,
+            data_protection_verified: verified,
+        }
+    }
+
+    #[test]
+    fn the_claim_is_made_only_when_it_was_shown() {
+        let claim = |h: &HostFacts| {
+            let (v, by) = at_rest_claim(h);
+            (v, by.as_deref().map(str::to_string))
+        };
+        // Passcode set and the class read back: claimed.
+        assert_eq!(claim(&phone(Some(true), Some(true))), (Some(true), Some("dataProtection".into())));
+        // Passcode set but the class was not verified (failed, Simulator, not yet run): unknown.
+        assert_eq!(claim(&phone(Some(true), Some(false))), (None, None));
+        assert_eq!(claim(&phone(Some(true), None)), (None, None));
+        // iOS could not say whether there is a passcode: unknown, whatever the class says.
+        assert_eq!(claim(&phone(None, Some(true))), (None, None));
+        // No passcode: shown not to protect, even if the class reads back.
+        assert_eq!(claim(&phone(Some(false), Some(true))), (Some(false), Some("passcode".into())));
+        // Mac: FileVault as before; a Mac asks no passcode question.
+        assert_eq!(claim(&host()), (Some(true), Some("fileVault".into())));
+        let mut off = host();
+        off.disk_encrypted = Some(false);
+        assert_eq!(claim(&off), (Some(false), Some("fileVault".into())));
+        let mut unknown = host();
+        unknown.disk_encrypted = None;
+        unknown.disk_encrypted_by = None;
+        assert_eq!(claim(&unknown), (None, None));
+    }
+
+    #[tokio::test]
+    async fn the_record_carries_the_claim() {
+        let pool = test_pool().await;
+        let r = build_record(&pool, phone(Some(false), Some(true))).await.unwrap();
+        assert_eq!((r.encrypted_at_rest, r.passcode_set), (Some(false), Some(false)));
+        let r = build_record(&pool, phone(Some(true), Some(true))).await.unwrap();
+        assert_eq!(r.encrypted_at_rest_by.as_deref(), Some("dataProtection"));
+        assert!(!r.app_level_encryption);
     }
 
     #[test]
@@ -379,6 +476,7 @@ mod tests {
             destinations: vec![],
             encrypted_at_rest: None,
             encrypted_at_rest_by: None,
+            passcode_set: Some(false),
             app_level_encryption: false,
             consent_regions_used: vec![],
             process_on: "device".into(),
@@ -389,6 +487,7 @@ mod tests {
         assert_eq!(v["outcome"]["onDevice"], true);
         assert_eq!(v["outcome"]["sendsTranscriptOffDevice"], false);
         assert!(v["encryptedAtRest"].is_null());
+        assert_eq!(v["passcodeSet"], false);
         assert_eq!(v["consentRegionsUsed"], serde_json::json!([]));
         assert_eq!(v["processOn"], "device");
     }

@@ -78,6 +78,29 @@ struct GenerateReply {
     response: String,
 }
 
+#[derive(Serialize)]
+struct ProtectDataArgs {
+    paths: Vec<String>,
+    skip: Vec<String>,
+}
+
+/// What `protect_data` did. `mismatched` counts items whose class read back as
+/// something else (a Simulator has no Data Protection).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProtectDataReport {
+    pub total: u64,
+    pub changed: u64,
+    pub failed: u64,
+    pub mismatched: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PasscodeReply {
+    #[serde(default)]
+    passcode_set: Option<bool>,
+}
+
 #[derive(Deserialize)]
 struct Empty {}
 
@@ -126,6 +149,17 @@ impl<R: Runtime> RecordingSession<R> {
     /// Stops the generation with this id, including one that has not started yet.
     pub fn cancel_generate(&self, id: String) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("cancelGenerate", CancelGenerateArgs { id }).map(|_| ())
+    }
+
+    /// Sets Data Protection class `completeUntilFirstUserAuthentication` on everything under
+    /// `paths` (not descending into directories named in `skip`) and reads it back.
+    pub fn protect_data(&self, paths: Vec<String>, skip: Vec<String>) -> Result<ProtectDataReport, PluginInvokeError> {
+        self.0.run_mobile_plugin::<ProtectDataReport>("protectData", ProtectDataArgs { paths, skip })
+    }
+
+    /// `Some(true)` / `Some(false)` when iOS says whether a passcode is set, `None` when it cannot say.
+    pub fn passcode_set(&self) -> Result<Option<bool>, PluginInvokeError> {
+        self.0.run_mobile_plugin::<PasscodeReply>("passcodeStatus", ()).map(|r| r.passcode_set)
     }
 
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).

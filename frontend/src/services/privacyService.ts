@@ -75,8 +75,14 @@ export interface ProcessingRecord {
   destinations: { name: string; host: string; sendsTranscript: boolean }[];
   /** True only when the device can be shown to encrypt the volume (FileVault); false when shown not to; null when unknown. */
   encryptedAtRest: boolean | null;
-  /** What `encryptedAtRest` rests on: "fileVault", or null when unknown. */
+  /**
+   * What `encryptedAtRest` rests on: "fileVault" (Mac), "dataProtection" (iPhone/iPad: passcode set
+   * and the app's files read back with the iOS protection class), "passcode" (iPhone/iPad with no
+   * passcode, `encryptedAtRest` false), or null when unknown.
+   */
   encryptedAtRestBy: string | null;
+  /** iPhone/iPad: whether a passcode is set; null elsewhere or when iOS cannot say. */
+  passcodeSet?: boolean | null;
   /** Countries whose consent wording was used in a saved session. */
   consentRegionsUsed: string[];
   /** Where the audio is processed: what happens, so "device" while cloud processing is unavailable. */

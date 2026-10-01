@@ -11,6 +11,7 @@ import { applyChoice } from './lineCorrection';
 import {
   doubtPrompt,
   fixedConfirmation,
+  freeGuesses,
   linesToFix,
   outcomeWhen,
   pickDoubt,
@@ -18,9 +19,9 @@ import {
   voiceTone,
 } from './outcomeView';
 import { speakerInitial } from './sessionFormat';
-import { ME_SPEAKER_ID, nameSuggestions, type SpeakerGuess, singleGuest, speakerGuessPrompt } from './speakerNames';
 
-const NO_ATTENDEES: readonly string[] = [];
+/** The one voice that can never be renamed or cleared (`speaker-me` in the database). */
+const ME_SPEAKER_ID = 'speaker-me';
 
 /** A section label: pink mono, 10.5 px, 0.12em. */
 export const sectionLabel = 'font-mono text-[12px] uppercase tracking-[0.12em] text-pink';
@@ -108,24 +109,6 @@ function RenameVoiceDialog({
           <p className="mt-2 text-[14px] leading-[1.5] text-ink-muted">
             Name a voice once and it is named in every meeting it is in.
           </p>
-          {guesses.length > 0 && (
-            <div className="mt-4">
-              <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">From the invite</div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {guesses.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void save(g)}
-                    className="press relative min-h-9 rounded-full before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg hover:border-cyan hover:text-cyan disabled:opacity-50"
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           <input
             type="text"
             value={draft}
@@ -138,6 +121,20 @@ function RenameVoiceDialog({
             aria-label="Name"
             className="mt-4 h-11 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[16px] text-fg outline-none placeholder:text-dim focus:border-cyan"
           />
+          {guesses.length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {guesses.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setDraft(g)}
+                  className="press relative min-h-9 rounded-full before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg hover:border-cyan hover:text-cyan"
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-5 flex items-center gap-2.5">
             {voice?.named && (
               <button
@@ -171,84 +168,12 @@ function RenameVoiceDialog({
   );
 }
 
-/** The name "No" was answered for, kept on this device so the question is not asked again. */
-function useDeclinedGuess(meetingId: string) {
-  const key = `skjald.speaker-guess-declined.${meetingId}`;
-  const [declined, setDeclinedState] = useState<string | null>(null);
-  useEffect(() => {
-    try {
-      setDeclinedState(localStorage.getItem(key));
-    } catch {
-      setDeclinedState(null);
-    }
-  }, [key]);
-  const setDeclined = (name: string) => {
-    setDeclinedState(name);
-    try {
-      localStorage.setItem(key, name);
-    } catch {
-      // Storage unavailable: stays dismissed for this visit.
-    }
-  };
-  return [declined, setDeclined] as const;
-}
-
-/**
- * The inline "did you mean" card for a voice: only asked when the meeting has two speakers and
- * the invite names exactly one other person. A question, never applied by itself.
- */
-function SpeakerGuessCard({
-  guess,
-  onYes,
-  onNo,
-}: {
-  guess: SpeakerGuess;
-  onYes: () => Promise<void>;
-  onNo: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const { question, reason } = speakerGuessPrompt(guess);
-  return (
-    <div className="glass mt-5 animate-fade rounded-[18px] px-[18px] py-4">
-      <p className="text-[16px] font-semibold leading-[1.35] text-fg">{question}</p>
-      <p className="mt-1 text-[14px] leading-[1.5] text-ink-muted">{reason}</p>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void onYes().finally(() => setBusy(false));
-          }}
-          className="press min-h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset disabled:opacity-50"
-        >
-          Yes
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onNo}
-          className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[22px] text-[14px] font-semibold text-fg disabled:opacity-50"
-        >
-          No
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function WhoSpoke({
   meetingId,
-  attendees,
-  speakers,
   onChanged,
   reloadKey,
 }: {
   meetingId: string;
-  /** The other attendees of the calendar event this was recorded for, kept with the meeting. */
-  attendees: readonly string[];
-  /** The session's speakers, the person recording among them. */
-  speakers: readonly { id: string; name: string }[];
   onChanged: () => void;
   /** Changes when the session was reloaded, so a rename elsewhere shows here. */
   reloadKey: unknown;
@@ -261,13 +186,8 @@ function WhoSpoke({
     void reload();
   }, [reloadKey, reload]);
 
-  // A meeting recorded before the invite was kept: ask the connected calendars for first names.
-  const hasInvite = attendees.length > 0;
+  // First names from the calendar invite, offered to a voice with no name yet.
   useEffect(() => {
-    if (hasInvite) {
-      setGuesses([]);
-      return;
-    }
     let cancelled = false;
     sessionService
       .attendeeGuesses(meetingId)
@@ -276,11 +196,7 @@ function WhoSpoke({
     return () => {
       cancelled = true;
     };
-  }, [meetingId, hasInvite]);
-
-  const offered = hasInvite ? attendees : guesses;
-  const [declined, setDeclined] = useDeclinedGuess(meetingId);
-  const guess = useMemo(() => singleGuest(speakers, voices, attendees), [speakers, voices, attendees]);
+  }, [meetingId]);
 
   const save = async (voice: SessionVoice, name: string) => {
     try {
@@ -333,19 +249,9 @@ function WhoSpoke({
           );
         })}
       </div>
-      {guess && declined !== guess.name && (
-        <SpeakerGuessCard
-          guess={guess}
-          onYes={async () => {
-            const voice = voices.find((v) => v.id === guess.voiceId);
-            if (voice) await save(voice, guess.name);
-          }}
-          onNo={() => setDeclined(guess.name)}
-        />
-      )}
       <RenameVoiceDialog
         voice={renaming}
-        guesses={renaming ? nameSuggestions(offered, voices, renaming.id) : []}
+        guesses={freeGuesses(voices, guesses)}
         onClose={() => setRenaming(null)}
         onSave={save}
       />
@@ -648,13 +554,7 @@ export function OutcomeTab({
         </>
       )}
 
-      <WhoSpoke
-        meetingId={session.id}
-        attendees={session.calendarEvent?.attendees ?? NO_ATTENDEES}
-        speakers={session.speakers}
-        onChanged={onChanged}
-        reloadKey={session}
-      />
+      <WhoSpoke meetingId={session.id} onChanged={onChanged} reloadKey={session} />
       <DoubtCard session={session} onChanged={onChanged} />
 
       {consent && (
