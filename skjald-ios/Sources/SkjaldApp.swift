@@ -8,6 +8,7 @@ struct SkjaldApp: App {
     var body: some Scene {
         WindowGroup {
             HomeScreen()
+                .opensSentFiles()
                 .environmentObject(store)
                 .environmentObject(router)
                 .task { await store.load() }
