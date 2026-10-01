@@ -803,10 +803,26 @@ async fn run_import<R: Runtime>(
                 .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?
         } else {
             let engine = whisper_engine.as_ref().unwrap();
-            let scored = engine
+            // iOS refuses GPU work to a backgrounded app: wait for the app to come back
+            // rather than fail the import (the Watch path retries on a timer and would
+            // spend its attempts), and retry a segment the GPU refused once it is back.
+            let defer = cfg!(target_os = "ios") && crate::whisper_engine::whisper_gpu_usable();
+            if defer {
+                crate::foreground::wait_for_foreground_named(&IMPORT_CANCELLED, None, "Import transcription").await;
+            }
+            let epoch = crate::notifications::outcome_ready::foreground_epoch();
+            let mut attempt = engine
                 .transcribe_audio_scored(segment.samples.clone(), language.clone(), None)
-                .await
-                .map_err(|e| anyhow!("Whisper transcription failed on segment {}: {}", i, e))?;
+                .await;
+            if let Err(e) = &attempt {
+                if defer && crate::foreground::is_gpu_refusal(&e.to_string()) {
+                    crate::foreground::wait_for_foreground_named(&IMPORT_CANCELLED, Some(epoch), "Import transcription").await;
+                    attempt = engine
+                        .transcribe_audio_scored(segment.samples.clone(), language.clone(), None)
+                        .await;
+                }
+            }
+            let scored = attempt.map_err(|e| anyhow!("Whisper transcription failed on segment {}: {}", i, e))?;
             (scored.text, scored.confidence)
         };
 

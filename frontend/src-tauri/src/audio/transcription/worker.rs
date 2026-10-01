@@ -750,37 +750,12 @@ pub fn start_transcription_task<R: Runtime>(
 // that meets this waits in the queue and is transcribed once the app is in front again.
 
 /// Whisper on the GPU is the only engine that stops in the background.
+use crate::foreground::{is_gpu_refusal, wait_for_foreground};
+
 fn defers_in_background(engine: &TranscriptionEngine) -> bool {
     cfg!(target_os = "ios")
         && matches!(engine, TranscriptionEngine::Whisper(_))
         && crate::whisper_engine::whisper_gpu_usable()
-}
-
-/// whisper_full's "failed to encode" (-6): what a Metal command buffer refused in the
-/// background looks like by the time it reaches us.
-fn is_gpu_refusal(error: &str) -> bool {
-    cfg!(target_os = "ios") && error.contains("Error code: -6")
-}
-
-/// Returns once the app is in front, or at once if "skip transcription" was pressed. `after`
-/// is the foreground epoch to wait past; `None` waits only while the flag says background.
-async fn wait_for_foreground(abort: &AtomicBool, after: Option<u64>) {
-    use crate::notifications::outcome_ready::{foreground_epoch, is_foreground};
-    let mut logged = false;
-    loop {
-        let ready = match after {
-            Some(epoch) => foreground_epoch() > epoch && is_foreground(),
-            None => is_foreground(),
-        };
-        if ready || abort.load(Ordering::SeqCst) {
-            return;
-        }
-        if !logged {
-            info!("Transcription is waiting for the app to come to the front (the GPU is not available in the background)");
-            logged = true;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    }
 }
 
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)

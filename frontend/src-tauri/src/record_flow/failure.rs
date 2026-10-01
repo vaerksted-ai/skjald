@@ -59,6 +59,15 @@ pub fn drain_stalled_reason() -> String {
         .to_string()
 }
 
+/// Stored when a Stop came while the app was in the background (iOS refuses GPU work then):
+/// the audio is kept and transcribing waits for the app to be opened. Not a failure; the
+/// Processing screen recognises it (`is_deferred`) and transcribes the rest by itself.
+pub const DEFERRED_REASON: &str = "The recording ended while the app was in the background, so transcribing waits until the app is open.";
+
+pub fn is_deferred(reason: Option<&str>) -> bool {
+    reason.map(str::trim) == Some(DEFERRED_REASON)
+}
+
 pub fn chunk_loss_reason(chunks_lost: u64) -> String {
     if chunks_lost == 1 {
         "Some of the audio was still waiting to be transcribed when the recording ended.".to_string()

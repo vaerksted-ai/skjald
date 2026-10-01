@@ -48,6 +48,7 @@ pub mod database;
 pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
+pub mod foreground;
 pub mod notifications;
 pub mod data_protection;
 pub mod privacy;
@@ -658,8 +659,20 @@ pub fn run() {
             // A summary attempt still PENDING now belongs to a job that died with the previous run.
             // Fail it here, before the UI can open the meeting and start polling a dead job. Runs
             // to completion (one UPDATE) so it is settled before the first window loads.
+            // The ones started in the last day are written again once diarization has had its turn
+            // (below); the app being closed mid-write is not the person's doing.
+            let mut resume_outcomes: Vec<String> = Vec::new();
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
+                match tauri::async_runtime::block_on(
+                    database::repositories::summary::SummaryProcessesRepository::interrupted_recent_meeting_ids(
+                        &pool,
+                        chrono::Duration::hours(24),
+                    ),
+                ) {
+                    Ok(ids) => resume_outcomes = ids,
+                    Err(e) => log::error!("Failed to list interrupted summary attempts: {}", e),
+                }
                 match tauri::async_runtime::block_on(
                     database::repositories::summary::SummaryProcessesRepository::fail_interrupted_attempts(&pool),
                 ) {
@@ -678,6 +691,7 @@ pub fn run() {
             // so dispatch it now, for each affected meeting.
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
+                let resume_app = _app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     match audio::diarization::reconcile_stale_diarization_on_startup(&pool).await {
                         Ok(meeting_ids) if meeting_ids.is_empty() => {}
@@ -687,6 +701,12 @@ pub fn run() {
                                 meeting_ids.len()
                             );
                             for meeting_id in meeting_ids {
+                                // Cut off by the app closing: run it again. A resumed job sends its own
+                                // webhook when it ends; only one that cannot start is reported failed.
+                                if audio::diarization::resume_after_restart(&resume_app, &meeting_id).await {
+                                    log::info!("Resumed diarization for {}", meeting_id);
+                                    continue;
+                                }
                                 webhooks::dispatcher::dispatch_transcription_completed_webhook(
                                     &pool,
                                     &meeting_id,
@@ -696,6 +716,20 @@ pub fn run() {
                             }
                         }
                         Err(e) => log::error!("Failed to sweep stale diarization_status: {}", e),
+                    }
+
+                    // Then the outcomes that were being written, one at a time (the model is heavy).
+                    for meeting_id in resume_outcomes {
+                        while audio::diarization::is_diarization_in_progress() {
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        }
+                        let state = resume_app.state::<state::AppState>();
+                        log::info!("Writing the outcome again for {} (interrupted by the app closing)", meeting_id);
+                        if let Err(e) =
+                            api::session_commands::api_write_outcome(resume_app.clone(), state, meeting_id.clone(), None).await
+                        {
+                            log::warn!("Could not resume the outcome for {}: {}", meeting_id, e);
+                        }
                     }
                 });
             }
@@ -1101,9 +1135,12 @@ pub fn run() {
             notifications::outcome_ready::set_app_foreground,
             recording_session::recording_session_start_activity,
             recording_session::recording_session_update_activity,
+            recording_session::ios_haptic,
             recording_session::recording_session_end_activity,
             recording_session::recording_session_reactivate_audio,
             recording_session::recording_session_take_pending_actions,
+            recording_session::recording_session_take_pending_stop,
+            recording_session::recording_session_peek_pending_stop,
             watch_capture::watch_status,
             watch_capture::get_watch_settings,
             watch_capture::set_watch_settings,

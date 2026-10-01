@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useConfig } from '@/contexts/ConfigContext';
 import { formatClock } from '@/components/ios/recording/recordingUi';
@@ -58,9 +58,19 @@ export function TranscriptionFailedView({
     }
   });
 
+  // The recording ended in the background, where Whisper cannot run: nothing failed, the work
+  // was put off until now. Start it once on arrival.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!initialInfo.deferred || autoStarted.current) return;
+    autoStarted.current = true;
+    void rest.start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialInfo.deferred]);
+
   const length = info.audioDuration ?? initialSession?.duration ?? 0;
 
-  if (rest.phase === 'running' || writing || (rest.phase === 'done' && !writeError)) {
+  if (rest.phase === 'running' || (initialInfo.deferred && rest.phase === 'idle') || writing || (rest.phase === 'done' && !writeError)) {
     return <Reels large={!phone} line={writing ? 1 : 0} length={formatClock(length)} />;
   }
 

@@ -257,6 +257,16 @@ pub async fn api_write_outcome<R: Runtime>(
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
         .ok_or_else(|| "No summary model is set up".to_string())?;
+    // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
+    // a Watch session finishing while away waits here until the app is in front.
+    if cfg!(target_os = "ios") && config.provider == "builtin-ai" {
+        crate::foreground::wait_for_foreground_named(
+            &std::sync::atomic::AtomicBool::new(false),
+            None,
+            "Writing the outcome",
+        )
+        .await;
+    }
     crate::summary::commands::api_process_transcript(
         app,
         state,
@@ -302,6 +312,9 @@ pub struct ProcessingInfo {
     pub failure_reason: Option<String>,
     /// The transcript ends more than 10 s before the audio does.
     pub partial: bool,
+    /// Transcribing was put off because the recording ended in the background; the
+    /// Processing screen transcribes the rest by itself instead of showing a failure.
+    pub deferred: bool,
 }
 
 /// Outcome-writing time per recorded second when this device has no history
@@ -373,6 +386,8 @@ pub async fn api_get_processing_info(
         estimate_seconds: duration * outcome_real_time_factor(pool).await,
         transcribed_until: coverage.transcribed_until,
         audio_duration: coverage.audio_duration,
+        deferred: coverage.partial
+            && crate::record_flow::failure::is_deferred(coverage.failure_reason.as_deref()),
         failure_reason: coverage.failure_reason,
         partial: coverage.partial,
     })
@@ -478,11 +493,11 @@ pub async fn api_get_session<R: Runtime>(
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .ok_or_else(|| "Session not found".to_string())?;
-    let timeline = load_timeline(pool)
+    let timeline = load_timeline_for(pool, Some(&meeting_id))
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .into_iter()
-        .find(|s| s.id == meeting_id)
+        .next()
         .ok_or_else(|| "Session not found".to_string())?;
 
     // Outcome.
@@ -726,6 +741,14 @@ pub async fn api_name_voice(state: State<'_, AppState>, speaker_id: String, name
     crate::database::repositories::speaker::SpeakersRepository::rename_speaker(pool, &speaker_id, &name)
         .await
         .map_err(|e| format!("Failed to name the speaker: {}", e))?;
+    // Giving two voices of one recording the same name says they are one person.
+    if !name.starts_with("Speaker ") {
+        crate::database::repositories::speaker::SpeakersRepository::merge_same_named_in_shared_meetings(
+            pool, &speaker_id, &name,
+        )
+        .await
+        .map_err(|e| format!("Failed to merge the speakers: {}", e))?;
+    }
     Ok(name)
 }
 
@@ -907,6 +930,12 @@ fn status_word(row: &TimelineRow) -> Option<&'static str> {
 }
 
 pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sqlx::Error> {
+    load_timeline_for(pool, None).await
+}
+
+/// The timeline, or just one session of it. Opening a session needs only its own row, so it
+/// must not pay for every meeting's last-line and delivery lookups.
+async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<Vec<TimelineSession>, sqlx::Error> {
     let rows = sqlx::query_as::<_, TimelineRow>(
         "SELECT m.id, m.title, m.created_at, m.started_at, m.ended_at, m.tag, m.opened_at,
                 m.source, m.diarization_status,
@@ -919,8 +948,10 @@ pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sq
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                 ) AS sent
          FROM meetings m
-         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id",
+         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id
+         WHERE (?1 IS NULL OR m.id = ?1)",
     )
+    .bind(only)
     .fetch_all(pool)
     .await?;
 
