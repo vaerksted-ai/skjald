@@ -25,11 +25,6 @@ struct ShareSheetScreen: View {
     @State private var hasConsent = false
     @State private var measured = Measured(height: 0, width: 0)
 
-    private struct Measured: Equatable {
-        var height: CGFloat
-        var width: CGFloat
-    }
-
     private var rows: [SendRow]? {
         destinations.map { ShareRows.sendRows($0, hasConsent: hasConsent) }
     }
@@ -118,9 +113,14 @@ struct ShareSheetScreen: View {
     }
 }
 
+private struct Measured: Equatable {
+    var height: CGFloat
+    var width: CGFloat
+}
+
 private struct MeasuredKey: PreferenceKey {
-    static var defaultValue = ShareSheetScreen.Measured(height: 0, width: 0)
-    static func reduce(value: inout ShareSheetScreen.Measured, nextValue: () -> ShareSheetScreen.Measured) { value = nextValue() }
+    static var defaultValue = Measured(height: 0, width: 0)
+    static func reduce(value: inout Measured, nextValue: () -> Measured) { value = nextValue() }
 }
 
 /// One row (`rowClass` in ShareContent.tsx): min 44 pt tall, 12 x 11 padding, radius 14, 14.5 semibold,

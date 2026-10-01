@@ -137,10 +137,10 @@ enum ShareMail {
     private final class ComposerDelegate: NSObject, MFMailComposeViewControllerDelegate {
         static var key = 0
 
-        func mailComposeController(
+        nonisolated func mailComposeController(
             _ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?
         ) {
-            controller.dismiss(animated: true)
+            DispatchQueue.main.async { controller.dismiss(animated: true) }
         }
     }
 }
