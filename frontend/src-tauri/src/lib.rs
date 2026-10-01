@@ -986,6 +986,7 @@ pub fn run() {
             transcript_language_preferences::set_transcript_default_language,
             transcript_language_preferences::set_transcript_quick_select_languages,
             // Notification system commands
+            notifications::commands::notification_permission_state,
             notifications::commands::get_notification_settings,
             notifications::commands::set_notification_settings,
             notifications::commands::request_notification_permission,

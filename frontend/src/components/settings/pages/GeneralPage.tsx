@@ -19,6 +19,7 @@ import { settingsDeviceName, settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
 import { useAnnounce } from '../useAnnounce';
 import { scheduleCalendarReminders } from '@/lib/calendarReminders';
+import { remindersOffCopy, type NotificationPermission } from '@/lib/notificationPermission';
 import { REMINDER_OPTIONS, reminderChoice, withReminderChoice, type ReminderChoice } from '@/lib/notificationPrefs';
 
 interface AppPreferences {
@@ -85,12 +86,24 @@ export function NotificationCards() {
   const { device } = useSettingsNav();
   const { notificationSettings, loadPreferences, updateNotificationSettings } = useConfig();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
+  const [permission, setPermission] = useState<NotificationPermission | null>(null);
   const desktop = settingsFeature('menuBar', device);
   const deviceName = settingsDeviceName(device);
 
   useEffect(() => {
     void loadPreferences();
   }, [loadPreferences]);
+
+  // Read again whenever the person comes back, e.g. from the system's notification settings.
+  useEffect(() => {
+    const read = () =>
+      invoke<NotificationPermission>('notification_permission_state')
+        .then(setPermission)
+        .catch(() => setPermission(null));
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,8 +162,15 @@ export function NotificationCards() {
   );
 
   const prefs = notificationSettings?.notification_preferences;
+  const off = remindersOffCopy(permission, deviceName);
   return (
     <SettingsCard>
+      {off && (
+        <div role="status" className="border-b border-rule py-[15px]">
+          <div className="text-row-title text-signal">{off.title}</div>
+          <div className="mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]">{off.body}</div>
+        </div>
+      )}
       <div className="py-[15px]">
         <div className="text-row-title text-fg">Meeting reminders</div>
         <div className="mb-3 mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]">
