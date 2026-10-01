@@ -66,6 +66,10 @@ pub fn derive_status(supported: bool, preflight: Preflight, requested_before: bo
     match preflight {
         Preflight::Granted => CallAudioStatus::Granted,
         Preflight::Denied => CallAudioStatus::Denied,
+        // The Mac App Store build has no way to read the real answer (the only preflight is a private
+        // call), so once macOS has asked it assumes the person said yes. Reporting "denied" there would
+        // show "Calls will not be recorded" for good, even to someone who pressed Allow.
+        Preflight::Unknown if requested_before && cfg!(feature = "mas") => CallAudioStatus::Granted,
         Preflight::Unknown if requested_before => CallAudioStatus::Denied,
         Preflight::Unknown => CallAudioStatus::NotRequested,
     }
