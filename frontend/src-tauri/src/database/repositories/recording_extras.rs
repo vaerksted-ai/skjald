@@ -128,6 +128,30 @@ pub const NOTE_AFTERWARDS: f64 = -1.0;
 pub struct CalendarEventLink {
     pub id: String,
     pub source: String,
+    /// The other attendees' names (the person themself is not in it), kept as one-tap names for
+    /// the session's speakers (`calendar_attendees`, JSON). Empty when there are none.
+    #[serde(default)]
+    pub attendees: Vec<String>,
+}
+
+/// At most this many attendees, each at most `MAX_ATTENDEE_LEN` characters.
+const MAX_ATTENDEES: usize = 20;
+const MAX_ATTENDEE_LEN: usize = 120;
+
+/// Trimmed, non-empty, de-duplicated (ignoring case), clipped and capped.
+pub fn clean_attendees<S: AsRef<str>>(names: &[S]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for raw in names {
+        let name: String = raw.as_ref().trim().chars().take(MAX_ATTENDEE_LEN).collect::<String>().trim().to_string();
+        if name.is_empty() || kept.iter().any(|k| k.to_lowercase() == name.to_lowercase()) {
+            continue;
+        }
+        kept.push(name);
+        if kept.len() >= MAX_ATTENDEES {
+            break;
+        }
+    }
+    kept
 }
 
 /// An id longer than this is not an event id.
@@ -142,14 +166,22 @@ impl CalendarEventLink {
         if id.is_empty() || id.len() > MAX_EVENT_ID_LEN || !matches!(source.as_str(), "apple" | "google" | "microsoft") {
             return None;
         }
-        Some(Self { id: id.to_string(), source })
+        Some(Self { id: id.to_string(), source, attendees: Vec::new() })
+    }
+
+    /// The same link with the event's other attendees (cleaned).
+    pub fn with_attendees<S: AsRef<str>>(mut self, names: &[S]) -> Self {
+        self.attendees = clean_attendees(names);
+        self
     }
 
     /// Links `meeting_id` to this event.
     pub async fn store(&self, pool: &SqlitePool, meeting_id: &str) -> Result<(), SqlxError> {
-        sqlx::query("UPDATE meetings SET calendar_event_id = ?, calendar_source = ? WHERE id = ?")
+        let attendees = (!self.attendees.is_empty()).then(|| serde_json::to_string(&self.attendees).unwrap_or_default());
+        sqlx::query("UPDATE meetings SET calendar_event_id = ?, calendar_source = ?, calendar_attendees = ? WHERE id = ?")
             .bind(&self.id)
             .bind(&self.source)
+            .bind(attendees)
             .bind(meeting_id)
             .execute(pool)
             .await?;
@@ -158,12 +190,18 @@ impl CalendarEventLink {
 
     /// The event a session was recorded for, if it was started from one.
     pub async fn load(pool: &SqlitePool, meeting_id: &str) -> Result<Option<Self>, SqlxError> {
-        let row: Option<(Option<String>, Option<String>)> =
-            sqlx::query_as("SELECT calendar_event_id, calendar_source FROM meetings WHERE id = ?")
+        let row: Option<(Option<String>, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT calendar_event_id, calendar_source, calendar_attendees FROM meetings WHERE id = ?")
                 .bind(meeting_id)
                 .fetch_optional(pool)
                 .await?;
-        Ok(row.and_then(|(id, source)| Self::parse(&id?, &source?)))
+        Ok(row.and_then(|(id, source, attendees)| {
+            let link = Self::parse(&id?, &source?)?;
+            // Unreadable JSON reads as "no attendees". A name erasure scrubbed is not offered.
+            let names: Vec<String> = attendees.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
+            let names: Vec<String> = names.into_iter().filter(|n| !n.contains(crate::privacy::matching::MARKER)).collect();
+            Some(link.with_attendees(&names))
+        }))
     }
 }
 
@@ -313,7 +351,7 @@ mod tests {
     fn a_calendar_link_needs_an_id_and_a_known_source() {
         assert_eq!(
             CalendarEventLink::parse("  AB12:cd  ", "Apple"),
-            Some(CalendarEventLink { id: "AB12:cd".into(), source: "apple".into() })
+            Some(CalendarEventLink { id: "AB12:cd".into(), source: "apple".into(), attendees: vec![] })
         );
         assert!(CalendarEventLink::parse("", "google").is_none());
         assert!(CalendarEventLink::parse("   ", "google").is_none());
@@ -330,6 +368,47 @@ mod tests {
         link.store(&pool, "m1").await.unwrap();
         assert_eq!(CalendarEventLink::load(&pool, "m1").await.unwrap(), Some(link));
         assert_eq!(CalendarEventLink::load(&pool, "missing").await.unwrap(), None);
+    }
+
+    #[test]
+    fn attendees_are_trimmed_deduplicated_and_capped() {
+        let names = ["  Mette ", "", "mette", "Jonas", "   "];
+        assert_eq!(clean_attendees(&names), vec!["Mette".to_string(), "Jonas".to_string()]);
+        let many: Vec<String> = (0..50).map(|i| format!("Person {i}")).collect();
+        assert_eq!(clean_attendees(&many).len(), MAX_ATTENDEES);
+    }
+
+    #[tokio::test]
+    async fn the_attendees_round_trip_and_stay_empty_without_any() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        let link = CalendarEventLink::parse("evt-1", "apple").unwrap().with_attendees(&["Mette Hansen", "Jonas"]);
+        link.store(&pool, "m1").await.unwrap();
+        let loaded = CalendarEventLink::load(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(loaded.attendees, vec!["Mette Hansen".to_string(), "Jonas".to_string()]);
+
+        // A link without attendees stores NULL, and a session from before the column reads as none.
+        CalendarEventLink::parse("evt-2", "apple").unwrap().store(&pool, "m1").await.unwrap();
+        let (raw,): (Option<String>,) = sqlx::query_as("SELECT calendar_attendees FROM meetings WHERE id = 'm1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(raw, None);
+        assert!(CalendarEventLink::load(&pool, "m1").await.unwrap().unwrap().attendees.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deleting_the_meeting_takes_its_attendees_with_it() {
+        let pool = test_pool().await;
+        meeting(&pool).await;
+        CalendarEventLink::parse("evt-1", "google").unwrap().with_attendees(&["Mette"]).store(&pool, "m1").await.unwrap();
+        sqlx::query("DELETE FROM meetings WHERE id = 'm1'").execute(&pool).await.unwrap();
+        assert_eq!(CalendarEventLink::load(&pool, "m1").await.unwrap(), None);
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM meetings WHERE calendar_attendees IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
     }
 
     #[tokio::test]
