@@ -96,6 +96,24 @@ cd frontend && npx tauri ios build --debug -t aarch64 --export-method debugging
 - [ ] Dynamic Type at the largest accessibility size: note which screens clip (the UI is px-based; this is a known gap).
 - [ ] Reduce Motion and Reduce Transparency: nothing disappears; animations fall back to a short fade.
 
+## 10. Encryption at rest (iPhone and iPad)
+
+Written without a device; none of it has been run. See `docs/ENCRYPTION.md`.
+
+1. With a passcode set: Settings > Privacy > Processing record. Storage should say "encrypted at rest by
+   iOS Data Protection". Run from Xcode and look for `data-protection: N items, M changed, 0 failed, 0
+   not read back as set` in the log.
+2. Remove the passcode (Settings > Face ID & Passcode > Turn Passcode Off), reopen the record. Storage
+   must say "Set a passcode so iOS can encrypt what is stored on this iPhone." and must not say
+   "encrypted at rest". Turn the passcode back on; the claim returns.
+3. Lock the phone mid-recording for a few minutes, unlock, stop. The recording must be complete (this
+   is why the class is `completeUntilFirstUserAuthentication`, not `complete`).
+4. Restart the phone, do not unlock, trigger a Shortcut/Action-button start if available: expect it
+   to be unable to read the data until first unlock (the check is only that nothing crashes).
+5. Simulator: the record must show no encryption claim (no Data Protection there), not a false one.
+6. Confirm the app still launches and opens its database after upgrading from a build before this
+   change (existing files get the class set in place).
+
 ## Send a file to Skjald (Open in, Share, Open With)
 
 Written without a device or another app; none of it has been run. No app extension: Skjald is

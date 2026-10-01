@@ -476,7 +476,12 @@ extending it:
 - **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
   overlay, and honours legal holds; the receipt never stores the searched name. The app does
   **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at
-  rest" when the OS is verified to (FileVault on Mac).
+  rest" when the OS is verified to (FileVault on Mac; on iPhone/iPad a passcode is
+  set per LAContext **and** `data_protection.rs` read the `completeUntilFirstUserAuthentication` class back on
+  the app data tree, skipping `models/`; no passcode is a stated `false`: "Set a passcode so iOS can
+  encrypt..."). The class is deliberately not `complete` (recording continues while locked). Backups are
+  unchanged (exclusion would lose data on restore) and app-level encryption (SQLCipher) is evaluated and
+  deferred: see `docs/ENCRYPTION.md`. Not tested on a device (`docs/DEVICE_TESTING.md` section 10).
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
