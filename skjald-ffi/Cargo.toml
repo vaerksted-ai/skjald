@@ -1,0 +1,21 @@
+[package]
+name = "skjald-ffi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "UniFFI bindings over skjald-core, for the native SwiftUI app."
+
+[lib]
+name = "skjald_ffi"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+skjald-core = { path = "../skjald-core" }
+uniffi = { version = "0.32", features = ["tokio", "cli"] }
+tokio = { workspace = true }
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+thiserror = "2.0.16"

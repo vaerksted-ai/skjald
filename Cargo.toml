@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "frontend/src-tauri",
     "skjald-core",
+    "skjald-ffi",
     "llama-helper"
 ]
 

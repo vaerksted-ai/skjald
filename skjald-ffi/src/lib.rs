@@ -1,0 +1,120 @@
+//! The Swift-facing surface of Skjald's core.
+//!
+//! Thin on purpose: every function opens a door onto `skjald-core` and converts the result
+//! into a UniFFI record. No behaviour lives here, so the Tauri app and the SwiftUI app cannot
+//! disagree about what Skjald does.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+uniffi::setup_scaffolding!();
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum SkjaldError {
+    #[error("{message}")]
+    Failed { message: String },
+}
+
+impl SkjaldError {
+    fn from_display(e: impl std::fmt::Display) -> Self {
+        SkjaldError::Failed { message: e.to_string() }
+    }
+}
+
+/// One recorded session on the Home timeline.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TimelineSession {
+    pub id: String,
+    pub title: String,
+    /// RFC3339.
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    /// Seconds.
+    pub duration: Option<f64>,
+    pub languages: Vec<String>,
+    pub tag: Option<String>,
+    /// "sent" | "watch" | "imported" | "partial" | "writing" | "new", or none.
+    pub status: Option<String>,
+}
+
+impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
+    fn from(s: skjald_core::timeline::TimelineSession) -> Self {
+        TimelineSession {
+            id: s.id,
+            title: s.title,
+            started_at: s.started_at,
+            ended_at: s.ended_at,
+            duration: s.duration,
+            languages: s.languages,
+            tag: s.tag,
+            status: s.status.map(str::to_string),
+        }
+    }
+}
+
+/// What the Processing screen shows for a just-saved session.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ProcessingInfo {
+    pub title: String,
+    pub duration: f64,
+    pub marker_count: u64,
+    pub imported: bool,
+    pub tag: Option<String>,
+    pub rule_destination: Option<String>,
+    pub estimate_seconds: f64,
+    pub transcribed_until: Option<f64>,
+    pub audio_duration: Option<f64>,
+    pub failure_reason: Option<String>,
+    pub partial: bool,
+}
+
+impl From<skjald_core::processing::ProcessingInfo> for ProcessingInfo {
+    fn from(p: skjald_core::processing::ProcessingInfo) -> Self {
+        ProcessingInfo {
+            title: p.title,
+            duration: p.duration,
+            marker_count: p.marker_count as u64,
+            imported: p.imported,
+            tag: p.tag,
+            rule_destination: p.rule_destination,
+            estimate_seconds: p.estimate_seconds,
+            transcribed_until: p.transcribed_until,
+            audio_duration: p.audio_duration,
+            failure_reason: p.failure_reason,
+            partial: p.partial,
+        }
+    }
+}
+
+/// A handle on Skjald's data. Open it once at launch and keep it.
+#[derive(uniffi::Object)]
+pub struct SkjaldCore {
+    pool: sqlx::SqlitePool,
+}
+
+/// Opens (creating and migrating if needed) the database at `db_path`.
+#[uniffi::export(async_runtime = "tokio")]
+pub async fn open_core(db_path: String) -> Result<Arc<SkjaldCore>, SkjaldError> {
+    let pool = skjald_core::database::open_database(&PathBuf::from(db_path))
+        .await
+        .map_err(SkjaldError::from_display)?;
+    Ok(Arc::new(SkjaldCore { pool }))
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl SkjaldCore {
+    /// Every recorded session, newest first.
+    pub async fn timeline(&self) -> Result<Vec<TimelineSession>, SkjaldError> {
+        skjald_core::timeline::load_timeline(&self.pool)
+            .await
+            .map(|rows| rows.into_iter().map(Into::into).collect())
+            .map_err(SkjaldError::from_display)
+    }
+
+    pub async fn processing_info(&self, meeting_id: String) -> Result<ProcessingInfo, SkjaldError> {
+        skjald_core::processing::get_processing_info(&self.pool, &meeting_id)
+            .await
+            .map(Into::into)
+            .map_err(SkjaldError::from_display)
+    }
+}

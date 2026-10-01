@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Proves Swift can call the Rust core: builds skjald-ffi, generates the Swift bindings, compiles
+# skjald-ffi/harness/main.swift against them, and checks what it reads from a real database.
+# Host (Mac) only; for the iPhone use `cargo build -p skjald-ffi --lib --target aarch64-apple-ios`.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+cd "$ROOT"
+
+cargo build -p skjald-ffi
+LIB="$ROOT/target/debug/libskjald_ffi.dylib"
+cargo run -q -p skjald-ffi --bin uniffi-bindgen -- generate \
+    --library "$LIB" --language swift --out-dir "$OUT"
+cp "$OUT/skjald_ffiFFI.modulemap" "$OUT/module.modulemap"
+
+swiftc -swift-version 5 -I "$OUT" -L "$ROOT/target/debug" -lskjald_ffi \
+    -Xlinker -rpath -Xlinker "$ROOT/target/debug" \
+    skjald-ffi/harness/main.swift "$OUT/skjald_ffi.swift" -o "$OUT/harness"
+
+DB="$OUT/test.sqlite"
+echo "== empty database"
+"$OUT/harness" "$DB" | tee "$OUT/empty.txt"
+grep -q "^sessions: 0$" "$OUT/empty.txt"
+
+sqlite3 "$DB" "INSERT INTO meetings (id,title,created_at,updated_at,started_at,ended_at,source) VALUES
+  ('m1','Budget review','2026-09-30T09:00:00Z','2026-09-30T10:00:00Z','2026-09-30T09:00:00Z','2026-09-30T09:48:00Z','recording'),
+  ('m2','Standup','2026-10-01T08:00:00Z','2026-10-01T08:15:00Z','2026-10-01T08:00:00Z','2026-10-01T08:15:00Z','import');"
+
+echo "== two sessions"
+"$OUT/harness" "$DB" | tee "$OUT/two.txt"
+grep -q "^sessions: 2$" "$OUT/two.txt"
+grep -q "^- m2 | Standup .*duration=900.0 | status=imported$" "$OUT/two.txt"   # newest first
+grep -q "^- m1 | Budget review .*duration=2880.0 | status=none$" "$OUT/two.txt"
+grep -q "Session not found" "$OUT/two.txt"
+echo "OK"
