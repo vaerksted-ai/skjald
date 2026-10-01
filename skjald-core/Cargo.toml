@@ -23,3 +23,9 @@ log = "0.4"
 tracing = "0.1.40"
 similar = "2"
 bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
+# Settings workstream: logging, host parsing for the processing record, and the destination test
+# payload (an HTTP POST signed with HMAC-SHA256, as the Tauri app's webhook delivery does).
+url = "2.5.0"
+hmac = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.11", features = ["json"] }

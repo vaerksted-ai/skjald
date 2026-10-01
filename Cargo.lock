@@ -6416,10 +6416,13 @@ dependencies = [
  "bytemuck",
  "chrono",
  "hex",
+ "hmac",
  "log",
  "rand 0.8.6",
+ "reqwest 0.11.27",
  "serde",
  "serde_json",
+ "sha2",
  "similar",
  "sqlx",
  "symphonia",
@@ -6427,6 +6430,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+ "url",
  "uuid",
 ]
 
