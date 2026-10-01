@@ -5,14 +5,15 @@
 # tauri.conf.json's macOSPrivateApi, statically. So this script removes `macos-private-api` from
 # Cargo.toml for the duration of the build and restores it afterwards (also on failure).
 set -euo pipefail
-cd "$(dirname "$0")/../src-tauri"
+TAURI_DIR="$(cd "$(dirname "$0")/../src-tauri" && pwd)"
+cd "$TAURI_DIR"
 
 cp Cargo.toml Cargo.toml.mas-backup
-restore() { mv -f Cargo.toml.mas-backup Cargo.toml; }
+restore() { mv -f "$TAURI_DIR/Cargo.toml.mas-backup" "$TAURI_DIR/Cargo.toml"; }
 trap restore EXIT
 
 sed -i '' 's/"macos-private-api", //g' Cargo.toml
-if grep -q 'macos-private-api' Cargo.toml; then
+if grep -q '"macos-private-api"' Cargo.toml; then
   echo "macos-private-api is still in Cargo.toml - aborting" >&2; exit 1
 fi
 

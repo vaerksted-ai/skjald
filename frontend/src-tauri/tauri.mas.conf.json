@@ -13,6 +13,7 @@
             "files": {
                 "embedded.provisionprofile": "mas/embedded.provisionprofile"
             }
-        }
+        },
+        "category": "Productivity"
     }
 }
