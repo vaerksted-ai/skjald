@@ -112,3 +112,4 @@ frontend/src-tauri/gen/apple/skjald_iOS/Info.plist
 .playwright-mcp/
 # Claude Code subagent worktrees
 .claude/worktrees/
+frontend/src-tauri/mas/*.provisionprofile
