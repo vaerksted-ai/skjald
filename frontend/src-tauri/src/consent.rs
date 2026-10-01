@@ -10,7 +10,6 @@
 //! decision is data: flip `strict` on a row of [`RULES`] (or add a row) and every
 //! caller - the settings command, the frontend gate, the export - follows.
 
-use sqlx::SqlitePool;
 use tauri::State;
 
 use crate::state::AppState;

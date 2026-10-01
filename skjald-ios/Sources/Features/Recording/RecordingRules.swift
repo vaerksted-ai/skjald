@@ -1,0 +1,428 @@
+import Foundation
+
+// The small pure rules of the recording flow, ported one to one from the web app so the copy and
+// the arithmetic cannot drift: frontend/src/components/ios/recording/recordingUi.tsx,
+// lib/recordingFace.ts, lib/spokenDuration.ts, lib/meetingLanguage.ts, lib/consentFlow.ts,
+// lib/consentWording.ts, lib/recordingNotices.ts, lib/interruptionCopy.ts.
+// Every user-visible string is the web's, verbatim.
+
+// MARK: - Clock and spoken duration
+
+enum RecordingClock {
+    /// "12:41", or "1:02:41" past an hour.
+    static func format(_ totalSeconds: Double) -> String {
+        let s = max(0, Int(totalSeconds.rounded(.down)))
+        let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+        func pad(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+        return h > 0 ? "\(h):\(pad(m)):\(pad(sec))" : "\(pad(m)):\(pad(sec))"
+    }
+
+    /// "12 minutes 4 seconds", "1 hour 2 minutes", "9 seconds": said the way VoiceOver should read it.
+    static func spoken(_ totalSeconds: Double) -> String {
+        let total = max(0, Int(totalSeconds.rounded(.down)))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        func unit(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if h > 0 { parts.append(unit(h, "hour")) }
+        if m > 0 { parts.append(unit(m, "minute")) }
+        // Seconds only until the first minute and below an hour: past that they are noise.
+        if h == 0 && (s > 0 || parts.isEmpty) { parts.append(unit(s, "second")) }
+        return parts.joined(separator: " ")
+    }
+
+    /// Nothing until a full minute has passed, then the elapsed time once per minute.
+    static func minuteAnnouncement(_ totalSeconds: Double) -> String {
+        let minutes = Int(max(0, totalSeconds) / 60)
+        return minutes < 1 ? "" : "Recording, \(spoken(Double(minutes * 60)))"
+    }
+
+    /// The LCD ghost behind the counter: every digit lit, so "12:41" sits on "88:88".
+    static func ghost(_ clock: String) -> String {
+        String(clock.map { $0.isNumber ? "8" : $0 })
+    }
+}
+
+// MARK: - The recording face
+
+enum RecordingFaceRules {
+    /// The status pill, top-left.
+    static func statusLabel(paused: Bool, interrupted: Bool) -> String {
+        if interrupted { return "Paused by a call" }
+        return paused ? "Paused" : "Recording"
+    }
+
+    /// The hint under the live line.
+    static func markHint(_ count: Int) -> String {
+        if count <= 0 { return "Tap the wave to mark a moment" }
+        return "\(count) \(count == 1 ? "moment" : "moments") marked"
+    }
+
+    /// Where marker number `index`, dropped `t` seconds in, is pinned along the wave, in percent
+    /// (the prototype's spread: it keeps pins apart and off the edges rather than plotting time).
+    static func markPinX(t: Double, index: Int) -> Double {
+        6 + Double((Int(abs(t).rounded(.down)) * 7 + index * 23) % 88)
+    }
+
+    /// "DA · EN · on device": the languages heard so far (none yet: just where it runs).
+    static func hearingLabel(_ languages: [String], where place: String) -> String {
+        let codes = languages.map { $0.uppercased() }.joined(separator: " · ")
+        return codes.isEmpty ? place : "\(codes) · \(place)"
+    }
+}
+
+// MARK: - Language of this meeting
+
+enum MeetingLanguage: String, CaseIterable, Identifiable {
+    case auto, da, en, de
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .auto: return "Auto-detect"
+        case .da: return "Dansk"
+        case .en: return "English"
+        case .de: return "Deutsch"
+        }
+    }
+
+    func sub(heard: [String]) -> String {
+        switch self {
+        case .auto:
+            return heard.isEmpty ? "Follows whoever speaks." : "Follows whoever speaks. Now hearing \(MeetingLanguage.names(heard))."
+        case .da: return "Everything is read as Danish."
+        case .en: return "Everything is read as English."
+        case .de: return "Everything is read as German."
+        }
+    }
+
+    static let footer = "Applies from now on. What was already said keeps its language. The outcome language is set in Settings."
+
+    private static let known = ["da": "Danish", "en": "English", "de": "German"]
+
+    /// "Danish", "Danish and English", "Danish, English and German"; an unknown code stays as written.
+    static func names(_ codes: [String]) -> String {
+        let names = codes.map { known[$0.lowercased()] ?? $0.uppercased() }
+        if names.count <= 1 { return names.joined() }
+        return names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
+    }
+
+    /// The codes the status label shows: the one chosen, or (Auto-detect) the ones heard.
+    static func shown(choice: MeetingLanguage, heard: [String]) -> [String] {
+        choice == .auto ? heard : [choice.rawValue]
+    }
+}
+
+// MARK: - Consent
+
+struct ConsentParticipantState: Equatable, Identifiable {
+    var name: String
+    var agreed: Bool
+    var id: String { name.lowercased() }
+}
+
+/// LEGAL COPY (pending sign-off, as on the web): quoted from the v4 prototype, never edited or translated here.
+struct RecordingConsentWording: Equatable {
+    let region: String
+    let label: String
+    let language: String
+    let text: String
+
+    private static let wordings: [String: (label: String, language: String, text: String)] = [
+        "DK": ("Danmark", "da", "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine."),
+        "DE": ("Deutschland", "de", "Ich zeichne dieses Gespräch auf. Aufnahme und Protokoll bleiben auf meinem Rechner. Ist das für alle in Ordnung?"),
+        "FR": ("France", "fr", "J’enregistre cette réunion. L’enregistrement et le compte rendu restent sur ma machine."),
+    ]
+    private static let fallbackText = "I’m recording this meeting. The recording and the notes stay on my machine."
+
+    static func `for`(region: String) -> RecordingConsentWording {
+        if let known = wordings[region] {
+            return RecordingConsentWording(region: region, label: known.label, language: known.language, text: known.text)
+        }
+        let label = Locale(identifier: "en").localizedString(forRegionCode: region) ?? region
+        return RecordingConsentWording(region: region, label: label, language: "en", text: fallbackText)
+    }
+}
+
+enum RecordingConsentRules {
+    private static func key(_ name: String) -> String { name.lowercased() }
+
+    /// "  Mette   Jensen " -> "Mette Jensen".
+    static func normaliseName(_ raw: String) -> String {
+        raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// Adds someone who has not agreed yet. Blank names and names already on the list (any case) change nothing.
+    static func add(_ list: [ConsentParticipantState], _ raw: String) -> [ConsentParticipantState] {
+        let name = normaliseName(raw)
+        if name.isEmpty || list.contains(where: { key($0.name) == key(name) }) { return list }
+        return list + [ConsentParticipantState(name: name, agreed: false)]
+    }
+
+    static func remove(_ list: [ConsentParticipantState], _ name: String) -> [ConsentParticipantState] {
+        list.filter { key($0.name) != key(name) }
+    }
+
+    static func toggle(_ list: [ConsentParticipantState], _ name: String) -> [ConsentParticipantState] {
+        list.map { key($0.name) == key(name) ? ConsentParticipantState(name: $0.name, agreed: !$0.agreed) : $0 }
+    }
+
+    /// Calendar attendees become the list, unless someone has been added by hand already.
+    static func seed(_ list: [ConsentParticipantState], _ names: [String]) -> [ConsentParticipantState] {
+        if !list.isEmpty { return list }
+        return names.reduce(list) { add($0, $1) }
+    }
+
+    struct Confirm: Equatable {
+        let label: String
+        /// Record does nothing until this is true.
+        let enabled: Bool
+    }
+
+    /// The Record button. Elsewhere it just says Record. Where everyone must agree (`strict`) it
+    /// waits on the people ticked off ("2 of 4 agreed"), and on someone being there at all.
+    static func confirm(strict: Bool, participants: [ConsentParticipantState]) -> Confirm {
+        if !strict { return Confirm(label: "Record", enabled: true) }
+        if participants.isEmpty { return Confirm(label: "Add who is in the room", enabled: false) }
+        let agreed = participants.filter(\.agreed).count
+        if agreed < participants.count { return Confirm(label: "\(agreed) of \(participants.count) agreed", enabled: false) }
+        return Confirm(label: "Record", enabled: true)
+    }
+
+    /// Whether the announcement screen comes up at all: Settings > "Announce before recording",
+    /// except where everyone must agree.
+    static func announcementRequired(announce: Bool, strict: Bool) -> Bool { announce || strict }
+
+    private static let holdWarningText =
+        "This recording was already running before it could be held, so what it has captured so far is being saved."
+
+    /// A line to add under the rule when the take is not really held; nil when nothing needs saying.
+    static func holdWarning(strict: Bool, held: Bool) -> String? { strict && !held ? holdWarningText : nil }
+
+    private static let cycle = ["DK", "DE", "FR"]
+    private static let regionNames = ["DK": "Denmark", "DE": "Germany", "FR": "France"]
+
+    /// The next region in the cycle Denmark, Germany, France; anything else starts at Denmark.
+    static func nextRegion(_ region: String) -> String {
+        let at = cycle.firstIndex(of: region) ?? -1
+        return cycle[(at + 1) % cycle.count]
+    }
+
+    /// "Rules for Germany. Tap to change."
+    static func jurisdictionLine(_ region: String) -> String {
+        "Rules for \(regionNames[region] ?? region). Tap to change."
+    }
+
+    // PENDING LEGAL SIGN-OFF, like the announcements: the prototype's one-line rules, quoted exactly.
+    private static let rules = [
+        "DK": "In Denmark you may record a conversation you take part in. Saying so is courtesy, not law.",
+        "DE": "In Germany everyone has to agree first. Tap each person as they say yes.",
+        "FR": "In France people must be told and able to object. Skjald keeps the record that you told them.",
+    ]
+
+    /// The one-line rule under the announcement.
+    static func ruleLine(region: String, strict: Bool) -> String {
+        rules[region] ?? (strict
+            ? "Everyone has to agree first. Tap each person as they say yes."
+            : "Tell people you are recording. Skjald keeps the record that you told them.")
+    }
+}
+
+// MARK: - Interruptions (a call, the battery)
+
+enum InterruptionCause: Equatable { case call, battery }
+
+struct InterruptionNotice: Equatable {
+    let text: String
+    /// The button beside it: resume the recording, or keep it going.
+    let primary: String
+}
+
+enum InterruptionCopy {
+    static func notice(cause: InterruptionCause, mac: Bool, deviceName: String, batteryLevel: Double?, clock: String) -> InterruptionNotice {
+        if cause == .battery {
+            let percent = Int(((batteryLevel ?? 0) * 100).rounded())
+            return InterruptionNotice(
+                text: "The \(deviceName) is at \(percent)%. Recording continues. Plug in if you can.",
+                primary: "Keep recording"
+            )
+        }
+        return InterruptionNotice(
+            text: "\(mac ? "Another app took the microphone" : "A call came in"). Recording paused itself at \(clock). Nothing was lost.",
+            primary: "Resume"
+        )
+    }
+
+    /// A call outranks the battery warning: the recording is paused, so that is the one to answer.
+    static func active(interruptedAt: Double?, lowBattery: Double?) -> InterruptionCause? {
+        if interruptedAt != nil { return .call }
+        return lowBattery != nil ? .battery : nil
+    }
+}
+
+// MARK: - Recovery states while recording
+
+enum RecordingNoticeKind: Hashable { case storage, noisy, long }
+
+struct RecordingNotice: Equatable {
+    let kind: RecordingNoticeKind
+    let tag: String
+    let title: String
+    let body: String
+    /// The filled button.
+    let primary: String
+    /// The glass button; nil when the state has nothing to offer there.
+    let secondary: String?
+}
+
+enum RecordingNotices {
+    private static let MB = 1024.0 * 1024.0
+    private static let GB = 1024.0 * MB
+
+    /// Below this much free space the notice shows.
+    static let storageLowBytes = 500 * MB
+    /// How much a minute of recording takes, rounded up (checkpoints are written while it runs).
+    static let bytesPerMinute = 6 * MB
+    private static let storageTargetBytes = 2 * GB
+    /// "Two hours in".
+    static let longRecordingSeconds = 2.0 * 3600
+    /// Lines at or under this confidence count as hard to hear.
+    static let lowConfidence: Float = 0.5
+    /// This many of the last `noisyWindow` spoken lines have to be low.
+    static let noisyWindow = 4
+    static let noisyLowLines = 3
+
+    static func storageLow(_ freeBytes: UInt64?) -> Bool {
+        guard let freeBytes else { return false }
+        return Double(freeBytes) < storageLowBytes
+    }
+
+    /// "1.5", "2": one decimal, without a trailing ".0".
+    private static func gigabytes(_ bytes: Double) -> String {
+        let rounded = (bytes / GB * 10).rounded() / 10
+        return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
+    }
+
+    /// `device` is the word the app uses for this device ("phone", "iPad").
+    static func storage(freeBytes: UInt64, device: String) -> RecordingNotice {
+        let minutes = max(1, Int((Double(freeBytes) / bytesPerMinute).rounded(.down)))
+        let toFree = max(storageTargetBytes - Double(freeBytes), GB / 2)
+        return RecordingNotice(
+            kind: .storage,
+            tag: "Storage almost full",
+            title: "About \(minutes) minutes left",
+            body: "Recording stops when the \(device) is full. Free up \(gigabytes(toFree)) GB, or move older audio off the \(device).",
+            primary: "Manage storage",
+            secondary: "Keep recording"
+        )
+    }
+
+    /// Whether the last spoken lines were mostly ones the engine was unsure of.
+    static func hardToHear(_ confidences: [Float?]) -> Bool {
+        let known = Array(confidences.compactMap { $0 }.suffix(noisyWindow))
+        if known.count < noisyWindow { return false }
+        return known.filter { $0 < lowConfidence }.count >= noisyLowLines
+    }
+
+    static func noisy(device: String) -> RecordingNotice {
+        RecordingNotice(
+            kind: .noisy,
+            tag: "Hard to hear",
+            title: "The room is loud",
+            body: "Move the \(device) closer to whoever is speaking. A larger model helps with hard audio.",
+            primary: "Got it",
+            // "Turn on larger model" needs Skjald Cloud's larger model, which does not exist yet.
+            secondary: nil
+        )
+    }
+
+    /// `batteryLevel` (0..1) is known only when the device reported it.
+    static func long(batteryLevel: Double?, device: String) -> RecordingNotice {
+        let battery = batteryLevel.map { "Battery is at \(Int(($0 * 100).rounded()))%. " } ?? ""
+        return RecordingNotice(
+            kind: .long,
+            tag: "Two hours in",
+            title: "Still recording",
+            body: "\(battery)Long recordings are saved in chunks, so nothing is lost if the \(device) dies.",
+            primary: "Keep recording",
+            secondary: "Stop and save"
+        )
+    }
+
+    static func longRecording(_ seconds: Double) -> Bool { seconds >= longRecordingSeconds }
+
+    /// One at a time, most urgent first; once answered a state stays away for this recording.
+    static func current(
+        recording: Bool,
+        seconds: Double,
+        freeBytes: UInt64?,
+        confidences: [Float?],
+        device: String,
+        batteryLevel: Double?,
+        dismissed: Set<RecordingNoticeKind>
+    ) -> RecordingNotice? {
+        guard recording else { return nil }
+        if storageLow(freeBytes), !dismissed.contains(.storage), let freeBytes { return storage(freeBytes: freeBytes, device: device) }
+        if longRecording(seconds), !dismissed.contains(.long) { return long(batteryLevel: batteryLevel, device: device) }
+        if hardToHear(confidences), !dismissed.contains(.noisy) { return noisy(device: device) }
+        return nil
+    }
+}
+
+// MARK: - Processing / Unfinished wording (frontend/src/lib/processing.ts)
+
+enum ProcessingRules {
+    /// The one italic line under the reels, in the order it is shown.
+    static let writeUpLines = ["Listening back…", "Writing it up…", "Almost. Reading it once more."]
+
+    private static let almostShare = 0.8
+
+    /// Which line to show. Still transcribing the last of the audio: listening back. Then writing;
+    /// and once the device's own estimate is nearly used up, "Almost".
+    static func writeUpLineIndex(transcribing: Bool, elapsedSeconds: Double, estimateSeconds: Double) -> Int {
+        if transcribing { return 0 }
+        if estimateSeconds > 0 && elapsedSeconds >= estimateSeconds * almostShare { return 2 }
+        return 1
+    }
+
+    /// The line while a recording is being stopped and saved: "Listening back" while the last of the
+    /// audio is still being transcribed, "Writing it up" once that is done and the recording is saved.
+    static func stopLineIndex(saving: Bool) -> Int { saving ? 1 : 0 }
+
+    /// The caption under the line: how long the meeting was, and where it is being written.
+    static func caption(clock: String, device: String) -> String { "\(clock) · on this \(device)" }
+
+    /// Shown when the outcome could not be written.
+    static func outcomeFailedNote(_ error: String?) -> String {
+        "The outcome could not be written\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+    }
+
+    private static func wholeMinutes(_ seconds: Double?) -> Int? {
+        guard let seconds else { return nil }
+        let m = Int((seconds / 60).rounded(.down))
+        return m >= 1 ? m : nil
+    }
+
+    /// "The write-up stopped 31 minutes in. Your recording is whole."
+    static func unfinishedTitle(transcribedUntil: Double?) -> String {
+        let stopped = wholeMinutes(transcribedUntil).map { "\($0) \($0 == 1 ? "minute" : "minutes") in" } ?? "early"
+        return "The write-up stopped \(stopped). Your recording is whole."
+    }
+
+    /// Why it stopped, in the prototype's voice. The core's reason is free text (often an engine
+    /// error), so it is matched for the causes a person can do something about, never shown raw.
+    static func unfinishedBody(reason: String?, device: String) -> String {
+        let text = (reason ?? "").lowercased()
+        if text.range(of: #"memory|\boom\b|alloc"#, options: .regularExpression) != nil {
+            return "The \(device) ran low on memory. Try again when it is idle, or read what you have."
+        }
+        if text.range(of: #"sleep|suspend|background"#, options: .regularExpression) != nil {
+            return "The \(device) went to sleep before it finished. Try again while it stays awake, or read what you have."
+        }
+        return "The transcriber stopped before the end. Try again, or read what you have."
+    }
+
+    /// "Read 31 min": the button that opens what there is. Under a minute it just says so.
+    static func readPartialLabel(transcribedUntil: Double?) -> String {
+        wholeMinutes(transcribedUntil).map { "Read \($0) min" } ?? "Read what I have"
+    }
+}

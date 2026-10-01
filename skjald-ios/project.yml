@@ -35,6 +35,12 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Skjald
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        # Recording (recording workstream). Same wording as the Tauri app's Info.plist; the `audio`
+        # background mode keeps a take alive with the screen locked.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "This application needs access to your microphone to record meeting audio."
+        # Keys with no INFOPLIST_KEY_ build setting (UIBackgroundModes: audio keeps a take alive with
+        # the screen locked) live in this file, which Xcode merges with the generated ones.
+        INFOPLIST_FILE: Resources/Info.plist
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         MARKETING_VERSION: "0.1.0"

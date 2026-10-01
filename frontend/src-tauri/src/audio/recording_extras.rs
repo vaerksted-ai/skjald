@@ -11,11 +11,10 @@
 // held for consent nothing is written to disk (see `persistence_gate`); the
 // journal waits in memory and is flushed on release, or dropped on discard.
 
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::database::repositories::recording_extras::{CalendarEventLink, Marker, RecordingExtras, TypedNote};
+use crate::database::repositories::recording_extras::{CalendarEventLink, RecordingExtras};
 
 // The pure journal moved to `skjald-core` (shared with the native app); this file keeps the
 // process-wide slot the Tauri recording commands use.
@@ -107,7 +106,7 @@ pub fn take_merged(extras: RecordingExtras) -> RecordingExtras {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::database::repositories::recording_extras::Gap;
+    use crate::database::repositories::recording_extras::{Gap, Marker, TypedNote};
 
     fn extras(markers: &[f64], notes: &[(f64, &str)]) -> RecordingExtras {
         RecordingExtras {
