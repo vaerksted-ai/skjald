@@ -72,8 +72,8 @@ export interface WelcomeCopy {
   next: string;
   /** The second screen. */
   microphone: { title: string; body: string; points: readonly WelcomePoint[]; allow: string };
-  /** Connect Google or Outlook Calendar, or not now. Only those two exist, so only those are offered. */
-  calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string };
+  /** Use the device's own calendars (iOS only), connect Google or Outlook Calendar, or not now. */
+  calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string; apple: string };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
   notifications: { title: string; body: string; turnOn: string };
   notNow: string;
@@ -112,12 +112,13 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
       title: 'See today\u2019s meetings.',
       body: `Skjald reads your calendar to show what is next. The events stay on this ${word}.`,
       points: [
-        { n: '01', text: 'Works with Google and Outlook' },
+        { n: '01', text: device === 'iphone' || device === 'ipad' ? 'Works with Apple Calendar, Google and Outlook' : 'Works with Google and Outlook' },
         { n: '02', text: 'Uses title, time, place and attendees' },
         { n: '03', text: 'Disconnect any time in Settings' },
       ],
       google: 'Connect Google Calendar',
       outlook: 'Connect Outlook Calendar',
+      apple: 'Use the calendars on this ' + word,
     },
     notifications: {
       title: 'A reminder before each meeting',

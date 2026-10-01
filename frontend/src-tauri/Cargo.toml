@@ -305,6 +305,10 @@ tauri-plugin-storekit = { path = "plugins/tauri-plugin-storekit" }
 # plugins/tauri-plugin-watch-capture and watch_capture.rs.
 tauri-plugin-watch-capture = { path = "plugins/tauri-plugin-watch-capture" }
 
+# In-house plugin: read-only EventKit (the calendars on the device, no sign-in). See
+# plugins/tauri-plugin-eventkit and eventkit.rs.
+tauri-plugin-eventkit = { path = "plugins/tauri-plugin-eventkit" }
+
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"

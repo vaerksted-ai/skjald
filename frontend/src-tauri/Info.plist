@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves your iPhone.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves your iPhone.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>This application needs access to your microphone to record meeting audio.</string>
     <key>NSScreenCaptureUsageDescription</key>

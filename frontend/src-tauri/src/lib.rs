@@ -53,6 +53,7 @@ pub mod privacy;
 pub mod recording_health;
 pub mod recording_session;
 pub mod storekit;
+pub mod eventkit;
 pub mod watch_capture;
 pub mod record_flow;
 pub mod consent;
@@ -489,6 +490,8 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_storekit::init());
         // Recordings from the Apple Watch app - see watch_capture.rs.
         builder = builder.plugin(tauri_plugin_watch_capture::init());
+        // The calendars on the device, read-only - see eventkit.rs.
+        builder = builder.plugin(tauri_plugin_eventkit::init());
     }
 
     builder
@@ -1130,6 +1133,10 @@ pub fn run() {
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
             calendar::commands::api_get_upcoming_calendar_events,
+            eventkit::eventkit_status,
+            eventkit::eventkit_connect,
+            eventkit::eventkit_disconnect,
+            eventkit::eventkit_upcoming_events,
             // Microsoft Calendar commands
             calendar::microsoft_commands::api_get_microsoft_calendar_connection_status,
             calendar::microsoft_commands::api_connect_microsoft_calendar,

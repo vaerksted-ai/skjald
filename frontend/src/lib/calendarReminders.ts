@@ -28,8 +28,8 @@ import {
   cancel,
   Schedule,
 } from '@tauri-apps/plugin-notification';
-import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import type { UpcomingCalendarEvent } from '@/services/calendarService';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
 import { webhookService } from '@/services/webhookService';
 import { reminderLeadMinutes } from '@/lib/notificationPrefs';
@@ -185,12 +185,7 @@ async function fetchPendingEvents(): Promise<PendingEvent[]> {
       meetingLink: event.meeting_link,
     }));
 
-  const [google, microsoft] = await Promise.all([
-    calendarService.getUpcomingEvents(FETCH_LIMIT).catch(() => []),
-    microsoftCalendarService.getUpcomingEvents(FETCH_LIMIT).catch(() => []),
-  ]);
-
-  return [...toPendingEvents(google), ...toPendingEvents(microsoft)];
+  return toPendingEvents(await fetchUpcomingEvents(FETCH_LIMIT));
 }
 
 /** Mirrors the Rust side's `infer_platform` (`calendar_reminder/poller.rs`) - human label. */

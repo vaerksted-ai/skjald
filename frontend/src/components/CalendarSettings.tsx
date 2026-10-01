@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
+import { appleCalendarConnected, appleCalendarProblem, appleCalendarService, type AppleCalendarStatus } from '@/services/appleCalendarService';
 import { calendarService, CalendarConnectionStatus } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { ConfirmDialog } from './settings/ConfirmDialog';
@@ -93,13 +95,68 @@ function CalendarRow({ provider }: { provider: CalendarProvider }) {
   );
 }
 
-/** Settings > Connections > "Calendars" (prototype `connections`): Google and Outlook, connect or disconnect. */
+/**
+ * The calendars already on this iPhone (EventKit): no sign-in. iOS owns the permission, so once it
+ * is refused only iOS Settings can change it; "turning off" here just stops Skjald reading it.
+ */
+function AppleCalendarRow() {
+  const [status, setStatus] = useState<AppleCalendarStatus | null>(null);
+  const [working, setWorking] = useState(false);
+
+  const load = useCallback(() => appleCalendarService.status().then(setStatus), []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!status?.supported) return null;
+  const connected = appleCalendarConnected(status);
+  const problem = appleCalendarProblem(status);
+  const needsSettings = status.state === 'denied' || status.state === 'restricted' || status.state === 'write_only';
+
+  const act = async () => {
+    setWorking(true);
+    try {
+      if (needsSettings) {
+        await invoke('open_external_url', { url: 'app-settings:' });
+      } else if (connected) {
+        await appleCalendarService.disconnect();
+      } else {
+        await appleCalendarService.connect();
+      }
+      await load();
+    } catch (err) {
+      console.error('Apple Calendar:', err);
+      toast.error('Could not change Apple Calendar', { description: String(err) });
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const idle = status.state === 'not_determined' ? 'Allow' : 'Turn on';
+  return (
+    <ButtonRow
+      title="Apple Calendar"
+      description={
+        problem ??
+        (connected
+          ? 'On. Every calendar on this iPhone, read here and nowhere else.'
+          : 'Uses the calendars already on this iPhone. No sign-in.')
+      }
+      actionLabel={working ? 'Working…' : needsSettings ? 'Open Settings' : connected ? 'Turn off' : idle}
+      disabled={working}
+      onAction={act}
+    />
+  );
+}
+
+/** Settings > Meetings > "Calendars" (prototype `connections`): Google and Outlook, connect or disconnect. */
 export function CalendarSettings() {
   return (
     <SettingsCard
       title="Calendars"
       description="Titles and attendees inside a meeting's recorded window are read live to suggest speaker names. Nothing is stored unless you apply a suggestion."
     >
+      <AppleCalendarRow />
       <CalendarRow provider="google" />
       <CalendarRow provider="microsoft" />
     </SettingsCard>

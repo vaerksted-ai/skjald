@@ -19,6 +19,7 @@ export type SettingsGroupKey =
   | 'cloud'
   | 'privacy'
   | 'watch'
+  | 'models'
   | 'developer';
 
 /**
@@ -82,6 +83,8 @@ export type SettingsFeature =
   | 'autostart'
   /** The Developer row: model choice, dictation, local API, raw webhooks, devices. Not on iOS. */
   | 'developer'
+  /** The Models row: the speech and outcome model, where there is no Developer row. */
+  | 'models'
   /** The Call audio row that records the other side of a call. */
   | 'callAudio'
   /** The Call audio row that explains why the other side cannot be recorded. */
@@ -96,6 +99,7 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   menuBar: DESKTOP,
   autostart: DESKTOP,
   developer: DESKTOP,
+  models: TOUCH,
   callAudio: DESKTOP,
   callAudioUnavailable: TOUCH,
 };
@@ -129,6 +133,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
   { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch' },
+  { key: 'models', section: 'Devices', label: 'Models', feature: 'models' },
   { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
 

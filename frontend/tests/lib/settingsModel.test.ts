@@ -41,6 +41,7 @@ describe('settingsRows', () => {
       { key: 'destinations', label: 'Send to', section: 'Connections' },
       { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
       { key: 'privacy', label: 'Privacy', section: 'Data' },
+      { key: 'models', label: 'Models', section: 'Devices' },
     ]);
   });
 
@@ -51,6 +52,7 @@ describe('settingsRows', () => {
       'notifications',
       'destinations',
       'privacy',
+      'models',
     ]);
   });
 
@@ -67,6 +69,15 @@ describe('settingsRows', () => {
     expect(settingsRows('other', NO_CLOUD).map((r) => r.key)).toContain('developer');
     for (const device of ['iphone', 'ipad'] as const) {
       expect(settingsRows(device, ON).map((r) => r.key)).not.toContain('developer');
+    }
+  });
+
+  test('iPhone and iPad get Models (the model choice) where desktop has Developer', () => {
+    for (const device of ['iphone', 'ipad'] as const) {
+      expect(settingsRows(device, ON).map((r) => r.key)).toContain('models');
+    }
+    for (const device of ['mac', 'other'] as const) {
+      expect(settingsRows(device, ON).map((r) => r.key)).not.toContain('models');
     }
   });
 

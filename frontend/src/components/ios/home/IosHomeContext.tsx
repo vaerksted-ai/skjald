@@ -3,8 +3,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
-import { calendarService, UpcomingCalendarEvent } from '@/services/calendarService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import type { UpcomingCalendarEvent } from '@/services/calendarService';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { sessionService } from '@/services/sessionService';
 import { buildTimeline, TimelineItem, TimelineSession, UpcomingEvent } from '@/lib/timeline';
 
@@ -54,11 +54,7 @@ function loadUi(): HomeUiState {
 }
 
 async function fetchUpcoming(): Promise<UpcomingCalendarEvent[]> {
-  const settled = await Promise.allSettled([
-    calendarService.getUpcomingEvents(20),
-    microsoftCalendarService.getUpcomingEvents(20),
-  ]);
-  return settled.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
+  return fetchUpcomingEvents(20);
 }
 
 export function IosHomeProvider({ children }: { children: React.ReactNode }) {

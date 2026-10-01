@@ -3,9 +3,8 @@
 import { useEffect } from 'react';
 import { consentWordingFor } from '@/lib/consentWording';
 import { nextMeetingOf } from '@/lib/watch';
-import { calendarService } from '@/services/calendarService';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { consentService } from '@/services/consentService';
-import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { watchService } from '@/services/watchService';
 
 /**
@@ -20,13 +19,12 @@ export function useWatchSync() {
     const sync = async () => {
       const status = await watchService.status();
       if (cancelled || !status.paired) return;
-      const [settings, google, microsoft] = await Promise.all([
+      const [settings, events] = await Promise.all([
         consentService.getSettings().catch(() => null),
-        calendarService.getUpcomingEvents(10).catch(() => []),
-        microsoftCalendarService.getUpcomingEvents(10).catch(() => []),
+        fetchUpcomingEvents(10),
       ]);
       if (cancelled) return;
-      const next = nextMeetingOf([...google, ...microsoft], Date.now());
+      const next = nextMeetingOf(events, Date.now());
       await watchService.sync({
         announceLine: settings ? consentWordingFor(settings.region).text : undefined,
         nextMeeting: next ? { title: next.title, startMs: next.startMs, place: next.place } : null,

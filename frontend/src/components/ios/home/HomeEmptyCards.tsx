@@ -7,6 +7,7 @@ import { deviceWordNow, useIsIOSPhone } from '@/hooks/usePlatform';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { EMPTY_STATES } from '@/lib/firstRun';
 import { calendarService } from '@/services/calendarService';
+import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 
 const DISMISS_KEY = 'skjald.home.calendarOffDismissed';
@@ -47,9 +48,12 @@ function CalendarOffCard() {
     Promise.all([
       calendarService.getStatus().catch(() => undefined),
       microsoftCalendarService.getStatus().catch(() => undefined),
-    ]).then(([google, microsoft]) => {
-      // A failed read is not "off": only a clean "not connected" from both shows the card.
-      setConnected(google === undefined || microsoft === undefined ? true : Boolean(google || microsoft));
+      appleCalendarService.status(),
+    ]).then(([google, microsoft, apple]) => {
+      // A failed read is not "off": only a clean "not connected" from all of them shows the card.
+      setConnected(
+        google === undefined || microsoft === undefined ? true : Boolean(google || microsoft || appleCalendarConnected(apple)),
+      );
     });
   }, []);
 

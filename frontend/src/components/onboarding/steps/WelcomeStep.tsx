@@ -5,6 +5,7 @@ import { Logo } from '@/components/brand/Logo';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import type { DeviceKind } from '@/hooks/usePlatform';
 import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView, type WelcomeStage } from '@/lib/firstRun';
+import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { toast } from 'sonner';
@@ -84,6 +85,32 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   }, [goNext]);
 
   // Only Google and Outlook connect; a refusal or a closed browser leaves the step where it is.
+  // The device's own calendars (iOS only): no sign-in, one system prompt.
+  const [appleSupported, setAppleSupported] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    appleCalendarService.status().then((status) => !cancelled && setAppleSupported(status.supported));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const connectApple = useCallback(async () => {
+    setBusy(true);
+    try {
+      const status = await appleCalendarService.connect();
+      if (status.state === 'authorized') {
+        setStage('notifications');
+      } else {
+        toast.error('Skjald cannot read your calendars', { description: appleCalendarProblem(status) ?? 'Access was not given.' });
+      }
+    } catch (error) {
+      console.error('[Onboarding] Apple Calendar failed:', error);
+      toast.error('Could not use Apple Calendar', { description: String(error) });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const connectCalendar = useCallback(async (which: 'google' | 'outlook') => {
     setBusy(true);
     try {
@@ -156,7 +183,18 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
           ))}
         </ul>
         <div className="mt-1.5 flex flex-col gap-2.5">
-          <button type="button" onClick={() => void connectCalendar('google')} disabled={busy} aria-busy={busy} className={PRIMARY_BUTTON}>
+          {appleSupported && (
+            <button type="button" onClick={() => void connectApple()} disabled={busy} aria-busy={busy} className={PRIMARY_BUTTON}>
+              {copy.calendar.apple}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => void connectCalendar('google')}
+            disabled={busy}
+            aria-busy={busy}
+            className={appleSupported ? SECONDARY_BUTTON : PRIMARY_BUTTON}
+          >
             {copy.calendar.google}
           </button>
           <div className="flex gap-2.5">

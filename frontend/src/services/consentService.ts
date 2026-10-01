@@ -3,8 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { attendeesForMoment } from '@/lib/consentFlow';
 import { consentWordingFor, deviceRegion } from '@/lib/consentWording';
 import { recordingSession } from '@/lib/recordingSession';
-import { calendarService } from './calendarService';
-import { microsoftCalendarService } from './microsoftCalendarService';
+import { fetchUpcomingEvents } from './calendarEvents';
 
 /** Where you record (Settings › Recording › "Where you record") and what that asks of the announcement. */
 export interface ConsentSettings {
@@ -143,11 +142,7 @@ export const consentService = {
 
   /** Who is invited to the meeting being recorded now, from the connected calendars (empty if none). */
   expectedParticipants: async (now: Date = new Date()): Promise<string[]> => {
-    const settled = await Promise.allSettled([
-      calendarService.getUpcomingEvents(20),
-      microsoftCalendarService.getUpcomingEvents(20),
-    ]);
-    const events = settled.flatMap((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []));
+    const events = await fetchUpcomingEvents(20);
     return attendeesForMoment(events, now);
   },
 };

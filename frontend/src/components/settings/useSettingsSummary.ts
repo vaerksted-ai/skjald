@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { readPinnedSummaryLanguageDefault } from '@/lib/summary-language-preferences';
 import { labelForCode } from '@/lib/summary-languages';
+import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 import { privacyService, type ProcessingRecord } from '@/services/privacyService';
@@ -45,10 +46,11 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
     let cancelled = false;
     setPinned(readPinnedSummaryLanguageDefault());
     (async () => {
-      const [destinations, google, microsoft, retention, processing, processOn] = await Promise.all([
+      const [destinations, google, microsoft, apple, retention, processing, processOn] = await Promise.all([
         sessionService.listDestinations().catch(() => null),
         calendarService.getStatus().catch(() => null),
         microsoftCalendarService.getStatus().catch(() => null),
+        appleCalendarService.status(),
         invoke<{ settings: { audio: RetentionPeriod } }>('api_get_retention').catch(() => null),
         privacyService.getProcessingRecord().catch(() => null),
         processOnService.get().catch(() => null),
@@ -56,7 +58,7 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
       if (cancelled) return;
       setValues({
         destinations: destinations ? destinationsValue(destinations) : '',
-        calendar: calendarValue([google ? 'Google' : '', microsoft ? 'Outlook' : ''].filter(Boolean)),
+        calendar: calendarValue([appleCalendarConnected(apple) ? 'Apple' : '', google ? 'Google' : '', microsoft ? 'Outlook' : ''].filter(Boolean)),
         privacy: retention ? privacyValue(retention.settings.audio) : '',
         processOn: processOnValue(processOn?.chosen ?? null),
       });

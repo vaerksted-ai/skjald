@@ -9,6 +9,7 @@ import { DeveloperPage } from './pages/DeveloperPage';
 import { ErasePage } from './pages/ErasePage';
 import { GeneralPage } from './pages/GeneralPage';
 import { LanguagePage } from './pages/LanguagePage';
+import { ModelsPage } from './pages/ModelsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { ProcessOnPage } from './pages/ProcessOnPage';
@@ -26,6 +27,7 @@ const PAGES: Record<SettingsKey, ComponentType> = {
   privacy: PrivacyPage,
   cloud: CloudPage,
   processOn: ProcessOnPage,
+  models: ModelsPage,
   developer: DeveloperPage,
   erase: ErasePage,
   record: ProcessingRecordPage,
