@@ -19,3 +19,10 @@ tempfile = "3.3.0"
 # Reads a recording's length from its container header (partial.rs).
 symphonia = { version = "0.5.4", features = ["aac", "alac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
 thiserror = "2.0.16"
+# Settings workstream: logging, host parsing for the processing record, and the destination test
+# payload (an HTTP POST signed with HMAC-SHA256, as the Tauri app's webhook delivery does).
+log = "0.4"
+url = "2.5.0"
+hmac = "0.12"
+sha2 = "0.10"
+reqwest = { version = "0.11", features = ["json"] }
