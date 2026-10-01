@@ -85,7 +85,6 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
     .inner_size(HUD_WIDTH, HUD_MAX_HEIGHT)
     .resizable(false)
     .decorations(false)
-    .transparent(true)
     .shadow(false)
     .always_on_top(true)
     .skip_taskbar(true)
@@ -96,6 +95,13 @@ pub fn create_hud_window<R: Runtime>(app: &AppHandle<R>) {
         builder = builder.position(x, y);
     } else {
         builder = builder.center();
+    }
+
+    // A see-through window needs Tauri's macOS private API, which the Mac App Store build leaves out
+    // (and that build never creates this window anyway - see `dictation::init`).
+    #[cfg(not(feature = "mas"))]
+    {
+        builder = builder.transparent(true);
     }
 
     match builder.build() {

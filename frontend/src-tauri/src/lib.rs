@@ -475,13 +475,17 @@ pub fn run() {
     // autostart; App Store policy forbids self-updating).
     #[cfg(not(target_os = "ios"))]
     {
-        builder = builder
-            .plugin(tauri_plugin_updater::Builder::new().build())
-            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-            .plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                None,
-            ));
+        builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+        // The Mac App Store forbids apps that update themselves and a LaunchAgent login item.
+        #[cfg(not(feature = "mas"))]
+        {
+            builder = builder
+                .plugin(tauri_plugin_updater::Builder::new().build())
+                .plugin(tauri_plugin_autostart::init(
+                    tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                    None,
+                ));
+        }
     }
 
     // In-house plugin backing open_external_url and the calendar OAuth flows on iOS
@@ -728,7 +732,7 @@ pub fn run() {
             // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
             // the autostart plugin's JS API instead, since that's where the real OS state lives.
             let app_prefs = app_preferences::load_app_preferences(&_app.handle());
-            #[cfg(not(target_os = "ios"))]
+            #[cfg(not(any(target_os = "ios", feature = "mas")))]
             if app_prefs.always_show_hud {
                 dictation::hud::show_idle(&_app.handle());
             }

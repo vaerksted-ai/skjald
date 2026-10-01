@@ -1,0 +1,15 @@
+{
+    "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+    "app": {
+        "macOSPrivateApi": false
+    },
+    "bundle": {
+        "createUpdaterArtifacts": false,
+        "macOS": {
+            "entitlements": "entitlements.mas.plist",
+            "signingIdentity": "Apple Distribution: Mesh Firm ApS (PXF257RX9W)",
+            "hardenedRuntime": false,
+            "providerShortName": "PXF257RX9W"
+        }
+    }
+}

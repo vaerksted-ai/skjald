@@ -64,6 +64,19 @@ pub fn register_shortcut<R: Runtime>(_app: &AppHandle<R>, _shortcut_str: &str) -
 /// installs the dictation trigger - the native modifier-only listener when available,
 /// falling back to the legacy accelerator-based shortcut otherwise.
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
+    // Mac App Store build: the sandbox forbids typing into other apps and watching the keyboard,
+    // and the HUD's transparent window needs Tauri's private API. Dictation is simply off.
+    #[cfg(feature = "mas")]
+    {
+        let _ = app;
+        return;
+    }
+    #[cfg(not(feature = "mas"))]
+    init_enabled(app);
+}
+
+#[cfg(not(feature = "mas"))]
+fn init_enabled<R: Runtime>(app: &AppHandle<R>) {
     hud::create_hud_window(app);
     native_hotkey::install(app);
     // Dictation's default language now comes from the same Language settings page as

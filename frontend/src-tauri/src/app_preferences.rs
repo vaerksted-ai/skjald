@@ -143,10 +143,13 @@ pub async fn set_always_show_hud<R: Runtime>(
     let mut prefs = load_app_preferences(&app);
     prefs.always_show_hud = always_show;
     save_app_preferences(&app, &prefs).map_err(|e| e.to_string())?;
-    if always_show {
-        crate::dictation::hud::show_idle(&app);
-    } else {
-        crate::dictation::hud::hide(&app);
+    #[cfg(not(feature = "mas"))]
+    {
+        if always_show {
+            crate::dictation::hud::show_idle(&app);
+        } else {
+            crate::dictation::hud::hide(&app);
+        }
     }
     // The HUD window is created once at startup and never remounted, so it can't pick up
     // this preference change on its own - push it live (mirrors

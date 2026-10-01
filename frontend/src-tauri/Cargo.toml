@@ -46,6 +46,12 @@ default = ["platform-default"]  # Automatically enables best backend per platfor
 # Platform-appropriate defaults - see target-specific dependencies below
 platform-default = []
 
+# Mac App Store build: sandboxed, no private API, no dictation (cross-app typing is forbidden in the
+# sandbox), no self-updater, no launch-at-login helper. Built by scripts/build-mas.sh, which also drops
+# tauri's `macos-private-api` feature for the duration of the build (tauri-build reads the manifest
+# statically, so a Cargo feature cannot switch it).
+mas = []
+
 # Manual GPU acceleration options (for power users to override defaults)
 metal = ["whisper-rs/metal"]       # macOS: Apple Metal GPU (Auto-enabled on macOS)
 coreml = ["whisper-rs/coreml"]     # macOS: Apple CoreML acceleration
