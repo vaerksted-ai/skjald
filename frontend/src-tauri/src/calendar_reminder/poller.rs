@@ -40,6 +40,8 @@ struct PendingEvent {
     summary: String,
     start: DateTime<Utc>,
     meeting_link: Option<String>,
+    /// The other attendees' names (the person themself excluded), kept on the session for naming speakers.
+    attendees: Vec<String>,
 }
 
 /// What Settings > Notifications asks of this poller.
@@ -149,7 +151,8 @@ async fn poll_loop<R: Runtime>(app: AppHandle<R>) {
             let tracked_recording = Arc::new(Mutex::new(None));
             let summary = event.summary.clone();
             #[cfg(target_os = "macos")]
-            let calendar_event = crate::database::repositories::recording_extras::CalendarEventLink::parse(&event.id, event.source);
+            let calendar_event = crate::database::repositories::recording_extras::CalendarEventLink::parse(&event.id, event.source)
+                .map(|link| link.with_attendees(&event.attendees));
             tokio::spawn(async move {
                 #[cfg(target_os = "macos")]
                 let result = crate::meeting_detector::notification::macos::show_calendar_reminder(
@@ -213,6 +216,7 @@ async fn fetch_google_events(state: tauri::State<'_, AppState>) -> Vec<PendingEv
                 summary: event.summary,
                 start: event.start,
                 meeting_link: event.meeting_link,
+                attendees: event.attendees,
             })
             .collect(),
         Err(e) => {
@@ -237,6 +241,7 @@ async fn fetch_microsoft_events(state: tauri::State<'_, AppState>) -> Vec<Pendin
                 summary: event.summary,
                 start: event.start,
                 meeting_link: event.meeting_link,
+                attendees: event.attendees,
             })
             .collect(),
         Err(e) => {
@@ -257,7 +262,7 @@ async fn fetch_apple_events<R: Runtime>(app: &AppHandle<R>) -> Vec<PendingEvent>
             .into_iter()
             .filter_map(|event| {
                 let start = DateTime::parse_from_rfc3339(&event.start).ok()?.with_timezone(&Utc);
-                Some(PendingEvent { id: event.id, source: "apple", summary: event.summary, start, meeting_link: event.meeting_link })
+                Some(PendingEvent { id: event.id, source: "apple", summary: event.summary, start, meeting_link: event.meeting_link, attendees: event.attendees })
             })
             .collect(),
         Err(e) => {

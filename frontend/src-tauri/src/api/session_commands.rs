@@ -169,9 +169,10 @@ pub async fn api_save_recording_extras(
 /// Remembers which calendar event the take that just started is for (a reminder's Record, the
 /// Home "Today" row), so the session is linked to it when saved. A bad id or source clears it.
 #[tauri::command]
-pub fn recording_set_calendar_event(id: Option<String>, source: Option<String>) {
+pub fn recording_set_calendar_event(id: Option<String>, source: Option<String>, attendees: Option<Vec<String>>) {
     let link = match (id, source) {
-        (Some(id), Some(source)) => crate::database::repositories::recording_extras::CalendarEventLink::parse(&id, &source),
+        (Some(id), Some(source)) => crate::database::repositories::recording_extras::CalendarEventLink::parse(&id, &source)
+            .map(|link| link.with_attendees(&attendees.unwrap_or_default())),
         _ => None,
     };
     crate::audio::recording_extras::set_calendar_event(link);

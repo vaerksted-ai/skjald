@@ -306,7 +306,7 @@ async fn scrub_deliveries(
 }
 
 /// Every text a session keeps, scrubbed of the name: title, transcript rows and
-/// their legacy summary columns, corrections, the summary input, the outcome and
+/// the calendar attendees' names, their legacy summary columns, corrections, the summary input, the outcome and
 /// its backup, notes (typed during, and written on the desktop), consent
 /// participants and stored webhook payloads. Returns the occurrences.
 async fn scrub_sources(
@@ -318,7 +318,8 @@ async fn scrub_sources(
 ) -> Result<usize, sqlx::Error> {
     let id = [meeting_id];
     let mut n = 0;
-    n += scrub_table(conn, "meetings", &[text("title")], "id = ?", &id, None, needle, dry_run).await?;
+    n += scrub_table(conn, "meetings", &[text("title"), json("calendar_attendees")], "id = ?", &id, None, needle, dry_run)
+        .await?;
     n += scrub_table(
         conn,
         "transcripts",
@@ -1386,6 +1387,29 @@ mod tests {
         assert_eq!(erased.len(), 1);
         assert_eq!(erased[0].detail["mode"], "replace");
         assert!(erased[0].detail["mentionsReplaced"].as_i64().unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn a_removed_person_leaves_the_stored_attendee_list_and_the_others_stay() {
+        use crate::database::repositories::recording_extras::CalendarEventLink;
+        let pool = test_pool().await;
+        let fx = fixture(&pool, false).await;
+        for (id, names) in [("m1", ["Anna Bergman", "Jonas"]), ("m4", ["Jonas", "Mette"])] {
+            CalendarEventLink::parse("evt-1", "apple").unwrap().with_attendees(&names).store(&pool, id).await.unwrap();
+        }
+        let found = search(&pool, NAME).await.unwrap();
+        assert!(found.matches.iter().any(|m| m.meeting_id == "m1"));
+        assert!(!found.matches.iter().any(|m| m.meeting_id == "m4"), "a session without her is not a match");
+
+        run(&pool, &fx, NAME, ErasureMode::Replace).await;
+
+        // Her name is gone from the list (a scrubbed entry is not offered as a name), his stays.
+        assert_eq!(rows_containing(&pool, NAME).await, Vec::<String>::new());
+        let m1 = CalendarEventLink::load(&pool, "m1").await.unwrap().unwrap();
+        assert_eq!(m1.attendees, vec!["Jonas".to_string()]);
+        // A session she is not in is untouched.
+        let m4 = CalendarEventLink::load(&pool, "m4").await.unwrap().unwrap();
+        assert_eq!(m4.attendees, vec!["Jonas".to_string(), "Mette".to_string()]);
     }
 
     #[tokio::test]

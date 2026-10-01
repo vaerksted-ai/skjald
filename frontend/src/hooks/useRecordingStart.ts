@@ -80,7 +80,10 @@ export function useRecordingStart(
   // The backend started: it keeps the link until the take is saved as a meeting.
   const rememberCalendarEvent = useCallback((options: RecordingStartOptions) => {
     if (!options.calendarEvent) return;
-    invoke('recording_set_calendar_event', options.calendarEvent).catch((error) =>
+    invoke('recording_set_calendar_event', {
+      ...options.calendarEvent,
+      attendees: options.attendees,
+    }).catch((error) =>
       console.warn('[recording] could not remember the calendar event:', error),
     );
   }, []);

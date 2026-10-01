@@ -422,7 +422,15 @@ extending it:
   `nextRecordingTarget`; `useRecordingStart` takes it once: title from the event, `recordingSession.calendarEvent`
   and `calendarAttendees` (seed the consent list), and `recording_set_calendar_event` tells the core, which writes
   `meetings.calendar_event_id` / `calendar_source` and `metadata.json` when the take is saved (`api_save_transcript`),
-  exposed as `SessionView.calendarEvent`. Mac banner: the poller passes the link to `show_calendar_reminder`.
+  exposed as `SessionView.calendarEvent`. Mac banner: the poller passes the link (with attendees) to `show_calendar_reminder`.
+  **Attendees name the speakers:** the other attendees (never the person) are stored as JSON in `meetings.calendar_attendees`
+  (`CalendarEventLink.attendees`, also in `metadata.json`; `recording_set_calendar_event` takes `attendees`) and arrive as
+  `SessionView.calendarEvent.attendees`. The rename dialog on Outcome offers them as one-tap "From the invite" names
+  (`components/session/speakerNames.ts`: names no other speaker has first, "You" never); a tap saves like typing. Only with
+  exactly two speakers (the recording person's `speaker-me` and one unnamed voice) and exactly one other attendee does
+  Outcome ask "Is this {Name}?" (Yes / No, never auto-applied, "No" is remembered on the device). Erasure scrubs the
+  list (`privacy/erasure.rs`; a scrubbed entry is not offered). Older meetings, with no stored list, still fall back to
+  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field.
   **Cold launch:** the notification plugin drops an action with no JS listener yet and never sent `extra`, so
   the vendored plugin (`vendor/tauri-plugin-notification-2.3.3`, local patch) now sends `extra` and also stores the last
   Record tap in `UserDefaults` (`skjald.reminders.pendingAction`), which the webview collects on mount through
