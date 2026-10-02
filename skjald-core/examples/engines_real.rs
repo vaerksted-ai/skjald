@@ -1,7 +1,13 @@
 //! Runs the ONNX engines for real, on this machine, against models that are already downloaded.
 //!
-//!   cargo run -p skjald-core --example engines_real --features parakeet,diarization --release -- \
-//!       <audio file> <app data dir with models/>
+//!   scripts/test-engines-real.sh <audio file> [app data dir with models/]
+//!
+//! (which is `cargo run -p skjald-core --example engines_real --features parakeet,diarization`.)
+//! One ONNX Runtime must serve both engines: `ort` (Parakeet) and sherpa-onnx (diarization) each
+//! ship one, and on the Mac they must be the SAME library or the second one to load aborts with
+//! "The requested API version [27] is not available". The script points `ORT_LIB_LOCATION` at
+//! sherpa's bundled copy (the newer one; ONNX Runtime's C API is backward compatible), exactly
+//! what the iOS staging does.
 //!
 //! * Parakeet: loads the model, transcribes the file through the importer's `ImportEngine`
 //!   (decode, segment, transcribe), prints the lines and the timings.
@@ -47,7 +53,7 @@ async fn speakers_report(pool: &sqlx::SqlitePool, meeting_id: &str) {
     .unwrap();
     for (start, end, text, name) in &rows {
         let shown: String = text.chars().take(70).collect();
-        println!("  {:>6.1}s-{:>6.1}s  {:<10} {}", start / 1000.0, end / 1000.0, name.clone().unwrap_or("-".into()), shown);
+        println!("  {:>6.1}s-{:>6.1}s  {:<10} {}", start, end, name.clone().unwrap_or("-".into()), shown);
     }
 }
 

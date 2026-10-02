@@ -301,7 +301,12 @@ impl SkjaldCore {
     /// Names a voice everywhere it appears. An empty name goes back to a placeholder. Returns the
     /// name now stored.
     pub async fn name_voice(&self, speaker_id: String, name: String) -> Result<String, SkjaldError> {
-        core::name_voice(&self.pool, &speaker_id, &name).await.map_err(SkjaldError::from_display)
+        let stored = core::name_voice(&self.pool, &speaker_id, &name).await.map_err(SkjaldError::from_display)?;
+        // A real name is an explicit enrolment: remember the voice in the background (engines-onnx).
+        if !core::is_placeholder_name(&stored) {
+            self.engines_spawn_enroll_voice(&speaker_id);
+        }
+        Ok(stored)
     }
 
     /// Renames a speaker in one meeting. A name another speaker there already has is a merge.

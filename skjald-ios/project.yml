@@ -54,7 +54,9 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
-        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration"
+        # CoreML: the ONNX Runtime bundled for Parakeet and diarization has the CoreML provider
+        # compiled in (MLModel, ...), and a Rust static library carries no autolink records.
+        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration -framework CoreML"
     preBuildScripts:
       - name: Build Rust core
         basedOnDependencyAnalysis: false

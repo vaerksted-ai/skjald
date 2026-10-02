@@ -10,6 +10,11 @@
 # All of these are generated and gitignored.
 set -euo pipefail
 
+# SKJALD_SKIP_CORE_BUILD=1: the library and bindings were just built by an earlier run of this
+# script (it takes minutes, and queues behind other cargo builds on a shared target folder), so
+# Xcode's pre-build phase has nothing to do.
+if [ "${SKJALD_SKIP_CORE_BUILD:-0}" = 1 ]; then echo "core build skipped"; exit 0; fi
+
 PROFILE="${1:-debug}"
 SLICE="${2:-device}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,7 +49,10 @@ else
 fi
 
 # Same deployment target the Tauri iOS build uses (llama.framework needs 16.4; keep in step).
-env ${ONNX_ENV[@]+"${ONNX_ENV[@]}"} IPHONEOS_DEPLOYMENT_TARGET=16.4 cargo build -p skjald-ffi --lib --target "$TRIPLE" ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"}
+# Only the static library is built: the crate also declares a cdylib (the host build for the Swift
+# bindings needs it), and linking that for iOS fails once ONNX Runtime is in the graph, because
+# ort-sys asks for `-lclang_rt.osx` on every Apple target. The app links libskjald_ffi.a in Xcode.
+env ${ONNX_ENV[@]+"${ONNX_ENV[@]}"} IPHONEOS_DEPLOYMENT_TARGET=16.4 cargo rustc -p skjald-ffi --lib --crate-type staticlib --target "$TRIPLE" ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"}
 
 mkdir -p "$HERE/Core/$SLICE" "$HERE/Core/include" "$HERE/Sources/Generated"
 cp "$TARGET_DIR/$TRIPLE/$PROFILE/libskjald_ffi.a" "$HERE/Core/$SLICE/libskjald_ffi.a"

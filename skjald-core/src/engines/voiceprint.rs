@@ -109,6 +109,26 @@ mod extractor {
         Some(average_embeddings(&chunk_embeddings))
     }
 
+    /// Enrols a voice that was just named everywhere (`sessions::name_voice` has no session to
+    /// point at): a sample from each of the three most recent sessions it speaks in that has none
+    /// yet. Returns how many sessions were looked at.
+    pub async fn enroll_voice_everywhere(host: &dyn Host, pool: &SqlitePool, speaker_id: &str) -> Result<usize> {
+        let meetings: Vec<(String,)> = sqlx::query_as(
+            "SELECT t.meeting_id FROM transcripts t JOIN meetings m ON m.id = t.meeting_id
+              WHERE t.speaker_id = ? GROUP BY t.meeting_id ORDER BY m.created_at DESC LIMIT 3",
+        )
+        .bind(speaker_id)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to find the sessions of this voice: {}", e))?;
+        for (meeting_id,) in &meetings {
+            if let Err(e) = enroll_speaker(host, pool, meeting_id, speaker_id).await {
+                log::warn!("Voice enrolment for {speaker_id} in {meeting_id} failed: {e}");
+            }
+        }
+        Ok(meetings.len())
+    }
+
     /// Computes and persists a voiceprint sample for `speaker_id` from this meeting's speech, then
     /// recomputes that speaker's cached centroid. Skips silently (not an error) when there isn't
     /// enough speech for a reliable embedding, for the fixed "Me" speaker, and when "Remember

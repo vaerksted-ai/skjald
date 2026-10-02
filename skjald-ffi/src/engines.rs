@@ -195,6 +195,22 @@ impl SkjaldCore {
 }
 
 impl SkjaldCore {
+    /// Same, for a voice named everywhere (`name_voice`): there is no one session to point at, so
+    /// the voice is enrolled from its most recent sessions.
+    #[allow(unused_variables)]
+    pub(crate) fn engines_spawn_enroll_voice(&self, speaker_id: &str) {
+        #[cfg(feature = "diarization")]
+        {
+            let (host, pool) = (self.host.clone(), self.pool.clone());
+            let speaker_id = speaker_id.to_string();
+            tokio::spawn(async move {
+                if let Err(e) = skjald_core::engines::voiceprint::enroll_voice_everywhere(host.as_ref() as &dyn Host, &pool, &speaker_id).await {
+                    log::warn!("Voice enrolment for speaker {speaker_id} failed: {e}");
+                }
+            });
+        }
+    }
+
     /// Enrols a voice in the background after a rename (the rename itself must not wait for audio
     /// to be decoded). Failures are logged, never shown: the name is already saved.
     #[allow(unused_variables)]

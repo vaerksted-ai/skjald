@@ -51,3 +51,31 @@ pub async fn saved_transcript_choice(pool: &SqlitePool) -> Option<(String, Strin
 pub fn after_session_saved(host: Arc<dyn Host>, pool: SqlitePool, meeting_id: &str) {
     diarization::spawn_after_save(host, pool, meeting_id.to_string());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::test_pool;
+
+    #[tokio::test]
+    async fn the_saved_choice_is_read_back_and_absent_before_onboarding() {
+        let pool = test_pool().await;
+        assert_eq!(saved_transcript_choice(&pool).await, None);
+        sqlx::query("INSERT INTO transcript_settings (id, provider, model) VALUES ('1', 'parakeet', 'parakeet-tdt-0.6b-v3-int8')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            saved_transcript_choice(&pool).await,
+            Some(("parakeet".to_string(), "parakeet-tdt-0.6b-v3-int8".to_string()))
+        );
+    }
+
+    #[test]
+    fn a_host_that_failed_to_start_onnx_runtime_blocks_the_model_with_its_reason() {
+        // The cell is process-wide and set once; this is the only test that sets it.
+        assert!(ensure_onnx_runtime_available().is_ok());
+        record_onnx_runtime_failure("onnxruntime.dll missing".to_string());
+        assert_eq!(ensure_onnx_runtime_available().unwrap_err().to_string(), "onnxruntime.dll missing");
+    }
+}
