@@ -22,6 +22,9 @@ enum SessionDemoData {
            '{"markdown":"**Summary**\\n\\nScope for Q3 was cut to two things and the launch moves to September.\\n\\n**Key Decisions**\\n\\n- [00:13] Launch date moves to 12 September.\\n- Danish onboarding ships first.\\n\\n**Action Items**\\n\\n1. Re-cut the QA plan - Owner: Mette, Due: Friday\\n2. Ask Bergman for the price band"}');
         INSERT OR REPLACE INTO meeting_typed_notes (id,meeting_id,t,text,created_at) VALUES
           ('demo-n1','demo-1',65,'Ask about the budget',datetime('now'));
+        INSERT OR REPLACE INTO meeting_markers (id,meeting_id,t,created_at) VALUES ('demo-m1','demo-1',33,datetime('now'));
+        INSERT OR REPLACE INTO meeting_gaps (id,meeting_id,t,duration,reason,created_at) VALUES ('demo-g1','demo-1',26,100,'call',datetime('now'));
+        INSERT OR REPLACE INTO meeting_consent (meeting_id,announced_at,region,language,wording,created_at) VALUES ('demo-1',datetime('now'),'DK','en','Announced',datetime('now'));
         UPDATE meetings SET calendar_event_id='demo-evt', calendar_source='apple', calendar_attendees='["Mette Hansen"]' WHERE id='demo-1';
         """
         var db: OpaquePointer?
