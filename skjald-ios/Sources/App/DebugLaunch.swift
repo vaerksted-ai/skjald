@@ -39,6 +39,8 @@ private struct DebugLaunchModifier: ViewModifier {
     private func run() async {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-skjaldSeed") { await store.loadSampleSessions() }
+        // A take cut short, for the recovery card (recording-completeness stream).
+        if RecoveryDebug.requested { RecoveryDebug.plant(appDataDir: store.databaseURL.deletingLastPathComponent()) }
         if CalendarDebugSample.requested, (try? await store.sharedCore()) != nil {
             try? CalendarDebugSample.seedConnections(databaseAt: store.databaseURL)
             CoreEvents.shared.onEvent(name: "calendar-changed", payloadJson: "{}")

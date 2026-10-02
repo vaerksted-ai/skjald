@@ -414,6 +414,8 @@ final class RecordingModel: ObservableObject {
             let result = try await core.recordingStop()
             teardown()
             finished = result
+            // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).
+            if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }
             if result.meetingId != nil { RecordingHaptics.success() }
         } catch {
             teardown()
@@ -424,6 +426,7 @@ final class RecordingModel: ObservableObject {
         }
         phase = .idle
         state = nil
+        CompactionQueue.shared.resume()
     }
 
     /// The screen has acted on `finished`.

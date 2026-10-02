@@ -35,6 +35,7 @@ use crate::host::Host;
 
 use super::gate::{HeldChunk, HoldStatus, Offer, PersistenceGate, HOLD_CAP_SECONDS};
 use super::journal::{ExtrasJournal, JOURNAL_FILE};
+use super::recover::{self, RecoverableTake, TakeInfo, TAKE_INFO_FILE};
 use super::save::{save_take, SavedLine, SavedTake};
 use super::segmenter::{Segmenter, Utterance, SAMPLE_RATE};
 use super::transcribe::{TranscribedLine, Transcriber};
@@ -182,7 +183,10 @@ impl Active {
             let created = std::fs::create_dir_all(&self.folder)
                 .and_then(|_| WavWriter::create(&self.folder.join(AUDIO_FILE), SAMPLE_RATE as u32));
             match created {
-                Ok(w) => self.writer = Some(w),
+                Ok(w) => {
+                    self.writer = Some(w);
+                    self.mirror_take_info();
+                }
                 Err(e) => {
                     log::error!("Could not start the audio file in {}: {e}", self.folder.display());
                     return;
@@ -199,6 +203,23 @@ impl Active {
                 self.samples_since_flush = 0;
                 let _ = w.flush();
             }
+        }
+    }
+
+    /// What a crash must not lose besides the audio and the journal: who and what this take is.
+    fn mirror_take_info(&self) {
+        if !self.may_write() || self.writer.is_none() {
+            return;
+        }
+        let info = TakeInfo {
+            title: self.title.clone(),
+            started_at: self.started_at.to_rfc3339(),
+            calendar_event: self.calendar_event.clone(),
+            consent: self.consent.clone(),
+            gaps: self.gaps.clone(),
+        };
+        if let Err(e) = info.write_to(&self.folder) {
+            log::warn!("Could not write {TAKE_INFO_FILE} to {}: {e}", self.folder.display());
         }
     }
 
@@ -466,12 +487,17 @@ impl RecordingEngine {
         a.gaps.clear();
         a.shared.discarded.store(true, Ordering::SeqCst);
         lock(&a.shared.lines).clear();
+        // Nothing is kept without agreement, and a crash before Stop must not leave it to be
+        // "recovered": the file goes now, not at Stop.
+        drop(a.writer.take());
+        let _ = std::fs::remove_dir_all(&a.folder);
     }
 
     /// The consent record kept with the session (announced when, which words, who agreed).
     pub fn set_consent_record(&self, record: ConsentRecord) {
         if let Some(a) = lock(&self.inner).as_mut() {
             a.consent = Some(record);
+            a.mirror_take_info();
         }
     }
 
@@ -497,6 +523,7 @@ impl RecordingEngine {
     pub fn add_gap(&self, t: f64, duration: f64, reason: &str) {
         if let Some(a) = lock(&self.inner).as_mut() {
             a.gaps.push(Gap { t, duration, reason: reason.to_string() });
+            a.mirror_take_info();
         }
     }
 
@@ -504,6 +531,7 @@ impl RecordingEngine {
     pub fn set_calendar_event(&self, link: Option<CalendarEventLink>) {
         if let Some(a) = lock(&self.inner).as_mut() {
             a.calendar_event = link;
+            a.mirror_take_info();
         }
     }
 
@@ -517,6 +545,70 @@ impl RecordingEngine {
         let a = guard.as_ref().ok_or("No recording is currently active")?;
         *lock(&a.shared.language) = (language != "auto").then_some(language);
         Ok(())
+    }
+
+    // ---- crash recovery ----------------------------------------------------------------------
+
+    fn active_folder(&self) -> Option<PathBuf> {
+        lock(&self.inner).as_ref().map(|a| a.folder.clone())
+    }
+
+    /// Takes on disk that never reached Stop, oldest first. The take being recorded now is not one.
+    pub async fn recoverable_takes(&self) -> Vec<RecoverableTake> {
+        let saved = recover::saved_folders(&self.pool).await;
+        let active = self.active_folder();
+        recover::scan(&self.recordings_dir(), &saved, active.as_deref()).into_iter().map(|(t, _)| t).collect()
+    }
+
+    fn take_folder(&self, id: &str) -> Result<PathBuf, String> {
+        // An id is a folder name, never a path.
+        if id.is_empty() || id.contains('/') || id.contains('\\') || id == "." || id == ".." {
+            return Err("That recording is not here any more.".to_string());
+        }
+        let folder = self.recordings_dir().join(id);
+        if self.active_folder().as_deref() == Some(folder.as_path()) {
+            return Err("That recording is still going.".to_string());
+        }
+        Ok(folder)
+    }
+
+    /// Makes a session of an unfinished take (audio repaired, markers, notes and the calendar link
+    /// restored). It has no transcript yet; the host transcribes it next. Returns the session id.
+    pub async fn recover_take(&self, id: &str) -> Result<String, String> {
+        let folder = self.take_folder(id)?;
+        let meeting_id = recover::recover_take(&self.pool, &folder).await?;
+        self.host.emit("recording-recovered", json!({ "meetingId": meeting_id, "folder_path": folder.to_string_lossy() }));
+        Ok(meeting_id)
+    }
+
+    /// Saved takes whose folder still holds the WAV: the host encodes each to `audio-compacting.m4a`
+    /// and calls [`compact::finish_compaction`](super::compact::finish_compaction). Run at launch,
+    /// before anything is encoding: it also removes a half-written encode a crash left behind. The
+    /// take being recorded and takes still waiting to be recovered are not listed.
+    pub async fn uncompacted_folders(&self) -> Vec<PathBuf> {
+        let saved = recover::saved_folders(&self.pool).await;
+        let active = self.active_folder();
+        let Ok(entries) = std::fs::read_dir(self.recordings_dir()) else { return Vec::new() };
+        let mut out = Vec::new();
+        for entry in entries.flatten() {
+            let folder = entry.path();
+            let name = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            if !folder.is_dir() || active.as_deref() == Some(folder.as_path()) || !saved.contains(&name) {
+                continue;
+            }
+            super::compact::sweep_compacting(&folder);
+            if folder.join(AUDIO_FILE).is_file() {
+                out.push(folder);
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// Deletes an unfinished take.
+    pub fn discard_take(&self, id: &str) -> Result<(), String> {
+        let folder = self.take_folder(id)?;
+        recover::discard_take(&self.recordings_dir(), &folder)
     }
 
     // ---- stop --------------------------------------------------------------------------------
@@ -607,6 +699,7 @@ impl RecordingEngine {
             };
             let id = save_take(&self.pool, take).await?;
             let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
+            let _ = std::fs::remove_file(folder.join(TAKE_INFO_FILE));
             // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
             crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);
             StopOutcome { meeting_id: Some(id), discarded: false, folder_path, duration }
