@@ -297,6 +297,8 @@ pub(crate) async fn fail(res: Response) -> CloudError {
         (402, Some("quota_exceeded")) => CloudError::QuotaExceeded,
         (503, Some("capacity")) => CloudError::Capacity,
         (429, _) => CloudError::RateLimited { retry_after_secs: retry_after.unwrap_or(0) },
+        // `/v1/outcomes` refuses a long transcript with its own sentence; only an upload is "a recording".
+        (413, Some("too_long")) => CloudError::Service(text("error").unwrap_or_else(|| "The transcript is too long for Skjald Cloud.".into())),
         (413, _) => CloudError::Service("The recording is too large for Skjald Cloud.".into()),
         _ => CloudError::Service(text("error").unwrap_or_else(|| format!("HTTP {}", status.as_u16()))),
     }
@@ -803,5 +805,24 @@ mod tests {
         let parsed = crate::webhooks::outcome::parse_outcome_markdown(&md);
         assert!(!parsed.summary.trim().is_empty());
         println!("lines={} progress={:?} outcome={}", r.transcript.len(), seen, r.outcome);
+    }
+
+    #[tokio::test]
+    async fn a_413_for_a_long_transcript_does_not_call_it_a_recording() {
+        // A real response from a throwaway local server, so it is the type `fail` receives in use.
+        async fn respond(body: &'static str) -> Response {
+            let app = Router::new().route(
+                "/",
+                get(move || async move { (StatusCode::PAYLOAD_TOO_LARGE, [("content-type", "application/json")], body) }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            reqwest::get(format!("http://{addr}/")).await.unwrap()
+        }
+        let long = fail(respond(r#"{"error":"The transcript is longer than 60000 words","code":"too_long"}"#).await).await;
+        assert_eq!(long, CloudError::Service("The transcript is longer than 60000 words".into()));
+        let upload = fail(respond(r#"{"error":"The audio file is too large"}"#).await).await;
+        assert_eq!(upload, CloudError::Service("The recording is too large for Skjald Cloud.".into()));
     }
 }

@@ -69,6 +69,7 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
   (30) fails with `instance_lost`. Several instances behind one proxy are safe; an upload is processed by the instance that received it.
 - `DELETE /v1/jobs/{id}` on a queued or running job **cancels** it: work stops at the next chunk boundary, audio is deleted, status `cancelled`, no words counted.
   Statuses: `queued | transcribing | writing | done | failed | cancelled`.
+- `GET /v1/jobs/{id}/result` on a **failed** job answers `409 {error, code}` with `code` one of `audio_too_long | quota_exceeded | unreadable_audio | interrupted | processing_failed` and a plain sentence in `error` (`cloud/src/failure.ts`). The raw cause stays in the service log and `jobs.error`; it is never sent.
 - Every request carries `X-Skjald-Client: <platform>/<appVersion>` (`ios/0.4.2`, `macos/0.4.2`). Responses carry `X-Skjald-Api: 3`.
   `MIN_CLIENT_VERSIONS` (JSON `{"ios":"0.4.2","macos":"0.4.2"}`) -> `426 {error, code:"upgrade_required", minVersion, platform}`. A missing header is accepted (old tools) unless `REQUIRE_CLIENT_HEADER=1`.
 

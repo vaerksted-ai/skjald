@@ -4,6 +4,7 @@ import { parseSilences, planChunks } from "../src/chunk.js";
 import { parseOutcome, stamp } from "../src/outcome.js";
 import { linesFromResponse } from "../src/openrouter.js";
 import { parseApiKeys } from "../src/config.js";
+import { describeFailure } from "../src/failure.js";
 
 const line = (start: number, end: number, text: string) => ({ start, end, speaker: null, text });
 
@@ -202,5 +203,26 @@ describe("devAllows", () => {
   it("is never allowed in production, list or not, and never when DEV_LOGIN is off", () => {
     expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: "production", DEV_LOGIN_EMAILS: "a@b.c" }), "a@b.c")).toBe(false);
     expect(devAllows(cfg({ DEV_LOGIN: "0", NODE_ENV: "development" }), "a@b.c")).toBe(false);
+  });
+});
+
+describe("describeFailure", () => {
+  it("names the causes the worker records", () => {
+    expect(describeFailure("audio_too_long").code).toBe("audio_too_long");
+    expect(describeFailure("quota_exceeded").code).toBe("quota_exceeded");
+    expect(describeFailure("The audio file has no readable duration").code).toBe("unreadable_audio");
+    expect(describeFailure("instance_lost").code).toBe("interrupted");
+    expect(describeFailure("audio_lost").code).toBe("interrupted");
+    expect(describeFailure("The service restarted while writing").code).toBe("interrupted");
+  });
+
+  it("never passes the raw cause on", () => {
+    const raw = "OpenRouter 500: {\"error\":{\"message\":\"upstream timeout for key sk-or-v1-abc\"}}";
+    const { code, message } = describeFailure(raw);
+    expect(code).toBe("processing_failed");
+    expect(message).not.toContain("OpenRouter");
+    expect(message).not.toContain("sk-or");
+    expect(describeFailure(null).code).toBe("processing_failed");
+    expect(describeFailure(undefined).code).toBe("processing_failed");
   });
 });

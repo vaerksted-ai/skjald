@@ -99,6 +99,7 @@ pnpm install
 cp .env.example .env            # fill in keys
 docker compose up --build       # or: pnpm dev, with DATABASE_URL pointing at any Postgres and ffmpeg on PATH
 pnpm test                       # unit + end-to-end (embedded Postgres, real ffmpeg, OpenRouter faked)
+pnpm exec tsx scripts/local-fake-service.mts   # the real service on :8791 with a fake provider, to test a client against (the app's `live_` tests: see the script header)
 node scripts/dev-db.mjs &       # a throwaway Postgres on :54340 when Docker is not available
 ```
 

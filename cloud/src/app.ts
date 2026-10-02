@@ -28,10 +28,12 @@ import { instanceIdOf } from "./instance.js";
 import { deleteJob } from "./retention.js";
 import { requestCancel } from "./worker.js";
 import { JobRequest, JobState, Outcome, ResultLine, SpeakerResult } from "./types.js";
+import { describeFailure } from "./failure.js";
 
 
 const Id = z.object({ id: z.string().uuid() });
 const err = (description: string) => ({ description, content: { "application/json": { schema: z.object({ error: z.string() }) } } });
+const errWithCode = (description: string) => ({ description, content: { "application/json": { schema: z.object({ error: z.string(), code: z.string().optional() }) } } });
 
 const statusRoute = createRoute({
   method: "get",
@@ -49,7 +51,7 @@ const resultRoute = createRoute({
   responses: {
     200: { description: "Transcript and outcome", content: { "application/json": { schema: z.object({ transcript: z.array(ResultLine), outcome: Outcome, speakers: z.array(SpeakerResult) }) } } },
     404: err("No such job"),
-    409: err("Not done yet, failed, or cancelled"),
+    409: errWithCode("Not done yet, failed, or cancelled. A failed job carries a `code` (see failure.ts) and a plain sentence, never the raw cause."),
     410: err("The result was deleted (retention or DELETE); only the usage record remains"),
   },
 });
@@ -199,7 +201,11 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
     const row = await owned(c.req.valid("param").id, c.get("appId"));
     if (!row) return c.json({ error: "No such job" }, 404);
     if (row.content_purged_at && row.status !== "cancelled" && row.status !== "failed") return c.json({ error: "The result was deleted" }, 410);
-    if (row.status !== "done") return c.json({ error: row.status === "failed" ? `Failed: ${row.error}` : row.status === "cancelled" ? "Cancelled" : "Not done yet" }, 409);
+    if (row.status === "failed") {
+      const { code, message } = describeFailure(row.error as string | null);
+      return c.json({ error: message, code }, 409);
+    }
+    if (row.status !== "done") return c.json({ error: row.status === "cancelled" ? "Cancelled" : "Not done yet" }, 409);
     return c.json({ transcript: row.transcript, outcome: row.outcome, speakers: row.speakers ?? [] }, 200);
   });
 
