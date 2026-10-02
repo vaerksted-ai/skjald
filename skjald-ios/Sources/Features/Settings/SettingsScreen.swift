@@ -209,6 +209,7 @@ struct SettingsScreen: View {
 struct SettingsPageScreen: View {
     let page: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.deskLayout) private var deskLayout
 
     var body: some View {
         let key = SettingsPageKey(rawValue: page)
@@ -231,14 +232,16 @@ struct SettingsPageScreen: View {
 
     private func header(title: String) -> some View {
         HStack(spacing: 12) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.cyan)
-                    .frame(width: 44, height: 44)
-                    .settingsGlass(Circle())
+            if !deskLayout {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.cyan)
+                        .frame(width: 44, height: 44)
+                        .settingsGlass(Circle())
+                }
+                .settingsPress()
+                .accessibilityLabel("Back")
             }
-            .settingsPress()
-            .accessibilityLabel("Back")
             Text(title)
                 .font(Theme.body(20, weight: .bold)).tracking(-0.5)
                 .foregroundStyle(Theme.foreground).lineLimit(1)

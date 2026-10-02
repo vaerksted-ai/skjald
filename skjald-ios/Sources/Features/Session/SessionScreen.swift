@@ -11,6 +11,7 @@ struct SessionScreen: View {
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.deskLayout) private var deskLayout
 
     let sessionId: String
     @StateObject private var model: SessionModel
@@ -71,6 +72,7 @@ struct SessionScreen: View {
             await model.start()
         }
         .onDisappear { model.audio.pause() }
+        .onReceive(NotificationCenter.default.publisher(for: .deskTagSession)) { _ in model.tagOpen = true }
         .onChange(of: router.presentedSheet) { sheet in
             // Closing Send: a send may have gone out, so the status here and in the list is read again.
             if sheet == nil { Task { await model.load(); await store.load() } }
@@ -156,16 +158,18 @@ struct SessionScreen: View {
         let writing = session.outcome.status == "pending"
         let busy = writing || model.reprocessing != nil
         return HStack(spacing: 6) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(Theme.cyan)
-                    .frame(width: 44, height: 44)
-                    .sessionGlass(Circle())
-                    .contentShape(Circle())
+            if !deskLayout {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Theme.cyan)
+                        .frame(width: 44, height: 44)
+                        .sessionGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .sessionPress()
+                .accessibilityLabel("Back")
             }
-            .sessionPress()
-            .accessibilityLabel("Back")
 
             SessionGlassTabs(items: SessionTab.allCases, value: model.tab) { model.changeTab($0) }
 

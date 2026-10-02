@@ -9,19 +9,13 @@ struct HomeScreen: View {
     @EnvironmentObject private var router: AppRouter
     @StateObject private var model = HomeModel()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.deskLayout) private var deskLayout
     @State private var headerHeight: CGFloat = 150
 
     var body: some View {
-        NavigationStack(path: $router.path) {
-            GeometryReader { geo in
-                content(top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom)
-                    .ignoresSafeArea(.container)
-            }
-            .background(Theme.background.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
-        }
+        homeRoot
         .sheet(item: $router.presentedSheet) { SheetContent(sheet: $0) }
+        .background(deskShortcuts)
         .environmentObject(model)
         .task {
             model.start { query in try await store.searchMoments(query) }
@@ -31,6 +25,32 @@ struct HomeScreen: View {
             model.becameActive()
             Task { await store.load() }
         }
+    }
+
+    /// iPhone: Home owns the navigation stack. iPad (`deskLayout`): Home is the sidebar and the shell
+    /// shows what `router.path` holds as the detail pane (Features/Desk/DeskShell.swift).
+    @ViewBuilder private var homeRoot: some View {
+        if deskLayout {
+            homeBody
+        } else {
+            NavigationStack(path: $router.path) {
+                homeBody
+                    .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
+            }
+        }
+    }
+
+    private var homeBody: some View {
+        GeometryReader { geo in
+            content(top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom)
+                .ignoresSafeArea(.container)
+        }
+        .background(Theme.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder private var deskShortcuts: some View {
+        if deskLayout { DeskShortcuts() }
     }
 
     // MARK: Layout
