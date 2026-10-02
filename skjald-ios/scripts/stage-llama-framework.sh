@@ -2,20 +2,18 @@
 # Stages llama.cpp's prebuilt iOS framework (device slice) at skjald-ios/Frameworks/llama.framework,
 # for the built-in on-device model (Sources/Features/Ask/SkjaldLlmGenerator.swift).
 #
-# NOT run by the build. The framework is a ~100 MB download, and linking it changes how the app
-# resolves ggml (see below), so it is an explicit step until the recording workstream's engines are
-# merged and the combination has been tried on a device.
+# Run by project.yml's "Stage llama.framework" pre-build phase on device builds (idempotent; the
+# ~100 MB download is cached under $CARGO_TARGET_DIR/ios-llama-cache). project.yml links it with
+# sdk-conditional build settings and the "Embed llama.framework" post-build phase copies and signs
+# it into the app. There is no Simulator slice upstream, so Simulator builds have no on-device
+# model (`canImport(llama)` is false there).
 #
-# To turn the on-device model on, after running this script add to project.yml (target settings):
-#   FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(SRCROOT)/Frameworks
-#   OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -lskjald_ffi -lc++ -framework llama
-# and an "Embed llama.framework" post-build phase copying + codesigning it into the app, exactly as
-# frontend/src-tauri/gen/apple/project.yml does (LOCAL MODIFICATION 8). There is no Simulator slice
-# upstream, so Simulator builds have no on-device model (`canImport(llama)` is false there).
+#   stage-llama-framework.sh [ios|macos]
+# `macos` stages the macOS slice at Frameworks-macos/llama.framework, only for the host harness
+# (scripts/test-llama-generator.sh), never linked into the app.
 #
-# ggml: whisper-rs statically links its own ggml; llama.framework carries a different one. The Tauri
-# project orders libapp.a BEFORE -framework llama so ld64 binds whisper's ggml symbols to its own copy
-# (see its OTHER_LDFLAGS comment). Keep that ordering if both are linked here.
+# ggml: whisper-rs statically links its own ggml; llama.framework carries a different one. Keep
+# `-framework llama` AFTER the Rust static library in OTHER_LDFLAGS (see project.yml).
 #
 # Build number and sha256 are the same pins as frontend/scripts/fetch-ios-llama-framework.sh.
 set -euo pipefail
@@ -26,7 +24,12 @@ LLAMA_SHA256="dc9fdfb9e864a43f5abf429c8415e3736fc771b562a50ac204c6d3f02feabce1"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 CACHE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/ios-llama-cache"
-DEST_PARENT="$HERE/Frameworks"
+SLICE_KIND="${1:-ios}"
+if [ "$SLICE_KIND" = macos ]; then
+  DEST_PARENT="$HERE/Frameworks-macos"; SLICE_DIR="macos-arm64_x86_64"
+else
+  DEST_PARENT="$HERE/Frameworks"; SLICE_DIR="ios-arm64"
+fi
 DEST="$DEST_PARENT/llama.framework"
 STAMP="$DEST_PARENT/.llama-build"
 
@@ -56,8 +59,8 @@ fi
 EXTRACT_DIR="$CACHE_DIR/$LLAMA_BUILD"
 rm -rf "$EXTRACT_DIR" && mkdir -p "$EXTRACT_DIR"
 unzip -q "$ARCHIVE_PATH" -d "$EXTRACT_DIR"
-SOURCE="$(find "$EXTRACT_DIR" -path '*llama.xcframework/ios-arm64/llama.framework' -type d | head -1)"
-[ -n "$SOURCE" ] || { echo "No ios-arm64/llama.framework in $ARCHIVE_NAME" >&2; exit 1; }
+SOURCE="$(find "$EXTRACT_DIR" -path "*llama.xcframework/$SLICE_DIR/llama.framework" -type d | head -1)"
+[ -n "$SOURCE" ] || { echo "No $SLICE_DIR/llama.framework in $ARCHIVE_NAME" >&2; exit 1; }
 
 mkdir -p "$DEST_PARENT"
 rm -rf "$DEST"

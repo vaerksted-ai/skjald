@@ -281,7 +281,7 @@ pub async fn generate_summary(
     // Handle BuiltInAI provider separately (uses local sidecar, no HTTP API)
     if provider == &LLMProvider::BuiltInAI {
         let builtin = builtin
-            .ok_or_else(|| "On-device generation is not available in this build".to_string())?;
+            .ok_or_else(|| "The on-device model is not available in this build. Open Settings to choose a cloud model.".to_string())?;
 
         return builtin
             .generate(model_name, system_prompt, user_prompt, cancellation_token)

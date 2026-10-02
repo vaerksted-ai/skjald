@@ -55,7 +55,26 @@ targets:
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
         OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration"
+        # llama.framework, the on-device outcome model (llm-ondevice; Sources/Features/Ask/
+        # SkjaldLlmGenerator.swift). Linked by build setting, not as a dependency, because upstream
+        # ships no Simulator slice: only device builds see the framework, so `canImport(llama)` is
+        # false in Simulator builds and the generator there answers "not available in this build".
+        # It is embedded and signed by the "Embed llama.framework" phase below.
+        # -framework llama stays LAST: the Rust core's static library comes first on purpose. If
+        # the speech engines (whisper-rs, with its own ggml) are linked into skjald-ffi, ld64 must
+        # bind the ggml symbols to that archive and not to the framework's different ggml (see the
+        # Tauri project's OTHER_LDFLAGS comment). Verify after a link change:
+        #   nm -m "Skjald Native.app/Skjald Native" | grep ggml_backend_alloc_ctx_tensors_from_buft$
+        # must not say "from llama".
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Frameworks
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -lskjald_ffi -lc++ -framework Security -framework SystemConfiguration -framework llama
     preBuildScripts:
+      - name: Stage llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          "$SRCROOT/scripts/stage-llama-framework.sh"
       - name: Build Rust core
         basedOnDependencyAnalysis: false
         script: |
@@ -67,3 +86,19 @@ targets:
             *) echo "unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
           esac
           "$SRCROOT/scripts/build-core.sh" "$PROFILE" "$SLICE"
+    postBuildScripts:
+      # Copies llama.framework into the app and signs it (it is not a dependency Xcode embeds
+      # itself, see FRAMEWORK_SEARCH_PATHS above). Runs before the app's own signing. Headers and
+      # the module map are only needed to compile, so they stay out of the bundle.
+      - name: Embed llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$DEST"
+          rm -rf "$DEST/llama.framework"
+          rsync -a --exclude Headers --exclude Modules "$SRCROOT/Frameworks/llama.framework" "$DEST/"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
+          fi
