@@ -192,6 +192,7 @@ final class RecordingModel: ObservableObject {
 
             capture.onSamples = { [weak core] samples in core?.recordingPushAudio(samples: samples) }
             capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handle(event) } }
+            capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshPlaybackNotice() } }
             do {
                 try capture.start()
             } catch {
@@ -255,6 +256,16 @@ final class RecordingModel: ObservableObject {
         capture.stop()
         capture.onSamples = nil
         capture.onInterruption = nil
+        capture.onRouteChange = nil
+    }
+
+    /// The Bluetooth notice follows the route: it appears when a Bluetooth device takes the output
+    /// and goes when it leaves.
+    private func refreshPlaybackNotice() {
+        guard phase == .live else { return }
+        playbackNotice = MicrophoneCapture.playbackIsBluetooth
+            ? "Playing through Bluetooth. Review this recording on speakers or wired headphones."
+            : nil
     }
 
     // MARK: Observing the core

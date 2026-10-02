@@ -64,7 +64,11 @@ struct NotificationsPage: View {
         change(&next)
         prefs = next
         Task {
-            do { prefs = try await model.core().setNotificationPrefs(prefs: next) }
+            do {
+                prefs = try await model.core().setNotificationPrefs(prefs: next)
+                // The meeting reminders are scheduled ahead: reschedule for the new lead time.
+                NotificationCenter.default.post(name: .skjaldRemindersChanged, object: nil)
+            }
             catch {
                 prefs = previous
                 model.show("Could not change the notification: \(model.message(error))")

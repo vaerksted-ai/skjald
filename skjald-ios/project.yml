@@ -26,6 +26,9 @@ targets:
       - path: Sources
       # Fonts converted from the web app's woff2 (scripts/convert-fonts.py); registered at launch.
       - path: Resources
+      # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
+      # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
+      - path: Shared
     settings:
       base:
         # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.
@@ -76,6 +79,12 @@ targets:
         # must not say "from llama".
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Frameworks
         "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework llama
+        # System integration: the Live Activity, Shortcuts and local notifications (Features/System).
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+    dependencies:
+      # The recording Live Activity and the iOS 18 Record control.
+      - target: SkjaldLiveActivity
+        embed: true
     preBuildScripts:
       - name: Stage llama.framework
         basedOnDependencyAnalysis: false
@@ -110,3 +119,32 @@ targets:
           if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
             codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
           fi
+
+  # The widget extension that draws the recording Live Activity (Lock Screen and Dynamic Island: pink
+  # RECORDING, bars, timer, Stop) and the iOS 18 Record control. iOS 17+ because its Stop button is a
+  # LiveActivityIntent; the app itself still deploys to 16.4 and simply shows no Live Activity below 17.
+  # Signing follows the app: pass DEVELOPMENT_TEAM on the command line, never write it here.
+  SkjaldLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SkjaldLiveActivity
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.LiveActivity
+        PRODUCT_NAME: SkjaldLiveActivity
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SkjaldLiveActivity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        # Must equal the app's, or the App Store rejects the upload (ITMS-90473).
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        "EXCLUDED_ARCHS[sdk=iphoneos*]": x86_64
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

@@ -31,6 +31,9 @@ final class MicrophoneCapture {
     var onSamples: (([Float]) -> Void)?
     /// A call, Siri or another app took the microphone, or gave it back.
     var onInterruption: ((Interruption) -> Void)?
+    /// The route changed (a headset or Bluetooth device came or went): the capture has already
+    /// carried on if it could.
+    var onRouteChange: (() -> Void)?
 
     static let sampleRate = 16_000.0
 
@@ -158,11 +161,34 @@ final class MicrophoneCapture {
                 break
             }
         })
+        observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            self?.routeChanged(note)
+        })
+        // The audio daemon restarted (rare): everything built on the session has to be built again.
+        observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.running, !self.paused else { return }
+            try? self.configureSession()
+            try? self.startEngine()
+        })
         // A headset connected or dropped: the input format changed under the tap.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self, self.running, !self.paused, !self.engine.isRunning else { return }
             try? self.startEngine()
         })
+    }
+
+    /// Headset unplugged, Bluetooth connected, the category changed under us: the input format may
+    /// have changed, so a stopped engine is started again, and the screen is told (its Bluetooth notice).
+    private func routeChanged(_ note: Notification) {
+        guard running else { return }
+        let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+        switch AVAudioSession.RouteChangeReason(rawValue: raw) {
+        case .newDeviceAvailable, .oldDeviceUnavailable, .override, .categoryChange:
+            if !paused, !engine.isRunning { try? startEngine() }
+            onRouteChange?()
+        default:
+            break
+        }
     }
 
     // MARK: Route
