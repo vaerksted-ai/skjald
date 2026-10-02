@@ -21,7 +21,6 @@ import {
   formatCycleDay,
   formatKr,
   formatWords,
-  hoursEstimate,
   nextCycleStart,
   CLOUD_NOT_AVAILABLE_NOTE,
   PAYWALL_LEGAL_LINKS,
@@ -144,14 +143,6 @@ describe('costOfExtraWords', () => {
   });
 });
 
-describe('hoursEstimate', () => {
-  test('100 000 words is about 11 hours', () => {
-    expect(hoursEstimate(CLOUD_WORDS_INCLUDED)).toBe(11);
-    expect(hoursEstimate(0)).toBe(0);
-    expect(hoursEstimate(50_000)).toBe(6);
-  });
-});
-
 describe('the Words used row', () => {
   test('shows the count of the limit and the reset day', () => {
     const meter = wordsMeterCopy(14_200, true, '2026-08-01', 'iPad');
@@ -197,7 +188,7 @@ describe('plan copy', () => {
       'Process on the cloud instead of the device, on the same infrastructure as Maskin',
       'Sync outcomes and transcripts between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
       'Cancel any time, nothing lost',
     ]);
     expect(cloudFreeNote('phone')).toBe(
@@ -212,7 +203,7 @@ describe('plan copy', () => {
       'Everything in Free',
       'Sync between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
     ]);
   });
 
@@ -320,7 +311,7 @@ test('the honest line about what does not exist yet', () => {
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
     expect(PLAN_CARD_POINTS).toEqual([
-      `100${NNBSP}000 cloud words a month, about 11 hours`,
+      `100${NNBSP}000 cloud words a month`,
       'A larger model for hard audio',
       'Sync between iPhone, iPad, Mac and Watch',
       'Cloud processing on the same infrastructure as Maskin',

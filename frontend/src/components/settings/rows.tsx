@@ -284,7 +284,7 @@ export function InputRow({
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
-  type?: 'text' | 'url' | 'password';
+  type?: 'text' | 'url' | 'password' | 'email';
   mono?: boolean;
   disabled?: boolean;
   onEnter?: () => void;
@@ -310,8 +310,8 @@ export function InputRow({
             placeholder={placeholder}
             aria-label={label ?? title}
             disabled={disabled}
-            autoCapitalize={mono ? 'off' : undefined}
-            autoCorrect={mono ? 'off' : undefined}
+            autoCapitalize={mono || type === 'email' ? 'off' : undefined}
+            autoCorrect={mono || type === 'email' ? 'off' : undefined}
             spellCheck={mono ? false : undefined}
             className={cn(
               'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[13.5px] text-fg placeholder:text-dim',

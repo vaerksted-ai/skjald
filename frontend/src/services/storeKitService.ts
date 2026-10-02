@@ -75,8 +75,9 @@ export const storeKitService = {
     return answer?.products ?? null;
   },
 
-  purchase: async (id: string): Promise<PurchaseOutcome | null> =>
-    payloadOf(await invoke<Answer<PurchaseOutcome>>('storekit_purchase', { id })),
+  /** `appAccountToken` ties Apple's transaction to the signed-in Skjald account (contract-v3). */
+  purchase: async (id: string, appAccountToken?: string | null): Promise<PurchaseOutcome | null> =>
+    payloadOf(await invoke<Answer<PurchaseOutcome>>('storekit_purchase', { id, appAccountToken: appAccountToken ?? null })),
 
   /** `AppStore.sync()`, then the entitlements. */
   restore: async (): Promise<StoreEntitlements | null> =>

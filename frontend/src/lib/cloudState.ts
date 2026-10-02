@@ -4,24 +4,35 @@
  * `api_cloud_status`; the error strings are the Rust `Display` text of a failed cloud call.
  */
 
-export type CloudErrorKind = 'no_plan' | 'quota' | 'capacity' | 'rate_limited' | 'offline' | 'other';
+export type CloudErrorKind =
+  | 'no_plan'
+  | 'quota'
+  | 'capacity'
+  | 'rate_limited'
+  | 'offline'
+  | 'sign_in_required'
+  | 'upgrade_required'
+  | 'other';
 
 /**
  * Which kind of failure a cloud error message is. The core sends text, not codes, so this
- * matches the recognisable phrases (case-insensitive). Order matters: "quota" is checked before
- * "plan" because a quota message may mention the plan.
+ * matches the recognisable phrases (case-insensitive). Order matters: the exact sentences of
+ * `CloudError`'s Display (src-tauri/src/cloud_processing.rs) come first, because
+ * "needs a plan. Your free trial words are used up" contains "used up", which the looser
+ * patterns below would read as an exhausted quota.
  */
 export function classifyCloudError(message: string | null | undefined): CloudErrorKind {
   const text = (message ?? '').toLowerCase();
   if (!text) return 'other';
-  // The exact sentences of `CloudError`'s Display in src-tauri/src/cloud_processing.rs come
-  // first: "needs a plan. Your free trial hours are used up" contains "used up", which the
-  // looser patterns below would read as an exhausted quota.
+  if (/not signed in|sign in (again|first|to)|sign_in_required|session (has )?expired|please sign in/.test(text)) {
+    return 'sign_in_required';
+  }
+  if (/upgrade_required|update skjald|newer version of skjald|app is too old|426/.test(text)) return 'upgrade_required';
   if (text.includes('needs a plan')) return 'no_plan';
-  if (text.includes('hours for this month are used up')) return 'quota';
+  if (/words for this month are used up|hours for this month are used up/.test(text)) return 'quota';
   if (text.includes('is full for today')) return 'capacity';
   if (text.includes('asked us to wait')) return 'rate_limited';
-  if (/quota|limit reached|hours? (used|included)|used (all|up)|exhausted|out of (hours|time)|402|insufficient/.test(text)) {
+  if (/quota|limit reached|(words|hours?) (used|included)|used (all|up)|exhausted|out of (words|hours|time)|402|insufficient/.test(text)) {
     return 'quota';
   }
   if (/no (active )?(plan|subscription|entitlement)|not subscribed|subscription (required|expired|has expired)|needs skjald cloud|requires skjald cloud|plan (required|expired)|entitlement|403/.test(text)) {
@@ -35,48 +46,60 @@ export function classifyCloudError(message: string | null | undefined): CloudErr
   return 'other';
 }
 
+export interface CloudTier {
+  id: string;
+  name: string;
+  wordsPerPeriod: number;
+}
+
+export type SubscriptionState = 'active' | 'grace' | 'billing_retry' | 'expired' | 'revoked';
+
+export interface CloudSubscription {
+  status: SubscriptionState;
+  /** ISO 8601. */
+  expiresAt: string | null;
+  willRenew: boolean;
+}
+
 export interface CloudUsage {
-  audioSeconds: number;
-  limitSeconds: number;
+  words: number;
+  limitWords: number;
   /** ISO 8601. */
   periodStart: string;
   /** ISO 8601. */
   periodEnd: string;
 }
 
-/** `api_cloud_status`, camelCase. */
+/** `api_cloud_status`, camelCase (contract-v3, "App-side seams"). */
 export interface CloudStatus {
-  connected: boolean;
-  stale: boolean;
-  plan: 'cloud' | 'none';
+  signedIn: boolean;
+  account: { email: string | null } | null;
+  tier: CloudTier | null;
+  subscription: CloudSubscription | null;
   usage: CloudUsage | null;
-  trialSecondsLeft: number | null;
-  /** Where this install talks to, and what kind of token it holds: for the developer panel. */
-  serviceUrl?: string | null;
-  tokenKind?: 'install' | 'static' | null;
-  installId?: string | null;
-  error?: string | null;
+  trialWordsLeft: number | null;
+  /** The UUID the app passes to StoreKit so Apple's transactions are tied to this account. */
+  appAccountToken: string | null;
+  stale: boolean;
+  error: string | null;
+  serviceUrl: string | null;
+  tokenKind: 'session' | 'static' | null;
 }
 
-/** "3.5 h" / "42 min": audio time, whole minutes under an hour, one decimal over. */
-export function formatAudioTime(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds));
-  if (s < 3600) return `${Math.round(s / 60)} min`;
-  const hours = Math.round((s / 3600) * 10) / 10;
-  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`;
+/** "62,400": thousands grouped with commas (fixed, not locale-dependent). */
+export function formatWordCount(words: number): string {
+  return String(Math.max(0, Math.round(words))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-/** "3.5 of 10 h" for the usage row's value. */
+/** "62,400 of 100,000 words this month" for the usage row's value. */
 export function usageValue(usage: CloudUsage): string {
-  const limit = formatAudioTime(usage.limitSeconds);
-  const used = formatAudioTime(usage.audioSeconds);
-  return `${used} of ${limit}`;
+  return `${formatWordCount(usage.words)} of ${formatWordCount(usage.limitWords)} words this month`;
 }
 
 /** 0..1 for the bar; 0 when there is no limit. */
 export function usageFraction(usage: CloudUsage | null): number {
-  if (!usage || usage.limitSeconds <= 0) return 0;
-  return Math.min(1, Math.max(0, usage.audioSeconds / usage.limitSeconds));
+  if (!usage || usage.limitWords <= 0) return 0;
+  return Math.min(1, Math.max(0, usage.words / usage.limitWords));
 }
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -89,25 +112,70 @@ export function formatPeriodDay(iso: string | null | undefined): string {
   return `${at.getDate()} ${MONTHS[at.getMonth()]}`;
 }
 
-/** The note under the usage bar: when it resets, or that the hours are used. */
+/** The note under the usage bar: when it resets, or that the words are used. */
 export function usageNote(usage: CloudUsage): string {
   const resets = formatPeriodDay(usage.periodEnd);
-  const left = Math.max(0, usage.limitSeconds - usage.audioSeconds);
-  if (left <= 0) return resets ? `All hours used. They come back on ${resets}.` : 'All hours used this period.';
-  return resets ? `${formatAudioTime(left)} left. Resets on ${resets}.` : `${formatAudioTime(left)} left this period.`;
+  const left = Math.max(0, usage.limitWords - usage.words);
+  if (left <= 0) return resets ? `All words used. They come back on ${resets}.` : 'All words used this period.';
+  return resets
+    ? `${formatWordCount(left)} words left. Resets on ${resets}.`
+    : `${formatWordCount(left)} words left this period.`;
 }
 
-/** "12 min of free cloud time left" while a trial runs; null when there is none. */
-export function trialLine(trialSecondsLeft: number | null | undefined): string | null {
-  if (trialSecondsLeft == null || trialSecondsLeft <= 0) return null;
-  return `${formatAudioTime(trialSecondsLeft)} of free cloud time left`;
+/** "8,000 free words left" while a trial runs; null when there is none. */
+export function trialLine(trialWordsLeft: number | null | undefined): string | null {
+  if (trialWordsLeft == null || trialWordsLeft <= 0) return null;
+  return `${formatWordCount(trialWordsLeft)} free words left`;
 }
 
-/** What the Skjald Cloud plan row says about the connection. */
+/** Whether the subscription still gives the plan (grace and billing retry still do). */
+export function subscriptionIsLive(subscription: CloudSubscription | null | undefined): boolean {
+  return !!subscription && ['active', 'grace', 'billing_retry'].includes(subscription.status);
+}
+
+/** On a paid tier right now. */
+export function hasCloudPlan(status: CloudStatus | null | undefined): boolean {
+  return !!status && status.signedIn && !!status.tier && subscriptionIsLive(status.subscription);
+}
+
+/** Whether Cloud can be used now: a plan, words left in the trial, or a beta key. */
+export function canUseCloud(status: CloudStatus | null | undefined): boolean {
+  if (!status || !status.signedIn) return false;
+  return status.tokenKind === 'static' || hasCloudPlan(status) || (status.trialWordsLeft ?? 0) > 0;
+}
+
+/** The tier's words in one phrase: "100,000 words a month". */
+export function tierWordsLine(tier: Pick<CloudTier, 'wordsPerPeriod'> | null | undefined): string | null {
+  if (!tier || tier.wordsPerPeriod <= 0) return null;
+  return `${formatWordCount(tier.wordsPerPeriod)} words a month`;
+}
+
+/** What the plan row says about the account: "Not signed in", "Starter", "Free trial". */
 export function cloudConnectionLine(status: CloudStatus | null): string {
-  if (!status || !status.connected) return 'Not connected';
-  if (status.stale) return 'Connected, usage may be out of date';
-  return status.plan === 'cloud' ? 'Skjald Cloud is on' : 'Connected, no plan';
+  if (!status || !status.signedIn) return 'Not signed in';
+  if (status.tokenKind === 'static') return 'Beta key';
+  if (status.stale) return 'Signed in, usage may be out of date';
+  if (hasCloudPlan(status)) return `${status.tier?.name ?? 'Skjald Cloud'} plan`;
+  if ((status.trialWordsLeft ?? 0) > 0) return 'Free trial';
+  return 'Signed in, no plan';
+}
+
+/** The account's renewal or expiry line; null without a subscription. */
+export function subscriptionLine(subscription: CloudSubscription | null | undefined): string | null {
+  if (!subscription) return null;
+  const day = formatPeriodDay(subscription.expiresAt);
+  switch (subscription.status) {
+    case 'active':
+      return day ? (subscription.willRenew ? `Renews on ${day}` : `Ends on ${day}, does not renew`) : null;
+    case 'grace':
+      return 'Payment did not go through. Apple is still trying, and the plan stays on for now.';
+    case 'billing_retry':
+      return 'Payment did not go through. Check your payment method in iOS Settings.';
+    case 'expired':
+      return day ? `Ended on ${day}` : 'Ended';
+    case 'revoked':
+      return 'Refunded. The plan has ended.';
+  }
 }
 
 /** Where a recording is when `cloud` is chosen. */
@@ -125,7 +193,7 @@ export function uploadProgress(sent: number | null | undefined, total: number | 
   return Math.min(1, Math.max(0, sent / total));
 }
 
-export type CloudFailureAction = 'buy' | 'wait' | 'retry' | 'keep';
+export type CloudFailureAction = 'buy' | 'sign_in' | 'wait' | 'retry' | 'keep';
 
 export interface CloudFailureCopy {
   title: string;
@@ -139,15 +207,27 @@ export function cloudFailureCopy(kind: CloudErrorKind, resets = ''): CloudFailur
   switch (kind) {
     case 'no_plan':
       return {
-        title: 'Cloud processing needs Skjald Cloud.',
+        title: 'Cloud processing needs a Skjald Cloud plan.',
         body: 'Your recording is kept. Start or renew the plan, then it can be written up.',
         primary: { action: 'buy', label: 'Start Skjald Cloud' },
       };
     case 'quota':
       return {
-        title: 'This period’s cloud hours are used.',
-        body: `Your recording is kept. ${resets ? `The hours come back on ${resets}.` : 'The hours come back when the period resets.'}`,
+        title: 'This period’s cloud words are used.',
+        body: `Your recording is kept. ${resets ? `The words come back on ${resets}.` : 'The words come back when the period resets.'}`,
         primary: { action: 'wait', label: 'Keep it for later' },
+      };
+    case 'sign_in_required':
+      return {
+        title: 'Sign in to use Skjald Cloud.',
+        body: 'Your recording is kept. Sign in again, then it can be written up.',
+        primary: { action: 'sign_in', label: 'Sign in' },
+      };
+    case 'upgrade_required':
+      return {
+        title: 'Update Skjald to use the cloud.',
+        body: 'Your recording is kept. This version is too old for Skjald Cloud. Update Skjald, then it can be written up.',
+        primary: null,
       };
     case 'capacity':
       return {
@@ -204,6 +284,16 @@ export function cloudStageFor(input: {
   return 'uploading';
 }
 
+/** Cancel is offered while the recording is going up or being listened to; once it is being written up it is nearly done. */
+export function canCancelCloud(stage: CloudStage): boolean {
+  return stage === 'uploading' || stage === 'transcribing';
+}
+
+export const CLOUD_CANCELLED_COPY = {
+  title: 'Cancelled.',
+  body: 'Nothing was used from your plan, and the cloud deleted what it had. Your recording is kept.',
+} as const;
+
 /** "Sending the recording… 42%" when the size is known. */
 export function cloudStageText(stage: CloudStage, uploadFraction: number | null): string {
   const base = CLOUD_STAGE_LINES[stage];
@@ -211,12 +301,84 @@ export function cloudStageText(stage: CloudStage, uploadFraction: number | null)
   return `${base.replace('…', '')} ${Math.round(uploadFraction * 100)}%`;
 }
 
-/** One line for the developer panel: what this install is connected to and as what. */
+/** One line for the developer panel: what this app is signed in to and as what. */
 export function cloudDevLine(status: CloudStatus | null | undefined): string {
   if (!status) return 'Not read yet';
-  if (!status.connected) return status.error ? `Not connected: ${status.error}` : 'Not connected';
-  const kind = status.tokenKind === 'static' ? 'beta key' : 'install';
+  if (!status.signedIn) return status.error ? `Not signed in: ${status.error}` : 'Not signed in';
+  const kind = status.tokenKind === 'static' ? 'beta key' : (status.account?.email ?? 'account');
+  const tier = status.tier ? `tier ${status.tier.id}` : 'no tier';
   const where = status.serviceUrl ? ` at ${status.serviceUrl.replace(/^https?:\/\//, '')}` : '';
-  const id = status.installId ? `, ${status.installId.slice(0, 8)}` : '';
-  return `${status.stale ? 'Offline, last known: ' : ''}${kind}${id}, plan ${status.plan ?? 'unknown'}${where}`;
+  return `${status.stale ? 'Offline, last known: ' : ''}${kind}, ${tier}${where}`;
+}
+
+/** The first ISO instant in an error message ("... come back on 2026-11-01T00:00:00Z"), as a day; '' when none. */
+export function resetsFromError(message: string | null | undefined): string {
+  const match = /\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?/.exec(message ?? '');
+  return match ? formatPeriodDay(match[0]) : '';
+}
+
+export type AuthErrorKind = 'wrong_code' | 'too_many_attempts' | 'rate_limited' | 'offline' | 'bad_email' | 'other';
+
+/** Which sign-in failure a message from `api_cloud_email_*` is. The wording of the core is not pinned, so it matches phrases. */
+export function classifyAuthError(message: string | null | undefined): AuthErrorKind {
+  const text = (message ?? '').toLowerCase();
+  if (!text) return 'other';
+  if (/too many (wrong )?(attempts|tries)|no attempts left|locked/.test(text)) return 'too_many_attempts';
+  if (/rate.?limit|too many (requests|codes|emails)|429|wait a (minute|moment)|asked us to wait/.test(text)) return 'rate_limited';
+  if (/invalid email|not a valid email|valid email address|email.*(invalid|malformed)/.test(text)) return 'bad_email';
+  if (/wrong|incorrect|invalid|expired|not right|401/.test(text)) return 'wrong_code';
+  if (/offline|no internet|network|connection|could not reach|unreachable|timed? ?out|dns|failed to connect/.test(text)) return 'offline';
+  return 'other';
+}
+
+export const AUTH_ERROR_COPY: Record<AuthErrorKind, string> = {
+  wrong_code: 'That code is not right, or it has expired. Check it, or ask for a new one.',
+  too_many_attempts: 'Too many wrong codes. Ask for a new code.',
+  rate_limited: 'Too many tries. Wait a minute, then try again.',
+  offline: 'No connection to Skjald Cloud. Try again when you are online.',
+  bad_email: 'That does not look like an email address.',
+  other: 'Could not sign in. Try again.',
+};
+
+/** A plain check before a code is sent: one "@", something either side, a dot in the domain. */
+export function looksLikeEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+/** Only digits, at most six: what the code field keeps while typing or pasting. */
+export function sanitizeCode(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 6);
+}
+
+/** Whether the service refused a transaction because another account owns it (HTTP 409). */
+export function isEntitlementConflict(message: string | null | undefined): boolean {
+  return /409|another (skjald )?account|already (used|bound|belongs|registered)|other account/i.test(message ?? '');
+}
+
+/** What a purchase refusal says. A 409 means the Apple transaction already belongs to someone else. */
+export function entitlementErrorCopy(message: string | null | undefined): string {
+  if (isEntitlementConflict(message)) {
+    return 'This purchase is already used by another Skjald account. Sign in to that account, or contact support.';
+  }
+  return 'The purchase went through, but Skjald Cloud could not be told about it yet. Try Restore purchases.';
+}
+
+/** Sign in with Apple exists on iPhone and iPad only (the core refuses elsewhere). */
+export function appleSignInAvailable(device: 'iphone' | 'ipad' | 'mac' | 'other'): boolean {
+  return device === 'iphone' || device === 'ipad';
+}
+
+/**
+ * A purchase needs an account: Apple's transaction is tied to it by `appAccountToken`. Returns
+ * the token to pass to StoreKit, or null when nobody is signed in (sign in first).
+ */
+export function purchaseTokenFor(status: CloudStatus | null | undefined): string | null {
+  if (!status || !status.signedIn || status.tokenKind === 'static') return null;
+  return status.appAccountToken || null;
+}
+
+/** What "Sign out" and "Delete" tell the person, from the core's delete answer. */
+export function deleteAccountNotice(result: { serviceDeleted: boolean; message: string | null }): string {
+  if (result.serviceDeleted) return 'Your cloud account and its data were deleted.';
+  return result.message ?? 'Signed out here. The service could not be reached, so its copy was not deleted yet.';
 }
