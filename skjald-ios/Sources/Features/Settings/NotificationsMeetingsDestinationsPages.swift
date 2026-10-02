@@ -64,7 +64,11 @@ struct NotificationsPage: View {
         change(&next)
         prefs = next
         Task {
-            do { prefs = try await model.core().setNotificationPrefs(prefs: next) }
+            do {
+                prefs = try await model.core().setNotificationPrefs(prefs: next)
+                // The meeting reminders are scheduled ahead: reschedule for the new lead time.
+                NotificationCenter.default.post(name: .skjaldRemindersChanged, object: nil)
+            }
             catch {
                 prefs = previous
                 model.show("Could not change the notification: \(model.message(error))")
@@ -75,8 +79,8 @@ struct NotificationsPage: View {
 
 // MARK: Meetings
 /// Settings > Meetings: Apple Calendar (the calendars already on the device, via EventKit) with the "Calendars to use"
-/// toggles. Google and Outlook sign in through the Rust core's web-auth plugin, which this app does not have yet, so they
-/// are listed as unavailable.
+/// toggles. Google and Outlook connect through the core and `ASWebAuthenticationSession` (Features/Calendars); like the
+/// web, they read the account's one primary calendar, so they have no "Calendars to use" toggles.
 struct MeetingsPage: View {
     @ObservedObject private var model = SettingsModel.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -84,6 +88,7 @@ struct MeetingsPage: View {
     @State private var enabled = true
     @State private var calendars: [AppleCalendarAccess.CalendarInfo] = []
     @State private var working = false
+    @StateObject private var providers = CalendarProvidersModel()
 
     private var connected: Bool { state == .authorized && enabled }
     private var needsSettings: Bool { state == .denied || state == .restricted || state == .writeOnly }
@@ -103,13 +108,14 @@ struct MeetingsPage: View {
                     actionLabel: working ? "Working…" : needsSettings ? "Open Settings" : connected ? "Turn off" : (state == .notDetermined ? "Allow" : "Turn on"),
                     disabled: working
                 ) { Task { await act() } }
-                ButtonRow(title: "Google Calendar", description: "Not available in this version.", actionLabel: "Connect", disabled: true) {}
-                ButtonRow(title: "Microsoft Outlook Calendar", description: "Not available in this version.", actionLabel: "Connect", disabled: true) {}
+                CalendarProviderRow(provider: .google, model: providers)
+                CalendarProviderRow(provider: .microsoft, model: providers)
             }
             if connected && !calendars.isEmpty { calendarsCard }
         }
-        .task { await load() }
+        .task { await load(); await providers.load() }
         .onChange(of: scenePhase) { phase in if phase == .active { Task { await load() } } }
+        .calendarDisconnectDialog(providers)
     }
 
     /// What to tell the person when the calendars cannot be read: the system decides, and only its settings can change it.

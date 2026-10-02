@@ -106,7 +106,7 @@ struct AskBar: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 18)
-        .modifier(AskGlassSheet(cornerRadius: 22))
+        .glassSheet(radius: 22)
     }
 
     // MARK: Input
@@ -136,7 +136,7 @@ struct AskBar: View {
         .padding(.leading, 18)
         .padding(.trailing, 8)
         .frame(height: 54)
-        .modifier(AskGlass())
+        .glass()
     }
 }
 

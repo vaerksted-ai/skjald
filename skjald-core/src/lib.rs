@@ -14,10 +14,13 @@ pub mod meeting_markdown;
 pub mod partial;
 pub mod processing;
 pub mod timeline;
+pub mod whisper;
 
 // One module per native-app feature. Move a feature's logic out of the Tauri crate into its own
 // module here (submodules are fine), so workstreams do not edit the same lines of this file.
 pub mod ask;
+pub mod engines;
+pub mod calendar;
 pub mod importing;
 pub mod llm;
 pub mod onboarding;

@@ -301,25 +301,34 @@ impl SkjaldCore {
     /// Names a voice everywhere it appears. An empty name goes back to a placeholder. Returns the
     /// name now stored.
     pub async fn name_voice(&self, speaker_id: String, name: String) -> Result<String, SkjaldError> {
-        core::name_voice(&self.pool, &speaker_id, &name).await.map_err(SkjaldError::from_display)
+        let stored = core::name_voice(&self.pool, &speaker_id, &name).await.map_err(SkjaldError::from_display)?;
+        // A real name is an explicit enrolment: remember the voice in the background (engines-onnx).
+        if !core::is_placeholder_name(&stored) {
+            self.engines_spawn_enroll_voice(&speaker_id);
+        }
+        Ok(stored)
     }
 
     /// Renames a speaker in one meeting. A name another speaker there already has is a merge.
-    /// (Voice enrolment, which the desktop runs after a rename, is not wired here.)
+    /// A rename of a real speaker also enrols the voice in the background (engines-onnx), so the
+    /// name is remembered across meetings; a merge does not.
     pub async fn rename_speaker(
         &self,
         meeting_id: String,
         speaker_id: String,
         display_name: String,
     ) -> Result<SessionSpeakerRenameResult, SkjaldError> {
-        core::rename_speaker(&self.pool, &meeting_id, &speaker_id, &display_name)
+        let outcome = core::rename_speaker(&self.pool, &meeting_id, &speaker_id, &display_name)
             .await
-            .map(|o| SessionSpeakerRenameResult {
-                speaker_id: o.result.speaker_id,
-                display_name: o.result.display_name,
-                merged: o.result.merged,
-            })
-            .map_err(SkjaldError::from_display)
+            .map_err(SkjaldError::from_display)?;
+        if outcome.enroll {
+            self.engines_spawn_enroll(&meeting_id, &speaker_id);
+        }
+        Ok(SessionSpeakerRenameResult {
+            speaker_id: outcome.result.speaker_id,
+            display_name: outcome.result.display_name,
+            merged: outcome.result.merged,
+        })
     }
 
     /// Corrects one line (the original is kept). `speaker_id` changes the speaker for this line

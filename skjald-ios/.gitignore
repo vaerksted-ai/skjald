@@ -10,3 +10,4 @@ Watch/Info.plist
 Watch/*.entitlements
 WatchComplication/Info.plist
 WatchComplication/*.entitlements
+Frameworks-macos/

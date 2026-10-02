@@ -10,6 +10,7 @@ import SwiftUI
 ///       session:<id> | processing:<id> | recording | settings | settings:<page> | import | ask | ask:<id>
 ///       sheet:share:<id> | sheet:import | sheet:onboarding | sheet:consent | sheet:paywall
 /// - `-skjaldWatchPaired`    pretend a watch is paired (Settings > Apple Watch shows); route `watchcard` opens its participant card
+/// - `-skjaldCalendarSample`  show a Google and an Outlook account as connected, with sample events on Home
 /// - `-skjaldDelay <seconds>` wait before routing (default 1.0), for slower first loads
 extension View {
     func debugLaunch() -> some View {
@@ -39,6 +40,10 @@ private struct DebugLaunchModifier: ViewModifier {
     private func run() async {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-skjaldSeed") { await store.loadSampleSessions() }
+        if CalendarDebugSample.requested, (try? await store.sharedCore()) != nil {
+            try? CalendarDebugSample.seedConnections(databaseAt: store.databaseURL)
+            CoreEvents.shared.onEvent(name: "calendar-changed", payloadJson: "{}")
+        }
         let delay = Double(value(after: "-skjaldDelay") ?? "") ?? 1.0
         if args.contains("-skjaldWatchPaired") {
             try? await Task.sleep(nanoseconds: UInt64((delay + 0.5) * 1_000_000_000))
@@ -57,7 +62,9 @@ private struct DebugLaunchModifier: ViewModifier {
         switch parts.first ?? "" {
         case "session": if parts.count > 1 { router.push(.session(id: parts[1])) }
         case "processing": if parts.count > 1 { router.push(.processing(id: parts[1])) }
-        case "recording": router.push(.recording)
+        case "recording":
+            if parts.count > 1 { RecordingModel.shared.debugPresent(parts[1]) }
+            router.push(.recording)
         case "settings": router.push(parts.count > 1 ? .settingsPage(parts[1]) : .settings)
         case "import": router.push(.importAudio)
         case "watchcard": WatchState.shared.openCard("debug")
@@ -67,7 +74,12 @@ private struct DebugLaunchModifier: ViewModifier {
             switch parts[1] {
             case "share": if parts.count > 2 { router.presentedSheet = .share(sessionId: parts[2]) }
             case "import": router.presentedSheet = .importAudio
-            case "onboarding": router.presentedSheet = .onboarding
+            case "onboarding":
+                OnboardingGate.shared.isPresentingFullScreen = true
+                if parts.count > 2 {
+                    let state = parts[2]
+                    Task { try? await Task.sleep(nanoseconds: 1_500_000_000); await OnboardingGate.shared.model.debugPreview(state) }
+                }
             case "consent": router.presentedSheet = .consent
             case "paywall": router.presentedSheet = .paywall
             default: break

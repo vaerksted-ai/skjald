@@ -30,6 +30,9 @@ targets:
       - path: Sources
       # Fonts converted from the web app's woff2 (scripts/convert-fonts.py); registered at launch.
       - path: Resources
+      # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
+      # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
+      - path: Shared
     settings:
       base:
         # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.
@@ -37,6 +40,9 @@ targets:
         PRODUCT_NAME: Skjald Native
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+        # Without this actool compiles the catalog to nothing and iOS shows a blank icon (see CLAUDE.md,
+        # "App icons"). The catalog is Resources/Assets.xcassets, copied from the Tauri iOS project.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         # Hand-written keys merged into the generated plist: open-in document types (import) and
         # UIBackgroundModes: audio, which keeps a take alive with the screen locked (recording).
@@ -58,8 +64,38 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
-        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration"
+        # whisper.cpp (statically inside libskjald_ffi.a) needs Accelerate (vDSP/BLAS), Metal and CoreML; the
+        # ONNX Runtime bundled for Parakeet and diarization has the CoreML provider compiled in (MLModel, ...).
+        # `cargo:rustc-link-lib` does not reach this link (a staticlib records no autolink entries), so they
+        # are named here. Order matters if llama.framework is linked too: keep -lskjald_ffi BEFORE
+        # -framework llama so whisper's own ggml binds to its own copy.
+        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration -framework Accelerate -framework Metal -framework MetalKit -framework CoreML -framework Foundation"
+        # llama.framework, the on-device outcome model (llm-ondevice; Sources/Features/Ask/
+        # SkjaldLlmGenerator.swift). Linked by build setting, not as a dependency, because upstream
+        # ships no Simulator slice: only device builds see the framework, so `canImport(llama)` is
+        # false in Simulator builds and the generator there answers "not available in this build".
+        # It is embedded and signed by the "Embed llama.framework" phase below.
+        # -framework llama stays LAST: the Rust core's static library comes first on purpose. If
+        # the speech engines (whisper-rs, with its own ggml) are linked into skjald-ffi, ld64 must
+        # bind the ggml symbols to that archive and not to the framework's different ggml (see the
+        # Tauri project's OTHER_LDFLAGS comment). Verify after a link change:
+        #   nm -m "Skjald Native.app/Skjald Native" | grep ggml_backend_alloc_ctx_tensors_from_buft$
+        # must not say "from llama".
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Frameworks
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework llama
+        # System integration: the Live Activity, Shortcuts and local notifications (Features/System).
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+    dependencies:
+      # The recording Live Activity and the iOS 18 Record control.
+      - target: SkjaldLiveActivity
+        embed: true
     preBuildScripts:
+      - name: Stage llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          "$SRCROOT/scripts/stage-llama-framework.sh"
       - name: Build Rust core
         basedOnDependencyAnalysis: false
         script: |
@@ -71,3 +107,55 @@ targets:
             *) echo "unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
           esac
           "$SRCROOT/scripts/build-core.sh" "$PROFILE" "$SLICE"
+    postBuildScripts:
+      # Copies llama.framework into the app and signs it (it is not a dependency Xcode embeds
+      # itself, see FRAMEWORK_SEARCH_PATHS above). Runs before the app's own signing. Headers and
+      # the module map are only needed to compile, so they stay out of the bundle.
+      - name: Embed llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$DEST"
+          rm -rf "$DEST/llama.framework"
+          rsync -a --exclude Headers --exclude Modules "$SRCROOT/Frameworks/llama.framework" "$DEST/"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
+          fi
+      # Calendars (Google, Outlook): the OAuth client ids are per deployment and never in git. This writes
+      # them into the built Info.plist from frontend/src-tauri/ios-secrets.env (the file the Tauri iOS build
+      # reads) or the build's environment, before code signing. See the script's header.
+      - name: Write calendar client ids
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/write-calendar-client-ids.sh"
+
+  # The widget extension that draws the recording Live Activity (Lock Screen and Dynamic Island: pink
+  # RECORDING, bars, timer, Stop) and the iOS 18 Record control. iOS 17+ because its Stop button is a
+  # LiveActivityIntent; the app itself still deploys to 16.4 and simply shows no Live Activity below 17.
+  # Signing follows the app: pass DEVELOPMENT_TEAM on the command line, never write it here.
+  SkjaldLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SkjaldLiveActivity
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.LiveActivity
+        PRODUCT_NAME: SkjaldLiveActivity
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SkjaldLiveActivity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        # Must equal the app's, or the App Store rejects the upload (ITMS-90473).
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        "EXCLUDED_ARCHS[sdk=iphoneos*]": x86_64
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

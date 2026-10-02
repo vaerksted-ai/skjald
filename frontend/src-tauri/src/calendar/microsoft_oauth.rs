@@ -2,55 +2,19 @@ use axum::extract::Query;
 use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
-use rand::RngCore;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, Mutex};
 use tokio_util::sync::CancellationToken;
 
-const AUTHORIZE_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
-const TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+pub use skjald_core::calendar::microsoft::CALENDAR_SCOPES;
+pub use skjald_core::calendar::oauth::{generate_csrf_state, generate_pkce_pair, PkcePair, TokenResponse};
 
-/// `offline_access` is required to get a refresh token back at all (unlike
-/// Google, where that's a query param rather than a scope). `User.Read` is
-/// needed because Graph has no separate "userinfo" endpoint like Google's --
-/// the account's own email comes from `GET /v1.0/me` (see
-/// `fetch_account_email`). `Calendars.Read` is the only calendar permission
-/// requested -- this feature only ever reads event titles/times/attendees,
-/// never writes.
-pub const CALENDAR_SCOPES: &str = "openid profile email offline_access User.Read Calendars.Read";
+use skjald_core::calendar::Endpoints;
 
 const CALLBACK_TIMEOUT_SECS: u64 = 180;
-
-pub struct PkcePair {
-    pub verifier: String,
-    pub challenge: String,
-}
-
-/// Generates a PKCE `code_verifier`/`code_challenge` pair (RFC 7636, S256).
-pub fn generate_pkce_pair() -> PkcePair {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let verifier = URL_SAFE_NO_PAD.encode(bytes);
-
-    let mut hasher = Sha256::new();
-    hasher.update(verifier.as_bytes());
-    let challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
-
-    PkcePair { verifier, challenge }
-}
-
-/// Generates an opaque CSRF token for the OAuth `state` parameter.
-pub fn generate_csrf_state() -> String {
-    let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
 
 pub fn build_authorization_url(
     client_id: &str,
@@ -58,18 +22,13 @@ pub fn build_authorization_url(
     code_challenge: &str,
     csrf_state: &str,
 ) -> Result<String, String> {
-    let mut url = url::Url::parse(AUTHORIZE_URL)
-        .map_err(|e| format!("Failed to build Microsoft authorization URL: {}", e))?;
-    url.query_pairs_mut()
-        .append_pair("client_id", client_id)
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("response_type", "code")
-        .append_pair("response_mode", "query")
-        .append_pair("scope", CALENDAR_SCOPES)
-        .append_pair("code_challenge", code_challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", csrf_state);
-    Ok(url.to_string())
+    skjald_core::calendar::microsoft::build_authorization_url(
+        &Endpoints::default(),
+        client_id,
+        redirect_uri,
+        code_challenge,
+        csrf_state,
+    )
 }
 
 #[derive(Deserialize)]
@@ -168,89 +127,29 @@ pub async fn wait_for_callback(
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct TokenResponse {
-    pub access_token: String,
-    #[serde(default)]
-    pub refresh_token: Option<String>,
-    pub expires_in: i64,
-    #[serde(default)]
-    pub scope: String,
-}
-
-/// Redeems the authorization code for tokens. Deliberately sends no
-/// `client_secret` -- Entra's "Mobile and desktop applications" platform is a
-/// public client, and Microsoft's v2.0 auth-code-flow docs specify
-/// `client_secret` is only required for confidential (web app) clients.
-/// Sending one anyway is rejected by the token endpoint.
+/// Redeems the authorization code for tokens. Deliberately sends no `client_secret`: Entra's
+/// "Mobile and desktop applications" platform is a public client (see the core module).
 pub async fn exchange_code_for_tokens(
     client_id: &str,
     code: &str,
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<TokenResponse, String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .post(TOKEN_URL)
-        .form(&[
-            ("client_id", client_id),
-            ("code", code),
-            ("code_verifier", code_verifier),
-            ("redirect_uri", redirect_uri),
-            ("grant_type", "authorization_code"),
-            ("scope", CALENDAR_SCOPES),
-        ])
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to reach Microsoft's token endpoint: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "Microsoft token exchange failed ({}): {}",
-            status, body
-        ));
-    }
-
-    response
-        .json::<TokenResponse>()
-        .await
-        .map_err(|e| format!("Failed to parse Microsoft token response: {}", e))
+    skjald_core::calendar::microsoft::exchange_code_for_tokens(
+        &Endpoints::default(),
+        client_id,
+        code,
+        code_verifier,
+        redirect_uri,
+    )
+    .await
 }
 
 pub async fn refresh_access_token(
     client_id: &str,
     refresh_token: &str,
 ) -> Result<TokenResponse, String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .post(TOKEN_URL)
-        .form(&[
-            ("client_id", client_id),
-            ("refresh_token", refresh_token),
-            ("grant_type", "refresh_token"),
-            ("scope", CALENDAR_SCOPES),
-        ])
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to reach Microsoft's token endpoint: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "Microsoft token refresh failed ({}): {}",
-            status, body
-        ));
-    }
-
-    response
-        .json::<TokenResponse>()
-        .await
-        .map_err(|e| format!("Failed to parse Microsoft token response: {}", e))
+    skjald_core::calendar::microsoft::refresh_access_token(&Endpoints::default(), client_id, refresh_token).await
 }
 
 /// Entra's "Mobile and desktop applications" platform accepts any app-chosen custom URL
@@ -309,40 +208,7 @@ pub fn extract_oauth_code(callback_url: &str, expected_state: &str) -> Result<St
 // (`api_disconnect_microsoft_calendar`) is local-DB-delete only -- a
 // documented limitation, not an oversight.
 
-#[derive(Debug, Deserialize)]
-struct UserInfo {
-    #[serde(default)]
-    mail: Option<String>,
-    #[serde(default, rename = "userPrincipalName")]
-    user_principal_name: Option<String>,
-}
-
-/// Fetches the connected account's own email via Graph's `/me` endpoint.
-/// Falls back to `userPrincipalName` when `mail` is null, which happens for
-/// many personal Microsoft accounts.
+/// The connected account's own email (Graph `/me`).
 pub async fn fetch_account_email(access_token: &str) -> Result<String, String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .get("https://graph.microsoft.com/v1.0/me")
-        .bearer_auth(access_token)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch Microsoft account info: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "Microsoft Graph /me request returned status {}",
-            response.status()
-        ));
-    }
-
-    let info: UserInfo = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse Microsoft Graph /me response: {}", e))?;
-
-    info.mail
-        .or(info.user_principal_name)
-        .ok_or_else(|| "Microsoft account has neither a mail nor userPrincipalName".to_string())
+    skjald_core::calendar::microsoft::fetch_account_email(&Endpoints::default(), access_token).await
 }

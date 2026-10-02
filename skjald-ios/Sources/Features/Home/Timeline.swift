@@ -18,11 +18,19 @@ struct UpcomingEvent: Equatable, Identifiable {
     var key: String
     var title: String
     var start: Date
-    /// "apple" (the only source built natively).
+    /// "apple" | "google" | "microsoft": the source that won a duplicate (see `EventMerger`).
     var source: String
     /// The other attendees' names (never the person).
     var attendees: [String] = []
     var meetingLink: String? = nil
+    /// The event's page in its calendar ("View"), where the source has one.
+    var calendarLink: String? = nil
+    var location: String? = nil
+    var end: Date? = nil
+    /// Every source that listed the meeting (empty means just `source`); see `EventMerger`.
+    var sources: [String] = []
+    /// The other sources' ids for the same meeting, kept so a later write-back can find it.
+    var alsoIds: [String] = []
 }
 
 struct TimelineGroup: Equatable {

@@ -5,6 +5,24 @@ edition = "2021"
 rust-version = "1.77"
 description = "Skjald's UI-agnostic core: queries and rules with no Tauri dependency, so a Swift (UniFFI) or Tauri host can share them."
 
+[features]
+default = []
+# On-device speech-to-text (whisper.cpp through whisper-rs): the engine, live transcription, import,
+# "transcribe the rest" and "transcribe again". Off by default so a build that has no use for it
+# (the Swift host tests, a light CLI) does not compile ggml. The Tauri crate turns it on and
+# forwards its GPU features; the iOS static library turns it on with `metal` and `coreml`.
+whisper = ["dep:whisper-rs"]
+metal = ["whisper", "whisper-rs/metal"]
+coreml = ["whisper", "whisper-rs/coreml"]
+cuda = ["whisper", "whisper-rs/cuda"]
+vulkan = ["whisper", "whisper-rs/vulkan"]
+hipblas = ["whisper", "whisper-rs/hipblas"]
+openblas = ["whisper", "whisper-rs/openblas"]
+openmp = ["whisper", "whisper-rs/openmp"]
+# The ONNX inference halves (engines-onnx). Off, the crate carries no ONNX Runtime and the engines are simply absent.
+parakeet = ["dep:ort", "dep:ndarray"]
+diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -26,6 +44,8 @@ bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
 # Settings workstream: logging, host parsing for the processing record, and the destination test
 # payload (an HTTP POST signed with HMAC-SHA256, as the Tauri app's webhook delivery does).
 url = "2.5.0"
+# Calendar OAuth (calendar/): the PKCE challenge and verifier.
+base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
 # Sharing: webhook delivery (signed POSTs), Word export (a .docx is a zip) and logging.
@@ -39,6 +59,44 @@ dirs = "5.0.1"
 # The LLM layer (llm/): provider HTTP clients and prompt text helpers.
 regex = "1.11.0"
 whatlang = "0.16.4"
+# Whisper inference (feature "whisper") and the 16 kHz conversion it needs (always: pure Rust).
+whisper-rs = { version = "0.13.2", features = ["raw-api"], optional = true }
+rubato = "0.15.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# ---- ONNX engines (engines-onnx workstream) ---------------------------------------------------
+# (rubato, which resamples a decoded file to the 16 kHz the engines take, is declared once above.)
+
+# Parakeet speech-to-text (ONNX Runtime). Same crate and version the Tauri app uses, so the iOS
+# staging shims (frontend/scripts/fetch-ios-onnx-libs.sh, ORT_LIB_LOCATION) serve both.
+[dependencies.ort]
+version = "2.0.0-rc.10"
+optional = true
+
+[dependencies.ndarray]
+version = "0.16"
+optional = true
+
+# Speaker diarization and voice prints (sherpa-onnx: pyannote segmentation + TitaNet embeddings).
+# `static` downloads a prebuilt archive at build time; for iOS the archive comes from
+# SHERPA_ONNX_LIB_DIR (see scripts/stage-onnx-ios.sh).
+[dependencies.sherpa-onnx]
+version = "1.13.4"
+default-features = false
+features = ["static"]
+optional = true
+
+[dependencies.tar]
+version = "0.4"
+optional = true
+
+[dependencies.bzip2]
+version = "0.4"
+optional = true
+
+# Tries the engines for real on this machine; see the file header.
+[[example]]
+name = "engines_real"
+required-features = ["parakeet", "diarization"]

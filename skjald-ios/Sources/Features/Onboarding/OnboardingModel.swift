@@ -550,4 +550,32 @@ final class OnboardingModel: ObservableObject {
         if let known = error as? OnboardingError { return known.description }
         return error.localizedDescription
     }
+
+    #if DEBUG
+    /// Screenshot tooling only (see `debugPreview`).
+    func debugApply(_ state: String) {
+        outcomeSkipped = false
+        switch state {
+        case "microphone": step = .welcome; stage = .microphone
+        case "calendar": step = .welcome; stage = .calendar
+        case "notifications": step = .welcome; stage = .notifications
+        case "denied": step = .welcome; stage = .microphone; microphone = .denied
+        case "install": step = .install
+        case "downloading":
+            step = .install; startedHere = true
+            speechPercent = 42; speechTotalMb = 574; outcomePercent = 8; outcomeTotalMb = 1100
+        case "speech-ready":
+            step = .install; startedHere = true; speechDownloaded = true
+            speechPercent = 100; speechTotalMb = 574; outcomePercent = 35; outcomeTotalMb = 1100
+        case "failed":
+            step = .install; startedHere = true
+            speechPercent = 31; speechTotalMb = 574
+            speechFailure = "No connection. Check your network and try again."
+        case "ready":
+            step = .install; startedHere = true; speechDownloaded = true; outcomeDownloaded = true
+            speechPercent = 100; outcomePercent = 100; speechTotalMb = 574; outcomeTotalMb = 1100
+        default: step = .welcome; stage = .intro
+        }
+    }
+    #endif
 }
