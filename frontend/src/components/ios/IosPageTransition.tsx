@@ -195,7 +195,8 @@ function PageLayer({
       {/* Dims the page that a push covers: an opacity fade composites on the GPU, a filter does not. */}
       <motion.div
         aria-hidden
-        className="pointer-events-none absolute inset-0 bg-black"
+        className="pointer-events-none absolute inset-0"
+        style={{ backgroundColor: '#000' }}
         variants={dim}
         transition={{ duration: DURATION, ease: EASE }}
       />
@@ -316,7 +317,8 @@ export function IosPageTransition({ pathname, children, scrollable, paddingBotto
                 lifts the dim with the finger (the outer layer's opacity multiplies the inner). */}
             <motion.div aria-hidden className="pointer-events-none absolute inset-0" style={{ opacity: homeDim }}>
               <motion.div
-                className="absolute inset-0 bg-black"
+                className="absolute inset-0"
+                style={{ backgroundColor: '#000' }}
                 initial={false}
                 animate={{ opacity: covered ? 0.3 : 0 }}
                 transition={{ duration: DURATION, ease: EASE }}
