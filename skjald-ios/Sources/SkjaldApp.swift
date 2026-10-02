@@ -13,6 +13,7 @@ struct SkjaldApp: App {
     var body: some Scene {
         WindowGroup {
             AppShell()
+                .opensSentFiles()
                 .environmentObject(store)
                 .environmentObject(router)
                 .shareToastHost()

@@ -143,59 +143,8 @@ private struct SessionRow: View {
     }
 }
 
-/// The top of the Home list while an import runs (design handoff v5.1): file name, the current step,
-/// a bar and Cancel; afterwards the cyan italic "is written up" line. Renders nothing otherwise.
-/// The import workstream sets `HomeModel.importJob` / `importDoneLine`. (ImportProgressRow.tsx)
-struct ImportProgressRow: View {
-    @EnvironmentObject private var model: HomeModel
-
-    var body: some View {
-        if let job = model.importJob {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Importing \(job.name)")
-                            .font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.foreground).lineLimit(1)
-                        Text(job.step).font(Theme.mono(12)).foregroundStyle(Theme.dim).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { model.cancelImport() } label: {
-                        Text("Cancel")
-                            .font(Theme.body(12.5, weight: .semibold)).foregroundStyle(Theme.muted)
-                            .padding(.horizontal, 12).frame(height: 30)
-                            .overlay { Capsule().strokeBorder(Theme.border, lineWidth: Theme.halfHairline) }
-                            .padding(.vertical, 7).contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle())
-                    .padding(.vertical, -7)
-                }
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.track)
-                        Capsule().fill(Theme.sunsetBar)
-                            .frame(width: proxy.size.width * CGFloat(max(0, min(100, job.percent))) / 100)
-                            .animation(.linear(duration: 0.6), value: job.percent)
-                    }
-                }
-                .frame(height: 3)
-                .padding(.top, 10)
-                .accessibilityElement()
-                .accessibilityLabel("Import progress")
-                .accessibilityValue("\(job.percent) percent")
-            }
-            .padding(.vertical, 14)
-            .overlay(alignment: .top) { Rule() }
-            .riseOnAppear()
-        } else if let line = model.importDoneLine {
-            Text(line)
-                .font(Theme.serifItalic(16)).foregroundStyle(Theme.cyan)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 14)
-                .overlay(alignment: .top) { Rule() }
-                .riseOnAppear()
-        }
-    }
-}
+// `ImportProgressRow` (the top of the list while an import runs) lives with the import feature:
+// Features/Import/ImportProgressRow.swift, driven by `ImportJobStore`.
 
 extension Theme {
     /// `bg-gradient-to-r from-[#FF8A5B] via-[#FF4FA3] to-[#7A4BFF]` (the import bar).
