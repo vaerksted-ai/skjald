@@ -21,12 +21,14 @@ provider of its choosing.
 | Audio of a cloud meeting (upload, then a 16 kHz mono MP3 and chunks) | Service disk during the job | Deleted when transcription ends (`worker.ts` removes the job directory); a crash before that leaves it until the job is deleted or swept | Skjald Cloud host; OpenRouter and the upstream provider see each chunk | `DELETE /v1/jobs/{id}`; automatic at the end of transcription |
 | Audio chunks in transit to OpenRouter | OpenRouter and the upstream provider | Set by their terms, not by Skjald. Unknown to us | OpenRouter, upstream provider(s) | Cannot be deleted by Skjald. Pending legal sign-off on what to promise |
 | Transcript text and outcome (summary, decisions, to-dos) | Postgres `jobs.transcript` / `jobs.outcome` | 24 h (`RESULT_TTL_HOURS`), swept by the worker; the app should delete as soon as it has stored them | Host; the transcript also goes to OpenRouter and an upstream chat model to write the outcome | `DELETE /v1/jobs/{id}`; automatic after 24 h |
-| Job request metadata (language, saved words/vocabulary, marker times, source) | Postgres `jobs.request` | Deleted with the job row at 24 h (`sweep` in `worker.ts` deletes the whole row). contract-v2 says job metadata is kept: **the code is stricter than the contract; decide which is intended and make both agree** | Host | `DELETE /v1/jobs/{id}`; all jobs of an install on `DELETE /v1/installs/me` |
-| Job metadata: status, audio seconds, language, model, cost, timestamps | Postgres `jobs` | Same row, same 24 h as above | Host | Same |
-| Usage counters (audio seconds per period) | Postgres | Kept (needed for quota) | Host | `DELETE /v1/installs/me` (deletes the install, its usage and its entitlement binding, jobs and the install's rate-limit rows) |
-| Install record, hashed token, hashed original transaction id (entitlement binding) | Postgres | Kept while the install exists | Host; Apple's JWS is verified locally against Apple's roots, nothing is sent to Apple | `DELETE /v1/installs/me` (implemented in `cloud/src/app.ts`; install tokens only, static keys have no install). Whether the **app** calls it is not wired yet |
+| Job request (language, saved words/vocabulary, marker times, source) | Postgres `jobs.request` | Vocabulary and markers are stripped at 24 h with the rest of the content (`retention.ts`); the row stays as the usage ledger (next row). **Decided: content is purged at 24 h, the ledger row is kept** | Host | `DELETE /v1/jobs/{id}` purges content at once; account deletion removes everything |
+| Speaker voice signatures (one numerical embedding per speaker, computed in the service from the audio) | Postgres `jobs.speakers`, in memory during the job | 24 h with the transcript, then purged. Returned to the device, which compares them with its own voice prints | Host (the service itself, sherpa-onnx; no third party) | Same as the transcript. **Legal question 10: is this biometric data?** |
+| Usage ledger per job: id, account, status, audio seconds, **word count**, language, model, cost, timestamps (no content) | Postgres `jobs` (+ `usage_words`) | `LEDGER_RETENTION_MONTHS` (13) for the job row; the per-job word count in `usage_words` is kept while the account exists | Host | Account deletion (cascades) |
+| Account (email or Apple `sub`, app account token), hashed sessions, hashed one-time email codes (10 min) | Postgres `accounts`, `sessions`, `email_codes` | Until the person deletes the account (sessions: 90 days sliding) | Host; **Resend** sends the email codes; **Apple** verifies Sign in with Apple identity tokens | **Delete my cloud account and data** in the app (`DELETE /v1/accounts/me`). Does **not** revoke the Sign in with Apple grant (not built) or cancel the Apple subscription |
+| Subscription state (hashed original transaction id, product, tier, period, status) and Apple server notifications | Postgres `subscriptions`, `apple_notifications` | While the account exists; unattached subscriptions until attached | Host; Apple's signed data is verified locally against Apple's roots | Account deletion |
+| Push token (iPhone) | Postgres `push_tokens` | Until the person deletes the account or signs out of that device | Host; **Apple (APNs)** delivers a content-free notification (no transcript, title or outcome text) | Account deletion; invalid tokens are removed on APNs' answer |
 | Service logs (`job_done`, `job_failed`, `route_fallback`: job id, audio seconds, language, model, cost, error text) | Host stdout / log store | Depends on the host's log retention, not set by Skjald | Host | Host-level; pending legal sign-off on retention |
-| Static API key / install token on the phone | App `settings` table, plain SQLite | Until the person signs out or deletes the app data | The device | Delete everything / reinstall. **Not encrypted by the app** (iOS file protection applies; see `docs/ENCRYPTION.md`) |
+| Session token on the phone (and a beta key, for testers) | App `settings` table, plain SQLite; on iPhone a copy in the Keychain for the background poll | Until the person signs out or deletes the app data | The device | Sign out / Delete everything / reinstall. **Not encrypted by the app** (iOS file protection applies; see `docs/ENCRYPTION.md`) |
 | Transcript, outcome and audio after the app has fetched them | On the device, as for any local meeting | Per the person's retention setting | The device | Delete a session, or Delete everything |
 
 Facts that must not be promised: results are **not** region-pinned (OpenRouter cannot pin; processing is
@@ -40,7 +42,8 @@ not EU-only), the app does **not** encrypt its own SQLite data, and the Danish m
 | OpenRouter | API router for speech-to-text and the outcome model | Audio chunks, transcript text, the request language | DPA: **open question** |
 | Upstream model providers OpenRouter may route to (for example the provider of `openai/whisper-large-v3-turbo` and of the outcome model) | Run the model | Same | Not chosen by Skjald per request; not named by OpenRouter in advance. Provider terms for retention and training: **open question** |
 | The host that runs the service and Postgres (not chosen or recorded here) | Hosts the API, database and temporary audio | All service data in the table above | Region, DPA, log retention: **open question** |
-| Apple | Sells the subscription (StoreKit); the service verifies the JWS locally | Nothing sent from the service to Apple | n/a |
+| Apple | Sells the subscription (StoreKit), provides Sign in with Apple, sends App Store server notifications to the service, and delivers push (APNs) | Identity token and purchase data come **from** Apple; the service sends APNs a device token and a content-free notification | Apple's terms; Sign in with Apple needs the grant revoked on account deletion (not built) |
+| Resend | Sends the one-time sign-in codes by email | The address and the code | DPA and region: **open question** |
 
 ## What the app already does
 
@@ -84,12 +87,14 @@ All answers below are **pending legal sign-off**; none is decided here.
    means audio is collected (processed off-device); the label and `PrivacyInfo.xcprivacy` need review
    before cloud is switched on. Pending legal sign-off.
 9. **Employer/Team plans.** Is a controller-to-processor agreement needed with Team customers? Pending legal sign-off.
+10. **Voice signatures.** The service computes a numerical voice signature (an embedding) per speaker from the uploaded audio to let the device match known voices. It is not stored beyond 24 h and not matched against anything server-side, but does creating it count as processing biometric data for identification (special category)? Is explicit consent needed, and is it covered by the cloud consent? Pending legal sign-off.
+11. **Accounts.** Email address or Apple identifier, sessions, subscription link and a word count per account: lawful basis, retention (13 months for the job ledger, account lifetime for the rest), the need for a privacy-relay-email notice, and the Apple rule that Sign in with Apple must be revoked when an account is deleted. Pending legal sign-off.
 
 ## Known gaps between the facts and the copy
 
 - Marketing says Cloud "adds sync between devices and a larger model" (site/index.html, site/da).
   Cloud processing (this document) is what is being built; sync and the larger model are **not built**
   (CLAUDE.md). That copy is not changed here: it is a product decision.
-- The metadata-retention mismatch in the table above.
-- `DELETE /v1/installs/me` exists in the service; the app does not call it yet (check with the app agent before the policy promises it).
-- Usage counters live with the install, so a person who erases the install also resets the free trial's usage: an abuse question, not a privacy one.
+- Deleting an account does not revoke the Sign in with Apple grant (Apple requires it; needs Apple's REST revoke endpoint, a client secret and key: not built).
+- Account deletion deletes the word count too, so a person who deletes and re-creates an account gets a new free trial; the per-account trial and the Apple ID / email verification are the abuse limit.
+- The Danish site pages (`site/da/`) were not updated with the account text.
