@@ -33,6 +33,9 @@ targets:
         PRODUCT_NAME: Skjald Native
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+        # Without this actool compiles the catalog to nothing and iOS shows a blank icon (see CLAUDE.md,
+        # "App icons"). The catalog is Resources/Assets.xcassets, copied from the Tauri iOS project.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         # Hand-written keys merged into the generated plist: open-in document types (import) and
         # UIBackgroundModes: audio, which keeps a take alive with the screen locked (recording).
