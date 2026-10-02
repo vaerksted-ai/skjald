@@ -269,7 +269,8 @@ private struct RecordingFace: View {
 
             Text(line)
                 .font(Theme.serif(21))
-                .lineSpacing(21 * 0.25)
+                // leading-[1.45]: 30.45 pt a line; Source Serif 4's own line is ~28.75 pt.
+                .lineSpacing(21 * 1.45 - 28.75)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320, minHeight: 62, alignment: .top)
                 .id(line)
@@ -445,7 +446,10 @@ private struct MarkerWave: View {
                             WaveBar(bar: Self.bars[i], running: running)
                         }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // `flex justify-center` with shrink-0 bars: on a narrow phone the row overflows
+                    // evenly on both sides instead of from the leading edge.
+                    .fixedSize()
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
 
                     ForEach(Array(markers.enumerated()), id: \.offset) { index, t in
                         let x = geo.size.width * RecordingFaceRules.markPinX(t: t, index: index) / 100

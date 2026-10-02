@@ -10,6 +10,10 @@
 # All of these are generated and gitignored.
 set -euo pipefail
 
+# SKJALD_SKIP_CORE=1: keep the Core/ and Sources/Generated/ already in place (parallel worktrees share one
+# cargo target folder, so the library found there may belong to another branch).
+[ -n "${SKJALD_SKIP_CORE:-}" ] && { echo "core: skipped"; exit 0; }
+
 PROFILE="${1:-debug}"
 SLICE="${2:-device}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
