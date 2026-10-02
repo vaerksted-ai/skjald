@@ -13,7 +13,7 @@ struct RecordingTarget: Equatable {
     var source: String?
     /// RFC3339.
     var start: String?
-    var attendees: [String]
+    var attendees: [String] = []
     var meetingLink: String?
 }
 
@@ -22,7 +22,11 @@ final class NextRecordingTarget {
     static let shared = NextRecordingTarget()
     private var target: RecordingTarget?
 
-    func set(_ target: RecordingTarget?) { self.target = target }
+    func set(_ target: RecordingTarget?) {
+        self.target = target
+        // The recording screen takes it from its own holder (with a two-minute lifetime).
+        RecordingStartTarget.set(target)
+    }
     /// Returns the pending target once and clears it.
     func take() -> RecordingTarget? {
         defer { target = nil }

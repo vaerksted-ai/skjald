@@ -30,6 +30,7 @@ final class TimelineStore: ObservableObject {
         let opened = try await openCore(dbPath: databaseURL.path)
         // Events from the core (names and payloads as in the Tauri app) fan out through CoreEvents.
         opened.setEventListener(listener: CoreEvents.shared)
+        OutcomeActions.wire(core: opened)
         core = opened
         return opened
     }

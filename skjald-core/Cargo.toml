@@ -39,3 +39,6 @@ dirs = "5.0.1"
 # The LLM layer (llm/): provider HTTP clients and prompt text helpers.
 regex = "1.11.0"
 whatlang = "0.16.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

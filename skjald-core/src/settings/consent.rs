@@ -87,7 +87,7 @@ pub struct ConsentSettings {
 }
 
 impl ConsentSettings {
-    fn new(region: &str, source: &str) -> Self {
+    pub fn new(region: &str, source: &str) -> Self {
         let rule = rule_for(region);
         Self {
             region: region.to_string(),
