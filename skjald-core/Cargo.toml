@@ -22,6 +22,9 @@ openmp = ["whisper", "whisper-rs/openmp"]
 # The ONNX inference halves (engines-onnx). Off, the crate carries no ONNX Runtime and the engines are simply absent.
 parakeet = ["dep:ort", "dep:ndarray"]
 diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
+# Silero VAD (the model is embedded in the crate, 1.7 MB) as the live and file speech detector, with the
+# energy gate as fallback. Same ONNX Runtime as Parakeet, same crate and revision as the Tauri app.
+vad = ["dep:silero"]
 
 [dependencies]
 serde = { workspace = true }
@@ -94,6 +97,14 @@ optional = true
 
 [dependencies.bzip2]
 version = "0.4"
+optional = true
+
+# Silero VAD, same crate and revision the Tauri app uses (frontend/src-tauri/Cargo.toml).
+[dependencies.silero]
+git = "https://github.com/emotechlab/silero-rs"
+rev = "26a6460"
+default-features = false
+features = ["static-model"]
 optional = true
 
 # Tries the engines for real on this machine; see the file header.

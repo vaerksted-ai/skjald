@@ -8,6 +8,8 @@ struct HomeScreen: View {
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
     @StateObject private var model = HomeModel()
+    /// Crash recovery card (recording-completeness stream).
+    @StateObject private var recovery = RecoveryModel()
     @Environment(\.scenePhase) private var scenePhase
     @State private var headerHeight: CGFloat = 150
 
@@ -31,9 +33,22 @@ struct HomeScreen: View {
             model.applyDebugLaunchOptions()
             #endif
         }
+        .task {
+            // Crash recovery and compact audio (recording-completeness): a card for a take that never
+            // reached Stop, then the WAVs of saved takes are encoded in the background.
+            recovery.onOpen = { id, finished in
+                if finished { SessionTabRequest.next = "outcome"; router.push(.session(id: id)) } else { router.push(.processing(id: id)) }
+            }
+            await recovery.refresh()
+            if let core = try? await RecordingCore.shared.core() { await CompactionQueue.shared.sweep(core: core) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .skjaldTakeRecoverable)) { _ in
+            Task { await recovery.refresh() }
+        }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
             model.becameActive()
+            Task { await recovery.refresh() }
             Task { await store.load() }
         }
     }
@@ -69,7 +84,10 @@ struct HomeScreen: View {
     /// Record pill and its fade; px-7 (28).
     private var scroll: some View {
         ScrollView {
-            VStack(spacing: 0) { body(for: model.search) }
+            VStack(spacing: 0) {
+                if model.search == nil { RecoveryCard(model: recovery) }
+                body(for: model.search)
+            }
                 .padding(.horizontal, 28)
                 .padding(.top, headerHeight)
                 .padding(.bottom, 170)

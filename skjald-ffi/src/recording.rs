@@ -122,6 +122,29 @@ pub struct StorageStatus {
     pub free_bytes: Option<u64>,
 }
 
+/// A take on disk that never reached Stop (the app was killed or crashed while recording).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RecoverableTakeRecord {
+    /// Pass to `recording_recover_take` / `recording_discard_take`.
+    pub id: String,
+    pub title: String,
+    /// RFC3339.
+    pub started_at: String,
+    /// Seconds of audio that survived.
+    pub saved_seconds: f64,
+    pub markers: u64,
+    pub notes: u64,
+}
+
+/// What replacing a WAV with its compact copy saved.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CompactedRecord {
+    pub path: String,
+    pub wav_bytes: u64,
+    pub m4a_bytes: u64,
+    pub seconds: f64,
+}
+
 // ---- the speech-to-text seam -----------------------------------------------------------------
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -299,6 +322,59 @@ impl SkjaldCore {
             folder_path: out.folder_path,
             duration: out.duration,
         })
+    }
+
+    /// Takes on disk that never reached Stop, oldest first (the one being recorded is not listed).
+    pub async fn recording_recoverable_takes(&self) -> Vec<RecoverableTakeRecord> {
+        self.recording()
+            .recoverable_takes()
+            .await
+            .into_iter()
+            .map(|t| RecoverableTakeRecord {
+                id: t.id,
+                title: t.title,
+                started_at: t.started_at,
+                saved_seconds: t.saved_seconds,
+                markers: t.markers as u64,
+                notes: t.notes as u64,
+            })
+            .collect()
+    }
+
+    /// Makes a session of an unfinished take: the audio is repaired, the markers, notes, consent
+    /// record and calendar link come back. The session has no transcript yet (it reads as
+    /// unfinished); transcribe it with `retranscribe`, then `write_outcome`. Returns its id.
+    pub async fn recording_recover_take(&self, id: String) -> Result<String, SkjaldError> {
+        self.recording().recover_take(&id).await.map_err(failed)
+    }
+
+    /// Deletes an unfinished take for good.
+    pub fn recording_discard_take(&self, id: String) -> Result<(), SkjaldError> {
+        self.recording().discard_take(&id).map_err(failed)
+    }
+
+    /// Folders of saved takes that still hold their WAV, to be compacted. Call once at launch,
+    /// before encoding anything.
+    pub async fn recording_uncompacted_folders(&self) -> Vec<String> {
+        self.recording().uncompacted_folders().await.into_iter().map(|p| p.to_string_lossy().to_string()).collect()
+    }
+
+    /// The host has written `audio-compacting.m4a` (AAC) in `folder`. The core decodes it, compares
+    /// it with the WAV (length, and that it is not silence), and only then makes it `audio.m4a` and
+    /// removes the WAV. A copy that does not match is deleted and the WAV is left as it was.
+    pub async fn recording_finish_compaction(&self, folder: String) -> Result<CompactedRecord, SkjaldError> {
+        let folder = std::path::PathBuf::from(folder);
+        let encoded = folder.join(skjald_core::recording::compact::COMPACTING_FILE);
+        tokio::task::spawn_blocking(move || skjald_core::recording::compact::finish_compaction(&folder, &encoded))
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map(|c| CompactedRecord {
+                path: c.path.to_string_lossy().to_string(),
+                wav_bytes: c.wav_bytes,
+                m4a_bytes: c.m4a_bytes,
+                seconds: c.seconds,
+            })
+            .map_err(failed)
     }
     // consent_settings / set_consent_region / announce_before_recording / set_announce_before_recording
     // are exported by settings.rs (Settings owns "where you record").
