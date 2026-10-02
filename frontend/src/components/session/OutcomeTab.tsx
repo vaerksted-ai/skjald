@@ -5,6 +5,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
+import { useKeyboardInset } from '@/hooks/useKeyboardInset';
 import { cn } from '@/lib/utils';
 import { type LineSuggestions, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
 import { applyChoice } from './lineCorrection';
@@ -83,6 +84,7 @@ function RenameVoiceDialog({
 }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const keyboard = useKeyboardInset(voice !== null);
   useEffect(() => {
     setDraft(voice?.named ? voice.name : '');
     setBusy(false);
@@ -100,7 +102,8 @@ function RenameVoiceDialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade bg-scrim" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="glass-sheet fixed inset-0 z-[60] m-auto h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise rounded-[22px] p-6 text-fg outline-none"
+          style={{ bottom: keyboard, maxHeight: `calc(100% - ${keyboard}px - 24px)` }}
+          className="glass-sheet fixed inset-0 z-[60] m-auto h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise overflow-y-auto rounded-[22px] p-6 text-fg outline-none"
         >
           <DialogPrimitive.Title className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em]">
             Who is this?

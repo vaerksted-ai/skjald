@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { RecordingControls } from '@/components/RecordingControls';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
@@ -18,17 +18,15 @@ import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
 import { useRecordingStop } from '@/hooks/useRecordingStop';
+import { recordingSessionService } from '@/services/recordingSessionService';
 import { useTranscriptRecovery } from '@/hooks/useTranscriptRecovery';
 import { useDraftNotes } from '@/hooks/useDraftNotes';
-import { TranscriptRecovery } from '@/components/TranscriptRecovery';
 import { indexedDBService } from '@/services/indexedDBService';
-import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 
 export default function Home() {
   // Local page state (not moved to contexts)
   const [isRecording, setIsRecordingState] = useState(false);
-  const [showRecoveryDialog, setShowRecoveryDialog] = useState(false);
 
   const { transcriptModelConfig } = useConfig();
   const recordingState = useRecordingState();
@@ -42,24 +40,8 @@ export default function Home() {
   const isIOSPhone = useIsIOSPhone();
   const router = useRouter();
 
-  // useIsIOSPhone() starts false on every mount and only corrects itself once its
-  // own effect has run (see its comment). If this redirect effect used isIOSPhone
-  // directly, it would fire once with the stale false on that very first commit -
-  // including on iPhone, and including when this route is reached by tapping the
-  // iOS back button - replacing the '/' history entry with meeting-details before
-  // the corrected re-render ever happens. That both strands the user on the wrong
-  // page and eats the '/' entry, so back from meeting-details just lands on '/'
-  // again and re-triggers the same race. Wait one extra effect cycle so isIOSPhone
-  // is known-correct before this can navigate anywhere.
-  const [platformReady, setPlatformReady] = useState(false);
-  useEffect(() => {
-    setPlatformReady(true);
-  }, []);
-
   // Captured once during the initial render, before any effect (including
-  // useRecordingStart's below) can clear it - the redirect effect now runs an
-  // extra time (see platformReady above), and re-reading sessionStorage live at
-  // that point could see the flag already cleared by then.
+  // useRecordingStart's below) can clear it.
   const [hadAutoStartFlag] = useState(
     () => typeof window !== 'undefined' && sessionStorage.getItem('autoStartRecording') === 'true'
   );
@@ -71,7 +53,6 @@ export default function Home() {
     const showIdle = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
     const latestMeeting = meetings[0];
     if (
-      platformReady &&
       showIdle &&
       !isIOSPhone &&
       latestMeeting &&
@@ -80,7 +61,7 @@ export default function Home() {
       setCurrentMeeting({ id: latestMeeting.id, title: latestMeeting.title });
       router.replace(`/meeting-details?id=${latestMeeting.id}`);
     }
-  }, [platformReady, status, isIOSPhone, meetings, hadAutoStartFlag, setCurrentMeeting, router]);
+  }, [status, isIOSPhone, meetings, hadAutoStartFlag, setCurrentMeeting, router]);
 
   const { modals, messages, showModal, hideModal } = useModalState(transcriptModelConfig);
   const { setIsRecordingDisabled } = useRecordingStateSync(isRecording, setIsRecordingState, setIsMeetingActive);
@@ -103,7 +84,6 @@ export default function Home() {
     recoverableMeetings,
     checkForRecoverableTranscripts,
     recoverMeeting,
-    loadMeetingTranscripts,
     deleteRecoverableMeeting
   } = useTranscriptRecovery();
 
@@ -123,6 +103,13 @@ export default function Home() {
           status === RecordingStatus.PROCESSING_TRANSCRIPTS ||
           status === RecordingStatus.SAVING) {
           console.log('Skipping recovery check - recording in progress or processing');
+          return;
+        }
+
+        // A Stop from the Live Activity is waiting to be saved: that take is not an orphan.
+        // The effect runs again once the save has moved the status on.
+        if (await recordingSessionService.peekPendingStop()) {
+          console.log('Skipping recovery check - a stop is waiting to be saved');
           return;
         }
 
@@ -151,69 +138,37 @@ export default function Home() {
     performStartupChecks();
   }, [checkForRecoverableTranscripts, recordingState.isRecording, status]);
 
-  // Watch for recoverable meetings changes and show dialog once per session
+  // A take the stop never finished saving (the app was suspended or closed first) is not an
+  // error to report: save it quietly and go on to Processing, which transcribes whatever the
+  // live transcriber did not reach. Nothing is asked and nothing is shown if it fails; the
+  // take stays in IndexedDB and is tried again the next time Home opens.
+  const recovering = useRef(false);
   useEffect(() => {
-    // Only show dialog if we have meetings and haven't shown it yet this session
-    if (recoverableMeetings.length > 0) {
-      const shownThisSession = sessionStorage.getItem('recovery_dialog_shown');
-      if (!shownThisSession) {
-        setShowRecoveryDialog(true);
-        sessionStorage.setItem('recovery_dialog_shown', 'true');
+    if (recoverableMeetings.length === 0 || recovering.current) return;
+    recovering.current = true;
+    (async () => {
+      let last: string | undefined;
+      for (const m of recoverableMeetings) {
+        try {
+          const result = await recoverMeeting(m.meetingId);
+          if (result.success && result.meetingId) last = result.meetingId;
+        } catch (error) {
+          // Nothing in it (no lines and no audio): there is nothing to keep.
+          console.warn('Recovery skipped for', m.meetingId, error);
+          if (error instanceof Error && /No transcripts found/.test(error.message)) {
+            await deleteRecoverableMeeting(m.meetingId).catch(() => {});
+          }
+        }
       }
-    }
+      if (last) {
+        await refetchMeetings().catch(() => {});
+        router.push(`/processing?id=${encodeURIComponent(last)}`);
+      }
+    })().finally(() => {
+      recovering.current = false;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recoverableMeetings]);
-
-  // Handle recovery with toast notifications and navigation
-  const handleRecovery = async (meetingId: string) => {
-    try {
-      const result = await recoverMeeting(meetingId);
-
-      if (result.success) {
-        toast.success('Meeting recovered successfully.', {
-          description: result.audioRecoveryStatus?.status === 'success'
-            ? 'Transcripts and audio recovered'
-            : 'Transcripts recovered (no audio available)',
-          action: result.meetingId ? {
-            label: 'View Meeting',
-            onClick: () => {
-              router.push(`/meeting-details?id=${result.meetingId}`);
-            }
-          } : undefined,
-          duration: 10000,
-        });
-
-        // Refresh sidebar to show the newly recovered meeting
-        await refetchMeetings();
-
-        // If no more recoverable meetings, clear session flag so dialog can show again
-        if (recoverableMeetings.length === 0) {
-          sessionStorage.removeItem('recovery_dialog_shown');
-        }
-
-        // Auto-navigate after a short delay
-        if (result.meetingId) {
-          setTimeout(() => {
-            router.push(`/meeting-details?id=${result.meetingId}`);
-          }, 2000);
-        }
-      }
-    } catch (error) {
-      toast.error('Failed to recover meeting', {
-        description: error instanceof Error ? error.message : 'Unknown error occurred',
-      });
-      throw error;
-    }
-  };
-
-  // Handle dialog close - clear session flag if no meetings left
-  const handleDialogClose = () => {
-    setShowRecoveryDialog(false);
-    // If user closes dialog and there are no more meetings, clear the flag
-    // This allows the dialog to show again next session if new meetings appear
-    if (recoverableMeetings.length === 0) {
-      sessionStorage.removeItem('recovery_dialog_shown');
-    }
-  };
 
   // Blank homepage with recent meetings until a recording is actually underway;
   // ERROR is included so a failed start doesn't strand the user on an empty recording screen.
@@ -227,16 +182,6 @@ export default function Home() {
         modals={modals}
         messages={messages}
         onClose={hideModal}
-      />
-
-      {/* Recovery Dialog */}
-      <TranscriptRecovery
-        isOpen={showRecoveryDialog}
-        onClose={handleDialogClose}
-        recoverableMeetings={recoverableMeetings}
-        onRecover={handleRecovery}
-        onDelete={deleteRecoverableMeeting}
-        onLoadPreview={loadMeetingTranscripts}
       />
       <div className="flex flex-1 overflow-hidden">
         {showIdleHomepage ? (

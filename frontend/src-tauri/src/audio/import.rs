@@ -521,6 +521,7 @@ async fn run_import<R: Runtime>(
     created_at: Option<chrono::DateTime<chrono::Utc>>,
     origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
+    let _awake = crate::recording_session::KeepAwake::new(&app);
     let source = PathBuf::from(&source_path);
 
     // Validate source file

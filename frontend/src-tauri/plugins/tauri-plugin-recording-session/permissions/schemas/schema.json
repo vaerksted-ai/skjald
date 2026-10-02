@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the begin_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-begin-background-work",
+          "markdownDescription": "Enables the begin_background_work command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the begin_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-begin-background-work",
+          "markdownDescription": "Denies the begin_background_work command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel_generate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cancel-generate",
@@ -319,6 +331,18 @@
           "markdownDescription": "Denies the end_activity command without any pre-configured scope."
         },
         {
+          "description": "Enables the end_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-end-background-work",
+          "markdownDescription": "Enables the end_background_work command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the end_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-end-background-work",
+          "markdownDescription": "Denies the end_background_work command without any pre-configured scope."
+        },
+        {
           "description": "Enables the generate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-generate",
@@ -329,6 +353,18 @@
           "type": "string",
           "const": "deny-generate",
           "markdownDescription": "Denies the generate command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the haptic command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-haptic",
+          "markdownDescription": "Enables the haptic command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the haptic command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-haptic",
+          "markdownDescription": "Denies the haptic command without any pre-configured scope."
         },
         {
           "description": "Enables the next_event command without any pre-configured scope.",

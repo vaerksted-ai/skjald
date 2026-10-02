@@ -312,8 +312,9 @@ pub struct ProcessingInfo {
     pub failure_reason: Option<String>,
     /// The transcript ends more than 10 s before the audio does.
     pub partial: bool,
-    /// Transcribing was put off because the recording ended in the background; the
-    /// Processing screen transcribes the rest by itself instead of showing a failure.
+    /// Transcribing was put off (the recording ended in the background, or the take was
+    /// recovered without its lines); the Processing screen transcribes the rest by itself
+    /// instead of showing a failure.
     pub deferred: bool,
 }
 
@@ -387,7 +388,7 @@ pub async fn api_get_processing_info(
         transcribed_until: coverage.transcribed_until,
         audio_duration: coverage.audio_duration,
         deferred: coverage.partial
-            && crate::record_flow::failure::is_deferred(coverage.failure_reason.as_deref()),
+            && crate::record_flow::failure::is_resumable(coverage.failure_reason.as_deref()),
         failure_reason: coverage.failure_reason,
         partial: coverage.partial,
     })

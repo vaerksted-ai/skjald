@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
@@ -86,13 +86,15 @@ export function useSessionScreen({
     setSession(null);
     setTab(initialTab);
     setFocusLine(focusLineId);
-    load();
-    loadTags();
-    sessionService.markOpened(meetingId).catch(() => {});
-    sessionService
-      .listDestinations()
-      .then(setDestinations)
-      .catch(() => {});
+    // The session is what the screen waits for; the rest must not compete with it.
+    load().then(() => {
+      loadTags();
+      sessionService.markOpened(meetingId).catch(() => {});
+      sessionService
+        .listDestinations()
+        .then(setDestinations)
+        .catch(() => {});
+    });
   }, [meetingId, initialTab, focusLineId, load, loadTags]);
 
   const writeOutcome = useCallback(async () => {
@@ -153,12 +155,17 @@ export function useSessionScreen({
   // While the outcome is being written, pick it up when it lands.
   useEffect(() => {
     if (session?.outcome.status !== 'pending') return;
-    const timer = setInterval(() => {
-      load();
-      refreshHome();
-    }, 3000);
+    const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
-  }, [session?.outcome.status, load, refreshHome]);
+  }, [session?.outcome.status, load]);
+
+  // The Home list only changes when the outcome lands, not on every poll.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    const pending = session?.outcome.status === 'pending';
+    if (wasPending.current && !pending) refreshHome();
+    wasPending.current = pending;
+  }, [session?.outcome.status, refreshHome]);
 
   const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
 

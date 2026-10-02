@@ -320,6 +320,7 @@ pub async fn api_transcribe_rest<R: Runtime>(
     meeting_id: String,
     language: Option<String>,
 ) -> Result<(), String> {
+    let _awake = crate::recording_session::KeepAwake::new(&app);
     let pool = state.db_manager.pool();
     let coverage = partial::load_coverage(pool, &meeting_id).await?;
     let folder = coverage
