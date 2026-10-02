@@ -28,8 +28,11 @@ impl Utterance {
     }
 }
 
-#[derive(Default)]
 pub struct Segmenter {
+    /// Quiet frames that end an utterance.
+    end_silence_frames: usize,
+    /// An utterance is cut here even if the speaker never paused.
+    max_seconds: f64,
     /// Samples not yet forming a whole frame.
     pending: Vec<f32>,
     /// Frames seen so far (the stream position).
@@ -52,9 +55,34 @@ fn rms(frame: &[f32]) -> f32 {
     (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt()
 }
 
+impl Default for Segmenter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Segmenter {
+    /// The live setting: a 700 ms pause ends an utterance, at most 25 s long.
     pub fn new() -> Self {
-        Self::default()
+        Self::with_limits(END_SILENCE_FRAMES, MAX_SECONDS)
+    }
+
+    /// For a whole file at once (import, transcribe again): there is no latency to keep, so a
+    /// pause has to last 2 s before it ends an utterance (the Tauri app's VAD redemption time),
+    /// which keeps sentences together; long stretches are cut later, at their quietest point.
+    pub fn for_file() -> Self {
+        Self::with_limits(100, 600.0)
+    }
+
+    fn with_limits(end_silence_frames: usize, max_seconds: f64) -> Self {
+        Segmenter {
+            end_silence_frames,
+            max_seconds,
+            pending: Vec::new(),
+            frames_seen: 0,
+            lead: Default::default(),
+            current: None,
+        }
     }
 
     /// Feeds audio; returns the utterances that ended.
@@ -105,8 +133,8 @@ impl Segmenter {
             (Some(cur), speech) => {
                 cur.samples.extend_from_slice(&frame);
                 cur.quiet_run = if speech { 0 } else { cur.quiet_run + 1 };
-                let too_long = cur.samples.len() as f64 / SAMPLE_RATE as f64 >= MAX_SECONDS;
-                if cur.quiet_run >= END_SILENCE_FRAMES || too_long {
+                let too_long = cur.samples.len() as f64 / SAMPLE_RATE as f64 >= self.max_seconds;
+                if cur.quiet_run >= self.end_silence_frames || too_long {
                     self.close(out);
                 }
             }

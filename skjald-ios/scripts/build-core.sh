@@ -28,9 +28,16 @@ esac
 CARGO_FLAGS=()
 [ "$PROFILE" = release ] && CARGO_FLAGS+=(--release)
 
+# Speech-to-text (whisper.cpp through whisper-rs) is compiled into the library: Metal for the GPU,
+# CoreML for the encoder. SKJALD_FFI_FEATURES= (empty) builds the light library with no engine; the
+# Swift API is the same either way (the calls then say the engine is not in this build).
+FEATURES="${SKJALD_FFI_FEATURES-whisper,metal,coreml}"
+FEATURE_FLAGS=()
+[ -n "$FEATURES" ] && FEATURE_FLAGS+=(--features "$FEATURES")
+
 cd "$ROOT"
 # Same deployment target the Tauri iOS build uses (llama.framework needs 16.4; keep in step).
-IPHONEOS_DEPLOYMENT_TARGET=16.4 cargo build -p skjald-ffi --lib --target "$TRIPLE" ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"}
+IPHONEOS_DEPLOYMENT_TARGET=16.4 cargo build -p skjald-ffi --lib --target "$TRIPLE" ${FEATURE_FLAGS[@]+"${FEATURE_FLAGS[@]}"} ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"}
 
 mkdir -p "$HERE/Core/$SLICE" "$HERE/Core/include" "$HERE/Sources/Generated"
 cp "$TARGET_DIR/$TRIPLE/$PROFILE/libskjald_ffi.a" "$HERE/Core/$SLICE/libskjald_ffi.a"

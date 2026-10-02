@@ -175,6 +175,8 @@ final class RecordingModel: ObservableObject {
         do {
             let core = try await RecordingCore.shared.core()
             self.core = core
+            // Live transcription: Whisper inside the core, model loaded while consent is sorted out.
+            if await SpeechEngine.attach(to: core)?.modelPresent == true { SpeechEngine.preload(core: core) }
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()

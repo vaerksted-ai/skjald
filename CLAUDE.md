@@ -253,6 +253,20 @@ stops it at the next token.
 - On the Mac, the generator can be exercised against the xcframework's macOS slice with a
   small `swiftc` harness (CPU only - Metal on Intel Macs gives garbage output).
 
+**Native SwiftUI app: speech-to-text (`skjald-core/src/whisper`, `skjald-ffi/src/speech.rs`).** Whisper
+inference lives in the Tauri-free core behind the cargo feature `whisper` (GPU features `metal`, `coreml`, `cuda`,
+`vulkan`, `hipblas`, `openblas`, `openmp` forward to whisper-rs; the Tauri crate's same-named features forward to the
+core). Pure parts (text cleanup, confidence, Symphonia decode, rubato resample, energy speech segments) always compile;
+`engine` (model + inference), `service` (`WhisperService`: the live `Transcriber`, the `ImportEngine`) and `rest`
+("transcribe the rest", "transcribe again") need the feature. `speech_engine_enable` registers all three; the iOS static
+library is built with `whisper,metal,coreml` by `skjald-ios/scripts/build-core.sh` (`SKJALD_FFI_FEATURES=` for none), and
+`project.yml` names Accelerate, Metal, MetalKit and CoreML in `OTHER_LDFLAGS` because a staticlib records no autolink
+entries. Keep `-lskjald_ffi` before `-framework llama` if llama.framework is linked, so whisper binds its own ggml.
+Voice activity is the core's energy segmenter, NOT Silero (Silero needs ONNX Runtime, which the core does not carry; the
+Tauri app still uses Silero and Parakeet). Metal is only requested on Apple silicon and real iPhones (`gpu_usable`);
+the Simulator and Intel Macs run on the CPU. Test with `scripts/test-swift-speech.sh [model]` (makes a clip with `say`)
+and `cargo test -p skjald-core --features whisper,metal,coreml --test whisper_real -- --ignored --nocapture`.
+
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
 unchanged**. The switch is one boolean, `useIsIOSPhone()` in

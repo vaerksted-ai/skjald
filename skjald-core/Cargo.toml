@@ -5,6 +5,21 @@ edition = "2021"
 rust-version = "1.77"
 description = "Skjald's UI-agnostic core: queries and rules with no Tauri dependency, so a Swift (UniFFI) or Tauri host can share them."
 
+[features]
+default = []
+# On-device speech-to-text (whisper.cpp through whisper-rs): the engine, live transcription, import,
+# "transcribe the rest" and "transcribe again". Off by default so a build that has no use for it
+# (the Swift host tests, a light CLI) does not compile ggml. The Tauri crate turns it on and
+# forwards its GPU features; the iOS static library turns it on with `metal` and `coreml`.
+whisper = ["dep:whisper-rs"]
+metal = ["whisper", "whisper-rs/metal"]
+coreml = ["whisper", "whisper-rs/coreml"]
+cuda = ["whisper", "whisper-rs/cuda"]
+vulkan = ["whisper", "whisper-rs/vulkan"]
+hipblas = ["whisper", "whisper-rs/hipblas"]
+openblas = ["whisper", "whisper-rs/openblas"]
+openmp = ["whisper", "whisper-rs/openmp"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -39,6 +54,9 @@ dirs = "5.0.1"
 # The LLM layer (llm/): provider HTTP clients and prompt text helpers.
 regex = "1.11.0"
 whatlang = "0.16.4"
+# Whisper inference (feature "whisper") and the 16 kHz conversion it needs (always: pure Rust).
+whisper-rs = { version = "0.13.2", features = ["raw-api"], optional = true }
+rubato = "0.15.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -13,6 +13,15 @@ crate-type = ["staticlib", "cdylib", "lib"]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
+[features]
+default = []
+# Whisper speech-to-text inside the library (see src/speech.rs). Off: the calls exist and say it is
+# not in this build, so Swift compiles either way. The iOS build (skjald-ios/scripts/build-core.sh)
+# turns on `whisper` with `metal` and `coreml`.
+whisper = ["skjald-core/whisper"]
+metal = ["skjald-core/metal"]
+coreml = ["skjald-core/coreml"]
+
 [dependencies]
 skjald-core = { path = "../skjald-core" }
 uniffi = { version = "0.32", features = ["tokio", "cli"] }

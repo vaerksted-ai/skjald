@@ -54,7 +54,11 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
-        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration"
+        # whisper.cpp (statically inside libskjald_ffi.a) needs Accelerate (vDSP/BLAS), Metal and
+        # CoreML. `cargo:rustc-link-lib` does not reach this link (a staticlib records no autolink
+        # entries), so they are named here. Order matters if llama.framework is ever linked too: keep
+        # -lskjald_ffi BEFORE -framework llama so whisper's own ggml binds to its own copy.
+        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration -framework Accelerate -framework Metal -framework MetalKit -framework CoreML -framework Foundation"
     preBuildScripts:
       - name: Build Rust core
         basedOnDependencyAnalysis: false
