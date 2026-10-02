@@ -46,6 +46,36 @@ pub fn begin_background_work<R: Runtime>(_app: &AppHandle<R>) {
     }
 }
 
+/// Keeps the screen from auto-locking while it lives. Local processing (an outcome, an import, a
+/// retranscription) takes minutes and cannot continue in the background, so the phone must not
+/// go to sleep under it. Counted on the Swift side; dropping the guard lets go. No-op off iOS.
+pub struct KeepAwake<R: Runtime> {
+    app: AppHandle<R>,
+}
+
+impl<R: Runtime> KeepAwake<R> {
+    pub fn new(app: &AppHandle<R>) -> Self {
+        set_keep_awake(app, true);
+        Self { app: app.clone() }
+    }
+}
+
+impl<R: Runtime> Drop for KeepAwake<R> {
+    fn drop(&mut self) {
+        set_keep_awake(&self.app, false);
+    }
+}
+
+fn set_keep_awake<R: Runtime>(_app: &AppHandle<R>, _enabled: bool) {
+    #[cfg(target_os = "ios")]
+    {
+        use tauri_plugin_recording_session::RecordingSessionExt;
+        if let Err(e) = _app.recording_session().keep_awake(_enabled) {
+            log::warn!("recording-session: keep awake ({}) failed: {}", _enabled, e);
+        }
+    }
+}
+
 /// Gives the background time back once the take is saved and diarized. No-op off iOS.
 pub fn end_background_work<R: Runtime>(_app: &AppHandle<R>) {
     #[cfg(target_os = "ios")]
@@ -321,6 +351,7 @@ pub fn register_in_process_generator<R: Runtime>(app: &AppHandle<R>) {
     let cancel_app = app.clone();
     set_in_process_generator(InProcessGenerator {
         generate: Box::new(move |request, id| {
+            let _awake = KeepAwake::new(&generate_app);
             generate_app.recording_session().generate(request, id).map_err(|e| e.to_string())
         }),
         cancel: Box::new(move |id| {
@@ -334,14 +365,26 @@ pub fn register_in_process_generator<R: Runtime>(app: &AppHandle<R>) {
 #[cfg(not(target_os = "ios"))]
 pub fn register_in_process_generator<R: Runtime>(_app: &AppHandle<R>) {}
 
+/// Runs a blocking call into the Swift plugin off the main thread. A plain `fn` Tauri command
+/// executes on the main thread, and `run_mobile_plugin` waits there for Swift to answer; a
+/// handler that needs the main thread itself (ActivityKit, haptics) then never gets it, and iOS
+/// kills the app when the scene-update watchdog runs out (the 0.4.1 crash logs: the main thread
+/// parked in `recording_session_start_activity`).
+#[cfg(target_os = "ios")]
+async fn off_main<T: Send + 'static>(
+    call: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(call).await.map_err(|e| e.to_string())?
+}
+
 /// Plays a haptic on iOS (`light`, `medium`, `soft`, `selection`, `success`, `warning`,
 /// `error`); a no-op elsewhere.
 #[tauri::command]
-pub fn ios_haptic<R: Runtime>(app: AppHandle<R>, kind: String) -> Result<(), String> {
+pub async fn ios_haptic<R: Runtime>(app: AppHandle<R>, kind: String) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
         use tauri_plugin_recording_session::RecordingSessionExt;
-        return app.recording_session().haptic(kind).map_err(|e| e.to_string());
+        return off_main(move || app.recording_session().haptic(kind).map_err(|e| e.to_string())).await;
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -353,7 +396,7 @@ pub fn ios_haptic<R: Runtime>(app: AppHandle<R>, kind: String) -> Result<(), Str
 /// Shows the recording Live Activity. `started_at_ms` is epoch milliseconds of
 /// the recording start less any paused time, so the widget's timer matches.
 #[tauri::command]
-pub fn recording_session_start_activity<R: Runtime>(
+pub async fn recording_session_start_activity<R: Runtime>(
     app: AppHandle<R>,
     started_at_ms: f64,
     title: String,
@@ -361,10 +404,10 @@ pub fn recording_session_start_activity<R: Runtime>(
     #[cfg(target_os = "ios")]
     {
         use tauri_plugin_recording_session::RecordingSessionExt;
-        return app
-            .recording_session()
-            .start_activity(started_at_ms, title)
-            .map_err(|e| e.to_string());
+        return off_main(move || {
+            app.recording_session().start_activity(started_at_ms, title).map_err(|e| e.to_string())
+        })
+        .await;
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -374,7 +417,7 @@ pub fn recording_session_start_activity<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn recording_session_update_activity<R: Runtime>(
+pub async fn recording_session_update_activity<R: Runtime>(
     app: AppHandle<R>,
     paused: bool,
     started_at_ms: f64,
@@ -383,10 +426,12 @@ pub fn recording_session_update_activity<R: Runtime>(
     #[cfg(target_os = "ios")]
     {
         use tauri_plugin_recording_session::RecordingSessionExt;
-        return app
-            .recording_session()
-            .update_activity(paused, started_at_ms, elapsed_seconds)
-            .map_err(|e| e.to_string());
+        return off_main(move || {
+            app.recording_session()
+                .update_activity(paused, started_at_ms, elapsed_seconds)
+                .map_err(|e| e.to_string())
+        })
+        .await;
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -396,11 +441,11 @@ pub fn recording_session_update_activity<R: Runtime>(
 }
 
 #[tauri::command]
-pub fn recording_session_end_activity<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub async fn recording_session_end_activity<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
         use tauri_plugin_recording_session::RecordingSessionExt;
-        return app.recording_session().end_activity().map_err(|e| e.to_string());
+        return off_main(move || app.recording_session().end_activity().map_err(|e| e.to_string())).await;
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -411,14 +456,14 @@ pub fn recording_session_end_activity<R: Runtime>(app: AppHandle<R>) -> Result<(
 
 /// Reactivates the audio session after an interruption, before resuming.
 #[tauri::command]
-pub fn recording_session_reactivate_audio<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+pub async fn recording_session_reactivate_audio<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
         use tauri_plugin_recording_session::RecordingSessionExt;
-        return app
-            .recording_session()
-            .reactivate_audio_session()
-            .map_err(|e| e.to_string());
+        return off_main(move || {
+            app.recording_session().reactivate_audio_session().map_err(|e| e.to_string())
+        })
+        .await;
     }
     #[cfg(not(target_os = "ios"))]
     {

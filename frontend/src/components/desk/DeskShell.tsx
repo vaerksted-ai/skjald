@@ -103,14 +103,6 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
           if (s.isRecording) s.stopRecording();
           else if (!BUSY.has(s.status)) s.handleRecordingToggle();
           break;
-        case 'm':
-          if (s.isRecording) {
-            e.preventDefault();
-            // Marked here, from any screen; the recording screen only shows feedback.
-            recordingSession.mark(s.seconds);
-            fire(DESK_EVENTS.mark, { t: s.seconds });
-          }
-          break;
         case 'f':
           e.preventDefault();
           // The field is opened by this; a field that is already open just takes focus.
@@ -182,7 +174,7 @@ function DeskShellInner({ children }: { children: React.ReactNode }) {
   useOutcomeReadyNotifications();
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-ground text-fg">
+    <div className="relative flex h-screen flex-col overflow-hidden bg-page text-fg">
       <div aria-hidden className="ambient-glow ambient-glow-desk" />
       {kind === 'mac' && <MacTitleBar />}
       <div className="flex min-h-0 flex-1">

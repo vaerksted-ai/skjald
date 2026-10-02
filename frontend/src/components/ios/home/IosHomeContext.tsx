@@ -157,19 +157,18 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
     [sessions, upcoming, now, ui.unfolded],
   );
 
-  const value: IosHomeContextValue = {
-    items,
-    sessions,
-    loaded,
-    toggleGroup: (key) =>
+  const toggleGroup = useCallback(
+    (key: string) =>
       updateUi({
         unfolded: ui.unfolded.includes(key) ? ui.unfolded.filter((k) => k !== key) : [...ui.unfolded, key],
       }),
-    search,
-    setSearch,
-    download,
-    refresh,
-  };
+    [ui.unfolded, updateUi],
+  );
+
+  const value = useMemo<IosHomeContextValue>(
+    () => ({ items, sessions, loaded, toggleGroup, search, setSearch, download, refresh }),
+    [items, sessions, loaded, toggleGroup, search, download, refresh],
+  );
 
   return <IosHomeContext.Provider value={value}>{children}</IosHomeContext.Provider>;
 }

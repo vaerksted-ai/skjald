@@ -295,28 +295,34 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the begin_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-begin-background-work",
+          "markdownDescription": "Enables the begin_background_work command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cancel_generate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cancel-generate",
           "markdownDescription": "Enables the cancel_generate command without any pre-configured scope."
         },
         {
-          "description": "Denies the cancel_generate command without any pre-configured scope.",
+          "description": "Enables the cloud_apple_sign_in command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-cancel-generate",
-          "markdownDescription": "Denies the cancel_generate command without any pre-configured scope."
+          "const": "allow-cloud-apple-sign-in",
+          "markdownDescription": "Enables the cloud_apple_sign_in command without any pre-configured scope."
         },
         {
-          "description": "Enables the end_activity command without any pre-configured scope.",
+          "description": "Enables the cloud_poll_configure command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-end-activity",
-          "markdownDescription": "Enables the end_activity command without any pre-configured scope."
+          "const": "allow-cloud-poll-configure",
+          "markdownDescription": "Enables the cloud_poll_configure command without any pre-configured scope."
         },
         {
-          "description": "Denies the end_activity command without any pre-configured scope.",
+          "description": "Enables the cloud_push_status command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-end-activity",
-          "markdownDescription": "Denies the end_activity command without any pre-configured scope."
+          "const": "allow-cloud-push-status",
+          "markdownDescription": "Enables the cloud_push_status command without any pre-configured scope."
         },
         {
           "description": "Enables the cloud_upload_cancel command without any pre-configured scope.",
@@ -325,22 +331,10 @@
           "markdownDescription": "Enables the cloud_upload_cancel command without any pre-configured scope."
         },
         {
-          "description": "Denies the cloud_upload_cancel command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloud-upload-cancel",
-          "markdownDescription": "Denies the cloud_upload_cancel command without any pre-configured scope."
-        },
-        {
           "description": "Enables the cloud_upload_list command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cloud-upload-list",
           "markdownDescription": "Enables the cloud_upload_list command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloud_upload_list command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloud-upload-list",
-          "markdownDescription": "Denies the cloud_upload_list command without any pre-configured scope."
         },
         {
           "description": "Enables the cloud_upload_start command without any pre-configured scope.",
@@ -349,22 +343,10 @@
           "markdownDescription": "Enables the cloud_upload_start command without any pre-configured scope."
         },
         {
-          "description": "Denies the cloud_upload_start command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloud-upload-start",
-          "markdownDescription": "Denies the cloud_upload_start command without any pre-configured scope."
-        },
-        {
           "description": "Enables the cloud_upload_take command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cloud-upload-take",
           "markdownDescription": "Enables the cloud_upload_take command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloud_upload_take command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloud-upload-take",
-          "markdownDescription": "Denies the cloud_upload_take command without any pre-configured scope."
         },
         {
           "description": "Enables the cloud_upload_wait command without any pre-configured scope.",
@@ -373,10 +355,16 @@
           "markdownDescription": "Enables the cloud_upload_wait command without any pre-configured scope."
         },
         {
-          "description": "Denies the cloud_upload_wait command without any pre-configured scope.",
+          "description": "Enables the end_activity command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-cloud-upload-wait",
-          "markdownDescription": "Denies the cloud_upload_wait command without any pre-configured scope."
+          "const": "allow-end-activity",
+          "markdownDescription": "Enables the end_activity command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the end_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-end-background-work",
+          "markdownDescription": "Enables the end_background_work command without any pre-configured scope."
         },
         {
           "description": "Enables the generate command without any pre-configured scope.",
@@ -385,10 +373,10 @@
           "markdownDescription": "Enables the generate command without any pre-configured scope."
         },
         {
-          "description": "Denies the generate command without any pre-configured scope.",
+          "description": "Enables the haptic command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-generate",
-          "markdownDescription": "Denies the generate command without any pre-configured scope."
+          "const": "allow-haptic",
+          "markdownDescription": "Enables the haptic command without any pre-configured scope."
         },
         {
           "description": "Enables the next_event command without any pre-configured scope.",
@@ -397,22 +385,10 @@
           "markdownDescription": "Enables the next_event command without any pre-configured scope."
         },
         {
-          "description": "Denies the next_event command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-next-event",
-          "markdownDescription": "Denies the next_event command without any pre-configured scope."
-        },
-        {
           "description": "Enables the passcode_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-passcode-status",
           "markdownDescription": "Enables the passcode_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the passcode_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-passcode-status",
-          "markdownDescription": "Denies the passcode_status command without any pre-configured scope."
         },
         {
           "description": "Enables the protect_data command without any pre-configured scope.",
@@ -421,22 +397,10 @@
           "markdownDescription": "Enables the protect_data command without any pre-configured scope."
         },
         {
-          "description": "Denies the protect_data command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-protect-data",
-          "markdownDescription": "Denies the protect_data command without any pre-configured scope."
-        },
-        {
           "description": "Enables the reactivate_audio_session command without any pre-configured scope.",
           "type": "string",
           "const": "allow-reactivate-audio-session",
           "markdownDescription": "Enables the reactivate_audio_session command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the reactivate_audio_session command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-reactivate-audio-session",
-          "markdownDescription": "Denies the reactivate_audio_session command without any pre-configured scope."
         },
         {
           "description": "Enables the share_files command without any pre-configured scope.",
@@ -445,28 +409,136 @@
           "markdownDescription": "Enables the share_files command without any pre-configured scope."
         },
         {
-          "description": "Denies the share_files command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-share-files",
-          "markdownDescription": "Denies the share_files command without any pre-configured scope."
-        },
-        {
           "description": "Enables the start_activity command without any pre-configured scope.",
           "type": "string",
           "const": "allow-start-activity",
           "markdownDescription": "Enables the start_activity command without any pre-configured scope."
         },
         {
-          "description": "Denies the start_activity command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-start-activity",
-          "markdownDescription": "Denies the start_activity command without any pre-configured scope."
-        },
-        {
           "description": "Enables the update_activity command without any pre-configured scope.",
           "type": "string",
           "const": "allow-update-activity",
           "markdownDescription": "Enables the update_activity command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the begin_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-begin-background-work",
+          "markdownDescription": "Denies the begin_background_work command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cancel_generate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cancel-generate",
+          "markdownDescription": "Denies the cancel_generate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_apple_sign_in command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-apple-sign-in",
+          "markdownDescription": "Denies the cloud_apple_sign_in command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_poll_configure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-poll-configure",
+          "markdownDescription": "Denies the cloud_poll_configure command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_push_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-push-status",
+          "markdownDescription": "Denies the cloud_push_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-cancel",
+          "markdownDescription": "Denies the cloud_upload_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-list",
+          "markdownDescription": "Denies the cloud_upload_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-start",
+          "markdownDescription": "Denies the cloud_upload_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_take command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-take",
+          "markdownDescription": "Denies the cloud_upload_take command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-wait",
+          "markdownDescription": "Denies the cloud_upload_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the end_activity command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-end-activity",
+          "markdownDescription": "Denies the end_activity command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the end_background_work command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-end-background-work",
+          "markdownDescription": "Denies the end_background_work command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the generate command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-generate",
+          "markdownDescription": "Denies the generate command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the haptic command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-haptic",
+          "markdownDescription": "Denies the haptic command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the next_event command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-next-event",
+          "markdownDescription": "Denies the next_event command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the passcode_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-passcode-status",
+          "markdownDescription": "Denies the passcode_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the protect_data command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-protect-data",
+          "markdownDescription": "Denies the protect_data command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the reactivate_audio_session command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-reactivate-audio-session",
+          "markdownDescription": "Denies the reactivate_audio_session command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the share_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-share-files",
+          "markdownDescription": "Denies the share_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_activity command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-activity",
+          "markdownDescription": "Denies the start_activity command without any pre-configured scope."
         },
         {
           "description": "Denies the update_activity command without any pre-configured scope.",

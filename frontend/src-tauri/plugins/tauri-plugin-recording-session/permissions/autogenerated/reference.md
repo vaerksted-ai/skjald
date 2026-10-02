@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`recording-session:allow-begin-background-work`
+
+</td>
+<td>
+
+Enables the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-begin-background-work`
+
+</td>
+<td>
+
+Denies the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-cancel-generate`
 
 </td>
@@ -36,12 +62,12 @@ Denies the cancel_generate command without any pre-configured scope.
 <tr>
 <td>
 
-`recording-session:allow-end-activity`
+`recording-session:allow-cloud-apple-sign-in`
 
 </td>
 <td>
 
-Enables the end_activity command without any pre-configured scope.
+Enables the cloud_apple_sign_in command without any pre-configured scope.
 
 </td>
 </tr>
@@ -49,12 +75,64 @@ Enables the end_activity command without any pre-configured scope.
 <tr>
 <td>
 
-`recording-session:deny-end-activity`
+`recording-session:deny-cloud-apple-sign-in`
 
 </td>
 <td>
 
-Denies the end_activity command without any pre-configured scope.
+Denies the cloud_apple_sign_in command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-poll-configure`
+
+</td>
+<td>
+
+Enables the cloud_poll_configure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-poll-configure`
+
+</td>
+<td>
+
+Denies the cloud_poll_configure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-push-status`
+
+</td>
+<td>
+
+Enables the cloud_push_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-push-status`
+
+</td>
+<td>
+
+Denies the cloud_push_status command without any pre-configured scope.
 
 </td>
 </tr>
@@ -192,6 +270,58 @@ Denies the cloud_upload_wait command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-end-activity`
+
+</td>
+<td>
+
+Enables the end_activity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-end-activity`
+
+</td>
+<td>
+
+Denies the end_activity command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-end-background-work`
+
+</td>
+<td>
+
+Enables the end_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-end-background-work`
+
+</td>
+<td>
+
+Denies the end_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-generate`
 
 </td>
@@ -211,6 +341,32 @@ Enables the generate command without any pre-configured scope.
 <td>
 
 Denies the generate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-haptic`
+
+</td>
+<td>
+
+Enables the haptic command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-haptic`
+
+</td>
+<td>
+
+Denies the haptic command without any pre-configured scope.
 
 </td>
 </tr>

@@ -12,6 +12,12 @@ import { transcriptRows } from './transcriptRows';
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
 export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[12px] text-cyan';
 
+/** At least three lines, four in five of them doubted: a marker on each says nothing. */
+export function mostlyDoubted(lines: readonly Pick<SessionLine, 'edited' | 'lowConfidence'>[]): boolean {
+  const doubted = lines.filter((l) => isFlagged(l)).length;
+  return lines.length >= 3 && doubted * 5 >= lines.length * 4;
+}
+
 const LONG_PRESS_MS = 450;
 const TAP_SLOP = 8;
 
@@ -20,12 +26,15 @@ function TranscriptLine({
   active,
   focused,
   desk,
+  quiet,
   onTap,
   onEdit,
 }: {
   line: SessionLine;
   active: boolean;
   focused: boolean;
+  /** Nearly every line is doubted: the tab says so once, and the lines stop repeating it. */
+  quiet: boolean;
   desk: boolean;
   onTap: () => void;
   /** Check or Edit, and a long press on the line. */
@@ -40,13 +49,14 @@ function TranscriptLine({
     start.current = null;
   };
 
-  const marker = lineMarker(line);
+  const flagged = isFlagged(line) && !quiet;
+  const marker = quiet && !line.edited ? null : lineMarker(line);
   return (
     <div
       id={`line-${line.id}`}
       className={cn(
         'flex items-start gap-1 border-t border-rule py-3.5',
-        active || focused ? 'bg-hover' : isFlagged(line) ? 'bg-pink/[0.06]' : '',
+        active || focused ? 'bg-hover' : flagged ? 'bg-pink/[0.06]' : '',
       )}
     >
       <button
@@ -97,7 +107,7 @@ function TranscriptLine({
         onClick={onEdit}
         className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[12px] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
       >
-        {lineAction(line)}
+        {quiet ? 'Edit' : lineAction(line)}
       </button>
     </div>
   );
@@ -128,12 +138,19 @@ export function TranscriptTab({
     if (!focusLineId) return;
     document.getElementById(`line-${focusLineId}`)?.scrollIntoView({ block: 'center' });
   }, [focusLineId]);
+  const quiet = mostlyDoubted(session.lines);
   const pct = audio.duration > 0 ? Math.min(100, (audio.current / audio.duration) * 100) : 0;
   const listening = audio.playing || audio.current > 0;
 
   return (
     <div className="animate-fade">
       <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
+
+      {quiet && (
+        <p role="status" className="mt-3 text-[13.5px] leading-normal text-pink">
+          Most of this recording was hard to make out. Read it through, or try another transcriber in Settings.
+        </p>
+      )}
 
       {audio.available && (
         <div className="mt-4 flex items-center gap-3">
@@ -175,6 +192,7 @@ export function TranscriptTab({
               key={row.line.id}
               line={row.line}
               desk={desk}
+              quiet={quiet}
               focused={row.line.id === focusLineId}
               active={
                 listening &&

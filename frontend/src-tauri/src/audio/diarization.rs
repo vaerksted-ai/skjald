@@ -46,6 +46,14 @@ const ME_CLUSTER_ID: i32 = -1;
 /// ~0.71 cosine similarity -- just under the cross-meeting 0.75 threshold.
 const INTRA_MEETING_MERGE_THRESHOLD: f32 = 0.6;
 
+/// A cluster with less speech than this (seconds) *and* less than
+/// `SLIVER_MAX_SHARE` of all speech is treated as noise, not a participant:
+/// a cough, a chair, a breath or a few mis-clustered syllables. It is folded
+/// into the nearest real speaker. A one-person recording used to come back as
+/// "95% / 2% / 2%" because these slivers were kept as speakers of their own.
+const SLIVER_MAX_SECONDS: f32 = 3.0;
+const SLIVER_MAX_SHARE: f32 = 0.10;
+
 const SEGMENTATION_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
 const SEGMENTATION_DIR_NAME: &str = "sherpa-onnx-pyannote-segmentation-3-0";
 const SEGMENTATION_MODEL_FILE: &str = "model.onnx";
@@ -108,6 +116,29 @@ pub async fn reconcile_stale_diarization_on_startup(
     };
 
     MeetingsRepository::sweep_stale_diarization_status(pool).await
+}
+
+/// Starts diarization again for a meeting the last run left at `running`, once the models are
+/// there and no other diarization is running. Returns false when it could not be started (the
+/// caller then reports the failure as before). Waits, since the single-flight guard allows one job
+/// at a time and several meetings may have been cut off.
+pub async fn resume_after_restart<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> bool {
+    for _ in 0..90 {
+        if is_diarization_models_ready() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    if !is_diarization_models_ready() {
+        return false;
+    }
+    for _ in 0..900 {
+        if !is_diarization_in_progress() {
+            return start_diarization(app.clone(), meeting_id.to_string()).await.is_ok();
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    false
 }
 
 /// Set once `ensure_diarization_models` has confirmed both models are present
@@ -534,6 +565,90 @@ fn merge_similar_clusters(
     (segments, merged_embeddings)
 }
 
+/// Folds sliver clusters (see `SLIVER_MAX_SECONDS`) into a real speaker: the
+/// most similar one by embedding when the sliver has one, else the one whose
+/// speech is nearest in time. Does nothing if no cluster is substantial, so a
+/// recording of only short utterances keeps its speakers.
+fn absorb_sliver_clusters(
+    segments: Vec<(f32, f32, i32)>,
+    cluster_embeddings: HashMap<i32, Vec<f32>>,
+) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    let mut durations: HashMap<i32, f32> = HashMap::new();
+    for (start, end, speaker) in &segments {
+        *durations.entry(*speaker).or_default() += (end - start).max(0.0);
+    }
+    if durations.len() < 2 {
+        return (segments, cluster_embeddings);
+    }
+    let total: f32 = durations.values().sum();
+    if total <= 0.0 {
+        return (segments, cluster_embeddings);
+    }
+    let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS && d / total < SLIVER_MAX_SHARE;
+    let majors: Vec<i32> = durations
+        .iter()
+        .filter(|(_, d)| !is_sliver(**d))
+        .map(|(c, _)| *c)
+        .collect();
+    if majors.is_empty() {
+        return (segments, cluster_embeddings);
+    }
+
+    let mut remap: HashMap<i32, i32> = HashMap::new();
+    for (&cluster, &d) in &durations {
+        if !is_sliver(d) {
+            continue;
+        }
+        let by_embedding = cluster_embeddings.get(&cluster).and_then(|e| {
+            majors
+                .iter()
+                .filter_map(|m| {
+                    cluster_embeddings
+                        .get(m)
+                        .map(|me| (*m, voiceprint::cosine_similarity(e, me)))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(m, _)| m)
+        });
+        let target = by_embedding.or_else(|| {
+            let sliver_start = segments
+                .iter()
+                .filter(|(_, _, s)| *s == cluster)
+                .map(|(start, _, _)| *start)
+                .fold(f32::INFINITY, f32::min);
+            segments
+                .iter()
+                .filter(|(_, _, s)| majors.contains(s))
+                .min_by(|a, b| {
+                    (a.0 - sliver_start)
+                        .abs()
+                        .total_cmp(&(b.0 - sliver_start).abs())
+                })
+                .map(|(_, _, s)| *s)
+        });
+        if let Some(target) = target {
+            info!(
+                "Absorbing sliver diarization cluster {} ({:.1}s of {:.1}s) into cluster {}",
+                cluster, d, total, target
+            );
+            remap.insert(cluster, target);
+        }
+    }
+    if remap.is_empty() {
+        return (segments, cluster_embeddings);
+    }
+
+    let segments = segments
+        .into_iter()
+        .map(|(start, end, speaker)| (start, end, *remap.get(&speaker).unwrap_or(&speaker)))
+        .collect();
+    let cluster_embeddings = cluster_embeddings
+        .into_iter()
+        .filter(|(c, _)| !remap.contains_key(c))
+        .collect();
+    (segments, cluster_embeddings)
+}
+
 /// Runs sherpa-onnx offline clustering over `samples`, then computes a
 /// per-cluster voice-match embedding and merges same-run clusters that are
 /// almost certainly the same speaker (see `merge_similar_clusters`). Shared by
@@ -639,6 +754,7 @@ async fn run_offline_clustering(
             }
 
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
 
             Ok((segments, cluster_embeddings))
         },
@@ -664,6 +780,7 @@ async fn persist_cluster_embedding_sample(
     meeting_id: &str,
     speaker_id: &str,
     cluster_embedding: Option<&Vec<f32>>,
+    activate: bool,
 ) {
     let Some(cluster_embedding) = cluster_embedding else {
         return;
@@ -685,6 +802,9 @@ async fn persist_cluster_embedding_sample(
             "Failed to persist embedding sample for speaker {}: {}",
             speaker_id, e
         );
+    }
+    if !activate {
+        return;
     }
     if let Err(e) = SpeakersRepository::recompute_centroid(pool, speaker_id).await {
         warn!(
@@ -772,6 +892,12 @@ async fn label_and_persist_clusters(
         speaker_ids.insert(*cluster, speaker_id);
     }
 
+    // Voice data stays with voices someone named: clear the prints of unnamed voices and drop their
+    // stale samples. Best-effort.
+    if let Err(e) = SpeakerEmbeddingsRepository::purge_unnamed(pool, chrono::Duration::days(UNNAMED_SAMPLE_DAYS)).await {
+        warn!("Failed to purge the voice data of unnamed speakers: {}", e);
+    }
+
     Ok((cluster_order, speaker_ids))
 }
 
@@ -780,7 +906,6 @@ async fn label_and_persist_clusters(
 /// files are actually present. A failed/missing transient write (disk full, crash,
 /// app_data_dir unavailable, etc.) returns `None`, which gracefully falls back to
 /// legacy mixed-audio diarization rather than hard-failing.
-    activate: bool,
 fn resolve_online_paths<R: Runtime>(
     app: &AppHandle<R>,
     meeting: &crate::database::models::MeetingModel,
@@ -803,9 +928,6 @@ async fn run_diarization_inner<R: Runtime>(
     app: &AppHandle<R>,
     meeting_id: &str,
 ) -> Result<usize> {
-    if !activate {
-        return;
-    }
     let app_state = app
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;
@@ -892,12 +1014,6 @@ async fn run_diarization_inner<R: Runtime>(
 
         let (sys_cluster_order, mut speaker_ids) = label_and_persist_clusters(
             pool,
-    // Voice data stays with voices someone named: clear the prints of unnamed voices and drop their
-    // stale samples. Best-effort.
-    if let Err(e) = SpeakerEmbeddingsRepository::purge_unnamed(pool, chrono::Duration::days(UNNAMED_SAMPLE_DAYS)).await {
-        warn!("Failed to purge the voice data of unnamed speakers: {}", e);
-    }
-
             meeting_id,
             &sys_segments,
             &sys_cluster_embeddings,
@@ -1026,9 +1142,11 @@ pub async fn start_diarization<R: Runtime>(
 
     tauri::async_runtime::spawn(async move {
         let meeting_id_for_log = meeting_id.clone();
+        let app_for_background = app.clone();
         if let Err(e) = run_diarization(app, meeting_id, guard).await {
             error!("Diarization failed for meeting {}: {}", meeting_id_for_log, e);
         }
+        crate::recording_session::end_background_work(&app_for_background);
     });
 
     Ok(())
@@ -1194,6 +1312,21 @@ mod tests {
     }
 
     #[test]
+    fn test_absorb_sliver_clusters_folds_noise_into_main_speaker() {
+        let segments = vec![(0.0, 50.0, 0), (50.0, 51.0, 1), (51.0, 70.0, 0), (70.0, 71.0, 2)];
+        let (segs, emb) = absorb_sliver_clusters(segments, HashMap::new());
+        assert!(segs.iter().all(|(_, _, s)| *s == 0));
+        assert!(emb.is_empty());
+    }
+
+    #[test]
+    fn test_absorb_sliver_clusters_keeps_real_second_speaker() {
+        let segments = vec![(0.0, 30.0, 0), (30.0, 50.0, 1)];
+        let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
+        assert!(segs.iter().any(|(_, _, s)| *s == 1));
+    }
+
+    #[test]
     fn test_diarization_guard_single_flight() {
         DIARIZATION_IN_PROGRESS.store(false, Ordering::SeqCst);
 
@@ -1207,7 +1340,6 @@ mod tests {
         drop(guard);
         assert!(!is_diarization_in_progress());
     }
-}
 
     async fn voice_fixture(pool: &SqlitePool) {
         sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'M', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')")
@@ -1255,3 +1387,4 @@ mod tests {
         // Nothing stored for another meeting: nothing to activate.
         assert!(!voiceprint::activate_stored_sample(&pool, "sp-new", "m-other").await.unwrap());
     }
+}

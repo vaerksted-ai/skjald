@@ -1063,11 +1063,15 @@ async fn start_diarization_or_dispatch_sync_outcome<R: Runtime>(
     meeting_id: &str,
 ) -> String {
     if !crate::audio::diarization::is_diarization_models_ready() {
+        crate::recording_session::end_background_work(app);
         return dispatch_sync_diarization_outcome(pool, meeting_id, "unavailable").await;
     }
 
     let start_result =
         crate::audio::diarization::start_diarization(app.clone(), meeting_id.to_string()).await;
+    if start_result.is_err() {
+        crate::recording_session::end_background_work(app);
+    }
     resolve_diarization_start_result(pool, meeting_id, start_result).await
 }
 
