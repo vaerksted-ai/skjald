@@ -4,6 +4,7 @@ import {
   type CloudErrorKind,
   classifyCloudError,
   cloudConnectionLine,
+  cloudDevLine,
   cloudFailureCopy,
   formatAudioTime,
   trialLine,
@@ -120,4 +121,20 @@ describe('classifyCloudError against the real Rust messages', () => {
   for (const [message, kind] of cases) {
     test(`${kind}: ${message.slice(0, 40)}`, () => expect(classifyCloudError(message)).toBe(kind));
   }
+});
+
+describe('cloudDevLine', () => {
+  const base = { connected: true, stale: false, plan: 'cloud' as const, usage: null, trialSecondsLeft: null };
+  test('says what it is connected to and as what', () => {
+    expect(cloudDevLine({ ...base, tokenKind: 'static', serviceUrl: 'http://localhost:8787' })).toBe('beta key, plan cloud at localhost:8787');
+    expect(
+      cloudDevLine({ ...base, plan: 'none', tokenKind: 'install', installId: '0123456789abcdef', serviceUrl: 'https://cloud.example.com' }),
+    ).toBe('install, 01234567, plan none at cloud.example.com');
+  });
+  test('says when it is offline or not connected, with the reason', () => {
+    expect(cloudDevLine({ ...base, stale: true, tokenKind: 'install' })).toBe('Offline, last known: install, plan cloud');
+    expect(cloudDevLine({ ...base, connected: false, error: 'Skjald Cloud is not signed in.' })).toBe('Not connected: Skjald Cloud is not signed in.');
+    expect(cloudDevLine({ ...base, connected: false })).toBe('Not connected');
+    expect(cloudDevLine(null)).toBe('Not read yet');
+  });
 });

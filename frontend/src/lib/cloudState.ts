@@ -51,6 +51,11 @@ export interface CloudStatus {
   plan: 'cloud' | 'none';
   usage: CloudUsage | null;
   trialSecondsLeft: number | null;
+  /** Where this install talks to, and what kind of token it holds: for the developer panel. */
+  serviceUrl?: string | null;
+  tokenKind?: 'install' | 'static' | null;
+  installId?: string | null;
+  error?: string | null;
 }
 
 /** "3.5 h" / "42 min": audio time, whole minutes under an hour, one decimal over. */
@@ -204,4 +209,14 @@ export function cloudStageText(stage: CloudStage, uploadFraction: number | null)
   const base = CLOUD_STAGE_LINES[stage];
   if (stage !== 'uploading' || uploadFraction == null) return base;
   return `${base.replace('…', '')} ${Math.round(uploadFraction * 100)}%`;
+}
+
+/** One line for the developer panel: what this install is connected to and as what. */
+export function cloudDevLine(status: CloudStatus | null | undefined): string {
+  if (!status) return 'Not read yet';
+  if (!status.connected) return status.error ? `Not connected: ${status.error}` : 'Not connected';
+  const kind = status.tokenKind === 'static' ? 'beta key' : 'install';
+  const where = status.serviceUrl ? ` at ${status.serviceUrl.replace(/^https?:\/\//, '')}` : '';
+  const id = status.installId ? `, ${status.installId.slice(0, 8)}` : '';
+  return `${status.stale ? 'Offline, last known: ' : ''}${kind}${id}, plan ${status.plan ?? 'unknown'}${where}`;
 }

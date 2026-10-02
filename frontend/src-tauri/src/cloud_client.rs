@@ -672,7 +672,10 @@ mod tests {
             let posts = Arc::new(Mutex::new(0usize));
             let p = posts.clone();
             let app = Router::new()
-                .route("/v1/jobs", post(move || { let p = p.clone(); async move { *p.lock().unwrap() += 1; (StatusCode::ACCEPTED, Json(json!({"jobId":"j"}))) } }))
+                // Reads the whole upload before answering, as the real service does. A handler that
+                // answers without reading it races the client's body write (broken pipe, about
+                // one run in three on a busy machine).
+                .route("/v1/jobs", post(move |_body: axum::body::Bytes| { let p = p.clone(); async move { *p.lock().unwrap() += 1; (StatusCode::ACCEPTED, Json(json!({"jobId":"j"}))) } }))
                 .route("/v1/jobs/:id", get(|| async { (StatusCode::NOT_FOUND, Json(json!({"error":"No such job"}))) }))
                 .route("/v1/me", get(move || { let me = me.clone(); async move { Json(me) } }));
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { CloudDevPanel } from './CloudDevPanel';
 import { CloudUsageRows } from './CloudUsageRows';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
@@ -112,6 +113,8 @@ export function CloudPage() {
           />
         )}
       </SettingsCard>
+
+      <CloudDevPanel cloud={cloud} />
 
       {!onCloud && plan !== null && (
         <ul className="mb-6 divide-y divide-rule border-y border-rule">

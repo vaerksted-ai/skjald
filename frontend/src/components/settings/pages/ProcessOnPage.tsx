@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { cloudDevOverride, cloudService, errorMessage } from '@/services/cloudService';
+import { cloudDevEnabled, cloudService, errorMessage } from '@/services/cloudService';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
 import { RadioListRows, SettingsIntro, SettingsNote } from '../rows';
@@ -46,7 +46,7 @@ export function ProcessOnPage() {
         setConnecting(true);
         try {
           const status = await cloudService.connect();
-          const allowed = onCloudPlan || status.plan === 'cloud' || (status.trialSecondsLeft ?? 0) > 0 || cloudDevOverride() !== null;
+          const allowed = onCloudPlan || status.plan === 'cloud' || (status.trialSecondsLeft ?? 0) > 0 || cloudDevEnabled();
           if (!allowed) {
             setAskedForCloud(true);
             return;

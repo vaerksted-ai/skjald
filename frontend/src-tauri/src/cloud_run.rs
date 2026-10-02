@@ -240,11 +240,8 @@ pub async fn store_outcome<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, me
 /// whether anything is sent; this only says where.
 #[tauri::command]
 pub async fn api_set_cloud_connection(state: State<'_, AppState>, url: String, token: String) -> Result<(), String> {
-    let url = url.trim().trim_end_matches('/').to_string();
-    if !(url.starts_with("https://") || url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1")) {
-        // Audio and the token go here: never over plain http except to this machine.
-        return Err("The service address must start with https://".to_string());
-    }
+    // Audio and the token go here: https, or http to this machine only (the host is parsed).
+    let url = crate::cloud_account::validate_service_url(&url)?;
     if token.trim().is_empty() {
         return Err("The token is empty".to_string());
     }
