@@ -84,6 +84,9 @@ private struct Entrance: ViewModifier {
             .offset(x: reduceMotion || shown || kind != .slideIn ? 0 : 24, y: reduceMotion || shown || kind != .rise ? 0 : 14)
             .onAppear {
                 withAnimation(reduceMotion ? Motion.reduced : (kind == .slideIn ? Motion.slideIn : Motion.fade)) { shown = true }
+                // Safety net: whatever happens to the animation (a transaction cancelled by a
+                // re-render, a view re-used mid-fade), the content must never stay invisible.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if !shown { shown = true } }
             }
     }
 }

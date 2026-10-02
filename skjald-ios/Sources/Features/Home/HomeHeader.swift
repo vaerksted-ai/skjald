@@ -13,13 +13,20 @@ struct HomeHeader: View {
 
     var body: some View {
         // px-7 (28), pb-2 (8), pt = safe-area top + 14.
-        ZStack(alignment: .top) {
-            // The fade runs a little past the header (-bottom-5) so the list has faded out by the
-            // time it is no longer covered; it sits under the status bar and under the controls.
-            ScrollEdgeFade(edge: .top)
-                .padding(.bottom, -20)
-                .ignoresSafeArea(edges: .top)
+        // The fade is the header's background, not a sibling: a gradient is greedy, so in a ZStack it
+        // stretched the header over the whole screen and washed the list out.
+        headerRow
+            .background(alignment: .top) {
+                // The fade runs a little past the header (-bottom-5) so the list has faded out by the
+                // time it is no longer covered; it sits under the status bar and under the controls.
+                ScrollEdgeFade(edge: .top)
+                    .padding(.bottom, -20)
+                    .ignoresSafeArea(edges: .top)
+            }
+    }
 
+    private var headerRow: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 10) {
                 if model.search != nil {
                     HomeSearchField(sessionCount: sessionCount)
