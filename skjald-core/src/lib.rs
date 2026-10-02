@@ -20,6 +20,7 @@ pub mod whisper;
 // module here (submodules are fine), so workstreams do not edit the same lines of this file.
 pub mod ask;
 pub mod engines;
+pub mod calendar;
 pub mod importing;
 pub mod llm;
 pub mod onboarding;

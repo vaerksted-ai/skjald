@@ -13,6 +13,7 @@ uniffi::setup_scaffolding!();
 // contract (SkjaldError, SkjaldCore, open_core, the home timeline); do not grow it per feature.
 mod ask;
 mod engines;
+mod calendar;
 pub mod events;
 mod home;
 mod importing;

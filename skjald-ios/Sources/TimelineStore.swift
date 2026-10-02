@@ -38,6 +38,8 @@ final class TimelineStore: ObservableObject {
             await SpeechEngine.attach(to: opened)
             EnginesBootstrap.apply(core: opened)
         }
+        // Google and Outlook calendars (Settings > Meetings, Home's Today list) use the same handle.
+        CalendarAccounts.coreProvider = { opened }
         // Import runs on the app's one core (so its events reach CoreEvents once), waits while a take is
         // recording, and reloads Home when it adds a session.
         ImportJobStore.coreProvider = { opened }

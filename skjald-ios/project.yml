@@ -119,6 +119,13 @@ targets:
           if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
             codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
           fi
+      # Calendars (Google, Outlook): the OAuth client ids are per deployment and never in git. This writes
+      # them into the built Info.plist from frontend/src-tauri/ios-secrets.env (the file the Tauri iOS build
+      # reads) or the build's environment, before code signing. See the script's header.
+      - name: Write calendar client ids
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/write-calendar-client-ids.sh"
 
   # The widget extension that draws the recording Live Activity (Lock Screen and Dynamic Island: pink
   # RECORDING, bars, timer, Stop) and the iOS 18 Record control. iOS 17+ because its Stop button is a
