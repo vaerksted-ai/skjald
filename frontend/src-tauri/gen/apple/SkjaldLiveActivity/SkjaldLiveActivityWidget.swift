@@ -51,7 +51,7 @@ struct SkjaldRecordingLiveActivity: Widget {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
           Circle().fill(context.state.paused ? dim : pink).frame(width: 8, height: 8)
-          Text(context.state.paused ? "PAUSED" : "RECORDING")
+          Text(context.state.stopping ? "STOPPING…" : context.state.paused ? "PAUSED" : "RECORDING")
             .font(.system(size: 12, weight: .regular, design: .monospaced))
             .tracking(1.2)
             .foregroundStyle(context.state.paused ? dim : pink)
@@ -73,7 +73,7 @@ struct SkjaldRecordingLiveActivity: Widget {
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           VStack(alignment: .leading, spacing: 0) {
-            Text(context.state.paused ? "Paused" : "Recording")
+            Text(context.state.stopping ? "Stopping…" : context.state.paused ? "Paused" : "Recording")
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(context.state.paused ? dim : pink)
             RecordingTimer(state: context.state)
               .font(.system(size: 28, weight: .regular, design: .monospaced))

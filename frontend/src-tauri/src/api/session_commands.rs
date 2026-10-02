@@ -259,13 +259,22 @@ pub async fn api_write_outcome<R: Runtime>(
         .ok_or_else(|| "No summary model is set up".to_string())?;
     // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
     // a Watch session finishing while away waits here until the app is in front.
+    // Not forever: the startup resume loop writes outcomes one after another, and a wait that never
+    // ends would hold back every one behind it. The outcome is left for the next time the app is
+    // in front.
     if cfg!(target_os = "ios") && config.provider == "builtin-ai" {
-        crate::foreground::wait_for_foreground_named(
-            &std::sync::atomic::AtomicBool::new(false),
-            None,
-            "Writing the outcome",
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(10 * 60),
+            crate::foreground::wait_for_foreground_named(
+                &std::sync::atomic::AtomicBool::new(false),
+                None,
+                "Writing the outcome",
+            ),
         )
         .await;
+        if waited.is_err() {
+            return Err("The outcome is written while Skjald is open on screen. Open the app to finish it.".to_string());
+        }
     }
     crate::summary::commands::api_process_transcript(
         app,

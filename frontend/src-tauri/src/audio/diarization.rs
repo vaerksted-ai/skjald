@@ -773,7 +773,7 @@ async fn run_offline_clustering(
 /// it (the audio is gone by then), and the voice is NOT matched against until someone names it.
 /// Samples of voices that are never named are purged (`purge_unnamed_samples`).
 /// How long a stored sample of a voice nobody named is kept (naming can still activate it).
-const UNNAMED_SAMPLE_DAYS: i64 = 30;
+pub(crate) const UNNAMED_SAMPLE_DAYS: i64 = 30;
 
 async fn persist_cluster_embedding_sample(
     pool: &SqlitePool,
