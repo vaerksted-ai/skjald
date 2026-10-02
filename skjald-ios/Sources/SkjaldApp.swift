@@ -18,6 +18,7 @@ struct SkjaldApp: App {
             AppShell()
                 .debugLaunch()
                 .opensSentFiles()
+                .watchHost()
                 .systemIntegration()
                 .lifecycleDuties()
                 .environmentObject(store)

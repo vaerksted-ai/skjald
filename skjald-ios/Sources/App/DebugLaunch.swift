@@ -9,6 +9,7 @@ import SwiftUI
 /// - `-skjaldRoute <route>`   push a screen after launch:
 ///       session:<id> | processing:<id> | recording | settings | settings:<page> | import | ask | ask:<id>
 ///       sheet:share:<id> | sheet:import | sheet:onboarding | sheet:consent | sheet:paywall
+/// - `-skjaldWatchPaired`    pretend a watch is paired (Settings > Apple Watch shows); route `watchcard` opens its participant card
 /// - `-skjaldCalendarSample`  show a Google and an Outlook account as connected, with sample events on Home
 /// - `-skjaldDelay <seconds>` wait before routing (default 1.0), for slower first loads
 extension View {
@@ -45,8 +46,15 @@ private struct DebugLaunchModifier: ViewModifier {
             try? CalendarDebugSample.seedConnections(databaseAt: store.databaseURL)
             CoreEvents.shared.onEvent(name: "calendar-changed", payloadJson: "{}")
         }
-        guard let route = value(after: "-skjaldRoute") else { return }
         let delay = Double(value(after: "-skjaldDelay") ?? "") ?? 1.0
+        if args.contains("-skjaldWatchPaired") {
+            try? await Task.sleep(nanoseconds: UInt64((delay + 0.5) * 1_000_000_000))
+            await MainActor.run {
+                WatchState.shared.status = WatchRules.Status(
+                    supported: true, paired: true, installed: true, reachable: true, queueCount: 2, queueBytes: 3_200_000)
+            }
+        }
+        guard let route = value(after: "-skjaldRoute") else { return }
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         await MainActor.run { open(route) }
     }
@@ -66,6 +74,7 @@ private struct DebugLaunchModifier: ViewModifier {
             router.push(.recording)
         case "settings": router.push(parts.count > 1 ? .settingsPage(parts[1]) : .settings)
         case "import": router.push(.importAudio)
+        case "watchcard": WatchState.shared.openCard("debug")
         case "ask": router.push(.ask(sessionId: parts.count > 1 ? parts[1] : nil))
         case "sheet":
             guard parts.count > 1 else { return }

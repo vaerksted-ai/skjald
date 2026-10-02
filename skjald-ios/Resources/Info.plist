@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Watch workstream: the Handoff activity the watch's "Open on iPhone" offers (Features/Watch). -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>skjald.vaerksted.ai.open-session</string>
+	</array>
 	<!-- Recording (recording workstream): keeps a take alive with the screen locked. Xcode merges
 	     this with the keys generated from the INFOPLIST_KEY_* build settings. -->
 	<key>UIBackgroundModes</key>

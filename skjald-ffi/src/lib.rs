@@ -24,6 +24,7 @@ mod recording;
 mod sessions;
 mod settings;
 mod sharing;
+mod watch;
 mod speech;
 
 pub use events::{EventListener, FfiHost};
