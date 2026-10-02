@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { listen } from '@tauri-apps/api/event';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
-import { toast } from 'sonner';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateContext';
@@ -185,7 +184,9 @@ export function useRecordingStop(
       setStatus(RecordingStatus.PROCESSING_TRANSCRIPTS, 'Waiting for transcription...');
       console.log('Waiting for transcription to complete...');
 
-      const MAX_WAIT_TIME = 60000; // 60 seconds maximum wait (increased for longer processing)
+      // The wait is a courtesy so late lines land in the saved transcript, not a requirement:
+      // whatever is not transcribed by then is picked up on the Processing screen.
+      const MAX_WAIT_TIME = 20000;
       const POLL_INTERVAL = 500; // Check every 500ms
       let elapsedTime = 0;
       let transcriptionComplete = false;
@@ -197,7 +198,9 @@ export function useRecordingStop(
       });
 
       // Poll for transcription status
-      while (elapsedTime < MAX_WAIT_TIME && !transcriptionComplete) {
+      // In the background the webview is frozen and the engine cannot run (iOS refuses GPU work),
+      // so there is nothing to wait for: save now, transcribe the rest when the app is open.
+      while (elapsedTime < MAX_WAIT_TIME && !transcriptionComplete && document.visibilityState !== 'hidden') {
         try {
           const status = await transcriptService.getTranscriptionStatus();
           console.log('Transcription status:', status);
@@ -272,14 +275,14 @@ export function useRecordingStop(
       // saving it anyway would add an empty duplicate meeting.
       const hasSomethingToSave =
         !!sessionStorage.getItem('last_recording_folder_path') || transcriptsRef.current.length > 0;
-      if (isCallApi && transcriptionComplete == true && !hasSomethingToSave) {
+      if (isCallApi && !hasSomethingToSave) {
         console.warn('Stop signal with nothing to save (already handled?) - not creating a meeting');
       }
 
       // Save to SQLite
       // NOTE: enabled to save COMPLETE transcripts after frontend receives all updates
       // This ensures user sees all transcripts streaming in before database save
-      if (isCallApi && transcriptionComplete == true && hasSomethingToSave) {
+      if (isCallApi && hasSomethingToSave) {
 
         setStatus(RecordingStatus.SAVING, 'Saving meeting to database...');
 
@@ -369,9 +372,6 @@ export function useRecordingStop(
             shouldDetectSummaryLanguage = !(await applyPinnedSummaryLanguageToMeeting(meetingId));
           } catch (error) {
             console.warn('Failed to apply pinned summary language preference for new meeting:', error);
-            toast.warning('Could not apply default summary language', {
-              description: 'The meeting was saved, but the default summary language was not applied.',
-            });
           }
 
           if (shouldDetectSummaryLanguage) {
@@ -382,9 +382,6 @@ export function useRecordingStop(
               );
             } catch (error) {
               console.warn('Failed to detect summary language for new meeting:', error);
-              toast.warning('Could not detect summary language', {
-                description: 'The meeting was saved, but Auto could not detect the summary language.',
-              });
             }
           }
 
@@ -482,12 +479,13 @@ export function useRecordingStop(
           }
 
         } catch (saveError) {
-          console.error('Failed to save meeting to database:', saveError);
-          setStatus(RecordingStatus.ERROR, saveError instanceof Error ? saveError.message : 'Unknown error');
-          toast.error('Failed to save meeting', {
-            description: saveError instanceof Error ? saveError.message : 'Unknown error'
-          });
-          throw saveError;
+          // Not shown to the person: the take is still in IndexedDB and on disk, and the
+          // recovery pass saves it the next time Home is open and goes on to Processing.
+          console.error('Failed to save meeting to database, left for recovery:', saveError);
+          setIsMeetingActive(false);
+          setIsRecordingDisabled(false);
+          setStatus(RecordingStatus.IDLE);
+          return;
         }
       } else {
         // No save needed, go back to IDLE
@@ -500,7 +498,7 @@ export function useRecordingStop(
       setIsRecordingDisabled(false);
     } catch (error) {
       console.error('Error in handleRecordingStop:', error);
-      setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Unknown error');
+      setStatus(RecordingStatus.IDLE);
       // isRecording already set to false at function start
       setIsRecordingDisabled(false);
     }

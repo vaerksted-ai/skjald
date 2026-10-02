@@ -295,6 +295,17 @@ Components live in `frontend/src/components/ios/`.
 session, recording or settings as the detail pane. `SidebarProvider` is the source of meetings
 and of `handleRecordingToggle`.
 
+- **Home stays mounted on iPhone.** `IosPageTransition` keeps Home's layer under whatever is pushed
+  over it (parallax and dim while covered, hidden once settled, follows the finger in an edge swipe),
+  so Back does not rebuild the recording page and the swipe has something to reveal. The catch: mount
+  effects of `app/page.tsx` no longer re-run on return. The one that mattered, `autoStartRecording` in
+  `useRecordingStart`, re-checks on `HOME_ACTIVATED_EVENT` (`lib/homeEvents.ts`), which the transition
+  fires when Home becomes current again. Anything else that must happen "on arriving at Home" listens
+  for that event instead of relying on mount.
+- **hviske (Danish ASR) is dev-only until licensed.** The weights are CC BY-NC 4.0 and the repo is
+  gated on Hugging Face; the app has no download for them and Models shows the Danish tier only when
+  the files are already on disk (`hviske_status`). Do not add a download, bundle them, or surface the
+  option in a shipped build without syv.ai's permission.
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
   provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
   `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
@@ -623,11 +634,11 @@ method is added at runtime and is **not verified on a device**). Rust commands: 
 `watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
 `frontend/scripts/test-watch-logic.sh`.
 
-**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
-compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Stop; there is no Mark any more;
+compact pill = three bars + timer). Start, Stop and the Shortcuts
 all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
 `UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
-`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`recording-session-event` kinds `start_requested`, `stop_requested`,
 `send_last_requested`, and the core keeps the start/send ones for a minute
 (`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
 App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,

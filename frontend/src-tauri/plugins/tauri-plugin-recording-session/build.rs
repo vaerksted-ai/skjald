@@ -5,6 +5,8 @@ const COMMANDS: &[&str] = &[
     "start_activity",
     "update_activity",
     "end_activity",
+    "begin_background_work",
+    "end_background_work",
     "reactivate_audio_session",
     "share_files",
     "generate",
@@ -16,6 +18,8 @@ const COMMANDS: &[&str] = &[
     "cloud_upload_cancel",
     "cloud_upload_take",
     "cloud_upload_list",
+    "haptic",
+    "keep_awake",
 ];
 
 fn main() {

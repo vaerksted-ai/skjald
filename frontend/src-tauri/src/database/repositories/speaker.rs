@@ -235,6 +235,67 @@ impl SpeakersRepository {
         Ok(rows_affected)
     }
 
+    /// Folds every other speaker named `name` that shares a meeting with
+    /// `keep_id` into `keep_id`: transcripts, line corrections and voice samples
+    /// move over and the emptied speaker is deleted. Naming two clusters of one
+    /// recording the same name means "this is the same person". Speakers with
+    /// the same name that never share a meeting are left alone (two real people
+    /// can be called Anna). Returns the number of speakers merged away.
+    pub async fn merge_same_named_in_shared_meetings(
+        pool: &SqlitePool,
+        keep_id: &str,
+        name: &str,
+    ) -> Result<usize, SqlxError> {
+        let duplicates: Vec<(String,)> = sqlx::query_as(
+            "SELECT DISTINCT s.id FROM speakers s
+             INNER JOIN transcripts t ON t.speaker_id = s.id
+             WHERE s.id != ? AND s.id != ? AND LOWER(TRIM(s.display_name)) = LOWER(TRIM(?))
+               AND t.meeting_id IN (SELECT meeting_id FROM transcripts WHERE speaker_id = ?)",
+        )
+        .bind(keep_id)
+        .bind(ME_SPEAKER_ID)
+        .bind(name)
+        .bind(keep_id)
+        .fetch_all(pool)
+        .await?;
+
+        let mut merged = 0;
+        for (dup_id,) in &duplicates {
+            let mut tx = pool.begin().await?;
+            sqlx::query("UPDATE transcripts SET speaker_id = ? WHERE speaker_id = ?")
+                .bind(keep_id)
+                .bind(dup_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE transcript_edits SET speaker_id = ? WHERE speaker_id = ?")
+                .bind(keep_id)
+                .bind(dup_id)
+                .execute(&mut *tx)
+                .await?;
+            // One sample per (speaker, meeting): keep the target's where both exist.
+            sqlx::query("UPDATE OR IGNORE speaker_embeddings SET speaker_id = ? WHERE speaker_id = ?")
+                .bind(keep_id)
+                .bind(dup_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM speaker_embeddings WHERE speaker_id = ?")
+                .bind(dup_id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM speakers WHERE id = ?")
+                .bind(dup_id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            merged += 1;
+        }
+
+        if merged > 0 {
+            Self::recompute_centroid(pool, keep_id).await?;
+        }
+        Ok(merged)
+    }
+
     /// Speakers with a cached voiceprint centroid -- the candidate pool for
     /// cross-meeting voice matching. Excludes the fixed "Me" pseudo-speaker even
     /// though it's never expected to have a voiceprint -- belt-and-suspenders so

@@ -349,6 +349,23 @@ pub fn extract_meeting_name_from_markdown(markdown: &str) -> Option<String> {
         .lines()
         .find(|line| line.starts_with("# "))
         .map(|line| line.trim_start_matches("# ").trim().to_string())
+        .filter(|name| !is_placeholder_title(name))
+}
+
+/// True when the engine was unsure of nearly every line of a transcript (at least 80% of
+/// three or more). A model asked to summarise that invents topics and to-dos from noise, so
+/// the write-up says so instead.
+pub fn transcript_too_garbled(total_lines: usize, low_confidence_lines: usize) -> bool {
+    total_lines >= 3 && low_confidence_lines * 5 >= total_lines * 4
+}
+
+/// The template's own slot ("<Add Title here>") or a bracketed stand-in ("[AI-Generated
+/// Title]"). A small model that cannot title the meeting hands the slot back unfilled, and that
+/// must not become the meeting's name.
+pub fn is_placeholder_title(title: &str) -> bool {
+    let t = title.trim();
+    let wrapped = (t.starts_with('<') && t.ends_with('>')) || (t.starts_with('[') && t.ends_with(']'));
+    wrapped || t.eq_ignore_ascii_case("add title here") || t.eq_ignore_ascii_case("untitled")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -643,6 +660,24 @@ async fn normalize_markdown_to_english(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mostly_unsure_transcripts_are_too_garbled_to_summarise() {
+        use super::transcript_too_garbled as garbled;
+        assert!(garbled(4, 4));
+        assert!(garbled(5, 4));
+        assert!(!garbled(5, 3));
+        assert!(!garbled(2, 2), "two lines is too little to judge");
+        assert!(!garbled(0, 0));
+    }
+
+    #[test]
+    fn placeholder_titles_are_not_meeting_names() {
+        use super::extract_meeting_name_from_markdown as name;
+        assert_eq!(name("# <Add Title here>\n\n## Notes"), None);
+        assert_eq!(name("# [AI-Generated Title]\nx"), None);
+        assert_eq!(name("# Budget review\nx"), Some("Budget review".to_string()));
+    }
+
     use super::*;
 
     #[test]

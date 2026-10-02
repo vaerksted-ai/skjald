@@ -18,7 +18,7 @@ use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 use super::audio_processing::create_meeting_folder;
-use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json, BatchEngine};
 use super::transcription::confidence::{score_key, ScoreMap};
 use super::constants::AUDIO_EXTENSIONS;
 use super::transcript_import::{is_transcript_extension, parse_transcript, TRANSCRIPT_EXTENSIONS};
@@ -465,7 +465,7 @@ pub async fn start_import<R: Runtime>(
     // Reset cancellation flag
     IMPORT_CANCELLED.store(false, Ordering::SeqCst);
 
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
     let result = run_import(
         app.clone(),
         source_path,
@@ -479,7 +479,7 @@ pub async fn start_import<R: Runtime>(
     .await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    super::common::unload_engine_after_batch(batch_engine).await;
 
     // Guard will automatically clear flag on drop
     // No need for manual: IMPORT_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -519,7 +519,7 @@ async fn transcribe_locally<R: Runtime>(
     meeting_folder: &Path,
     language: Option<String>,
     model: Option<String>,
-    use_parakeet: bool,
+    batch_engine: BatchEngine,
 ) -> Result<(Vec<(String, f64, f64)>, ScoreMap, f64)> {
     let app = app.clone();
     let dest_path = dest_path.to_path_buf();
@@ -661,13 +661,18 @@ async fn transcribe_locally<R: Runtime>(
     emit_progress(&app, "transcribing", 30, "Loading transcription engine...");
 
     // Initialize the appropriate engine
-    let whisper_engine = if !use_parakeet && total_segments > 0 {
+    let whisper_engine = if batch_engine == BatchEngine::Whisper && total_segments > 0 {
         Some(get_or_init_whisper(&app, model.as_deref()).await?)
     } else {
         None
     };
-    let parakeet_engine = if use_parakeet && total_segments > 0 {
+    let parakeet_engine = if batch_engine == BatchEngine::Parakeet && total_segments > 0 {
         Some(get_or_init_parakeet(&app, model.as_deref()).await?)
+    } else {
+        None
+    };
+    let hviske_engine = if batch_engine == BatchEngine::Hviske && total_segments > 0 {
+        Some(crate::hviske_engine::engine_for_batch(&app, model.as_deref()).await?)
     } else {
         None
     };
@@ -734,7 +739,15 @@ async fn transcribe_locally<R: Runtime>(
         }
 
         // Transcribe
-        let (text, line_confidence) = if use_parakeet {
+        let (text, line_confidence) = if batch_engine == BatchEngine::Hviske {
+            // Danish only: the language argument cannot change that. No confidence scores.
+            let engine = hviske_engine.as_ref().unwrap();
+            let text = engine
+                .transcribe(segment.samples.clone(), "da")
+                .await
+                .map_err(|e| anyhow!("hviske transcription failed on segment {}: {}", i, e))?;
+            (text, None)
+        } else if batch_engine == BatchEngine::Parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             engine
                 .transcribe_audio_scored(segment.samples.clone())
@@ -816,6 +829,7 @@ async fn run_import<R: Runtime>(
     created_at: Option<chrono::DateTime<chrono::Utc>>,
     origin: Option<ImportOrigin>,
 ) -> Result<ImportResult> {
+    let _awake = crate::recording_session::KeepAwake::new(&app);
     let source = PathBuf::from(&source_path);
 
     // Validate source file
@@ -837,7 +851,7 @@ async fn run_import<R: Runtime>(
     );
 
     // Determine which provider to use (default to whisper)
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
 
     emit_progress(&app, "copying", 5, "Creating meeting folder...");
 
@@ -913,7 +927,7 @@ async fn run_import<R: Runtime>(
             cloud_outcome = Some(out.outcome);
             (out.lines, ScoreMap::new(), out.duration_seconds)
         }
-        None => transcribe_locally(&app, &dest_path, &meeting_folder, language, model, use_parakeet).await?,
+        None => transcribe_locally(&app, &dest_path, &meeting_folder, language, model, batch_engine).await?,
     };
 
     emit_progress(&app, "saving", 85, "Creating meeting...");

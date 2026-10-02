@@ -15,6 +15,9 @@ struct SkjaldRecordingAttributes: ActivityAttributes {
     /// Recording start less paused time, so a system timer from here shows active time.
     var timerStart: Date
     var elapsedSeconds: Double
+    /// Ticks once a second while recording; the widget scrolls the waveform by it, since a
+    /// Live Activity cannot run its own animation.
+    var phase: Int = 0
   }
 
   /// The session title, for the expanded Dynamic Island.
@@ -68,18 +71,6 @@ enum SkjaldSystemAction {
     let pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
     UserDefaults.standard.removeObject(forKey: pendingKey)
     return pending
-  }
-}
-
-/// Mark on the Lock Screen and Dynamic Island: a moment to come back to, at the current time.
-@available(iOS 17.0, *)
-struct MarkRecordingIntent: LiveActivityIntent {
-  static var title: LocalizedStringResource = "Add a mark"
-  static var openAppWhenRun: Bool = false
-
-  func perform() async throws -> some IntentResult {
-    SkjaldSystemAction.request("mark_requested")
-    return .result()
   }
 }
 

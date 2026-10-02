@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`recording-session:allow-begin-background-work`
+
+</td>
+<td>
+
+Enables the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-begin-background-work`
+
+</td>
+<td>
+
+Denies the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-cancel-generate`
 
 </td>
@@ -62,25 +88,12 @@ Denies the end_activity command without any pre-configured scope.
 <tr>
 <td>
 
-`recording-session:allow-cloud-upload-cancel`
+`recording-session:allow-end-background-work`
 
 </td>
 <td>
 
-Enables the cloud_upload_cancel command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:deny-cloud-upload-cancel`
-
-</td>
-<td>
-
-Denies the cloud_upload_cancel command without any pre-configured scope.
+Enables the end_background_work command without any pre-configured scope.
 
 </td>
 </tr>
@@ -88,103 +101,12 @@ Denies the cloud_upload_cancel command without any pre-configured scope.
 <tr>
 <td>
 
-`recording-session:allow-cloud-upload-list`
+`recording-session:deny-end-background-work`
 
 </td>
 <td>
 
-Enables the cloud_upload_list command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:deny-cloud-upload-list`
-
-</td>
-<td>
-
-Denies the cloud_upload_list command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:allow-cloud-upload-start`
-
-</td>
-<td>
-
-Enables the cloud_upload_start command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:deny-cloud-upload-start`
-
-</td>
-<td>
-
-Denies the cloud_upload_start command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:allow-cloud-upload-take`
-
-</td>
-<td>
-
-Enables the cloud_upload_take command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:deny-cloud-upload-take`
-
-</td>
-<td>
-
-Denies the cloud_upload_take command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:allow-cloud-upload-wait`
-
-</td>
-<td>
-
-Enables the cloud_upload_wait command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`recording-session:deny-cloud-upload-wait`
-
-</td>
-<td>
-
-Denies the cloud_upload_wait command without any pre-configured scope.
+Denies the end_background_work command without any pre-configured scope.
 
 </td>
 </tr>
@@ -211,6 +133,32 @@ Enables the generate command without any pre-configured scope.
 <td>
 
 Denies the generate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-haptic`
+
+</td>
+<td>
+
+Enables the haptic command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-haptic`
+
+</td>
+<td>
+
+Denies the haptic command without any pre-configured scope.
 
 </td>
 </tr>

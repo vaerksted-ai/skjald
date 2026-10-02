@@ -7,7 +7,7 @@
 
 use super::events;
 use super::partial::{self, dedupe_appended, Line};
-use crate::audio::common::{create_scored_transcript_segments, unload_engine_after_batch, write_transcripts_json};
+use crate::audio::common::{create_scored_transcript_segments, unload_engine_after_batch, write_transcripts_json, BatchEngine};
 use crate::audio::transcription::confidence::{score_key, ScoreMap};
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::retranscription::{
@@ -31,6 +31,17 @@ const TAIL_LOOKBACK_SECONDS: f64 = 10.0;
 pub enum LocalEngine {
     Whisper,
     Parakeet,
+    Hviske,
+}
+
+impl From<LocalEngine> for BatchEngine {
+    fn from(engine: LocalEngine) -> Self {
+        match engine {
+            LocalEngine::Whisper => BatchEngine::Whisper,
+            LocalEngine::Parakeet => BatchEngine::Parakeet,
+            LocalEngine::Hviske => BatchEngine::Hviske,
+        }
+    }
 }
 
 /// `None` provider (no settings saved yet) means the default, Whisper. Cloud
@@ -39,8 +50,9 @@ pub fn engine_for_provider(provider: Option<&str>) -> Result<LocalEngine, String
     match provider {
         None | Some("localWhisper") | Some("whisper") => Ok(LocalEngine::Whisper),
         Some("parakeet") => Ok(LocalEngine::Parakeet),
+        Some("hviske") => Ok(LocalEngine::Hviske),
         Some(_) => Err(
-            "Transcribing the rest needs a transcription model on this device. Choose Whisper or Parakeet in Settings."
+            "Transcribing the rest needs a transcription model on this device. Choose Whisper, Parakeet or the Danish model in Settings."
                 .to_string(),
         ),
     }
@@ -256,7 +268,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, job: Run) -> Result<usize> {
                 &segments,
                 job.language.clone(),
                 model,
-                job.engine == LocalEngine::Parakeet,
+                job.engine.into(),
             )
             .await?;
             let offset_ms = resume_seconds * 1000.0;
@@ -308,6 +320,7 @@ pub async fn api_transcribe_rest<R: Runtime>(
     meeting_id: String,
     language: Option<String>,
 ) -> Result<(), String> {
+    let _awake = crate::recording_session::KeepAwake::new(&app);
     let pool = state.db_manager.pool();
     let coverage = partial::load_coverage(pool, &meeting_id).await?;
     let folder = coverage
@@ -347,7 +360,7 @@ pub async fn api_transcribe_rest<R: Runtime>(
     tauri::async_runtime::spawn(async move {
         let _guard = guard;
         let result = run(&app, job).await;
-        unload_engine_after_batch(engine == LocalEngine::Parakeet).await;
+        unload_engine_after_batch(engine.into()).await;
         match result {
             Ok(lines) => {
                 let _ = app.emit(
@@ -383,6 +396,7 @@ mod tests {
         assert_eq!(engine_for_provider(None), Ok(LocalEngine::Whisper));
         assert_eq!(engine_for_provider(Some("localWhisper")), Ok(LocalEngine::Whisper));
         assert_eq!(engine_for_provider(Some("parakeet")), Ok(LocalEngine::Parakeet));
+        assert_eq!(engine_for_provider(Some("hviske")), Ok(LocalEngine::Hviske));
         assert!(engine_for_provider(Some("deepgram")).is_err());
     }
 

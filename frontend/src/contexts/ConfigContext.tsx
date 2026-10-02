@@ -6,6 +6,7 @@ import type { SelectedDevices } from '@/lib/audioDevices';
 import { configService, ModelConfig } from '@/services/configService';
 import { invoke } from '@tauri-apps/api/core';
 import Analytics from '@/lib/analytics';
+import { deviceKindNow } from '@/hooks/usePlatform';
 
 export interface OllamaModel {
   name: string;
@@ -178,6 +179,9 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
 
   // Load Ollama models (uses saved endpoint, re-runs when endpoint changes after config load)
   useEffect(() => {
+    // iPhone and iPad have no model pickers and no local Ollama to ask; the call can only fail slowly.
+    const kind = deviceKindNow();
+    if (kind === 'iphone' || kind === 'ipad') return;
     const loadModels = async () => {
       try {
         const endpoint = modelConfig.ollamaEndpoint || null;

@@ -22,7 +22,8 @@ const MODEL_SETTINGS_ROUTE = '/settings/models';
 function HomeScroll({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-7 pb-[170px]"
+      data-scroll-keep
+      className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-7 pb-[170px]"
       style={{ paddingTop: 'var(--ios-header-h, 150px)' }}
     >
       {children}

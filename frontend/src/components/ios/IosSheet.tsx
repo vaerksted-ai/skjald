@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import { DIALOG_CARD, usePresentation } from './presentation';
 
 /** `sheetUp` 320 ms cubic-bezier(.2,.8,.2,1); scrim `fade` 200 ms (design handoff). */
@@ -26,6 +26,7 @@ interface IosSheetProps {
  */
 export function IosSheet({ open, onClose, label, width = 460, children }: IosSheetProps) {
   const presentation = usePresentation();
+  const dragControls = useDragControls();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -94,6 +95,12 @@ export function IosSheet({ open, onClose, label, width = 460, children }: IosShe
             exit={{ y: '100%' }}
             transition={{ duration: 0.32, ease: SHEET_EASE }}
             drag="y"
+            // A drag that starts in a scroller (`data-sheet-scroll`) is a scroll, not a dismiss.
+            dragListener={false}
+            dragControls={dragControls}
+            onPointerDown={(e) => {
+              if (!(e.target as HTMLElement).closest('[data-sheet-scroll]')) dragControls.start(e);
+            }}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, info) => {
