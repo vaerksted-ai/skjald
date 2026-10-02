@@ -108,6 +108,15 @@ fn next_summary_start(now: DateTime<Utc>) -> DateTime<Utc> {
     next
 }
 
+/// Whether a finished write-up renames the meeting to the model's generated title. On by default (the
+/// desktop app's long-standing behaviour); the native app turns it off: a person's own title, or the
+/// default "Meeting - <date>", must not change after processing.
+static RENAME_MEETING_FROM_OUTCOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_rename_meeting_from_outcome(enabled: bool) {
+    RENAME_MEETING_FROM_OUTCOME.store(enabled, std::sync::atomic::Ordering::SeqCst);
+}
+
 struct MeetingFolder {
     folder_path: Option<String>,
 }
@@ -720,9 +729,9 @@ impl SummaryService {
                 .await
                 {
                     Ok(true) => {
-                        if let Some(name) =
-                            extract_meeting_name_from_markdown(&generated.final_markdown)
-                                .filter(|name| !name.is_empty())
+                        if let Some(name) = extract_meeting_name_from_markdown(&generated.final_markdown)
+                            .filter(|name| !name.is_empty())
+                            .filter(|_| RENAME_MEETING_FROM_OUTCOME.load(std::sync::atomic::Ordering::SeqCst))
                         {
                             if let Err(error) =
                                 update_meeting_name(&pool, &meeting_id, &name)
