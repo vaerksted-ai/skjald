@@ -160,7 +160,7 @@ struct ImportScreen: View {
                 .accessibilityLabel("Title")
                 .padding(.horizontal, 16)
                 .frame(height: 50)
-                .background(glass(radius: 14))
+                .glass(radius: 14)
                 .padding(.top, 26)
 
             HStack(spacing: 12) {
@@ -175,7 +175,7 @@ struct ImportScreen: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(glass(radius: 14))
+                .glass(radius: 14)
             }
             .padding(.top, 12)
 
@@ -283,13 +283,6 @@ struct ImportScreen: View {
             .lineSpacing(3.5)
             .foregroundStyle(Theme.muted)
             .padding(.top, 10)
-    }
-
-    /// `.glass` with a radius override: the fill, a 0.5 border and the top sheen.
-    private func glass(radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(Theme.glass)
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 
     private struct PressScale: ButtonStyle {

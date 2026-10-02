@@ -21,7 +21,8 @@ struct HomeScreen: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { RouteDestination(route: $0) }
         }
-        .sheet(item: $router.presentedSheet) { SheetContent(sheet: $0) }
+        .sheetsExceptShare($router.presentedSheet)
+        .sharePopoverHost()
         .environmentObject(model)
         .task {
             model.start { query in try await store.searchMoments(query) }
