@@ -29,22 +29,26 @@ ln -s "$SOURCE_MODELS/ggml-$MODEL.bin" "$APPDATA/models/ggml-$MODEL.bin"
 say -v Samantha -o "$CLIPS/clip.aiff" "The quarterly budget review is scheduled for Thursday at ten thirty. Please send the revised numbers to Maria before the meeting."
 afconvert -f WAVE -d LEI16@16000 -c 1 "$CLIPS/clip.aiff" "$CLIPS/clip16k.wav"
 afconvert -f m4af -d aac -b 64000 "$CLIPS/clip.aiff" "$CLIPS/clip.m4a"
-# The same sentence twice with 12 s between: a recording longer than its first half's transcript.
+say -v Samantha -o "$CLIPS/clip2.aiff" "Next, Daniel will present the hiring plan for the engineering team on Friday."
+afconvert -f WAVE -d LEI16@16000 -c 1 "$CLIPS/clip2.aiff" "$CLIPS/clip2_16k.wav"
+# One sentence, 12 s of quiet, another sentence: a recording longer than its first half's transcript.
+# (A different sentence: "transcribe the rest" drops a line that repeats one at the edge of what is covered.)
 python3 - "$CLIPS" <<'PY'
 import sys, wave
 d = sys.argv[1]
-src = wave.open(f"{d}/clip16k.wav")
-frames = src.readframes(src.getnframes())
+first = wave.open(f"{d}/clip16k.wav")
+second = wave.open(f"{d}/clip2_16k.wav")
 out = wave.open(f"{d}/long16k.wav", "wb")
 out.setnchannels(1); out.setsampwidth(2); out.setframerate(16000)
-out.writeframes(frames + b"\0\0" * 16000 * 12 + frames)
+out.writeframes(first.readframes(first.getnframes()) + b"\0\0" * 16000 * 12 + second.readframes(second.getnframes()))
 out.close()
 PY
 
 if [ -n "$FEATURES" ]; then FF=(--features "$FEATURES"); else FF=(); fi
 cargo build -p skjald-ffi --release ${FF[@]+"${FF[@]}"}
 LIB="$TARGET_DIR/release/libskjald_ffi.dylib"
-cargo run -q -p skjald-ffi --bin uniffi-bindgen --release -- generate --library "$LIB" --language swift --out-dir "$WORK/gen"
+# Same features as the build above, or cargo relinks the dylib without the engine.
+cargo run -q -p skjald-ffi --release ${FF[@]+"${FF[@]}"} --bin uniffi-bindgen -- generate --library "$LIB" --language swift --out-dir "$WORK/gen"
 cp "$WORK/gen/skjald_ffiFFI.modulemap" "$WORK/gen/module.modulemap"
 
 swiftc -O -swift-version 5 -I "$WORK/gen" -L "$TARGET_DIR/release" -lskjald_ffi \

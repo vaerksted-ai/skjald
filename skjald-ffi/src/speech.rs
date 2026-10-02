@@ -186,7 +186,8 @@ mod enabled {
                 elapsed_seconds: elapsed,
                 realtime_factor: if elapsed > 0.0 { duration / elapsed } else { 0.0 },
                 model: service.engine().loaded_path().unwrap_or_default(),
-                backend: Backend::compiled().as_str().to_string(),
+                // What it actually ran on: the build may have Metal and the machine not.
+                backend: if service.engine().tuning().use_gpu { Backend::compiled().as_str() } else { "CPU" }.to_string(),
             })
         })
         .await
