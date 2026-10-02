@@ -1,0 +1,6 @@
+allowBuilds:
+  '@embedded-postgres/darwin-x64': true
+  # The CI runner and Docker build are Linux: their postinstall links the bundled Postgres libraries.
+  '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/linux-arm64': true
+  esbuild: true

@@ -1,0 +1,113 @@
+import { readFile } from "node:fs/promises";
+import type { Config } from "./config.js";
+import { normalizeLanguage } from "./languages.js";
+import { Routes, type ResolvedRoute } from "./routes.js";
+import type { ResultLine } from "./types.js";
+import { recordUpstream } from "./metrics.js";
+
+const opOf = (path: string) => (path.includes("transcriptions") ? "transcribe" : "chat");
+const upstreamHost = (baseUrl: string) => {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return "unknown";
+  }
+};
+
+export interface TranscribeResult {
+  lines: ResultLine[]; // times relative to the chunk
+  costUsd: number;
+  /** ISO 639-1 as the provider detected it, when it said. */
+  language: string | null;
+}
+
+/** What the OpenAI-compatible transcription endpoint returns for verbose_json. */
+interface VerboseJson {
+  text?: string;
+  language?: string;
+  duration?: number;
+  segments?: Array<{ start: number; end: number; text: string }>;
+  usage?: { cost?: number; seconds?: number };
+}
+
+export function linesFromResponse(body: VerboseJson, chunkSeconds: number): ResultLine[] {
+  if (body.segments?.length) {
+    return body.segments
+      .filter((s) => s.text.trim())
+      .map((s) => ({ start: s.start, end: s.end, speaker: null, text: s.text.trim() }));
+  }
+  // Models with no timestamps (hviske) or text-only providers: one line spanning the chunk.
+  // Timing is coarse but honest, and chunk joins are still de-duplicated by words.
+  const text = (body.text ?? "").trim();
+  return text ? [{ start: 0, end: body.duration ?? chunkSeconds, speaker: null, text }] : [];
+}
+
+export class OpenRouter {
+  readonly routes: Routes;
+
+  constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private env: NodeJS.ProcessEnv = process.env) {
+    this.routes = new Routes(cfg, env);
+  }
+
+  /** `chunkSeconds` is this chunk's real length: the last one is shorter than the rest. */
+  async transcribe(route: ResolvedRoute, file: string, chunkSeconds: number, language: string | null, vocabulary: string[]): Promise<TranscribeResult> {
+    const { baseUrl, key } =
+      route.provider === "openrouter"
+        ? { baseUrl: this.cfg.OPENROUTER_BASE_URL, key: this.cfg.OPENROUTER_API_KEY }
+        : { baseUrl: route.baseUrl!, key: route.apiKeyEnv ? this.env[route.apiKeyEnv]! : "" };
+    const form = new FormData();
+    form.set("file", new Blob([await readFile(file)], { type: "audio/mpeg" }), "chunk.mp3");
+    form.set("model", route.model);
+    form.set("response_format", "verbose_json");
+    if (language) form.set("language", language);
+    if (vocabulary.length) form.set("prompt", vocabulary.join(", ").slice(0, 600));
+    const body = await this.post<VerboseJson>(baseUrl, key, "/audio/transcriptions", form);
+    const cost = body.usage?.cost ?? ((route.costPerHourUsd ?? 0) * chunkSeconds) / 3600;
+    return { lines: linesFromResponse(body, chunkSeconds), costUsd: cost, language: normalizeLanguage(body.language) };
+  }
+
+  async chat(system: string, user: string, model?: string): Promise<{ text: string; costUsd: number }> {
+    const body = await this.post<{ choices: Array<{ message: { content: string } }>; usage?: { cost?: number } }>(
+      this.cfg.OPENROUTER_BASE_URL,
+      this.cfg.OPENROUTER_API_KEY,
+      "/chat/completions",
+      JSON.stringify({
+        model: model ?? this.cfg.OUTCOME_MODEL,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      }),
+      { "Content-Type": "application/json" },
+    );
+    return { text: body.choices[0]?.message.content ?? "", costUsd: body.usage?.cost ?? 0 };
+  }
+
+  /** Retries 429 and 5xx twice with backoff; the upstream is a shared gateway. */
+  private async post<T>(baseUrl: string, key: string, path: string, body: BodyInit, headers: Record<string, string> = {}): Promise<T> {
+    let lastError = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const t0 = process.hrtime.bigint();
+      const seconds = () => Number(process.hrtime.bigint() - t0) / 1e9;
+      let res: Response;
+      try {
+        res = await this.fetchImpl(baseUrl.replace(/\/$/, "") + path, {
+          method: "POST",
+          headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...headers },
+          body,
+          signal: AbortSignal.timeout(90_000),
+        });
+      } catch (e) {
+        recordUpstream(upstreamHost(baseUrl), opOf(path), (e as Error).name === "TimeoutError" ? "timeout" : "network_error", seconds());
+        throw e;
+      }
+      recordUpstream(upstreamHost(baseUrl), opOf(path), res.status, seconds());
+      if (res.ok) return (await res.json()) as T;
+      lastError = `${res.status} ${(await res.text()).slice(0, 300)}`;
+      if (res.status !== 429 && res.status < 500) break;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+    }
+    throw new Error(`${path}: ${lastError}`);
+  }
+}
