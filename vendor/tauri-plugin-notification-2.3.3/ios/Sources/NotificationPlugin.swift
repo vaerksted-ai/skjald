@@ -73,6 +73,8 @@ struct Notification: Decodable {
   var group: String?
   var actionTypeId: String?
   var summary: String?
+  // LOCAL PATCH (Skjald): line under the title.
+  var subtitle: String?
   var silent: Bool?
 }
 

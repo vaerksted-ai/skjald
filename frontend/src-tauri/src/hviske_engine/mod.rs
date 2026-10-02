@@ -53,11 +53,18 @@ static TRACE_FILE: OnceLock<PathBuf> = OnceLock::new();
 
 /// Appends a timestamped line to `<app data>/models/hviske/trace.log` (and the normal log). iOS
 /// gives no easy way to read the app's log, so this file can be pulled from the container.
+/// Timings and sizes only: this file sits outside the data the wipe and erasure tools cover, so
+/// it must never hold what was said.
 pub fn trace<R: tauri::Runtime>(app: &tauri::AppHandle<R>, message: &str) {
     use std::io::Write;
     log::info!("hviske: {message}");
     let Some(dir) = models_dir(app) else { return };
-    let path = TRACE_FILE.get_or_init(|| dir.join("hviske").join("trace.log"));
+    let path = TRACE_FILE.get_or_init(|| {
+        let path = dir.join("hviske").join("trace.log");
+        // Earlier builds wrote the transcribed text into this file; never keep it.
+        let _ = std::fs::remove_file(&path);
+        path
+    });
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -471,6 +478,9 @@ pub async fn engine_for_batch<R: tauri::Runtime>(app: &tauri::AppHandle<R>, mode
 pub struct HviskeEngine {
     model: Arc<Mutex<Option<HviskeModel>>>,
     name: Mutex<Option<String>>,
+    /// Held while a model loads, so a recording and a batch job asking at once load it once
+    /// (two copies are ~1.4 GB, more than a 4 GB iPhone allows).
+    load_lock: Mutex<()>,
     /// Bumped on every use; an idle-unload task gives up when it is no longer the latest.
     uses: AtomicU64,
 }
@@ -483,7 +493,7 @@ static ENGINE: OnceLock<Arc<HviskeEngine>> = OnceLock::new();
 impl HviskeEngine {
     pub fn shared() -> Arc<HviskeEngine> {
         ENGINE
-            .get_or_init(|| Arc::new(HviskeEngine { model: Arc::new(Mutex::new(None)), name: Mutex::new(None), uses: AtomicU64::new(0) }))
+            .get_or_init(|| Arc::new(HviskeEngine { model: Arc::new(Mutex::new(None)), name: Mutex::new(None), load_lock: Mutex::new(()), uses: AtomicU64::new(0) }))
             .clone()
     }
 
@@ -498,6 +508,7 @@ impl HviskeEngine {
     /// Loads `name` from `<models_dir>/hviske/<name>` unless it is already loaded.
     pub fn ensure_loaded(&self, models_dir: &Path, name: &str) -> Result<()> {
         self.touch();
+        let _loading = self.load_lock.lock().unwrap_or_else(|p| p.into_inner());
         if self.is_model_loaded() && self.current_model().as_deref() == Some(name) {
             return Ok(());
         }
@@ -539,7 +550,9 @@ impl HviskeEngine {
                 if crate::audio::recording_commands::is_recording().await {
                     continue;
                 }
-                engine.unload();
+                // `unload` waits for a decode in progress: keep that off the async worker.
+                let unloading = engine.clone();
+                let _ = tokio::task::spawn_blocking(move || unloading.unload()).await;
                 return;
             }
         });
@@ -557,7 +570,7 @@ impl HviskeEngine {
             let seconds = audio.len() as f32 / SAMPLE_RATE as f32;
             let result = model.transcribe(&audio, &language);
             match &result {
-                Ok(text) => trace_plain(&format!("{:.1}s audio -> {:.2}s: '{}'", seconds, started.elapsed().as_secs_f32(), text)),
+                Ok(text) => trace_plain(&format!("{:.1}s audio -> {:.2}s: {} chars", seconds, started.elapsed().as_secs_f32(), text.chars().count())),
                 Err(e) => trace_plain(&format!("{:.1}s audio failed: {e:#}", seconds)),
             }
             result

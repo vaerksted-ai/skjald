@@ -45,7 +45,7 @@ pub(crate) async fn unload_engine_after_batch(engine: BatchEngine) {
     }
 
     if engine == BatchEngine::Hviske {
-        crate::hviske_engine::HviskeEngine::shared().unload();
+        let _ = tokio::task::spawn_blocking(|| crate::hviske_engine::HviskeEngine::shared().unload()).await;
     } else if engine == BatchEngine::Parakeet {
         use crate::parakeet_engine::commands::PARAKEET_ENGINE;
         let engine = {

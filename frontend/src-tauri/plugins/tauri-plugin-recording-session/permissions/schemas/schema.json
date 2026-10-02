@@ -361,6 +361,12 @@
           "markdownDescription": "Enables the haptic command without any pre-configured scope."
         },
         {
+          "description": "Enables the keep_awake command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-keep-awake",
+          "markdownDescription": "Enables the keep_awake command without any pre-configured scope."
+        },
+        {
           "description": "Enables the next_event command without any pre-configured scope.",
           "type": "string",
           "const": "allow-next-event",
@@ -467,6 +473,12 @@
           "type": "string",
           "const": "deny-haptic",
           "markdownDescription": "Denies the haptic command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the keep_awake command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-keep-awake",
+          "markdownDescription": "Denies the keep_awake command without any pre-configured scope."
         },
         {
           "description": "Denies the next_event command without any pre-configured scope.",

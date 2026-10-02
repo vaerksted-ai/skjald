@@ -18,6 +18,10 @@ struct SkjaldRecordingAttributes: ActivityAttributes {
     /// Ticks once a second while recording; the widget scrolls the waveform by it, since a
     /// Live Activity cannot run its own animation.
     var phase: Int = 0
+    /// Stop was pressed and the take is being saved. The activity stays up saying so until the
+    /// core ends it: dismissing it at once left a recording with no sign on screen when the
+    /// stop was slow or failed.
+    var stopping: Bool = false
   }
 
   /// The session title, for the expanded Dynamic Island.
@@ -34,12 +38,14 @@ struct StopRecordingIntent: LiveActivityIntent {
   static var openAppWhenRun: Bool = false
 
   func perform() async throws -> some IntentResult {
-    // Ask for the stop first, then dismiss the activity right away: the real stop (flushing
-    // and encoding the take) takes a moment, and until the activity went away the button
-    // looked like it had done nothing. The core ends it again afterwards, which is harmless.
+    // Ask for the stop first, then show "Stopping" on the activity right away: the real stop
+    // (flushing and encoding the take) takes a moment, and until something changed the button
+    // looked like it had done nothing. The core ends the activity once the take is stopped.
     NotificationCenter.default.post(name: Notification.Name("skjald.liveActivity.stopRequested"), object: nil)
     for activity in Activity<SkjaldRecordingAttributes>.activities {
-      await activity.end(nil, dismissalPolicy: .immediate)
+      var state = activity.content.state
+      state.stopping = true
+      await activity.update(ActivityContent(state: state, staleDate: nil))
     }
     return .result()
   }
