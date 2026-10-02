@@ -62,6 +62,136 @@ Denies the cancel_generate command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-cloud-upload-cancel`
+
+</td>
+<td>
+
+Enables the cloud_upload_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-upload-cancel`
+
+</td>
+<td>
+
+Denies the cloud_upload_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-upload-list`
+
+</td>
+<td>
+
+Enables the cloud_upload_list command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-upload-list`
+
+</td>
+<td>
+
+Denies the cloud_upload_list command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-upload-start`
+
+</td>
+<td>
+
+Enables the cloud_upload_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-upload-start`
+
+</td>
+<td>
+
+Denies the cloud_upload_start command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-upload-take`
+
+</td>
+<td>
+
+Enables the cloud_upload_take command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-upload-take`
+
+</td>
+<td>
+
+Denies the cloud_upload_take command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-upload-wait`
+
+</td>
+<td>
+
+Enables the cloud_upload_wait command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-upload-wait`
+
+</td>
+<td>
+
+Denies the cloud_upload_wait command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-end-activity`
 
 </td>
