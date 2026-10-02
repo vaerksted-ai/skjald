@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { IosSpeakersScreen } from '@/components/ios/settings/IosSpeakersScreen';
+import { useConfig } from '@/contexts/ConfigContext';
 import { useRecentLanguages } from '@/hooks/useRecentLanguages';
+import { MEETING_LANGUAGES } from '@/lib/meetingLanguage';
 import { LANGUAGE_OPTIONS } from '@/lib/summary-languages';
 import { vocabularyService, type DictionaryEntry } from '@/services/vocabularyService';
 import { OptionDialog } from '../OptionDialog';
@@ -24,15 +26,18 @@ const CHIP =
   'press glass relative px-3.5 py-2 text-[14px] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
- * Settings > Language (prototype `lang`): the language the outcome is written in, and the
- * words it should know.
+ * Settings > Language (prototype `lang`): the language spoken in meetings, the language the
+ * outcome is written in, and the words it should know.
  *
- * Transcription language is not a choice: Skjald hears the language on its own, including
- * switches mid-meeting. If an older build left a default language set, it is put back to
- * Auto here, since there is no longer a picker to change it.
+ * "Spoken in" is the transcription language every recording starts with (`primaryLanguage`,
+ * synced to the core by `setSelectedLanguage`); the recording screen's menu still overrides it
+ * for one meeting. Auto decides per chunk, which on a small on-device model turns a short
+ * Danish line into Icelandic or Japanese, so a person who mostly speaks one language should
+ * pin it. (The dictation default reset below is a separate preference.)
  */
 export function LanguagePage() {
   const { pinned, setPinned } = useRecentLanguages();
+  const { selectedLanguage, setSelectedLanguage } = useConfig();
   const [pickingOther, setPickingOther] = useState(false);
   const [terms, setTerms] = useState<DictionaryEntry[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -122,11 +127,26 @@ export function LanguagePage() {
 
   return (
     <>
-      <SettingsIntro>
-        Skjald hears the language on its own, including switches mid-meeting. Pick what the outcome is written in.
-      </SettingsIntro>
+      <SettingsIntro>Pick the language you speak in meetings and the one the outcome is written in.</SettingsIntro>
 
-      <SettingsCard title="Outcome written in">
+      <SettingsCard title="Spoken in">
+        <RadioListRows
+          label="Spoken in"
+          options={MEETING_LANGUAGES.map((option) => ({
+            value: option.id,
+            label: option.label,
+            description: option.sub([]),
+          }))}
+          value={MEETING_LANGUAGES.some((option) => option.id === selectedLanguage) ? selectedLanguage : undefined}
+          onValueChange={setSelectedLanguage}
+        />
+        <SettingsNote className="mt-3">
+          Auto-detect can mistake a short line for another language. If you mostly speak one, pick it. You can still
+          change it for one meeting from the recording screen.
+        </SettingsNote>
+      </SettingsCard>
+
+      <SettingsCard title="Outcome written in" className="mt-2">
         <RadioListRows
           label="Outcome written in"
           options={options}

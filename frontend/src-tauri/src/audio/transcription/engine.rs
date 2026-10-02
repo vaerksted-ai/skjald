@@ -51,6 +51,21 @@ impl TranscriptionEngine {
 // MODEL VALIDATION AND INITIALIZATION
 // ============================================================================
 
+/// `<app data>/models` and the configured hviske model id (the default when none is saved).
+fn hviske_paths<R: Runtime>(app: &AppHandle<R>, configured: &str) -> Result<(std::path::PathBuf, String), String> {
+    let models_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("No app data directory: {e}"))?
+        .join("models");
+    let model = if configured.is_empty() || configured == "hviske" {
+        crate::hviske_engine::DEFAULT_HVISKE_MODEL.to_string()
+    } else {
+        configured.to_string()
+    };
+    Ok((models_dir, model))
+}
+
 /// Validate that transcription models (Whisper or Parakeet) are ready before starting recording
 pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     // Check transcript configuration to determine which engine to validate
@@ -85,6 +100,8 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
             }
         }
     };
+
+    crate::hviske_engine::trace(app, &format!("validate: provider={} model={}", config.provider, config.model));
 
     // Validate based on provider
     match config.provider.as_str() {
@@ -135,6 +152,19 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        "hviske" => {
+            info!("🔍 Validating hviske model...");
+            let (models_dir, model) = hviske_paths(app, &config.model)?;
+            let engine = crate::hviske_engine::HviskeEngine::shared();
+            // Loading is the validation: it fails with the list of missing files.
+            tokio::task::spawn_blocking(move || engine.ensure_loaded(&models_dir, &model))
+                .await
+                .map_err(|e| format!("hviske load task failed: {e}"))?
+                .map_err(|e| {
+                    warn!("❌ hviske model validation failed: {:#}", e);
+                    format!("hviske speech recognition is not ready: {e:#}")
+                })
+        }
         other => {
             warn!("❌ Unsupported transcription provider for local recording: {}", other);
             Err(format!(
@@ -182,6 +212,8 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
         }
     };
 
+    crate::hviske_engine::trace(app, &format!("init engine: provider={} model={}", config.provider, config.model));
+
     // Initialize the appropriate engine based on provider
     match config.provider.as_str() {
         "parakeet" => {
@@ -211,6 +243,17 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        "hviske" => {
+            info!("🇩🇰 Initializing hviske transcription engine");
+            let (models_dir, model) = hviske_paths(app, &config.model)?;
+            let engine = crate::hviske_engine::HviskeEngine::shared();
+            let load_engine = engine.clone();
+            tokio::task::spawn_blocking(move || load_engine.ensure_loaded(&models_dir, &model))
+                .await
+                .map_err(|e| format!("hviske load task failed: {e}"))?
+                .map_err(|e| format!("hviske speech recognition is not ready: {e:#}"))?;
+            Ok(TranscriptionEngine::Provider(Arc::new(super::hviske_provider::HviskeProvider::new(engine))))
         }
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");

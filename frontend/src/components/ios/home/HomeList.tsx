@@ -2,9 +2,11 @@
 
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { TimelineSession } from '@/lib/timeline';
+import { formatDuration } from '@/lib/utils';
 import { nextRecordingTarget, targetFromEvent } from '@/lib/reminderRecordTarget';
 import { ImportProgressRow } from '@/components/ImportAudio/ImportProgressRow';
 import { isWatchSource } from '@/lib/importJob';
@@ -28,7 +30,8 @@ export function HomeList({
   const { items, toggleGroup } = useIosHome();
   const { handleRecordingToggle } = useSidebar();
   // The pill starts a recording; while one runs, the same call would stop it.
-  const { isRecording } = useRecordingState();
+  const { isRecording, isPaused, activeDuration } = useRecordingState();
+  const router = useRouter();
   const rowPad = compact ? 'py-3' : 'py-[14px]';
   const title = compact ? 'text-[15px]' : 'text-[16px]';
 
@@ -36,6 +39,29 @@ export function HomeList({
     <div className="shrink-0">
       <ImportProgressRow compact={compact} />
       <HomeEmptyCards />
+      {isRecording && (
+        // The recording in progress is not a saved session yet: it leads the list and opens the
+        // recording screen.
+        <button
+          type="button"
+          onClick={() => router.push('/')}
+          className={`flex w-full items-center gap-3 border-t border-rule text-left active:opacity-55 ${rowPad} ${
+            compact ? 'mt-3' : 'mt-[18px]'
+          }`}
+        >
+          <span
+            aria-hidden
+            className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-blip bg-signal'}`}
+          />
+          <span className={`min-w-0 flex-1 font-semibold leading-[1.3] text-fg ${title}`}>
+            {isPaused ? 'Paused' : 'Recording'}
+            <span className="font-mono text-[12px] font-normal uppercase tracking-[0.08em] text-pink"> · live</span>
+          </span>
+          <span className="shrink-0 font-mono text-[12px] tabular-nums text-dim">
+            {formatDuration(Math.floor(activeDuration ?? 0))}
+          </span>
+        </button>
+      )}
       {items.map((item, index) => {
         switch (item.kind) {
           case 'group': {
@@ -76,7 +102,11 @@ export function HomeList({
           case 'upcoming':
             return (
               <div key={item.key} className={`flex items-center gap-[14px] border-t border-rule ${rowPad}`}>
-                <span className="w-11 shrink-0 font-mono text-[12px] text-ink-muted">{item.time}</span>
+                <span
+                  className={`${item.time.length > 5 ? 'w-[76px]' : 'w-11'} shrink-0 whitespace-nowrap font-mono text-[12px] text-ink-muted`}
+                >
+                  {item.time}
+                </span>
                 <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
                   {item.event.title}
                 </span>
@@ -115,7 +145,7 @@ export function HomeList({
                 type="button"
                 onClick={() => onOpen(item.session)}
                 aria-current={selected ? 'page' : undefined}
-                className={`flex w-full animate-fade items-baseline gap-3 border-t border-rule text-left transition-[color,opacity] duration-100 hover:text-cyan active:opacity-55 ${rowPad} ${
+                className={`flex w-full items-baseline gap-3 border-t border-rule text-left transition-[color,opacity] duration-100 hover:text-cyan active:opacity-55 ${rowPad} ${
                   selected ? 'text-cyan' : 'text-fg'
                 }`}
               >

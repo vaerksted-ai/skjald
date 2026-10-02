@@ -39,8 +39,13 @@ export function SettingsFooter({
   const promise = settingsPromiseLine(record, word, ENABLE_SKJALD_CLOUD);
   return (
     <div className={className}>
-      {promise && <p className="text-[13px] leading-[1.5] text-ink-muted [text-wrap:pretty]">{promise}</p>}
-      <div className={cn('font-mono text-[12px] uppercase tracking-[0.1em] text-dim', promise && 'mt-3')}>
+      {/* Until the record is read the promise's room is held, so the sheet does not grow under the finger. */}
+      {promise ? (
+        <p className="text-[13px] leading-[1.5] text-ink-muted [text-wrap:pretty]">{promise}</p>
+      ) : (
+        record === null && <div aria-hidden className="h-[39px]" />
+      )}
+      <div className={cn('font-mono text-[12px] uppercase tracking-[0.1em] text-dim', (promise || record === null) && 'mt-3')}>
         {['Skjald', version, OS_NAME[device], 'on-device build'].filter(Boolean).join(' · ')}
       </div>
     </div>

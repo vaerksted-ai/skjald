@@ -301,6 +301,17 @@ Components live in `frontend/src/components/ios/`.
 session, recording or settings as the detail pane. `SidebarProvider` is the source of meetings
 and of `handleRecordingToggle`.
 
+- **Home stays mounted on iPhone.** `IosPageTransition` keeps Home's layer under whatever is pushed
+  over it (parallax and dim while covered, hidden once settled, follows the finger in an edge swipe),
+  so Back does not rebuild the recording page and the swipe has something to reveal. The catch: mount
+  effects of `app/page.tsx` no longer re-run on return. The one that mattered, `autoStartRecording` in
+  `useRecordingStart`, re-checks on `HOME_ACTIVATED_EVENT` (`lib/homeEvents.ts`), which the transition
+  fires when Home becomes current again. Anything else that must happen "on arriving at Home" listens
+  for that event instead of relying on mount.
+- **hviske (Danish ASR) is dev-only until licensed.** The weights are CC BY-NC 4.0 and the repo is
+  gated on Hugging Face; the app has no download for them and Models shows the Danish tier only when
+  the files are already on disk (`hviske_status`). Do not add a download, bundle them, or surface the
+  option in a shipped build without syv.ai's permission.
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
   provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
   `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
@@ -494,8 +505,11 @@ extending it:
   has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
   `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
   (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
-  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
-  system-channel cluster, named or not, when the switch is on.
+  "Delete everything" already delete prints. Voice data stays with voices someone named:
+  a new, unnamed voice gets a stored sample but **no averaged voice print**, so it is never matched in
+  later meetings; naming it activates that sample (`voiceprint::activate_stored_sample`; the audio is
+  already deleted by then); unnamed voices' samples are purged after 30 days or once their meeting is
+  gone, and any legacy print on a "Speaker N" voice is cleared (`SpeakerEmbeddingsRepository::purge_unnamed`).
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
@@ -542,8 +556,12 @@ in `audio/import.rs`), so a repeat finds its session and only redoes the idempot
 launch. Home shows a WATCH tag. **Verified:** iOS
 `cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
 Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
-background recording (nothing keeps the watch app alive with the wrist down yet; the usual
-route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+background recording with the wrist down: the watch app declares `UIBackgroundModes: audio` and no
+HealthKit (the earlier HKWorkoutSession keep-alive was removed: HealthKit is for health and fitness,
+and App Review may reject it otherwise). If watchOS cannot hand the microphone back in the
+background after an interruption, the recording waits (`InterruptionPolicy`: a "Recording paused"
+notification, Resume on return, saved as it is after 10 minutes). Whether `audio` really keeps a long
+recording alive is **unproven until the 30 to 60 minute wrist-down test** in `docs/DEVICE_TESTING.md`. The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
 which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
 "Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
 watchos` (clean environment, unsigned when the outer build is) and copies the result into the
@@ -554,7 +572,7 @@ at generate time (the tauri CLI only writes it into the app target), else signin
 "requires a development team".
 
 **The watch app is not in the first App Store build**: `SKJALD_EMBED_WATCH: "NO"` in `project.yml`
-makes the "Build and embed the watch app" phase a no-op (HealthKit review risk). Set it to `YES` and
+makes the "Build and embed the watch app" phase a no-op (until the wrist-down test passes). Set it to `YES` and
 re-run `xcodegen generate` to embed it.
 
 **Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
@@ -580,11 +598,11 @@ method is added at runtime and is **not verified on a device**). Rust commands: 
 `watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
 `frontend/scripts/test-watch-logic.sh`.
 
-**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
-compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Stop; there is no Mark any more;
+compact pill = three bars + timer). Start, Stop and the Shortcuts
 all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
 `UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
-`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`recording-session-event` kinds `start_requested`, `stop_requested`,
 `send_last_requested`, and the core keeps the start/send ones for a minute
 (`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
 App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,

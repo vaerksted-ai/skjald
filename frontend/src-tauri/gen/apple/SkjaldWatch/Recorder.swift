@@ -1,5 +1,7 @@
 import AVFoundation
 import Foundation
+import UserNotifications
+import WatchKit
 
 /// Records to AAC in one-minute chunks, so a killed app loses at most the minute in flight,
 /// and hands the chunks to the queue at Stop. A chunk directory with a `session.json` that
@@ -25,6 +27,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   @Published private(set) var elapsed: TimeInterval = 0
   @Published private(set) var markCount = 0
   @Published private(set) var level: Float = 0
+  /// Something took the microphone and it could not be had back while the app was in the background:
+  /// the recording is still open, the person has been told, and it continues when they return.
+  @Published private(set) var waitingToResume = false
 
   /// The recording in progress, so launch recovery never mistakes it for an interrupted one.
   nonisolated(unsafe) private static var activeID: String?
@@ -36,7 +41,11 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   private var startedAt = Date()
   private var carried: TimeInterval = 0
   private var singleCAF = false
-  private let keepAlive = WorkoutKeepAlive()
+  private var interruptionBeganAt: Date?
+  private var waitingSince: Date?
+  private var noticeTimer: Timer?
+  private var giveUpTimer: Timer?
+  private static let pausedNoticeID = "recording-paused"
   private var batteryAtStart = 0
 
   /// `session.json`: enough to rebuild a recording after a kill.
@@ -96,8 +105,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       elapsed = 0
     }
     try startChunk()
-    // After audio is running: the first-use HealthKit permission sheet must not delay it.
-    if Experiment.workout { Task { await keepAlive.start() } }
+    // Asked once, after audio is running, so the prompt never delays the first recording: it is what
+    // lets "Recording paused" reach the wrist if a call takes the microphone with the wrist down.
+    Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
     await MainActor.run {
       isRecording = true
       if !singleCAF {
@@ -127,10 +137,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     recorder = nil
     isRecording = false
     try? AVAudioSession.sharedInstance().setActive(false)
-    keepAlive.stop()
+    clearWaiting()
     NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
     let minutes = Int(totalSeconds / 60)
-    Experiment.setLastRun("\(singleCAF ? "CAF" : "m4a chunks")\(Experiment.workout ? " + workout" : ""): battery \(batteryAtStart)% to \(BatteryProbe.level())% in \(minutes) min")
+    Experiment.setLastRun("\(singleCAF ? "CAF" : "m4a chunks"): battery \(batteryAtStart)% to \(BatteryProbe.level())% in \(minutes) min")
     guard let file = session else { throw Failure.nothingRecorded }
     session = nil
     Self.activeID = nil
@@ -162,9 +172,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     recorder = next
   }
 
-  /// A call or Siri takes the microphone: close the chunk in hand (so what was said is on
-  /// disk), keep the recording open, and start a new chunk when the interruption ends.
-  /// Whatever was said during the interruption is not captured.
+  /// A call, Siri or a timer takes the microphone: close the chunk in hand (so what was said is on
+  /// disk) and keep the recording open. When the interruption ends the microphone is taken back; if
+  /// that cannot be done in the background (watchOS is strict about it), the recording waits for the
+  /// person instead of ending (`InterruptionPolicy`). Whatever was said in between is not captured.
   @objc private func handleInterruption(_ notification: Notification) {
     guard isRecording, let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
       let type = AVAudioSession.InterruptionType(rawValue: raw)
@@ -173,20 +184,92 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       guard let self, self.isRecording else { return }
       switch type {
       case .began:
+        guard self.recorder != nil else { return }
         self.carried += self.recorder?.currentTime ?? 0
         self.recorder?.stop()
         self.recorder = nil
+        self.interruptionBeganAt = Date()
+        // No end heard in the background: say so, instead of recording nothing for an hour.
+        self.noticeTimer?.invalidate()
+        self.noticeTimer = Timer.scheduledTimer(withTimeInterval: InterruptionPolicy.silenceBeforeNotice, repeats: false) { [weak self] _ in
+          guard let self, self.isRecording, self.recorder == nil, !self.waitingToResume else { return }
+          let since = Date().timeIntervalSince(self.interruptionBeganAt ?? Date())
+          if InterruptionPolicy.shouldNotifyForSilence(secondsSinceBegan: since, appIsActive: Self.appIsActive) { self.beginWaiting() }
+        }
       case .ended:
         guard self.recorder == nil else { return }
-        // Resume whatever the system says: the person pressed Record, and a call ending is not
-        // a reason to stop listening. If the microphone cannot be had, stop and keep what exists.
-        try? AVAudioSession.sharedInstance().setActive(true)
-        self.chunkIndex += 1
-        if (try? self.startChunk()) == nil { Task { _ = try? await self.stop() } }
+        self.noticeTimer?.invalidate()
+        self.noticeTimer = nil
+        switch InterruptionPolicy.afterEnd(resumed: self.resumeCapture(), appIsActive: Self.appIsActive) {
+        case .continueRecording: self.interruptionBeganAt = nil
+        case .waitForUser: self.beginWaiting()
+        case .stopAndKeep: Task { _ = try? await self.stop() }
+        }
       @unknown default:
         break
       }
     }
+  }
+
+  private static var appIsActive: Bool { WKApplication.shared().applicationState == .active }
+
+  /// Takes the microphone back and starts the next chunk. False when the system will not give it.
+  @discardableResult
+  private func resumeCapture() -> Bool {
+    do {
+      try AVAudioSession.sharedInstance().setActive(true)
+      chunkIndex += 1
+      try startChunk()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /// The recording stays open, the person is told on the wrist, and it is saved as it is if they do
+  /// not come back within `InterruptionPolicy.maximumWait`.
+  private func beginWaiting() {
+    guard isRecording, !waitingToResume else { return }
+    waitingToResume = true
+    waitingSince = Date()
+    postPausedNotice()
+    giveUpTimer?.invalidate()
+    giveUpTimer = Timer.scheduledTimer(withTimeInterval: InterruptionPolicy.maximumWait, repeats: false) { [weak self] _ in
+      guard let self, self.waitingToResume else { return }
+      let waited = Date().timeIntervalSince(self.waitingSince ?? Date())
+      if InterruptionPolicy.shouldGiveUp(waitedSeconds: waited) {
+        Task { _ = try? await self.stop(); Transfer.shared.sendPending() }
+      }
+    }
+  }
+
+  /// The wrist is back (the app came to the front) or the person tapped continue.
+  func resumeIfWaiting() {
+    guard isRecording, waitingToResume, recorder == nil else { return }
+    if resumeCapture() {
+      interruptionBeganAt = nil
+      clearWaiting()
+    }
+    // Still not possible: stay waiting; the banner and the time limit still stand.
+  }
+
+  private func clearWaiting() {
+    waitingToResume = false
+    waitingSince = nil
+    noticeTimer?.invalidate(); noticeTimer = nil
+    giveUpTimer?.invalidate(); giveUpTimer = nil
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.pausedNoticeID])
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.pausedNoticeID])
+  }
+
+  private func postPausedNotice() {
+    let content = UNMutableNotificationContent()
+    content.title = "Recording paused"
+    content.body = "Something took the microphone. Tap to continue. What was said until then is saved."
+    content.sound = .default
+    let request = UNNotificationRequest(
+      identifier: Self.pausedNoticeID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
+    UNUserNotificationCenter.current().add(request)
   }
 
   private func rotate() {

@@ -130,14 +130,16 @@
   }
 }
 
+/* The pulse is the opacity of a second, brighter shadow: animating box-shadow itself repaints
+   the element every frame, an opacity change is composited. */
 @keyframes glow {
   0%,
   100% {
-    box-shadow: 0 10px 30px rgba(255, 79, 163, 0.35);
+    opacity: 0;
   }
 
   50% {
-    box-shadow: 0 10px 40px rgba(255, 79, 163, 0.6);
+    opacity: 1;
   }
 }
 
@@ -372,6 +374,24 @@
     border-radius: 999px;
   }
 
+  /* iPhone: backdrop blur is re-rendered every frame while the content behind it scrolls or
+     slides, and `saturate` adds a second pass. A smaller radius with no saturate looks close
+     and costs a fraction. While a page is sliding (`.navigating`, set by IosPageTransition)
+     the blur is dropped altogether and the fill made more opaque. */
+  .ios-shell .glass {
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+  .ios-shell .glass-sheet {
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+  .ios-shell.navigating .glass,
+  .ios-shell.navigating .glass-sheet {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   /* Sheets and popovers: the `sheet` fill and a heavier blur. */
   .glass-sheet {
     background: var(--sheet);
@@ -392,6 +412,18 @@
 
   /* The Record key is the only thing that breathes at rest. */
   .animate-glow {
+    position: relative;
+    isolation: isolate;
+    box-shadow: 0 10px 30px rgba(255, 79, 163, 0.35);
+  }
+  .animate-glow::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: 0 10px 40px rgba(255, 79, 163, 0.6);
     animation: glow 3.2s ease-in-out infinite;
   }
 
@@ -461,6 +493,14 @@
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+  }
+
+  .page-edge {
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.3), transparent);
+    opacity: 0;
+  }
+  .ios-shell.navigating .page-edge {
+    opacity: 1;
   }
 
   /* Press feedback (README "Motion": scale 0.96-0.99). */
@@ -568,7 +608,7 @@ html.light[data-reduce-transparency='true'] {
   .animate-blip,
   .animate-spinner,
   .animate-spin-reel,
-  .animate-glow,
+  .animate-glow::after,
   .animate-vibrate {
     animation: none;
   }

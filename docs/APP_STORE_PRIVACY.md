@@ -74,15 +74,14 @@ Not "collection" by us, but a reviewer may ask:
 
 ## Likely review questions, with answers
 
-- **Why HealthKit on the watch?** The watch app holds an `HKWorkoutSession` only to keep recording alive
-  while the wrist is down (`SkjaldWatch/Experiment.swift`). It reads and writes no health data
-  (`NSHealthShareUsageDescription` / `NSHealthUpdateUsageDescription` say so). **This is the most likely
-  rejection risk.** Apple's guideline is that HealthKit be used for health and fitness. If review pushes
-  back, the fallback is the `workout-processing` background mode without HealthKit, or dropping the
-  keep-alive; say which you prefer before you submit.
-- **Why do you need background modes?** `audio`: keeps recording while the phone is locked. `fetch`
-  (BGAppRefreshTask): refreshes meeting reminders from the calendar so a new event is not missed.
-  `workout-processing` (watch): see above.
+- **Does the watch app use HealthKit?** No. It used to (a workout session to stay alive with the wrist
+  down); that was removed because HealthKit is for health and fitness, so there is no HealthKit
+  entitlement, framework or usage string. The watch records through the `audio` background mode instead.
+  That has not been tested on a watch for a long recording yet (`docs/DEVICE_TESTING.md` section 7), which
+  is why the watch app is still not in the first build.
+- **Why do you need background modes?** `audio` (iPhone and watch): keeps recording while the device is
+  locked or the wrist is down. `fetch` (BGAppRefreshTask, iPhone): refreshes meeting reminders from the
+  calendar so a new event is not missed.
 - **Why do you read the calendar?** To remind the person before a meeting, to name the recording and to
   pre-fill who is in the room. Read-only, on the device. The usage string says the same.
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is `false` (only HTTPS and OS-provided
@@ -118,16 +117,16 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 
 - **Label A** (analytics kept, opt-in, off by default): submit "Data Linked to You" as in the tables above.
 - **No Apple Watch app in v1.** `SKJALD_EMBED_WATCH` in `gen/apple/project.yml` is `NO`, so the watch
-  app, its complication and the HealthKit entitlement are not in the iOS archive. The HealthKit answers
-  above apply again when it is switched back on (`YES`, then `xcodegen generate`). The watch targets
-  and their manifests stay in the repo.
+  app and its complication are not in the iOS archive, whatever the HealthKit status: HealthKit is
+  gone, but wrist-down recording must pass a real-watch test first. Switch it back on with `YES`, then
+  `xcodegen generate`. The watch targets and their manifests stay in the repo.
 
 ## Before you press Submit
 
 - [ ] The label (A), the manifest and `PRIVACY_POLICY.md` all say the same thing: optional analytics, a random id, no tracking.
 - [ ] Policy URL is live and matches `PRIVACY_POLICY.md` (voice prints and calendars are in it).
 - [ ] Generated the privacy report from a real archive and reconciled it with the manifests.
-- [ ] Decided what to do if HealthKit is questioned (above).
+- [ ] Nothing in the archive mentions HealthKit (no entitlement, framework or usage string): check the built app.
 - [ ] Reviewer notes written: how to record (grant the microphone), where the calendar prompt appears, that
       iPhone records the room only, and a test calendar event for them to see a reminder.
 - [ ] Re-read this file after any change that adds a network call, an SDK, or a new kind of stored data.

@@ -121,6 +121,23 @@ pub fn compute_embedding_chunked(
     Some(average_embeddings(&chunk_embeddings))
 }
 
+/// Naming a voice that diarization already stored a sample for (it keeps one per new voice, without
+/// a voice print, because the audio is deleted before anyone names anyone): average it into the
+/// voice's voice print now, so later meetings can recognise it. False when there is no stored sample
+/// for this voice in this meeting.
+pub async fn activate_stored_sample(pool: &sqlx::SqlitePool, speaker_id: &str, meeting_id: &str) -> Result<bool> {
+    if !SpeakerEmbeddingsRepository::sample_exists(pool, speaker_id, meeting_id)
+        .await
+        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
+    {
+        return Ok(false);
+    }
+    SpeakersRepository::recompute_centroid(pool, speaker_id)
+        .await
+        .map_err(|e| anyhow!("Failed to activate the voice print: {}", e))?;
+    Ok(true)
+}
+
 /// Computes and persists a voiceprint sample for `speaker_id` from this
 /// meeting's speech, then recomputes that speaker's cached centroid. Skips
 /// silently (not an error) when there isn't enough speech for a reliable
@@ -155,12 +172,9 @@ pub async fn enroll_speaker<R: Runtime>(
     // mic-free system-only audio. By the time a user renames a speaker here, that
     // audio is long deleted (transient by design) -- so if a sample already
     // exists for this (speaker, meeting) pair, there's nothing left to do.
-    if SpeakerEmbeddingsRepository::sample_exists(pool, &speaker_id, &meeting_id)
-        .await
-        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
-    {
+    if activate_stored_sample(pool, &speaker_id, &meeting_id).await? {
         info!(
-            "Speaker {} already has an embedding sample for meeting {} -- skipping file-based enrollment",
+            "Speaker {} already has an embedding sample for meeting {} -- activated it, skipping file-based enrollment",
             speaker_id, meeting_id
         );
         return Ok(());

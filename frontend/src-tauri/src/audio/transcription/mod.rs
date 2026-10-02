@@ -5,6 +5,7 @@
 pub mod provider;
 pub mod whisper_provider;
 pub mod parakeet_provider;
+pub mod hviske_provider;
 pub mod engine;
 pub mod worker;
 pub mod confidence;
@@ -13,6 +14,7 @@ pub mod confidence;
 pub use provider::{TranscriptionError, TranscriptionProvider, TranscriptResult};
 pub use whisper_provider::WhisperProvider;
 pub use parakeet_provider::ParakeetProvider;
+pub use hviske_provider::HviskeProvider;
 pub use engine::{
     TranscriptionEngine,
     validate_transcription_model_ready,

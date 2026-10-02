@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
+import { useConfig } from '@/contexts/ConfigContext';
 import { confirmAction } from '@/lib/confirmAction';
+import { processingService, watchTranscribeRest } from '@/services/processingService';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
 import type { AskCitationTarget } from './AskBar';
 import { type EditResult, type EditTarget, planCorrection } from './lineCorrection';
@@ -59,6 +61,10 @@ export function useSessionScreen({
   const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
   const [editing, setEditing] = useState<EditTarget | null>(null);
   const [renaming, setRenaming] = useState(false);
+  /** Transcribing the recording again, before the outcome is written again. */
+  const [reprocessing, setReprocessing] = useState<string | null>(null);
+  const [reprocessOpen, setReprocessOpen] = useState(false);
+  const { selectedLanguage, transcriptModelConfig } = useConfig();
 
   const load = useCallback(async () => {
     try {
@@ -80,13 +86,15 @@ export function useSessionScreen({
     setSession(null);
     setTab(initialTab);
     setFocusLine(focusLineId);
-    load();
-    loadTags();
-    sessionService.markOpened(meetingId).catch(() => {});
-    sessionService
-      .listDestinations()
-      .then(setDestinations)
-      .catch(() => {});
+    // The session is what the screen waits for; the rest must not compete with it.
+    load().then(() => {
+      loadTags();
+      sessionService.markOpened(meetingId).catch(() => {});
+      sessionService
+        .listDestinations()
+        .then(setDestinations)
+        .catch(() => {});
+    });
   }, [meetingId, initialTab, focusLineId, load, loadTags]);
 
   const writeOutcome = useCallback(async () => {
@@ -99,15 +107,65 @@ export function useSessionScreen({
     refreshHome();
   }, [meetingId, load, refreshHome]);
 
+  /** Opens the "Transcribe again" sheet: the language to listen for, then go. */
+  const reprocess = () => {
+    if (!session?.audioPath || !session.folderPath || reprocessing) return;
+    setReprocessOpen(true);
+  };
+
+  /**
+   * Transcribes the whole recording again in `chosen` (a language code, or auto), then writes the
+   * outcome again. The new transcript replaces the lines, so corrections and speaker names are lost;
+   * the sheet says so. The choice is for this run only.
+   */
+  const startReprocess = async (chosen: string) => {
+    setReprocessOpen(false);
+    if (!session?.audioPath || !session.folderPath || reprocessing) return;
+    const language = transcriptModelConfig.provider === 'parakeet' || transcriptModelConfig.provider === 'hviske' || chosen === 'auto' ? null : chosen;
+    const toastId = `reprocess-${meetingId}`;
+    const show = (text: string) => {
+      setReprocessing(text);
+      toast.loading(text, { id: toastId });
+    };
+    show('Transcribing again…');
+    const stop = watchTranscribeRest(meetingId, {
+      onProgress: (p) => show(p.message ?? 'Transcribing again…'),
+      onComplete: async () => {
+        stop();
+        setReprocessing(null);
+        toast.dismiss(toastId);
+        await load();
+        writeOutcome();
+      },
+      onError: (error) => {
+        stop();
+        setReprocessing(null);
+        toast.error('The recording could not be transcribed again', { id: toastId, description: error });
+      },
+    });
+    try {
+      await processingService.retranscribe(meetingId, session.folderPath, language, transcriptModelConfig.provider ?? null);
+    } catch (e) {
+      stop();
+      setReprocessing(null);
+      toast.error('The recording could not be transcribed again', { id: toastId, description: message(e) });
+    }
+  };
+
   // While the outcome is being written, pick it up when it lands.
   useEffect(() => {
     if (session?.outcome.status !== 'pending') return;
-    const timer = setInterval(() => {
-      load();
-      refreshHome();
-    }, 3000);
+    const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
-  }, [session?.outcome.status, load, refreshHome]);
+  }, [session?.outcome.status, load]);
+
+  // The Home list only changes when the outcome lands, not on every poll.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    const pending = session?.outcome.status === 'pending';
+    if (wasPending.current && !pending) refreshHome();
+    wasPending.current = pending;
+  }, [session?.outcome.status, refreshHome]);
 
   const audio = useSessionAudio(session?.audioPath ?? null, session?.duration ?? 0);
 
@@ -254,6 +312,13 @@ export function useSessionScreen({
     load,
     refreshHome,
     writeOutcome,
+    reprocess,
+    reprocessing,
+    reprocessOpen,
+    setReprocessOpen,
+    startReprocess,
+    reprocessLanguage: selectedLanguage,
+    canChooseReprocessLanguage: transcriptModelConfig.provider !== 'parakeet' && transcriptModelConfig.provider !== 'hviske',
     jumpTo,
     openCitation,
     pickTag,

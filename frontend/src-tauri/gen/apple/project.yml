@@ -13,8 +13,10 @@ settings:
   base:
     VERSIONING_SYSTEM: apple-generic
     CURRENT_PROJECT_VERSION: "1"
-    # The Apple Watch app is not in the first App Store submission (HealthKit review risk, see
-    # docs/APP_STORE_PRIVACY.md). Set to YES to build and embed it again.
+    # The Apple Watch app is not in the first App Store submission. HealthKit is gone (it recorded
+    # with a workout session; now `UIBackgroundModes: audio`), but recording with the wrist down has
+    # not been tested on a watch. Set to YES to embed it again once docs/DEVICE_TESTING.md section 7's
+    # 30 to 60 minute wrist-down test passes.
     SKJALD_EMBED_WATCH: "NO"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
@@ -86,7 +88,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.2
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     entitlements:
       path: skjald_iOS/skjald_iOS.entitlements
@@ -134,7 +136,17 @@ targets:
         # below; Simulator builds leave the
         # generator out, and the plugin then reports that there is no on-device model.
         FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Frameworks
-        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) -framework llama
+        # libapp.a is named BEFORE -framework llama on purpose. whisper-rs statically links its
+        # own ggml; llama.framework carries another, different one. ld64 binds an undefined
+        # symbol to the first input that defines it, so with the framework first, Whisper's
+        # ggml_backend_alloc_ctx_tensors_from_buft bound to llama's copy, which called back
+        # into Whisper's Metal buffer type with a different struct layout: a null deref in
+        # ggml_backend_metal_device_acq the moment a recording loaded the model. With the
+        # archive first, the executable defines its own ggml and the framework keeps using
+        # its own internally (two-level namespace). Verify after a link change:
+        #   nm -m skjald.app/skjald | grep ggml_backend_alloc_ctx_tensors_from_buft$
+        # must show it defined in the executable, not "from llama".
+        OTHER_LDFLAGS[sdk=iphoneos*]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION)/libapp.a -framework llama
         EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]: SkjaldLlamaGenerator.swift
       groups: [app]
     dependencies:
@@ -280,7 +292,7 @@ targets:
         CFBundleDisplayName: Skjald
         # Must equal the app's version above (skjald_iOS info), or the App Store rejects
         # the upload (ITMS-90473). Bump both together with tauri.conf.json.
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.2
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -310,14 +322,14 @@ targets:
       path: SkjaldWatch/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.2
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
         WKRunsIndependentlyOfCompanionApp: false
-        WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
-        NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        # Keeps the recording's audio session running with the wrist down (the documented background
+        # mode for audio on watchOS). No HealthKit, no workout session.
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
         # The complication opens skjaldwatch://record.
         CFBundleURLTypes:
@@ -326,7 +338,6 @@ targets:
     entitlements:
       path: SkjaldWatch/SkjaldWatch.entitlements
       properties:
-        com.apple.developer.healthkit: true
         # Shared with the complication (next meeting). See SkjaldWatchShared/SharedState.swift.
         com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
     settings:
@@ -344,7 +355,6 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: AVFoundation.framework
       - sdk: WatchConnectivity.framework
-      - sdk: HealthKit.framework
       - sdk: WidgetKit.framework
       - sdk: AppIntents.framework
         weak: true
@@ -364,7 +374,7 @@ targets:
       path: SkjaldWatchComplication/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.2
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

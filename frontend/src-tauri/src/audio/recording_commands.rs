@@ -45,6 +45,21 @@ static IS_RECORDING: AtomicBool = AtomicBool::new(false);
 /// it to keep the stop UI up — so the mic-disconnect fallback checks this flag
 /// too, otherwise a fallback queued before Stop retries against a taken manager
 /// and surfaces a spurious "Microphone fallback failed" toast.
+/// Set by a Stop that came while the app was in the background: the next `stop_recording`
+/// saves the audio but leaves transcribing for when the app is opened (iOS does not allow GPU
+/// work from a background app, so Whisper cannot run then).
+static DEFER_TRANSCRIPTION: AtomicBool = AtomicBool::new(false);
+
+pub fn defer_transcription_on_next_stop() {
+    DEFER_TRANSCRIPTION.store(true, Ordering::SeqCst);
+}
+
+/// Forgets a deferral that `stop_recording` did not consume (it returned before reaching it, e.g.
+/// because the recording had already ended): left set, the next ordinary Stop would skip transcribing.
+pub fn clear_deferred_transcription() {
+    DEFER_TRANSCRIPTION.store(false, Ordering::SeqCst);
+}
+
 static IS_RECORDING_STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// Recording is live and not being torn down — the only state in which the
@@ -816,6 +831,10 @@ pub async fn stop_recording<R: Runtime>(
         return Ok(());
     }
 
+    // Stop ends the microphone session, which is what keeps an iOS app running with the screen
+    // locked. Ask for the time to save the take; given back when diarization has finished.
+    crate::recording_session::begin_background_work(&app);
+
     // Emit shutdown progress to frontend
     let _ = app.emit(
         "recording-shutdown-progress",
@@ -861,6 +880,8 @@ pub async fn stop_recording<R: Runtime>(
         }
         Err(e) => {
             error!("❌ Failed to stop audio streams: {}", e);
+            // Nothing will be saved or diarized, so give the background time (and the screen) back.
+            crate::recording_session::end_background_work(&app);
             return Err(format!("Failed to stop audio streams: {}", e)); // _stopping_guard clears on return
         }
     }
@@ -883,6 +904,18 @@ pub async fn stop_recording<R: Runtime>(
         let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
         global_task.take()
     };
+
+    if DEFER_TRANSCRIPTION.swap(false, Ordering::SeqCst) {
+        // The reason is parked first: the first one of a session is the one kept.
+        crate::record_flow::failure::record(crate::record_flow::failure::DEFERRED_REASON.to_string());
+        // The worker flags its drain a moment after the streams stop; skip as soon as it has.
+        for _ in 0..50 {
+            if transcription::skip_pending_transcription().is_ok() {
+                break;
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+    }
 
     if let Some(task_handle) = transcription_task {
         info!("⏳ Waiting for ALL transcription chunks to be processed (for as long as it keeps making progress, or until the user skips)");
@@ -1035,6 +1068,11 @@ pub async fn stop_recording<R: Runtime>(
         info!("Skipping transcription model unload after meeting stop: dictation session in progress");
     } else {
         match config.as_deref() {
+            Some("hviske") => {
+                info!("🇩🇰 Unloading hviske model...");
+                // Waits for a decode in progress, so not on the async worker.
+                let _ = tokio::task::spawn_blocking(|| crate::hviske_engine::HviskeEngine::shared().unload()).await;
+            }
             Some("parakeet") => {
                 info!("🦜 Unloading Parakeet model...");
                 let engine_clone = {
@@ -1278,18 +1316,18 @@ pub async fn stop_recording<R: Runtime>(
 
     // Emit final stop event with folder_path, meeting_name, platform, and the
     // real recording start/end times for frontend to save
-    app.emit(
-        "recording-stopped",
-        serde_json::json!({
-            "message": "Recording stopped - frontend will save after all transcripts received",
-            "folder_path": folder_path_str,
-            "meeting_name": meeting_name_str,
-            "platform": platform,
-            "started_at": started_at,
-            "ended_at": ended_at
-        }),
-    )
-    .map_err(|e| e.to_string())?;
+    let stopped_payload = serde_json::json!({
+        "message": "Recording stopped - frontend will save after all transcripts received",
+        "folder_path": folder_path_str,
+        "meeting_name": meeting_name_str,
+        "platform": platform,
+        "started_at": started_at,
+        "ended_at": ended_at
+    });
+    // Kept for a webview that was suspended and missed the event (see `stopped_info`).
+    crate::recording_session::stopped_info::set(stopped_payload.clone());
+    app.emit("recording-stopped", stopped_payload)
+        .map_err(|e| e.to_string())?;
 
     // Update tray menu to reflect stopped state
     crate::tray::update_tray_menu(&app);

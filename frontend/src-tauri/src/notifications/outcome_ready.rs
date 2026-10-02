@@ -26,7 +26,7 @@ use crate::notifications::types::{Notification, NotificationPriority, Notificati
 use crate::webhooks::outcome::{self, DeviceInfo};
 use log::{error, info, warn};
 use sqlx::SqlitePool;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -48,8 +48,20 @@ const AUTO_SEND_WAIT: Duration = Duration::from_secs(15);
 /// frontend reports page visibility through `set_app_foreground`.
 static APP_FOREGROUND: AtomicBool = AtomicBool::new(true);
 
+/// Counts the times the app came to the front, so a waiter can tell "in front again" from
+/// "the flag was never lowered".
+static FOREGROUND_EPOCH: AtomicU64 = AtomicU64::new(0);
+
 pub fn set_foreground(foreground: bool) {
-    APP_FOREGROUND.store(foreground, Ordering::SeqCst);
+    if foreground && !APP_FOREGROUND.swap(true, Ordering::SeqCst) {
+        FOREGROUND_EPOCH.fetch_add(1, Ordering::SeqCst);
+    } else if !foreground {
+        APP_FOREGROUND.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn foreground_epoch() -> u64 {
+    FOREGROUND_EPOCH.load(Ordering::SeqCst)
 }
 
 pub fn is_foreground() -> bool {

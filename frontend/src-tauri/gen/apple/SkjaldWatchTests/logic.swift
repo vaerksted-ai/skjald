@@ -1,4 +1,4 @@
-// Plain-Swift checks of the watch's pure rules (routing and the consent steps), run on the Mac:
+// Plain-Swift checks of the watch's pure rules (routing, the consent steps and the interruption policy), run on the Mac:
 //   frontend/scripts/test-watch-logic.sh
 // There is no XCTest target for the watch app; these files have no watchOS dependency.
 
@@ -42,6 +42,18 @@ struct Main {
     check(!ReminderNotifications.shouldShow(category: "meeting-reminder-room", showReminders: false), "reminder hidden")
     check(!ReminderNotifications.shouldShow(category: "meeting-reminder-call", showReminders: false), "call reminder hidden")
     check(ReminderNotifications.shouldShow(category: "outcome-ready", showReminders: false), "other notifications are not ours to hide")
+
+    // Interruptions: resume if the microphone is back; with the wrist down wait for the person;
+    // with the app in front there is nothing to wait for.
+    check(InterruptionPolicy.afterEnd(resumed: true, appIsActive: false) == .continueRecording, "resumed in the background carries on")
+    check(InterruptionPolicy.afterEnd(resumed: true, appIsActive: true) == .continueRecording, "resumed in front carries on")
+    check(InterruptionPolicy.afterEnd(resumed: false, appIsActive: false) == .waitForUser, "cannot resume in the background: wait")
+    check(InterruptionPolicy.afterEnd(resumed: false, appIsActive: true) == .stopAndKeep, "cannot resume in front: keep what exists")
+    check(!InterruptionPolicy.shouldNotifyForSilence(secondsSinceBegan: 44, appIsActive: false), "no notice before the limit")
+    check(InterruptionPolicy.shouldNotifyForSilence(secondsSinceBegan: 45, appIsActive: false), "notice at the limit")
+    check(!InterruptionPolicy.shouldNotifyForSilence(secondsSinceBegan: 600, appIsActive: true), "no notice with the app in front")
+    check(!InterruptionPolicy.shouldGiveUp(waitedSeconds: 599), "waits up to ten minutes")
+    check(InterruptionPolicy.shouldGiveUp(waitedSeconds: 600), "saves it as it is after ten minutes")
 
     print(failures == 0 ? "watch logic: all checks passed" : "watch logic: \(failures) failed")
     exit(failures == 0 ? 0 : 1)

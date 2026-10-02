@@ -10,6 +10,32 @@
 <tr>
 <td>
 
+`recording-session:allow-begin-background-work`
+
+</td>
+<td>
+
+Enables the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-begin-background-work`
+
+</td>
+<td>
+
+Denies the begin_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-cancel-generate`
 
 </td>
@@ -62,6 +88,32 @@ Denies the end_activity command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-end-background-work`
+
+</td>
+<td>
+
+Enables the end_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-end-background-work`
+
+</td>
+<td>
+
+Denies the end_background_work command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-generate`
 
 </td>
@@ -81,6 +133,58 @@ Enables the generate command without any pre-configured scope.
 <td>
 
 Denies the generate command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-haptic`
+
+</td>
+<td>
+
+Enables the haptic command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-haptic`
+
+</td>
+<td>
+
+Denies the haptic command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-keep-awake`
+
+</td>
+<td>
+
+Enables the keep_awake command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-keep-awake`
+
+</td>
+<td>
+
+Denies the keep_awake command without any pre-configured scope.
 
 </td>
 </tr>

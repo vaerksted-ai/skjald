@@ -78,7 +78,7 @@ export function DeskRecordingScreen() {
   // The announcement takes the whole screen; until it is known whether there is one, a blank page.
   if (session.consentPending) {
     return (
-      <div className="relative min-h-0 flex-1 bg-ground">
+      <div className="relative min-h-0 flex-1 bg-page">
         {consent.open && consent.wording && (
           <IosConsentView
             wording={consent.wording}
@@ -106,10 +106,6 @@ export function DeskRecordingScreen() {
         languages={languages}
         language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
         latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
-        markers={session.markers}
-        onMark={() => {
-          if (isRecording) recordingSession.mark(seconds);
-        }}
         playbackNotice={playbackNotice}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,

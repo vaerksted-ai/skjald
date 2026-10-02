@@ -80,11 +80,12 @@ export function DeskSession({
         <SessionMenu
           meetingId={meetingId}
           folderPath={session.folderPath}
-          busy={session.outcome.status === 'pending'}
+          busy={session.outcome.status === 'pending' || !!screen.reprocessing}
           tag={session.tag}
           hasRecording={!!session.audioPath}
           onAddRecording={screen.attachRecording}
           onWriteAgain={screen.writeOutcome}
+          onReprocess={screen.reprocess}
           onRename={screen.startRename}
           onTag={() => screen.setTagOpen(true)}
           onDelete={screen.deleteMeeting}

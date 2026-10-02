@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type AskAnswer, sessionService } from '@/services/sessionService';
 
+/** A model that has not answered in this long is stuck; say so instead of reading forever. */
+const ASK_TIMEOUT_MS = 90_000;
+
 export type AskStatus = 'idle' | 'loading' | 'answered' | 'error';
 
 /**
@@ -45,7 +48,16 @@ export function useSessionAsk({ meetingId, language }: { meetingId: string; lang
       setError(null);
       setStatus('loading');
       try {
-        const result = await sessionService.ask(meetingId, asked, language);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('The model took too long to answer. Try again, or ask something shorter.')),
+            ASK_TIMEOUT_MS,
+          );
+        });
+        const result = await Promise.race([sessionService.ask(meetingId, asked, language), timeout]).finally(() =>
+          clearTimeout(timer),
+        );
         if (mine !== request.current) return;
         setAnswer(result);
         setStatus('answered');

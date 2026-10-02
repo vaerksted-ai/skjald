@@ -59,6 +59,34 @@ pub fn drain_stalled_reason() -> String {
         .to_string()
 }
 
+/// Stored when a Stop came while the app was in the background (iOS refuses GPU work then):
+/// the audio is kept and transcribing waits for the app to be opened. Not a failure; the
+/// Processing screen recognises it (`is_deferred`) and transcribes the rest by itself.
+pub const DEFERRED_REASON: &str = "The recording ended while the app was in the background, so transcribing waits until the app is open.";
+
+pub fn is_deferred(reason: Option<&str>) -> bool {
+    reason.map(str::trim) == Some(DEFERRED_REASON)
+}
+
+/// True for a reason that is not a fault in the transcriber: work put off, a take recovered
+/// without its live lines, or audio that simply was not reached before the app was stopped.
+/// The Processing screen transcribes the rest of these by itself instead of reporting a
+/// failure. An engine error is deliberately not included, so a broken engine is not retried
+/// silently forever.
+pub fn is_resumable(reason: Option<&str>) -> bool {
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+    match reason {
+        None => true,
+        Some(r) => {
+            r == DEFERRED_REASON
+                || r == crate::record_flow::partial::GENERIC_FAILURE_REASON
+                || r == drain_stalled_reason()
+                || r.ends_with("were still waiting to be transcribed when the recording ended.")
+                || r.starts_with("Some of the audio was still waiting")
+        }
+    }
+}
+
 pub fn chunk_loss_reason(chunks_lost: u64) -> String {
     if chunks_lost == 1 {
         "Some of the audio was still waiting to be transcribed when the recording ended.".to_string()
