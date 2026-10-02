@@ -14,6 +14,9 @@ set -euo pipefail
 # script (it takes minutes, and queues behind other cargo builds on a shared target folder), so
 # Xcode's pre-build phase has nothing to do.
 if [ "${SKJALD_SKIP_CORE_BUILD:-0}" = 1 ]; then echo "core build skipped"; exit 0; fi
+# SKJALD_SKIP_CORE=1: keep the Core/ and Sources/Generated/ already in place (parallel worktrees share one
+# cargo target folder, so the library found there may belong to another branch).
+[ -n "${SKJALD_SKIP_CORE:-}" ] && { echo "core: skipped"; exit 0; }
 
 PROFILE="${1:-debug}"
 SLICE="${2:-device}"

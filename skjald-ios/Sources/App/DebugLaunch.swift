@@ -54,7 +54,9 @@ private struct DebugLaunchModifier: ViewModifier {
         switch parts.first ?? "" {
         case "session": if parts.count > 1 { router.push(.session(id: parts[1])) }
         case "processing": if parts.count > 1 { router.push(.processing(id: parts[1])) }
-        case "recording": router.push(.recording)
+        case "recording":
+            if parts.count > 1 { RecordingModel.shared.debugPresent(parts[1]) }
+            router.push(.recording)
         case "settings": router.push(parts.count > 1 ? .settingsPage(parts[1]) : .settings)
         case "import": router.push(.importAudio)
         case "ask": router.push(.ask(sessionId: parts.count > 1 ? parts[1] : nil))

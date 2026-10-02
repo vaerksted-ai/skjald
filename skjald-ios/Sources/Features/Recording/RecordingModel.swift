@@ -130,8 +130,20 @@ final class RecordingModel: ObservableObject {
     private var attendees: [String] = []
     private var batteryObserver: NSObjectProtocol?
 
+    #if DEBUG
+    /// Fake values for screenshots in the Simulator (no microphone there); set by `debugPresent`.
+    private var debugPaused = false
+    private var debugLine = ""
+    private var debugHeard: [String] = []
+    #endif
+
     var isLive: Bool { phase == .live }
-    var isPaused: Bool { state?.isPaused ?? false }
+    var isPaused: Bool {
+        #if DEBUG
+        if debugPaused { return true }
+        #endif
+        return state?.isPaused ?? false
+    }
     var language: MeetingLanguage { meetingLanguage }
 
     /// Seconds recorded as the counter shows them at `date`.
@@ -141,8 +153,18 @@ final class RecordingModel: ObservableObject {
         return clockBase + max(0, date.timeIntervalSince(clockAt))
     }
 
-    var heardLanguages: [String] { state?.heardLanguages ?? [] }
-    var latestLine: String { state?.latestLine ?? "" }
+    var heardLanguages: [String] {
+        #if DEBUG
+        if !debugHeard.isEmpty { return debugHeard }
+        #endif
+        return state?.heardLanguages ?? []
+    }
+    var latestLine: String {
+        #if DEBUG
+        if !debugLine.isEmpty { return debugLine }
+        #endif
+        return state?.latestLine ?? ""
+    }
 
     var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region) } }
     var strict: Bool { consentSettings?.strict ?? false }
@@ -533,3 +555,33 @@ enum RecordingHaptics {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 }
+
+#if DEBUG
+extension RecordingModel {
+    /// Puts the model in a running take with fake values so the screen can be seen without a microphone.
+    /// `-skjaldRoute recording:<state>`: live | paused | noisy | storage | long | call | battery | consent | strict | saving
+    func debugPresent(_ state: String) {
+        reset()
+        phase = state == "saving" ? .saving : .live
+        clockBase = state == "long" ? 2 * 3600 + 5 : 754
+        clockAt = Date()
+        debugPaused = state == "paused"
+        debugHeard = ["da", "en"]
+        debugLine = state == "paused" ? "" : "Okay, so first half in week 41, rest the week after."
+        markers = [120, 340, 610]
+        notes = [RecordingNote(t: 95, text: "Ask Mette about the budget"), RecordingNote(t: 410, text: "Send the revised plan Friday")]
+        playbackNotice = state == "bluetooth" ? "Playing through Bluetooth. Review this recording on speakers or wired headphones." : nil
+        if state == "storage" { freeBytes = 300 * 1024 * 1024 }
+        if state == "noisy" { recentConfidences = [0.2, 0.3, 0.9, 0.1] }
+        if state == "call" { interruptedAt = 300 }
+        if state == "battery" { lowBattery = 0.08 }
+        if state == "consent" || state == "strict" {
+            consentSettings = ConsentSettings(region: state == "strict" ? "DE" : "DK", strict: state == "strict", language: "en", source: "user")
+            announce = true
+            held = state == "strict"
+            consentPending = true
+            if state == "strict" { participants = [ConsentParticipantState(name: "Mette", agreed: true), ConsentParticipantState(name: "Jonas", agreed: false)] }
+        }
+    }
+}
+#endif
