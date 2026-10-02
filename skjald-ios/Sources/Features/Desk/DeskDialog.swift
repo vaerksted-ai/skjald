@@ -9,6 +9,7 @@ private struct DeskDialogModifier<Card: View>: ViewModifier {
     @Binding var isPresented: Bool
     let width: CGFloat
     let chrome: Bool
+    let height: CGFloat?
     @ViewBuilder let card: () -> Card
 
     @ViewBuilder func body(content: Content) -> some View {
@@ -41,9 +42,10 @@ private struct DeskDialogModifier<Card: View>: ViewModifier {
 
     @ViewBuilder private func cardBody(maxHeight: CGFloat) -> some View {
         if chrome {
+            // The sheets' bodies are scroll views, which take whatever height they are given: each
+            // dialog says how tall it wants to be.
             card()
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxHeight: min(maxHeight, 640))
+                .frame(height: min(maxHeight, height ?? 480))
                 .glassSheet(radius: 22)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: .black.opacity(0.3), radius: 30, x: 0, y: 20)
@@ -56,15 +58,15 @@ private struct DeskDialogModifier<Card: View>: ViewModifier {
 extension View {
     /// A bottom sheet on iPhone, a centred card on iPad. `chrome: false` when the content draws its own
     /// card (Send does).
-    func deskDialog<Card: View>(isPresented: Binding<Bool>, width: CGFloat = 540, chrome: Bool = true,
+    func deskDialog<Card: View>(isPresented: Binding<Bool>, width: CGFloat = 540, height: CGFloat? = nil, chrome: Bool = true,
                                 @ViewBuilder content: @escaping () -> Card) -> some View {
-        modifier(DeskDialogModifier(isPresented: isPresented, width: width, chrome: chrome, card: content))
+        modifier(DeskDialogModifier(isPresented: isPresented, width: width, chrome: chrome, height: height, card: content))
     }
 
     /// The item form of `deskDialog`.
-    func deskDialog<Item: Identifiable, Card: View>(item: Binding<Item?>, width: CGFloat = 540,
+    func deskDialog<Item: Identifiable, Card: View>(item: Binding<Item?>, width: CGFloat = 540, height: CGFloat? = nil,
                                                     @ViewBuilder content: @escaping (Item) -> Card) -> some View {
-        deskDialog(isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }), width: width) {
+        deskDialog(isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }), width: width, height: height) {
             if let value = item.wrappedValue { content(value) }
         }
     }
@@ -95,7 +97,7 @@ struct DeskRouterSheets: ViewModifier {
                     DeskSendCard(sessionId: id, sendTo: send.sendTo)
                 }
             }
-            .deskDialog(isPresented: open { $0 == .importAudio }, width: 540) { ImportScreen() }
+            .deskDialog(isPresented: open { $0 == .importAudio }, width: 540, height: 600) { ImportScreen() }
             .sheet(item: Binding(
                 get: {
                     guard let s = router.presentedSheet else { return nil }

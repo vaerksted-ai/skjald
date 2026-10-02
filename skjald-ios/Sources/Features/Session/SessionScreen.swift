@@ -84,7 +84,7 @@ struct SessionScreen: View {
             // Closing Send: a send may have gone out, so the status here and in the list is read again.
             if sheet == nil { Task { await model.load(); await store.load() } }
         }
-        .deskDialog(item: $model.editing) { target in
+        .deskDialog(item: $model.editing, height: 600) { target in
             if let session = model.session {
                 EditLineSheet(
                     model: model, target: target, speakers: session.speakers,
@@ -94,7 +94,7 @@ struct SessionScreen: View {
                 )
             }
         }
-        .deskDialog(isPresented: $model.tagOpen) {
+        .deskDialog(isPresented: $model.tagOpen, height: 420) {
             if let session = model.session {
                 TagPickerSheet(
                     sessionTitle: session.title, currentTag: session.tag, tags: model.tags, rules: model.rules,
@@ -102,7 +102,7 @@ struct SessionScreen: View {
                 )
             }
         }
-        .deskDialog(isPresented: $model.reprocessOpen) {
+        .deskDialog(isPresented: $model.reprocessOpen, height: 420) {
             ReprocessSheet(
                 initialLanguage: "auto",
                 onCancel: { model.reprocessOpen = false },
