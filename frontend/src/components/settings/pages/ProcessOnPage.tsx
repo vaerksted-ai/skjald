@@ -2,23 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { cloudDevOverride, cloudService, errorMessage } from '@/services/cloudService';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
 import { RadioListRows, SettingsIntro, SettingsNote } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
-/** Shown when the plan is bought but the cloud service has no client yet (Rust: `BACKEND_AVAILABLE`). */
-const CLOUD_PROCESSING_NOT_AVAILABLE = 'Cloud processing is not available yet. Everything is still processed on this device.';
-
 /**
  * Settings > Process on (prototype Settings root: "Process on (Device / Cloud; Cloud requires
  * the paid plan)"), behind `ENABLE_SKJALD_CLOUD` like the Skjald Cloud row it sits under.
  *
- * Device is the default and the only mode that runs today. Choosing Cloud without the plan
- * opens the paywall instead of saving; with the plan, it is saved only when the core says the
- * cloud service can be reached (`available`). The core refuses otherwise, and a failed save puts
- * the radio back and says so. Nothing is uploaded from here: this only records the choice.
+ * Device is the default. Choosing Cloud connects automatically (`api_cloud_connect`), then saves
+ * the choice when there is a plan or free time left; otherwise the plan card opens. A failed
+ * connect or save leaves the radio where it was and says so. Nothing is uploaded from here.
  */
 export function ProcessOnPage() {
   const { device } = useSettingsNav();
@@ -26,6 +23,7 @@ export function ProcessOnPage() {
   const paywall = usePaywall();
   const [setting, setSetting] = useState<ProcessOnSetting | null>(null);
   const [askedForCloud, setAskedForCloud] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const deviceName = settingsDeviceName(device);
   const onCloudPlan = plan?.plan === 'cloud';
 
@@ -42,13 +40,24 @@ export function ProcessOnPage() {
 
   const choose = useCallback(
     async (mode: ProcessOn) => {
-      if (mode === 'cloud' && !onCloudPlan) {
-        setAskedForCloud(true);
-        return;
-      }
-      if (mode === 'cloud' && setting && !setting.available) {
-        toast.error(CLOUD_PROCESSING_NOT_AVAILABLE);
-        return;
+      if (mode === 'cloud') {
+        // Connecting is automatic: no URL, no token. A trial or the plan lets Cloud be chosen;
+        // otherwise the plan card opens.
+        setConnecting(true);
+        try {
+          const status = await cloudService.connect();
+          const allowed = onCloudPlan || status.plan === 'cloud' || (status.trialSecondsLeft ?? 0) > 0 || cloudDevOverride() !== null;
+          if (!allowed) {
+            setAskedForCloud(true);
+            return;
+          }
+        } catch (error) {
+          console.error('Failed to connect to Skjald Cloud:', error);
+          toast.error('Could not reach Skjald Cloud', { description: errorMessage(error) });
+          return;
+        } finally {
+          setConnecting(false);
+        }
       }
       try {
         setSetting(await processOnService.set(mode));
@@ -85,7 +94,7 @@ export function ProcessOnPage() {
         label="Process on"
         value={setting?.chosen}
         onValueChange={(value) => void choose(value as ProcessOn)}
-        disabled={setting === null}
+        disabled={setting === null || connecting}
         options={[
           {
             value: 'device',
@@ -101,9 +110,7 @@ export function ProcessOnPage() {
           },
         ]}
       />
-      {onCloudPlan && setting && !setting.available && (
-        <SettingsNote className="mt-3 text-pink">{CLOUD_PROCESSING_NOT_AVAILABLE}</SettingsNote>
-      )}
+      {connecting && <SettingsNote className="mt-3">Connecting to Skjald Cloud…</SettingsNote>}
     </>
   );
 }

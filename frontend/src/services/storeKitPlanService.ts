@@ -1,4 +1,5 @@
 import type { CloudFeature, PlanService, PlanState, StartOutcome } from './planService';
+import { cloudService } from './cloudService';
 import { FREE_PLAN } from './planState';
 import { storeKitService, type PurchaseState, type StoreEntitlement } from './storeKitService';
 
@@ -111,6 +112,23 @@ function writePrefs(prefs: CloudPrefs): void {
   }
 }
 
+/**
+ * Gives the signed transaction (JWS) to the cloud core so the service can verify the plan. Best
+ * effort: no JWS (the Swift plugin does not return it yet) or a failure here never breaks the
+ * purchase, the status simply says no plan until it works. Skjald Cloud only.
+ */
+async function registerCloudEntitlement(signedTransaction: string | undefined): Promise<void> {
+  if (!signedTransaction) {
+    console.warn('[plan] StoreKit gave no signed transaction; the cloud service cannot be told about the plan');
+    return;
+  }
+  try {
+    await cloudService.registerEntitlement(signedTransaction);
+  } catch (error) {
+    console.warn('[plan] could not register the entitlement with the cloud service', error);
+  }
+}
+
 function unavailable(): Error {
   return new Error('In-App Purchase is not available on this device');
 }
@@ -140,6 +158,7 @@ export const storeKitPlanService: PlanService = {
   startCloud: async () => {
     const purchase = await storeKitService.purchase(SKJALD_CLOUD_PRODUCT_ID);
     if (!purchase) throw unavailable();
+    if (purchase.state === 'success') await registerCloudEntitlement(purchase.signedTransaction);
     return { outcome: startOutcomeFor(purchase.state), plan: await currentPlan() };
   },
 
@@ -153,6 +172,8 @@ export const storeKitPlanService: PlanService = {
   restorePurchases: async () => {
     const entitlements = await storeKitService.restore();
     if (!entitlements) throw unavailable();
+    const active = entitlements.active.find((e) => e.productId === SKJALD_CLOUD_PRODUCT_ID);
+    if (active) await registerCloudEntitlement(active.signedTransaction);
     return planFromEntitlements(entitlements.active, SKJALD_CLOUD_PRODUCT_ID, readPrefs());
   },
 

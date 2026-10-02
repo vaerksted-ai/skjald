@@ -27,6 +27,8 @@ export function Reels({
   line,
   length,
   large = false,
+  text: textOverride,
+  cloud = false,
   children,
 }: {
   /** Index into `WRITE_UP_LINES`. */
@@ -35,6 +37,10 @@ export function Reels({
   length: string;
   /** iPad and Mac: the line is 30 px instead of 26. */
   large?: boolean;
+  /** Replaces the italic line (the cloud stages). */
+  text?: string;
+  /** The caption says "in the cloud" instead of the device. */
+  cloud?: boolean;
   /** Under the caption: a way out (skip, write it again). */
   children?: React.ReactNode;
 }) {
@@ -56,9 +62,9 @@ export function Reels({
           large ? 'text-[30px]' : 'text-[26px]'
         }`}
       >
-        {text}
+        {textOverride ?? text}
       </p>
-      <p className="font-mono text-eyebrow uppercase tracking-[0.1em] text-dim">{writeUpCaption(length, deviceWordNow())}</p>
+      <p className="font-mono text-eyebrow uppercase tracking-[0.1em] text-dim">{cloud ? `${length} · in the cloud` : writeUpCaption(length, deviceWordNow())}</p>
       {children}
     </div>
   );
