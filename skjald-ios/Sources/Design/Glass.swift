@@ -21,7 +21,10 @@ struct GlassBackground<S: InsettableShape>: ViewModifier {
                     shape.fill(sheet ? Theme.sheetOpaque : Theme.glassOpaque)
                 } else {
                     ZStack {
-                        shape.fill(sheet ? .regularMaterial : .ultraThinMaterial)
+                        // An iOS material is far brighter than the web's blur of a dark ground, so
+                        // plain glass keeps only a trace of it: the 8 % fill then reads as drawn
+                        // (#2A283C on the night ground, not a grey slab).
+                        if sheet { shape.fill(.regularMaterial) } else { shape.fill(.ultraThinMaterial).opacity(0.3) }
                         shape.fill(sheet ? Theme.sheet : Theme.glass)
                     }
                 }
