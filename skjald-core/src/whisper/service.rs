@@ -10,6 +10,7 @@ use super::audio::{self, SpeechSegment};
 use super::engine::{ScoredText, WhisperEngine};
 use crate::importing::{ImportEngine, ProgressFn, TranscribeOutput, TranscribeRequest, TranscribedLine as ImportLine};
 use crate::onboarding::config::{DEFAULT_WHISPER_MODEL, WHISPER_MODEL_CATALOG};
+use crate::onboarding::speech::{is_model_available, PROVIDER_WHISPER};
 use crate::recording::transcribe::{TranscribedLine, Transcriber};
 use anyhow::{anyhow, Result};
 use std::future::Future;
@@ -90,7 +91,7 @@ impl WhisperService {
         let named = requested.filter(|m| !m.is_empty()).map(str::to_string).or(configured);
         if let Some(name) = &named {
             let path = self.model_file(name);
-            if path.is_file() {
+            if self.usable(name, &path) {
                 return Ok(path);
             }
         }
@@ -98,7 +99,7 @@ impl WhisperService {
         order.extend(WHISPER_MODEL_CATALOG.iter().map(|(n, ..)| *n).filter(|n| *n != DEFAULT_WHISPER_MODEL));
         for name in order {
             let path = self.model_file(name);
-            if path.is_file() {
+            if self.usable(name, &path) {
                 return Ok(path);
             }
         }
@@ -106,6 +107,17 @@ impl WhisperService {
             Some(name) => format!("The speech model \"{name}\" is not on this device. Download it in Settings."),
             None => "No speech model is on this device. Download one in Settings.".to_string(),
         }))
+    }
+
+    /// A catalog model counts only when whole (a half-finished download is not loaded and crashes
+    /// nothing); a path or an unlisted file counts when it exists.
+    fn usable(&self, name: &str, path: &Path) -> bool {
+        let in_catalog = WHISPER_MODEL_CATALOG.iter().any(|(n, ..)| *n == name);
+        if in_catalog && path.parent() == Some(self.models_dir.as_path()) {
+            is_model_available(&self.models_dir, PROVIDER_WHISPER, name)
+        } else {
+            path.is_file()
+        }
     }
 
     pub fn ensure_loaded(&self, requested: Option<&str>) -> Result<()> {
@@ -309,5 +321,58 @@ impl WhisperService {
         if !self.live_recently() {
             self.engine.unload();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file of `mb` megabytes without writing them.
+    fn sparse(dir: &Path, file: &str, mb: u64) {
+        let f = std::fs::File::create(dir.join(file)).unwrap();
+        f.set_len(mb * 1024 * 1024).unwrap();
+    }
+
+    #[test]
+    fn no_model_gives_a_message_the_person_can_act_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = WhisperService::new(dir.path().to_path_buf(), None);
+        let message = service.resolve_model(None).unwrap_err().to_string();
+        assert!(message.contains("Download one in Settings"), "{message}");
+        let named = WhisperService::new(dir.path().to_path_buf(), Some("small".into()));
+        assert!(named.resolve_model(None).unwrap_err().to_string().contains("\"small\""));
+    }
+
+    #[test]
+    fn a_half_finished_download_is_not_a_model() {
+        let dir = tempfile::tempdir().unwrap();
+        sparse(dir.path(), "ggml-base-q5_1.bin", 10); // catalog says 57 MB
+        let service = WhisperService::new(dir.path().to_path_buf(), Some("base-q5_1".into()));
+        assert!(service.resolve_model(None).is_err());
+    }
+
+    #[test]
+    fn the_chosen_model_wins_then_any_whole_one_is_used() {
+        let dir = tempfile::tempdir().unwrap();
+        sparse(dir.path(), "ggml-base-q5_1.bin", 57);
+        sparse(dir.path(), "ggml-tiny-q5_1.bin", 31);
+        let chosen = WhisperService::new(dir.path().to_path_buf(), Some("tiny-q5_1".into()));
+        assert!(chosen.resolve_model(None).unwrap().ends_with("ggml-tiny-q5_1.bin"));
+        // A call that names a model overrides the setting.
+        assert!(chosen.resolve_model(Some("base-q5_1")).unwrap().ends_with("ggml-base-q5_1.bin"));
+        // The chosen one is not on the device: use what is.
+        let other = WhisperService::new(dir.path().to_path_buf(), Some("large-v3".into()));
+        assert!(other.resolve_model(None).unwrap().to_string_lossy().contains("q5_1"));
+    }
+
+    #[test]
+    fn cancelling_is_cleared_by_the_next_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = WhisperService::new(dir.path().to_path_buf(), None);
+        service.cancel();
+        assert!(service.is_cancelled());
+        service.reset_cancel();
+        assert!(!service.is_cancelled());
     }
 }
