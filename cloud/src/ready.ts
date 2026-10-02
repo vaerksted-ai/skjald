@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { access, constants } from "node:fs/promises";
 import type { Context } from "hono";
 import type { Pool } from "./db.js";
+import { diarizationStatus } from "./diarize.js";
 
 /**
  * /health is liveness: the process answers. It never touches the database, so a Postgres blip does
@@ -31,6 +32,8 @@ async function toolsPresent(): Promise<boolean> {
 export interface Readiness {
   ready: boolean;
   checks: Record<"database" | "ffmpeg" | "dataDir" | "accepting", boolean>;
+  /** Informational only: never affects `ready`. Speaker diarization needs its models (pnpm fetch-models). */
+  diarization?: { enabled: boolean; modelsPresent: boolean; available: boolean };
 }
 
 export async function checkReady(pool: Pool, dataDir: string): Promise<Readiness> {
@@ -46,7 +49,7 @@ export async function checkReady(pool: Pool, dataDir: string): Promise<Readiness
     ),
   ]);
   const checks = { database, ffmpeg, dataDir: dataDirOk, accepting: !draining };
-  return { ready: Object.values(checks).every(Boolean), checks };
+  return { ready: Object.values(checks).every(Boolean), checks, diarization: diarizationStatus() };
 }
 
 /** Never echoes an error message: the body is public, and a failed check is a boolean. */

@@ -1,5 +1,11 @@
 import pg from "pg";
 import { log } from "./log.js";
+import type { Migration } from "./migrations/types.js";
+import { ACCOUNTS_MIGRATIONS } from "./migrations/accounts.js";
+import { BILLING_MIGRATIONS } from "./migrations/billing.js";
+import { RUNTIME_MIGRATIONS } from "./migrations/runtime.js";
+import { PUSH_MIGRATIONS } from "./migrations/push.js";
+import { DIARIZE_MIGRATIONS } from "./migrations/diarize.js";
 
 export type Pool = pg.Pool;
 
@@ -17,7 +23,7 @@ export function createPool(url: string): Pool {
  * Step 1 is the pre-versioning schema, written idempotently, so a dev database that predates
  * `schema_migrations` simply re-runs it as a no-op and is then recorded as version 1.
  */
-export const MIGRATIONS: ReadonlyArray<{ version: number; name: string; sql: string }> = [
+const BASE_MIGRATIONS: ReadonlyArray<Migration> = [
   {
     version: 1,
     name: "jobs",
@@ -91,6 +97,28 @@ ALTER TABLE jobs ADD COLUMN est_seconds double precision;
 CREATE INDEX jobs_install ON jobs (install_id) WHERE install_id IS NOT NULL;`,
   },
 ];
+
+/**
+ * Every migration in version order. Four agents add steps in parallel, each in its own file with a
+ * reserved range (accounts 100-199, billing 200-299, runtime 300-349, push 350-399, diarize 400-499), so no two
+ * ever collide. Duplicate versions are a startup error.
+ */
+export const MIGRATIONS: ReadonlyArray<Migration> = [
+  ...BASE_MIGRATIONS,
+  ...ACCOUNTS_MIGRATIONS,
+  ...BILLING_MIGRATIONS,
+  ...RUNTIME_MIGRATIONS,
+  ...PUSH_MIGRATIONS,
+  ...DIARIZE_MIGRATIONS,
+].sort((a, b) => a.version - b.version);
+
+{
+  const seen = new Set<number>();
+  for (const m of MIGRATIONS) {
+    if (seen.has(m.version)) throw new Error(`duplicate migration version ${m.version} (${m.name})`);
+    seen.add(m.version);
+  }
+}
 
 /** Applies pending migrations, each in its own transaction, under an advisory lock so several instances can start together. */
 export async function migrate(pool: Pool): Promise<void> {

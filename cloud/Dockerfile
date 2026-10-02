@@ -22,6 +22,15 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN pnpm build && pnpm prune --prod
 
+# Speaker diarization models (the same files the app uses), fetched and sha256-verified at build time.
+FROM node:22-slim AS models
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates bzip2 tar \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /fetch
+COPY scripts/fetch-models.mjs ./scripts/fetch-models.mjs
+RUN MODELS_DIR=/models node scripts/fetch-models.mjs
+
 FROM node:22-slim
 # ffmpeg is the only runtime dependency beyond node (chunking, silence detection, re-encoding).
 RUN apt-get update \
@@ -36,6 +45,9 @@ ENV NODE_ENV=production \
 COPY --from=build --chown=root:root /app/node_modules ./node_modules
 COPY --from=build --chown=root:root /app/dist ./dist
 COPY package.json ./
+# Diarization models (~46 MB). DIARIZE_ENABLED=0 turns the feature off; without the files /ready says so and jobs go on without speakers.
+COPY --from=models /models /models
+ENV MODELS_DIR=/models
 # Declared AFTER the mkdir/chown above: a named volume mounted here is initialised from this
 # directory, ownership included, so `node` can write to it on first start. A bind mount is not
 # initialised this way and must be chown'ed (uid 1000) on the host.

@@ -68,6 +68,18 @@ export const httpDuration = new client.Histogram({
   buckets: [0.005, 0.025, 0.1, 0.5, 1, 5, 30, 120],
   registers: [registry],
 });
+export const pushTotal = new client.Counter({
+  name: "skjald_push_total",
+  help: "APNs notifications by result: sent, failed, invalid_token (token deleted), skipped (push off or no device).",
+  labelNames: ["result"] as const,
+  registers: [registry],
+});
+export const diarizeSeconds = new client.Histogram({
+  name: "skjald_diarize_seconds",
+  help: "Wall time of one speaker diarization run (worker process, whole audio).",
+  buckets: [5, 15, 30, 60, 120, 300, 600, 1200],
+  registers: [registry],
+});
 export const workerHeartbeat = new client.Gauge({
   name: "skjald_worker_last_poll_timestamp_seconds",
   help: "Unix time of the worker loop's last pass. Stale while jobs are queued means a stuck worker.",
@@ -76,6 +88,21 @@ export const workerHeartbeat = new client.Gauge({
 export const jobsInFlight = new client.Gauge({
   name: "skjald_jobs_in_flight",
   help: "Jobs this process is running right now.",
+  registers: [registry],
+});
+export const jobsRunning = new client.Gauge({
+  name: "skjald_jobs_running",
+  help: "Jobs this instance is running right now (at most WORKER_CONCURRENCY).",
+  registers: [registry],
+});
+export const jobLeaseExpiredTotal = new client.Counter({
+  name: "skjald_job_lease_expired_total",
+  help: "Running jobs found with an expired lease: requeued at startup by their own instance, or failed as instance_lost after ORPHAN_FAIL_AFTER_MINUTES.",
+  registers: [registry],
+});
+export const jobsCancelledTotal = new client.Counter({
+  name: "skjald_jobs_cancelled_total",
+  help: "Jobs cancelled by the client (queued or running).",
   registers: [registry],
 });
 new client.Gauge({
@@ -118,7 +145,7 @@ export const httpMetrics: MiddlewareHandler = async (c, next) => {
   }
 };
 
-const KNOWN_STATUSES = ["queued", "transcribing", "writing", "done", "failed"];
+const KNOWN_STATUSES = ["queued", "transcribing", "writing", "done", "failed", "cancelled"];
 
 /**
  * Gauges that are read from the database or the disk at scrape time (`collect`), so they are

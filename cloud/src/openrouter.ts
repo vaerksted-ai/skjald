@@ -4,6 +4,7 @@ import { normalizeLanguage } from "./languages.js";
 import { Routes, type ResolvedRoute } from "./routes.js";
 import type { ResultLine } from "./types.js";
 import { recordUpstream } from "./metrics.js";
+import pLimit from "./limit.js";
 
 const opOf = (path: string) => (path.includes("transcriptions") ? "transcribe" : "chat");
 const upstreamHost = (baseUrl: string) => {
@@ -44,13 +45,16 @@ export function linesFromResponse(body: VerboseJson, chunkSeconds: number): Resu
 
 export class OpenRouter {
   readonly routes: Routes;
+  /** One cap on provider calls for this whole instance, shared by every job (OPENROUTER_CONCURRENCY). */
+  private readonly gate: ReturnType<typeof pLimit>;
 
   constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private env: NodeJS.ProcessEnv = process.env) {
     this.routes = new Routes(cfg, env);
+    this.gate = pLimit(cfg.OPENROUTER_CONCURRENCY ?? 6);
   }
 
   /** `chunkSeconds` is this chunk's real length: the last one is shorter than the rest. */
-  async transcribe(route: ResolvedRoute, file: string, chunkSeconds: number, language: string | null, vocabulary: string[]): Promise<TranscribeResult> {
+  async transcribe(route: ResolvedRoute, file: string, chunkSeconds: number, language: string | null, vocabulary: string[], signal?: AbortSignal): Promise<TranscribeResult> {
     const { baseUrl, key } =
       route.provider === "openrouter"
         ? { baseUrl: this.cfg.OPENROUTER_BASE_URL, key: this.cfg.OPENROUTER_API_KEY }
@@ -61,12 +65,12 @@ export class OpenRouter {
     form.set("response_format", "verbose_json");
     if (language) form.set("language", language);
     if (vocabulary.length) form.set("prompt", vocabulary.join(", ").slice(0, 600));
-    const body = await this.post<VerboseJson>(baseUrl, key, "/audio/transcriptions", form);
+    const body = await this.post<VerboseJson>(baseUrl, key, "/audio/transcriptions", form, {}, signal);
     const cost = body.usage?.cost ?? ((route.costPerHourUsd ?? 0) * chunkSeconds) / 3600;
     return { lines: linesFromResponse(body, chunkSeconds), costUsd: cost, language: normalizeLanguage(body.language) };
   }
 
-  async chat(system: string, user: string, model?: string): Promise<{ text: string; costUsd: number }> {
+  async chat(system: string, user: string, model?: string, signal?: AbortSignal): Promise<{ text: string; costUsd: number }> {
     const body = await this.post<{ choices: Array<{ message: { content: string } }>; usage?: { cost?: number } }>(
       this.cfg.OPENROUTER_BASE_URL,
       this.cfg.OPENROUTER_API_KEY,
@@ -80,14 +84,21 @@ export class OpenRouter {
         ],
       }),
       { "Content-Type": "application/json" },
+      signal,
     );
     return { text: body.choices[0]?.message.content ?? "", costUsd: body.usage?.cost ?? 0 };
   }
 
   /** Retries 429 and 5xx twice with backoff; the upstream is a shared gateway. */
-  private async post<T>(baseUrl: string, key: string, path: string, body: BodyInit, headers: Record<string, string> = {}): Promise<T> {
+  private post<T>(baseUrl: string, key: string, path: string, body: BodyInit, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
+    // The gate is held per request including its retries, so a retrying call cannot be overtaken into more than N in flight.
+    return this.gate(() => this.postOnce<T>(baseUrl, key, path, body, headers, signal));
+  }
+
+  private async postOnce<T>(baseUrl: string, key: string, path: string, body: BodyInit, headers: Record<string, string>, signal?: AbortSignal): Promise<T> {
     let lastError = "";
     for (let attempt = 0; attempt < 3; attempt++) {
+      signal?.throwIfAborted(); // a cancelled job must not start (or retry) a call
       const t0 = process.hrtime.bigint();
       const seconds = () => Number(process.hrtime.bigint() - t0) / 1e9;
       let res: Response;
@@ -96,9 +107,10 @@ export class OpenRouter {
           method: "POST",
           headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...headers },
           body,
-          signal: AbortSignal.timeout(90_000),
+          signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
         });
       } catch (e) {
+        if (signal?.aborted) throw signal.reason ?? e; // cancelled by us: not an upstream failure
         recordUpstream(upstreamHost(baseUrl), opOf(path), (e as Error).name === "TimeoutError" ? "timeout" : "network_error", seconds());
         throw e;
       }
@@ -107,6 +119,7 @@ export class OpenRouter {
       lastError = `${res.status} ${(await res.text()).slice(0, 300)}`;
       if (res.status !== 429 && res.status < 500) break;
       await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      signal?.throwIfAborted();
     }
     throw new Error(`${path}: ${lastError}`);
   }

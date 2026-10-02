@@ -9,10 +9,12 @@ export const JobRequest = z.object({
   source: z.enum(["iphone", "ipad", "mac", "watch"]),
   // The meeting's summary language; absent lets the model follow the transcript.
   summaryLanguage: z.string().max(40).optional(),
+  // Speaker diarization in the service (contract v3). false: skip it, every line's speaker stays null.
+  diarize: z.boolean().default(true),
 });
 export type JobRequest = z.infer<typeof JobRequest>;
 
-export const JobState = z.enum(["queued", "transcribing", "writing", "done", "failed"]);
+export const JobState = z.enum(["queued", "transcribing", "writing", "done", "failed", "cancelled"]);
 export type JobState = z.infer<typeof JobState>;
 
 export const ResultLine = z.object({
@@ -22,6 +24,16 @@ export const ResultLine = z.object({
   text: z.string(),
 });
 export type ResultLine = z.infer<typeof ResultLine>;
+
+// One entry per diarized speaker (contract v3). `embedding` is L2-normalised, from the same model the app
+// uses for voice prints (`embeddingModel`), so the device can match it; [] when the speaker spoke too little.
+export const SpeakerResult = z.object({
+  id: z.string(),
+  seconds: z.number(),
+  embedding: z.array(z.number()),
+  embeddingModel: z.string(),
+});
+export type SpeakerResult = z.infer<typeof SpeakerResult>;
 
 // The outcome as the local writer's SessionOutcome carries it: items with an optional moment.
 export const OutcomeItem = z.object({

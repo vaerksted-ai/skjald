@@ -8,16 +8,27 @@ import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
 import { randomUUID } from "node:crypto";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
-import { authMiddleware, clientIp, createInstall, hashIp, type AuthVars } from "./auth.js";
-import { AppleSignedDataVerifier, InvalidTransaction, bindEntitlement, type AppleVerifier } from "./entitlements.js";
+import { authMiddleware } from "./auth.js";
+import { AppleSignedDataVerifier, type AppleVerifier } from "./entitlements.js";
 import { checkRate, pruneRate, recordRate } from "./ratelimit.js";
-import { dailyCostUsd, decide, estimateSeconds, inflightSeconds, planState, secondsToUtcMidnight } from "./quota.js";
+import { dailyCostUsd, estimateSeconds, secondsToUtcMidnight } from "./quota.js";
+import { checkQuota } from "./usage.js";
 import { httpMetrics } from "./metrics.js";
 import { log } from "./log.js";
+import type { Ctx, Env } from "./context.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerAppleNotificationRoutes } from "./routes/appleNotifications.js";
+import { registerAccountRoutes } from "./routes/accounts.js";
+import { registerBillingRoutes } from "./routes/billing.js";
+import { registerOutcomeRoutes } from "./routes/outcomes.js";
+import { registerDeviceRoutes } from "./routes/devices.js";
 import { readyHandler } from "./ready.js";
-import { JobRequest, JobState, Outcome, ResultLine } from "./types.js";
+import { clientVersionMiddleware } from "./middleware/clientVersion.js";
+import { instanceIdOf } from "./instance.js";
+import { deleteJob } from "./retention.js";
+import { requestCancel } from "./worker.js";
+import { JobRequest, JobState, Outcome, ResultLine, SpeakerResult } from "./types.js";
 
-type Env = { Variables: AuthVars; Bindings: { incoming: IncomingMessage } };
 
 const Id = z.object({ id: z.string().uuid() });
 const err = (description: string) => ({ description, content: { "application/json": { schema: z.object({ error: z.string() }) } } });
@@ -36,16 +47,17 @@ const resultRoute = createRoute({
   path: "/v1/jobs/{id}/result",
   request: { params: Id },
   responses: {
-    200: { description: "Transcript and outcome", content: { "application/json": { schema: z.object({ transcript: z.array(ResultLine), outcome: Outcome }) } } },
+    200: { description: "Transcript and outcome", content: { "application/json": { schema: z.object({ transcript: z.array(ResultLine), outcome: Outcome, speakers: z.array(SpeakerResult) }) } } },
     404: err("No such job"),
-    409: err("Not done yet, or failed"),
+    409: err("Not done yet, failed, or cancelled"),
+    410: err("The result was deleted (retention or DELETE); only the usage record remains"),
   },
 });
 const deleteRoute = createRoute({
   method: "delete",
   path: "/v1/jobs/{id}",
   request: { params: Id },
-  responses: { 204: { description: "Deleted" }, 404: err("No such job") },
+  responses: { 204: { description: "Cancelled (queued or running) or content deleted (finished); the usage record stays" }, 404: err("No such job") },
 });
 
 /** Streams the multipart body to disk: audio can be hundreds of MB and must not sit in memory. */
@@ -83,10 +95,10 @@ export interface AppDeps {
   /** Injected in tests. Default: built from APPLE_* config, or none (PUT /v1/entitlements/apple then answers 503). */
   apple?: AppleVerifier | null;
   now?: () => Date;
+  /** Sign in with Apple identity-token verifier and the code mailer (accounts). Defaults are built from config. */
+  appleIdentity?: import("./appleSignIn.js").AppleIdentityVerifier;
+  mailer?: import("./mailer.js").Mailer;
 }
-
-const InstallBody = z.object({ platform: z.enum(["ios", "ipados", "macos", "watchos"]), appVersion: z.string().min(1).max(40) });
-const EntitlementBody = z.object({ signedTransaction: z.string().min(10).max(20000) });
 
 export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   const app = new OpenAPIHono<Env>();
@@ -99,7 +111,6 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
       log("error", "apple_verifier_unavailable", { error: (e as Error).message });
     }
   }
-  const productIds = new Set(cfg.APPLE_PRODUCT_IDS.split(",").map((x) => x.trim()).filter(Boolean));
 
   // Request id + one structured log line per request. Never logs headers, bodies or query strings.
   app.use("*", async (c, next) => {
@@ -111,70 +122,24 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
     log("info", "req", { rid, method: c.req.method, path: c.req.path.replace(/[0-9a-f-]{36}/g, ":id"), status: c.res.status, ms: Date.now() - t0 });
   });
   app.use("*", httpMetrics);
+  // API version header on every response; 426 for a client below the minimum. After the request id, before auth (so it also answers a stale client that cannot sign in).
+  app.use("*", clientVersionMiddleware(cfg));
 
   app.get("/health", (c) => c.json({ ok: true }));
   // Readiness: database, ffmpeg, DATA_DIR; 503 while draining. See ready.ts.
   app.get("/ready", readyHandler(pool, cfg.DATA_DIR));
 
-  // Unauthenticated, per-IP rate limited. The token is returned once and only its hash is stored.
-  app.post("/v1/installs", async (c) => {
-    const body = InstallBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Send {platform, appVersion}" }, 400);
-    const key = `ip:${hashIp(clientIp(c, cfg), cfg.IP_HASH_SALT)}`;
-    const rate = await checkRate(pool, key, cfg.IP_INSTALLS_PER_DAY, 86400, now());
-    if (!rate.ok) {
-      c.header("Retry-After", String(rate.retryAfter));
-      return c.json({ error: "Too many installs from this network. Try again later." }, 429);
-    }
-    await recordRate(pool, key, now());
-    pruneRate(pool).catch(() => {});
-    const created = await createInstall(pool, body.data.platform, body.data.appVersion);
-    return c.json(created, 201);
-  });
+  // Route modules, one per concern (see src/routes). Public ones first: they are reached without a session.
+  const ctx: Ctx = { pool, cfg, now, apple, appleIdentity: deps.appleIdentity, mailer: deps.mailer };
+  registerAuthRoutes(app, ctx);
+  registerAppleNotificationRoutes(app, ctx);
 
-  app.use("/v1/*", authMiddleware(pool, cfg));
+  app.use("/v1/*", authMiddleware(pool, cfg, now));
 
-  app.get("/v1/me", async (c) => {
-    const installId = c.get("installId");
-    if (!installId) return c.json({ error: "Static API keys have no install" }, 403);
-    const st = await planState(pool, cfg, installId, now());
-    return c.json({
-      installId,
-      plan: st.plan,
-      usage: { audioSeconds: st.usedSeconds, limitSeconds: st.limitSeconds, periodStart: st.periodStart?.toISOString() ?? null, periodEnd: st.periodEnd?.toISOString() ?? null },
-      trial: st.trialSecondsLeft === null ? null : { secondsLeft: st.trialSecondsLeft },
-    });
-  });
-
-  app.put("/v1/entitlements/apple", async (c) => {
-    const installId = c.get("installId");
-    if (!installId) return c.json({ error: "Static API keys have no install" }, 403);
-    const body = EntitlementBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: "Send {signedTransaction}" }, 400);
-    if (!apple) return c.json({ error: "Apple verification is not configured on this server" }, 503);
-    let tx;
-    try {
-      tx = await apple.verify(body.data.signedTransaction);
-    } catch (e) {
-      if (!(e instanceof InvalidTransaction)) log("error", "apple_verify_error", { rid: c.get("requestId") });
-      return c.json({ error: "Invalid transaction" }, 422);
-    }
-    if (tx.bundleId !== cfg.APPLE_BUNDLE_ID || !productIds.has(tx.productId)) return c.json({ error: "Transaction is for another app or product" }, 422);
-    const r = await bindEntitlement(pool, installId, tx, now());
-    if (!r.ok) return c.json({ error: "This subscription is already used by another install" }, 409);
-    return c.json({ plan: r.plan, expiresAt: r.expiresAt }, 200);
-  });
-
-  // Erases the install: jobs (and any audio still on disk), usage, the entitlement binding, the install row.
-  app.delete("/v1/installs/me", async (c) => {
-    const installId = c.get("installId");
-    if (!installId) return c.json({ error: "Static API keys have no install" }, 403);
-    const { rows } = await pool.query<{ id: string }>("DELETE FROM jobs WHERE install_id = $1 RETURNING id", [installId]);
-    for (const r of rows) await rm(path.join(cfg.DATA_DIR, r.id), { recursive: true, force: true });
-    await pool.query("DELETE FROM rate_events WHERE key = $1", [`jobs:${installId}`]);
-    await pool.query("DELETE FROM installs WHERE id = $1", [installId]); // cascades usage and entitlement
-    return c.body(null, 204);
-  });
+  registerAccountRoutes(app, ctx);
+  registerBillingRoutes(app, ctx);
+  registerOutcomeRoutes(app, ctx);
+  registerDeviceRoutes(app, ctx);
 
   app.post("/v1/jobs", async (c) => {
     const installId = c.get("installId");
@@ -193,9 +158,15 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
         c.header("Retry-After", String(rate.retryAfter));
         return c.json({ error: "Too many recordings in the last hour" }, 429);
       }
-      const d = decide(await planState(pool, cfg, installId, now()), est, await inflightSeconds(pool, installId));
-      if (!d.ok) return c.json({ error: d.error, code: d.code }, d.status);
     }
+    // Tiers are counted in words (tiers.ts, usage.ts): reserve an estimate now, the real count replaces it at `done`.
+    // A static key has no account and bypasses this; an anonymous install (legacy, ALLOW_ANONYMOUS_INSTALLS) has no plan.
+    let reservedWords = 0;
+    if (c.get("accountId")) {
+      const d = await checkQuota(pool, cfg, c.get("accountId")!, est, now());
+      if (!d.ok) return c.json({ error: d.error, code: d.code, tier: d.tier, resetsAt: d.resetsAt }, d.status);
+      reservedWords = d.reserveWords;
+    } else if (installId) return c.json({ error: "Sign in to use Skjald Cloud", code: "no_plan" }, 402);
     const id = randomUUID();
     const dir = path.join(cfg.DATA_DIR, id);
     await mkdir(dir, { recursive: true });
@@ -204,7 +175,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
       const { metadata } = await receive(c.env.incoming, audio, cfg.MAX_UPLOAD_BYTES);
       const parsed = JobRequest.safeParse(metadata);
       if (!parsed.success) throw Object.assign(new Error(parsed.error.issues[0]?.message ?? "Bad metadata"), { status: 400 });
-      await pool.query("INSERT INTO jobs (id, app_id, install_id, est_seconds, request, audio_path) VALUES ($1,$2,$3,$4,$5,$6)", [id, c.get("appId"), installId, est, JSON.stringify(parsed.data), audio]);
+      await pool.query("INSERT INTO jobs (id, app_id, install_id, account_id, est_seconds, reserved_words, request, audio_path, locked_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, c.get("appId"), installId, c.get("accountId") ?? null, est, reservedWords, JSON.stringify(parsed.data), audio, instanceIdOf(cfg)]);
       if (installId) await recordRate(pool, `jobs:${installId}`, now());
       return c.json({ jobId: id }, 202);
     } catch (e) {
@@ -215,7 +186,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   });
 
   const owned = (id: string, appId: string) =>
-    pool.query("SELECT status, transcribed_until, transcript, outcome, error, audio_path FROM jobs WHERE id = $1 AND app_id = $2", [id, appId]).then((r) => r.rows[0]);
+    pool.query("SELECT status, transcribed_until, transcript, outcome, speakers, error, audio_path, content_purged_at FROM jobs WHERE id = $1 AND app_id = $2", [id, appId]).then((r) => r.rows[0]);
 
   app.openapi(statusRoute, async (c) => {
     const row = await owned(c.req.valid("param").id, c.get("appId"));
@@ -226,15 +197,16 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   app.openapi(resultRoute, async (c) => {
     const row = await owned(c.req.valid("param").id, c.get("appId"));
     if (!row) return c.json({ error: "No such job" }, 404);
-    if (row.status !== "done") return c.json({ error: row.status === "failed" ? `Failed: ${row.error}` : "Not done yet" }, 409);
-    return c.json({ transcript: row.transcript, outcome: row.outcome }, 200);
+    if (row.content_purged_at && row.status !== "cancelled" && row.status !== "failed") return c.json({ error: "The result was deleted" }, 410);
+    if (row.status !== "done") return c.json({ error: row.status === "failed" ? `Failed: ${row.error}` : row.status === "cancelled" ? "Cancelled" : "Not done yet" }, 409);
+    return c.json({ transcript: row.transcript, outcome: row.outcome, speakers: row.speakers ?? [] }, 200);
   });
 
   app.openapi(deleteRoute, async (c) => {
     const { id } = c.req.valid("param");
-    const { rowCount } = await pool.query("DELETE FROM jobs WHERE id = $1 AND app_id = $2", [id, c.get("appId")]);
-    if (!rowCount) return c.json({ error: "No such job" }, 404);
-    await rm(path.join(cfg.DATA_DIR, id), { recursive: true, force: true });
+    // Queued: cancelled at once. Running: cancelled at the next chunk boundary or in-flight call. Finished: content purged, ledger row kept (retention.ts).
+    const r = await deleteJob(pool, cfg, id, c.get("appId"), requestCancel);
+    if (r === "none") return c.json({ error: "No such job" }, 404);
     return c.body(null, 204);
   });
 

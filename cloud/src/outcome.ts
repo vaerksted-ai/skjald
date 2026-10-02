@@ -29,8 +29,8 @@ export function parseOutcome(raw: string): Outcome {
   return Outcome.parse({ summary: String(json.summary ?? "").trim(), decisions: items(json.decisions, false), actions: items(json.actions, true) });
 }
 
-export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string): Promise<{ outcome: Outcome; costUsd: number }> {
+export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string, signal?: AbortSignal): Promise<{ outcome: Outcome; costUsd: number }> {
   const user = `${language ? `Language: ${language}\n\n` : ""}Transcript:\n${transcriptText(lines)}`;
-  const { text, costUsd } = await or.chat(SYSTEM, user, model);
+  const { text, costUsd } = await or.chat(SYSTEM, user, model, signal);
   return { outcome: parseOutcome(text), costUsd };
 }
