@@ -14,6 +14,7 @@ uniffi::setup_scaffolding!();
 mod ask;
 mod engines;
 mod calendar;
+mod cloud;
 pub mod events;
 mod home;
 mod importing;
@@ -84,6 +85,8 @@ pub struct ProcessingInfo {
     pub audio_duration: Option<f64>,
     pub failure_reason: Option<String>,
     pub partial: bool,
+    /// Transcribing was put off because the recording ended in the background (not a failure).
+    pub deferred: bool,
 }
 
 impl From<skjald_core::processing::ProcessingInfo> for ProcessingInfo {
@@ -100,6 +103,7 @@ impl From<skjald_core::processing::ProcessingInfo> for ProcessingInfo {
             audio_duration: p.audio_duration,
             failure_reason: p.failure_reason,
             partial: p.partial,
+            deferred: p.deferred,
         }
     }
 }

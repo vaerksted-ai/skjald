@@ -119,7 +119,7 @@ export function useSessionScreen({
   const startReprocess = async (chosen: string) => {
     setReprocessOpen(false);
     if (!session?.audioPath || !session.folderPath || reprocessing) return;
-    const language = transcriptModelConfig.provider === 'parakeet' || chosen === 'auto' ? null : chosen;
+    const language = transcriptModelConfig.provider === 'parakeet' || transcriptModelConfig.provider === 'hviske' || chosen === 'auto' ? null : chosen;
     const toastId = `reprocess-${meetingId}`;
     const show = (text: string) => {
       setReprocessing(text);
@@ -311,7 +311,7 @@ export function useSessionScreen({
     setReprocessOpen,
     startReprocess,
     reprocessLanguage: selectedLanguage,
-    canChooseReprocessLanguage: transcriptModelConfig.provider !== 'parakeet',
+    canChooseReprocessLanguage: transcriptModelConfig.provider !== 'parakeet' && transcriptModelConfig.provider !== 'hviske',
     jumpTo,
     openCitation,
     pickTag,

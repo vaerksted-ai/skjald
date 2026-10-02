@@ -56,8 +56,10 @@ const describe = (items) =>
 
 // Yesterday and Last week open; months and Earlier folded on first paint, with counts.
 // Upcoming events sit under Today, earliest first; only the one within 15 minutes is "soon".
+// Tomorrow's meetings follow under "Coming up".
 assert.deepEqual(describe(buildTimeline({ sessions, upcoming, now, unfolded: [] })), [
   'group:Today:null', 'up:Standup:soon', 'up:Bergman kickoff', 's:a', 's:b',
+  'group:Coming up:null', 'up:Tomorrow',
   'group:Yesterday:1', 's:c',
   'group:Last week:1', 's:d',
   'group:July:2:folded',
@@ -78,6 +80,7 @@ assert.deepEqual(describe(buildTimeline({ sessions: sessions.slice(2, 4), upcomi
 // Upcoming alone still opens Today.
 assert.deepEqual(describe(buildTimeline({ sessions: [], upcoming, now, unfolded: [] })), [
   'group:Today:null', 'up:Standup:soon', 'up:Bergman kickoff',
+  'group:Coming up:null', 'up:Tomorrow',
 ]);
 
 // Rows: the unfinished flag and the right-aligned date.
@@ -94,3 +97,25 @@ assert.equal(rowWhen(new Date('2025-12-30T10:00:00Z'), now), '30 Dec 2025');
 assert.equal(sessionMeta(sessions[0]), '13:30 · 48 min · DA, EN · Roadmap · Sent');
 
 console.log('timeline: all assertions passed');
+
+// Meetings on later days are listed under "Coming up", the next four only, right after Today.
+{
+  const later = (key, iso) => ({ key, title: key, start: new Date(iso) });
+  const tomorrow = [
+    later('t1', '2026-07-29T08:00:00Z'),
+    later('t2', '2026-07-29T10:00:00Z'),
+    later('t3', '2026-07-30T09:00:00Z'),
+    later('t4', '2026-07-30T13:00:00Z'),
+    later('t5', '2026-07-31T09:00:00Z'),
+  ];
+  const items = buildTimeline({ sessions: [], upcoming: tomorrow, now, unfolded: [] });
+  assert.deepEqual(
+    items.map((i) => (i.kind === 'group' ? `# ${i.label}` : i.kind === 'upcoming' ? `${i.time} ${i.event.title}` : i.key)),
+    ['# Coming up', 'Wed 08:00 t1', 'Wed 10:00 t2', 'Thu 09:00 t3', 'Thu 13:00 t4'],
+  );
+  const withToday = buildTimeline({ sessions: sessions.slice(0, 1), upcoming: tomorrow, now, unfolded: [] });
+  const labels = withToday.filter((i) => i.kind === 'group').map((i) => i.label);
+  assert.deepEqual(labels.slice(0, 2), ['Today', 'Coming up']);
+  assert.ok(withToday.filter((i) => i.kind === 'upcoming').every((i) => !i.soon));
+  console.log('coming up ok');
+}

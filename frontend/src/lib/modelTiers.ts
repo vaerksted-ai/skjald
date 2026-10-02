@@ -8,8 +8,8 @@
 import { formatModelSize } from '@/components/settings/modelRows';
 import { getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 
-export type Tier = 'standard' | 'large';
-export type SpeechProvider = 'localWhisper' | 'parakeet';
+export type Tier = 'standard' | 'large' | 'danish';
+export type SpeechProvider = 'localWhisper' | 'parakeet' | 'hviske';
 
 export interface TierModel {
   provider: SpeechProvider | 'builtin-ai';
@@ -24,7 +24,12 @@ export interface Tiers {
   standard: TierModel;
   /** Null when Standard already is the largest this device offers. */
   large: TierModel | null;
+  /** The Danish-only model, offered once its files are on the device. */
+  danish?: TierModel;
 }
+
+/** hviske-v5-tiny: Danish only, far more accurate for Danish than Whisper (fp32 encoder + int8 decoder). */
+export const HVISKE_MODEL: TierModel = { provider: 'hviske', model: 'hviske-v5-tiny', name: 'hviske, Danish only', sizeMb: 770 };
 
 /** Whisper's quantized and full sizes (MB), as the core's catalog lists them. */
 const WHISPER_SIZE_MB: Record<string, number> = {
@@ -98,6 +103,7 @@ export function writerTiers(recommended: string): Tiers {
 export function activeTier(current: { provider?: string; model?: string } | null, tiers: Tiers): Tier | null {
   if (!current?.model) return null;
   const is = (m: TierModel) => current.model === m.model && current.provider === m.provider;
+  if (tiers.danish && is(tiers.danish)) return 'danish';
   if (tiers.large && is(tiers.large)) return 'large';
   if (is(tiers.standard)) return 'standard';
   return null;

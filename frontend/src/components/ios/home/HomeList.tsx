@@ -76,7 +76,11 @@ export function HomeList({
           case 'upcoming':
             return (
               <div key={item.key} className={`flex items-center gap-[14px] border-t border-rule ${rowPad}`}>
-                <span className="w-11 shrink-0 font-mono text-[12px] text-ink-muted">{item.time}</span>
+                <span
+                  className={`${item.time.length > 5 ? 'w-[76px]' : 'w-11'} shrink-0 whitespace-nowrap font-mono text-[12px] text-ink-muted`}
+                >
+                  {item.time}
+                </span>
                 <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
                   {item.event.title}
                 </span>

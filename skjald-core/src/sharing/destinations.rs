@@ -62,11 +62,11 @@ pub fn outcome_when(started_at: &str, duration: Option<f64>) -> String {
 /// The outcome as plain text, for Copy: title, date line, lede, Decided, To do. `done` holds
 /// the indices of the ticked actions (a per-device convenience the screen keeps).
 pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str, done: &[u32]) -> Result<String, String> {
-    let session = crate::timeline::load_timeline(pool)
+    let session = crate::timeline::load_timeline_for(pool, Some(meeting_id))
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .into_iter()
-        .find(|s| s.id == meeting_id)
+        .next()
         .ok_or_else(|| "Session not found".to_string())?;
     let content = outcome::load_outcome(pool, meeting_id).await?.unwrap_or_default();
 

@@ -45,6 +45,32 @@ static IS_RECORDING: AtomicBool = AtomicBool::new(false);
 /// it to keep the stop UI up — so the mic-disconnect fallback checks this flag
 /// too, otherwise a fallback queued before Stop retries against a taken manager
 /// and surfaces a spurious "Microphone fallback failed" toast.
+/// Set by a Stop that came while the app was in the background: the next `stop_recording`
+/// saves the audio but leaves transcribing for when the app is opened (iOS does not allow GPU
+/// work from a background app, so Whisper cannot run then).
+static DEFER_TRANSCRIPTION: AtomicBool = AtomicBool::new(false);
+
+pub fn defer_transcription_on_next_stop() {
+    DEFER_TRANSCRIPTION.store(true, Ordering::SeqCst);
+}
+
+/// True while a recording runs in cloud mode (record only, uploaded after Stop). Set at start
+/// from [`cloud_recording_mode`]; read into the `recording-stopped` payload.
+static CLOUD_RECORDING: AtomicBool = AtomicBool::new(false);
+
+/// Cloud was chosen and a connection exists, so this recording is only recorded.
+async fn cloud_recording_mode<R: Runtime>(app: &AppHandle<R>) -> bool {
+    match app.try_state::<crate::state::AppState>() {
+        Some(state) => crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_some(),
+        None => false,
+    }
+}
+
+/// Drains the transcription channel without transcribing, so the pipeline's sends succeed.
+fn spawn_discard_sink(mut receiver: tokio::sync::mpsc::UnboundedReceiver<super::recording_state::AudioChunk>) {
+    tauri::async_runtime::spawn(async move { while receiver.recv().await.is_some() {} });
+}
+
 static IS_RECORDING_STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// Recording is live and not being torn down — the only state in which the
@@ -450,7 +476,14 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
 
     // Validate that transcription models are available before starting recording
     info!("🔍 Validating transcription model availability before starting recording...");
-    if let Err(validation_error) = transcription::validate_transcription_model_ready(&app).await {
+    // Skjald Cloud: the audio is uploaded after Stop, so nothing is transcribed (and no model is
+    // needed) while recording.
+    let cloud_mode = cloud_recording_mode(&app).await;
+    if let Err(validation_error) = if cloud_mode {
+        Ok(())
+    } else {
+        transcription::validate_transcription_model_ready(&app).await
+    } {
         error!("Model validation failed: {}", validation_error);
 
         // Emit error event for frontend - actionable: false to show toast instead of modal
@@ -567,8 +600,13 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     start_failure_notifier.disarm();
 
     // Start optimized parallel transcription task and store handle
-    let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
-    {
+    CLOUD_RECORDING.store(cloud_mode, Ordering::SeqCst);
+    if cloud_mode {
+        // Record only: the pipeline still hands over speech segments (its VAD also drives the
+        // "hard to hear" notice); they are dropped here, nothing is loaded or transcribed.
+        spawn_discard_sink(transcription_receiver);
+    } else {
+        let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
         let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
         *global_task = Some(task_handle);
     }
@@ -590,7 +628,8 @@ pub async fn start_recording_with_meeting_and_platform<R: Runtime>(
     app.emit("recording-started", serde_json::json!({
         "message": "Recording started successfully with parallel processing",
         "devices": ["Default Microphone", "Default System Audio"],
-        "workers": 3
+        "workers": 3,
+        "cloud": cloud_mode
     })).map_err(|e| e.to_string())?;
 
     // Update tray menu to reflect recording state
@@ -645,7 +684,14 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
 
     // Validate that transcription models are available before starting recording
     info!("🔍 Validating transcription model availability before starting recording...");
-    if let Err(validation_error) = transcription::validate_transcription_model_ready(&app).await {
+    // Skjald Cloud: the audio is uploaded after Stop, so nothing is transcribed (and no model is
+    // needed) while recording.
+    let cloud_mode = cloud_recording_mode(&app).await;
+    if let Err(validation_error) = if cloud_mode {
+        Ok(())
+    } else {
+        transcription::validate_transcription_model_ready(&app).await
+    } {
         error!("Model validation failed: {}", validation_error);
 
         // Emit error event for frontend - actionable: false to show toast instead of modal
@@ -760,8 +806,13 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     start_failure_notifier.disarm();
 
     // Start optimized parallel transcription task and store handle
-    let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
-    {
+    CLOUD_RECORDING.store(cloud_mode, Ordering::SeqCst);
+    if cloud_mode {
+        // Record only: the pipeline still hands over speech segments (its VAD also drives the
+        // "hard to hear" notice); they are dropped here, nothing is loaded or transcribed.
+        spawn_discard_sink(transcription_receiver);
+    } else {
+        let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
         let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
         *global_task = Some(task_handle);
     }
@@ -786,7 +837,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
             mic_device_name.unwrap_or_else(|| "Default Microphone".to_string()),
             system_device_name.unwrap_or_else(|| "Default System Audio".to_string())
         ],
-        "workers": 3
+        "workers": 3,
+        "cloud": cloud_mode
     })).map_err(|e| e.to_string())?;
 
     // Update tray menu to reflect recording state
@@ -815,6 +867,10 @@ pub async fn stop_recording<R: Runtime>(
         info!("Recording was not active");
         return Ok(());
     }
+
+    // Stop ends the microphone session, which is what keeps an iOS app running with the screen
+    // locked. Ask for the time to save the take; given back when diarization has finished.
+    crate::recording_session::begin_background_work(&app);
 
     // Emit shutdown progress to frontend
     let _ = app.emit(
@@ -883,6 +939,18 @@ pub async fn stop_recording<R: Runtime>(
         let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
         global_task.take()
     };
+
+    if DEFER_TRANSCRIPTION.swap(false, Ordering::SeqCst) {
+        // The reason is parked first: the first one of a session is the one kept.
+        crate::record_flow::failure::record(crate::record_flow::failure::DEFERRED_REASON.to_string());
+        // The worker flags its drain a moment after the streams stop; skip as soon as it has.
+        for _ in 0..50 {
+            if transcription::skip_pending_transcription().is_ok() {
+                break;
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+    }
 
     if let Some(task_handle) = transcription_task {
         info!("⏳ Waiting for ALL transcription chunks to be processed (for as long as it keeps making progress, or until the user skips)");
@@ -1278,18 +1346,21 @@ pub async fn stop_recording<R: Runtime>(
 
     // Emit final stop event with folder_path, meeting_name, platform, and the
     // real recording start/end times for frontend to save
-    app.emit(
-        "recording-stopped",
-        serde_json::json!({
-            "message": "Recording stopped - frontend will save after all transcripts received",
-            "folder_path": folder_path_str,
-            "meeting_name": meeting_name_str,
-            "platform": platform,
-            "started_at": started_at,
-            "ended_at": ended_at
-        }),
-    )
-    .map_err(|e| e.to_string())?;
+    let stopped_payload = serde_json::json!({
+        "message": "Recording stopped - frontend will save after all transcripts received",
+        "folder_path": folder_path_str,
+        "meeting_name": meeting_name_str,
+        "platform": platform,
+        "started_at": started_at,
+        "ended_at": ended_at,
+        // True when nothing was transcribed while recording: the audio is uploaded to Skjald
+        // Cloud once it is saved (`record_flow::cloud_process`).
+        "cloud": CLOUD_RECORDING.swap(false, Ordering::SeqCst)
+    });
+    // Kept for a webview that was suspended and missed the event (see `stopped_info`).
+    crate::recording_session::stopped_info::set(stopped_payload.clone());
+    app.emit("recording-stopped", stopped_payload)
+        .map_err(|e| e.to_string())?;
 
     // Update tray menu to reflect stopped state
     crate::tray::update_tray_menu(&app);

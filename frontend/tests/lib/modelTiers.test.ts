@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { activeTier, speechTiers, tierLine, writerTiers } from '../../src/lib/modelTiers';
+import { HVISKE_MODEL, activeTier, speechTiers, tierLine, writerTiers } from '../../src/lib/modelTiers';
 
 describe('speechTiers', () => {
   test('a phone steps up from the compact turbo to the compact large-v3, and stops there', () => {
@@ -65,5 +65,14 @@ describe('tierLine', () => {
     expect(tierLine(model, { kind: 'ready' }, false)).toBe('547 MB · installed');
     expect(tierLine(model, { kind: 'downloading', progress: 41.6 }, false)).toBe('547 MB · Downloading 42%');
     expect(tierLine(model, { kind: 'missing' }, false)).toContain('Downloads when you choose it');
+  });
+});
+
+describe('the Danish model', () => {
+  test('is its own tier once offered, and only when it is the stored model', () => {
+    const tiers = { ...speechTiers({ provider: 'localWhisper', model: 'small-q5_1' }, true), danish: HVISKE_MODEL };
+    expect(activeTier({ provider: 'hviske', model: 'hviske-v5-tiny' }, tiers)).toBe('danish');
+    expect(activeTier({ provider: 'localWhisper', model: 'small-q5_1' }, tiers)).toBe('standard');
+    expect(activeTier({ provider: 'hviske', model: 'hviske-v5-tiny' }, speechTiers({ provider: 'localWhisper', model: 'small-q5_1' }, true))).toBeNull();
   });
 });

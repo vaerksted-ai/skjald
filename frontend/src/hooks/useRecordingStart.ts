@@ -92,6 +92,10 @@ export function useRecordingStart(
   const checkTranscriptionReady = useCallback(async (): Promise<boolean> => {
     try {
       const commands = getProviderCommands(transcriptionProvider);
+      // The Danish model is local but not in the Whisper/Parakeet command tables: ready once its files are there.
+      if (transcriptionProvider === 'hviske') {
+        return (await invoke<{ installed: boolean }>('hviske_status')).installed;
+      }
       if (commands) {
         await invoke(commands.initialize);
         return await invoke<boolean>(commands.hasAvailableModels);
@@ -123,7 +127,9 @@ export function useRecordingStart(
   // Message shown when the provider isn't ready and nothing is downloading
   const notReadyDescription = isCloudTranscriptionProvider
     ? 'Please add an API key for your transcription provider before recording.'
-    : 'Please download a transcription model before recording.';
+    : transcriptionProvider === 'hviske'
+      ? 'The Danish model files are missing from this device. Pick Standard or Large in Settings > Models.'
+      : 'Please download a transcription model before recording.';
 
   // Handle manual recording start (from button click)
   const handleRecordingStart = useCallback(async () => {

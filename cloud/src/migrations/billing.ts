@@ -1,0 +1,80 @@
+import type { Migration } from "./types.js";
+
+/**
+ * Migrations for: tiers, subscriptions, Apple notifications, usage in words.
+ * Reserved version range: 200 to 299. Append only; never edit a step that has shipped.
+ * They run after every lower-numbered step (the base steps 1 and 2 and any earlier range), so
+ * they may reference tables created there (accounts, jobs.account_id).
+ */
+export const BILLING_MIGRATIONS: ReadonlyArray<Migration> = [
+  {
+    version: 200,
+    name: "tiers_subscriptions_usage_words",
+    sql: `
+-- Tiers. The numbers are PLACEHOLDERS the owner will change (an UPDATE is enough; nothing is cached).
+-- 'trial' is not bought: it is the one-off allowance every account starts with.
+CREATE TABLE tiers (
+  id               text PRIMARY KEY,
+  name             text NOT NULL,
+  words_per_period int  NOT NULL CHECK (words_per_period >= 0),
+  rank             int  NOT NULL UNIQUE,
+  active           boolean NOT NULL DEFAULT true
+);
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES
+  ('trial',   'Trial',   10000,    0),
+  ('starter', 'Starter', 100000,   1),
+  ('plus',    'Plus',    300000,   2),
+  ('pro',     'Pro',     1000000,  3);
+
+-- One row per Apple subscription (original transaction). account_id is NULL until the account is known
+-- (a notification can arrive before the app registers the transaction).
+CREATE TABLE subscriptions (
+  id                       uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_id               uuid REFERENCES accounts(id) ON DELETE CASCADE,
+  original_transaction_id  text NOT NULL UNIQUE,
+  product_id               text NOT NULL,
+  tier_id                  text REFERENCES tiers(id),
+  next_product_id          text,                       -- the product Apple will renew into (a downgrade waits for the renewal)
+  status                   text NOT NULL CHECK (status IN ('active','grace','billing_retry','expired','revoked')),
+  original_purchase_date   timestamptz NOT NULL,       -- monthly usage windows count from here
+  period_start             timestamptz NOT NULL,
+  period_end               timestamptz NOT NULL,       -- access ends here (the grace end while status = grace; now() when revoked)
+  will_renew               boolean NOT NULL DEFAULT true,
+  environment              text NOT NULL,              -- sandbox | production, read from the transaction
+  app_account_token        uuid,
+  last_notification_at     timestamptz,
+  created_at               timestamptz NOT NULL DEFAULT now(),
+  updated_at               timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX subscriptions_account ON subscriptions (account_id) WHERE account_id IS NOT NULL;
+
+CREATE TABLE apple_notifications (
+  notification_uuid text PRIMARY KEY,
+  type              text NOT NULL,
+  subtype           text,
+  received_at       timestamptz NOT NULL DEFAULT now(),
+  payload_hash      text NOT NULL
+);
+
+-- Words a job reserved at submit (an estimate, counted while the job is in flight) and the real count at 'done'.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS reserved_words int NOT NULL DEFAULT 0;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS words int;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+
+-- What an account has used, one row per finished job. A table of its own (not a column of jobs) so that
+-- deleting a job, or the retention purge, can never hand words back. Removed with the account.
+CREATE TABLE usage_words (
+  job_id      uuid PRIMARY KEY,
+  account_id  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  words       int NOT NULL,
+  on_trial    boolean NOT NULL,
+  counted_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX usage_words_account ON usage_words (account_id, counted_at);
+
+-- The usage ledger of the retention rule: the jobs row stays when its content is purged.
+CREATE VIEW usage_ledger AS
+  SELECT id, account_id, status, audio_seconds, words, cost_usd, model, language, created_at, finished_at
+  FROM jobs WHERE account_id IS NOT NULL;`,
+  },
+];

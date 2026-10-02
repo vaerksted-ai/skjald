@@ -24,7 +24,7 @@
 </p>
     <p align="center">
 
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on your infrastructure. Built by expert AI engineers passionate about data sovereignty and open source solutions. Perfect for enterprises that need advanced meeting intelligence without compromising on privacy, compliance, or control.
+A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own infrastructure by default, with an optional paid cloud mode. Built by expert AI engineers passionate about data sovereignty and open source solutions. Perfect for enterprises that need advanced meeting intelligence without compromising on privacy, compliance, or control.
 
 </p>
 
@@ -58,7 +58,7 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 ## Introduction
 
-Skjald is a privacy-first AI meeting assistant that runs entirely on your local machine. It captures your meetings, transcribes them in real-time, and generates summaries, all without sending any data to the cloud. This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
+Skjald is a privacy-first AI meeting assistant that runs on your local machine by default. It captures your meetings, transcribes them in real-time, and generates summaries, and nothing leaves your device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)). This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
 
 Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions), which is released under the MIT License. See [Acknowledgments](#acknowledgments).
 
@@ -66,7 +66,7 @@ Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [
 
 While there are many meeting transcription tools available, this solution stands out by offering:
 
-- **Privacy First:** All processing happens locally on your device.
+- **Privacy First:** Processing happens locally on your device by default. Cloud processing is optional, paid, and off until you choose it.
 - **Cost-Effective:** Uses open-source AI models instead of expensive APIs.
 - **Flexible:** Works offline and supports multiple meeting platforms.
 - **Customizable:** Self-host and modify for your specific needs.
@@ -88,7 +88,7 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 
 ## Features
 
-- **Local First:** All processing is done on your machine. No data ever leaves your computer.
+- **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose the cloud plan and Cloud for processing, or send an outcome somewhere yourself.
 - **Real-time Transcription:** Get a live transcript of your meeting as it happens.
 - **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
 - **Multi-Platform:** Works on macOS, Windows, and Linux.
@@ -131,7 +131,7 @@ pnpm install --frozen-lockfile
 
 ### 🎯 Local Transcription
 
-Transcribe meetings entirely on your device using **Whisper** or **Parakeet** models. No cloud required.
+Transcribe meetings entirely on your device using **Whisper** or **Parakeet** models. No cloud required; local is the default.
 
 <p align="center">
     <img src="docs/home.png" width="650" style="border-radius: 10px;" alt="Skjald Demo" />
@@ -157,7 +157,7 @@ Generate meeting summaries with your choice of AI provider. **Ollama** (local) i
 
 ### 🔒 Privacy-First Design
 
-All data stays on your machine. Transcription models, recordings, and transcripts are stored locally.
+Your data stays on your machine by default. Transcription models, recordings, and transcripts are stored locally. If you choose Skjald Cloud for a meeting, that meeting's audio is uploaded to be processed; see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md).
 
 <p align="center">
     <img src="docs/settings.png" width="650" style="border-radius: 10px;" alt="Local Transcription and storage" />

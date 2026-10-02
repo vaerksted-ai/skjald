@@ -44,6 +44,10 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
   const isIOSPhone = useIsIOSPhone()
   const [showOnboarding, setShowOnboarding] = useState(false)
   const [onboardingCompleted, setOnboardingCompleted] = useState(false)
+  // False until the core has said whether onboarding is done. Until then nothing but the empty window
+  // renders: showing the main shell for that first moment mounted the sidebar, whose permission hook
+  // lists the audio devices and made macOS ask for the microphone behind the first welcome page.
+  const [onboardingChecked, setOnboardingChecked] = useState(false)
 
   // Import audio state
   const [showDropOverlay, setShowDropOverlay] = useState(false)
@@ -65,12 +69,14 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
         } else {
           console.log('[Layout] Onboarding completed, showing main app')
         }
+        setOnboardingChecked(true)
       })
       .catch((error) => {
         console.error('[Layout] Failed to check onboarding status:', error)
         // Default to showing onboarding if we can't check
         setShowOnboarding(true)
         setOnboardingCompleted(false)
+        setOnboardingChecked(true)
       })
   }, [])
 
@@ -226,7 +232,7 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
                             {!isIOSPhone && <DownloadProgressToastProvider />}
 
                             {/* Show onboarding or main app */}
-                            {showOnboarding ? (
+                            {!onboardingChecked ? null : showOnboarding ? (
                               <OnboardingFlow onComplete={handleOnboardingComplete} />
                             ) : isIOSPhone ? (
                               <IosShell>{children}</IosShell>
@@ -261,7 +267,12 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
       {/* Glass card in the app's own tokens instead of sonner's flat rich colours; only the
           icon and a hairline carry the kind. No close button: toasts dismiss themselves and
           on a phone its floating circle sat outside the card. */}
+      {/* `expand` keeps simultaneous toasts (the transcriber and the language model downloading
+          together) laid out one under the other; sonner's default folds them into an overlapping stack. */}
       <Toaster
+        expand
+        gap={10}
+        visibleToasts={5}
         position="bottom-center"
         offset={{ top: isIOSPhone ? 120 : 32 }}
         toastOptions={{

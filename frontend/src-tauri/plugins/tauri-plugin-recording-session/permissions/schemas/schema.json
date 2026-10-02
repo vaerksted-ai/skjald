@@ -319,6 +319,66 @@
           "markdownDescription": "Denies the end_activity command without any pre-configured scope."
         },
         {
+          "description": "Enables the cloud_upload_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-upload-cancel",
+          "markdownDescription": "Enables the cloud_upload_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-cancel",
+          "markdownDescription": "Denies the cloud_upload_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_upload_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-upload-list",
+          "markdownDescription": "Enables the cloud_upload_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-list",
+          "markdownDescription": "Denies the cloud_upload_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_upload_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-upload-start",
+          "markdownDescription": "Enables the cloud_upload_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-start",
+          "markdownDescription": "Denies the cloud_upload_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_upload_take command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-upload-take",
+          "markdownDescription": "Enables the cloud_upload_take command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_take command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-take",
+          "markdownDescription": "Denies the cloud_upload_take command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cloud_upload_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cloud-upload-wait",
+          "markdownDescription": "Enables the cloud_upload_wait command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cloud_upload_wait command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cloud-upload-wait",
+          "markdownDescription": "Denies the cloud_upload_wait command without any pre-configured scope."
+        },
+        {
           "description": "Enables the generate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-generate",

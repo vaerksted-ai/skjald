@@ -59,6 +59,8 @@ pub fn drain_stalled_reason() -> String {
         .to_string()
 }
 
+pub use skjald_core::partial::{is_deferred, DEFERRED_REASON};
+
 pub fn chunk_loss_reason(chunks_lost: u64) -> String {
     if chunks_lost == 1 {
         "Some of the audio was still waiting to be transcribed when the recording ended.".to_string()

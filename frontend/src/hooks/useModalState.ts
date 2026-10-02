@@ -134,7 +134,10 @@ export function useModalState(transcriptModelConfig?: TranscriptModelProps): Use
             showModal('modelSelector', userMessage);
           } else {
             // Show toast instead of modal for non-actionable errors (consistent with sidebar)
+            // One toast per message: a failing engine reports every chunk, which stacked
+            // the same error several deep.
             toast.error('', {
+              id: `transcription-error:${userMessage}`,
               description: userMessage,
               duration: 5000,
             });

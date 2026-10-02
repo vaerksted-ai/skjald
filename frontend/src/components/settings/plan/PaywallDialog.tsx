@@ -70,7 +70,7 @@ export function PaywallDialog({
   onStart: () => Promise<StartResult>;
   /** Apple's subscription management through the App Store; cancels locally in the stand-in. */
   onManage: () => Promise<boolean>;
-  onRestore: (() => Promise<PlanKind | 'failed'>) | null;
+  onRestore: (() => Promise<PlanKind | 'failed' | 'account_conflict'>) | null;
 }) {
   const deviceName = settingsDeviceName(useSettingsDevice());
   const [busy, setBusy] = useState(false);

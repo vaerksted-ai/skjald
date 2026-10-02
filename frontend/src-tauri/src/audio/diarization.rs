@@ -102,6 +102,29 @@ pub async fn reconcile_stale_diarization_on_startup(
     MeetingsRepository::sweep_stale_diarization_status(pool).await
 }
 
+/// Starts diarization again for a meeting the last run left at `running`, once the models are
+/// there and no other diarization is running. Returns false when it could not be started (the
+/// caller then reports the failure as before). Waits, since the single-flight guard allows one job
+/// at a time and several meetings may have been cut off.
+pub async fn resume_after_restart<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> bool {
+    for _ in 0..90 {
+        if is_diarization_models_ready() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    if !is_diarization_models_ready() {
+        return false;
+    }
+    for _ in 0..900 {
+        if !is_diarization_in_progress() {
+            return start_diarization(app.clone(), meeting_id.to_string()).await.is_ok();
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    false
+}
+
 /// Set once `ensure_diarization_models` has confirmed both models are present
 /// on disk (freshly downloaded or already there). Checked by `api_save_transcript`
 /// at meeting-save time so a not-yet-downloaded model can resolve a meeting to

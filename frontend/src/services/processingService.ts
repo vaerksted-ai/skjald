@@ -18,6 +18,8 @@ export interface ProcessingInfo {
   failureReason: string | null;
   /** The transcriber stopped early: the transcript ends before the recording does. */
   partial: boolean;
+  /** The recording ended in the background, so transcribing was put off until now. */
+  deferred: boolean;
 }
 
 export interface SummaryState {

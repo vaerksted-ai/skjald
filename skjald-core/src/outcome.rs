@@ -952,6 +952,65 @@ pub async fn write_outcome(
     meeting_id: String,
     summary_language: Option<String>,
 ) -> Result<ProcessTranscriptResponse, String> {
+    // Skjald Cloud writes the outcome together with the transcript. The Processing screen asks
+    // for one right after, which must not replace it with a local rewrite (or fail for someone
+    // with no local model). Only a fresh one is left alone: "Write it up again" later still runs.
+    if let Ok(Some(existing)) = SummaryProcessesRepository::get_summary_data(&pool, &meeting_id).await {
+        if existing.status.eq_ignore_ascii_case("completed")
+            && crate::cloud::run::cloud_outcome_is_fresh(existing.result.as_deref(), existing.updated_at, Utc::now())
+        {
+            return Ok(ProcessTranscriptResponse {
+                message: "The outcome was written by Skjald Cloud".to_string(),
+                process_id: meeting_id,
+            });
+        }
+    }
+    // Skjald Cloud: a take that was only recorded has no transcript yet; the cloud job writes
+    // both. A meeting that has a transcript is written again from its text by the service
+    // (`POST /v1/outcomes`), or with the model on this device when Cloud is not connected.
+    let cloud = crate::cloud::run::processor_if_cloud(&pool).await.is_some();
+    let route = {
+        use crate::cloud::jobs as cj;
+        let in_flight = cj::is_in_flight(&meeting_id);
+        // A job the service already holds (a locked phone, a closed app) is settled by resume, not repeated.
+        let pending = cj::pending::has_sent_job(&pool, &meeting_id).await;
+        let (lines,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(&meeting_id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| format!("Failed to read the transcript: {}", e))?;
+        let has_audio = cloud && !in_flight && lines == 0 && {
+            crate::partial::load_coverage(&pool, &meeting_id).await?.audio_duration.is_some()
+        };
+        cj::route_write(in_flight, pending, cloud, lines, has_audio)
+    };
+    {
+        use crate::cloud::jobs as cj;
+        let job_env = cj::JobEnv::new(env.clone());
+        match route {
+            cj::WriteRoute::AlreadyRunning => {
+                return Ok(ProcessTranscriptResponse {
+                    message: "Skjald Cloud is writing the outcome".to_string(),
+                    process_id: meeting_id,
+                });
+            }
+            cj::WriteRoute::CloudJob => {
+                cj::start_job(&job_env, &pool, &meeting_id, summary_language, None).await?;
+                return Ok(ProcessTranscriptResponse {
+                    message: "Skjald Cloud is transcribing and writing the outcome".to_string(),
+                    process_id: meeting_id,
+                });
+            }
+            cj::WriteRoute::CloudRewrite => {
+                cj::rewrite_outcome(&job_env, &pool, &meeting_id, summary_language, None).await?;
+                return Ok(ProcessTranscriptResponse {
+                    message: "Skjald Cloud is writing the outcome again".to_string(),
+                    process_id: meeting_id,
+                });
+            }
+            cj::WriteRoute::Local => {}
+        }
+    }
     let text = outcome_input_text(&pool, &meeting_id).await?;
     if text.trim().is_empty() {
         return Err("There is no transcript to write an outcome from yet".to_string());
@@ -960,6 +1019,11 @@ pub async fn write_outcome(
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
         .ok_or_else(|| "No summary model is set up. Open Settings to choose one.".to_string())?;
+    // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
+    // a Watch session finishing while away waits here until the app is in front.
+    if cfg!(target_os = "ios") && cfg.provider == "builtin-ai" {
+        crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome").await;
+    }
     process_transcript(
         env,
         pool,

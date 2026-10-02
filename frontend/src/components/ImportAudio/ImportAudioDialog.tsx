@@ -13,6 +13,7 @@ import { isTranscriptFormat } from '@/constants/audioFormats';
 import { importDateForCore, todayLocalISO } from '@/lib/importDate';
 import { stripExtension } from '@/lib/importJob';
 import { sessionService } from '@/services/sessionService';
+import { useCloudMode } from '@/services/cloudService';
 import { IosSheet } from '../ios/IosSheet';
 import { PresentationProvider } from '../ios/presentation';
 
@@ -37,6 +38,7 @@ function formatMeta(seconds: number, bytes: number, format: string): string {
  * then "Write it up". Start closes the sheet; the progress row on Home carries on.
  */
 export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onComplete }: ImportAudioDialogProps) {
+  const cloudMode = useCloudMode();
   const phone = useIsIOSPhone();
   const { selectedLanguage, transcriptModelConfig } = useConfig();
   const { fileInfo, status, error, isProcessing, selectFile, validateFile, reset, begin, clearDone } = useImportJob();
@@ -171,7 +173,9 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
         <>
           <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">Bring a recording.</h2>
           <p className="mt-2.5 font-serif text-[17px] leading-[1.5] text-muted [text-wrap:pretty]">
-            {`It is read here on the ${deviceWordNow()} and never uploaded.`}
+            {cloudMode
+              ? `It is sent to Skjald Cloud to be written up, and deleted from there once it is transcribed.`
+              : `It is read here on the ${deviceWordNow()} and never uploaded.`}
           </p>
           {error && <p role="alert" className="mt-3 text-[14.5px] leading-normal text-signal">{error}</p>}
           <div className="mt-6 flex flex-col">

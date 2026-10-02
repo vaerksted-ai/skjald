@@ -25,6 +25,8 @@ pub use skjald_core::engines::voiceprint::{
     embedding_to_blob, EMBEDDING_MODEL_NAME, MIN_ENROLLMENT_SECONDS, VOICE_MATCH_THRESHOLD,
 };
 
+pub use skjald_core::engines::voiceprint::activate_stored_sample;
+
 /// Computes and persists a voiceprint sample for `speaker_id` from this
 /// meeting's speech, then recomputes that speaker's cached centroid. Skips
 /// silently (not an error) when there isn't enough speech for a reliable
@@ -59,12 +61,9 @@ pub async fn enroll_speaker<R: Runtime>(
     // mic-free system-only audio. By the time a user renames a speaker here, that
     // audio is long deleted (transient by design) -- so if a sample already
     // exists for this (speaker, meeting) pair, there's nothing left to do.
-    if SpeakerEmbeddingsRepository::sample_exists(pool, &speaker_id, &meeting_id)
-        .await
-        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
-    {
+    if activate_stored_sample(pool, &speaker_id, &meeting_id).await? {
         info!(
-            "Speaker {} already has an embedding sample for meeting {} -- skipping file-based enrollment",
+            "Speaker {} already has an embedding sample for meeting {} -- activated it, skipping file-based enrollment",
             speaker_id, meeting_id
         );
         return Ok(());

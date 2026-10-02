@@ -72,6 +72,12 @@ fn status_word(row: &TimelineRow) -> Option<&'static str> {
 }
 
 pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sqlx::Error> {
+    load_timeline_for(pool, None).await
+}
+
+/// The timeline, or just one session of it. Opening a session needs only its own row, so it
+/// must not pay for every meeting's last-line and delivery lookups.
+pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<Vec<TimelineSession>, sqlx::Error> {
     let rows = sqlx::query_as::<_, TimelineRow>(
         "SELECT m.id, m.title, m.created_at, m.started_at, m.ended_at, m.tag, m.opened_at,
                 m.source, m.diarization_status,
@@ -84,8 +90,10 @@ pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sq
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                 ) AS sent
          FROM meetings m
-         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id",
+         LEFT JOIN summary_processes sp ON sp.meeting_id = m.id
+         WHERE (?1 IS NULL OR m.id = ?1)",
     )
+    .bind(only)
     .fetch_all(pool)
     .await?;
 

@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+.env.*
+!.env.example
+.git
+docs
+deploy
+test
+scripts
+*.md
+pnpm-workspace 2.yaml
+**/*.log
+!scripts/fetch-models.mjs

@@ -307,10 +307,13 @@ async fn run_import(ctx: &ImportContext, request: ImportRequest, origin: Option<
         return run_transcript_import(ctx, source, title, request.created_at).await;
     }
 
-    let engine = ctx
-        .engine
-        .clone()
-        .ok_or_else(|| anyhow!("Transcribing audio is not available yet. Import a text transcript instead."))?;
+    // Skjald Cloud (chosen and connected) replaces decode, VAD and transcription, so an audio
+    // import needs no engine on this device then.
+    let cloud = crate::cloud::run::processor_if_cloud(&ctx.pool).await;
+    let engine = ctx.engine.clone();
+    if cloud.is_none() && engine.is_none() {
+        return Err(anyhow!("Transcribing audio is not available yet. Import a text transcript instead."));
+    }
     let host: &dyn Host = ctx.host.as_ref();
 
     emit_progress(host, "copying", 5, "Creating meeting folder...");
@@ -319,16 +322,18 @@ async fn run_import(ctx: &ImportContext, request: ImportRequest, origin: Option<
     }
 
     let meeting_folder = create_meeting_folder(&ctx.recordings_dir, &title)?;
-    let outcome = import_audio_into(ctx, &engine, &source, &meeting_folder, &title, &request, origin).await;
+    let outcome = import_audio_into(ctx, engine.as_ref(), cloud, &source, &meeting_folder, &title, &request, origin).await;
     if outcome.is_err() {
         let _ = std::fs::remove_dir_all(&meeting_folder);
     }
     outcome
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn import_audio_into(
     ctx: &ImportContext,
-    engine: &Arc<dyn ImportEngine>,
+    engine: Option<&Arc<dyn ImportEngine>>,
+    cloud: Option<crate::cloud::client::HttpCloudProcessor>,
     source: &Path,
     meeting_folder: &Path,
     title: &str,
@@ -349,23 +354,62 @@ async fn import_audio_into(
         return Err(anyhow!("Import cancelled"));
     }
 
-    let transcribe_request = TranscribeRequest {
-        language: request.language.clone(),
-        model: request.model.clone(),
-        provider: request.provider.clone(),
+    // What the cloud brings besides the lines: the outcome, and who spoke.
+    let mut cloud_extra: Option<(serde_json::Value, Vec<crate::cloud::speakers::SpeakerLine>, Vec<crate::cloud::processing::CloudSpeaker>)> = None;
+    let output = match (&cloud, engine) {
+        (Some(processor), _) => {
+            emit_progress(host, "transcribing", 30, "Sending the audio to Skjald Cloud...");
+            let progress_host = ctx.host.clone();
+            let language = request.language.clone();
+            let input = crate::cloud::jobs::JobInput {
+                audio_path: &dest_path,
+                language: language.as_deref().filter(|l| !l.is_empty() && *l != "auto" && *l != "auto-translate"),
+                watch: origin.map_or(false, |o| o.source == "watch"),
+                summary_language: None,
+                vocabulary: Vec::new(),
+                markers_ms: Vec::new(),
+            };
+            let out = crate::cloud::jobs::run_job(
+                processor,
+                &input,
+                None,
+                Arc::new(cancelled),
+                std::time::Duration::from_secs(3),
+                move |done, total| {
+                    let pct = if total > 0.0 { 30 + ((done / total).min(1.0) * 50.0) as u32 } else { 30 };
+                    emit_progress(progress_host.as_ref(), "transcribing", pct, "Skjald Cloud is writing it up...");
+                },
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+            cloud_extra = Some((out.outcome.clone(), out.speaker_lines.clone(), out.speakers.clone()));
+            TranscribeOutput {
+                lines: out.lines.iter().map(|(t, s, e)| TranscribedLine::plain(t.clone(), *s, *e)).collect(),
+                duration_seconds: out.duration_seconds,
+                warning: None,
+            }
+        }
+        (None, Some(engine)) => {
+            let transcribe_request = TranscribeRequest {
+                language: request.language.clone(),
+                model: request.model.clone(),
+                provider: request.provider.clone(),
+            };
+            let progress_host = ctx.host.clone();
+            let engine_for_job = engine.clone();
+            let audio = dest_path.clone();
+            tokio::task::spawn_blocking(move || {
+                let report = move |stage: &str, pct: u32, msg: &str| {
+                    emit_progress(progress_host.as_ref(), stage, pct, msg);
+                    !cancelled()
+                };
+                engine_for_job.transcribe(&audio, &transcribe_request, &report)
+            })
+            .await
+            .map_err(|e| anyhow!("Transcription task join error: {}", e))??
+        }
+        (None, None) => return Err(anyhow!("Transcribing audio is not available yet. Import a text transcript instead.")),
     };
-    let progress_host = ctx.host.clone();
-    let engine_for_job = engine.clone();
-    let audio = dest_path.clone();
-    let output = tokio::task::spawn_blocking(move || {
-        let report = move |stage: &str, pct: u32, msg: &str| {
-            emit_progress(progress_host.as_ref(), stage, pct, msg);
-            !cancelled()
-        };
-        engine_for_job.transcribe(&audio, &transcribe_request, &report)
-    })
-    .await
-    .map_err(|e| anyhow!("Transcription task join error: {}", e))??;
 
     if cancelled() {
         return Err(anyhow!("Import cancelled"));
@@ -390,9 +434,30 @@ async fn import_audio_into(
         "import",
         request.created_at,
     );
-    engine.after_saved(&meeting_id).await;
-    // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
-    crate::engines::after_session_saved(ctx.host.clone(), ctx.pool.clone(), &meeting_id);
+    if let Some(engine) = engine {
+        engine.after_saved(&meeting_id).await;
+    }
+    match &cloud_extra {
+        Some((outcome, speaker_lines, speakers)) => {
+            // The cloud's voices, matched with the voice prints on this device (never uploaded).
+            let remember = crate::settings::store::remember_voices(&ctx.host.app_data_dir());
+            if let Err(e) = crate::cloud::speakers::apply(&ctx.pool, remember, &meeting_id, speaker_lines, speakers).await {
+                log::warn!("Could not store the cloud speakers for {}: {}", meeting_id, e);
+            }
+            // A failed outcome does not fail the import: the transcript is saved and the outcome
+            // can be written again from the session.
+            let env = crate::outcome::OutcomeEnv {
+                host: ctx.host.clone(),
+                builtin: None,
+                hooks: Arc::new(crate::outcome::NoHooks),
+            };
+            if let Err(e) = crate::cloud::run::store_outcome(&env, &ctx.pool, &meeting_id, outcome).await {
+                log::warn!("Could not store the cloud outcome for {}: {}", meeting_id, e);
+            }
+        }
+        // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
+        None => crate::engines::after_session_saved(ctx.host.clone(), ctx.pool.clone(), &meeting_id),
+    }
 
     emit_progress(host, "complete", 100, "Import complete");
     Ok(ImportResult {

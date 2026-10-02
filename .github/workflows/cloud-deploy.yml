@@ -1,0 +1,67 @@
+name: Cloud Deploy
+
+# Manual only. Deploying means telling Coolify to build and roll out the Skjald Cloud stack from the
+# branch it tracks; this workflow triggers that and then checks the new version is really serving.
+# Nothing here runs on a push. Coolify's own "auto deploy on push" should stay OFF for this resource,
+# or a merge deploys without the checks below.
+#
+# Secrets to create (Settings > Secrets and variables > Actions) before the first run. None is set yet.
+#   COOLIFY_URL            base URL of the Coolify dashboard, e.g. https://coolify.example.com (no trailing slash)
+#   COOLIFY_TOKEN          Coolify API token (Keys & Tokens > API tokens), permission "deploy"
+#   COOLIFY_RESOURCE_UUID  UUID of the Skjald Cloud resource (its URL in Coolify: /project/.../application/<uuid>)
+#   SKJALD_CLOUD_URL       public base URL of the service, e.g. https://cloud.skjald.app (used for the readiness check)
+#
+# Rollback: Coolify keeps previous deployments; "Redeploy" on an earlier one rolls back. See cloud/docs/DEPLOY.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force a rebuild without Docker's layer cache
+        type: boolean
+        default: false
+
+concurrency:
+  group: cloud-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: skjald-cloud-production # add required reviewers on this environment for a second pair of eyes
+    steps:
+      - name: Trigger the Coolify deployment
+        env:
+          COOLIFY_URL: ${{ secrets.COOLIFY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          COOLIFY_RESOURCE_UUID: ${{ secrets.COOLIFY_RESOURCE_UUID }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          for v in COOLIFY_URL COOLIFY_TOKEN COOLIFY_RESOURCE_UUID; do
+            [ -n "${!v}" ] || { echo "secret $v is not set" >&2; exit 1; }
+          done
+          curl -fsS -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
+            "${COOLIFY_URL}/api/v1/deploy?uuid=${COOLIFY_RESOURCE_UUID}&force=${FORCE}"
+          echo
+
+      # Coolify returns as soon as the deployment is queued, so poll /ready. The new container only
+      # answers 200 when the database is reachable, ffmpeg is present and DATA_DIR is writable. Until it is
+      # healthy Coolify keeps routing to the old one (rolling update), so a 200 early on may still be the old
+      # version: the build can take several minutes, hence the long window.
+      - name: Wait for /ready
+        env:
+          SKJALD_CLOUD_URL: ${{ secrets.SKJALD_CLOUD_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "${SKJALD_CLOUD_URL}" ] || { echo "secret SKJALD_CLOUD_URL is not set" >&2; exit 1; }
+          sleep 60
+          for i in $(seq 1 60); do
+            if curl -fsS "${SKJALD_CLOUD_URL}/ready"; then echo; echo "ready"; exit 0; fi
+            sleep 10
+          done
+          echo "service did not become ready within ~11 minutes; roll back in Coolify" >&2
+          exit 1

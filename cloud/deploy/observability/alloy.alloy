@@ -1,0 +1,239 @@
+// Grafana Alloy for a Coolify host running Skjald Cloud (cloud/docker-compose.prod.yml).
+// Adapted from Maskin's observability/coolify-host/alloy.alloy; same label vocabulary
+// (`env`, `instance`, `job`), same 60 s scrape interval, same WAL settings, so a query written
+// for one host works on the other with only `instance` changed.
+//
+// TWO WAYS TO USE THIS FILE
+//   (a) The host has no Alloy: install Alloy as a systemd service, copy this file to
+//       /etc/alloy/config.alloy and fill /etc/default/alloy from alloy.env.example.
+//   (b) The host already runs Maskin's Alloy (same Grafana Cloud stack): do NOT run a second one.
+//       Pipelines 1 (LOGS) and 2 (HOST) already ship every container, this stack's included. Paste
+//       only pipeline 3 (SKJALD) into the existing config, and set SKJALD_PROM_JOB_LABEL.
+//
+// Pipelines:
+//   1. LOGS    Docker API -> Loki        (the skjald-api and skjald-db containers, among all others)
+//   2. HOST    node_exporter -> Prometheus (disk, memory, load: the disk-headroom alert reads this)
+//   3. SKJALD  http://127.0.0.1:9464/metrics -> Prometheus (the app's own series)
+//   4. COLLECTOR Alloy's own metrics -> Prometheus (makes the others falsifiable; feeds the log dead-man rule)
+//
+// ---------------------------------------------------------------------------------------------
+// THE TRAP IN THIS FILE: a component that validates, reports healthy and matches NOTHING.
+// `alloy validate` passing proves syntax, not that anything arrives. After installing, run each of
+// these and confirm they return rows (docs/DEPLOY.md has them in the first-deploy checklist):
+//   LogQL   {job="skjald-coolify", service_name="skjald-api"}
+//   PromQL  up{job="skjald-cloud"}                      -> 1
+//   PromQL  skjald_build_info
+//   PromQL  node_filesystem_avail_bytes{job="integrations/node_exporter"}
+// Why each choice below exists:
+//   * `job` is set by a relabel rule DOWNSTREAM of the component (loki.relabel / discovery.relabel),
+//     never as a static label or only via job_name. A component's own `job` wins over an upstream
+//     one, and prometheus.scrape's job_name only fills targets that have no `job` at all.
+//   * Log stream identity is the compose SERVICE name (skjald-api), never the container name:
+//     Coolify names containers <service>-<projectId>-<deployId>, so the name changes every deploy
+//     and mints a new Loki stream each time. This is also why the compose services are called
+//     skjald-api / skjald-db and not api / db.
+//   * discovery.docker returns zero targets if ANY Docker network on the host has a malformed IPv6
+//     gateway, and the component still reports healthy. If logs are empty, see
+//     maskin's observability/coolify-host/README.md "Docker log discovery can fail silently".
+//   * If Alloy runs inside a container, 127.0.0.1:9464 is Alloy's own loopback, not the host's.
+//     Run it as a systemd service (as on Maskin's host) or change SKJALD_METRICS_ADDR.
+// ---------------------------------------------------------------------------------------------
+
+// ============================== 1. LOGS ==============================
+discovery.docker "containers" {
+	host             = coalesce(sys.env("DOCKER_HOST_ADDR"), "unix:///var/run/docker.sock")
+	refresh_interval = "30s"
+}
+
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service_name"
+	}
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(coolify(?:-[a-z]+)?)"
+		target_label  = "service_name"
+		replacement   = "$1"
+	}
+	// Drop containers with no stable name (they would be a new stream per run).
+	rule {
+		source_labels = ["service_name"]
+		regex         = ""
+		action        = "drop"
+	}
+	rule {
+		target_label = "instance"
+		replacement  = coalesce(sys.env("COOLIFY_INSTANCE"), "UNCONFIGURED-" + constants.hostname)
+	}
+	rule {
+		target_label = "env"
+		replacement  = coalesce(sys.env("DEPLOY_ENV"), "production")
+	}
+}
+
+// `job` set on the ENTRIES, downstream of the source (see the trap above).
+loki.relabel "containers" {
+	forward_to = []
+	rule {
+		target_label = "job"
+		replacement  = coalesce(sys.env("LOKI_JOB_LABEL"), "skjald-coolify")
+	}
+}
+
+loki.source.docker "containers" {
+	host          = coalesce(sys.env("DOCKER_HOST_ADDR"), "unix:///var/run/docker.sock")
+	targets       = discovery.relabel.containers.output
+	labels        = {}
+	relabel_rules = loki.relabel.containers.rules
+	forward_to    = [loki.process.containers.receiver]
+}
+
+// The service logs one JSON object per line: {time, level, svc, evt, ...} (src/log.ts). `level` is
+// the only field promoted to a label; `evt` and the rest stay in the line and are read with
+// `| json` in LogQL, e.g. {service_name="skjald-api"} | json | evt="job_failed".
+// Lines that are not JSON (Postgres) pass through unchanged.
+loki.process "containers" {
+	forward_to = [loki.write.default.receiver]
+
+	stage.json {
+		expressions = {
+			level = "level",
+			time  = "time",
+		}
+	}
+	stage.timestamp {
+		source            = "time"
+		format            = "RFC3339"
+		action_on_failure = "skip"
+	}
+	stage.labels {
+		values = {
+			level = "",
+		}
+	}
+}
+
+loki.write "default" {
+	endpoint {
+		url       = sys.env("LOKI_URL")
+		tenant_id = sys.env("LOKI_TENANT_ID")
+		basic_auth {
+			username = sys.env("LOKI_USERNAME")
+			password = sys.env("LOKI_PASSWORD")
+		}
+	}
+	wal {
+		enabled = true
+	}
+}
+
+// ============================== 2. HOST ==============================
+prometheus.exporter.unix "host" {
+	set_collectors = ["cpu", "meminfo", "loadavg", "filesystem", "diskstats", "netdev", "uname", "processes", "vmstat", "filefd", "netstat", "sockstat", "stat", "os"]
+
+	netdev {
+		device_include = "^(eth[0-9]+|en[a-z0-9]+|docker0)$"
+	}
+	filesystem {
+		mount_points_exclude = "^/(dev|proc|run/credentials/.+|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($|/)"
+		fs_types_exclude     = "^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fuse.*|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|ramfs|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs|virtiofs)$"
+	}
+}
+
+discovery.relabel "host" {
+	targets = prometheus.exporter.unix.host.targets
+	rule {
+		target_label = "instance"
+		replacement  = coalesce(sys.env("COOLIFY_INSTANCE"), "UNCONFIGURED-" + constants.hostname)
+	}
+	rule {
+		target_label = "env"
+		replacement  = coalesce(sys.env("DEPLOY_ENV"), "production")
+	}
+	rule {
+		target_label = "job"
+		replacement  = coalesce(sys.env("PROM_JOB_LABEL"), "integrations/node_exporter")
+	}
+}
+
+prometheus.scrape "host" {
+	targets         = discovery.relabel.host.output
+	forward_to      = [prometheus.remote_write.default.receiver]
+	job_name        = coalesce(sys.env("PROM_JOB_LABEL"), "integrations/node_exporter")
+	scrape_interval = "60s"
+	scrape_timeout  = "10s"
+}
+
+prometheus.remote_write "default" {
+	endpoint {
+		url = sys.env("PROM_URL")
+		basic_auth {
+			username = sys.env("PROM_USERNAME")
+			password = sys.env("PROM_PASSWORD")
+		}
+	}
+	wal {
+		truncate_frequency = "2h"
+		min_keepalive_time = "5m"
+		max_keepalive_time = "8h"
+	}
+}
+
+// ============================== 3. SKJALD ==============================
+// The app's metrics listener is published by docker-compose.prod.yml as 127.0.0.1:9464 on the host.
+// It is unauthenticated, which is why it is loopback only and why Alloy must run on this host.
+discovery.relabel "skjald" {
+	targets = [{
+		__address__ = coalesce(sys.env("SKJALD_METRICS_ADDR"), "127.0.0.1:9464"),
+	}]
+	rule {
+		target_label = "instance"
+		replacement  = coalesce(sys.env("COOLIFY_INSTANCE"), "UNCONFIGURED-" + constants.hostname)
+	}
+	rule {
+		target_label = "env"
+		replacement  = coalesce(sys.env("DEPLOY_ENV"), "production")
+	}
+	rule {
+		target_label = "job"
+		replacement  = coalesce(sys.env("SKJALD_PROM_JOB_LABEL"), "skjald-cloud")
+	}
+}
+
+prometheus.scrape "skjald" {
+	targets         = discovery.relabel.skjald.output
+	forward_to      = [prometheus.remote_write.default.receiver]
+	job_name        = coalesce(sys.env("SKJALD_PROM_JOB_LABEL"), "skjald-cloud")
+	scrape_interval = "60s"
+	scrape_timeout  = "10s"
+}
+
+// ============================== 4. COLLECTOR ==============================
+prometheus.exporter.self "collector" {}
+
+discovery.relabel "collector" {
+	targets = prometheus.exporter.self.collector.targets
+	rule {
+		target_label = "instance"
+		replacement  = coalesce(sys.env("COOLIFY_INSTANCE"), "UNCONFIGURED-" + constants.hostname)
+	}
+	rule {
+		target_label = "env"
+		replacement  = coalesce(sys.env("DEPLOY_ENV"), "production")
+	}
+	rule {
+		target_label = "job"
+		replacement  = coalesce(sys.env("COLLECTOR_PROM_JOB_LABEL"), "integrations/alloy")
+	}
+}
+
+prometheus.scrape "collector" {
+	targets         = discovery.relabel.collector.output
+	forward_to      = [prometheus.remote_write.default.receiver]
+	job_name        = coalesce(sys.env("COLLECTOR_PROM_JOB_LABEL"), "integrations/alloy")
+	scrape_interval = "60s"
+	scrape_timeout  = "10s"
+}

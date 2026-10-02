@@ -83,6 +83,12 @@ pub async fn name_voice(pool: &SqlitePool, speaker_id: &str, name: &str) -> Resu
     SpeakersRepository::rename_speaker(pool, speaker_id, &name)
         .await
         .map_err(|e| format!("Failed to name the speaker: {}", e))?;
+    // Giving two voices of one recording the same name says they are one person.
+    if !name.starts_with("Speaker ") {
+        SpeakersRepository::merge_same_named_in_shared_meetings(pool, speaker_id, &name)
+            .await
+            .map_err(|e| format!("Failed to merge the speakers: {}", e))?;
+    }
     Ok(name)
 }
 

@@ -101,7 +101,14 @@ class RecordingSessionPlugin: Plugin {
       name: UIDevice.batteryLevelDidChangeNotification,
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleCloudPush(_:)),
+      name: SkjaldCloudPush.pushReceived,
+      object: nil
+    )
     drainSystemActions()  // whatever launched the app
+    drainCloudPushes()  // a silent push that launched the app (CloudPush.swift)
     if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
       liveActivityController = controllerClass.init()
     }
@@ -109,6 +116,16 @@ class RecordingSessionPlugin: Plugin {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Skjald Cloud push
+
+  @objc private func handleCloudPush(_ notification: Notification) { drainCloudPushes() }
+
+  /// A push for a finished cloud job becomes a `cloud_push_received` event (with `jobId`) for the
+  /// core, which fetches the result. Ids wait in defaults until this plugin exists.
+  private func drainCloudPushes() {
+    for id in SkjaldCloudPush.drainPending() { push(["kind": "cloud_push_received", "jobId": id]) }
   }
 
   // MARK: System actions

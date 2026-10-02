@@ -66,7 +66,7 @@ pub(crate) fn as_builtin(b: &Option<InProcessBuiltin>) -> Option<&dyn BuiltinGen
     b.as_ref().map(|b| b as &dyn BuiltinGenerator)
 }
 
-fn outcome_env(core: &SkjaldCore) -> OutcomeEnv {
+pub(crate) fn outcome_env(core: &SkjaldCore) -> OutcomeEnv {
     let hooks: Arc<dyn OutcomeHooks> = HOOKS
         .read()
         .ok()
@@ -108,6 +108,20 @@ impl SkjaldCore {
     /// events. Needs the speech engines, so it fails with a plain message until the host has
     /// registered them (`set_rest_transcriber`).
     pub async fn transcribe_rest(&self, meeting_id: String) -> Result<(), SkjaldError> {
+        // Skjald Cloud (chosen and connected): the job runs again from the start of the recording
+        // (the service has no partial resume); lines the transcript already has are not duplicated.
+        if skjald_core::cloud::run::processor_if_cloud(&self.pool).await.is_some() {
+            let coverage = skjald_core::partial::load_coverage(&self.pool, &meeting_id)
+                .await
+                .map_err(|message| SkjaldError::Failed { message })?;
+            if coverage.folder.is_some() && coverage.partial {
+                let env = skjald_core::cloud::jobs::JobEnv::new(outcome_env(self));
+                return skjald_core::cloud::jobs::start_job(&env, &self.pool, &meeting_id, None, None)
+                    .await
+                    .map(|_| ())
+                    .map_err(|message| SkjaldError::Failed { message });
+            }
+        }
         let transcriber = REST.read().ok().and_then(|slot| slot.clone());
         let Some(transcriber) = transcriber else {
             let message = "Transcribing the rest isn't available in this build".to_string();

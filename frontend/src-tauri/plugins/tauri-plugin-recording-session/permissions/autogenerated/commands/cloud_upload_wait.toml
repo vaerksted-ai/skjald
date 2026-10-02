@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-cloud-upload-wait"
+description = "Enables the cloud_upload_wait command without any pre-configured scope."
+commands.allow = ["cloud_upload_wait"]
+
+[[permission]]
+identifier = "deny-cloud-upload-wait"
+description = "Denies the cloud_upload_wait command without any pre-configured scope."
+commands.deny = ["cloud_upload_wait"]

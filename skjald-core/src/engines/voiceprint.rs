@@ -55,6 +55,25 @@ pub fn average_embeddings(samples: &[Vec<f32>]) -> Vec<f32> {
     sum
 }
 
+/// Naming a voice that diarization already stored a sample for (it keeps one per new voice, without
+/// a voice print, because the audio is deleted before anyone names anyone): average it into the
+/// voice's voice print now, so later meetings can recognise it. False when there is no stored sample
+/// for this voice in this meeting.
+pub async fn activate_stored_sample(pool: &sqlx::SqlitePool, speaker_id: &str, meeting_id: &str) -> Result<bool> {
+    use crate::database::repositories::speaker::SpeakersRepository;
+    use crate::database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository;
+    if !SpeakerEmbeddingsRepository::sample_exists(pool, speaker_id, meeting_id)
+        .await
+        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
+    {
+        return Ok(false);
+    }
+    SpeakersRepository::recompute_centroid(pool, speaker_id)
+        .await
+        .map_err(|e| anyhow!("Failed to activate the voice print: {}", e))?;
+    Ok(true)
+}
+
 #[cfg(feature = "diarization")]
 pub use extractor::*;
 
@@ -144,12 +163,9 @@ mod extractor {
         }
 
         // Online-meeting diarization already stored a sample for every system-channel cluster from
-        // clean audio that is long deleted by now.
-        if SpeakerEmbeddingsRepository::sample_exists(pool, speaker_id, meeting_id)
-            .await
-            .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
-        {
-            info!("Speaker {} already has an embedding sample for meeting {}; skipping", speaker_id, meeting_id);
+        // clean audio that is long deleted by now: naming the voice activates it.
+        if activate_stored_sample(pool, speaker_id, meeting_id).await? {
+            info!("Speaker {} already has an embedding sample for meeting {}; activated it", speaker_id, meeting_id);
             return Ok(());
         }
 
