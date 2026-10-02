@@ -232,7 +232,7 @@ final class RecordingModel: ObservableObject {
             held = core.recordingPersistenceState().held
             startObserving(core)
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            errorMessage = error.skjaldText
             teardown()
             phase = .idle
         }
@@ -380,7 +380,7 @@ final class RecordingModel: ObservableObject {
             refresh(core)
             RecordingHaptics.impact(.light)
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            errorMessage = error.skjaldText
         }
     }
 
@@ -417,7 +417,7 @@ final class RecordingModel: ObservableObject {
             if result.meetingId != nil { RecordingHaptics.success() }
         } catch {
             teardown()
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            errorMessage = error.skjaldText
             phase = .idle
             finished = StopResult(meetingId: nil, discarded: true, folderPath: nil, duration: 0)
             return
@@ -487,7 +487,7 @@ final class RecordingModel: ObservableObject {
             try capture.resume()
             try core.recordingResume()
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            errorMessage = error.skjaldText
         }
         core.recordingAddGap(t: at, duration: max(0, lost))
         refresh(core)

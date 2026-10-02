@@ -22,7 +22,7 @@ struct SessionScreen: View {
 
     var body: some View {
         ZStack {
-            Theme.page.ignoresSafeArea()
+            Theme.background.ignoresSafeArea()
 
             if let session = model.session {
                 content(session)
@@ -65,6 +65,7 @@ struct SessionScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .background(SessionSwipeBack())
+        .sessionDebugState(model)
         .task {
             model.coreProvider = { try await store.coreHandle() }
             model.refreshHome = { await store.load() }

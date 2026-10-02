@@ -183,7 +183,7 @@ private struct OutcomeProgress: View {
             if outcome == .writing { outcome = .written }
         } catch {
             outcome = .failed
-            self.error = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            self.error = error.skjaldText
         }
     }
 
@@ -267,7 +267,7 @@ private struct TranscriptionFailedView: View {
             try await OutcomeActions.current.transcribeRest(meetingId)
         } catch {
             guard restPhase == .running else { return }
-            restError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            restError = error.skjaldText
             restPhase = .error
         }
     }
@@ -286,7 +286,7 @@ private struct TranscriptionFailedView: View {
             try await OutcomeActions.current.writeOutcome(meetingId, nil)
             open(tab: "outcome")
         } catch {
-            writeError = ProcessingRules.outcomeFailedNote((error as? LocalizedError)?.errorDescription ?? String(describing: error))
+            writeError = ProcessingRules.outcomeFailedNote(error.skjaldText)
             writing = false
         }
     }

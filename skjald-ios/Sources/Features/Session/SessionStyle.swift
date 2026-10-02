@@ -191,3 +191,27 @@ struct SessionFlow: Layout {
         return (frames, CGSize(width: maxX, height: y + rowHeight))
     }
 }
+
+/// The web's `flex-1` + `flex-[1.4]` button pair: two children share the width 1 : 1.4 (a sheet's Cancel and its
+/// action). `layoutPriority` does not do this: the higher priority child takes everything and the other collapses.
+struct SessionFlexPair: Layout {
+    var spacing: CGFloat = 10
+    var weights: (CGFloat, CGFloat) = (1, 1.4)
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 300
+        let heights = subviews.map { $0.sizeThatFits(.init(width: width / 2, height: nil)).height }
+        return CGSize(width: width, height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let available = bounds.width - spacing
+        let first = available * weights.0 / (weights.0 + weights.1)
+        let second = available - first
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                          proposal: .init(width: first, height: bounds.height))
+        subviews[1].place(at: CGPoint(x: bounds.minX + first + spacing, y: bounds.minY), anchor: .topLeading,
+                          proposal: .init(width: second, height: bounds.height))
+    }
+}
