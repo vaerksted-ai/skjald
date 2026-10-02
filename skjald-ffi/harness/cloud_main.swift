@@ -27,9 +27,13 @@ final class SwiftUploader: CloudUploader, @unchecked Sendable {
     private let lock = NSLock()
     private(set) var uploads: [(key: String, base: String, client: String, hasMetadata: Bool)] = []
     func upload(key: String, baseUrl: String, token: String, clientHeader: String, audioPath: String, requestJson: String) async throws -> CloudUploadAnswer {
-        lock.lock(); uploads.append((key, baseUrl, clientHeader, requestJson.contains("\"language\""))); lock.unlock()
+        record(key, baseUrl, clientHeader, requestJson.contains("\"language\""))
         return CloudUploadAnswer(status: 202, body: "{\"jobId\":\"job-swift\"}")
     }
+    private func record(_ key: String, _ base: String, _ client: String, _ hasMetadata: Bool) {
+        lock.lock(); uploads.append((key, base, client, hasMetadata)); lock.unlock()
+    }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return uploads.count }
     func cancel(key: String) {}
     func adopt(key: String) async -> CloudAdoption { .lost }
     func configurePoll(baseUrl: String, sessionToken: String, jobIds: [String]) {}
@@ -87,7 +91,7 @@ do {
     cloudSetUploader(uploader: uploader)
     let second = try await core.importStart(request: ImportStart(sourcePath: wavPath, title: "Through Swift", language: nil, model: nil, provider: nil, tag: nil, date: nil))
     check("the import through Swift stored its lines", second.segmentsCount == 2)
-    check("Swift's uploader was used once", uploader.uploads.count == 1)
+    check("Swift's uploader was used once", uploader.count == 1)
     check("Swift was given the metadata and the version header", uploader.uploads[0].hasMetadata && uploader.uploads[0].client.hasSuffix("/9.9.9") && uploader.uploads[0].base == base)
     log = try seen()
     check("no second POST reached the service", log.filter { ($0["method"] as? String) == "POST" }.count == 1)
