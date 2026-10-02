@@ -55,6 +55,11 @@ private struct DebugLaunchModifier: ViewModifier {
         let parts = route.split(separator: ":", maxSplits: 2).map(String.init)
         switch parts.first ?? "" {
         case "session": if parts.count > 1 { router.push(.session(id: parts[1])) }
+        case "tag":
+            // A session with its tag picker open (the iPad dialog / iPhone sheet).
+            guard parts.count > 1 else { return }
+            router.push(.session(id: parts[1]))
+            Task { try? await Task.sleep(nanoseconds: 1_500_000_000); NotificationCenter.default.post(name: .deskTagSession, object: nil) }
         case "processing": if parts.count > 1 { router.push(.processing(id: parts[1])) }
         case "recording":
             if parts.count > 1 { RecordingModel.shared.debugPresent(parts[1]) }

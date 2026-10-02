@@ -177,13 +177,15 @@ private struct SendRowStyle: ButtonStyle {
 
 /// The sheet's presentation (grabber, detent, glass) or, as a popover, the card itself.
 private struct ShareSurface: ViewModifier {
+    /// iPad draws Send as a centred 300 pt card (ShareSheet.tsx `card`), iPhone as the 240 pt popover.
+    @Environment(\.deskPresentation) private var presentation
     let popover: Bool
     let detent: CGFloat
 
     func body(content: Content) -> some View {
         if popover {
             content
-                .frame(width: 240) // `w-[240px]`
+                .frame(width: presentation == .dialog ? 300 : 240) // `w-[240px]`, card `w-[300px]`
                 .glassSheet(radius: 22)
                 .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
         } else {

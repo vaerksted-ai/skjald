@@ -57,9 +57,13 @@ struct AppShell: View {
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var theme = ThemeSettings.shared
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        HomeScreen()
+        // iPad (regular width): the split shell (Features/Desk). iPhone: Home with its own stack, unchanged.
+        Group {
+            if sizeClass == .regular { DeskShell() } else { HomeScreen() }
+        }
             .background(Theme.background.ignoresSafeArea())
             .preferredColorScheme(theme.preference.colorScheme)
             // The dark ground shows behind the launch transition and any overscroll.
