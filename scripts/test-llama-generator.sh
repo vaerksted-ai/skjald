@@ -25,9 +25,13 @@ cargo run -q -p skjald-ffi --bin uniffi-bindgen -- generate \
     --library "$TARGET_DIR/debug/libskjald_ffi.dylib" --language swift --out-dir "$OUT"
 cp "$OUT/skjald_ffiFFI.modulemap" "$OUT/module.modulemap"
 cp skjald-ffi/harness/llama.swift "$OUT/main.swift"
+# A private copy of the library: with a shared CARGO_TARGET_DIR another build may replace it mid-run.
+mkdir -p "$OUT/lib"
+cp "$TARGET_DIR/debug/libskjald_ffi.dylib" "$OUT/lib/"
+install_name_tool -id "@rpath/libskjald_ffi.dylib" "$OUT/lib/libskjald_ffi.dylib"
 
-swiftc -swift-version 5 -I "$OUT" -L "$TARGET_DIR/debug" -lskjald_ffi -F "$FW" -framework llama \
-    -Xlinker -rpath -Xlinker "$TARGET_DIR/debug" -Xlinker -rpath -Xlinker "$FW" \
+swiftc -swift-version 5 -I "$OUT" -L "$OUT/lib" -lskjald_ffi -F "$FW" -framework llama \
+    -Xlinker -rpath -Xlinker "$OUT/lib" -Xlinker -rpath -Xlinker "$FW" \
     "$OUT/main.swift" "$OUT/skjald_ffi.swift" skjald-ios/Sources/Features/Ask/SkjaldLlmGenerator.swift \
     -o "$OUT/harness"
 
