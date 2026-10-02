@@ -48,11 +48,21 @@ pub(crate) fn interpret_answer(status: u16, body: Option<&str>) -> Result<JobHan
             _ => Err(CloudError::Service("Unexpected answer from Skjald Cloud".into())),
         };
     }
-    if status == 401 {
-        return Err(CloudError::NotSignedIn);
+    let value = body.and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok());
+    let code = value.as_ref().and_then(|v| v.get("code")).and_then(|c| c.as_str());
+    // The same answers `cloud_client::fail` maps for a request this process makes itself.
+    match (status, code) {
+        (401, _) => return Err(CloudError::SignInRequired),
+        (402, Some("no_plan")) => return Err(CloudError::NoPlan),
+        (402, Some("quota_exceeded")) => return Err(CloudError::QuotaExceeded),
+        (426, _) => {
+            let min_version = value.as_ref().and_then(|v| v.get("minVersion")).and_then(|m| m.as_str()).map(str::to_string);
+            return Err(CloudError::UpgradeRequired { min_version });
+        }
+        (503, Some("capacity")) => return Err(CloudError::Capacity),
+        _ => {}
     }
-    let message = body
-        .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+    let message = value
         .and_then(|v| v.get("error").and_then(|e| e.as_str().map(str::to_string)))
         .unwrap_or_else(|| format!("HTTP {status}"));
     Err(CloudError::Service(message))
@@ -95,6 +105,11 @@ mod native {
     /// Gives this module the app handle. Call once from `setup`, before any upload is started.
     pub fn init(app: AppHandle<Wry>) {
         let _ = APP.set(app);
+    }
+
+    /// The handle `init` stored; `cloud_apple_ios` and `cloud_push_ios` share it.
+    pub(crate) fn app_handle() -> Option<AppHandle<Wry>> {
+        APP.get().cloned()
     }
 
     fn native<T: Send + 'static>(
@@ -152,7 +167,8 @@ mod native {
             let mut restarts = 0;
             'start: loop {
                 let (k, a, m, b, t) = (key.clone(), audio.clone(), metadata.clone(), base.clone(), token.clone());
-                let mut state = native(move |h| h.recording_session().cloud_upload_start(k, b, t, a, m)).await?;
+                let c = crate::cloud_client::client_header();
+                let mut state = native(move |h| h.recording_session().cloud_upload_start(k, b, t, a, m, c)).await?;
                 let mut seq = -1i64;
                 loop {
                     match state.kind.as_str() {
@@ -246,14 +262,25 @@ mod tests {
     }
 
     #[test]
-    fn unauthorized_is_not_signed_in() {
-        assert!(matches!(interpret_answer(401, Some(r#"{"error":"x"}"#)), Err(CloudError::NotSignedIn)));
+    fn unauthorized_means_sign_in_again() {
+        assert!(matches!(interpret_answer(401, Some(r#"{"error":"x"}"#)), Err(CloudError::SignInRequired)));
+    }
+
+    #[test]
+    fn plan_quota_capacity_and_upgrade_answers_keep_their_meaning() {
+        assert!(matches!(interpret_answer(402, Some(r#"{"error":"x","code":"no_plan"}"#)), Err(CloudError::NoPlan)));
+        assert!(matches!(interpret_answer(402, Some(r#"{"error":"x","code":"quota_exceeded"}"#)), Err(CloudError::QuotaExceeded)));
+        assert!(matches!(interpret_answer(503, Some(r#"{"error":"x","code":"capacity"}"#)), Err(CloudError::Capacity)));
+        match interpret_answer(426, Some(r#"{"error":"x","code":"upgrade_required","minVersion":"0.5.0"}"#)) {
+            Err(CloudError::UpgradeRequired { min_version }) => assert_eq!(min_version.as_deref(), Some("0.5.0")),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
     fn service_error_text_is_used_and_html_is_not() {
-        match interpret_answer(402, Some(r#"{"error":"No plan","code":"no_plan"}"#)) {
-            Err(CloudError::Service(m)) => assert_eq!(m, "No plan"),
+        match interpret_answer(400, Some(r#"{"error":"Send the audio as multipart field 'audio'"}"#)) {
+            Err(CloudError::Service(m)) => assert_eq!(m, "Send the audio as multipart field 'audio'"),
             other => panic!("{other:?}"),
         }
         match interpret_answer(502, Some("<html>Bad gateway</html>")) {

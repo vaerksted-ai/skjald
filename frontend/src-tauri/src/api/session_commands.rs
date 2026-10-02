@@ -265,11 +265,14 @@ pub async fn api_write_outcome<R: Runtime>(
         }
     }
     // Skjald Cloud: a take that was only recorded has no transcript yet; the cloud job writes
-    // both. A meeting that has a transcript is written again with the model on this device.
+    // both. A meeting that has a transcript is written again from its text by the service
+    // (`POST /v1/outcomes`), or with the model on this device when Cloud is not connected.
     let cloud = crate::cloud_run::processor_if_cloud(&pool).await.is_some();
     let route = {
         use crate::record_flow::cloud_process as cp;
         let in_flight = cp::is_in_flight(&meeting_id);
+        // A job the service already holds (a locked phone, a closed app) is settled by resume, not repeated.
+        let pending = cp::jobs::has_sent_job(&pool, &meeting_id).await;
         let (lines,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
             .bind(&meeting_id)
             .fetch_one(&pool)
@@ -278,7 +281,7 @@ pub async fn api_write_outcome<R: Runtime>(
         let has_audio = cloud && !in_flight && lines == 0 && {
             crate::record_flow::partial::load_coverage(&pool, &meeting_id).await?.audio_duration.is_some()
         };
-        cp::route_write(in_flight, cloud, lines, has_audio)
+        cp::route_write(in_flight, pending, cloud, lines, has_audio)
     };
     match route {
         crate::record_flow::cloud_process::WriteRoute::AlreadyRunning => {
@@ -294,6 +297,13 @@ pub async fn api_write_outcome<R: Runtime>(
                 process_id: meeting_id,
             });
         }
+        crate::record_flow::cloud_process::WriteRoute::CloudRewrite => {
+            crate::record_flow::cloud_process::rewrite_outcome(&app, &meeting_id, summary_language).await?;
+            return Ok(crate::summary::commands::ProcessTranscriptResponse {
+                message: "Skjald Cloud is writing the outcome again".to_string(),
+                process_id: meeting_id,
+            });
+        }
         crate::record_flow::cloud_process::WriteRoute::Local => {}
     }
     let text = outcome_input_text(&pool, &meeting_id).await?;
@@ -303,13 +313,7 @@ pub async fn api_write_outcome<R: Runtime>(
     let config = crate::database::repositories::setting::SettingsRepository::get_model_config(&pool)
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
-        .ok_or_else(|| {
-            if cloud {
-                crate::record_flow::cloud_process::NEEDS_LOCAL_MODEL.to_string()
-            } else {
-                "No summary model is set up".to_string()
-            }
-        })?;
+        .ok_or_else(|| "No summary model is set up".to_string())?;
     // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
     // a Watch session finishing while away waits here until the app is in front.
     if cfg!(target_os = "ios") && config.provider == "builtin-ai" {

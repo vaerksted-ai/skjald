@@ -1,0 +1,8 @@
+# The default (free Apple ID / Personal Team) entitlements for the app target: none.
+# Included by project.yml; project.paid-entitlements.yml replaces it when SKJALD_PAID_TEAM is set
+# (LOCAL MODIFICATION 12). The path lives here, not in project.yml, because xcodegen cannot
+# default an unset ${VAR} but it can skip an `include` whose `enable` variable is unset.
+targets:
+  skjald_iOS:
+    entitlements:
+      path: skjald_iOS/skjald_iOS.entitlements

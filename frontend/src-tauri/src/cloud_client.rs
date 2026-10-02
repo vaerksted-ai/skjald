@@ -3,8 +3,9 @@
 //! which needs Cloud chosen *and* a stored service URL and token, so no audio can leave the
 //! device through this code otherwise.
 //!
-//! The wire contract is `cloud/docs/contract-v2.md` (and `cloud/README.md` for jobs); change them
-//! together. Accounts (install registration, entitlement, `/v1/me`) are in `cloud_account`.
+//! The wire contract is `cloud/docs/contract-v3.md` (and `cloud/README.md` for jobs); change them
+//! together. Accounts (sign-in, session, entitlement, `/v1/me`) are in `cloud_account`. Every
+//! request carries `X-Skjald-Client` ([`client_header`]).
 //!
 //! The upload itself goes through [`UploadTransport`]: [`ReqwestTransport`] streams the file from
 //! the app process, which is right on the Mac. iOS suspends the app mid-upload, so there the
@@ -49,11 +50,30 @@ pub trait UploadTransport: Send + Sync {
     ) -> Result<JobHandle, CloudError>;
 }
 
-/// Gets a new token when the service refuses the stored one (`cloud_account` re-registers the
-/// install). `None` means there is nothing to try, e.g. the token is a static beta key.
+/// Told when the service refuses the token the processor was built with (401). For a session
+/// token `cloud_account` clears it, so the person is signed out and the UI asks to sign in; there
+/// is no silent re-registration any more.
 #[async_trait]
-pub trait TokenRefresher: Send + Sync {
-    async fn refresh(&self) -> Option<String>;
+pub trait SessionGuard: Send + Sync {
+    async fn token_refused(&self);
+}
+
+/// The `X-Skjald-Client` header name.
+pub const CLIENT_HEADER: &str = "X-Skjald-Client";
+
+/// `ios/<version>` or `macos/<version>`: what the service uses to demand an update (426). The
+/// iPhone background uploader gets this value as a parameter and sets the header itself.
+pub fn client_header() -> String {
+    format!("{}/{}", crate::cloud_account::platform_name().unwrap_or("desktop"), env!("CARGO_PKG_VERSION"))
+}
+
+/// A client whose every request carries [`client_header`].
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(v) = reqwest::header::HeaderValue::from_str(&client_header()) {
+        headers.insert(CLIENT_HEADER, v);
+    }
+    Client::builder().default_headers(headers)
 }
 
 pub struct HttpCloudProcessor {
@@ -61,13 +81,15 @@ pub struct HttpCloudProcessor {
     token: Mutex<String>,
     client: Client,
     transport: Arc<dyn UploadTransport>,
-    refresher: Option<Arc<dyn TokenRefresher>>,
+    guard: Option<Arc<dyn SessionGuard>>,
+    /// A beta key: no account, no quota, so the pre-upload allowance check is skipped.
+    static_key: bool,
 }
 
 fn build_client() -> Client {
     // No overall timeout: an upload of a long meeting on a slow link is legitimately
     // slow. Only connecting is bounded.
-    Client::builder().connect_timeout(Duration::from_secs(15)).build().expect("reqwest client")
+    client_builder().connect_timeout(Duration::from_secs(15)).build().expect("reqwest client")
 }
 
 impl HttpCloudProcessor {
@@ -81,13 +103,32 @@ impl HttpCloudProcessor {
             token: Mutex::new(token.into()),
             client: build_client(),
             transport,
-            refresher: None,
+            guard: None,
+            static_key: false,
         }
     }
 
-    pub fn with_refresher(mut self, refresher: Arc<dyn TokenRefresher>) -> Self {
-        self.refresher = Some(refresher);
+    pub fn with_session_guard(mut self, guard: Arc<dyn SessionGuard>) -> Self {
+        self.guard = Some(guard);
         self
+    }
+
+    /// The token is a beta key (no account, no quota).
+    pub fn with_static_key(mut self, is_static: bool) -> Self {
+        self.static_key = is_static;
+        self
+    }
+
+    /// [`fail`], and a 401 also tells the guard so a refused session token is forgotten.
+    async fn fail(&self, res: Response) -> CloudError {
+        let refused = res.status() == StatusCode::UNAUTHORIZED;
+        let err = fail(res).await;
+        if refused {
+            if let Some(g) = &self.guard {
+                g.token_refused().await;
+            }
+        }
+        err
     }
 
     fn token(&self) -> String {
@@ -104,47 +145,43 @@ impl HttpCloudProcessor {
 
     /// Check the token before streaming any audio. A server that rejects an upload without
     /// reading it closes the connection mid-body, which reads as "could not reach the
-    /// service" instead of "not signed in", after the person has waited through the upload.
-    /// Any answer but 401 (here a 404: the id is a made-up one) means the token is good. On a 401
-    /// the install is registered again once, if the token was one the service issued.
+    /// service" instead of "sign in", after the person has waited through the upload.
+    /// Any answer but 401 (here a 404: the id is a made-up one) means the token is good. A 401
+    /// means the session is over: it is forgotten (the guard) and the person must sign in again.
     async fn check_token(&self) -> Result<(), CloudError> {
-        let probe = || self.authed(self.client.get(self.url(&format!("/v1/jobs/{AUTH_PROBE_ID}")))).send();
-        let first = probe().await.map_err(network)?;
-        if first.status() != StatusCode::UNAUTHORIZED {
-            return Ok(());
+        let res = self.authed(self.client.get(self.url(&format!("/v1/jobs/{AUTH_PROBE_ID}")))).send().await.map_err(network)?;
+        match res.status() {
+            StatusCode::UNAUTHORIZED => Err(self.fail(res).await),
+            StatusCode::UPGRADE_REQUIRED => Err(fail(res).await),
+            _ => Ok(()),
         }
-        if let Some(refresher) = &self.refresher {
-            if let Some(fresh) = refresher.refresh().await {
-                *self.token.lock().unwrap() = fresh;
-                let second = probe().await.map_err(network)?;
-                if second.status() != StatusCode::UNAUTHORIZED {
-                    return Ok(());
-                }
-            }
-        }
-        Err(CloudError::NotSignedIn)
     }
 
     /// Best effort, before any audio is sent: a service that refuses an upload on its headers
     /// (402) may close the connection while the body is still going out, which the client sees as
-    /// a broken pipe rather than the 402. `/v1/me` says the same thing without that race. Any
-    /// failure here (offline, an older service without `/v1/me`) lets the upload decide.
+    /// a broken pipe rather than the 402. `/v1/me` says the same thing without that race. Refuses
+    /// only when the account has no plan and the trial's words are gone (`NoPlan`), or the plan's
+    /// words for the period are gone (`QuotaExceeded`). Everything else, and any failure of the
+    /// check itself (offline, a 403 for a key), lets the upload decide. Static keys skip it.
     async fn check_allowance(&self) -> Result<(), CloudError> {
+        if self.static_key {
+            return Ok(());
+        }
         let Ok(res) = self.authed(self.client.get(self.url("/v1/me"))).timeout(Duration::from_secs(10)).send().await else { return Ok(()) };
         if !res.status().is_success() {
             return Ok(());
         }
         let Ok(me) = res.json::<serde_json::Value>().await else { return Ok(()) };
-        let num = |v: Option<&serde_json::Value>| v.and_then(serde_json::Value::as_f64);
-        match me.get("plan").and_then(serde_json::Value::as_str) {
-            Some("none") if num(me.pointer("/trial/secondsLeft")).map_or(false, |left| left <= 0.0) => Err(CloudError::NoPlan),
-            Some("cloud") => {
-                let (used, limit) = (num(me.pointer("/usage/audioSeconds")), num(me.pointer("/usage/limitSeconds")));
-                match (used, limit) {
-                    (Some(u), Some(l)) if u >= l => Err(CloudError::QuotaExceeded),
-                    _ => Ok(()),
-                }
-            }
+        let num = |p: &str| me.pointer(p).and_then(serde_json::Value::as_f64);
+        let has_tier = me.get("tier").map_or(false, |t| !t.is_null());
+        if !has_tier {
+            return match num("/trial/wordsLeft") {
+                Some(left) if left <= 0.0 => Err(CloudError::NoPlan),
+                _ => Ok(()),
+            };
+        }
+        match (num("/usage/words"), num("/usage/limitWords")) {
+            (Some(used), Some(limit)) if used >= limit => Err(CloudError::QuotaExceeded),
             _ => Ok(()),
         }
     }
@@ -158,7 +195,13 @@ impl HttpCloudProcessor {
     ) -> Result<JobHandle, CloudError> {
         self.check_token().await?;
         self.check_allowance().await?;
-        self.transport.upload(&self.base_url, &self.token(), audio_path, request, on_progress).await
+        let sent = self.transport.upload(&self.base_url, &self.token(), audio_path, request, on_progress).await;
+        if sent == Err(CloudError::SignInRequired) {
+            if let Some(g) = &self.guard {
+                g.token_refused().await;
+            }
+        }
+        sent
     }
 }
 
@@ -214,6 +257,7 @@ impl UploadTransport for ReqwestTransport {
             .client
             .post(format!("{}/v1/jobs", base_url.trim_end_matches('/')))
             .bearer_auth(token)
+            .header(CLIENT_HEADER, client_header())
             .multipart(form)
             .send();
         tokio::pin!(send);
@@ -238,7 +282,7 @@ impl UploadTransport for ReqwestTransport {
 pub(crate) async fn fail(res: Response) -> CloudError {
     let status = res.status();
     if status == StatusCode::UNAUTHORIZED {
-        return CloudError::NotSignedIn;
+        return CloudError::SignInRequired;
     }
     let retry_after = res
         .headers()
@@ -248,6 +292,7 @@ pub(crate) async fn fail(res: Response) -> CloudError {
     let body = res.json::<serde_json::Value>().await.ok();
     let text = |key: &str| body.as_ref().and_then(|v| v.get(key)).and_then(|e| e.as_str()).map(str::to_string);
     match (status.as_u16(), text("code").as_deref()) {
+        (426, _) => CloudError::UpgradeRequired { min_version: text("minVersion") },
         (402, Some("no_plan")) => CloudError::NoPlan,
         (402, Some("quota_exceeded")) => CloudError::QuotaExceeded,
         (503, Some("capacity")) => CloudError::Capacity,
@@ -270,7 +315,7 @@ impl CloudProcessor for HttpCloudProcessor {
     async fn status(&self, job: &JobHandle) -> Result<JobStatus, CloudError> {
         let res = self.authed(self.client.get(self.url(&format!("/v1/jobs/{}", job.job_id)))).send().await.map_err(network)?;
         if !res.status().is_success() {
-            return Err(fail(res).await);
+            return Err(self.fail(res).await);
         }
         res.json::<JobStatus>().await.map_err(|e| CloudError::Service(format!("Unexpected answer: {e}")))
     }
@@ -278,7 +323,7 @@ impl CloudProcessor for HttpCloudProcessor {
     async fn result(&self, job: &JobHandle) -> Result<JobResult, CloudError> {
         let res = self.authed(self.client.get(self.url(&format!("/v1/jobs/{}/result", job.job_id)))).send().await.map_err(network)?;
         if !res.status().is_success() {
-            return Err(fail(res).await);
+            return Err(self.fail(res).await);
         }
         res.json::<JobResult>().await.map_err(|e| CloudError::Service(format!("Unexpected answer: {e}")))
     }
@@ -289,7 +334,7 @@ impl CloudProcessor for HttpCloudProcessor {
         if res.status().is_success() || res.status() == StatusCode::NOT_FOUND {
             return Ok(());
         }
-        Err(fail(res).await)
+        Err(self.fail(res).await)
     }
 }
 
@@ -354,6 +399,8 @@ where
                             None => CloudError::Service("The write-up failed".into()),
                         })
                     }
+                    // Cancelled from here (DELETE) or from another device: nothing will come.
+                    JobState::Cancelled => return Err(CloudError::Service("Cancelled".into())),
                     _ => {}
                 }
             }
@@ -397,6 +444,12 @@ mod tests {
         field_order: Vec<String>,
         polls: usize,
         deleted: bool,
+        /// `X-Skjald-Client` of every request that reached the service.
+        clients: Vec<Option<String>>,
+    }
+
+    fn note(s: &State<Arc<Mutex<Seen>>>, h: &HeaderMap) {
+        s.lock().unwrap().clients.push(h.get("x-skjald-client").and_then(|v| v.to_str().ok()).map(str::to_string));
     }
 
     async fn serve(fail_status: bool) -> (String, Arc<Mutex<Seen>>) {
@@ -405,6 +458,7 @@ mod tests {
             .route(
                 "/v1/jobs",
                 post(|State(s): State<Arc<Mutex<Seen>>>, h: HeaderMap, mut m: Multipart| async move {
+                    note(&State(s.clone()), &h);
                     if h.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer tok") {
                         return (StatusCode::UNAUTHORIZED, Json(json!({"error":"Unauthorized"})));
                     }
@@ -426,6 +480,7 @@ mod tests {
             .route(
                 "/v1/jobs/:id",
                 get(move |State(s): State<Arc<Mutex<Seen>>>, h: HeaderMap, AxPath(id): AxPath<String>| async move {
+                    note(&State(s.clone()), &h);
                     if h.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer tok") {
                         return (StatusCode::UNAUTHORIZED, Json(json!({"error":"Unauthorized"})));
                     }
@@ -436,7 +491,8 @@ mod tests {
                     let status = if fail_status { "failed" } else if n < 3 { "transcribing" } else { "done" };
                     (StatusCode::OK, Json(json!({"status": status, "transcribedUntil": n as f64 * 10.0})))
                 })
-                .delete(|State(s): State<Arc<Mutex<Seen>>>| async move {
+                .delete(|State(s): State<Arc<Mutex<Seen>>>, h: HeaderMap| async move {
+                    note(&State(s.clone()), &h);
                     s.lock().unwrap().deleted = true;
                     StatusCode::NO_CONTENT
                 }),
@@ -496,6 +552,10 @@ mod tests {
         // contract-v2: metadata first, then audio, with a Content-Length.
         assert_eq!(g.field_order, vec!["metadata", "audio"]);
         assert!(g.content_length.unwrap() > 200_000);
+        // Every request (probe, upload, polls, delete) says which client it is.
+        let expected = client_header();
+        assert!(g.clients.len() >= 6, "{:?}", g.clients);
+        assert!(g.clients.iter().all(|c| c.as_deref() == Some(expected.as_str())), "{:?}", g.clients);
     }
 
     #[tokio::test]
@@ -547,26 +607,41 @@ mod tests {
         // A 503 that is not the spend limit stays a plain service error.
         let u = serve_refusing(503, json!({"error":"down"}), None).await;
         assert_eq!(submit(u).await, Err(CloudError::Service("down".into())));
-        assert!(CloudError::QuotaExceeded.to_string().contains("hours for this month are used up"));
+        assert!(CloudError::QuotaExceeded.to_string().contains("words for this month are used up"));
+        assert_eq!(CloudError::NoPlan.to_string(), "Skjald Cloud needs a plan. Your free words are used up.");
+        assert_eq!(CloudError::SignInRequired.to_string(), "Sign in to use Skjald Cloud");
+        assert_eq!(CloudError::UpgradeRequired { min_version: None }.to_string(), "Update Skjald to keep using Cloud");
+        // 402 keeps its code mapping when the service adds resetsAt.
+        let u = serve_refusing(402, json!({"error":"x","code":"quota_exceeded","tier":"starter","resetsAt":"2026-11-01T00:00:00Z"}), None).await;
+        assert_eq!(submit(u).await, Err(CloudError::QuotaExceeded));
+        let u = serve_refusing(426, json!({"error":"old","code":"upgrade_required","minVersion":"0.5.0","platform":"ios"}), None).await;
+        assert_eq!(submit(u).await, Err(CloudError::UpgradeRequired { min_version: Some("0.5.0".into()) }));
     }
 
-    struct Fixed(&'static str);
+    struct Counting(Arc<Mutex<usize>>);
     #[async_trait]
-    impl TokenRefresher for Fixed {
-        async fn refresh(&self) -> Option<String> {
-            Some(self.0.to_string())
+    impl SessionGuard for Counting {
+        async fn token_refused(&self) {
+            *self.0.lock().unwrap() += 1;
         }
     }
 
     #[tokio::test]
-    async fn a_refused_token_is_refreshed_once_and_the_upload_uses_the_new_one() {
+    async fn a_refused_token_tells_the_guard_and_is_sign_in_required() {
         let (url, seen) = serve(false).await;
-        let p = HttpCloudProcessor::new(url.clone(), "stale").with_refresher(Arc::new(Fixed("tok")));
-        assert!(p.submit(audio().path(), &request()).await.is_ok());
-        assert_eq!(seen.lock().unwrap().audio_bytes, 200_000);
-        // A refresher that cannot help leaves it at not signed in.
-        let p = HttpCloudProcessor::new(url, "stale").with_refresher(Arc::new(Fixed("still-wrong")));
-        assert_eq!(p.submit(audio().path(), &request()).await, Err(CloudError::NotSignedIn));
+        let refused = Arc::new(Mutex::new(0usize));
+        let p = HttpCloudProcessor::new(url.clone(), "stale").with_session_guard(Arc::new(Counting(refused.clone())));
+        assert_eq!(p.submit(audio().path(), &request()).await, Err(CloudError::SignInRequired));
+        assert_eq!(*refused.lock().unwrap(), 1);
+        assert!(seen.lock().unwrap().metadata.is_none(), "no audio was sent");
+        // The same on a poll mid-job.
+        let e = p.status(&JobHandle { job_id: "j1".into() }).await.unwrap_err();
+        assert_eq!(e, CloudError::SignInRequired);
+        assert_eq!(*refused.lock().unwrap(), 2);
+        // The right token never bothers the guard.
+        let ok = HttpCloudProcessor::new(url, "tok").with_session_guard(Arc::new(Counting(refused.clone())));
+        assert!(ok.submit(audio().path(), &request()).await.is_ok());
+        assert_eq!(*refused.lock().unwrap(), 2);
     }
 
     /// Status fails `fail_first` times (a suspended app coming back), then the job is done.
@@ -589,7 +664,7 @@ mod tests {
             }
         }
         async fn result(&self, _: &JobHandle) -> Result<JobResult, CloudError> {
-            Ok(JobResult { transcript: vec![], outcome: json!({"summary":"S"}) })
+            Ok(JobResult { transcript: vec![], speakers: vec![], outcome: json!({"summary":"S"}) })
         }
         async fn delete(&self, _: &JobHandle) -> Result<(), CloudError> {
             Ok(())
@@ -643,9 +718,9 @@ mod tests {
     async fn a_wrong_token_is_not_signed_in() {
         let (url, _) = serve(false).await;
         let p = HttpCloudProcessor::new(url, "wrong");
-        assert_eq!(p.submit(audio().path(), &request()).await, Err(CloudError::NotSignedIn));
+        assert_eq!(p.submit(audio().path(), &request()).await, Err(CloudError::SignInRequired));
         // The audio is never opened, let alone sent, for a token the service refuses.
-        assert_eq!(p.submit(Path::new("/nonexistent.m4a"), &request()).await, Err(CloudError::NotSignedIn));
+        assert_eq!(p.submit(Path::new("/nonexistent.m4a"), &request()).await, Err(CloudError::SignInRequired));
     }
 
     #[tokio::test]
@@ -683,14 +758,26 @@ mod tests {
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
             (format!("http://{addr}"), posts)
         }
-        let (u, posts) = svc(json!({"plan":"none","usage":{"audioSeconds":1800,"limitSeconds":1800},"trial":{"secondsLeft":0}})).await;
+        let usage = |w: u64, l: u64| json!({"words": w, "limitWords": l, "periodStart":"2026-10-01T00:00:00Z", "periodEnd":"2026-11-01T00:00:00Z"});
+        let tier = json!({"id":"starter","name":"Starter","wordsPerPeriod":100000});
+        // No tier and no trial words left: no plan.
+        let (u, posts) = svc(json!({"tier":null,"subscription":null,"usage":usage(10000, 10000),"trial":{"wordsLeft":0}})).await;
         assert_eq!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await, Err(CloudError::NoPlan));
-        let (u, _) = svc(json!({"plan":"cloud","usage":{"audioSeconds":36000,"limitSeconds":36000},"trial":null})).await;
+        // A tier whose words for the period are used.
+        let (u, _) = svc(json!({"tier":tier,"usage":usage(100000, 100000),"trial":null})).await;
         assert_eq!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await, Err(CloudError::QuotaExceeded));
         assert_eq!(*posts.lock().unwrap(), 0);
-        // Hours left, or no /v1/me numbers at all (a static key): the upload goes ahead.
-        let (u, posts) = svc(json!({"plan":"cloud","usage":{"audioSeconds":10,"limitSeconds":36000},"trial":null})).await;
+        // Words left (trial or tier), or numbers missing: the upload goes ahead.
+        let (u, posts) = svc(json!({"tier":null,"usage":usage(0, 0),"trial":{"wordsLeft":9000}})).await;
         assert!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await.is_ok());
+        let (u, _) = svc(json!({"tier":tier,"usage":usage(10, 100000),"trial":null})).await;
+        assert!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await.is_ok());
+        let (u, _) = svc(json!({"account":{}})).await;
+        assert!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await.is_ok());
+        assert_eq!(*posts.lock().unwrap(), 1);
+        // A static key skips the check altogether (the service would answer 403 anyway).
+        let (u, posts) = svc(json!({"tier":null,"trial":{"wordsLeft":0}})).await;
+        assert!(HttpCloudProcessor::new(u, "t").with_static_key(true).submit(audio().path(), &request()).await.is_ok());
         assert_eq!(*posts.lock().unwrap(), 1);
     }
 

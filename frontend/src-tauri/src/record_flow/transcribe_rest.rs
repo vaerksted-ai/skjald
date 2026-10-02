@@ -307,6 +307,8 @@ pub async fn api_transcribe_rest<R: Runtime>(
     state: State<'_, AppState>,
     meeting_id: String,
     language: Option<String>,
+    // The meeting's summary language, for a cloud job (it writes the outcome with the transcript).
+    summary_language: Option<String>,
 ) -> Result<(), String> {
     let pool = state.db_manager.pool();
     let coverage = partial::load_coverage(pool, &meeting_id).await?;
@@ -326,7 +328,7 @@ pub async fn api_transcribe_rest<R: Runtime>(
     // Skjald Cloud: the job runs again from the start of the recording (the service has no partial
     // resume); lines the transcript already has are kept and not duplicated.
     if crate::cloud_run::processor_if_cloud(pool).await.is_some() {
-        super::cloud_process::start_job(&app, &meeting_id, None, language).await?;
+        super::cloud_process::start_job(&app, &meeting_id, summary_language, language).await?;
         return Ok(());
     }
     let engine = engine_for_provider(configured_provider(pool).await?.as_deref())?;

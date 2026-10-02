@@ -16,6 +16,9 @@ const COMMANDS: &[&str] = &[
     "cloud_upload_cancel",
     "cloud_upload_take",
     "cloud_upload_list",
+    "cloud_apple_sign_in",
+    "cloud_push_status",
+    "cloud_poll_configure",
 ];
 
 fn main() {

@@ -202,7 +202,60 @@ change nothing; the 7-day profile expiry applies as usual.
 A pass: steps 2, 3, 5, 6 with exactly one finished job per recording and no leftover body file. Known
 limits: a force quit restarts the upload; the job keeps running on the service while the app is
 suspended, but the app only polls for it (and posts the outcome-ready notification) while it runs or
-after the person opens it. There is no BGAppRefresh job that checks pending cloud jobs.
+after the person opens it. Section 11 adds a BGAppRefresh job (`skjald.vaerksted.ai.cloudpoll`) and a push path.
+
+## 11. Skjald Cloud account layer (iPhone): Sign in with Apple, push, locked-phone notification
+
+Needs a **paid Apple Developer Program team**. A free Personal Team cannot provision Sign in with Apple
+or Push Notifications; the default build deliberately does not ask for them, so email sign-in works
+there and these three features are simply off (Sign in with Apple answers "Sign in with Apple is not
+available in this build", push registration is skipped, the app launches normally).
+
+**Enable them (owner, once, then per generate):**
+1. developer.apple.com > Identifiers > `skjald.vaerksted.ai`: tick **Sign in with Apple** (Enable as a
+   primary App ID) and **Push Notifications**. Create an APNs auth key (.p8) and give the service
+   `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC=skjald.vaerksted.ai`.
+2. Generate the project with the paid entitlements (LOCAL MODIFICATION 12):
+   `cd frontend/src-tauri/gen/apple && SKJALD_PAID_TEAM=1 APPLE_DEVELOPMENT_TEAM=XXXXXXXXXX xcodegen generate`.
+   Without `SKJALD_PAID_TEAM` the app target uses the empty `skjald_iOS.entitlements`. Check:
+   `grep CODE_SIGN_ENTITLEMENTS skjald.xcodeproj/project.pbxproj` shows `skjald_iOS.paid.entitlements`
+   (applesignin + `aps-environment: development`; Xcode's App Store export re-signs it `production`).
+3. Build and install as usual (`APPLE_DEVELOPMENT_TEAM` set). Xcode may also show the capabilities under
+   Signing & Capabilities; they come from the file, nothing to tick by hand.
+   Go back to a free team: run `xcodegen generate` again without `SKJALD_PAID_TEAM`.
+
+**Sign in with Apple**
+1. Settings > Skjald Cloud > Sign in with Apple. The system sheet asks for the email only. Expect: signed in,
+   status shows the account. Cancel the sheet instead: expect "Sign in was cancelled", no error banner.
+2. Free-team build: the button answers "Sign in with Apple is not available in this build"; email sign-in works.
+3. Sign in on a second device with the same Apple ID: same account, same trial/plan.
+
+**Purchase bound to the account**
+4. Signed in, buy the plan (Xcode StoreKit config or sandbox). The signed transaction's payload has
+   `appAccountToken` equal to `account.appAccountToken` from `GET /v1/me`; the service accepts it at
+   `PUT /v1/entitlements/apple`. Signed out (no token) the purchase still opens; a malformed token is
+   refused before the payment sheet ("The account token is not a valid UUID").
+
+**Push**
+5. After sign-in the app registers the device token (`PUT /v1/devices/push`; service log or table shows
+   `development` for an Xcode build, `production` for TestFlight). Log lines: `[skjald-cloud-push] added
+   application:didRegisterForRemoteNotificationsWithDeviceToken:` at launch (Console.app).
+6. Submit a cloud job, lock the phone. When it is done: ONE banner "Your meeting is ready" (the service's
+   alert), no meeting text. Open the app: the outcome is already fetched (`cloud-push-received` reached the
+   core). Allow Notifications first (the app asks at onboarding); with them off there is no banner but the
+   silent push still wakes the app.
+7. Force-quit the app and repeat: a silent push does not launch a force-quit app (iOS rule); open it and the
+   result is fetched by the normal resume.
+
+**Locked-phone completion without a push** (no APNs key, Low Power Mode off, Background App Refresh on)
+8. Submit a job, lock the phone, leave it. iOS runs `skjald.vaerksted.ai.cloudpoll` when it chooses (minutes
+   to hours, no earlier than ~15 min). Expect ONE local notification "Your meeting is ready" per finished
+   job, never repeated. To force a run, pause in Xcode's debugger and:
+   `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.cloudpoll"]`.
+9. The session token is in the Keychain only: `UserDefaults` keys `skjald.cloud.poll.*` hold the base URL,
+   the client header, job ids and notified ids, never the token. Sign out: the Keychain item is deleted.
+
+**Not verified at the time of writing (no device, no paid team):** every step above.
 
 ## Where to look when something fails
 

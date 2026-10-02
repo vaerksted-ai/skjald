@@ -64,6 +64,7 @@ pub mod diarization;
 
 // Voice enrollment module (persists voiceprints on speaker rename, used by diarization for cross-meeting matching)
 pub mod voiceprint;
+pub mod cloud_speakers; // Voices found by Skjald Cloud, matched with the prints on this device
 
 // Transient mic-only/system-only WAV sinks feeding Phase 3's online-meeting diarization split
 pub mod transient_sink;

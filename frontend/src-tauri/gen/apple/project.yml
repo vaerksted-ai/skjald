@@ -1,3 +1,11 @@
+# LOCAL MODIFICATION (12th): entitlements are chosen at `xcodegen generate` time. By default the
+# app target uses the empty skjald_iOS.entitlements, so a FREE Personal Team can sign. With
+# SKJALD_PAID_TEAM=1 the second include replaces it with skjald_iOS.paid.entitlements (Sign in
+# with Apple + push; paid Developer Program only). See docs/DEVICE_TESTING.md section 11.
+include:
+  - path: project.free-entitlements.yml
+  - path: project.paid-entitlements.yml
+    enable: ${SKJALD_PAID_TEAM}
 name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
@@ -90,8 +98,6 @@ targets:
         CFBundleDisplayName: Skjald
         CFBundleShortVersionString: 0.4.2
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-    entitlements:
-      path: skjald_iOS/skjald_iOS.entitlements
     scheme:
       # LOCAL MODIFICATION (9th): the Run action uses Skjald.storekit, so a run from Xcode
       # can buy the Skjald Cloud subscription against a local, fake App Store (no App Store

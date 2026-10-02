@@ -7,6 +7,8 @@ private struct CloudStartArgs: Decodable {
   let token: String
   let audioPath: String
   let metadata: String
+  /// `X-Skjald-Client: ios/<version>`, from Rust (`cloud_client::client_header()`). Optional so an older caller still works.
+  let clientHeader: String?
 }
 private struct CloudKeyArgs: Decodable { let key: String }
 private struct CloudWaitArgs: Decodable {
@@ -28,7 +30,7 @@ extension RecordingSessionPlugin {
       do {
         let snap = try SkjaldCloudUploader.shared.start(
           key: args.key, baseURL: args.baseUrl, token: args.token, audioPath: args.audioPath,
-          metadataJSON: args.metadata)
+          metadataJSON: args.metadata, clientHeader: args.clientHeader ?? "")
         invoke.resolve(asJson(snap))
       } catch {
         invoke.reject("\(error)")

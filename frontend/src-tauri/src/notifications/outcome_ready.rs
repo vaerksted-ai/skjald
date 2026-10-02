@@ -69,8 +69,14 @@ pub fn is_foreground() -> bool {
 }
 
 #[tauri::command]
-pub fn set_app_foreground(foreground: bool) {
+pub fn set_app_foreground<R: tauri::Runtime>(app: tauri::AppHandle<R>, foreground: bool) {
     set_foreground(foreground);
+    if foreground {
+        // Back in front: settle the Skjald Cloud jobs that finished while the app was away.
+        tauri::async_runtime::spawn(async move {
+            crate::record_flow::cloud_process::resume_pending(&app).await;
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

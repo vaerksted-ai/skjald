@@ -30,11 +30,15 @@ extern "C" {
     /// `CloudUploader.swift`: recreates the background upload session and adds the
     /// `handleEventsForBackgroundURLSession` method to tao's `AppDelegate` class.
     fn skjald_cloud_upload_install();
+    /// `CloudPush.swift`: adds the remote-notification methods to tao's `AppDelegate` class and
+    /// registers the cloud-poll `BGAppRefreshTask` (both must happen before `UIApplicationMain`).
+    fn skjald_cloud_push_install();
 }
 
 /// A native event. `kind` is `interruption_began`, `interruption_ended`
-/// (with `should_resume`), `stop_requested`, or `low_battery` (with `level`,
-/// 0..1, sent once when the battery falls to 10% during a recording).
+/// (with `should_resume`), `stop_requested`, `low_battery` (with `level`,
+/// 0..1, sent once when the battery falls to 10% during a recording), or
+/// `cloud_push_received` (with `job_id`: a push says a cloud job finished).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEvent {
@@ -44,6 +48,9 @@ pub struct SessionEvent {
     /// Battery level 0..1, on `low_battery` only.
     #[serde(default)]
     pub level: Option<f64>,
+    /// The cloud job a `cloud_push_received` event is about, when the push said.
+    #[serde(default)]
+    pub job_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -111,6 +118,37 @@ struct PasscodeReply {
 #[derive(Deserialize)]
 struct Empty {}
 
+/// What the native Sign in with Apple sheet returned: Apple's identity token (a JWT) and the raw
+/// nonce whose SHA-256 hex Apple put in the token's `nonce` claim.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleSignInReply {
+    pub identity_token: String,
+    pub raw_nonce: String,
+}
+
+/// APNs state: `available` is false in a build without the Push Notifications capability (a free
+/// Personal Team); `token` is empty until iOS has answered the first registration.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PushStatus {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub environment: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PollConfigureArgs {
+    base_url: String,
+    token: String,
+    job_ids: Vec<String>,
+    client_header: String,
+}
+
 impl<R: Runtime> RecordingSession<R> {
     /// Blocks the calling thread until the next native event.
     pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
@@ -127,6 +165,8 @@ struct CloudStartArgs {
     audio_path: String,
     /// The `metadata` multipart field, already JSON.
     metadata: String,
+    /// `X-Skjald-Client: ios/<version>`.
+    client_header: String,
 }
 
 #[derive(Serialize)]
@@ -239,10 +279,11 @@ struct CloudListReply {
         token: String,
         audio_path: String,
         metadata: String,
+        client_header: String,
     ) -> Result<CloudUploadState, PluginInvokeError> {
         self.0.run_mobile_plugin::<CloudUploadState>(
             "cloudUploadStart",
-            CloudStartArgs { key, base_url, token, audio_path, metadata },
+            CloudStartArgs { key, base_url, token, audio_path, metadata, client_header },
         )
     }
 
@@ -263,6 +304,31 @@ struct CloudListReply {
 
     pub fn cloud_upload_list(&self) -> Result<Vec<CloudUploadState>, PluginInvokeError> {
         self.0.run_mobile_plugin::<CloudListReply>("cloudUploadList", ()).map(|r| r.entries)
+    }
+
+    /// The native Sign in with Apple sheet. Blocks until the person finishes it. A rejection
+    /// carries code `cancelled`, `not_available` (no entitlement in this build) or `failed`.
+    pub fn cloud_apple_sign_in(&self) -> Result<AppleSignInReply, PluginInvokeError> {
+        self.0.run_mobile_plugin::<AppleSignInReply>("cloudAppleSignIn", ())
+    }
+
+    /// Registers for remote notifications (if this build can) and answers the stored token.
+    pub fn cloud_push_status(&self) -> Result<PushStatus, PluginInvokeError> {
+        self.0.run_mobile_plugin::<PushStatus>("cloudPushStatus", ())
+    }
+
+    /// Hands the background poll what it needs (token into the Keychain). An empty `token`
+    /// switches it off and forgets the secrets.
+    pub fn cloud_poll_configure(
+        &self,
+        base_url: String,
+        token: String,
+        job_ids: Vec<String>,
+        client_header: String,
+    ) -> Result<(), PluginInvokeError> {
+        self.0
+            .run_mobile_plugin::<Empty>("cloudPollConfigure", PollConfigureArgs { base_url, token, job_ids, client_header })
+            .map(|_| ())
     }
 
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).
@@ -293,4 +359,5 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             #[cfg(target_os = "ios")]
             unsafe {
                 skjald_cloud_upload_install();
+                skjald_cloud_push_install();
             }
