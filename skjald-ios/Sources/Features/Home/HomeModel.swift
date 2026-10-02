@@ -118,6 +118,9 @@ final class HomeModel: ObservableObject {
             else { download = HomeModelDownload(percent: Int(max(0, min(99, progress.rounded())))) }
         case "parakeet-model-download-complete", "parakeet-model-download-error":
             download = nil
+        case "calendar-changed":
+            // Google or Outlook was connected or disconnected.
+            refreshCalendar()
         default:
             break
         }
@@ -147,12 +150,21 @@ final class HomeModel: ObservableObject {
         eventsTask = Task { [weak self] in
             guard let self else { return }
             let reader = self.calendar
-            let state = reader.connected
-            self.calendarConnected = state
+            let appleOn = reader.connected
+            // Apple answers at once; the card never flashes while Google and Outlook are still being read.
+            if appleOn { self.calendarConnected = true }
             let start = Date()
             let end = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: start)) ?? start
-            let events = reader.events(from: start, to: end, limit: 20)
-            if !Task.isCancelled { self.upcoming = events }
+            let appleEvents = reader.events(from: start, to: end, limit: 20)
+            if !Task.isCancelled { self.upcoming = appleEvents }
+            // Google and Outlook, read by the core, joined with Apple by the duplicate rule (Apple wins).
+            let accounts = CalendarAccounts.shared
+            let read = await accounts.reload()
+            let remote = read ? await accounts.upcoming(limit: 20) : []
+            if Task.isCancelled { return }
+            // A failed read is not "off": only a clean "not connected" from every source shows the card.
+            if read { self.calendarConnected = appleOn || accounts.google != nil || accounts.microsoft != nil }
+            if !remote.isEmpty { self.upcoming = EventMerger.combine([appleEvents, remote], limit: 20) }
         }
     }
 
@@ -176,7 +188,20 @@ final class HomeModel: ObservableObject {
 
     func refreshMicrophone() {
         microphoneDenied = AVAudioSession.sharedInstance().recordPermission == .denied
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-skjaldMicOff") { microphoneDenied = true }
+        #endif
     }
+
+    #if DEBUG
+    /// `-skjaldSearch <text>` opens Home's search field with that text (screenshots).
+    func applyDebugLaunchOptions() {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-skjaldSearch") {
+            search = args.indices.contains(i + 1) ? args[i + 1] : ""
+        }
+    }
+    #endif
 
     func openAppSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

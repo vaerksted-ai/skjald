@@ -6413,7 +6413,9 @@ name = "skjald-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "bytemuck",
+ "bzip2 0.4.4",
  "chrono",
  "dirs 5.0.1",
  "futures-util",
@@ -6421,16 +6423,21 @@ dependencies = [
  "hmac",
  "libc",
  "log",
+ "ndarray",
  "once_cell",
+ "ort",
  "rand 0.8.6",
  "regex",
  "reqwest 0.11.27",
+ "rubato 0.15.0",
  "serde",
  "serde_json",
  "sha2",
+ "sherpa-onnx",
  "similar",
  "sqlx",
  "symphonia",
+ "tar",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -6439,6 +6446,7 @@ dependencies = [
  "url",
  "uuid",
  "whatlang",
+ "whisper-rs",
  "zip 2.4.2",
 ]
 
@@ -6446,6 +6454,7 @@ dependencies = [
 name = "skjald-ffi"
 version = "0.1.0"
 dependencies = [
+ "log",
  "serde",
  "serde_json",
  "skjald-core",

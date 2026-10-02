@@ -25,7 +25,7 @@ private struct OnboardingScreenBody: View {
         GeometryReader { geo in
             let wide = geo.size.width >= 768
             let sideInset: CGFloat = wide ? 64 : 32
-            let safe = geo.safeAreaInsets
+            let safe = OnboardingScreenInsets.current
 
             ZStack(alignment: .top) {
                 // OnboardingContainer: the page ground with the violet and pink glow at the top.
@@ -64,6 +64,9 @@ private struct OnboardingScreenBody: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .animation(.easeOut(duration: 0.25), value: model.toast)
         }
+        // Measure from the screen's edges: the insets below are the real safe area, and the canvas
+        // is full bleed (`fixed inset-0`). Without this the insets were counted twice.
+        .ignoresSafeArea()
         .task { await model.load() }
         .onAppear {
             model.onFinishedDismiss = dismiss
@@ -87,6 +90,17 @@ private struct OnboardingScreenBody: View {
         }
         .transition(.opacity)
         .animation(.easeInOut(duration: 0.25), value: model.step)
+    }
+}
+
+/// The device's real safe area. Read from the window because the canvas ignores the safe area
+/// (full bleed), which makes `GeometryProxy.safeAreaInsets` report zero.
+private enum OnboardingScreenInsets {
+    static var current: EdgeInsets {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        let i = window?.safeAreaInsets ?? .zero
+        return EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right)
     }
 }
 
@@ -158,9 +172,10 @@ private struct WelcomeStepView: View {
         switch model.stage {
         case .intro:
             standard(title: copy.title, body: copy.body, points: copy.points) {
-                Button(copy.next) { model.goToMicrophone() }
-                    .buttonStyle(OnboardingPrimaryButtonStyle())
-                    .frame(maxWidth: .infinity)
+                Button { model.goToMicrophone() } label: {
+                    Text(copy.next).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(OnboardingPrimaryButtonStyle())
                 Button(copy.notNow) { model.skipToInstall() }
                     .buttonStyle(OnboardingSecondaryButtonStyle())
             }

@@ -16,6 +16,9 @@ struct ShareSheetScreen: View {
     let sessionId: String
     /// Sends straight to this destination once the rows have loaded (the desktop's ⌘↩ "send to default").
     var sendTo: String? = nil
+    /// True when `SharePopoverHost` draws it: a 240 pt glass card at the top right with no scrim, as
+    /// the web's ShareSheet does on iPhone. False keeps the bottom sheet (`SheetContent`).
+    var popover = false
 
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: TimelineStore
@@ -57,19 +60,9 @@ struct ShareSheetScreen: View {
             }
         )
         .onPreferenceChange(MeasuredKey.self) { measured = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .padding(.top, 20) // room for the grabber
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send to")
-        .presentationDetents([.height(max(measured.height + 20 + 12, 120))])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(22) // `rounded-[22px]`, the Send surface's radius
-        .presentationBackground {
-            ZStack {
-                Rectangle().fill(.regularMaterial)
-                ShareStyle.sheetFill
-            }
-        }
+        .modifier(ShareSurface(popover: popover, detent: max(measured.height + 20 + 12, 120)))
         .task { await load() }
     }
 
@@ -179,5 +172,82 @@ private struct SendRowStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
+    }
+}
+
+/// The sheet's presentation (grabber, detent, glass) or, as a popover, the card itself.
+private struct ShareSurface: ViewModifier {
+    /// iPad draws Send as a centred 300 pt card (ShareSheet.tsx `card`), iPhone as the 240 pt popover.
+    @Environment(\.deskPresentation) private var presentation
+    let popover: Bool
+    let detent: CGFloat
+
+    func body(content: Content) -> some View {
+        if popover {
+            content
+                .frame(width: presentation == .dialog ? 300 : 240) // `w-[240px]`, card `w-[300px]`
+                .glassSheet(radius: 22)
+                .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
+        } else {
+            content
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 20) // room for the grabber
+                .presentationDetents([.height(detent)])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(22) // `rounded-[22px]`, the Send surface's radius
+                .presentationBackground {
+                    ZStack {
+                        Rectangle().fill(.regularMaterial)
+                        ShareStyle.sheetFill
+                    }
+                }
+        }
+    }
+}
+
+/// Send on iPhone as the web draws it (ShareSheet.tsx): a glass popover at the top right (top
+/// `max(108, safe top + 52)`, right 16) with no scrim; a tap anywhere else closes it. Mounted once
+/// over the navigation stack in Home; `AppRouter.Sheet.share` drives it.
+struct SharePopoverHost: ViewModifier {
+    @EnvironmentObject private var router: AppRouter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var sessionId: String? {
+        if case .share(let id) = router.presentedSheet { return id }
+        return nil
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            GeometryReader { geo in
+                if let id = sessionId {
+                    ZStack(alignment: .topTrailing) {
+                        Color.black.opacity(0.001)
+                            .ignoresSafeArea()
+                            .onTapGesture { router.presentedSheet = nil }
+                        ShareSheetScreen(sessionId: id, popover: true)
+                            .padding(.trailing, 16)
+                            .padding(.top, max(108, geo.safeAreaInsets.top + 52))
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .ignoresSafeArea()
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: sessionId)
+        }
+    }
+}
+
+extension View {
+    func sharePopoverHost() -> some View { modifier(SharePopoverHost()) }
+
+    /// A sheet binding that leaves out Send, which `sharePopoverHost` draws.
+    func sheetsExceptShare(_ item: Binding<AppRouter.Sheet?>) -> some View {
+        sheet(item: Binding(
+            get: { if case .share = item.wrappedValue { return nil } else { return item.wrappedValue } },
+            set: { item.wrappedValue = $0 }
+        )) { SheetContent(sheet: $0) }
     }
 }

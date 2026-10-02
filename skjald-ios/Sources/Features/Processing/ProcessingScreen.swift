@@ -25,6 +25,61 @@ struct ProcessingScreen: View {
 
     var body: some View {
         ZStack {
+            #if DEBUG
+            if let fake = debugView { fake } else { real }
+            #else
+            real
+            #endif
+        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            #if DEBUG
+            if sessionId.hasPrefix("debug-") { return }
+            #endif
+            do {
+                let core = try await RecordingCore.shared.core()
+                info = try await core.processingInfo(meetingId: sessionId)
+            } catch {
+                // The session itself is always safe to open.
+                openSession(replacing: true)
+            }
+        }
+    }
+
+    #if DEBUG
+    /// `-skjaldRoute processing:debug-reels | debug-failed | debug-unfinished`: fake states for screenshots.
+    private var debugView: AnyView? {
+        switch sessionId {
+        case "debug-reels":
+            return AnyView(ProcessingReels(line: 1, length: "48:12"))
+        case "debug-failed":
+            return AnyView(ProcessingPage(
+                eyebrow: "Unfinished",
+                title: "The outcome could not be written.",
+                message: ProcessingRules.outcomeFailedNote("No model is set up for outcomes.")
+            ) {
+                GlassTextButton(label: "Open the session") {}.fixedSize(horizontal: true, vertical: false)
+                SunsetTextButton(label: "Write it again") {}
+            })
+        case "debug-unfinished":
+            return AnyView(ProcessingPage(
+                eyebrow: "Unfinished",
+                title: ProcessingRules.unfinishedTitle(transcribedUntil: 1860),
+                message: ProcessingRules.unfinishedBody(reason: "The speech model ran out of memory.", device: RecordingDevice.now),
+                problem: nil
+            ) {
+                GlassTextButton(label: ProcessingRules.readPartialLabel(transcribedUntil: 1860)) {}
+                SunsetTextButton(label: "Try again") {}
+            })
+        default:
+            return nil
+        }
+    }
+    #endif
+
+    @ViewBuilder private var real: some View {
+        ZStack {
             if let info {
                 // Decided once, on arrival: Unfinished stays up while the rest is transcribed.
                 if info.partial {
@@ -34,17 +89,6 @@ struct ProcessingScreen: View {
                 }
             } else {
                 Theme.background.ignoresSafeArea()
-            }
-        }
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
-        .task {
-            do {
-                let core = try await RecordingCore.shared.core()
-                info = try await core.processingInfo(meetingId: sessionId)
-            } catch {
-                // The session itself is always safe to open.
-                openSession(replacing: true)
             }
         }
     }
@@ -78,6 +122,7 @@ private struct OutcomeProgress: View {
                     message: ProcessingRules.outcomeFailedNote(error)
                 ) {
                     GlassTextButton(label: "Open the session") { openSession() }
+                        .fixedSize(horizontal: true, vertical: false)
                     SunsetTextButton(label: "Write it again") { Task { await write() } }
                 }
             } else {

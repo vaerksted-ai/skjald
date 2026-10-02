@@ -58,7 +58,22 @@ struct AppShell: View {
             .preferredColorScheme(theme.preference.colorScheme)
             // The dark ground shows behind the launch transition and any overscroll.
             .tint(Theme.cyan)
+            // First run is a full-bleed canvas (OnboardingContainer is `fixed inset-0`), not a sheet.
+            .onboardingFullScreen()
             .task { await store.load() }
+            .task { await presentOnboardingIfNeeded() }
+    }
+
+    /// First-launch gate: when the core says onboarding is not complete, present it full screen. Debug launches that seed data or pick a route (`-skjaldSeed`,
+    /// `-skjaldRoute`) skip it so screenshots of other screens are not covered; a plain launch,
+    /// and a fresh install, show it.
+    private func presentOnboardingIfNeeded() async {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-skjaldSeed") || args.contains("-skjaldRoute") { return }
+        let gate = OnboardingGate.shared
+        gate.coreProvider = { try await store.coreHandle() }
+        guard let core = try? await store.coreHandle() else { return }
+        gate.refresh(core: core)
     }
 }
 

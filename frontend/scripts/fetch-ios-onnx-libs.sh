@@ -89,7 +89,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FRONTEND_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORKSPACE_ROOT="$(cd "$FRONTEND_DIR/.." && pwd)"
 CARGO_TOML="$FRONTEND_DIR/src-tauri/Cargo.toml"
-CACHE_DIR="$WORKSPACE_ROOT/target/ios-onnx-cache"
+CACHE_DIR="${CARGO_TARGET_DIR:-$WORKSPACE_ROOT/target}/ios-onnx-cache"
 DEST_DIR="$FRONTEND_DIR/src-tauri/ios-libs/$SLICE_ARG-$ARCH"
 
 # Track the crate version rather than hardcoding one: sherpa-onnx-sys looks for an archive

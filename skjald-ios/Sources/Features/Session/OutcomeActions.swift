@@ -31,11 +31,18 @@ struct OutcomeActions {
         current = OutcomeActions(
             isWired: true,
             writeOutcome: { id, language in try await outcome.writeOutcome(meetingId: id, language: language) },
-            transcribeRest: { id in try await outcome.transcribeRest(meetingId: id) },
-            // The core has no "transcribe the whole recording again" yet (the intelligence workstream did
-            // not deliver retranscription); say so rather than do nothing.
-            retranscribe: { _, _ in
-                throw OutcomeActionsError.notAvailable("Transcribing again is not available in this version yet.")
+            transcribeRest: { id in
+                await SpeechEngine.attach(to: core)
+                try await outcome.transcribeRest(meetingId: id)
+            },
+            // Transcribes the whole recording again with the on-device speech engine and replaces the
+            // transcript. The core returns once the job has started; the end is `retranscription-complete`.
+            retranscribe: { id, language in
+                if await MainActor.run(body: { RecordingModel.shared.phase != .idle }) {
+                    throw OutcomeActionsError.notAvailable("Stop the recording before transcribing again.")
+                }
+                await SpeechEngine.attach(to: core)
+                try await core.retranscribe(meetingId: id, language: language)
             },
             markOpened: { id in Task { try? await core.markMeetingOpened(meetingId: id) } }
         )

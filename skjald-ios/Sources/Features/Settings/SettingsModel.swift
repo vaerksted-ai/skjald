@@ -75,7 +75,8 @@ final class SettingsModel: ObservableObject {
         self.record = rec
         let apple = await AppleCalendarAccess.shared.status()
         let appleOn = apple == .authorized && handle.appleCalendarEnabled()
-        calendarValue = SettingsCopy.calendarValue(appleOn ? ["Apple"] : [])
+        await CalendarAccounts.shared.reload()
+        calendarValue = SettingsCopy.calendarValue((appleOn ? ["Apple"] : []) + CalendarAccounts.shared.connectedShortNames)
     }
 }
 

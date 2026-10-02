@@ -30,7 +30,7 @@ final class SkjaldLlmGenerator: LlmGenerator, @unchecked Sendable {
 
     /// The sidecar's response shape, carrying an error the core turns into a plain message.
     static let unavailableResponse =
-        #"{"type":"response","text":"","error":"On-device generation is not available in this build"}"#
+        #"{"type":"response","text":"","error":"The on-device model is not available in this build. Open Settings to choose a cloud model."}"#
 }
 
 #if canImport(llama)
@@ -70,6 +70,26 @@ final class SkjaldLlamaCpp {
   /// resident at once is enough for iOS to kill the app.
   private static let runLock = NSLock()
   private static let backendOnce: Void = { llama_backend_init() }()
+
+  /// What the last finished generation cost, for the host test harness and logs.
+  struct Stats {
+    var promptTokens = 0
+    var generatedTokens = 0
+    var promptSeconds = 0.0
+    var generateSeconds = 0.0
+  }
+  private static let statsLock = NSLock()
+  private static var _lastStats = Stats()
+  static var lastStats: Stats {
+    statsLock.lock()
+    defer { statsLock.unlock() }
+    return _lastStats
+  }
+  private static func record(_ stats: Stats) {
+    statsLock.lock()
+    _lastStats = stats
+    statsLock.unlock()
+  }
 
   /// Stops the `generate` with this id at its next token (or before it starts).
   static func cancel(_ id: String) {
@@ -157,6 +177,11 @@ final class SkjaldLlamaCpp {
     }
     defer { llama_free(ctx) }
 
+    var stats = Stats()
+    stats.promptTokens = tokens.count
+    let promptStarted = Date()
+    defer { record(stats) }
+
     // Prompt, in chunks; positions are tracked by llama_decode.
     var start = 0
     while start < tokens.count {
@@ -169,6 +194,9 @@ final class SkjaldLlamaCpp {
       start += count
     }
 
+    stats.promptSeconds = Date().timeIntervalSince(promptStarted)
+    let generateStarted = Date()
+    defer { stats.generateSeconds = Date().timeIntervalSince(generateStarted) }
     let sampler = makeSampler(request, vocab: vocab)
     defer { llama_sampler_free(sampler) }
 
@@ -198,6 +226,7 @@ final class SkjaldLlamaCpp {
       }
 
       generated += 1
+      stats.generatedTokens = Int(generated)
       let status = withUnsafeMutablePointer(to: &token) { pointer in
         llama_decode(ctx, llama_batch_get_one(pointer, 1))
       }

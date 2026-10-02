@@ -126,8 +126,7 @@ impl BuiltinGenerator for InProcessBuiltin {
             let model_path = models::get_model_path(&self.app_data_dir, model_name).map_err(|e| e.to_string())?;
             if !model_path.exists() {
                 return Err(format!(
-                    "Model file not found: {}. Please download the model '{}' first.",
-                    model_path.display(),
+                    "The on-device model ({}) is not downloaded yet. Open Settings to download it, or choose another model.",
                     model_name
                 ));
             }
@@ -189,6 +188,6 @@ mod tests {
         let b = InProcessBuiltin { generator: Arc::new(Fake), app_data_dir: dir.path().to_path_buf() };
         let name = models::get_default_model().name;
         let err = b.generate(&name, "s", "u", None).await.unwrap_err();
-        assert!(err.contains("not found"), "{err}");
+        assert!(err.contains("not downloaded") && err.contains("Settings"), "{err}");
     }
 }

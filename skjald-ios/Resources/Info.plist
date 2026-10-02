@@ -7,6 +7,12 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<!-- System workstream: the background refresh of the meeting reminders (BGAppRefreshTask). -->
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>skjald.vaerksted.ai.native.refresh</string>
 	</array>
     <!--
       Merged with the keys the build generates (GENERATE_INFOPLIST_FILE). Owned by the import
@@ -61,6 +67,24 @@
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.plain-text</string>
+            </array>
+        </dict>
+    </array>
+    <!--
+      Calendars workstream: Microsoft Outlook sign-in comes back on skjald://oauth/microsoft (the redirect
+      URI added to the Azure app registration, the same one the Tauri app uses). ASWebAuthenticationSession
+      intercepts it itself, so this entry is not what makes sign-in work; it keeps the scheme registered
+      like the Tauri app does. Google's scheme is the reversed client id and per deployment, so it is not
+      listed (the session intercepts that one too).
+    -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>skjald.vaerksted.ai.oauth</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>skjald</string>
             </array>
         </dict>
     </array>

@@ -54,8 +54,9 @@ struct ProcessingReels<Actions: View>: View {
                     Reel(tone: .cyan, seconds: 1.7)
                 }
                 Text(text)
-                    .font(Theme.serif(large ? 30 : 26).italic())
-                    .lineSpacing((large ? 30 : 26) * 0.2)
+                    .font(Theme.serifItalic(large ? 30 : 26))
+                    // leading-[1.4]; Source Serif 4's own line is ~1.37 em.
+                    .lineSpacing((large ? 30 : 26) * 0.03)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.foreground)
                     .frame(minHeight: 76)
@@ -116,12 +117,14 @@ struct ProcessingPage<Actions: View>: View {
                     Text(title)
                         .font(Theme.body(28, weight: .bold))
                         .tracking(-0.03 * 28)
-                        .lineSpacing(28 * 0.15 - 4)
+                        // leading-[1.15]; Schibsted Grotesk's own line is ~1.24 em.
+                        .lineSpacing(28 * (1.15 - 1.24))
                         .foregroundStyle(Theme.foreground)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(message)
                         .font(Theme.serif(17))
-                        .lineSpacing(17 * 0.3)
+                        // leading-[1.5]
+                        .lineSpacing(17 * 0.13)
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     if let problem {

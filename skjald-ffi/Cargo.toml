@@ -13,6 +13,20 @@ crate-type = ["staticlib", "cdylib", "lib"]
 name = "uniffi-bindgen"
 path = "src/bin/uniffi-bindgen.rs"
 
+[features]
+# The ONNX engines (Parakeet, diarization, voice prints) are on by default: they are what the app ships.
+# `--no-default-features` builds the core without ONNX Runtime and sherpa-onnx (a faster build for work
+# that does not touch them; the engines then say so plainly). Whisper is opt-in (the iOS build asks for it).
+default = ["parakeet", "diarization"]
+parakeet = ["skjald-core/parakeet"]
+diarization = ["skjald-core/diarization"]
+# Whisper speech-to-text inside the library (see src/speech.rs). Off: the calls exist and say it is
+# not in this build, so Swift compiles either way. The iOS build (skjald-ios/scripts/build-core.sh)
+# turns on `whisper` with `metal` and `coreml`.
+whisper = ["skjald-core/whisper"]
+metal = ["skjald-core/metal"]
+coreml = ["skjald-core/coreml"]
+
 [dependencies]
 skjald-core = { path = "../skjald-core" }
 uniffi = { version = "0.32", features = ["tokio", "cli"] }
@@ -21,3 +35,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 thiserror = "2.0.16"
+log = "0.4"

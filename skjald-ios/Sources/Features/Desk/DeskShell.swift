@@ -16,6 +16,8 @@ struct DeskShell: View {
                     .frame(width: 340)
                 DeskDetail()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // Send, Import and the tag/correct/rename dialogs draw over the pane, not the sidebar.
+                    .modifier(DeskRouterSheets())
             }
         }
         .environment(\.deskLayout, true)

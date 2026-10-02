@@ -73,11 +73,18 @@ struct SessionScreen: View {
         }
         .onDisappear { model.audio.pause() }
         .onReceive(NotificationCenter.default.publisher(for: .deskTagSession)) { _ in model.tagOpen = true }
+        // Cmd+E (export) opens Send; Cmd+Return sends to the default destination; Space plays or pauses.
+        .onReceive(NotificationCenter.default.publisher(for: .deskExportSession)) { _ in deskOpenSend(to: nil) }
+        .onReceive(NotificationCenter.default.publisher(for: .deskSendDefault)) { _ in deskOpenSend(to: model.session?.sendTarget?.id) }
+        .onReceive(NotificationCenter.default.publisher(for: .deskPlayPause)) { _ in
+            guard model.audio.available, model.tab == .transcript || model.audio.playing else { return }
+            model.audio.toggle()
+        }
         .onChange(of: router.presentedSheet) { sheet in
             // Closing Send: a send may have gone out, so the status here and in the list is read again.
             if sheet == nil { Task { await model.load(); await store.load() } }
         }
-        .sheet(item: $model.editing) { target in
+        .deskDialog(item: $model.editing) { target in
             if let session = model.session {
                 EditLineSheet(
                     model: model, target: target, speakers: session.speakers,
@@ -87,7 +94,7 @@ struct SessionScreen: View {
                 )
             }
         }
-        .sheet(isPresented: $model.tagOpen) {
+        .deskDialog(isPresented: $model.tagOpen) {
             if let session = model.session {
                 TagPickerSheet(
                     sessionTitle: session.title, currentTag: session.tag, tags: model.tags, rules: model.rules,
@@ -95,7 +102,7 @@ struct SessionScreen: View {
                 )
             }
         }
-        .sheet(isPresented: $model.reprocessOpen) {
+        .deskDialog(isPresented: $model.reprocessOpen) {
             ReprocessSheet(
                 initialLanguage: "auto",
                 onCancel: { model.reprocessOpen = false },
@@ -115,6 +122,12 @@ struct SessionScreen: View {
         } message: {
             Text("Delete \u{201C}\(model.session?.title ?? "this meeting")\u{201D}? The recording, the transcript and the write-up are removed from this device.")
         }
+    }
+
+    private func deskOpenSend(to destination: String?) {
+        model.audio.pause()
+        DeskSendRequest.shared.sendTo = destination
+        router.presentedSheet = .share(sessionId: sessionId)
     }
 
     // MARK: Content

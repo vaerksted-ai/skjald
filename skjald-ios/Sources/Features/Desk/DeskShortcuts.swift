@@ -18,7 +18,11 @@ struct DeskShortcuts: View {
             key("Record or stop", "r", .command) {
                 if model.recording != nil { model.onStop() } else if router.path.last != .recording { router.push(.recording) }
             }
-            key("Mark", "m", .command) { NotificationCenter.default.post(name: .deskMark, object: nil) }
+            key("Mark", "m", .command) {
+                // Marked from any screen while recording (the recording screen only shows the pin).
+                let recording = RecordingModel.shared
+                recording.mark(at: recording.seconds(at: Date()))
+            }
             key("Search", "f", .command) { if model.search == nil { model.search = "" } }
             key("Export", "e", .command) { NotificationCenter.default.post(name: .deskExportSession, object: nil) }
             key("Send", .return, .command) { NotificationCenter.default.post(name: .deskSendDefault, object: nil) }
@@ -26,7 +30,7 @@ struct DeskShortcuts: View {
             key("Import", "i", .command) { router.presentedSheet = .importAudio }
             key("Settings", ",", .command) { router.push(.settings) }
             key("Share", "s", [.command, .shift]) {
-                if let id = currentSessionId { router.presentedSheet = .share(sessionId: id) }
+                if let id = currentSessionId { DeskSendRequest.shared.sendTo = nil; router.presentedSheet = .share(sessionId: id) }
             }
             key("Pause or play", .space, []) {
                 if model.recording != nil { model.onPauseResume() }

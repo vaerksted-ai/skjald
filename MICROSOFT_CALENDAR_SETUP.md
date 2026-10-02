@@ -89,3 +89,15 @@ SKJALD_MICROSOFT_CLIENT_ID environment variable).") rather than failing silently
   secondary/shared calendars aren't queried.
 - **Guest attendee names may be patchy**: some attendees (external guests) may lack a `displayName`
   in Graph's response; the app falls back to the local part of their email address in that case.
+
+## The native iPhone app (`skjald-ios`)
+
+The SwiftUI app uses the same application (client) id and a public client with PKCE, like the Tauri
+iOS app. Add `skjald://oauth/microsoft` as a redirect URI on the registration's "Mobile and desktop
+applications" platform, and put the id in `frontend/src-tauri/ios-secrets.env` (gitignored):
+
+```
+SKJALD_MICROSOFT_CLIENT_ID=<application (client) id>
+```
+
+`skjald-ios/scripts/write-calendar-client-ids.sh` copies it into the built `Info.plist` before signing.

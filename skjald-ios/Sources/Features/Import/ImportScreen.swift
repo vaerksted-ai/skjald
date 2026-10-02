@@ -5,7 +5,8 @@ import UniformTypeIdentifiers
 /// and v5.1): sources, then the picked file with a title, then "Write it up". Start closes the
 /// sheet; the progress row on Home carries on.
 struct ImportScreen: View {
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var systemDismiss
+    @EnvironmentObject private var router: AppRouter
     @ObservedObject private var store = ImportJobStore.shared
 
     private enum Status { case idle, validating }
@@ -23,6 +24,12 @@ struct ImportScreen: View {
     @State private var autoPick = false
     @State private var started = false
     @State private var appeared = false
+
+    /// A system sheet dismisses itself; on iPad the dialog is an overlay (`deskDialog`) and only the router closes it.
+    private func dismiss() {
+        systemDismiss()
+        if router.presentedSheet == .importAudio { router.presentedSheet = nil }
+    }
 
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
     private var deviceWord: String { isPad ? "iPad" : "phone" }
@@ -160,7 +167,7 @@ struct ImportScreen: View {
                 .accessibilityLabel("Title")
                 .padding(.horizontal, 16)
                 .frame(height: 50)
-                .background(glass(radius: 14))
+                .glass(radius: 14)
                 .padding(.top, 26)
 
             HStack(spacing: 12) {
@@ -175,7 +182,7 @@ struct ImportScreen: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(glass(radius: 14))
+                .glass(radius: 14)
             }
             .padding(.top, 12)
 
@@ -283,13 +290,6 @@ struct ImportScreen: View {
             .lineSpacing(3.5)
             .foregroundStyle(Theme.muted)
             .padding(.top, 10)
-    }
-
-    /// `.glass` with a radius override: the fill, a 0.5 border and the top sheen.
-    private func glass(radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(Theme.glass)
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 
     private struct PressScale: ButtonStyle {

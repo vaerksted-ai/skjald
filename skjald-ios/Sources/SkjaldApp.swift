@@ -8,6 +8,9 @@ struct SkjaldApp: App {
     init() {
         // Schibsted Grotesk, Source Serif 4 and JetBrains Mono, before the first view draws.
         FontRegistry.ensure()
+        // Before the app finishes launching, so a cold launch from a notification button reaches us.
+        SystemCoordinator.shared.installNotificationDelegate()
+        SystemBackgroundRefresh.register()
     }
 
     var body: some Scene {
@@ -15,6 +18,7 @@ struct SkjaldApp: App {
             AppShell()
                 .debugLaunch()
                 .opensSentFiles()
+                .systemIntegration()
                 .environmentObject(store)
                 .environmentObject(router)
                 .shareToastHost()

@@ -26,13 +26,14 @@ struct ConsentView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(wording.text)
                     .font(Theme.serif(28))
-                    .lineSpacing(28 * 0.1)
+                    // leading-[1.3]; Source Serif 4's own line is ~1.38 em.
+                    .lineSpacing(28 * (1.3 - 1.38))
                     .foregroundStyle(Theme.foreground)
                     .environment(\.locale, Locale(identifier: wording.language))
                     .fixedSize(horizontal: false, vertical: true)
                 Text(RecordingConsentRules.ruleLine(region: region, strict: strict))
                     .font(Theme.body(14))
-                    .lineSpacing(14 * 0.3)
+                    .lineSpacing(14 * 0.24)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 if let warning {

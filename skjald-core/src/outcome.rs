@@ -959,7 +959,7 @@ pub async fn write_outcome(
     let cfg = config::get_model_config(&pool)
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
-        .ok_or_else(|| "No summary model is set up".to_string())?;
+        .ok_or_else(|| "No summary model is set up. Open Settings to choose one.".to_string())?;
     process_transcript(
         env,
         pool,
@@ -1497,7 +1497,7 @@ pub(crate) mod pipeline_tests {
 
         seed(&pool).await;
         let err = write_outcome(env(host), pool, "m1".into(), None).await.unwrap_err();
-        assert_eq!(err, "No summary model is set up");
+        assert_eq!(err, "No summary model is set up. Open Settings to choose one.");
     }
 
     /// One local "OpenAI-compatible" server that answers every request with `reply`.
