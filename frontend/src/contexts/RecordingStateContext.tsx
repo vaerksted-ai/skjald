@@ -441,6 +441,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
     syncWithBackend();
     // Timers are throttled while the app is in the background: ask again the moment it is back
     // in front, so a recording that carried on (or ended) is shown as it is.
+    if (typeof document === 'undefined') return;
     const onVisible = () => {
       if (document.visibilityState === 'visible') syncWithBackend();
     };
