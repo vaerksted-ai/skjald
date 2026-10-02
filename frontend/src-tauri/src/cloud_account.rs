@@ -201,11 +201,24 @@ pub struct CloudStatus {
     pub install_id: Option<String>,
     /// A plain sentence for the row when something is wrong.
     pub error: Option<String>,
+    /// Where this install talks to: the override, else the build's default. For the developer
+    /// panel; nothing else shows it.
+    #[serde(default)]
+    pub service_url: Option<String>,
+    /// "install", or "static" for a beta key someone pasted.
+    #[serde(default)]
+    pub token_kind: Option<String>,
 }
 
 impl CloudStatus {
     fn disconnected(error: Option<String>) -> Self {
-        Self { connected: false, stale: false, plan: None, usage: None, trial_seconds_left: None, install_id: None, error }
+        Self { connected: false, stale: false, plan: None, usage: None, trial_seconds_left: None, install_id: None, error, service_url: None, token_kind: None }
+    }
+
+    /// A beta key: the service has no install record for it (so `/v1/me` answers 403), it is
+    /// not subject to the plan or the quota, and the app treats it as being on the cloud plan.
+    fn beta_key() -> Self {
+        Self { connected: true, stale: false, plan: Some("cloud".to_string()), usage: None, trial_seconds_left: None, install_id: None, error: None, service_url: None, token_kind: None }
     }
 }
 
@@ -236,6 +249,8 @@ fn status_from(me: Me) -> CloudStatus {
         trial_seconds_left: me.trial.map(|t| t.seconds_left),
         install_id: me.install_id,
         error: None,
+        service_url: None,
+        token_kind: None,
     }
 }
 
@@ -251,11 +266,22 @@ async fn stale_status(pool: &SqlitePool, error: Option<String>) -> CloudStatus {
 /// `GET /v1/me`, never an error: a service that cannot be reached is `connected` and `stale`.
 /// With no token at all (and nothing to register), `connected` is false.
 pub async fn status(pool: &SqlitePool, opts_register: bool) -> CloudStatus {
+    let mut s = status_inner(pool, opts_register).await;
+    s.service_url = service_url(pool).await;
+    s.token_kind = token_kind(pool).await;
+    s
+}
+
+async fn status_inner(pool: &SqlitePool, opts_register: bool) -> CloudStatus {
     if stored_token(pool).await.is_none() && !opts_register {
         return CloudStatus::disconnected(None);
     }
     let opts = if opts_register { NORMAL } else { NO_REGISTER };
+    let is_beta_key = token_kind(pool).await.as_deref() == Some(KIND_STATIC);
     match send(pool, Method::GET, "/v1/me", None, opts).await {
+        // The real service answers a beta key on /v1/me with 403 (no install record to describe).
+        // The key itself is fine: an unknown or revoked one is a 401, handled below.
+        Ok(res) if is_beta_key && res.status() == StatusCode::FORBIDDEN => CloudStatus::beta_key(),
         Ok(res) if res.status().is_success() => match res.json::<Me>().await {
             Ok(me) => {
                 let s = status_from(me);
@@ -360,6 +386,37 @@ pub async fn store_static_key(pool: &SqlitePool, url: &str, token: &str) -> Resu
     set_setting(pool, STATUS_CACHE_KEY, "").await
 }
 
+/// A service address the app may send audio and a token to: https, or http only to this
+/// machine (a service run for development). The host is parsed, not prefix-matched:
+/// `http://localhost.example.com` is not this machine.
+pub fn validate_service_url(raw: &str) -> Result<String, String> {
+    const MESSAGE: &str = "The service address must start with https:// (http:// is only allowed for localhost).";
+    let url = reqwest::Url::parse(raw.trim()).map_err(|_| MESSAGE.to_string())?;
+    let local = matches!(url.host_str(), Some("localhost") | Some("127.0.0.1") | Some("[::1]"));
+    match url.scheme() {
+        "https" if url.host_str().is_some() => {}
+        "http" if local => {}
+        _ => return Err(MESSAGE.to_string()),
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+/// Points the app at a service (an empty address goes back to the build's default). A token
+/// belongs to the service that issued it, so changing the address forgets it: it must never be
+/// sent somewhere else.
+pub async fn set_service_url(pool: &SqlitePool, raw: &str) -> Result<(), String> {
+    let new = if raw.trim().is_empty() { String::new() } else { validate_service_url(raw)? };
+    let before = service_url(pool).await.unwrap_or_default();
+    set_setting(pool, URL_KEY, &new).await.map_err(|e| e.to_string())?;
+    let after = service_url(pool).await.unwrap_or_default();
+    if before != after {
+        for key in [TOKEN_KEY, KIND_KEY, INSTALL_ID_KEY, STATUS_CACHE_KEY] {
+            set_setting(pool, key, "").await.map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 // --- Commands -------------------------------------------------------------------------
 
 /// Registers this install if it has no token yet and returns the status. An error only when
@@ -372,6 +429,14 @@ pub async fn api_cloud_connect(state: State<'_, AppState>) -> Result<CloudStatus
         register_and_store(pool, &http(), &base).await.map_err(|e| e.to_string())?;
     }
     Ok(status(pool, true).await)
+}
+
+/// Developer panel: where the app talks to. See `set_service_url`.
+#[tauri::command]
+pub async fn api_set_cloud_service_url(state: State<'_, AppState>, url: String) -> Result<CloudStatus, String> {
+    let pool = state.db_manager.pool();
+    set_service_url(pool, &url).await?;
+    Ok(status(pool, false).await)
 }
 
 #[tauri::command]
@@ -438,6 +503,10 @@ mod tests {
                 get(|AxState(s): AxState<Shared>, h: HeaderMap| async move {
                     if !s.lock().unwrap().valid.contains(&bearer(&h)) {
                         return (Code::UNAUTHORIZED, Json(json!({"error":"Unauthorized"})));
+                    }
+                    // The real service has no install record to describe for a shared key.
+                    if bearer(&h) == "beta-key" {
+                        return (Code::FORBIDDEN, Json(json!({"error":"A shared key has no install record on the service."})));
                     }
                     (
                         Code::OK,
@@ -612,5 +681,70 @@ mod tests {
         println!("disconnect: {r:?}");
         assert!(r.service_deleted);
         assert!(!status(&pool, false).await.connected);
+    }
+
+    #[tokio::test]
+    async fn a_beta_key_the_service_answers_with_403_is_connected_and_on_the_cloud_plan() {
+        let (url, _svc) = serve().await;
+        let pool = test_pool().await;
+        store_static_key(&pool, &url, "beta-key").await.unwrap();
+        let s = status(&pool, false).await;
+        assert!(s.connected && !s.stale && s.error.is_none());
+        assert_eq!(s.plan.as_deref(), Some("cloud"), "no quota applies to a beta key, so the UI must not ask for a plan");
+        assert!(s.usage.is_none() && s.trial_seconds_left.is_none());
+        assert_eq!(s.token_kind.as_deref(), Some("static"));
+        assert_eq!(s.service_url.as_deref(), Some(url.as_str()));
+    }
+
+    #[tokio::test]
+    async fn an_install_token_status_names_its_service_and_kind() {
+        let (url, _svc) = serve().await;
+        let pool = pool_for(&url).await;
+        let s = status(&pool, true).await;
+        assert_eq!((s.token_kind.as_deref(), s.service_url.as_deref()), (Some("install"), Some(url.as_str())));
+    }
+
+    #[test]
+    fn only_https_or_this_machine_is_a_service_address() {
+        assert_eq!(validate_service_url(" https://cloud.example.com/ ").unwrap(), "https://cloud.example.com");
+        assert_eq!(validate_service_url("http://localhost:8787").unwrap(), "http://localhost:8787");
+        assert_eq!(validate_service_url("http://127.0.0.1:8787/").unwrap(), "http://127.0.0.1:8787");
+        for bad in ["http://cloud.example.com", "http://localhost.example.com", "http://127.0.0.1.evil.io", "ftp://x", "cloud.example.com", "", "https://"] {
+            assert!(validate_service_url(bad).is_err(), "{bad} must be refused");
+        }
+    }
+
+    #[tokio::test]
+    async fn changing_the_service_forgets_the_token_but_the_same_service_keeps_it() {
+        let (url, _svc) = serve().await;
+        let pool = pool_for(&url).await;
+        status(&pool, true).await;
+        assert!(stored_token(&pool).await.is_some());
+        set_service_url(&pool, &url).await.unwrap();
+        assert!(stored_token(&pool).await.is_some(), "same address: nothing to forget");
+        set_service_url(&pool, "https://other.example.com").await.unwrap();
+        assert!(stored_token(&pool).await.is_none(), "a token must never be sent to a different service");
+        assert_eq!(token_kind(&pool).await, None);
+        assert_eq!(service_url(&pool).await.as_deref(), Some("https://other.example.com"));
+        assert!(set_service_url(&pool, "http://evil.example.com").await.is_err());
+        assert_eq!(service_url(&pool).await.as_deref(), Some("https://other.example.com"), "a refused address changes nothing");
+    }
+
+    /// Against a real `cloud/` service (see docs/CLOUD_INTERNAL_TESTING.md): a beta key is one of its
+    /// `API_KEYS`, and the service answers it with 403 on `/v1/me`, which the app must read as
+    /// "connected, on the cloud plan", while a wrong key is "not connected".
+    /// `CLOUD_TEST_URL=http://localhost:8787 CLOUD_TEST_TOKEN=<beta key> cargo test -p skjald --lib live_beta -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn live_beta_key_status() {
+        let (url, token) = (std::env::var("CLOUD_TEST_URL").expect("CLOUD_TEST_URL"), std::env::var("CLOUD_TEST_TOKEN").expect("CLOUD_TEST_TOKEN"));
+        let pool = test_pool().await;
+        store_static_key(&pool, &url, &token).await.unwrap();
+        let s = status(&pool, false).await;
+        assert!(s.connected && !s.stale, "{s:?}");
+        assert_eq!(s.plan.as_deref(), Some("cloud"));
+        store_static_key(&pool, &url, "not-a-key").await.unwrap();
+        let s = status(&pool, false).await;
+        assert!(!s.connected && s.error.is_some(), "{s:?}");
     }
 }

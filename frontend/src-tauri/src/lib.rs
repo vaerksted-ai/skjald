@@ -1181,6 +1181,7 @@ pub fn run() {
             cloud_processing::api_set_process_on,
             cloud_run::api_set_cloud_connection,
             cloud_run::api_clear_cloud_connection,
+            cloud_account::api_set_cloud_service_url,
             cloud_account::api_cloud_connect,
             cloud_account::api_cloud_status,
             cloud_account::api_cloud_register_entitlement,
