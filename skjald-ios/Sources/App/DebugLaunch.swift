@@ -65,7 +65,12 @@ private struct DebugLaunchModifier: ViewModifier {
             switch parts[1] {
             case "share": if parts.count > 2 { router.presentedSheet = .share(sessionId: parts[2]) }
             case "import": router.presentedSheet = .importAudio
-            case "onboarding": router.presentedSheet = .onboarding
+            case "onboarding":
+                OnboardingGate.shared.isPresentingFullScreen = true
+                if parts.count > 2 {
+                    let state = parts[2]
+                    Task { try? await Task.sleep(nanoseconds: 1_500_000_000); await OnboardingGate.shared.model.debugPreview(state) }
+                }
             case "consent": router.presentedSheet = .consent
             case "paywall": router.presentedSheet = .paywall
             default: break
