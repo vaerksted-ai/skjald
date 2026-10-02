@@ -237,7 +237,7 @@ export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 
 
 /** What stays free, said under the points; names the device ("phone", "iPad", "Mac"). */
 export function cloudFreeNote(deviceWord: string): string {
-  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio never leaves.`;
+  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.`;
 }
 
 /** Under the Start button. */
@@ -270,7 +270,7 @@ export const PAYWALL_CLOUD_ROWS: readonly string[] = [
 
 /** The paywall's footnote, with the device's name ("iPad", "iPhone", "Mac", "computer"). */
 export function paywallFootnote(deviceName: string): string {
-  return `Cancel any time and you are back on Free with nothing lost. Audio never leaves this ${deviceName}.`;
+  return `Cancel any time and you are back on Free with nothing lost. Audio stays on this ${deviceName} unless you choose Cloud for a meeting.`;
 }
 
 /**

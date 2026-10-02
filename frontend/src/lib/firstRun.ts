@@ -132,7 +132,7 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
     },
     callAudio: device !== 'mac' ? null : {
       title: 'Hear the other side of calls.',
-      body: `To record a call, macOS asks you to allow system audio. Skjald only listens while you record, and the audio stays on this ${word}.`,
+      body: `To record a call, macOS asks you to allow system audio. Skjald only listens while you record, and the audio stays on this ${word} unless you choose Skjald Cloud.`,
       points: [
         { n: '01', text: 'System audio, only while recording' },
         { n: '02', text: 'Needed for calls, not for the room' },
