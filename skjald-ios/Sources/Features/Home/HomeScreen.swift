@@ -50,11 +50,16 @@ struct HomeScreen: View {
                     Color.clear.preference(key: HeaderHeightKey.self, value: proxy.size.height)
                 })
                 .zIndex(1)
-            VStack {
-                Spacer()
-                RecordDock(bottomInset: bottom, onRecord: { startRecording(target: nil) })
+            // While the search field is open the keyboard covers the dock (as on the web, where the
+            // fixed bar sits under it); SwiftUI would float it up above the keyboard instead.
+            if model.search == nil {
+                VStack {
+                    Spacer()
+                    RecordDock(bottomInset: bottom, onRecord: { startRecording(target: nil) })
+                }
+                .ignoresSafeArea(.keyboard)
+                .zIndex(1)
             }
-            .zIndex(1)
         }
         .onPreferenceChange(HeaderHeightKey.self) { headerHeight = $0 }
     }
