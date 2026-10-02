@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
-use crate::cloud_client::{client_builder, fail, network};
+use crate::cloud_client::{client_builder, fail, network, SessionGuard};
 use crate::cloud_processing::CloudError;
 
 /// The service's `MAX_OUTCOME_WORDS`; checked here so the person hears it before anything is sent.
@@ -95,7 +95,11 @@ pub async fn write_again(pool: &SqlitePool, meeting_id: &str, summary_language: 
         return Err(CloudError::Service("This transcript is too long to write again in the cloud.".into()));
     }
     let language = crate::get_language_preference_internal();
-    post_outcome(&url, &token, &build_request(&lines, language.as_deref(), summary_language)).await
+    let result = post_outcome(&url, &token, &build_request(&lines, language.as_deref(), summary_language)).await;
+    if matches!(result, Err(CloudError::SignInRequired)) {
+        crate::cloud_account::AccountGuard { pool: pool.clone() }.token_refused().await;
+    }
+    result
 }
 
 #[cfg(test)]

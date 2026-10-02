@@ -382,7 +382,7 @@ where
         if is_cancelled() {
             // Stop paying for it and take the uploaded audio off the service.
             let _ = processor.delete(&job).await;
-            return Err(CloudError::Service("Cancelled".into()));
+            return Err(CloudError::Cancelled);
         }
         match processor.status(&job).await {
             Ok(status) => {
@@ -400,7 +400,7 @@ where
                         })
                     }
                     // Cancelled from here (DELETE) or from another device: nothing will come.
-                    JobState::Cancelled => return Err(CloudError::Service("Cancelled".into())),
+                    JobState::Cancelled => return Err(CloudError::Cancelled),
                     _ => {}
                 }
             }
@@ -710,7 +710,7 @@ mod tests {
         let (url, seen) = serve(false).await;
         let p = HttpCloudProcessor::new(url, "tok");
         let e = run_to_completion(&p, audio().path(), &request(), Duration::from_millis(5), |_| {}, || true).await.unwrap_err();
-        assert_eq!(e, CloudError::Service("Cancelled".into()));
+        assert_eq!(e, CloudError::Cancelled);
         assert!(seen.lock().unwrap().deleted);
     }
 

@@ -125,6 +125,9 @@ struct Empty {}
 pub struct AppleSignInReply {
     pub identity_token: String,
     pub raw_nonce: String,
+    /// Apple's single-use authorization code; absent when Apple sent none. The service exchanges it for the refresh token it revokes on account deletion.
+    #[serde(default)]
+    pub authorization_code: Option<String>,
 }
 
 /// APNs state: `available` is false in a build without the Push Notifications capability (a free

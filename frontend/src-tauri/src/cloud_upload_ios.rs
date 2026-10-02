@@ -187,7 +187,7 @@ mod native {
                             }
                             return Err(failure_of(&state).error);
                         }
-                        "gone" | "cancelled" => return Err(CloudError::Service("Cancelled".into())),
+                        "gone" | "cancelled" => return Err(CloudError::Cancelled),
                         _ => {}
                     }
                     if state.total > 0 {

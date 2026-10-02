@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { accountForApple, accountForEmail, codeHash, createSession, hashesEqual, normalizeEmail, type Account } from "../accounts.js";
+import { accountForApple, accountForEmail, setAppleRefreshToken, codeHash, createSession, hashesEqual, normalizeEmail, type Account } from "../accounts.js";
 import { InvalidIdentityToken, JoseAppleIdentityVerifier } from "../appleSignIn.js";
+import { buildAppleRevocation, encryptToken } from "../appleRevoke.js";
 import { clientIp, hashIp } from "../auth.js";
 import type { App, Ctx } from "../context.js";
 import { log } from "../log.js";
@@ -11,7 +12,7 @@ import { hit, pruneRate } from "../ratelimit.js";
 const Platform = z.enum(["ios", "ipados", "macos", "watchos"]);
 const Device = { platform: Platform, appVersion: z.string().min(1).max(40), deviceName: z.string().max(80).optional() };
 const Email = z.string().trim().max(254).email();
-const AppleBody = z.object({ identityToken: z.string().min(20).max(20000), rawNonce: z.string().min(8).max(200), ...Device });
+const AppleBody = z.object({ identityToken: z.string().min(20).max(20000), rawNonce: z.string().min(8).max(200), authorizationCode: z.string().min(1).max(4000).optional(), ...Device });
 const StartBody = z.object({ email: Email });
 const VerifyBody = z.object({ email: Email, code: z.string().regex(/^\d{6}$/), ...Device });
 const DevBody = z.object({ email: Email, platform: z.string().max(20).default("dev"), appVersion: z.string().max(40).default("dev"), deviceName: z.string().max(80).optional() });
@@ -23,6 +24,7 @@ export function registerAuthRoutes(app: App, ctx: Ctx): void {
   const { pool, cfg, now } = ctx;
   const mailer = ctx.mailer ?? defaultMailer(cfg);
   const apple = ctx.appleIdentity ?? new JoseAppleIdentityVerifier({ bundleId: cfg.APPLE_BUNDLE_ID, now });
+  const revocation = buildAppleRevocation(cfg, ctx.appleTokens);
   if (cfg.DEV_LOGIN === "1" && cfg.NODE_ENV === "production") log("warn", "dev_login_ignored_in_production", {});
   if (isDevMode(cfg) && cfg.NODE_ENV !== "development" && !cfg.DEV_LOGIN_EMAILS.trim()) log("warn", "dev_login_needs_allowlist", { nodeEnv: cfg.NODE_ENV });
   const ipKey = (c: Parameters<typeof clientIp>[0]) => hashIp(clientIp(c, cfg), cfg.IP_HASH_SALT);
@@ -44,6 +46,16 @@ export function registerAuthRoutes(app: App, ctx: Ctx): void {
       return c.json({ error: "Apple sign-in could not be verified" }, 401);
     }
     const account = await accountForApple(pool, identity, now());
+    // Apple's code is single use and lives about five minutes: swap it for a refresh token now, so deleting the account can revoke the grant.
+    // Best effort: whatever goes wrong here, the person is still signed in.
+    if (body.data.authorizationCode && revocation.client && revocation.key) {
+      try {
+        const refresh = await revocation.client.exchangeCode(body.data.authorizationCode);
+        await setAppleRefreshToken(pool, account.id, encryptToken(revocation.key, refresh));
+      } catch {
+        log("warn", "apple_token_exchange_failed", { rid: c.get("requestId") });
+      }
+    }
     const token = await createSession(pool, cfg, account.id, body.data, now());
     return c.json({ token, account: view(account) }, 200);
   });

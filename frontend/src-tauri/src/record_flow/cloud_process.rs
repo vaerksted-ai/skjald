@@ -152,7 +152,7 @@ pub const EXPIRED_REASON: &str =
 /// The sentence the Processing screen shows when the cloud job failed.
 pub fn failure_reason(error: &CloudError) -> String {
     match error {
-        CloudError::Service(detail) if detail.trim() == "Cancelled" => CANCELLED_REASON.to_string(),
+        CloudError::Cancelled => CANCELLED_REASON.to_string(),
         CloudError::Service(detail) => {
             format!("Skjald Cloud could not process the recording ({}). {}", detail.trim(), RETRY_NOTE)
         }
@@ -1051,7 +1051,7 @@ mod tests {
         assert!(failure_reason(&CloudError::NoPlan).contains("needs a plan"));
         assert!(failure_reason(&CloudError::RateLimited { retry_after_secs: 30 }).contains("30 seconds"));
         assert!(failure_reason(&CloudError::Service("offline".into())).contains("(offline)"));
-        assert!(failure_reason(&CloudError::Service("Cancelled".into())).starts_with("Cancelled"));
+        assert!(failure_reason(&CloudError::Cancelled).starts_with("Cancelled"));
     }
 
     #[test]
@@ -1279,7 +1279,7 @@ mod tests {
             setter.store(true, Ordering::SeqCst);
         });
         let err = run_job(&processor, &input(&path), Some((&pool, "c1")), flag_cancelled(&flag), Duration::from_millis(20), |_, _| {}).await.unwrap_err();
-        assert_eq!(err, CloudError::Service("Cancelled".into()));
+        assert_eq!(err, CloudError::Cancelled);
         assert_eq!(mock.lock().unwrap().deleted, vec!["job-1".to_string()], "DELETE /v1/jobs/{{id}} was sent");
         // And the cleanup forgets the row (the audio file is not touched).
         cancel_cleanup(&pool, &processor, "c1").await;

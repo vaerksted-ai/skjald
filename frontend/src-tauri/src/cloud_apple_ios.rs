@@ -14,11 +14,13 @@ pub const CANCELLED: &str = "Sign in was cancelled";
 pub const NOT_AVAILABLE: &str = "Sign in with Apple is not available in this build";
 
 /// What Apple returned: the identity token (a JWT) and the raw nonce whose SHA-256 hex is in the
-/// token's `nonce` claim. Both go to `POST /v1/auth/apple`.
+/// token's `nonce` claim. These go to `POST /v1/auth/apple`.
 #[derive(Debug, Clone)]
 pub struct AppleCredential {
     pub identity_token: String,
     pub raw_nonce: String,
+    /// Apple's single-use authorization code, if it sent one. Goes to the service so it can revoke the grant on account deletion.
+    pub authorization_code: Option<String>,
 }
 
 /// The native rejection code to the sentence the person reads.
@@ -40,7 +42,7 @@ pub fn sign_in() -> Result<AppleCredential, String> {
 
     let app = crate::cloud_upload_ios::app_handle().ok_or_else(|| "The app is not ready yet".to_string())?;
     match app.recording_session().cloud_apple_sign_in() {
-        Ok(reply) => Ok(AppleCredential { identity_token: reply.identity_token, raw_nonce: reply.raw_nonce }),
+        Ok(reply) => Ok(AppleCredential { identity_token: reply.identity_token, raw_nonce: reply.raw_nonce, authorization_code: reply.authorization_code }),
         Err(PluginInvokeError::InvokeRejected(r)) => Err(message_for(r.code.as_deref(), r.message.as_deref())),
         Err(e) => Err(format!("Sign in with Apple failed: {e}")),
     }

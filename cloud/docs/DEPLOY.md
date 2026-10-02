@@ -303,6 +303,17 @@ Push (a notification when a meeting is ready) needs the paid Apple Developer Pro
 - [ ] Smoke test: sign in on a device, let the app register its token, finish a cloud job with the app in the background, see the notification; check `skjald_push_total{result="sent"}` and no `push_failed` lines.
 - [ ] Notifications never contain transcript, title or outcome text (only "Your meeting is ready" and a job id); the app fetches the rest itself.
 
+## What the owner must set up for Sign in with Apple revocation
+
+Apple requires that deleting an account also revokes the Sign in with Apple link. The service does it with Apple's REST API; **this is unverified against real Apple** until the test below passes.
+
+- [ ] Apple Developer > Certificates, Identifiers & Profiles > Keys > **+**: enable **Sign in with Apple**, Configure, choose the primary App ID `skjald.vaerksted.ai`. Note the **Key ID**; download the `.p8` once.
+- [ ] Note the **Team ID**.
+- [ ] `openssl rand -hex 32` for `TOKEN_ENCRYPTION_KEY` (keep a copy: losing it makes stored tokens unusable, so those accounts' links cannot be revoked).
+- [ ] Set in Coolify (secrets): `APPLE_SIGNIN_KEY_P8` (PEM text or a mounted path), `APPLE_SIGNIN_KEY_ID`, `APPLE_TEAM_ID`, `TOKEN_ENCRYPTION_KEY`. If `TOKEN_ENCRYPTION_KEY` is unset the service stores no refresh token and logs `apple_refresh_token_not_stored` once.
+- [ ] Test with a real Apple ID and a paid-team build (the capability is not available on a free Personal Team): sign in with Apple on a device, delete the account in Settings > Skjald Cloud, then check iPhone Settings > [your name] > Sign in with Apple (Password & Security) no longer lists Skjald. Logs: `apple_revoke_ok` (good) or `apple_token_exchange_failed` / `apple_revoke_failed` (check the key id, team id and bundle id; Apple's authorization code is single use and lasts about 5 minutes).
+- [ ] Only sessions created by an app build that sends the authorization code can be revoked; older sessions and email-only accounts skip it.
+
 ## Before telling users it is live
 
 - [ ] Everything under "First-deploy checklist", with the alert fired on purpose and a restore tried.

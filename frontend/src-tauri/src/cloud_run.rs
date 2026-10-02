@@ -93,21 +93,8 @@ fn device_source(watch: bool) -> &'static str {
 /// Uploads `audio_path`, waits for the transcript and outcome, and returns them. The service
 /// deletes the uploaded audio as soon as it is transcribed, and the job once we have the
 /// result. `language` is `None` or "auto" for detection. `progress` gets seconds transcribed
-/// so far; `cancelled` is polled between status checks.
-pub async fn transcribe_in_cloud(
-    processor: &HttpCloudProcessor,
-    audio_path: &Path,
-    language: Option<&str>,
-    from_watch: bool,
-    summary_language: Option<String>,
-    progress: impl FnMut(f64, f64) + Send,
-    cancelled: impl Fn() -> bool + Send,
-) -> Result<CloudOutput, CloudError> {
-    transcribe_in_cloud_with(processor, audio_path, language, from_watch, summary_language, vec![], vec![], progress, cancelled).await
-}
-
-/// [`transcribe_in_cloud`] that also sends the personal vocabulary and the markers dropped
-/// while recording (milliseconds from the start).
+/// so far; `cancelled` is polled between status checks. Also sends the personal vocabulary and the markers dropped while recording (milliseconds
+/// from the start).
 pub async fn transcribe_in_cloud_with(
     processor: &HttpCloudProcessor,
     audio_path: &Path,

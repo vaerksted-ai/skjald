@@ -4,7 +4,7 @@ import UIKit
 
 /// Sign in with Apple for Skjald Cloud: the native sheet, asking for the email only (no name), with
 /// a fresh random nonce per request. The request carries `sha256(rawNonce)`; the service checks
-/// Apple's identity token against it. Returns the identity token (a JWT) and the raw nonce.
+/// Apple's identity token against it. Returns the identity token (a JWT), the raw nonce and Apple's authorization code (nil if Apple sent none).
 ///
 /// Needs the `com.apple.developer.applesignin` entitlement, which a free Personal Team cannot
 /// have (see `SkjaldCapabilities` and docs/DEVICE_TESTING.md section 11). Without it this fails
@@ -34,10 +34,10 @@ final class SkjaldAppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAu
   private static var current: SkjaldAppleSignIn?
 
   private var rawNonce = ""
-  private var completion: ((Result<(identityToken: String, rawNonce: String), Failure>) -> Void)?
+  private var completion: ((Result<(identityToken: String, rawNonce: String, authorizationCode: String?), Failure>) -> Void)?
 
   /// Starts the sheet. Call on the main thread.
-  static func run(_ completion: @escaping (Result<(identityToken: String, rawNonce: String), Failure>) -> Void) {
+  static func run(_ completion: @escaping (Result<(identityToken: String, rawNonce: String, authorizationCode: String?), Failure>) -> Void) {
     guard SkjaldCapabilities.current.appleSignIn else { return completion(.failure(.notAvailable)) }
     if current != nil { return completion(.failure(.other("Sign in is already in progress"))) }
     let flow = SkjaldAppleSignIn()
@@ -53,7 +53,7 @@ final class SkjaldAppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAu
     controller.performRequests()
   }
 
-  private func finish(_ result: Result<(identityToken: String, rawNonce: String), Failure>) {
+  private func finish(_ result: Result<(identityToken: String, rawNonce: String, authorizationCode: String?), Failure>) {
     let done = completion
     completion = nil
     SkjaldAppleSignIn.current = nil
@@ -64,7 +64,9 @@ final class SkjaldAppleSignIn: NSObject, ASAuthorizationControllerDelegate, ASAu
     guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
       let tokenData = credential.identityToken, let token = String(data: tokenData, encoding: .utf8)
     else { return finish(.failure(.other("Apple did not return an identity token"))) }
-    finish(.success((token, rawNonce)))
+    // Single use, valid about five minutes: the service swaps it for a refresh token so deleting the account can revoke the grant.
+    let code = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
+    finish(.success((token, rawNonce, code)))
   }
 
   func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {

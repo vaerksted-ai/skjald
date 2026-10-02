@@ -98,6 +98,7 @@ export interface AppDeps {
   /** Sign in with Apple identity-token verifier and the code mailer (accounts). Defaults are built from config. */
   appleIdentity?: import("./appleSignIn.js").AppleIdentityVerifier;
   mailer?: import("./mailer.js").Mailer;
+  appleTokens?: import("./appleRevoke.js").AppleTokenClient;
 }
 
 export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
@@ -130,7 +131,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   app.get("/ready", readyHandler(pool, cfg.DATA_DIR));
 
   // Route modules, one per concern (see src/routes). Public ones first: they are reached without a session.
-  const ctx: Ctx = { pool, cfg, now, apple, appleIdentity: deps.appleIdentity, mailer: deps.mailer };
+  const ctx: Ctx = { pool, cfg, now, apple, appleIdentity: deps.appleIdentity, mailer: deps.mailer, appleTokens: deps.appleTokens };
   registerAuthRoutes(app, ctx);
   registerAppleNotificationRoutes(app, ctx);
 

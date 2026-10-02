@@ -12,12 +12,15 @@ private struct PollArgs: Decodable {
 /// Skjald Cloud account commands: Sign in with Apple, the push token, the background poll.
 /// Called from the app's Rust (`cloud_apple_ios.rs`, `cloud_push_ios.rs`) only.
 extension RecordingSessionPlugin {
-  /// Resolves `{ identityToken, rawNonce }`. Rejects with code `cancelled` / `not_available` / `failed`.
+  /// Resolves `{ identityToken, rawNonce, authorizationCode? }`. Rejects with code `cancelled` / `not_available` / `failed`.
   @objc public func cloudAppleSignIn(_ invoke: Invoke) {
     DispatchQueue.main.async {
       SkjaldAppleSignIn.run { result in
         switch result {
-        case .success(let ok): invoke.resolve(["identityToken": ok.identityToken, "rawNonce": ok.rawNonce])
+        case .success(let ok):
+          var reply: JsonObject = ["identityToken": ok.identityToken, "rawNonce": ok.rawNonce]
+          if let code = ok.authorizationCode { reply["authorizationCode"] = code }
+          invoke.resolve(reply)
         case .failure(let f): invoke.reject(f.message, code: f.code)
         }
       }

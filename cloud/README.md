@@ -20,6 +20,7 @@ Mirrors `frontend/src-tauri/src/cloud_processing.rs`. Change both together. `Aut
 | `POST /v1/auth/apple`, `/v1/auth/email/start`, `/v1/auth/email/verify`, `/v1/auth/dev`, `/v1/auth/logout`, `DELETE /v1/accounts/me` | accounts and sessions, contract v3 (see "Accounts and sign-in" below). `POST /v1/installs` is gone. |
 | `GET /v1/me`, `PUT /v1/entitlements/apple` | contract v2/v3, see docs/contract-v3.md |
 | `POST /v1/outcomes`, `PUT/DELETE /v1/devices/push` | contract v3: outcomes without audio (`OUTCOME_REWRITES_PER_DAY`=20, `MAX_OUTCOME_WORDS`=60000), APNs push (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`=skjald.vaerksted.ai; unset key: push off) |
+| `DELETE /v1/accounts/me` (Apple revoke) | `APPLE_SIGNIN_KEY_P8` (PEM or path), `APPLE_SIGNIN_KEY_ID`, `APPLE_TEAM_ID`, `TOKEN_ENCRYPTION_KEY` (32 bytes, hex or base64; encrypts the stored Apple refresh token). `POST /v1/auth/apple` exchanges the optional `authorizationCode`; deletion revokes it first (best effort). Any unset: nothing is stored or revoked |
 
 `/openapi.json` documents the three JSON routes; `/health` is unauthenticated.
 

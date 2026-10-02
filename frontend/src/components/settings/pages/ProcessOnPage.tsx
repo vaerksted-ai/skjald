@@ -116,7 +116,7 @@ export function ProcessOnPage() {
             value: 'cloud',
             label: 'Cloud',
             description: onCloudPlan
-              ? 'The audio is uploaded, processed on the same infrastructure as Maskin and removed. The transcript and outcome come back as text.'
+              ? 'The audio is uploaded, processed and deleted when transcription ends. The transcript and outcome come back as text.'
               : 'Needs Skjald Cloud. The audio is uploaded, processed and removed.',
           },
         ]}

@@ -175,6 +175,9 @@ pub enum CloudError {
     /// 426 `upgrade_required`: this build is older than the service accepts.
     #[error("Update Skjald to keep using Cloud")]
     UpgradeRequired { min_version: Option<String> },
+    /// The job was cancelled here or on another device, or the service no longer has it.
+    #[error("Cancelled")]
+    Cancelled,
     #[error("The cloud service answered with an error: {0}")]
     Service(String),
     /// 402 `no_plan`: the free trial's words are used and there is no subscription.

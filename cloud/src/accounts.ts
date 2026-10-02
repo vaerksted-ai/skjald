@@ -75,6 +75,15 @@ export const codeHash = (cfg: Config, email: string, code: string) => createHmac
 export const hashesEqual = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 /** Erases the account: job audio on disk first, then the row (jobs, sessions, devices, push tokens, subscriptions, usage cascade from it). */
+export async function setAppleRefreshToken(pool: Pool, accountId: string, enc: string): Promise<void> {
+  await pool.query("UPDATE accounts SET apple_refresh_token_enc = $2 WHERE id = $1", [accountId, enc]);
+}
+
+export async function getAppleRefreshToken(pool: Pool, accountId: string): Promise<string | null> {
+  const { rows } = await pool.query<{ t: string | null }>("SELECT apple_refresh_token_enc AS t FROM accounts WHERE id = $1", [accountId]);
+  return rows[0]?.t ?? null;
+}
+
 export async function deleteAccount(pool: Pool, cfg: Config, accountId: string): Promise<void> {
   const { rows } = await pool.query<{ id: string }>("SELECT id FROM jobs WHERE account_id = $1", [accountId]);
   for (const r of rows) await rm(path.join(cfg.DATA_DIR, r.id), { recursive: true, force: true });

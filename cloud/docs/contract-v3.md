@@ -12,7 +12,7 @@ may stay behind `ALLOW_ANONYMOUS_INSTALLS=1`, default off, for old tests only).
 
 | | |
 |---|---|
-| `POST /v1/auth/apple` | `{identityToken, rawNonce, platform, appVersion, deviceName?}`. Verifies Apple's identity JWT (JWKS from `https://appleid.apple.com/auth/keys`, `iss=https://appleid.apple.com`, `aud=APPLE_BUNDLE_ID`, `nonce == sha256hex(rawNonce)`, not expired). Upserts the account by Apple `sub`. -> `200 {token, account}` |
+| `POST /v1/auth/apple` | `{identityToken, rawNonce, authorizationCode?, platform, appVersion, deviceName?}`. `authorizationCode` is Apple's single-use code from the sheet: when `APPLE_SIGNIN_KEY_P8`/`_KEY_ID`/`APPLE_TEAM_ID` and `TOKEN_ENCRYPTION_KEY` are set the service exchanges it at `appleid.apple.com/auth/token` and stores the refresh token AES-256-GCM encrypted (`accounts.apple_refresh_token_enc`); `DELETE /v1/accounts/me` revokes it first (`/auth/revoke`), best effort, and a failed exchange or revoke never blocks sign-in or deletion. Verifies Apple's identity JWT (JWKS from `https://appleid.apple.com/auth/keys`, `iss=https://appleid.apple.com`, `aud=APPLE_BUNDLE_ID`, `nonce == sha256hex(rawNonce)`, not expired). Upserts the account by Apple `sub`. -> `200 {token, account}` |
 | `POST /v1/auth/email/start` | `{email}`. Always `202` (never says whether the address exists). Sends a 6-digit one-time code (valid 10 minutes, 5 attempts, stored only hashed). Rate limited per address and per IP. |
 | `POST /v1/auth/email/verify` | `{email, code, platform, appVersion, deviceName?}` -> `200 {token, account}`, `401` for a wrong or expired code. |
 | `POST /v1/auth/dev` | `{email}` -> `{token, account}`, only when `DEV_LOGIN=1` (local testing; refused otherwise with 404). Never enabled in production. |
@@ -93,12 +93,13 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
 ## App-side seams (Rust and Swift; names are exact)
 Tauri commands (camelCase JSON), all in `cloud_account.rs` unless noted:
 - `api_cloud_status() -> {signedIn, account: {email}|null, tier: {id, name, wordsPerPeriod}|null, subscription: {status, expiresAt, willRenew}|null, usage: {words, limitWords, periodStart, periodEnd}|null, trialWordsLeft: number|null, appAccountToken: string|null, stale, error, serviceUrl, tokenKind: "session"|"static"|null}`
+- Swift `cloudAppleSignIn` resolves `{identityToken, rawNonce, authorizationCode?}` (UTF-8 of `ASAuthorizationAppleIDCredential.authorizationCode`).
 - `api_cloud_sign_in_apple() -> status` (iOS: calls the Swift plugin, posts to the service; other platforms: `Err("Sign in with Apple is available on iPhone and iPad.")`)
 - `api_cloud_email_start({email}) -> ()`, `api_cloud_email_verify({email, code}) -> status`, `api_cloud_sign_out() -> ()`, `api_cloud_delete_account() -> {serviceDeleted, message}`
 - `api_cloud_register_entitlement({signedTransaction}) -> {tier, expiresAt}` (exists; now bound to the account)
 - `api_cloud_cancel_job({meetingId}) -> ()` (in `record_flow/cloud_process.rs`)
 - `storekit_purchase({id, appAccountToken?})` passes the token to StoreKit.
-- Rust seams to iOS Swift: `cloud_apple_ios::sign_in() -> Result<AppleCredential {identity_token, raw_nonce}, String>`; `cloud_push_ios::current_token() -> Option<(String token, String environment)>`;
+- Rust seams to iOS Swift: `cloud_apple_ios::sign_in() -> Result<AppleCredential {identity_token, raw_nonce, authorization_code: Option<String>}, String>`; `cloud_push_ios::current_token() -> Option<(String token, String environment)>`;
   `cloud_push_ios::configure_background_poll(base_url, session_token, pending_job_ids)` (Swift keeps them in the Keychain / UserDefaults for the background task).
 - New `CloudError` variants: `SignInRequired`, `UpgradeRequired { min_version }`. `NoPlan`/`QuotaExceeded` keep their names; their messages now speak of words.
 - Client header on every request: `X-Skjald-Client: ios/<version>` or `macos/<version>`.

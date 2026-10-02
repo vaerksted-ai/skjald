@@ -64,7 +64,7 @@ const Env = z.object({
   EMAIL_VERIFIES_PER_IP_HOUR: z.coerce.number().int().positive().default(60),
   // Resend (https://resend.com). Unset: codes are not sent (dev: printed to the log when DEV_LOGIN=1).
   RESEND_API_KEY: z.string().optional(),
-  MAIL_FROM: z.string().default("Skjald <login@example.com>"),
+  MAIL_FROM: z.string().default("Skjald <skjald@vaerksted.ai>"),
 
   // --- contract v3: outcomes without audio, push (APNs) ---
   OUTCOME_REWRITES_PER_DAY: z.coerce.number().int().positive().default(20),
@@ -75,6 +75,14 @@ const Env = z.object({
   APNS_KEY_ID: z.string().optional(),
   APNS_TEAM_ID: z.string().optional(),
   APNS_TOPIC: z.string().default("skjald.vaerksted.ai"),
+
+  // Revoking the Sign in with Apple grant when an account is deleted (App Store requirement). All four must be set; see docs/DEPLOY.md.
+  // APPLE_SIGNIN_KEY_P8 is the PEM text of the Sign in with Apple .p8 key (literal \n allowed) or a path. The team id is APPLE_TEAM_ID.
+  APPLE_SIGNIN_KEY_P8: z.string().optional(),
+  APPLE_SIGNIN_KEY_ID: z.string().optional(),
+  APPLE_TEAM_ID: z.string().optional(),
+  // 32 bytes as 64 hex chars or base64 (`openssl rand -hex 32`). Encrypts the stored Apple refresh token (AES-256-GCM). Unset: none is stored.
+  TOKEN_ENCRYPTION_KEY: z.string().optional(),
 });
 
 // Runtime (contract v3): concurrency, leases, retention, API versioning. Owner: S3. Read by worker.ts and middleware/clientVersion.ts.

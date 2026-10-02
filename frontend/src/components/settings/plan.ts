@@ -167,7 +167,7 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
 
 /** The five points of the offer on the Skjald Cloud page (prototype `cloudPoints`). */
 export const CLOUD_POINTS: readonly string[] = [
-  'Process on the cloud instead of the device, on the same infrastructure as Maskin',
+  'Process on our cloud instead of the device',
   'Sync outcomes and transcripts between iPhone, iPad and Mac',
   'A larger model for hard audio',
   `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
@@ -179,7 +179,7 @@ export const PLAN_CARD_POINTS: readonly string[] = [
   `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
   'A larger model for hard audio',
   'Sync between iPhone, iPad, Mac and Watch',
-  'Cloud processing on the same infrastructure as Maskin',
+  'Cloud processing instead of the device',
 ];
 
 /** Purchase card copy (prototype plan sheet). */
@@ -220,7 +220,7 @@ export const CLOUD_PAGE_COPY = {
   syncNote: 'iPhone, iPad, Mac and Watch.',
   wordsTitle: 'Words processed this month',
   cloudNote:
-    'With cloud processing on, audio is uploaded to the same infrastructure as Maskin and kept for the retention period set in Privacy. Cancel any time and you are back on Free with nothing lost.',
+    'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',
 } as const;
 
 /** Where "Process on" stands once the plan is Free: Cloud cannot stay chosen without the plan. */
@@ -281,8 +281,8 @@ export const CLOUD_NOT_AVAILABLE_NOTE = 'Sync and the larger model are not avail
  * before Skjald Cloud is turned on. Apple requires both to be reachable from
  * the paywall of an app that sells an auto-renewing subscription.
  */
-export const TERMS_OF_USE_URL = 'https://example.invalid/TODO-skjald-terms-of-use';
-export const PRIVACY_POLICY_URL = 'https://example.invalid/TODO-skjald-privacy-policy';
+export const TERMS_OF_USE_URL = 'https://skjald.vaerksted.ai/terms.html';
+export const PRIVACY_POLICY_URL = 'https://skjald.vaerksted.ai/privacy.html';
 
 export const PAYWALL_LEGAL_LINKS: readonly { label: string; url: string }[] = [
   { label: 'Terms of Use', url: TERMS_OF_USE_URL },

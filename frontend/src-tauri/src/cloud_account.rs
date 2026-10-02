@@ -313,10 +313,19 @@ async fn finish_sign_in(pool: &SqlitePool, res: Response, refused: &str) -> Resu
     Ok(status(pool).await)
 }
 
+/// The `POST /v1/auth/apple` body. `authorizationCode` is left out when Apple sent none.
+fn apple_sign_in_body(identity_token: &str, raw_nonce: &str, authorization_code: Option<&str>, platform: &str) -> Value {
+    let mut body = json!({ "identityToken": identity_token, "rawNonce": raw_nonce, "platform": platform, "appVersion": env!("CARGO_PKG_VERSION") });
+    if let Some(code) = authorization_code.map(str::trim).filter(|c| !c.is_empty()) {
+        body["authorizationCode"] = json!(code);
+    }
+    body
+}
+
 /// `POST /v1/auth/apple` with the credential the iPhone's native sign-in produced.
-pub async fn sign_in_apple(pool: &SqlitePool, identity_token: &str, raw_nonce: &str) -> Result<CloudStatus, CloudError> {
+pub async fn sign_in_apple(pool: &SqlitePool, identity_token: &str, raw_nonce: &str, authorization_code: Option<&str>) -> Result<CloudStatus, CloudError> {
     let platform = platform_name().ok_or(CloudError::NotAvailable)?;
-    let body = json!({ "identityToken": identity_token, "rawNonce": raw_nonce, "platform": platform, "appVersion": env!("CARGO_PKG_VERSION") });
+    let body = apple_sign_in_body(identity_token, raw_nonce, authorization_code, platform);
     let res = send(pool, Method::POST, "/v1/auth/apple", Some(&body), false).await?;
     finish_sign_in(pool, res, "Apple did not accept this sign-in. Try again.").await
 }
@@ -504,7 +513,7 @@ pub async fn api_cloud_sign_in_apple(state: State<'_, AppState>) -> Result<Cloud
     #[cfg(target_os = "ios")]
     {
         let credential = tokio::task::spawn_blocking(crate::cloud_apple_ios::sign_in).await.map_err(|e| e.to_string())??;
-        sign_in_apple(state.db_manager.pool(), &credential.identity_token, &credential.raw_nonce).await.map_err(|e| e.to_string())
+        sign_in_apple(state.db_manager.pool(), &credential.identity_token, &credential.raw_nonce, credential.authorization_code.as_deref()).await.map_err(|e| e.to_string())
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -603,6 +612,8 @@ mod tests {
                     if b["identityToken"] != "apple-jwt" || b["rawNonce"] != "nonce" {
                         return (Code::UNAUTHORIZED, Json(json!({"error":"bad token"})));
                     }
+                    // The test's good token always comes with a code; "forged" has none.
+                    assert_eq!(b["authorizationCode"], "auth-code");
                     (Code::OK, Json(new_session(&s)))
                 }),
             )
@@ -776,12 +787,21 @@ mod tests {
     async fn cloud_apple_sign_in_posts_the_credential() {
         let (url, svc) = serve().await;
         let pool = pool_for(&url).await;
-        let s = sign_in_apple(&pool, "apple-jwt", "nonce").await.unwrap();
+        let s = sign_in_apple(&pool, "apple-jwt", "nonce", Some("auth-code")).await.unwrap();
         assert!(s.signed_in);
         assert_eq!(svc.lock().unwrap().sessions, 1);
         let pool2 = pool_for(&url).await;
-        assert!(matches!(sign_in_apple(&pool2, "forged", "nonce").await, Err(CloudError::Service(m)) if m.contains("Apple")));
+        assert!(matches!(sign_in_apple(&pool2, "forged", "nonce", None).await, Err(CloudError::Service(m)) if m.contains("Apple")));
         assert!(stored_token(&pool2).await.is_none());
+    }
+
+    #[test]
+    fn apple_body_carries_the_code_only_when_there_is_one() {
+        let with = apple_sign_in_body("jwt", "nonce", Some(" abc "), "ios");
+        assert_eq!(with["authorizationCode"], "abc");
+        let without = apple_sign_in_body("jwt", "nonce", None, "ios");
+        assert!(without.get("authorizationCode").is_none());
+        assert!(apple_sign_in_body("jwt", "nonce", Some("  "), "ios").get("authorizationCode").is_none());
     }
 
     #[cfg(not(target_os = "ios"))]

@@ -49,4 +49,10 @@ CREATE TABLE email_codes (
 ALTER TABLE jobs ADD COLUMN account_id uuid REFERENCES accounts(id) ON DELETE CASCADE;
 CREATE INDEX jobs_account ON jobs (account_id) WHERE account_id IS NOT NULL;`,
   },
+  {
+    version: 110,
+    name: "accounts_apple_refresh_token",
+    // AES-256-GCM ciphertext of the Sign in with Apple refresh token ("v1.iv.tag.ct"); revoked when the account is deleted.
+    sql: `ALTER TABLE accounts ADD COLUMN apple_refresh_token_enc text;`,
+  },
 ];
