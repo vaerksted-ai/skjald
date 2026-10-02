@@ -30,3 +30,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 thiserror = "2.0.16"
+log = "0.4"
+
+[features]
+# The ONNX engines (Parakeet, diarization, voice prints). On by default: they are what the app
+# ships. `--no-default-features` builds the core without ONNX Runtime and sherpa-onnx (a faster
+# build for work that does not touch them; the engines then say so plainly).
+default = ["parakeet", "diarization"]
+parakeet = ["skjald-core/parakeet"]
+diarization = ["skjald-core/diarization"]

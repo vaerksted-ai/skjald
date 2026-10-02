@@ -19,6 +19,7 @@ pub mod whisper;
 // One module per native-app feature. Move a feature's logic out of the Tauri crate into its own
 // module here (submodules are fine), so workstreams do not edit the same lines of this file.
 pub mod ask;
+pub mod engines;
 pub mod importing;
 pub mod llm;
 pub mod onboarding;

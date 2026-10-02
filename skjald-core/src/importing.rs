@@ -391,6 +391,8 @@ async fn import_audio_into(
         request.created_at,
     );
     engine.after_saved(&meeting_id).await;
+    // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
+    crate::engines::after_session_saved(ctx.host.clone(), ctx.pool.clone(), &meeting_id);
 
     emit_progress(host, "complete", 100, "Import complete");
     Ok(ImportResult {

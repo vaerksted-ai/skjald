@@ -60,3 +60,46 @@ rubato = "0.15.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# ---- ONNX engines (engines-onnx workstream) ---------------------------------------------------
+# Resampling a decoded file to the 16 kHz the engines take (engines/audio16k.rs).
+[dependencies.rubato]
+version = "0.15.0"
+
+# Parakeet speech-to-text (ONNX Runtime). Same crate and version the Tauri app uses, so the iOS
+# staging shims (frontend/scripts/fetch-ios-onnx-libs.sh, ORT_LIB_LOCATION) serve both.
+[dependencies.ort]
+version = "2.0.0-rc.10"
+optional = true
+
+[dependencies.ndarray]
+version = "0.16"
+optional = true
+
+# Speaker diarization and voice prints (sherpa-onnx: pyannote segmentation + TitaNet embeddings).
+# `static` downloads a prebuilt archive at build time; for iOS the archive comes from
+# SHERPA_ONNX_LIB_DIR (see scripts/stage-onnx-ios.sh).
+[dependencies.sherpa-onnx]
+version = "1.13.4"
+default-features = false
+features = ["static"]
+optional = true
+
+[dependencies.tar]
+version = "0.4"
+optional = true
+
+[dependencies.bzip2]
+version = "0.4"
+optional = true
+
+[features]
+default = []
+# The inference halves. Off, the crate carries no ONNX Runtime and the engines are simply absent.
+parakeet = ["dep:ort", "dep:ndarray"]
+diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
+
+# Tries the engines for real on this machine; see the file header.
+[[example]]
+name = "engines_real"
+required-features = ["parakeet", "diarization"]

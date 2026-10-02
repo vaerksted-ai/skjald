@@ -187,6 +187,10 @@ final class SessionModel: ObservableObject {
             await load(); await refreshHome()
         case "outcome-failed":
             await load(); await refreshHome()
+        case "diarization-complete", "diarization-error":
+            // Who spoke finished (it runs by itself after Stop and after an import): the lines
+            // now carry their speakers.
+            await load()
         case "retranscription-progress":
             if reprocessing != nil {
                 let text = payload["message"] as? String ?? "Transcribing again\u{2026}"

@@ -31,8 +31,13 @@ final class TimelineStore: ObservableObject {
         // Events from the core (names and payloads as in the Tauri app) fan out through CoreEvents.
         opened.setEventListener(listener: CoreEvents.shared)
         OutcomeActions.wire(core: opened)
-        // On-device speech-to-text for import, "transcribe the rest" and "transcribe again".
-        Task { await SpeechEngine.attach(to: opened) }
+        // On-device speech-to-text for import, "transcribe the rest" and "transcribe again": Whisper first, then
+        // Parakeet over it when that is the saved choice (engines-onnx). One task, in this order, so Parakeet is not
+        // overwritten by Whisper registering later.
+        Task {
+            await SpeechEngine.attach(to: opened)
+            EnginesBootstrap.apply(core: opened)
+        }
         // Import runs on the app's one core (so its events reach CoreEvents once), waits while a take is
         // recording, and reloads Home when it adds a session.
         ImportJobStore.coreProvider = { opened }
