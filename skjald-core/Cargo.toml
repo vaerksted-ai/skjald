@@ -19,6 +19,9 @@ vulkan = ["whisper", "whisper-rs/vulkan"]
 hipblas = ["whisper", "whisper-rs/hipblas"]
 openblas = ["whisper", "whisper-rs/openblas"]
 openmp = ["whisper", "whisper-rs/openmp"]
+# The ONNX inference halves (engines-onnx). Off, the crate carries no ONNX Runtime and the engines are simply absent.
+parakeet = ["dep:ort", "dep:ndarray"]
+diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
 
 [dependencies]
 serde = { workspace = true }
@@ -64,9 +67,7 @@ rubato = "0.15.0"
 libc = "0.2"
 
 # ---- ONNX engines (engines-onnx workstream) ---------------------------------------------------
-# Resampling a decoded file to the 16 kHz the engines take (engines/audio16k.rs).
-[dependencies.rubato]
-version = "0.15.0"
+# (rubato, which resamples a decoded file to the 16 kHz the engines take, is declared once above.)
 
 # Parakeet speech-to-text (ONNX Runtime). Same crate and version the Tauri app uses, so the iOS
 # staging shims (frontend/scripts/fetch-ios-onnx-libs.sh, ORT_LIB_LOCATION) serve both.
@@ -94,12 +95,6 @@ optional = true
 [dependencies.bzip2]
 version = "0.4"
 optional = true
-
-[features]
-default = []
-# The inference halves. Off, the crate carries no ONNX Runtime and the engines are simply absent.
-parakeet = ["dep:ort", "dep:ndarray"]
-diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
 
 # Tries the engines for real on this machine; see the file header.
 [[example]]
