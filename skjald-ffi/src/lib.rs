@@ -12,6 +12,7 @@ uniffi::setup_scaffolding!();
 // One module per feature, so feature work lands in its own file. lib.rs holds only the shared
 // contract (SkjaldError, SkjaldCore, open_core, the home timeline); do not grow it per feature.
 mod ask;
+mod calendar;
 pub mod events;
 mod home;
 mod importing;

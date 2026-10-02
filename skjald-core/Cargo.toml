@@ -26,6 +26,8 @@ bytemuck = { version = "1.16.1", features = ["extern_crate_alloc"] }
 # Settings workstream: logging, host parsing for the processing record, and the destination test
 # payload (an HTTP POST signed with HMAC-SHA256, as the Tauri app's webhook delivery does).
 url = "2.5.0"
+# Calendar OAuth (calendar/): the PKCE challenge and verifier.
+base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
 # Sharing: webhook delivery (signed POSTs), Word export (a .docx is a zip) and logging.

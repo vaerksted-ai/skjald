@@ -77,3 +77,19 @@ rather than failing silently.
   name is applied to a speaker, which just calls the existing rename path).
 - **Primary calendar only** — events are looked up on the connected account's `primary`
   calendar; secondary/shared calendars aren't queried.
+
+## The native iPhone app (`skjald-ios`)
+
+The SwiftUI app signs in with `ASWebAuthenticationSession` and the same Rust core code
+(`skjald-core/src/calendar`). It has **no client secret**: it needs Google's **iOS** OAuth client type,
+not the "Desktop app" one above, and that client is registered against the app's bundle id
+(`skjald.vaerksted.ai.native`, not the Tauri app's `skjald.vaerksted.ai`). Put its id in
+`frontend/src-tauri/ios-secrets.env` (gitignored, the file the Tauri iOS build already reads):
+
+```
+SKJALD_GOOGLE_IOS_CLIENT_ID=<id>.apps.googleusercontent.com
+```
+
+`skjald-ios/scripts/write-calendar-client-ids.sh` (a post-build phase) copies it into the built
+`Info.plist`; nothing is committed. Without it Settings shows the Connect row and fails with "Google
+Calendar isn't available in this version of Skjald.", as the Tauri app does.
