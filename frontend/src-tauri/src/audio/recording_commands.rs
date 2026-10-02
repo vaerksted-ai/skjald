@@ -54,6 +54,12 @@ pub fn defer_transcription_on_next_stop() {
     DEFER_TRANSCRIPTION.store(true, Ordering::SeqCst);
 }
 
+/// Forgets a deferral that `stop_recording` did not consume (it returned before reaching it, e.g.
+/// because the recording had already ended): left set, the next ordinary Stop would skip transcribing.
+pub fn clear_deferred_transcription() {
+    DEFER_TRANSCRIPTION.store(false, Ordering::SeqCst);
+}
+
 static IS_RECORDING_STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// Recording is live and not being torn down — the only state in which the
