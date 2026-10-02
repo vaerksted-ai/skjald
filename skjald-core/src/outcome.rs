@@ -1471,6 +1471,10 @@ mod tests {
 
 #[cfg(test)]
 pub(crate) mod pipeline_tests {
+    /// The tests below share the process-wide summary cancellation registry (keyed by meeting id, and every
+    /// test uses "m1"): run them one at a time or one's start cancels another's.
+    static PIPELINE_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     use super::*;
     use crate::test_support::test_pool;
     use serde_json::Value;
@@ -1538,6 +1542,7 @@ pub(crate) mod pipeline_tests {
 
     #[tokio::test]
     async fn the_model_input_has_timestamps_speakers_and_corrections() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
         let pool = test_pool().await;
         seed(&pool).await;
         assert_eq!(
@@ -1548,6 +1553,7 @@ pub(crate) mod pipeline_tests {
 
     #[tokio::test]
     async fn writing_without_a_transcript_or_a_model_fails_plainly() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
         let pool = test_pool().await;
         sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('empty', 'x', ?, ?)")
             .bind(Utc::now())
@@ -1608,6 +1614,7 @@ pub(crate) mod pipeline_tests {
 
     #[tokio::test]
     async fn writes_an_outcome_through_a_provider_and_says_so() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
         let pool = test_pool().await;
         seed(&pool).await;
         let endpoint = serve("# Friday ship\n\n## Summary\nThe release ships on Friday.\n").await;
@@ -1645,6 +1652,7 @@ pub(crate) mod pipeline_tests {
 
     #[tokio::test]
     async fn a_provider_error_becomes_outcome_failed_with_the_reason() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
         let pool = test_pool().await;
         seed(&pool).await;
         // Nothing listens on this port.
