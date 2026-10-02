@@ -59,7 +59,7 @@ struct ProcessingScreen: View {
                 title: "The outcome could not be written.",
                 message: ProcessingRules.outcomeFailedNote("No model is set up for outcomes.")
             ) {
-                GlassTextButton(label: "Open the session") {}
+                GlassTextButton(label: "Open the session") {}.fixedSize(horizontal: true, vertical: false)
                 SunsetTextButton(label: "Write it again") {}
             })
         case "debug-unfinished":
@@ -122,6 +122,7 @@ private struct OutcomeProgress: View {
                     message: ProcessingRules.outcomeFailedNote(error)
                 ) {
                     GlassTextButton(label: "Open the session") { openSession() }
+                        .fixedSize(horizontal: true, vertical: false)
                     SunsetTextButton(label: "Write it again") { Task { await write() } }
                 }
             } else {

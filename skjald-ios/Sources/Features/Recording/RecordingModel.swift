@@ -563,7 +563,7 @@ extension RecordingModel {
         if state == "call" { interruptedAt = 300 }
         if state == "battery" { lowBattery = 0.08 }
         if state == "consent" || state == "strict" {
-            consentSettings = ConsentSettings(region: state == "strict" ? "de" : "dk", strict: state == "strict", language: "en", source: "user")
+            consentSettings = ConsentSettings(region: state == "strict" ? "DE" : "DK", strict: state == "strict", language: "en", source: "user")
             announce = true
             held = state == "strict"
             consentPending = true
