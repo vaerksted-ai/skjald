@@ -191,7 +191,7 @@ final class AskViewModel: ObservableObject {
                 self.status = .answered
             } catch {
                 guard let self, mine == self.request else { return }
-                self.errorMessage = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+                self.errorMessage = error.skjaldText
                 self.status = .error
             }
         }

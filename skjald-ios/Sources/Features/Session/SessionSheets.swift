@@ -2,10 +2,20 @@ import SwiftUI
 
 /// What every sheet the session opens shares (IosSheet.tsx): the glass-sheet fill, 30 pt top radius,
 /// a grabber, 28 pt side padding. SwiftUI supplies the detents, drag-to-dismiss and the motion.
+private struct SessionSheetHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 private struct SessionSheetChrome: ViewModifier {
+    /// The web's sheet is as tall as its content (max 88 % of the screen), not half the screen: the detent is
+    /// the measured body plus the grabber, with Large kept for the keyboard.
+    @State private var contentHeight: CGFloat = 0
+
     func body(content: Content) -> some View {
         content
-            .presentationDetents([.medium, .large])
+            .onPreferenceChange(SessionSheetHeightKey.self) { contentHeight = $0 }
+            .presentationDetents(contentHeight > 0 ? [.height(contentHeight + 24), .large] : [.medium, .large])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(Theme.Radius.sheet)
             .presentationBackground {
@@ -28,6 +38,7 @@ private struct SheetBody<Content: View>: View {
                 .padding(.horizontal, 28)
                 .padding(.top, 14)
                 .padding(.bottom, 44)
+                .background(GeometryReader { Color.clear.preference(key: SessionSheetHeightKey.self, value: $0.size.height) })
         }
     }
 }
@@ -223,7 +234,7 @@ struct EditLineSheet: View {
                 .foregroundStyle(Theme.muted)
                 .padding(.top, 8)
 
-            HStack(spacing: 10) {
+            SessionFlexPair {
                 Button(action: onCancel) {
                     Text("Cancel")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
@@ -232,7 +243,6 @@ struct EditLineSheet: View {
                         .contentShape(Capsule())
                 }
                 .sessionPress()
-                .layoutPriority(1)
                 Button(action: save) {
                     Text("Save")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
@@ -240,7 +250,6 @@ struct EditLineSheet: View {
                         .background(Theme.sunset, in: Capsule())
                 }
                 .sessionPress()
-                .layoutPriority(1.4)
             }
             .padding(.top, 18)
         }
@@ -372,7 +381,7 @@ struct ReprocessSheet: View {
             .padding(.horizontal, 12)
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SessionStyle.outline, lineWidth: 0.5))
 
-            HStack(spacing: 10) {
+            SessionFlexPair {
                 Button(action: onCancel) {
                     Text("Cancel")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
@@ -381,7 +390,6 @@ struct ReprocessSheet: View {
                         .contentShape(Capsule())
                 }
                 .sessionPress()
-                .layoutPriority(1)
                 Button { onStart(language) } label: {
                     Text("Transcribe again")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
@@ -389,7 +397,6 @@ struct ReprocessSheet: View {
                         .background(Theme.sunset, in: Capsule())
                 }
                 .sessionPress()
-                .layoutPriority(1.4)
             }
             .padding(.top, 18)
         }

@@ -35,3 +35,42 @@ enum SessionDemoData {
     }
 }
 #endif
+
+import SwiftUI
+
+#if DEBUG
+/// Debug-only launch options for the Session screen: `-skjaldTab transcript|notes` and
+/// `-skjaldSessionSheet tag|reprocess|delete|rename` open that tab or sheet once the session has loaded.
+private struct SessionDebugState: ViewModifier {
+    @ObservedObject var model: SessionModel
+
+    private func value(_ flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: flag), args.indices.contains(i + 1) else { return nil }
+        return args[i + 1]
+    }
+
+    func body(content: Content) -> some View {
+        content.task {
+            guard value("-skjaldTab") != nil || value("-skjaldSessionSheet") != nil else { return }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if let t = value("-skjaldTab"), let tab = SessionTab(rawValue: t) { model.changeTab(tab) }
+            switch value("-skjaldSessionSheet") {
+            case "tag": model.tagOpen = true
+            case "reprocess": model.reprocessOpen = true
+            case "delete": model.deleteAsked = true
+            case "rename": model.renaming = true
+            default: break
+            }
+        }
+    }
+}
+
+extension View {
+    func sessionDebugState(_ model: SessionModel) -> some View { modifier(SessionDebugState(model: model)) }
+}
+#else
+extension View {
+    func sessionDebugState(_ model: SessionModel) -> some View { self }
+}
+#endif

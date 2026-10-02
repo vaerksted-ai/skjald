@@ -61,3 +61,12 @@ enum Formatting {
 func deviceWordNow() -> String {
     UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
 }
+
+extension Error {
+    /// The sentence to show a person for a failure. UniFFI's generated `SkjaldError.errorDescription` is the
+    /// debug reflection ("Skjald_Native.SkjaldError.Failed(message: ...)"), so the message inside is used instead.
+    var skjaldText: String {
+        if let e = self as? SkjaldError, case .Failed(let message) = e { return message }
+        return (self as? LocalizedError)?.errorDescription ?? String(describing: self)
+    }
+}
