@@ -111,12 +111,15 @@ final class HomeModel: ObservableObject {
 
     private func handle(_ event: CoreEvent) {
         switch event.name {
-        case "parakeet-model-download-progress":
+        // Whisper (`model-download-*`), Parakeet (`parakeet-model-download-*`) and the on-device outcome model
+        // (`builtin-ai-download-progress`) all report a percentage; Whisper's carries no status.
+        case "model-download-progress", "parakeet-model-download-progress", "builtin-ai-download-progress":
             guard let p = event.decode(DownloadPayload.self) else { return }
             let progress = p.progress ?? 0
-            if p.status == "completed" || p.status == "cancelled" || progress >= 100 { download = nil }
+            if p.status == "completed" || p.status == "cancelled" || p.status == "error" || progress >= 100 { download = nil }
             else { download = HomeModelDownload(percent: Int(max(0, min(99, progress.rounded())))) }
-        case "parakeet-model-download-complete", "parakeet-model-download-error":
+        case "model-download-complete", "model-download-error",
+             "parakeet-model-download-complete", "parakeet-model-download-error":
             download = nil
         case "calendar-changed":
             // Google or Outlook was connected or disconnected.

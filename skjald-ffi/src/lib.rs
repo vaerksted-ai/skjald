@@ -17,6 +17,7 @@ mod calendar;
 pub mod events;
 mod home;
 mod importing;
+mod lifecycle;
 mod onboarding;
 pub mod outcome;
 mod recording;

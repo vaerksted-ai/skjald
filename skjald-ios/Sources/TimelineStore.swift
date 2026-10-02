@@ -31,6 +31,10 @@ final class TimelineStore: ObservableObject {
         // Events from the core (names and payloads as in the Tauri app) fan out through CoreEvents.
         opened.setEventListener(listener: CoreEvents.shared)
         OutcomeActions.wire(core: opened)
+        // An erasure that blanked outcomes rewrites them (Settings > Privacy > Remove a person).
+        SettingsHooks.writeOutcome = { id in try await OutcomeActions.current.writeOutcome(id, nil) }
+        // Launch duties: retention, interrupted summaries, pending deliveries, Data Protection, the theme.
+        LifecycleDuties.shared.coreOpened(opened, dataRoot: databaseURL.deletingLastPathComponent())
         // On-device speech-to-text for import, "transcribe the rest" and "transcribe again": Whisper first, then
         // Parakeet over it when that is the saved choice (engines-onnx). One task, in this order, so Parakeet is not
         // overwritten by Whisper registering later.

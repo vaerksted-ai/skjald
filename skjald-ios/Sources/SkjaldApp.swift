@@ -19,6 +19,7 @@ struct SkjaldApp: App {
                 .debugLaunch()
                 .opensSentFiles()
                 .systemIntegration()
+                .lifecycleDuties()
                 .environmentObject(store)
                 .environmentObject(router)
                 .shareToastHost()
