@@ -3,6 +3,7 @@
 import React from 'react';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
+import { haptic } from '@/lib/haptics';
 
 export interface GlassTab<K extends string> {
   key: K;
@@ -35,7 +36,10 @@ export function GlassTabs<K extends string>({
       value={value}
       onValueChange={(next) => {
         const item = items.find((i) => i.key === next);
-        if (item) onValueChange(item.key);
+        if (item) {
+          haptic('selection');
+          onValueChange(item.key);
+        }
       }}
       className={phone ? 'min-w-0 flex-1' : undefined}
     >

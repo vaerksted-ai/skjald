@@ -238,6 +238,23 @@ impl SummaryProcessesRepository {
         Ok(update.rows_affected() == 1)
     }
 
+    /// The meetings whose attempt is PENDING and was started within `max_age`. Read before
+    /// `fail_interrupted_attempts` at startup, to write those outcomes again rather than leave
+    /// them for the person to retry. An older orphan is not worth a surprise model run.
+    pub async fn interrupted_recent_meeting_ids(
+        pool: &SqlitePool,
+        max_age: chrono::Duration,
+    ) -> Result<Vec<String>, sqlx::Error> {
+        let since = Utc::now() - max_age;
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT meeting_id FROM summary_processes WHERE LOWER(status) = 'pending' AND created_at >= ? ORDER BY created_at",
+        )
+        .bind(since)
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
     /// Fails every attempt still PENDING. Meant to run once at startup: nothing can be
     /// generating then, so a PENDING row is an orphan of a job that died with the app. Left as
     /// is, the UI polls that dead job for minutes on every open with nothing that can stop it.

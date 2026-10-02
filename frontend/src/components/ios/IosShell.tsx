@@ -7,6 +7,7 @@ import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateCon
 import { useMeetingReminderRecord } from '@/hooks/useMeetingReminderRecord';
 import { IosTopNav } from './IosTopNav';
 import { IosRecordBar } from './IosRecordBar';
+import { IosPageTransition } from './IosPageTransition';
 import { IosHomeProvider } from './home/IosHomeContext';
 import { IosHomeHeader } from './home/IosHomeHeader';
 import { invoke } from '@tauri-apps/api/core';
@@ -47,7 +48,10 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   useRecordingSessionBridge();
   // `/` hosts both Home and the live recording view; Home chrome only applies
   // while the timeline is showing (same condition as app/page.tsx).
-  const isHome = pathname === '/' && (status === RecordingStatus.IDLE || status === RecordingStatus.ERROR);
+  // Home's own layer stays mounted under pushed screens, so its header follows the recording
+  // state alone; `isHome` also says it is the screen in front.
+  const homeIdle = status === RecordingStatus.IDLE || status === RecordingStatus.ERROR;
+  const isHome = pathname === '/' && homeIdle;
 
   // Home's glass header overlays its list (which scrolls underneath the blur);
   // the list pads itself by the header's live height.
@@ -56,7 +60,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     const header = homeHeaderRef.current;
     const shell = shellRef.current;
-    if (!isHome || !header || !shell) return;
+    if (!homeIdle || !header || !shell) return;
     const apply = () => shell.style.setProperty('--ios-header-h', `${header.offsetHeight}px`);
     apply();
     const observer = new ResizeObserver(apply);
@@ -65,7 +69,7 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     // observation ignores padding, so the list would stay padded for a header ~47px short.
     observer.observe(header, { box: 'border-box' });
     return () => observer.disconnect();
-  }, [isHome]);
+  }, [homeIdle]);
 
   // env(safe-area-inset-*) is always 0 unless the viewport opts into the full screen,
   // which would otherwise put the nav bar under the notch and the record bar under the
@@ -82,6 +86,32 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
     if (!meta.content.includes('viewport-fit')) {
       meta.content = `${meta.content}, viewport-fit=cover`;
     }
+  }, []);
+
+  // WKWebView does not resize the layout viewport for the keyboard: it scrolls the whole
+  // document to reveal the focused field, which slid the nav bar under the status bar and
+  // left the safe-area gap above the keyboard. Follow the visual viewport instead: the shell
+  // is exactly the visible area, so bottom-anchored bars (Ask) sit on the keyboard and
+  // nothing scrolls.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const shell = shellRef.current;
+    if (!vv || !shell) return;
+    const update = () => {
+      const covered = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      const open = covered > 100;
+      shell.style.setProperty('--ios-vvh', open ? `${Math.round(vv.height)}px` : '100dvh');
+      shell.style.setProperty('--ios-vvtop', open ? `${Math.round(vv.offsetTop)}px` : '0px');
+      shell.style.setProperty('--ios-safe-bottom', open ? '0px' : 'env(safe-area-inset-bottom)');
+      if (open && (window.scrollY !== 0 || window.scrollX !== 0)) window.scrollTo(0, 0);
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
   }, []);
 
   // Meeting-reminder action buttons (Record/Ignore) - registered once. The listener always
@@ -157,27 +187,37 @@ function IosShellInner({ children }: { children: React.ReactNode }) {
   const showRecordBar = (isHome || (isRecording && !fullBleed));
 
   return (
-    <div ref={shellRef} className="ios-shell relative flex h-[100dvh] flex-col overflow-hidden bg-ground">
-      {isHome && <div aria-hidden className="ambient-glow" />}
-      {isHome ? (
-        <IosHomeHeader ref={homeHeaderRef} />
-      ) : fullBleed ? null : (
-        <IosTopNav />
-      )}
+    <div
+      ref={shellRef}
+      className="ios-shell relative flex flex-col overflow-hidden bg-page"
+      style={{ height: 'var(--ios-vvh, 100dvh)', transform: 'translateY(var(--ios-vvtop, 0px))' }}
+    >
+      {!isHome && !fullBleed && <IosTopNav />}
 
-      <main
-        className={`relative flex min-h-0 flex-1 flex-col overscroll-contain ${isHome || fullBleed ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
-        style={{
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        <IosPageTransition
+          pathname={pathname}
+          scrollable={!(isHome || fullBleed)}
+          // Home's glow and header ride inside Home's layer, so they slide with it.
+          homeChrome={
+            homeIdle ? (
+              <>
+                <div aria-hidden className="ambient-glow" />
+                <IosHomeHeader ref={homeHeaderRef} />
+              </>
+            ) : undefined
+          }
           // Home pads its own scroll area (under the header, above the pill).
-          paddingBottom:
+          paddingBottom={
             isHome || fullBleed
               ? undefined
               : showRecordBar
                 ? 'calc(env(safe-area-inset-bottom) + 96px)'
-                : 'env(safe-area-inset-bottom)',
-        }}
-      >
-        {children}
+                : 'env(safe-area-inset-bottom)'
+          }
+        >
+          {children}
+        </IosPageTransition>
       </main>
 
       {showRecordBar && <IosRecordBar />}

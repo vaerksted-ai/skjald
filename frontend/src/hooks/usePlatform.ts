@@ -112,25 +112,11 @@ export function isIOSPhoneNow(): boolean {
  * either "iPad" or, in the default desktop content mode, "Macintosh", and neither matches.
  */
 export function useIsIOSPhone(): boolean {
-  // Starts false so the statically exported HTML and the first client render agree;
-  // the effect corrects it on mount, one frame later.
-  const [isIOSPhone, setIsIOSPhone] = useState(false);
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined') return;
-
-    try {
-      if (window.localStorage.getItem(IOS_SHELL_OVERRIDE_KEY) === '1') {
-        setIsIOSPhone(true);
-        return;
-      }
-    } catch {
-      // Private mode / storage disabled - fall through to UA detection.
-    }
-
-    setIsIOSPhone(/iPhone|iPod/.test(navigator.userAgent));
-  }, []);
-
+  // Read on the first render. Starting at false and correcting in an effect mounted the
+  // desktop tree first on an iPhone, which fired every page's fetches twice and made each
+  // route mount twice. The webview is the only runtime, so the static HTML's "desktop"
+  // guess is discarded by React's hydration recovery rather than shown.
+  const [isIOSPhone] = useState(() => isIOSPhoneNow());
   return isIOSPhone;
 }
 

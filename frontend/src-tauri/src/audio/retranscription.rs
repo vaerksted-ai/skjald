@@ -2,7 +2,7 @@
 
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
-use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json, BatchEngine};
 use super::transcription::confidence::{score_key, ScoreMap};
 use super::constants::AUDIO_EXTENSIONS;
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
@@ -110,15 +110,16 @@ pub async fn start_retranscription<R: Runtime>(
 ) -> Result<RetranscriptionResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = RetranscriptionGuard::acquire().map_err(|e| anyhow!(e))?;
+    let _awake = crate::recording_session::KeepAwake::new(&app);
 
     // Reset cancellation flag
     RETRANSCRIPTION_CANCELLED.store(false, Ordering::SeqCst);
 
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
     let result = run_retranscription(app.clone(), meeting_id.clone(), meeting_folder_path, language, model, provider).await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    super::common::unload_engine_after_batch(batch_engine).await;
 
     // Guard will automatically clear flag on drop
     // No need for manual: RETRANSCRIPTION_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -223,7 +224,7 @@ async fn run_retranscription<R: Runtime>(
     }
 
     // Determine which provider to use (default to whisper)
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
 
     info!(
         "Starting retranscription for meeting {} with language {:?}, model {:?}, provider {:?}",
@@ -344,7 +345,7 @@ async fn run_retranscription<R: Runtime>(
         &speech_segments,
         language.clone(),
         model.as_deref(),
-        use_parakeet,
+        batch_engine,
     )
     .await?;
     let all_transcripts = transcribed.lines;
@@ -473,18 +474,23 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
     speech_segments: &[crate::audio::vad::SpeechSegment],
     language: Option<String>,
     model: Option<&str>,
-    use_parakeet: bool,
+    batch_engine: BatchEngine,
 ) -> Result<TranscribedSegments> {
     emit_progress(app, meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
+    let whisper_engine = if batch_engine == BatchEngine::Whisper {
         Some(get_or_init_whisper(app, model).await?)
     } else {
         None
     };
-    let parakeet_engine = if use_parakeet {
+    let parakeet_engine = if batch_engine == BatchEngine::Parakeet {
         Some(get_or_init_parakeet(app, model).await?)
+    } else {
+        None
+    };
+    let hviske_engine = if batch_engine == BatchEngine::Hviske {
+        Some(crate::hviske_engine::engine_for_batch(app, model).await?)
     } else {
         None
     };
@@ -549,7 +555,15 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, line_confidence) = if use_parakeet {
+        let (text, line_confidence) = if batch_engine == BatchEngine::Hviske {
+            // Danish only: the language argument cannot change that. No confidence scores.
+            let engine = hviske_engine.as_ref().unwrap();
+            let text = engine
+                .transcribe(segment.samples.clone(), "da")
+                .await
+                .map_err(|e| anyhow!("hviske transcription failed on segment {}: {}", i, e))?;
+            (text, None)
+        } else if batch_engine == BatchEngine::Parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             engine
                 .transcribe_audio_scored(segment.samples.clone())
