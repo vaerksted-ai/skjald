@@ -19,6 +19,7 @@ use ort::value::TensorRef;
 use realfft::RealFftPlanner;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Folder name under `<app data>/models/hviske/` and the id stored in the transcript config.
@@ -452,18 +453,37 @@ pub async fn hviske_status<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Resul
 // Shared engine
 // ---------------------------------------------------------------------------
 
+/// The loaded engine for a batch job (import, re-transcribe, transcribe the rest). `model` is the
+/// name the caller was given; anything that is not a hviske model (a Whisper name from the screen)
+/// means the default.
+pub async fn engine_for_batch<R: tauri::Runtime>(app: &tauri::AppHandle<R>, model: Option<&str>) -> Result<Arc<HviskeEngine>> {
+    let dir = models_dir(app).ok_or_else(|| anyhow!("No app data directory"))?;
+    let name = model.filter(|m| m.starts_with("hviske")).unwrap_or(DEFAULT_HVISKE_MODEL).to_string();
+    let engine = HviskeEngine::shared();
+    let loading = engine.clone();
+    tokio::task::spawn_blocking(move || loading.ensure_loaded(&dir, &name))
+        .await
+        .map_err(|e| anyhow!("hviske load task failed: {e}"))??;
+    Ok(engine)
+}
+
 /// The app-wide hviske engine: one loaded model, used from the transcription worker.
 pub struct HviskeEngine {
     model: Arc<Mutex<Option<HviskeModel>>>,
     name: Mutex<Option<String>>,
+    /// Bumped on every use; an idle-unload task gives up when it is no longer the latest.
+    uses: AtomicU64,
 }
+
+/// How long the model stays in memory after its last use. It holds ~700 MB, and loading takes a few seconds.
+const IDLE_UNLOAD: std::time::Duration = std::time::Duration::from_secs(120);
 
 static ENGINE: OnceLock<Arc<HviskeEngine>> = OnceLock::new();
 
 impl HviskeEngine {
     pub fn shared() -> Arc<HviskeEngine> {
         ENGINE
-            .get_or_init(|| Arc::new(HviskeEngine { model: Arc::new(Mutex::new(None)), name: Mutex::new(None) }))
+            .get_or_init(|| Arc::new(HviskeEngine { model: Arc::new(Mutex::new(None)), name: Mutex::new(None), uses: AtomicU64::new(0) }))
             .clone()
     }
 
@@ -477,6 +497,7 @@ impl HviskeEngine {
 
     /// Loads `name` from `<models_dir>/hviske/<name>` unless it is already loaded.
     pub fn ensure_loaded(&self, models_dir: &Path, name: &str) -> Result<()> {
+        self.touch();
         if self.is_model_loaded() && self.current_model().as_deref() == Some(name) {
             return Ok(());
         }
@@ -493,8 +514,40 @@ impl HviskeEngine {
         Ok(())
     }
 
+    /// Frees the model's memory. The next use loads it again.
+    pub fn unload(&self) {
+        let had = self.model.lock().unwrap_or_else(|p| p.into_inner()).take().is_some();
+        *self.name.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        if had {
+            trace_plain("unloaded");
+        }
+    }
+
+    /// Marks the engine as used and (re)arms the idle unload: after `IDLE_UNLOAD` with no further
+    /// use, and no recording running, the model is dropped. A recording that is quiet for longer
+    /// keeps it, because the next chunk would otherwise find nothing loaded.
+    fn touch(&self) {
+        let mine = self.uses.fetch_add(1, Ordering::SeqCst) + 1;
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let engine = Self::shared();
+        handle.spawn(async move {
+            loop {
+                tokio::time::sleep(IDLE_UNLOAD).await;
+                if engine.uses.load(Ordering::SeqCst) != mine {
+                    return; // used again since: a newer task owns the timer
+                }
+                if crate::audio::recording_commands::is_recording().await {
+                    continue;
+                }
+                engine.unload();
+                return;
+            }
+        });
+    }
+
     /// Transcribes on a blocking thread so the async worker is not stalled.
     pub async fn transcribe(&self, audio: Vec<f32>, language: &str) -> Result<String> {
+        self.touch();
         let model = self.model.clone();
         let language = language.to_string();
         tokio::task::spawn_blocking(move || {
