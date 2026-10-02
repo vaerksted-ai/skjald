@@ -42,7 +42,7 @@ private struct WatchHostModifier: ViewModifier {
                 connection.onConsentRequested = { WatchState.shared.openCard($0) }
                 connection.onConsentCancelled = { WatchState.shared.closeCard($0) }
                 connection.onOpenSession = { [weak router] id in router?.push(.session(id: id)) }
-                connection.onSessionImported = { [weak store] _ in await store?.load() }
+                connection.onSessionImported = { [weak store] _ in Task { await store?.load() } }
                 connection.start { [weak store] in
                     guard let store else { throw SkjaldError.Failed(message: "The app is closing") }
                     return try await store.coreHandle()
