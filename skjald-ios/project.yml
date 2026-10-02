@@ -67,3 +67,11 @@ targets:
             *) echo "unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
           esac
           "$SRCROOT/scripts/build-core.sh" "$PROFILE" "$SLICE"
+    postBuildScripts:
+      # Calendars (Google, Outlook): the OAuth client ids are per deployment and never in git. This writes
+      # them into the built Info.plist from frontend/src-tauri/ios-secrets.env (the file the Tauri iOS build
+      # reads) or the build's environment, before code signing. See the script's header.
+      - name: Write calendar client ids
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/write-calendar-client-ids.sh"

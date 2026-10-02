@@ -64,5 +64,23 @@
             </array>
         </dict>
     </array>
+    <!--
+      Calendars workstream: Microsoft Outlook sign-in comes back on skjald://oauth/microsoft (the redirect
+      URI added to the Azure app registration, the same one the Tauri app uses). ASWebAuthenticationSession
+      intercepts it itself, so this entry is not what makes sign-in work; it keeps the scheme registered
+      like the Tauri app does. Google's scheme is the reversed client id and per deployment, so it is not
+      listed (the session intercepts that one too).
+    -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>skjald.vaerksted.ai.oauth</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>skjald</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>

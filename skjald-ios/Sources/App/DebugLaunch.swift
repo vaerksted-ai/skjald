@@ -9,6 +9,7 @@ import SwiftUI
 /// - `-skjaldRoute <route>`   push a screen after launch:
 ///       session:<id> | processing:<id> | recording | settings | settings:<page> | import | ask | ask:<id>
 ///       sheet:share:<id> | sheet:import | sheet:onboarding | sheet:consent | sheet:paywall
+/// - `-skjaldCalendarSample`  show a Google and an Outlook account as connected, with sample events on Home
 /// - `-skjaldDelay <seconds>` wait before routing (default 1.0), for slower first loads
 extension View {
     func debugLaunch() -> some View {
@@ -38,6 +39,10 @@ private struct DebugLaunchModifier: ViewModifier {
     private func run() async {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-skjaldSeed") { await store.loadSampleSessions() }
+        if CalendarDebugSample.requested, (try? await store.sharedCore()) != nil {
+            try? CalendarDebugSample.seedConnections(databaseAt: store.databaseURL)
+            CoreEvents.shared.onEvent(name: "calendar-changed", payloadJson: "{}")
+        }
         guard let route = value(after: "-skjaldRoute") else { return }
         let delay = Double(value(after: "-skjaldDelay") ?? "") ?? 1.0
         try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
