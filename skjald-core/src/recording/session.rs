@@ -607,6 +607,8 @@ impl RecordingEngine {
             };
             let id = save_take(&self.pool, take).await?;
             let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
+            // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
+            crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);
             StopOutcome { meeting_id: Some(id), discarded: false, folder_path, duration }
         };
 

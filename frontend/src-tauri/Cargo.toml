@@ -70,7 +70,7 @@ sha2 = "0.10"
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
-skjald-core = { path = "../../skjald-core" }
+skjald-core = { path = "../../skjald-core", features = ["parakeet", "diarization"] }
 anyhow = "1.0"
 once_cell = "1.17.1"
 uuid = { version = "1.0", features = ["v4", "serde"] }

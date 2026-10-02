@@ -127,6 +127,8 @@ where
 #[cfg(target_os = "windows")]
 fn record_onnx_runtime_failure(error: String) {
     log::error!("{error}");
+    // The Parakeet model (now in skjald-core) checks the core's copy before it loads.
+    skjald_core::engines::record_onnx_runtime_failure(error.clone());
     let _ = ONNX_RUNTIME_INIT_ERROR.set(error);
 }
 
