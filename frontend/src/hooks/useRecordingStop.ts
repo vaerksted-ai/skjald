@@ -15,7 +15,10 @@ import { createSingleFlight } from '@/lib/singleFlight';
 import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
+  detectTranscriptSummaryLanguage,
+  readPinnedSummaryLanguageDefault,
 } from '@/lib/summary-language-preferences';
+import { resolveTakeSummaryLanguage } from '@/lib/takeLanguage';
 import { closeInterruption } from '@/components/ios/recording/useRecordingSessionBridge';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
@@ -301,6 +304,18 @@ export function useRecordingStop(
           last_transcript: freshTranscripts.length > 0 ? freshTranscripts[freshTranscripts.length - 1].text.substring(0, 30) + '...' : 'none',
         });
 
+        // The outcome language travels with the take (a cloud run needs it before any webview step).
+        let takeSummaryLanguage: string | null = null;
+        try {
+          takeSummaryLanguage = await resolveTakeSummaryLanguage({
+            pinned: readPinnedSummaryLanguageDefault(),
+            transcriptTexts: freshTranscripts.map((t) => t.text),
+            detect: async (texts) => (await detectTranscriptSummaryLanguage(texts)).language,
+          });
+        } catch (error) {
+          console.warn('Could not resolve the summary language for the take; the model follows the transcript:', error);
+        }
+
         try {
           const responseData = await storageService.saveMeeting(
             savedMeetingName || meetingTitle || 'New Meeting',  // PREFER savedMeetingName (backend source)
@@ -308,7 +323,8 @@ export function useRecordingStop(
             folderPath,
             savedPlatform,
             savedStartedAt,
-            savedEndedAt
+            savedEndedAt,
+            takeSummaryLanguage
           );
 
           const meetingId = responseData.meeting_id;

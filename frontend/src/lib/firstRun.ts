@@ -43,7 +43,7 @@ export function firstRunDeviceWord(device: DeviceKind): string {
 }
 
 /** The screens of the first step: what Skjald is, the microphone, then the reminders. */
-export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications' | 'watch';
+export type WelcomeStage = 'intro' | 'microphone' | 'callAudio' | 'calendar' | 'notifications' | 'watch';
 
 /**
  * The progress bar on top (README v5.1: Intro, Microphone, Calendar, Notifications, Apple Watch,
@@ -53,15 +53,24 @@ export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications'
  */
 export const WELCOME_STAGES: readonly WelcomeStage[] = ['intro', 'microphone', 'calendar', 'notifications'];
 
-export function welcomeStages(watchPaired: boolean): readonly WelcomeStage[] {
-  return watchPaired ? [...WELCOME_STAGES, 'watch'] : WELCOME_STAGES;
+/**
+ * Devices that can record a call (the Mac) get one more screen, right after the microphone: the
+ * System Audio Recording permission. Without it a call is recorded as silence, so it is better asked
+ * here than discovered on the first Record.
+ */
+export function welcomeStages(watchPaired: boolean, hearsCalls = false): readonly WelcomeStage[] {
+  const base: WelcomeStage[] = hearsCalls
+    ? ['intro', 'microphone', 'callAudio', 'calendar', 'notifications']
+    : [...WELCOME_STAGES];
+  return watchPaired ? [...base, 'watch'] : base;
 }
 
 export function welcomeProgress(
   stage: WelcomeStage,
   watchPaired = false,
+  hearsCalls = false,
 ): { step: number; of: number; label: string } {
-  const stages = welcomeStages(watchPaired);
+  const stages = welcomeStages(watchPaired, hearsCalls);
   const of = stages.length;
   const step = stages.indexOf(stage) + 1;
   return { step, of, label: `Step ${step} of ${of}` };
@@ -81,6 +90,8 @@ export interface WelcomeCopy {
   next: string;
   /** The second screen. */
   microphone: { title: string; body: string; points: readonly WelcomePoint[]; allow: string };
+  /** The Mac only: the permission to hear the other side of a call. */
+  callAudio: { title: string; body: string; points: readonly WelcomePoint[]; allow: string } | null;
   /** Use the device's own calendars (iOS only), connect Google or Outlook Calendar, or not now. */
   calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string; apple: string };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
@@ -118,6 +129,16 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
         { n: '03', text: 'You can revoke it in Settings' },
       ],
       allow: 'Allow microphone',
+    },
+    callAudio: device !== 'mac' ? null : {
+      title: 'Hear the other side of calls.',
+      body: `To record a call, macOS asks you to allow system audio. Skjald only listens while you record, and the audio stays on this ${word} unless you choose Skjald Cloud.`,
+      points: [
+        { n: '01', text: 'System audio, only while recording' },
+        { n: '02', text: 'Needed for calls, not for the room' },
+        { n: '03', text: 'You can change it in System Settings' },
+      ],
+      allow: 'Allow system audio',
     },
     calendar: {
       title: 'See today\u2019s meetings.',

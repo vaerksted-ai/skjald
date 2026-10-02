@@ -147,6 +147,116 @@ offered under "Copy to Skjald" / "Open in" (not in the share sheet's top row). D
 9. The import sheet's footer line ("Or share any audio file...") shows on iPhone, iPad and Mac.
 10. Free Personal Team: confirm nothing here needed an App Group or a capability (it should not).
 
+## Skjald Cloud upload (iPhone, background URLSession)
+
+What is being tested: in Cloud mode the phone records only, then uploads the audio through a native
+background `URLSession` (`CloudUploader.swift` in `tauri-plugin-recording-session`, glue
+`src/cloud_upload_ios.rs`). The system keeps sending with the phone locked or the app suspended and
+relaunches the app when the answer arrives. **None of this has run on a device yet.**
+
+Setup: the service must be reachable from the phone (a public URL, or your Mac's LAN address with
+the service listening on 0.0.0.0; plain http needs an ATS exception, prefer https). In Settings >
+Skjald Cloud enter the URL and token, choose Process on: Cloud (needs `ENABLE_SKJALD_CLOUD` and
+`BACKEND_AVAILABLE`). Use `NEXT_PUBLIC_SKJALD_CLOUD=1`. Watch the service log (`job_received`).
+
+Free Personal Team: a background `URLSession` needs **no capability and no Background Modes entitlement**
+(not `fetch`, not `processing`), so it signs on a free team. What a free team cannot do here is
+change nothing; the 7-day profile expiry applies as usual.
+
+1. Baseline, foreground: record 2 min, Stop. Processing shows an upload percentage that rises, then
+   "writing". The service log shows one upload, `Content-Length` set. Pass: outcome appears.
+2. **Lock during upload** (the main test): record ~2 min of speech (a longer take, 10 min, gives more
+   time), Stop, and as soon as the progress shows, press the side button. Wait until the service log
+   shows the job received (watch the Mac, not the phone). Unlock: the app must show the job as already
+   running or finished, not "upload failed", and must not upload again (the service log must show exactly
+   one `POST /v1/jobs`). Pass: one job, outcome arrives.
+3. **Home button / other app**: as 2 but switch to Safari for the duration. Same pass.
+4. **Crash or jetsam kill mid-upload** (not a force quit): hard to trigger; from Xcode, Stop the debug
+   session while uploading, then launch the app from the icon. Pass: the transfer continued without the
+   app; on launch `cloud_upload_ios::pending()` lists it and `take_finished` yields the job id.
+5. **Swipe-up force quit mid-upload**: iOS cancels background transfers when the person force quits
+   (documented Apple behaviour, expected here). Relaunch: the record must be `failed` with
+   `retryable`, and the take must restart the upload from the start (service log: a second
+   `POST /v1/jobs`, the first never completed so no duplicate job). Pass: outcome arrives after the
+   restart and the audio is not lost.
+6. **Airplane mode**: start an upload, enable Airplane mode for 1 minute, then disable it. Pass: the
+   progress stalls, resumes by itself, and finishes; no error shown. (Background sessions wait for
+   connectivity for up to 24 h, `timeoutIntervalForResource`.) Also enable it *before* tapping Stop: the
+   upload must wait and start by itself when the network returns.
+7. **Wi-Fi to cellular**: start on Wi-Fi, walk out of range (or turn Wi-Fi off) mid-upload. Pass: it
+   continues on cellular (`allowsCellularAccess` is on) or fails over; check the data use is acceptable
+   (an hour of AAC at 32 kbps is about 15 MB). Settings > Cellular > Skjald: Cellular Data on.
+8. **Low Power Mode** on during the upload: it should still finish (the session is not discretionary).
+9. **Relaunch by the system**: lock the phone, upload a 20+ min take; when the transfer completes iOS may
+   relaunch the app in the background. Unlock and check: Xcode console shows
+   `[skjald-cloud-upload] handleEventsForBackgroundURLSession hook added: true` at launch and no
+   "no AppDelegate class" line. If that line is missing, the hook was not installed (tao class not yet
+   declared when the plugin set up); transfers still work, only the system's snapshot of the app is
+   refreshed less eagerly.
+10. Token rejected: sign the install out on the service (or change the token), upload: the Processing
+    screen must say not signed in, not "upload failed" with HTTP codes.
+11. Files: after a finished or cancelled upload `Application Support/cloud-uploads/` (Xcode > Devices >
+    Download Container) holds no `*.body` file; `state.json` has no entry for a taken upload and never
+    contains the token (`grep -c Bearer`, expect 0).
+
+A pass: steps 2, 3, 5, 6 with exactly one finished job per recording and no leftover body file. Known
+limits: a force quit restarts the upload; the job keeps running on the service while the app is
+suspended, but the app only polls for it (and posts the outcome-ready notification) while it runs or
+after the person opens it. Section 11 adds a BGAppRefresh job (`skjald.vaerksted.ai.cloudpoll`) and a push path.
+
+## 11. Skjald Cloud account layer (iPhone): Sign in with Apple, push, locked-phone notification
+
+Needs a **paid Apple Developer Program team**. A free Personal Team cannot provision Sign in with Apple
+or Push Notifications; the default build deliberately does not ask for them, so email sign-in works
+there and these three features are simply off (Sign in with Apple answers "Sign in with Apple is not
+available in this build", push registration is skipped, the app launches normally).
+
+**Enable them (owner, once, then per generate):**
+1. developer.apple.com > Identifiers > `skjald.vaerksted.ai`: tick **Sign in with Apple** (Enable as a
+   primary App ID) and **Push Notifications**. Create an APNs auth key (.p8) and give the service
+   `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC=skjald.vaerksted.ai`.
+2. Generate the project with the paid entitlements (LOCAL MODIFICATION 12):
+   `cd frontend/src-tauri/gen/apple && SKJALD_PAID_TEAM=1 APPLE_DEVELOPMENT_TEAM=XXXXXXXXXX xcodegen generate`.
+   Without `SKJALD_PAID_TEAM` the app target uses the empty `skjald_iOS.entitlements`. Check:
+   `grep CODE_SIGN_ENTITLEMENTS skjald.xcodeproj/project.pbxproj` shows `skjald_iOS.paid.entitlements`
+   (applesignin + `aps-environment: development`; Xcode's App Store export re-signs it `production`).
+3. Build and install as usual (`APPLE_DEVELOPMENT_TEAM` set). Xcode may also show the capabilities under
+   Signing & Capabilities; they come from the file, nothing to tick by hand.
+   Go back to a free team: run `xcodegen generate` again without `SKJALD_PAID_TEAM`.
+
+**Sign in with Apple**
+1. Settings > Skjald Cloud > Sign in with Apple. The system sheet asks for the email only. Expect: signed in,
+   status shows the account. Cancel the sheet instead: expect "Sign in was cancelled", no error banner.
+2. Free-team build: the button answers "Sign in with Apple is not available in this build"; email sign-in works.
+3. Sign in on a second device with the same Apple ID: same account, same trial/plan.
+
+**Purchase bound to the account**
+4. Signed in, buy the plan (Xcode StoreKit config or sandbox). The signed transaction's payload has
+   `appAccountToken` equal to `account.appAccountToken` from `GET /v1/me`; the service accepts it at
+   `PUT /v1/entitlements/apple`. Signed out (no token) the purchase still opens; a malformed token is
+   refused before the payment sheet ("The account token is not a valid UUID").
+
+**Push**
+5. After sign-in the app registers the device token (`PUT /v1/devices/push`; service log or table shows
+   `development` for an Xcode build, `production` for TestFlight). Log lines: `[skjald-cloud-push] added
+   application:didRegisterForRemoteNotificationsWithDeviceToken:` at launch (Console.app).
+6. Submit a cloud job, lock the phone. When it is done: ONE banner "Your meeting is ready" (the service's
+   alert), no meeting text. Open the app: the outcome is already fetched (`cloud-push-received` reached the
+   core). Allow Notifications first (the app asks at onboarding); with them off there is no banner but the
+   silent push still wakes the app.
+7. Force-quit the app and repeat: a silent push does not launch a force-quit app (iOS rule); open it and the
+   result is fetched by the normal resume.
+
+**Locked-phone completion without a push** (no APNs key, Low Power Mode off, Background App Refresh on)
+8. Submit a job, lock the phone, leave it. iOS runs `skjald.vaerksted.ai.cloudpoll` when it chooses (minutes
+   to hours, no earlier than ~15 min). Expect ONE local notification "Your meeting is ready" per finished
+   job, never repeated. To force a run, pause in Xcode's debugger and:
+   `e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.cloudpoll"]`.
+9. The session token is in the Keychain only: `UserDefaults` keys `skjald.cloud.poll.*` hold the base URL,
+   the client header, job ids and notified ids, never the token. Sign out: the Keychain item is deleted.
+
+**Not verified at the time of writing (no device, no paid team):** every step above.
+
 ## Where to look when something fails
 
 - Rust logs on iOS do not reach the console: use `xcrun devicectl device process launch --console …`, or Console.app filtered to the device.

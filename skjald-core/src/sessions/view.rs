@@ -8,7 +8,7 @@ use crate::database::repositories::summary::SummaryProcessesRepository;
 use crate::database::repositories::transcript_confidence;
 use crate::database::repositories::transcript_edit::{apply_edits, TranscriptEditsRepository};
 use crate::database::repositories::webhook::WebhooksRepository;
-use crate::timeline::load_timeline;
+use crate::timeline::load_timeline_for;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
@@ -106,11 +106,11 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .ok_or_else(|| "Session not found".to_string())?;
-    let timeline = load_timeline(pool)
+    let timeline = load_timeline_for(pool, Some(meeting_id))
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .into_iter()
-        .find(|s| s.id == meeting_id)
+        .next()
         .ok_or_else(|| "Session not found".to_string())?;
 
     // Outcome.

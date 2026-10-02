@@ -4,7 +4,7 @@
  * and "Earlier" are folded until the person opens them. Pure, so it can be reasoned
  * about and checked without React.
  */
-import { format, isSameDay, startOfDay, subDays } from 'date-fns';
+import { format, isSameDay, startOfDay, subDays, addDays } from 'date-fns';
 import type { EventSource } from './reminderRecordTarget';
 
 export type SessionStatus = 'sent' | 'watch' | 'imported' | 'partial' | 'writing' | 'new';
@@ -65,6 +65,9 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
 
 /** An upcoming row gets the Record pill when the event starts within this. */
 export const SOON_MS = 15 * 60 * 1000;
+
+/** How many meetings from later days "Coming up" lists. */
+export const COMING_UP_LIMIT = 4;
 
 /** How many month groups sit below Last week before the rest is "Earlier". */
 const MONTH_GROUPS = 3;
@@ -136,6 +139,13 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
     .filter((e) => e.start > now && isSameDay(e.start, now))
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 
+  // Meetings on later days, so Home is not blank on an evening with nothing left today. The next few
+  // only, under their own heading right after Today.
+  const comingUp = upcoming
+    .filter((e) => e.start >= addDays(today, 1))
+    .sort((a, b) => a.start.getTime() - b.start.getTime())
+    .slice(0, COMING_UP_LIMIT);
+
   const layout: { key: string; label: string; foldable: boolean }[] = [
     { key: 'today', label: 'Today', foldable: false },
     { key: 'yesterday', label: 'Yesterday', foldable: false },
@@ -145,11 +155,27 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
   ];
 
   const items: TimelineItem[] = [];
+  const pushComingUp = () => {
+    if (!comingUp.length) return;
+    items.push({ kind: 'group', key: 'comingup', label: 'Coming up', count: null, foldable: false, folded: false });
+    for (const event of comingUp) {
+      items.push({
+        kind: 'upcoming',
+        key: `up-${event.key}`,
+        event,
+        time: format(event.start, 'EEE HH:mm'),
+        soon: false,
+      });
+    }
+  };
   for (const { key, label, foldable } of layout) {
     const list = buckets.get(key) ?? [];
     const isToday = key === 'today';
     // Today is also where the upcoming events live; the rest are omitted when empty.
-    if (!list.length && !(isToday && upcomingToday.length)) continue;
+    if (!list.length && !(isToday && upcomingToday.length)) {
+      if (isToday) pushComingUp();
+      continue;
+    }
     const folded = foldable && !unfolded.includes(key);
     items.push({ kind: 'group', key, label, count: isToday ? null : list.length, foldable, folded });
     if (isToday) {
@@ -174,6 +200,7 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
         fromWatch: s.status === 'watch',
       });
     }
+    if (isToday) pushComingUp();
   }
   return items;
 }

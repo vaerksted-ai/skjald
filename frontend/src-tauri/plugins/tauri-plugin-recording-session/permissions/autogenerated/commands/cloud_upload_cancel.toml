@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-cloud-upload-cancel"
+description = "Enables the cloud_upload_cancel command without any pre-configured scope."
+commands.allow = ["cloud_upload_cancel"]
+
+[[permission]]
+identifier = "deny-cloud-upload-cancel"
+description = "Denies the cloud_upload_cancel command without any pre-configured scope."
+commands.deny = ["cloud_upload_cancel"]

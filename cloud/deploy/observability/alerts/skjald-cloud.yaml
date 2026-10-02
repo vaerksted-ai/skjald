@@ -1,0 +1,429 @@
+# Grafana alert rules for Skjald Cloud (Grafana unified alerting, file-provisioning format).
+# Adapted from Maskin's observability/coolify-host/alerts/*.yaml and held to the same rules
+# (see Maskin's .claude/rules/known-pitfalls.md, "A Grafana Alert Rule That Imports Cleanly and Then Says Nothing Useful"):
+#   * annotations use $values.<refId>.Value, never the bare dollar-value (in Grafana it is a string);
+#   * metric-derived rules say noDataState OK (they clear when the series is empty) and the target-down rule
+#     skjald-cloud-unreachable owns NoData, so a missing series does not page ten times at once;
+#   * promtool cannot read this schema: deploy/observability/validate-alerts.py extracts every expr and checks it.
+# Every skjald_* series named here is asserted to exist in the service's real /metrics output by
+# test/ops.test.ts ("alert rules only select series the service exposes"). Rename a metric and that test fails
+# instead of an alert silently matching nothing.
+#
+# Import: Grafana Cloud cannot read these from disk. Substitute the placeholders (envsubst) and POST the result to
+#   /api/v1/provisioning/alert-rules, or paste it into Alerting > Alert rules > Import. Details in cloud/docs/DEPLOY.md.
+# Placeholders to substitute:
+#   ${PROM_DATASOURCE_UID}        the UID of your Grafana Cloud Prometheus data source (Connections > Data sources)
+#   ${CONTACT_POINT}              the name of the contact point that should receive these
+#   ${SKJALD_PROM_JOB_LABEL}      the job label Alloy gives the app's metrics, default skjald-cloud
+#   ${COLLECTOR_PROM_JOB_LABEL}   the job label Alloy gives its own metrics, default integrations/alloy
+#
+# severity=page is for things that break the product now; severity=warning can wait for working hours.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: skjald-cloud
+    folder: Skjald
+    interval: 1m
+    rules:
+      - uid: skjald-cloud-queue-stuck
+        title: "Skjald Cloud: a job has waited too long"
+        condition: alert
+        data:
+          - refId: age
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: age
+              expr: >-
+                max by (instance) (skjald_oldest_queued_age_seconds{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: age
+              conditions:
+                - evaluator: { type: gt, params: [1200] }
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: the oldest queued job has waited {{ humanizeDuration $values.age.Value }}.
+          description: >-
+            A job has been queued for more than 20 minutes. Either the worker is busy with one very long recording (MAX_AUDIO_SECONDS allows 4 hours and one process runs one job at a time), or the worker is not running.
+
+            Look at the log: {service_name="skjald-api"} | json | evt=~"job_.*|claim_failed". If jobs are finishing, the queue is just long: scale by running a second instance (FOR UPDATE SKIP LOCKED shares the table). If nothing is logged, see the Worker stalled rule and the runbook.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-worker-stalled
+        title: "Skjald Cloud: the worker loop has stopped"
+        condition: alert
+        data:
+          - refId: stale
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: stale
+              expr: >-
+                (time() - max by (instance) (skjald_worker_last_poll_timestamp_seconds{job="${SKJALD_PROM_JOB_LABEL}"})) and on (instance) (max by (instance) (skjald_jobs_in_flight{job="${SKJALD_PROM_JOB_LABEL}"}) == 0)
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: stale
+              conditions:
+                - evaluator: { type: gt, params: [300] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: page
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: the worker has not polled for {{ humanizeDuration $values.stale.Value }} and is running no job.
+          description: >-
+            The process answers (this rule has data) but its worker loop is neither polling nor running a job. Uploads are accepted and will never be transcribed.
+
+            Restart the skjald-api container from Coolify (a restart requeues any job whose audio is on disk). Then read the log around the last job_* line to see what the loop died on.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-failure-rate
+        title: "Skjald Cloud: many jobs are failing"
+        condition: alert
+        data:
+          - refId: ratio
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: ratio
+              expr: >-
+                (sum by (instance) (increase(skjald_jobs_total{job="${SKJALD_PROM_JOB_LABEL}",status="failed"}[1h])) / sum by (instance) (increase(skjald_jobs_total{job="${SKJALD_PROM_JOB_LABEL}"}[1h]))) and on (instance) (sum by (instance) (increase(skjald_jobs_total{job="${SKJALD_PROM_JOB_LABEL}"}[1h])) >= 5)
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: ratio
+              conditions:
+                - evaluator: { type: gt, params: [0.2] }
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: {{ humanizePercentage $values.ratio.Value }} of jobs in the last hour failed.
+          description: >-
+            More than 20% of the last hour's jobs failed (only evaluated with at least 5 jobs, so one bad upload does not page).
+
+            Find the reasons: {service_name="skjald-api"} | json | evt="job_failed" (the error field has the first 500 characters). Common causes: the OpenRouter key out of credit (see the upstream rule), a model name that no longer exists, ffmpeg unable to read a codec, a full disk.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-cost-80
+        title: "Skjald Cloud: daily spend near the limit"
+        condition: alert
+        data:
+          - refId: spend
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: spend
+              expr: >-
+                max by (instance) (skjald_cost_usd_today{job="${SKJALD_PROM_JOB_LABEL}"}) / max by (instance) (skjald_daily_cost_limit_usd{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: spend
+              conditions:
+                - evaluator: { type: gt, params: [0.8] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: today's upstream spend has used {{ humanizePercentage $values.spend.Value }} of DAILY_COST_LIMIT_USD.
+          description: >-
+            The service stops accepting new jobs for the rest of the UTC day once spend reaches DAILY_COST_LIMIT_USD (new submissions get 503 with Retry-After until midnight UTC). People then see "try again later" in the app.
+
+            Decide: is this real growth (raise DAILY_COST_LIMIT_USD in Coolify and redeploy) or abuse (look at jobs per install; revoke or rate-limit)? Check the OpenRouter dashboard for the same day: skjald_cost_usd_today comes from the service's own accounting, not from OpenRouter's.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#cost-alarm
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-cost-limit
+        title: "Skjald Cloud: daily spend limit reached"
+        condition: alert
+        data:
+          - refId: spend
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: spend
+              expr: >-
+                max by (instance) (skjald_cost_usd_today{job="${SKJALD_PROM_JOB_LABEL}"}) / max by (instance) (skjald_daily_cost_limit_usd{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: spend
+              conditions:
+                - evaluator: { type: gt, params: [1.0] }
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: page
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: today's upstream spend has hit {{ humanizePercentage $values.spend.Value }} of DAILY_COST_LIMIT_USD.
+          description: >-
+            The service stops accepting new jobs for the rest of the UTC day once spend reaches DAILY_COST_LIMIT_USD (new submissions get 503 with Retry-After until midnight UTC). People then see "try again later" in the app.
+
+            Decide: is this real growth (raise DAILY_COST_LIMIT_USD in Coolify and redeploy) or abuse (look at jobs per install; revoke or rate-limit)? Check the OpenRouter dashboard for the same day: skjald_cost_usd_today comes from the service's own accounting, not from OpenRouter's.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#cost-alarm
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-upstream-errors
+        title: "Skjald Cloud: the transcription or outcome upstream is failing"
+        condition: alert
+        data:
+          - refId: errs
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: errs
+              expr: >-
+                (sum by (instance, upstream) (rate(skjald_upstream_requests_total{job="${SKJALD_PROM_JOB_LABEL}",status=~"5..|429|timeout|network_error"}[10m])) / sum by (instance, upstream) (rate(skjald_upstream_requests_total{job="${SKJALD_PROM_JOB_LABEL}"}[10m]))) and on (instance, upstream) (sum by (instance, upstream) (increase(skjald_upstream_requests_total{job="${SKJALD_PROM_JOB_LABEL}"}[10m])) >= 5)
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: errs
+              conditions:
+                - evaluator: { type: gt, params: [0.25] }
+        for: 10m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: {{ humanizePercentage $values.errs.Value }} of requests to {{ $labels.upstream }} failed (5xx, 429, timeout) over 10 minutes.
+          description: >-
+            The upstream (openrouter.ai, or a self-hosted route) is erroring. The service retries 429 and 5xx twice, so people see slow or failed jobs, not an immediate error. If a language route is down the service falls back to the default model chunk by chunk (route_fallback in the log); that costs more but loses nothing.
+
+            Check status.openrouter.ai first. If it is green, check the model name in TRANSCRIBE_MODEL / OUTCOME_MODEL.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-upstream-auth
+        title: "Skjald Cloud: the upstream rejects our key or credit"
+        condition: alert
+        data:
+          - refId: auth
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: auth
+              expr: >-
+                sum by (instance, upstream) (increase(skjald_upstream_requests_total{job="${SKJALD_PROM_JOB_LABEL}",status=~"401|402|403"}[10m]))
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: auth
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+        for: 0m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: page
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: {{ $labels.upstream }} answered 401/402/403 to our requests: the key is invalid, revoked, or out of credit.
+          description: >-
+            Every job will fail until this is fixed. 402 is out of credit: top up on OpenRouter. 401/403 is a bad or revoked key: rotate it (runbook, "Rotate the OpenRouter key"). This is not retried, so it shows at once.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#rotate-the-openrouter-key
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-disk-low
+        title: "Skjald Cloud: /data headroom low"
+        condition: alert
+        data:
+          - refId: headroom
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: headroom
+              expr: >-
+                min by (instance) (skjald_data_dir_free_bytes{job="${SKJALD_PROM_JOB_LABEL}"}) / min by (instance) (skjald_data_dir_total_bytes{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: headroom
+              conditions:
+                - evaluator: { type: lt, params: [0.2] }
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: the filesystem holding /data has {{ humanizePercentage $values.headroom.Value }} free.
+          description: >-
+            Uploads wait in /data until transcription ends, up to MAX_UPLOAD_BYTES (500 MB) each. When the disk is full, uploads fail with 500 "Upload failed" and ffmpeg fails mid-job.
+
+            /data usually shares a filesystem with Docker itself, so the space may not be the service's doing. Check `docker system df` first: Coolify keeps old images after every deploy, and `docker image prune -a` reclaims them. Do not delete anything under the pgdata volume by hand.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-disk-critical
+        title: "Skjald Cloud: /data nearly full"
+        condition: alert
+        data:
+          - refId: headroom
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: headroom
+              expr: >-
+                min by (instance) (skjald_data_dir_free_bytes{job="${SKJALD_PROM_JOB_LABEL}"}) / min by (instance) (skjald_data_dir_total_bytes{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: headroom
+              conditions:
+                - evaluator: { type: lt, params: [0.1] }
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: page
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: the filesystem holding /data has {{ humanizePercentage $values.headroom.Value }} free.
+          description: >-
+            Uploads wait in /data until transcription ends, up to MAX_UPLOAD_BYTES (500 MB) each. When the disk is full, uploads fail with 500 "Upload failed" and ffmpeg fails mid-job.
+
+            /data usually shares a filesystem with Docker itself, so the space may not be the service's doing. Check `docker system df` first: Coolify keeps old images after every deploy, and `docker image prune -a` reclaims them. Do not delete anything under the pgdata volume by hand.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-unreachable
+        title: "Skjald Cloud: metrics are not being scraped"
+        condition: alert
+        data:
+          - refId: reachable
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: reachable
+              expr: >-
+                max by (instance) (up{job="${SKJALD_PROM_JOB_LABEL}"})
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: reachable
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        for: 10m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: page
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: the Skjald Cloud /metrics target is down. Every other Skjald Cloud alert is blind while this fires.
+          description: >-
+            Either the skjald-api container is down or restarting, or Alloy cannot reach 127.0.0.1:9464. Check in this order: `docker ps -a --filter label=com.docker.compose.service=skjald-api`; `curl -s 127.0.0.1:9464/metrics | head` on the host; `curl -s https://<domain>/ready`. If the container runs but the port is empty, METRICS_PORT may be 0 or the compose `ports:` entry was dropped by Coolify.
+
+            This rule (and the log dead-man rule) uses noDataState NoData: a target that was never scraped has no series at all.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}
+
+      - uid: skjald-cloud-logs-not-shipping
+        title: "Skjald Cloud host is not shipping logs"
+        condition: alert
+        data:
+          - refId: sent
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: ${PROM_DATASOURCE_UID}
+            model:
+              refId: sent
+              expr: >-
+                sum by (instance) (increase(loki_write_sent_bytes_total{job="${COLLECTOR_PROM_JOB_LABEL}"}[30m]))
+              instant: true
+          - refId: alert
+            datasourceUid: __expr__
+            model:
+              refId: alert
+              type: threshold
+              expression: sent
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+        for: 15m
+        noDataState: NoData
+        execErrState: Error
+        labels:
+          severity: warning
+          service: skjald-cloud
+        annotations:
+          summary: >-
+            {{ $labels.instance }}: no logs delivered to Loki in 30 minutes. Log queries for this host are blind.
+          description: >-
+            Metrics still arrive, so the host and Alloy are up; log delivery specifically has stopped. Check `journalctl -u alloy -n 200` for 401/429 (a 401 is almost always the Loki and Prometheus usernames crossed), then `systemctl show alloy -p EnvironmentFiles` (empty means LOKI_URL is "" and Alloy ships to nowhere), then `sudo -u alloy docker ps` (the alloy user must be in the docker group). Alloy's own endpoint on localhost:12345/metrics shows loki_write_dropped_bytes_total climbing if Loki rejects.
+          runbook_url: https://github.com/vaerksted-ai/skjald/blob/main/cloud/docs/DEPLOY.md#alerts-and-what-to-do
+        notification_settings:
+          receiver: ${CONTACT_POINT}

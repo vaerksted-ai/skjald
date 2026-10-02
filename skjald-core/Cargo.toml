@@ -55,9 +55,11 @@ sha2 = "0.10"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 once_cell = "1.17.1"
 # Model downloads (onboarding/): the same stack the Tauri crate uses.
-reqwest = { version = "0.11", features = ["json", "stream"] }
+reqwest = { version = "0.11", features = ["json", "stream", "multipart"] }
 futures-util = "0.3"
-tokio-util = "0.7"
+# Skjald Cloud client (cloud/): the CloudProcessor / UploadTransport / SessionGuard traits.
+async-trait = "0.1"
+tokio-util = { version = "0.7", features = ["io"] }
 dirs = "5.0.1"
 # The LLM layer (llm/): provider HTTP clients and prompt text helpers.
 regex = "1.11.0"
@@ -65,6 +67,10 @@ whatlang = "0.16.4"
 # Whisper inference (feature "whisper") and the 16 kHz conversion it needs (always: pure Rust).
 whisper-rs = { version = "0.13.2", features = ["raw-api"], optional = true }
 rubato = "0.15.0"
+
+[dev-dependencies]
+# Multipart extractor for the Skjald Cloud client tests (cloud/client.rs): a mock service.
+axum = { version = "0.7", features = ["multipart"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

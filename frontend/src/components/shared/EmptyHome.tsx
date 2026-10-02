@@ -26,7 +26,7 @@ export function EmptyHome({
           {EMPTY_HOME.title}
         </h2>
         <p
-          className={`mt-3 font-serif leading-[1.5] text-muted [text-wrap:pretty] ${
+          className={`mt-3 font-serif leading-[1.5] text-lede [text-wrap:pretty] ${
             centered ? 'text-[21px]' : 'text-[19px]'
           }`}
         >

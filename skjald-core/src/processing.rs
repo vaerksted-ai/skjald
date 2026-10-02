@@ -3,7 +3,7 @@
 use crate::database::repositories::recording_extras::RecordingExtrasRepository;
 use crate::database::repositories::webhook::WebhooksRepository;
 use crate::partial::load_coverage;
-use crate::timeline::load_timeline;
+use crate::timeline::load_timeline_for;
 use serde::Serialize;
 use sqlx::SqlitePool;
 
@@ -31,6 +31,9 @@ pub struct ProcessingInfo {
     pub failure_reason: Option<String>,
     /// The transcript ends more than 10 s before the audio does.
     pub partial: bool,
+    /// Transcribing was put off because the recording ended in the background; the Processing
+    /// screen transcribes the rest by itself instead of showing a failure.
+    pub deferred: bool,
 }
 
 /// Outcome-writing time per recorded second when this device has no history
@@ -69,11 +72,11 @@ async fn outcome_real_time_factor(pool: &SqlitePool) -> f64 {
 }
 
 pub async fn get_processing_info(pool: &SqlitePool, meeting_id: &str) -> Result<ProcessingInfo, String> {
-    let session = load_timeline(pool)
+    let session = load_timeline_for(pool, Some(meeting_id))
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
         .into_iter()
-        .find(|s| s.id == meeting_id)
+        .next()
         .ok_or_else(|| "Session not found".to_string())?;
     let extras = RecordingExtrasRepository::load(pool, meeting_id)
         .await
@@ -86,7 +89,19 @@ pub async fn get_processing_info(pool: &SqlitePool, meeting_id: &str) -> Result<
         None => None,
     };
     let duration = session.duration.unwrap_or(0.0);
-    let coverage = load_coverage(pool, meeting_id).await?;
+    let mut coverage = load_coverage(pool, meeting_id).await?;
+    // A cloud job in flight is neither a failure nor "transcribe the rest by itself": the screen
+    // shows its reels until `outcome-written` / `outcome-failed`.
+    let cloud_in_flight = crate::cloud::jobs::is_in_flight(meeting_id);
+    if cloud_in_flight {
+        coverage.partial = false;
+        coverage.failure_reason = None;
+    }
+    let estimate_seconds = if cloud_in_flight {
+        crate::cloud::jobs::estimate_seconds(coverage.audio_duration.unwrap_or(duration))
+    } else {
+        duration * outcome_real_time_factor(pool).await
+    };
     Ok(ProcessingInfo {
         title: session.title,
         duration,
@@ -94,9 +109,10 @@ pub async fn get_processing_info(pool: &SqlitePool, meeting_id: &str) -> Result<
         imported: matches!(session.status, Some("imported") | Some("watch")),
         tag: session.tag,
         rule_destination,
-        estimate_seconds: duration * outcome_real_time_factor(pool).await,
+        estimate_seconds,
         transcribed_until: coverage.transcribed_until,
         audio_duration: coverage.audio_duration,
+        deferred: coverage.partial && crate::partial::is_deferred(coverage.failure_reason.as_deref()),
         failure_reason: coverage.failure_reason,
         partial: coverage.partial,
     })
@@ -117,5 +133,19 @@ mod tests {
     async fn without_history_the_estimate_uses_the_design_reference() {
         let pool = test_pool().await;
         assert_eq!(outcome_real_time_factor(&pool).await, DEFAULT_OUTCOME_SECONDS_PER_SECOND);
+    }
+
+    #[tokio::test]
+    async fn a_cloud_job_in_flight_is_not_a_failure_and_is_not_deferred() {
+        let pool = test_pool().await;
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, transcription_error) VALUES ('mc', 'M', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', ?)")
+            .bind(crate::partial::DEFERRED_REASON)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _guard = crate::cloud::jobs::FlightGuard::begin("mc").unwrap();
+        let info = get_processing_info(&pool, "mc").await.unwrap();
+        assert!(!info.partial && !info.deferred && info.failure_reason.is_none());
+        assert_eq!(info.estimate_seconds, crate::cloud::jobs::estimate_seconds(0.0));
     }
 }

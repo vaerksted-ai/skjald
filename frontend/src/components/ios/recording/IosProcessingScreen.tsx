@@ -13,8 +13,23 @@ import {
 import { processingService, watchOutcome, type ProcessingInfo } from '@/services/processingService';
 import { sessionService, type SessionView } from '@/services/sessionService';
 import { GlassButton, ProcessingPage, SunsetButton } from '@/components/processing/ProcessingPage';
-import { Reels } from '@/components/processing/Reels';
+import { Reels, ReelsAction } from '@/components/processing/Reels';
 import { TranscriptionFailedView } from '@/components/processing/TranscriptionFailedView';
+import {
+  CLOUD_CANCELLED_COPY,
+  canCancelCloud,
+  classifyCloudError,
+  cloudFailureCopy,
+  cloudStageFor,
+  cloudStageText,
+  formatPeriodDay,
+  resetsFromError,
+  uploadProgress,
+} from '@/lib/cloudState';
+import { SETTINGS_FLAGS } from '@/components/settings/model';
+import { cloudService, useCloudMode, useCloudResume } from '@/services/cloudService';
+import { listen } from '@tauri-apps/api/event';
+import { toast } from 'sonner';
 import { formatClock } from './recordingUi';
 
 const POLL_MS = 2000;
@@ -31,6 +46,8 @@ const sessionRoute = (meetingId: string) => `/meeting-details?id=${encodeURIComp
  */
 export function IosProcessingScreen({ meetingId }: { meetingId: string }) {
   const router = useRouter();
+  // Jobs that finished while the app was away are picked up on arrival and on every return.
+  useCloudResume(SETTINGS_FLAGS.skjaldCloud);
   const [loaded, setLoaded] = useState<{ info: ProcessingInfo; session: SessionView | null } | null>(null);
 
   useEffect(() => {
@@ -69,12 +86,64 @@ function useElapsedSeconds(): number {
   return seconds;
 }
 
+/**
+ * Cloud runs only: where the recording is (sending, transcribing, writing). Upload bytes come
+ * from the optional `cloud-upload-progress` event ({ meetingId, sentBytes, totalBytes }); without
+ * it the sending stage is indeterminate. The transcript's reach is polled from the core.
+ */
+function useCloudStage(meetingId: string, enabled: boolean) {
+  const [upload, setUpload] = useState<number | null>(null);
+  const [info, setInfo] = useState<ProcessingInfo | null>(null);
+  const sawTranscript = useRef(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let off: (() => void) | null = null;
+    let cancelled = false;
+    listen<{ meetingId?: string; meeting_id?: string; sentBytes?: number; totalBytes?: number; sent_bytes?: number; total_bytes?: number }>(
+      'cloud-upload-progress',
+      (e) => {
+        const p = e.payload;
+        if ((p.meetingId ?? p.meeting_id) !== meetingId) return;
+        setUpload(uploadProgress(p.sentBytes ?? p.sent_bytes, p.totalBytes ?? p.total_bytes));
+      },
+    )
+      .then((u) => (cancelled ? u() : (off = u)))
+      .catch(() => {});
+    const poll = () =>
+      processingService
+        .getInfo(meetingId)
+        .then((next) => {
+          if ((next.transcribedUntil ?? 0) > 0) sawTranscript.current = true;
+          setInfo(next);
+        })
+        .catch(() => {});
+    void poll();
+    const timer = setInterval(poll, POLL_MS);
+    return () => {
+      cancelled = true;
+      off?.();
+      clearInterval(timer);
+    };
+  }, [meetingId, enabled]);
+
+  const stage = cloudStageFor({
+    uploadFraction: upload,
+    transcribedUntil: info?.transcribedUntil ?? null,
+    audioDuration: info?.audioDuration ?? null,
+    sawTranscript: sawTranscript.current,
+  });
+  return { stage, text: cloudStageText(stage, upload) };
+}
+
 function OutcomeProgress({ meetingId, info }: { meetingId: string; info: ProcessingInfo }) {
   const router = useRouter();
   const phone = useIsIOSPhone();
   const { isAutoSummary } = useConfig();
   const [outcome, setOutcome] = useState<OutcomeState>('writing');
   const [error, setError] = useState<string | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const outcomeRef = useRef(outcome);
   outcomeRef.current = outcome;
   // While the write request is in flight the summary row may still show the
@@ -83,6 +152,8 @@ function OutcomeProgress({ meetingId, info }: { meetingId: string; info: Process
   // The iPhone always writes; iPad and Mac follow Settings > auto-summary.
   const writes = isIOSPhoneNow() || isAutoSummary;
   const elapsed = useElapsedSeconds();
+  const cloud = useCloudMode();
+  const cloudStage = useCloudStage(meetingId, cloud);
 
   const write = useCallback(async () => {
     setOutcome('writing');
@@ -144,6 +215,19 @@ function OutcomeProgress({ meetingId, info }: { meetingId: string; info: Process
     };
   }, [meetingId]);
 
+  const cancel = useCallback(async () => {
+    setCancelling(true);
+    try {
+      await cloudService.cancelJob(meetingId);
+      setCancelled(true);
+    } catch (e) {
+      console.warn('[Processing] could not cancel the cloud job:', e);
+      toast.error('Could not cancel', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setCancelling(false);
+    }
+  }, [meetingId]);
+
   const openSession = useCallback(() => {
     sessionService.markOpened(meetingId).catch(() => {});
     router.replace(sessionRoute(meetingId));
@@ -153,6 +237,25 @@ function OutcomeProgress({ meetingId, info }: { meetingId: string; info: Process
   useEffect(() => {
     if (outcome === 'written') openSession();
   }, [outcome, openSession]);
+
+  if (cancelled) {
+    return (
+      <ProcessingPage eyebrow="Cancelled" title={CLOUD_CANCELLED_COPY.title} body={CLOUD_CANCELLED_COPY.body}>
+        <GlassButton label="Open the session" onClick={openSession} />
+        <SunsetButton
+          label="Send it again"
+          onClick={() => {
+            setCancelled(false);
+            void write();
+          }}
+        />
+      </ProcessingPage>
+    );
+  }
+
+  if (outcome === 'failed' && cloud) {
+    return <CloudFailure error={error} onOpen={openSession} onRetry={write} />;
+  }
 
   if (outcome === 'failed') {
     return (
@@ -170,8 +273,50 @@ function OutcomeProgress({ meetingId, info }: { meetingId: string; info: Process
   return (
     <Reels
       large={!phone}
+      cloud={cloud}
+      text={cloud ? cloudStage.text : undefined}
       line={writeUpLineIndex({ transcribing: false, elapsedSeconds: elapsed, estimateSeconds: info.estimateSeconds })}
       length={formatClock(info.duration)}
-    />
+    >
+      {cloud && canCancelCloud(cloudStage.stage) && (
+        <ReelsAction label={cancelling ? 'Cancelling…' : 'Cancel'} onClick={() => void cancel()} />
+      )}
+    </Reels>
+  );
+}
+
+/**
+ * A cloud run that failed, in the class the core's message falls in: sign in, buy or renew the
+ * plan, update the app (text only), wait for the words to come back, or try again. The recording is always kept, and "Keep the
+ * recording and try later" opens the session as it is.
+ */
+function CloudFailure({ error, onOpen, onRetry }: { error: string | null; onOpen: () => void; onRetry: () => void }) {
+  const router = useRouter();
+  const [resets, setResets] = useState('');
+  const kind = classifyCloudError(error);
+  useEffect(() => {
+    if (kind !== 'quota') return;
+    const fromError = resetsFromError(error);
+    if (fromError) {
+      setResets(fromError);
+      return;
+    }
+    cloudService
+      .status()
+      .then((s) => setResets(formatPeriodDay(s.usage?.periodEnd)))
+      .catch(() => {});
+  }, [kind, error]);
+  const copy = cloudFailureCopy(kind, resets);
+  const primary = copy.primary;
+  return (
+    <ProcessingPage eyebrow="Unfinished" title={copy.title} body={copy.body} problem={kind === 'other' ? error : null}>
+      <GlassButton label="Keep the recording and try later" onClick={onOpen} />
+      {primary && primary.action !== 'wait' && (
+        <SunsetButton
+          label={primary.label}
+          onClick={primary.action === 'buy' || primary.action === 'sign_in' ? () => router.push('/settings') : onRetry}
+        />
+      )}
+    </ProcessingPage>
   );
 }

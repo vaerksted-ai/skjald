@@ -135,9 +135,9 @@ pub struct HostFacts {
     /// iOS: whether every file under the app's data directories was read back with Data
     /// Protection class `completeUntilFirstUserAuthentication`; `None` where not checked.
     pub data_protection_verified: Option<bool>,
-    /// Where the audio is processed, as it really happens: "device" or "cloud". The host asks its
-    /// cloud-processing preference (`cloud_processing::effective` in the Tauri app); a native app
-    /// with no cloud client says "device".
+    /// Where the audio is processed. Not read any more: the record asks the core's own
+    /// `cloud::processing::effective` (the choice, and a stored service address and token), so every
+    /// host says the same thing. Hosts still fill it for source compatibility.
     pub process_on: String,
 }
 
@@ -225,6 +225,18 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         }
     };
 
+    // With Skjald Cloud the audio goes to the service, which transcribes it and writes the
+    // outcome: whatever the local settings say, neither happens on this device.
+    let process_on = crate::cloud::processing::effective(pool).await;
+    let (transcription, outcome) = if process_on == crate::cloud::processing::ProcessOn::Cloud {
+        (
+            TranscriptionInfo { on_device: false, ..transcription },
+            OutcomeInfo { on_device: false, sends_transcript_off_device: true, ..outcome },
+        )
+    } else {
+        (transcription, outcome)
+    };
+
     let retention = retention::load_settings(pool).await;
 
     let destinations = WebhooksRepository::list(pool)
@@ -264,7 +276,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         passcode_set: host.passcode_set,
         app_level_encryption: false,
         consent_regions_used: regions.into_iter().map(|(r,)| r).collect(),
-        process_on: host.process_on,
+        process_on: process_on.as_str().to_string(),
     })
 }
 
@@ -386,6 +398,23 @@ mod tests {
     fn device_kinds() {
         assert_eq!(device_kind("iPhone15,2"), "iPhone");
         assert_eq!(device_kind("iPad13,4"), "iPad");
+    }
+
+    #[tokio::test]
+    async fn with_cloud_neither_transcription_nor_the_outcome_is_on_device() {
+        let pool = test_pool().await;
+        // Chosen but not connected: still the device.
+        crate::settings::kv::set_setting(&pool, crate::cloud::processing::PROCESS_ON_KEY, "cloud").await.unwrap();
+        let r = build_record(&pool, host()).await.unwrap();
+        assert_eq!(r.process_on, "device");
+        assert!(r.transcription.on_device);
+        // Connected: the audio and the transcript go to the service.
+        crate::settings::kv::set_setting(&pool, crate::cloud::run::URL_KEY, "https://cloud.example").await.unwrap();
+        crate::settings::kv::set_setting(&pool, crate::cloud::run::TOKEN_KEY, "tok").await.unwrap();
+        let r = build_record(&pool, host()).await.unwrap();
+        assert_eq!(r.process_on, "cloud");
+        assert!(!r.transcription.on_device);
+        assert!(!r.outcome.on_device && r.outcome.sends_transcript_off_device);
     }
 
     #[tokio::test]

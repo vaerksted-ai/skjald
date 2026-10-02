@@ -7,7 +7,8 @@
 //! blocks the calling thread until StoreKit answers (a purchase waits for the
 //! person at the payment sheet), so the app calls them off the main thread.
 //! - `products`: the store's localized name and price for product ids.
-//! - `purchase`: buys one product. Only a StoreKit-verified transaction counts.
+//! - `purchase`: buys one product, optionally bound to an account with `appAccountToken`. Only a
+//!   StoreKit-verified transaction counts.
 //! - `restore`: `AppStore.sync()`, then the entitlements.
 //! - `entitlements`: the verified, currently active subscriptions.
 //! - `manage_subscriptions`: the system's subscription management sheet.
@@ -94,8 +95,13 @@ struct ProductsArgs {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct PurchaseArgs {
     id: String,
+    /// The signed-in account's UUID; StoreKit puts it in the signed transaction so Apple's
+    /// notifications can be tied to the account. The plugin rejects a string that is not a UUID.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    app_account_token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,8 +117,10 @@ impl<R: Runtime> StoreKit<R> {
         self.0.run_mobile_plugin::<Products>("products", ProductsArgs { ids })
     }
 
-    pub fn purchase(&self, id: String) -> Result<PurchaseOutcome, PluginInvokeError> {
-        self.0.run_mobile_plugin::<PurchaseOutcome>("purchase", PurchaseArgs { id })
+    /// Buys `id`. With `app_account_token` (a UUID string) the purchase is bound to that account
+    /// (`Product.PurchaseOption.appAccountToken`).
+    pub fn purchase(&self, id: String, app_account_token: Option<String>) -> Result<PurchaseOutcome, PluginInvokeError> {
+        self.0.run_mobile_plugin::<PurchaseOutcome>("purchase", PurchaseArgs { id, app_account_token })
     }
 
     pub fn restore(&self) -> Result<Entitlements, PluginInvokeError> {

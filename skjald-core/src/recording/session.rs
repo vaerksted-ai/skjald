@@ -166,6 +166,8 @@ struct Active {
     segmenter: Segmenter,
     worker: Option<Worker>,
     shared: Arc<Shared>,
+    /// Skjald Cloud: this take is only recorded; its audio goes up after Stop (`cloud::jobs`).
+    cloud: bool,
 }
 
 impl Active {
@@ -244,6 +246,8 @@ pub struct RecordingEngine {
     host: Arc<dyn Host>,
     pool: SqlitePool,
     hold_armed: AtomicBool,
+    /// Armed for the NEXT start by [`RecordingEngine::set_cloud_mode`].
+    cloud_armed: AtomicBool,
     transcriber: RwLock<Option<Arc<dyn Transcriber>>>,
     inner: Mutex<Option<Active>>,
 }
@@ -270,6 +274,7 @@ impl RecordingEngine {
             host,
             pool,
             hold_armed: AtomicBool::new(false),
+            cloud_armed: AtomicBool::new(false),
             transcriber: RwLock::new(None),
             inner: Mutex::new(None),
         }
@@ -288,6 +293,13 @@ impl RecordingEngine {
     /// 10 minutes) and nothing is written. Consumed by the next start whether or not it succeeds.
     pub fn arm_hold(&self, armed: bool) {
         self.hold_armed.store(armed, Ordering::SeqCst);
+    }
+
+    /// Skjald Cloud (chosen and connected, `cloud::run::processor_if_cloud`): the NEXT start only
+    /// records, nothing is transcribed (and no engine is needed) while it runs, and Stop uploads the
+    /// audio. Consumed by the next start whether or not it succeeds.
+    pub fn set_cloud_mode(&self, on: bool) {
+        self.cloud_armed.store(on, Ordering::SeqCst);
     }
 
     fn recordings_dir(&self) -> PathBuf {
@@ -317,6 +329,7 @@ impl RecordingEngine {
 
     pub fn start(&self, options: StartOptions) -> Result<(), String> {
         let hold = self.hold_armed.swap(false, Ordering::SeqCst);
+        let cloud = self.cloud_armed.swap(false, Ordering::SeqCst);
         let mut guard = lock(&self.inner);
         if guard.is_some() {
             return Err("A recording is already in progress".to_string());
@@ -328,6 +341,8 @@ impl RecordingEngine {
         let shared = Arc::new(Shared::default());
         let transcriber = self.transcriber.read().unwrap_or_else(|e| e.into_inner()).clone();
         let worker = match transcriber {
+            // Cloud: record only; the segmenter's speech is dropped and nothing is loaded.
+            _ if cloud => None,
             Some(t) => Some(spawn_worker(t, shared.clone(), self.host.clone())),
             None => {
                 let detail = "There is no speech recognition engine in this build";
@@ -359,10 +374,11 @@ impl RecordingEngine {
             segmenter: Segmenter::new(),
             worker,
             shared,
+            cloud,
         });
         self.host.emit(
             "recording-started",
-            json!({ "message": "Recording started successfully", "devices": ["Default Microphone"], "workers": 1 }),
+            json!({ "message": "Recording started successfully", "devices": ["Default Microphone"], "workers": 1, "cloud": cloud }),
         );
         Ok(())
     }
@@ -700,8 +716,24 @@ impl RecordingEngine {
             let id = save_take(&self.pool, take).await?;
             let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
             let _ = std::fs::remove_file(folder.join(TAKE_INFO_FILE));
-            // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
-            crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);
+            if a.cloud {
+                // A take that was only recorded goes up now. The job writes the transcript and the
+                // outcome in the background; a failure is stored on the meeting for the Processing
+                // screen. Its speakers come from the cloud result (matched with the voice prints on
+                // this device), so the on-device diarization does not run for it.
+                let _ = crate::database::repositories::meeting::MeetingsRepository::set_diarization_status(&self.pool, &id, "pending").await;
+                let env = crate::cloud::jobs::JobEnv::new(crate::outcome::OutcomeEnv {
+                    host: self.host.clone(),
+                    builtin: None,
+                    hooks: Arc::new(crate::outcome::NoHooks),
+                });
+                if let Err(e) = crate::cloud::jobs::start_job(&env, &self.pool, &id, None, None).await {
+                    log::error!("Could not start the cloud job for {id}: {e}");
+                }
+            } else {
+                // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
+                crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);
+            }
             StopOutcome { meeting_id: Some(id), discarded: false, folder_path, duration }
         };
 
@@ -720,6 +752,9 @@ impl RecordingEngine {
                 "ended_at": ended_at.to_rfc3339(),
                 "meetingId": outcome.meeting_id,
                 "discarded": outcome.discarded,
+                // True when nothing was transcribed while recording: the audio goes to Skjald
+                // Cloud once it is saved.
+                "cloud": a.cloud,
             }),
         );
         Ok(outcome)

@@ -339,7 +339,15 @@ export function outcomeModelLabel({ provider, model }: ProcessingRecord['outcome
   return model ? `${model} through ${label}` : label;
 }
 
+/** What is true when audio is processed by Skjald Cloud (`processOn === 'cloud'`). Pinned by tests. */
+export const CLOUD_PROCESSING_SENTENCE =
+  'The audio is uploaded to Skjald Cloud, which sends it in pieces to OpenRouter to be transcribed and the outcome written.';
+export const CLOUD_RETENTION_SENTENCE =
+  'The service deletes the audio when transcription ends, and the result within 24 hours or when this app deletes the job.';
+export const CLOUD_REGION_SENTENCE = 'Not pinned to a region: processing is not limited to the EU.';
+
 function processingSentence(record: ProcessingRecord, device: string): string {
+  if (record.processOn === 'cloud') return `Off this ${device}, by Skjald Cloud. ${CLOUD_PROCESSING_SENTENCE}`;
   const transcription = transcriptionLabel(record.transcription);
   const outcome = outcomeModelLabel(record.outcome);
   const { transcription: t, outcome: o } = record;
@@ -388,7 +396,8 @@ export function storageSentence(record: ProcessingRecord, device: string): strin
   }
   const recordings = audio === 'keep' ? 'Recordings are kept.' : `Recordings deleted after ${periodPhrase(audio)}.`;
   const transcripts = text === 'keep' ? 'Transcripts are kept.' : `Transcripts deleted after ${periodPhrase(text)}.`;
-  return `${data} ${recordings} ${transcripts}`;
+  const service = record.processOn === 'cloud' ? ` ${CLOUD_RETENTION_SENTENCE}` : '';
+  return `${data} ${recordings} ${transcripts}${service}`;
 }
 
 /** Whether anything besides this device receives data: cloud transcription, an outcome model off the device, or a destination. */
@@ -405,11 +414,17 @@ function recipientsSentence(record: ProcessingRecord, device: string, cloud: boo
     return 'None. No processor, no sub-processor, nothing transferred at all.';
   }
   const parts: string[] = [];
-  if (cloud) parts.push(`Skjald as processor, EU region, for cloud words only. Audio never leaves this ${device}.`);
-  if (!record.transcription.onDevice) {
+  if (record.processOn === 'cloud') {
+    parts.push(
+      'Skjald Cloud receives the audio. It uses OpenRouter as a sub-processor, which may pass requests to an upstream model provider it chooses. The transcript text goes to a language model to write the outcome.',
+    );
+  } else if (cloud) {
+    parts.push(`Skjald Cloud, for the cloud features you switched on. Audio stays on this ${device}.`);
+  }
+  if (!record.transcription.onDevice && record.processOn !== 'cloud') {
     parts.push(`${sentenceCase(record.transcription.engine)} receives the audio to transcribe it.`);
   }
-  if (record.outcome.sendsTranscriptOffDevice) {
+  if (record.outcome.sendsTranscriptOffDevice && record.processOn !== 'cloud') {
     parts.push(`${sentenceCase(providerLabel(record.outcome.provider))} receives the transcript text to write outcomes.`);
   }
   if (record.destinations.length > 0) {
@@ -419,11 +434,15 @@ function recipientsSentence(record: ProcessingRecord, device: string, cloud: boo
 }
 
 function transfersSentence(record: ProcessingRecord, cloud: boolean): string {
+  if (record.processOn === 'cloud') return `${CLOUD_REGION_SENTENCE} Skjald cannot tell which country the providers process it in.`;
   if (hasOtherRecipients(record)) return 'To the recipients above. Skjald cannot tell which country they process it in.';
-  return cloud ? 'None outside the EU.' : 'None. There is no third country to assess.';
+  return cloud ? 'Not pinned to a region, so not limited to the EU.' : 'None. There is no third country to assess.';
 }
 
 function trainingSentence(record: ProcessingRecord): string {
+  if (record.processOn === 'cloud') {
+    return 'Skjald never trains anything on your audio or text. What OpenRouter and the model providers do with it is under their own terms.';
+  }
   if (hasOtherRecipients(record)) {
     return 'Skjald never trains anything on your audio or text. What the recipients above do with it is under their own terms.';
   }
@@ -442,7 +461,9 @@ export function processingRecordRows(record: ProcessingRecord, cloud: boolean): 
   return [
     {
       title: 'Controller',
-      description: cloud
+      description: record.processOn === 'cloud'
+        ? 'You. Skjald Cloud processes this meeting on your behalf. The roles are pending legal sign-off.'
+        : cloud
         ? 'You. Skjald processes cloud words on your behalf.'
         : 'You. Skjald has no account and cannot see a single session.',
     },
@@ -604,7 +625,9 @@ export function sessionOptionNote(startedAt: string): string {
 /** Who besides this device gets what, as one sentence; null when nothing leaves on its own. */
 function whatLeaves(record: ProcessingRecord): string | null {
   const { transcription: t, outcome: o } = record;
-  if (record.processOn === 'cloud') return 'The audio goes to Skjald Cloud to be processed. The transcript and outcome come back as text.';
+  if (record.processOn === 'cloud') {
+    return `The audio is uploaded to Skjald Cloud and OpenRouter to be transcribed and written up. The service deletes it when transcription ends and the result within 24 hours. ${CLOUD_REGION_SENTENCE}`;
+  }
   if (!t.onDevice) return `The audio goes to ${sentenceCase(t.engine)} to be transcribed.`;
   if (!o.onDevice || o.sendsTranscriptOffDevice) {
     return `The transcript text goes to ${providerLabel(o.provider)} to write outcomes. The audio stays here.`;

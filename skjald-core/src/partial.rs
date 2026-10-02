@@ -54,6 +54,16 @@ pub fn failure_reason(stored: Option<&str>, partial: bool) -> Option<String> {
     }
 }
 
+/// Stored when a Stop came while the app was in the background (iOS refuses GPU work then): the audio
+/// is kept and transcribing waits for the app to be opened. Not a failure; the Processing screen
+/// recognises it (`is_deferred`) and transcribes the rest by itself.
+pub const DEFERRED_REASON: &str =
+    "The recording ended while the app was in the background, so transcribing waits until the app is open.";
+
+pub fn is_deferred(reason: Option<&str>) -> bool {
+    reason.map(str::trim) == Some(DEFERRED_REASON)
+}
+
 /// Length of an audio file from its container header (no decoding), for
 /// formats symphonia reads.
 pub fn probe_audio_duration(path: &Path) -> Option<f64> {

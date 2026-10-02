@@ -1,3 +1,4 @@
+import { entitlementErrorCopy } from '@/lib/cloudState';
 import type { BillingKind, CloudFeature, CloudOffer, PlanKind, PlanState, StartOutcome } from '@/services/planService';
 import type { SettingsFlags } from './model';
 
@@ -13,9 +14,6 @@ export const CLOUD_PRICE_KR = 39;
 export const CLOUD_WORDS_INCLUDED = 100_000;
 /** Extra words cost this much per 1 000 when "Stop at 100 000 words" is off (prototype `CLOUD.over`, 0,50 kr). */
 export const EXTRA_KR_PER_1000_WORDS = 0.5;
-
-/** "About 11 hours" of meetings per 100 000 words (prototype `CLOUD.hours`). */
-const HOURS_PER_INCLUDED_WORDS = 11;
 
 /** What the paywall says a feature is called: it picks the eyebrow (prototype `paywallFrom`). */
 export type PaywallSource = 'plan' | CloudFeature;
@@ -47,11 +45,6 @@ export function costOfExtraWords(wordsUsed: number, capAtLimit: boolean): number
   if (capAtLimit) return 0;
   const extra = Math.max(0, wordsUsed - CLOUD_WORDS_INCLUDED);
   return Math.round((extra / 1000) * EXTRA_KR_PER_1000_WORDS * 100) / 100;
-}
-
-/** About how many hours of meetings a number of words is (11 hours per 100 000). */
-export function hoursEstimate(words: number): number {
-  return Math.round((words * HOURS_PER_INCLUDED_WORDS) / CLOUD_WORDS_INCLUDED);
 }
 
 const MONTHS = [
@@ -174,19 +167,19 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
 
 /** The five points of the offer on the Skjald Cloud page (prototype `cloudPoints`). */
 export const CLOUD_POINTS: readonly string[] = [
-  'Process on the cloud instead of the device, on the same infrastructure as Maskin',
+  'Process on our cloud instead of the device',
   'Sync outcomes and transcripts between iPhone, iPad and Mac',
   'A larger model for hard audio',
-  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
+  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
   'Cancel any time, nothing lost',
 ];
 
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
-  `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
+  `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
   'A larger model for hard audio',
   'Sync between iPhone, iPad, Mac and Watch',
-  'Cloud processing on the same infrastructure as Maskin',
+  'Cloud processing instead of the device',
 ];
 
 /** Purchase card copy (prototype plan sheet). */
@@ -227,7 +220,7 @@ export const CLOUD_PAGE_COPY = {
   syncNote: 'iPhone, iPad, Mac and Watch.',
   wordsTitle: 'Words processed this month',
   cloudNote:
-    'With cloud processing on, audio is uploaded to the same infrastructure as Maskin and kept for the retention period set in Privacy. Cancel any time and you are back on Free with nothing lost.',
+    'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',
 } as const;
 
 /** Where "Process on" stands once the plan is Free: Cloud cannot stay chosen without the plan. */
@@ -237,7 +230,7 @@ export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 
 
 /** What stays free, said under the points; names the device ("phone", "iPad", "Mac"). */
 export function cloudFreeNote(deviceWord: string): string {
-  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio never leaves.`;
+  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.`;
 }
 
 /** Under the Start button. */
@@ -265,12 +258,12 @@ export const PAYWALL_CLOUD_ROWS: readonly string[] = [
   'Everything in Free',
   'Sync between iPhone, iPad and Mac',
   'A larger model for hard audio',
-  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month, about ${hoursEstimate(CLOUD_WORDS_INCLUDED)} hours`,
+  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
 ];
 
 /** The paywall's footnote, with the device's name ("iPad", "iPhone", "Mac", "computer"). */
 export function paywallFootnote(deviceName: string): string {
-  return `Cancel any time and you are back on Free with nothing lost. Audio never leaves this ${deviceName}.`;
+  return `Cancel any time and you are back on Free with nothing lost. Audio stays on this ${deviceName} unless you choose Cloud for a meeting.`;
 }
 
 /**
@@ -288,8 +281,8 @@ export const CLOUD_NOT_AVAILABLE_NOTE = 'Sync and the larger model are not avail
  * before Skjald Cloud is turned on. Apple requires both to be reachable from
  * the paywall of an app that sells an auto-renewing subscription.
  */
-export const TERMS_OF_USE_URL = 'https://example.invalid/TODO-skjald-terms-of-use';
-export const PRIVACY_POLICY_URL = 'https://example.invalid/TODO-skjald-privacy-policy';
+export const TERMS_OF_USE_URL = 'https://skjald.vaerksted.ai/terms.html';
+export const PRIVACY_POLICY_URL = 'https://skjald.vaerksted.ai/privacy.html';
 
 export const PAYWALL_LEGAL_LINKS: readonly { label: string; url: string }[] = [
   { label: 'Terms of Use', url: TERMS_OF_USE_URL },
@@ -320,6 +313,10 @@ export function purchaseNotice(result: StartResult): string | null {
       return 'Waiting for approval. Skjald Cloud starts as soon as it is approved.';
     case 'unverified':
       return 'The App Store could not confirm this purchase, so Skjald Cloud was not started.';
+    case 'sign_in_required':
+      return 'Sign in to Skjald Cloud first, on the Skjald Cloud page. Then you can start the plan.';
+    case 'account_conflict':
+      return entitlementErrorCopy('409');
     case 'failed':
       return 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
     case 'started':
@@ -329,8 +326,10 @@ export function purchaseNotice(result: StartResult): string | null {
 }
 
 /** What the Plan page tells someone who tapped Restore purchases: the plan afterwards, or `failed`. */
-export function restoreNotice(result: PlanKind | 'failed', deviceName: string): string {
+export function restoreNotice(result: PlanKind | 'failed' | 'account_conflict', deviceName: string): string {
   switch (result) {
+    case 'account_conflict':
+      return entitlementErrorCopy('409');
     case 'cloud':
       return `Skjald Cloud is active on this ${deviceName}.`;
     case 'free':

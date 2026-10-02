@@ -478,15 +478,84 @@ extending it:
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
-- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `pages/ProcessOnPage.tsx`,
-  a Settings row under Skjald Cloud, behind the same flag). Device is the default and the only
-  mode that runs. The module holds the preference and the client contract (`CloudProcessor`:
-  submit, status, result, delete; the proposed Maskin API is in its header, **not agreed with
-  that team**). `BACKEND_AVAILABLE` is false until a real client exists, and while it is false
-  Cloud cannot be saved and a stored Cloud resolves to Device, so the processing record's
-  `processOn` (what happens, not what was chosen) and the footer promise never claim Cloud
-  when the audio stays here. Choosing Cloud without the plan opens the paywall. Nothing is
-  uploaded by this code: `UnavailableProcessor` refuses everything.
+- **Where the cloud client lives now (native-app merge).** The Tauri-free client is `skjald-core/src/cloud/`
+  (`processing` contract and Process-on resolution, `client` HTTP + `UploadTransport`, `account`, `outcomes`,
+  `run` connection / `store_outcome`, `speakers`, `store` line storage, `upload` answer reading, `jobs` the whole
+  job runner: start / resume / cancel / poll, the `cloud_jobs` table as `jobs::pending`, with their tests);
+  `src-tauri/src/cloud_*.rs` and `record_flow/cloud_process.rs` are thin wrappers (commands, `AppHandle` to `JobEnv`).
+  The cloud migration is `skjald-core/migrations/20261002100000_add_cloud_jobs.sql`. What only a host can do is injected
+  through `cloud::seams`: the upload transport (iOS: the background URLSession), the push token, the pending-job poll
+  and adoption of an upload after a relaunch (`BackgroundUploads`), the app version for `X-Skjald-Client` (426 rule),
+  the language preference. Tauri registers them in `lib.rs` setup (`cloud_upload_ios::seam::register_seams`, iOS only,
+  **unverified: not built for iOS here**); the SwiftUI app through `skjald-ffi/src/cloud.rs` (`CloudUploader`,
+  `CloudPushTokenProvider`, `cloud_set_client_version`, `cloud_set_uploader`). Sign in with Apple and the StoreKit
+  signed transaction are plain arguments (`cloud_sign_in_apple`, `cloud_register_entitlement`). The core's own flows
+  route to the cloud when it is chosen and connected: `outcome::write_outcome`, `importing`, `recording::session`
+  (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. **Not ported to the core:**
+  cloud "transcribe again" (retranscribe), the Hviske engine, and the "stop in the background" deferral of recording.
+- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`, `cloud_account.rs`,
+  `cloud_run.rs`, `cloud_outcomes.rs`, `record_flow/cloud_process.rs`, `audio/cloud_speakers.rs`,
+  `cloud_upload_ios.rs`, `cloud_apple_ios.rs`, `cloud_push_ios.rs`; UI in `services/cloudService.ts`,
+  `lib/cloudState.ts`, `settings/pages/{CloudPage,CloudSignInRows,CloudUsageRows,CloudDevPanel,ProcessOnPage}.tsx`,
+  behind `ENABLE_SKJALD_CLOUD`). Device is the default. The service is `cloud/` (below). Cloud takes effect only
+  when chosen **and** a service address and a session exist; `effective()` resolves it to Device otherwise, so the
+  processing record and the privacy sentences (`settings/privacy.ts`, pinned by tests) never claim Cloud when audio
+  stays here.
+  - **Accounts** (contract v3, `cloud/docs/contract-v3.md`): people sign in with Apple (iPhone/iPad, a paid team's
+    capability) or an emailed 6-digit code (everywhere); a subscription and a trial belong to the account and work on
+    every device. The session token is in settings (`cloud_session_token`, kind `session`; a pasted beta key is kind
+    `static`, never cleared, 403 on `/v1/me` reads as "beta"). A 401 clears the session (`SignInRequired`); 426 is
+    `UpgradeRequired`; 402 is `NoPlan`/`QuotaExceeded` and the messages speak of **words**. `api_cloud_status` never errors
+    (offline = cached + `stale`). Every request sends `X-Skjald-Client: ios|macos/<version>` (`client_header()`).
+    Commands: `api_cloud_status`, `api_cloud_sign_in_apple`, `api_cloud_email_start|verify`, `api_cloud_sign_out`,
+    `api_cloud_delete_account`, `api_cloud_register_entitlement`, `api_cloud_cancel_job`, `api_cloud_resume_pending`,
+    and for testers `api_set_cloud_service_url`, `api_set_cloud_connection`, `api_cloud_dev_sign_in`.
+  - **Record flow**: in cloud mode recording is **record only** (no model, no live transcript; `recording-started` and
+    `-stopped` carry `cloud: true`). `api_save_transcript` (with the take's `summaryLanguage`) starts
+    `cloud_process::start_job`: upload (a native background `URLSession` on iPhone), the job id is stored in `cloud_jobs`
+    at once, the result is stored idempotently (lines, speakers, the outcome as the markdown the local writer produces,
+    tagged `"source":"cloud"`) and the service copy is deleted only after that. `resume_pending` runs at launch, on
+    foreground and on a silent push (`cloud-push-received`), so a locked phone is fine. A failure keeps the audio and
+    stores a reason; retry re-sends the whole file. "Write it up again" is `POST /v1/outcomes`. Cancel:
+    `api_cloud_cancel_job`. **Speakers**: the service returns speaker turns and one embedding per speaker; the device
+    matches them with its own voice prints (`audio/cloud_speakers.rs`, same threshold as the local pipeline, honours
+    "Remember voices") and skips on-device diarization for cloud meetings. Voice prints never leave the device.
+  - **iPhone native layer** (`tauri-plugin-recording-session`: `CloudUploader`, `CloudAppleSignIn`, `CloudPush`,
+    `CloudBackgroundPoll`; StoreKit passes `appAccountToken` and returns the JWS). Sign in with Apple and push need the
+    paid developer program: the **12th LOCAL MODIFICATION** picks the entitlements at `xcodegen generate` (default: the
+    empty file, so a free Personal Team still signs; `SKJALD_PAID_TEAM=1` adds `applesignin` and `aps-environment`).
+    Without them Sign in with Apple says "not available in this build" and push is skipped; email sign-in works. The
+    background poll keeps the session token in the Keychain and posts one local "Your meeting is ready".
+  - **Internal testing**: `docs/CLOUD_INTERNAL_TESTING.md`, `frontend/dev-cloud.sh`, the developer panel
+    (`NEXT_PUBLIC_SKJALD_CLOUD_DEV=1`); `SKJALD_CLOUD_URL` is compile-time and does not reach the Xcode build, so on
+    iPhone type the address into the panel.
+  - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
+    account is deleted (Apple requires it); `JobGone` is detected from error text; marketing copy still says Cloud
+    "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
+- **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; **not** the archived
+  `backend/`. Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
+  - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
+    results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).
+    Models by language: `TRANSCRIBE_ROUTES` (`routes.ts`); hviske is **not** used (CC BY-NC, gated).
+  - **Accounts and billing**: `auth.ts`, `accounts.ts`, `mailer.ts` (Resend), `appleSignIn.ts`; usage is counted in
+    **words** (`usage.ts`, `tiers.ts`: placeholders trial 10k once, starter 100k, plus 300k, pro 1M per month, mapped from
+    products by `APPLE_PRODUCT_TIERS`), reserved at submit and trued up at `done`; subscriptions are the service's
+    (`subscriptions.ts`, `POST /v1/apple/notifications` V2, `PUT /v1/entitlements/apple`). **Real Apple verification has
+    never run against Apple-signed data.** Static `API_KEYS` bypass all of it.
+  - **Runtime**: `WORKER_CONCURRENCY` jobs per instance; a job belongs to the instance that holds its audio
+    (`INSTANCE_ID` must be stable per replica); cancel; `X-Skjald-Api: 3` and `MIN_CLIENT_VERSIONS` (426).
+    Diarization (`diarize*.ts`) runs sherpa-onnx in a child process with the app's own models (about 0.5 CPU-seconds per
+    audio second, ~1 GB per 10 min: the real capacity limit); push (`push.ts`, `apns.ts`) is content-free.
+    **Developer sign-in** (`DEV_LOGIN=1`) is open only on `NODE_ENV=development`; elsewhere it needs `DEV_LOGIN_EMAILS`.
+  - Migrations are append-only, per area (`src/migrations/*`: accounts 100s, billing 200s, runtime 300s, push 350s,
+    diarize 400s). Tests: `cd cloud && pnpm test` (embedded Postgres, no Docker; files run one after another; the
+    worker's diarizer is off in tests via `vitest.config.ts`). Deploy: `cloud/Dockerfile`, `docker-compose.prod.yml`
+    (Coolify), runbook `cloud/docs/DEPLOY.md` (incl. "First test with named testers"), observability in
+    `cloud/deploy/observability/`, CI `.github/workflows/cloud-*.yml`. Eval harness: `cloud/scripts/eval/`.
+  - **Verified**: unit/e2e suites; real OpenRouter on synthetic speech ($0.08-0.13 per audio hour); the client against a
+    local service; Swift typechecks; a signed iPhone build is being tried. **Not verified**: a real meeting, the Docker
+    image and any Linux run (incl. sherpa-onnx), a Coolify deploy and the workflows, real Apple verification and push,
+    anything on a device, the new UI visually. Legal sign-off on `docs/CLOUD_PRIVACY.md` and the policy is pending.
 - **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
   overlay, and honours legal holds; the receipt never stores the searched name. The app does
   **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at
@@ -502,8 +571,11 @@ extending it:
   has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
   `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
   (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
-  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
-  system-channel cluster, named or not, when the switch is on.
+  "Delete everything" already delete prints. Voice data stays with voices someone named:
+  a new, unnamed voice gets a stored sample but **no averaged voice print**, so it is never matched in
+  later meetings; naming it activates that sample (`voiceprint::activate_stored_sample`; the audio is
+  already deleted by then); unnamed voices' samples are purged after 30 days or once their meeting is
+  gone, and any legacy print on a "Speaker N" voice is cleared (`SpeakerEmbeddingsRepository::purge_unnamed`).
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is

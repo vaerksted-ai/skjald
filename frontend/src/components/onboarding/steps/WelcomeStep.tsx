@@ -8,6 +8,7 @@ import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView
 import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
+import { permissionService } from '@/services/permissionService';
 import { watchService } from '@/services/watchService';
 import { showWatchSection } from '@/lib/watch';
 import { toast } from 'sonner';
@@ -45,6 +46,8 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   // A window-focus recheck can arrive while a request is still open.
   const asking = useRef(false);
   const view = welcomeView(permissions.microphone, false);
+  // The Mac can record the other side of a call, which macOS gates behind its own permission.
+  const hearsCalls = device === 'mac';
 
   const askMicrophone = useCallback(async (): Promise<boolean> => {
     let granted: boolean | null = null;
@@ -63,12 +66,12 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     asking.current = true;
     setBusy(true);
     try {
-      if (await askMicrophone()) setStage('calendar');
+      if (await askMicrophone()) setStage(hearsCalls ? 'callAudio' : 'calendar');
     } finally {
       asking.current = false;
       setBusy(false);
     }
-  }, [askMicrophone, goNext]);
+  }, [askMicrophone, goNext, hearsCalls]);
 
   // Coming back from System Settings: look again. Only after a real refusal; before Skjald has
   // asked, a look would raise the system prompt out of nowhere.
@@ -180,7 +183,45 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
 
   const copy = welcomeCopy(device);
   const onMicrophone = stage === 'microphone';
-  const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired)} />;
+  const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired, hearsCalls)} />;
+  if (stage === 'callAudio' && copy.callAudio) {
+    // Either answer moves on: a refusal leaves the permission card in the sidebar for later.
+    const askCallAudio = async () => {
+      setBusy(true);
+      try {
+        await permissionService.requestCallAudio();
+      } catch (error) {
+        console.error('[Onboarding] System audio request failed:', error);
+      } finally {
+        setBusy(false);
+        setStage('calendar');
+      }
+    };
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.callAudio.title}</h1>
+        <p className={FIRST_RUN_BODY}>{copy.callAudio.body}</p>
+        <ul className="mt-1.5">
+          {copy.callAudio.points.map((point) => (
+            <li key={point.n} className={FIRST_RUN_POINT}>
+              <span className={FIRST_RUN_POINT_NUMBER}>{point.n}</span>
+              <span>{point.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1.5 flex gap-2.5">
+          <button type="button" onClick={() => void askCallAudio()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
+            {copy.callAudio.allow}
+          </button>
+          <button type="button" onClick={() => setStage('calendar')} disabled={busy} className={SECONDARY_BUTTON}>
+            {copy.notNow}
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (stage === 'calendar') {
     return (
       <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">

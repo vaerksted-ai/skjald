@@ -11,6 +11,7 @@ import {
   type PlanService,
   type PlanState,
 } from '@/services/planService';
+import { isEntitlementConflict } from '@/lib/cloudState';
 import { SETTINGS_FLAGS } from '../model';
 import { processOnService } from '@/services/processOnService';
 import { priceLabel, shouldResetProcessOn, type PaywallSource, type StartResult } from '../plan';
@@ -34,7 +35,7 @@ export interface PlanController {
   /** Through the App Store this opens Apple's subscription management. Resolves to whether the service accepted it. */
   cancelCloud: () => Promise<boolean>;
   /** Null where nothing can be restored (only the App Store service can). Resolves to the plan afterwards, or `failed`. */
-  restorePurchases: (() => Promise<PlanKind | 'failed'>) | null;
+  restorePurchases: (() => Promise<PlanKind | 'failed' | 'account_conflict'>) | null;
   /** Each of these resolves to whether the service accepted it. */
   setFeature: (key: CloudFeature, on: boolean) => Promise<boolean>;
   setCapAtLimit: (on: boolean) => Promise<boolean>;
@@ -139,14 +140,14 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const restorePurchases = useMemo(() => {
     const restore = service?.restorePurchases?.bind(service);
     if (!restore) return null;
-    return async (): Promise<PlanKind | 'failed'> => {
+    return async (): Promise<PlanKind | 'failed' | 'account_conflict'> => {
       try {
         const next = await restore();
         setPlan(next);
         return next.plan;
       } catch (error) {
         console.error('[plan] could not restore purchases', error);
-        return 'failed';
+        return isEntitlementConflict(error instanceof Error ? error.message : String(error)) ? 'account_conflict' : 'failed';
       }
     };
   }, [service]);
