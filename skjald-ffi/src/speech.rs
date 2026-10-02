@@ -118,6 +118,16 @@ mod enabled {
         }
     }
 
+    /// Frees the model's memory but leaves the engine registered: the next use loads it again. The
+    /// on-device outcome model needs that memory (a 4 GB phone cannot hold both), so the app calls
+    /// this right before a write-up or an Ask.
+    pub fn release() -> bool {
+        match current() {
+            Some(service) => service.engine().unload(),
+            None => false,
+        }
+    }
+
     pub async fn preload(core: &SkjaldCore) -> Result<(), SkjaldError> {
         let service = match current() {
             Some(s) => s,
@@ -220,6 +230,10 @@ mod enabled {
 
     pub fn disable(_: &SkjaldCore) {}
 
+    pub fn release() -> bool {
+        false
+    }
+
     pub async fn preload(_: &SkjaldCore) -> Result<(), SkjaldError> {
         Err(SkjaldError::from_display(ABSENT))
     }
@@ -248,6 +262,12 @@ impl SkjaldCore {
     /// Unregisters it and frees the model.
     pub fn speech_engine_disable(&self) {
         enabled::disable(self);
+    }
+
+    /// Frees the speech model's memory (true when it was loaded); it loads again on next use. Call it
+    /// before running the on-device outcome model.
+    pub fn speech_engine_release(&self) -> bool {
+        enabled::release()
     }
 
     pub fn speech_engine_status(&self) -> SpeechEngineStatus {

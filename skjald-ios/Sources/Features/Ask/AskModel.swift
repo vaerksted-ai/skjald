@@ -29,6 +29,8 @@ struct CoreAskService: AskService {
 
     func ask(meetingId: String?, question: String, language: String?) async throws -> AskAnswer {
         do {
+            // Same memory reason as writing an outcome: free the speech model before the on-device model runs.
+            _ = core.speechEngineRelease()
             return try await core.ask(meetingId: meetingId, question: question, language: language)
         } catch SkjaldError.Failed(let message) {
             // The core's messages are already plain ("No summary model is set up", ...).

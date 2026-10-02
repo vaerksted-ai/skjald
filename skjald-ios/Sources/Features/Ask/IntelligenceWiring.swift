@@ -16,6 +16,10 @@ struct CoreOutcomeService: Sendable {
     /// summary language (its override, else the detected transcript language); nil follows the
     /// transcript.
     func writeOutcome(meetingId: String, language: String?) async throws {
+        // A 4 GB phone cannot hold the speech model and the on-device outcome model together: right
+        // after a take the speech model is still resident and the outcome model's context fails to
+        // allocate ("Unable to create the llama context"). Free it first; it reloads on next use.
+        _ = core.speechEngineRelease()
         try await core.writeOutcome(meetingId: meetingId, language: language)
     }
 
