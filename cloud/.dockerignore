@@ -11,3 +11,4 @@ scripts
 *.md
 pnpm-workspace 2.yaml
 **/*.log
+!scripts/fetch-models.mjs

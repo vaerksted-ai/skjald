@@ -14,7 +14,7 @@ Two token kinds:
 | | |
 |---|---|
 | `POST /v1/installs` (no auth, per-IP rate limited) | body `{platform: "ios"\|"ipados"\|"macos"\|"watchos", appVersion: string}` -> `201 {installId, token}`. The token is returned once. |
-| `PUT /v1/entitlements/apple` | body `{signedTransaction: string}`: the StoreKit 2 JWS. Verified server-side against Apple's root certificates (`@apple/app-store-server-library`), product id from env `APPLE_PRODUCT_IDS`, bundle id `skjald.vaerksted.ai` (env `APPLE_BUNDLE_ID`), environment sandbox or production. -> `200 {plan: "cloud"\|"none", expiresAt: string\|null}`. `422` for an invalid or other-app transaction. A transaction already bound to another install is rejected `409` (one subscription, one install; moving is `POST /v1/entitlements/apple/transfer` out of scope). |
+| `PUT /v1/entitlements/apple` | body `{signedTransaction: string}`: the StoreKit 2 JWS. Verified server-side against Apple's root certificates (`@apple/app-store-server-library`), product id from env `APPLE_PRODUCT_TIERS (v3)`, bundle id `skjald.vaerksted.ai` (env `APPLE_BUNDLE_ID`), environment sandbox or production. -> `200 {plan: "cloud"\|"none", expiresAt: string\|null}`. `422` for an invalid or other-app transaction. A transaction already bound to another install is rejected `409` (one subscription, one install; moving is `POST /v1/entitlements/apple/transfer` out of scope). |
 | `GET /v1/me` | `{installId, plan, usage: {audioSeconds, limitSeconds, periodStart, periodEnd}, trial: {secondsLeft} \| null}` |
 | `POST /v1/jobs` | as v1. New failures: `402 {error, code: "no_plan"\|"quota_exceeded"}`, `413`, `429` with `Retry-After`, `503 {code: "capacity"}` when the daily spend limit is hit. |
 | `GET /metrics` | **separate listener**, `127.0.0.1:${METRICS_PORT}` only, Prometheus text format. Never on the public port. |
@@ -44,11 +44,7 @@ Audio is deleted when transcription ends (unchanged). Results expire after `RESU
 - **Migrations.** `schema_migrations(version)`; append-only steps in `src/db.ts` under an advisory lock; step 1 is the old schema, so an existing dev DB upgrades in place.
 
 ## Apple configuration
-`APPLE_ROOT_CERTS_DIR` (directory of DER `.cer` files: download Apple Root CA G3 and the other roots from https://www.apple.com/certificateauthority/), `APPLE_PRODUCT_IDS` (comma list, must match the product id in the app), `APPLE_BUNDLE_ID`, `APPLE_APP_ID` (numeric App Store id; **required to verify production transactions**, without it only sandbox verifies), `APPLE_ALLOW_SANDBOX` (default true: App Review and TestFlight use sandbox), `APPLE_ONLINE_CHECKS` (OCSP revocation; default false, needs outbound network). Production is tried first, then sandbox.
+`APPLE_ROOT_CERTS_DIR` (directory of DER `.cer` files: download Apple Root CA G3 and the other roots from https://www.apple.com/certificateauthority/), `APPLE_PRODUCT_TIERS (v3)` (comma list, must match the product id in the app), `APPLE_BUNDLE_ID`, `APPLE_APP_ID` (numeric App Store id; **required to verify production transactions**, without it only sandbox verifies), `APPLE_ALLOW_SANDBOX` (default true: App Review and TestFlight use sandbox), `APPLE_ONLINE_CHECKS` (OCSP revocation; default false, needs outbound network). Production is tried first, then sandbox.
 
-## Testing Apple verification (NOT yet done: the unit/e2e tests use an injected fake)
-1. In App Store Connect create the subscription (product id equal to `APPLE_PRODUCT_IDS` and the app's `SKJALD_CLOUD_PRODUCT_ID`) and a Sandbox Apple Account (Users and Access > Sandbox).
-2. Download Apple's root `.cer` files into a directory, set `APPLE_ROOT_CERTS_DIR`, `APPLE_PRODUCT_IDS`, `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, run the service reachable from the phone (HTTPS tunnel is fine).
-3. Build the app signed with a paid team, `NEXT_PUBLIC_SKJALD_CLOUD=1`, install on a device signed into the sandbox account (Settings > Developer > Sandbox Apple Account), buy the subscription (sandbox renews every few minutes).
-4. The app calls `POST /v1/installs` then `PUT /v1/entitlements/apple` with the transaction JWS. Expect `200 {plan:"cloud", expiresAt}`; `GET /v1/me` shows `plan: "cloud"`. A second install sending the same transaction must get `409`. After the sandbox subscription lapses, `PUT` again returns `plan: "none"`.
-5. A failure is `422` (the verifier deliberately logs nothing about why; a wrong root-cert directory, a product id missing from `APPLE_PRODUCT_IDS`, or a production transaction without `APPLE_APP_ID` are the usual causes).
+## Testing Apple verification
+Moved to [../README.md](../README.md), "Plans, usage and subscriptions > Testing Apple verification" (v3: it now covers server notifications too). Still NOT done against real Apple data.

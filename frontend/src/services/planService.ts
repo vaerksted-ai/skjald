@@ -34,9 +34,17 @@ export interface CloudOffer {
 /**
  * How a start attempt ended. `pending`: waiting for approval (Ask to Buy), the
  * plan changes later. `cancelled`: the person backed out. `unverified`: the
- * store could not vouch for the purchase, so nothing started.
+ * store could not vouch for the purchase, so nothing started. `sign_in_required`: nobody is
+ * signed in to Skjald, so nothing was bought (a purchase is tied to the account).
+ * `account_conflict`: the purchase belongs to another Skjald account.
  */
-export type StartOutcome = 'started' | 'pending' | 'cancelled' | 'unverified';
+export type StartOutcome =
+  | 'started'
+  | 'pending'
+  | 'cancelled'
+  | 'unverified'
+  | 'sign_in_required'
+  | 'account_conflict';
 
 /** Every call resolves to the plan as it is afterwards. */
 export interface PlanService {

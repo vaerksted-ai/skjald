@@ -25,6 +25,15 @@ run one instance until that is changed.)
 Files: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml`, `cloud/deploy/` (`.env.prod.example`, `backup-pg.sh`,
 `observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
 
+## Speaker diarization (sizing)
+
+The image carries the two diarization models (~46 MB, fetched and sha256-verified at build). Each diarization runs in a
+child process, one at a time per instance by default (`DIARIZE_CONCURRENCY=1`), one ONNX thread. See the measured
+real-time factor and memory in the README's diarization section before choosing `DIARIZE_CONCURRENCY` and how many
+instances to run: diarization is CPU-bound and runs in parallel with transcription (which waits on OpenRouter).
+`/ready` reports `diarization.available`; false means the models are missing (rebuild the image), and jobs then finish
+without speakers. Set `DIARIZE_ENABLED=0` to turn it off.
+
 ## Host prerequisites
 
 - A Coolify v4 host (the same kind as Maskin's; it can be the same server) with Docker, 2 vCPU, 2 GB RAM and 20 GB free
@@ -50,6 +59,33 @@ Files: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml`, `cloud/deploy/` (`.e
 5. If you run behind Cloudflare, use DNS-only (grey cloud) first: its default upload and timeout limits (100 MB on free plans)
    break large recordings.
 
+## First test with named testers (staging)
+
+Use this before launch: a real host and the real iPhone app, but only people you name can sign in, and spend is capped.
+Do the rest of this runbook (host, domain/TLS, secrets, first deploy) as written; set these values in Coolify's environment for the service:
+
+| Variable | Value for the test | Why |
+|---|---|---|
+| `NODE_ENV` | `staging` | Anything but `production` turns on developer sign-in; production never allows it |
+| `DEV_LOGIN` | `1` | Lets the service print a tester's sign-in code in its log (no mail provider needed) |
+| `DEV_LOGIN_EMAILS` | the testers' emails, comma-separated, e.g. `you@example.com,magnus@example.com` | **Required on a host that is not a laptop.** Only these addresses can sign in or get a printed code; everyone else gets nothing. Without it the service logs `dev_login_needs_allowlist` and signs nobody in |
+| `TRIAL_WORDS` | `100000` | Enough free words to test several meetings |
+| `DAILY_COST_LIMIT_USD` | `3` | Hard stop on the day's OpenRouter spend; set a monthly cap on the key itself too |
+| `WORKER_CONCURRENCY` | `2` | Gentle on a small host |
+| `DIARIZE_ENABLED` | `1` | See "Speaker diarization" above. The image has never been built or run on Linux: if the log shows `diarize_failed`, set `0`; jobs still succeed without speakers |
+| `INSTANCE_ID` | `skjald-1` (keep it) | Owns the audio on the `/data` volume across deploys |
+| `OPENROUTER_API_KEY`, `POSTGRES_PASSWORD`, `IP_HASH_SALT` | new random values (`openssl rand -hex 24`) | A fresh OpenRouter key made for this service, with a monthly credit cap |
+
+**How a tester signs in.** In the app: Settings > Skjald Cloud > "Email me a code", their address. The code is not emailed: open the service's logs in Coolify and search for `dev_login_code`. The line has `to` and `code`; the code is valid 10 minutes. (With a Resend key and a verified domain set instead of `DEV_LOGIN`, real emails are sent and none of this is needed.) The beta key path (`API_KEYS`, "Beta key" in the developer panel) also works and needs no sign-in.
+
+**What to look at first.**
+1. `curl https://<your host>/health` and `/ready` (200; `ready` shows diarization available or not).
+2. Sign in from the app, choose Cloud under Settings > Process on, import a short audio file: the logs show `job_done` with words, language and cost, and the meeting appears with a transcript, speakers (if diarization works) and an outcome.
+3. Record 2 minutes on the phone, lock the phone during the upload (`docs/DEVICE_TESTING.md`).
+4. The usage: Settings > Skjald Cloud shows words used of the trial.
+
+**Turning it off.** Remove `DEV_LOGIN` (or set `NODE_ENV=production`): the printed codes and developer sign-in stop at once, and existing sessions keep working until they expire (90 days) unless you delete the accounts. Nothing else changes.
+
 ## Environment and secrets
 
 Enter these in Coolify's Environment tab. `deploy/.env.prod.example` has the same list to paste from. Anything
@@ -68,14 +104,22 @@ A missing required one fails the deploy with a message naming it.
 | `RESULT_TTL_HOURS` | no | no | `24` | How long a result waits for pickup. |
 | `TRANSCRIBE_MODEL`, `OUTCOME_MODEL` | no | no | see `.env.prod.example` | OpenRouter model ids. |
 | `TRANSCRIBE_ROUTES` | no | no | empty | Per-language routes (JSON). A route's `apiKeyEnv` names another env var, which is then a secret too. |
-| `SHUTDOWN_GRACE_SECONDS` | no | no | `100` | How long a stop waits for the job in flight. Keep below the compose `stop_grace_period` (130 s). |
+| `SHUTDOWN_GRACE_SECONDS` | no | no | `100` | How long a stop waits for the jobs in flight; the ones still running then go back in the queue. Keep below the compose `stop_grace_period` (130 s). |
+| `INSTANCE_ID` | no | no | `skjald-1` (compose) | Names this replica in `jobs.locked_by`. **Keep it stable across restarts**: on start a replica requeues only the jobs carrying its own id, so a random id after each deploy would leave the interrupted jobs to fail as `instance_lost` after `ORPHAN_FAIL_AFTER_MINUTES`. One id per replica, each with its own `/data` volume. |
+| `WORKER_CONCURRENCY` | no | no | `3` | Jobs transcribed at once per instance. |
+| `OPENROUTER_CONCURRENCY` | no | no | `6` | Provider calls in flight across all jobs of an instance (`WORKER_CONCURRENCY` x `TRANSCRIBE_CONCURRENCY` chunks must not stampede the gateway). |
+| `LEASE_SECONDS` | no | no | `60` | The worker heartbeats its jobs every `LEASE_SECONDS`/3. |
+| `ORPHAN_FAIL_AFTER_MINUTES` | no | no | `30` | A running job whose owner has been silent this long fails with `instance_lost` and its words are un-reserved. |
+| `LEDGER_RETENTION_MONTHS` | no | no | `13` | Finished job rows (the usage ledger: no transcript, outcome or audio) are deleted after this. Content itself goes at `RESULT_TTL_HOURS`. |
+| `MIN_CLIENT_VERSIONS` | no | no | `{}` | JSON `{"ios":"0.4.2","macos":"0.4.2"}`. A client (header `X-Skjald-Client: ios/0.4.1`) below its platform's minimum gets `426 upgrade_required`. Raise it to retire a release. |
+| `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
-| `APPLE_PRODUCT_IDS` | no | for paid plans | empty | Must equal the product id in the app (`SKJALD_CLOUD_PRODUCT_ID`) and in App Store Connect. |
+| `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"starter"}`. The keys must equal the product ids in App Store Connect (and `SKJALD_CLOUD_PRODUCT_ID` in the app); the value is a tier id (`starter`, `plus`, `pro`). A product not listed is refused. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
 | `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |
 | `APPLE_ROOT_CERTS_HOST_DIR` | no | no | `/opt/skjald/apple-roots` | Host directory bind-mounted read-only at `/certs/apple`. |
-| `TRIAL_SECONDS`, `PLAN_SECONDS_PER_PERIOD`, `MAX_AUDIO_SECONDS`, `INSTALL_JOBS_PER_HOUR`, `IP_INSTALLS_PER_DAY`, ... | no | no | see `contract-v2.md` | Not in the compose file: add a line there to expose one. |
+| `TRIAL_WORDS`, `WORDS_PER_AUDIO_MINUTE`, `MAX_AUDIO_SECONDS`, `INSTALL_JOBS_PER_HOUR`, `IP_INSTALLS_PER_DAY`, ... | no | no | see `contract-v2.md` | Not in the compose file: add a line there to expose one. |
 
 Set by the compose file, not by you: `DATABASE_URL`, `DATA_DIR=/data`, `PORT=8787`, `METRICS_PORT=9464`,
 `METRICS_HOST=0.0.0.0` (inside the container; the host side is bound to loopback), `APPLE_ROOT_CERTS_DIR=/certs/apple`,
@@ -136,13 +180,13 @@ proxy path accepts it; the local run never went through Traefik.
 
 ### Sandbox StoreKit test
 
-Not run yet. The steps are in `cloud/docs/contract-v2.md` ("Testing Apple verification"). In short: the product exists in
-App Store Connect and its id is in `APPLE_PRODUCT_IDS`; Apple's roots are in `/opt/skjald/apple-roots` (the checklist's
+Not run yet. The steps are in `cloud/README.md` ("Testing Apple verification"). In short: the product exists in
+App Store Connect and its id is in `APPLE_PRODUCT_TIERS`; Apple's roots are in `/opt/skjald/apple-roots` (the checklist's
 `/ready` does not check them: `PUT /v1/entitlements/apple` answering **503** means the verifier did not load, see
 the `apple_verifier_unavailable` log line); a paid-team build with `NEXT_PUBLIC_SKJALD_CLOUD=1` on a device signed
 into a Sandbox Apple Account buys the subscription; then `GET /v1/me` shows `plan: "cloud"`, a second install sending
 the same transaction gets 409, and **a 422 is almost always** the wrong root directory, a product id missing from
-`APPLE_PRODUCT_IDS`, or (production) no `APPLE_APP_ID`. Leave `APPLE_ALLOW_SANDBOX=true` for this and for App Review.
+`APPLE_PRODUCT_TIERS`, or (production) no `APPLE_APP_ID`. Leave `APPLE_ALLOW_SANDBOX=true` for this and for App Review.
 
 ## Observability
 
@@ -222,7 +266,7 @@ Docker volume snapshots of `pgdata` are a second, coarser option; `pg_dump` is t
 - **Bad deploy that went live:** Coolify -> the resource -> Deployments -> an earlier successful one -> Redeploy. Or `git revert` and run
   Cloud Deploy. Migrations are append-only and additive, so the previous image runs against the migrated schema; a migration that drops
   or renames something would break that, so check `src/db.ts` before rolling back across one.
-- **A stop mid-job is safe:** SIGTERM turns `/ready` to 503, stops uploads, gives the job `SHUTDOWN_GRACE_SECONDS`, then puts it back in the queue
+- **A stop mid-job is safe:** SIGTERM turns `/ready` to 503, stops uploads, gives the jobs `SHUTDOWN_GRACE_SECONDS`, then puts each one still running back in the queue (the same `INSTANCE_ID` picks them up on the next start)
   with its audio (`job_requeued_on_shutdown` in the log). Only a job already writing its outcome (audio gone) is failed on the next start,
   with "The service restarted while writing"; the app should resubmit.
 
@@ -247,6 +291,29 @@ transaction and rebind; usage counters restart.
 `IP_HASH_SALT` and `POSTGRES_PASSWORD`: change the variable and redeploy; for the Postgres password also run
 `ALTER USER skjald PASSWORD '<new>'` first, since the data volume keeps the old one.
 
+## What the owner must set up for push
+
+Push (a notification when a meeting is ready) needs the paid Apple Developer Program and a real device. **It cannot be tested end to end here:** the tests run against a local fake APNs server, so Apple's acceptance of the JWT, the topic and the tokens is unproven until the steps below are done.
+
+- [ ] Apple Developer > Certificates, Identifiers & Profiles > Keys: create a key with **Apple Push Notifications service (APNs)** enabled; download the `.p8` once (Apple shows it only once). Note its **Key ID**.
+- [ ] Note the **Team ID** (Membership details).
+- [ ] The App ID `skjald.vaerksted.ai` has the **Push Notifications** capability (and the app target has it in Signing & Capabilities, adding `aps-environment` to the entitlements). A free Personal Team cannot do this.
+- [ ] Set in Coolify (secrets): `APNS_KEY_P8` (the PEM text, or a path to a mounted file), `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPIC` stays `skjald.vaerksted.ai` unless the bundle id changes. Unset `APNS_KEY_P8`: push is off and the log says `push_disabled` once.
+- [ ] Sandbox vs production: a device token only works against its own APNs environment. Debug and Xcode-installed builds get **development** (sandbox) tokens; TestFlight and App Store builds get **production** tokens. The app sends `environment` with the token and the service picks `api.sandbox.push.apple.com` or `api.push.apple.com` from it. A token sent to the wrong one comes back `BadDeviceToken` and is deleted.
+- [ ] Smoke test: sign in on a device, let the app register its token, finish a cloud job with the app in the background, see the notification; check `skjald_push_total{result="sent"}` and no `push_failed` lines.
+- [ ] Notifications never contain transcript, title or outcome text (only "Your meeting is ready" and a job id); the app fetches the rest itself.
+
+## What the owner must set up for Sign in with Apple revocation
+
+Apple requires that deleting an account also revokes the Sign in with Apple link. The service does it with Apple's REST API; **this is unverified against real Apple** until the test below passes.
+
+- [ ] Apple Developer > Certificates, Identifiers & Profiles > Keys > **+**: enable **Sign in with Apple**, Configure, choose the primary App ID `skjald.vaerksted.ai`. Note the **Key ID**; download the `.p8` once.
+- [ ] Note the **Team ID**.
+- [ ] `openssl rand -hex 32` for `TOKEN_ENCRYPTION_KEY` (keep a copy: losing it makes stored tokens unusable, so those accounts' links cannot be revoked).
+- [ ] Set in Coolify (secrets): `APPLE_SIGNIN_KEY_P8` (PEM text or a mounted path), `APPLE_SIGNIN_KEY_ID`, `APPLE_TEAM_ID`, `TOKEN_ENCRYPTION_KEY`. If `TOKEN_ENCRYPTION_KEY` is unset the service stores no refresh token and logs `apple_refresh_token_not_stored` once.
+- [ ] Test with a real Apple ID and a paid-team build (the capability is not available on a free Personal Team): sign in with Apple on a device, delete the account in Settings > Skjald Cloud, then check iPhone Settings > [your name] > Sign in with Apple (Password & Security) no longer lists Skjald. Logs: `apple_revoke_ok` (good) or `apple_token_exchange_failed` / `apple_revoke_failed` (check the key id, team id and bundle id; Apple's authorization code is single use and lasts about 5 minutes).
+- [ ] Only sessions created by an app build that sends the authorization code can be revoked; older sessions and email-only accounts skip it.
+
 ## Before telling users it is live
 
 - [ ] Everything under "First-deploy checklist", with the alert fired on purpose and a restore tried.
@@ -258,6 +325,7 @@ transaction and rebind; usage counters restart.
 - [ ] Privacy policy and Terms URLs are real (`components/settings/plan.ts` still has placeholders) and say audio goes to OpenRouter and its providers.
 - [ ] `ENABLE_SKJALD_CLOUD` flipped in an app build only after all of this, and `BACKEND_AVAILABLE` in `cloud_processing.rs` matches reality.
 - [ ] Someone is on the contact point and knows which alerts are "page".
+- [ ] Push set up (see "What the owner must set up for push").
 - [ ] You tried stopping `skjald-api` during a job and saw it requeue.
 
 ## What I could not verify

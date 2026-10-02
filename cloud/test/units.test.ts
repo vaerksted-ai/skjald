@@ -156,11 +156,11 @@ describe("Routes", () => {
   });
 });
 
-import { addMonthsUtc, decide, estimateSeconds, periodFor, type PlanState } from "../src/quota.js";
+import { addMonthsUtc, estimateSeconds, periodFor } from "../src/quota.js";
 import { hashIp, hashToken, newToken } from "../src/auth.js";
 import { hashTransactionId } from "../src/entitlements.js";
 
-describe("quota rules", () => {
+describe("time and cost rules", () => {
   it("adds months with day clamping", () => {
     expect(addMonthsUtc(new Date("2026-01-31T10:00:00Z"), 1).toISOString()).toBe("2026-02-28T10:00:00.000Z");
     expect(addMonthsUtc(new Date("2026-11-15T00:00:00Z"), 3).toISOString()).toBe("2027-02-15T00:00:00.000Z");
@@ -171,14 +171,6 @@ describe("quota rules", () => {
     expect(periodFor(anchor, new Date("2026-03-15T07:59:59Z")).start).toEqual(new Date("2026-02-15T08:00:00Z"));
     expect(periodFor(anchor, new Date("2026-01-16T00:00:00Z")).start).toEqual(anchor);
   });
-  const st = (o: Partial<PlanState>): PlanState => ({ plan: "none", usedSeconds: 0, limitSeconds: 100, periodStart: null, periodEnd: null, trialSecondsLeft: 100, remainingSeconds: 100, ...o });
-  it("decides no_plan, quota_exceeded and ok", () => {
-    expect(decide(st({}), 50, 0).ok).toBe(true);
-    expect(decide(st({ remainingSeconds: 0, trialSecondsLeft: 0 }), 1, 0)).toMatchObject({ ok: false, code: "no_plan" });
-    expect(decide(st({ remainingSeconds: 30, trialSecondsLeft: 30 }), 50, 0)).toMatchObject({ ok: false, code: "quota_exceeded" });
-    expect(decide(st({ plan: "cloud", remainingSeconds: 0, trialSecondsLeft: null }), 1, 0)).toMatchObject({ ok: false, code: "quota_exceeded" });
-    expect(decide(st({ plan: "cloud", remainingSeconds: 100, trialSecondsLeft: null }), 60, 50)).toMatchObject({ ok: false, code: "quota_exceeded" }); // in-flight counts
-  });
   it("estimates seconds from bytes", () => {
     expect(estimateSeconds(4000, { ESTIMATE_BITRATE_BPS: 32000 } as never)).toBe(1);
   });
@@ -188,5 +180,27 @@ describe("quota rules", () => {
     expect(hashToken("a")).toMatch(/^[0-9a-f]{64}$/);
     expect(hashIp("1.2.3.4", "s")).not.toBe(hashIp("1.2.3.4", "t"));
     expect(hashTransactionId("1")).not.toContain("1".repeat(2) + "x");
+  });
+});
+
+
+import { devAllows } from "../src/mailer.js";
+describe("devAllows", () => {
+  const cfg = (o: Record<string, string>) => loadConfig({ DATABASE_URL: "x", OPENROUTER_API_KEY: "k", API_KEYS: "a:b", ...o });
+  it("is open to anyone only on a developer's own machine", () => {
+    expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: "development" }), "x@y.z")).toBe(true);
+  });
+  it("is never open on a staging host without an allowlist", () => {
+    expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: "staging" }), "x@y.z")).toBe(false);
+  });
+  it("lets only the listed testers in on a staging host, case-insensitively", () => {
+    const c = cfg({ DEV_LOGIN: "1", NODE_ENV: "staging", DEV_LOGIN_EMAILS: "Ann@Example.com, bo@example.com" });
+    expect(devAllows(c, "ann@example.com")).toBe(true);
+    expect(devAllows(c, " BO@example.com ")).toBe(true);
+    expect(devAllows(c, "eve@example.com")).toBe(false);
+  });
+  it("is never allowed in production, list or not, and never when DEV_LOGIN is off", () => {
+    expect(devAllows(cfg({ DEV_LOGIN: "1", NODE_ENV: "production", DEV_LOGIN_EMAILS: "a@b.c" }), "a@b.c")).toBe(false);
+    expect(devAllows(cfg({ DEV_LOGIN: "0", NODE_ENV: "development" }), "a@b.c")).toBe(false);
   });
 });

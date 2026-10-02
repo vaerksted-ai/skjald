@@ -4,11 +4,9 @@
 //!
 //! Cloud only happens when the person chose it ([`cloud_processing::effective`]) *and* a service
 //! URL and token are stored here. Without both, nothing in this module is reached and no audio
-//! leaves the device. There is no account system yet: the token is the app key the service was
-//! configured with (`cloud/README.md`), and like the summary providers' keys it lives in the
-//! settings table, i.e. unencrypted in the app's SQLite file (there is no keychain wrapper).
-//! (Update: `cloud_account` now registers the install and obtains the token itself; a pasted
-//! key still works and is never replaced.)
+//! leaves the device. The token is the session `cloud_account` obtained when the person signed in
+//! (or a pasted static beta key), and like the summary providers' keys it lives in the settings
+//! table, i.e. unencrypted in the app's SQLite file (there is no keychain wrapper).
 
 use std::path::Path;
 use std::time::Duration;
@@ -22,7 +20,8 @@ use crate::cloud_processing::{CloudError, JobRequest, JobStatus, ResultLine};
 use crate::state::AppState;
 
 pub const URL_KEY: &str = "cloud_url";
-pub const TOKEN_KEY: &str = "cloud_token";
+/// The session token (kind "session") or a static beta key (kind "static"); `cloud_token_kind` says which.
+pub const TOKEN_KEY: &str = "cloud_session_token";
 
 /// How long a cloud-written outcome is considered "just written". The Processing screen asks
 /// for an outcome right after an import; without this it would rewrite the cloud's with the
@@ -30,7 +29,7 @@ pub const TOKEN_KEY: &str = "cloud_token";
 const FRESH_FOR_SECONDS: i64 = 300;
 
 /// The service URL (the `cloud_url` override, else the build's default) and the stored token,
-/// when both exist. The token comes from `cloud_account` (install registration) or from
+/// when both exist. The token comes from `cloud_account` (signing in) or from
 /// [`api_set_cloud_connection`] (a static beta key).
 pub async fn connection(pool: &SqlitePool) -> Option<(String, String)> {
     let url = crate::cloud_account::service_url(pool).await?;
@@ -55,7 +54,12 @@ pub async fn processor_if_cloud(pool: &SqlitePool) -> Option<HttpCloudProcessor>
     let processor = HttpCloudProcessor::with_transport(url, token, crate::cloud_upload_ios::transport());
     #[cfg(not(target_os = "ios"))]
     let processor = HttpCloudProcessor::new(url, token);
-    Some(processor.with_refresher(std::sync::Arc::new(crate::cloud_account::InstallRefresher { pool: pool.clone() })))
+    let is_static = crate::cloud_account::token_kind(pool).await.as_deref() == Some(crate::cloud_account::KIND_STATIC);
+    Some(
+        processor
+            .with_static_key(is_static)
+            .with_session_guard(std::sync::Arc::new(crate::cloud_account::AccountGuard { pool: pool.clone() })),
+    )
 }
 
 /// What the cloud gave back, in the shapes the local pipeline persists.
@@ -89,21 +93,8 @@ fn device_source(watch: bool) -> &'static str {
 /// Uploads `audio_path`, waits for the transcript and outcome, and returns them. The service
 /// deletes the uploaded audio as soon as it is transcribed, and the job once we have the
 /// result. `language` is `None` or "auto" for detection. `progress` gets seconds transcribed
-/// so far; `cancelled` is polled between status checks.
-pub async fn transcribe_in_cloud(
-    processor: &HttpCloudProcessor,
-    audio_path: &Path,
-    language: Option<&str>,
-    from_watch: bool,
-    summary_language: Option<String>,
-    progress: impl FnMut(f64, f64) + Send,
-    cancelled: impl Fn() -> bool + Send,
-) -> Result<CloudOutput, CloudError> {
-    transcribe_in_cloud_with(processor, audio_path, language, from_watch, summary_language, vec![], vec![], progress, cancelled).await
-}
-
-/// [`transcribe_in_cloud`] that also sends the personal vocabulary and the markers dropped
-/// while recording (milliseconds from the start).
+/// so far; `cancelled` is polled between status checks. Also sends the personal vocabulary and the markers dropped while recording (milliseconds
+/// from the start).
 pub async fn transcribe_in_cloud_with(
     processor: &HttpCloudProcessor,
     audio_path: &Path,
@@ -253,7 +244,7 @@ pub async fn api_set_cloud_connection(state: State<'_, AppState>, url: String, t
 #[tauri::command]
 pub async fn api_clear_cloud_connection(state: State<'_, AppState>) -> Result<(), String> {
     let pool = state.db_manager.pool();
-    // Local only: `api_cloud_disconnect` also asks the service to delete its record.
+    // Local only: `api_cloud_delete_account` also asks the service to erase the account.
     crate::cloud_account::clear_local(pool).await.map_err(|e| e.to_string())
 }
 

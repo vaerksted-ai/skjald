@@ -146,6 +146,13 @@ pub fn start_event_relay<R: Runtime>(app: &AppHandle<R>) {
                         let stop_app = app.clone();
                         tauri::async_runtime::spawn(async move { stop_from_outside(stop_app).await });
                     }
+                    // Skjald Cloud: a push says a job finished; whoever resumes cloud jobs listens.
+                    if event.kind == "cloud_push_received" {
+                        let _ = app.emit(
+                            crate::cloud_push_ios::PUSH_EVENT,
+                            &crate::cloud_push_ios::CloudPushEvent { job_id: event.job_id.clone() },
+                        );
+                    }
                     let event = RecordingSessionEvent { kind: event.kind, should_resume: event.should_resume, level: event.level };
                     if let Err(e) = app.emit(EVENT, &event) {
                         log::error!("recording-session: failed to emit {:?}: {}", event, e);

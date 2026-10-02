@@ -62,6 +62,84 @@ Denies the cancel_generate command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-cloud-apple-sign-in`
+
+</td>
+<td>
+
+Enables the cloud_apple_sign_in command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-apple-sign-in`
+
+</td>
+<td>
+
+Denies the cloud_apple_sign_in command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-poll-configure`
+
+</td>
+<td>
+
+Enables the cloud_poll_configure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-poll-configure`
+
+</td>
+<td>
+
+Denies the cloud_poll_configure command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:allow-cloud-push-status`
+
+</td>
+<td>
+
+Enables the cloud_push_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-cloud-push-status`
+
+</td>
+<td>
+
+Denies the cloud_push_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-cloud-upload-cancel`
 
 </td>

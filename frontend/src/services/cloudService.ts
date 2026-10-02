@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { classifyCloudError, type CloudErrorKind, type CloudStatus } from '@/lib/cloudState';
 
@@ -8,8 +9,8 @@ export type { CloudErrorKind, CloudStatus };
 /**
  * Skjald Cloud: typed wrappers for the core's `api_cloud_*` commands (Rust, `cloud_processing`
  * and the cloud client). Nothing here talks to the service directly. People never type a URL or
- * a token: "Connect" is automatic the first time Cloud is chosen, against the address the build
- * was made with (`SKJALD_CLOUD_URL`).
+ * a token: they sign in (Apple, or an emailed code) against the address the build was made with
+ * (`SKJALD_CLOUD_URL`). See cloud/docs/contract-v3.md.
  *
  * For internal testing there is a developer panel on the Skjald Cloud page (`CloudDevPanel`)
  * that points the app at another service and can use a beta key. It is shown when the build was
@@ -43,21 +44,42 @@ export function errorMessage(error: unknown): string {
   return String(error);
 }
 
+/** What the service says after "Delete my cloud account". */
+export interface DeleteAccountResult {
+  serviceDeleted: boolean;
+  message: string | null;
+}
+
+export interface EntitlementResult {
+  tier: string | null;
+  expiresAt: string | null;
+}
+
 export const cloudService = {
-  /** Registers this install with the service (idempotent) and returns the status. */
-  connect: () => invoke<CloudStatus>('api_cloud_connect'),
-  /** Developer panel: where the app talks to. A different address forgets the old token. */
+  /** Developer panel: where the app talks to. A different address signs out (a token belongs to its service). */
   setServiceUrl: (url: string) => invoke<CloudStatus>('api_set_cloud_service_url', { url }),
-  /** Developer panel: use a beta key (no install, no plan or quota) at this address. */
+  /** Developer panel: use a beta key (no account, no plan or quota) at this address. */
   setConnection: (url: string, token: string) => invoke<void>('api_set_cloud_connection', { url, token }),
   /** Developer panel: forget the address and the token on this device (nothing is deleted on the service). */
   clearConnection: () => invoke<void>('api_clear_cloud_connection'),
   status: () => invoke<CloudStatus>('api_cloud_status'),
-  /** Hands StoreKit's signed transaction (JWS) to the core, which gives it to the service. */
+  /** iPhone and iPad only: the core errors elsewhere. */
+  signInWithApple: () => invoke<CloudStatus>('api_cloud_sign_in_apple'),
+  /** Sends a 6-digit code to the address. The service answers the same whether or not the address exists. */
+  emailStart: (email: string) => invoke<void>('api_cloud_email_start', { email }),
+  emailVerify: (email: string, code: string) => invoke<CloudStatus>('api_cloud_email_verify', { email, code }),
+  /** Developer panel, local services started with DEV_LOGIN=1 only. */
+  devSignIn: (email: string) => invoke<CloudStatus>('api_cloud_dev_sign_in', { email }),
+  signOut: () => invoke<void>('api_cloud_sign_out'),
+  /** Erases the service's copy of the account and forgets the session here. Nothing on the device is deleted. */
+  deleteAccount: () => invoke<DeleteAccountResult>('api_cloud_delete_account'),
+  /** Hands StoreKit's signed transaction (JWS) to the core, which binds it to the signed-in account. */
   registerEntitlement: (signedTransaction: string) =>
-    invoke<CloudStatus | void>('api_cloud_register_entitlement', { signedTransaction }),
-  /** Forgets the connection and asks the service to delete this install's cloud data. */
-  disconnect: () => invoke<void>('api_cloud_disconnect'),
+    invoke<EntitlementResult>('api_cloud_register_entitlement', { signedTransaction }),
+  /** Cancels a running cloud job for this meeting (the recording is kept). */
+  cancelJob: (meetingId: string) => invoke<void>('api_cloud_cancel_job', { meetingId }),
+  /** Picks up jobs that finished while the app was away. Cheap; safe to call often. */
+  resumePending: () => invoke<void>('api_cloud_resume_pending'),
 };
 
 const POLL_MS = 60_000;
@@ -107,6 +129,33 @@ export function useCloudStatus(enabled = true): CloudStatusController {
   }, [enabled, refresh]);
 
   return { status, error, refresh };
+}
+
+/**
+ * Asks the core to pick up cloud jobs that finished while the app was away, on mount and each
+ * time the window returns to the foreground. Errors are ignored: it is a courtesy, never a gate.
+ */
+export function useCloudResume(enabled = true): void {
+  useEffect(() => {
+    if (!enabled) return;
+    const resume = () => {
+      cloudService.resumePending().catch(() => {});
+    };
+    resume();
+    const onVisible = () => document.visibilityState === 'visible' && resume();
+    document.addEventListener('visibilitychange', onVisible);
+    // A silent push says a job finished while the app was away (iPhone): fetch it now.
+    let unlisten: (() => void) | undefined;
+    let live = true;
+    listen('cloud-push-received', resume)
+      .then((u) => (live ? (unlisten = u) : u()))
+      .catch(() => {});
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      unlisten?.();
+    };
+  }, [enabled]);
 }
 
 /** Cloud mode now? `api_get_process_on`'s `effective === 'cloud'` (recording is record-only then). */

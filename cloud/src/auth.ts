@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import type { Config } from "./config.js";
 import { parseApiKeys } from "./config.js";
+import type { Env } from "./context.js";
 import type { Pool } from "./db.js";
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -9,42 +10,47 @@ export const hashToken = (token: string) => createHash("sha256").update(token).d
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashIp = (ip: string, salt: string) => createHash("sha256").update(`${salt}|${ip}`).digest("hex");
 
-export async function createInstall(pool: Pool, platform: string, appVersion: string): Promise<{ installId: string; token: string }> {
-  const token = newToken();
-  const { rows } = await pool.query("INSERT INTO installs (token_hash, platform, app_version) VALUES ($1,$2,$3) RETURNING id", [hashToken(token), platform, appVersion]);
-  return { installId: rows[0].id, token };
-}
-
+/** `installId` is always null since v3 (anonymous installs are gone); kept so older code paths still type-check. */
 export type AuthVars = { appId: string; installId: string | null; requestId: string };
 
+/** A session's expiry and last_used_at are renewed at most this often, so polling does not write on every request. */
+const TOUCH_EVERY_MS = 60 * 60 * 1000;
+
 /**
- * Dual-token auth. The token is looked up by its SHA-256 (an indexed equality on a hash, so there is no
- * byte-by-byte comparison of a secret to time). Install jobs are owned as app_id "install:<uuid>"; a static key
- * keeps its configured app id and has no install (no plan, quota or per-install rate limit).
+ * Bearer auth. The token is looked up by its SHA-256 (an indexed equality on a hash, so there is no byte-by-byte
+ * comparison of a secret to time). A session token sets `accountId` and `appId = account:<id>` (job ownership);
+ * a static API key keeps its configured app id and has no account (403 on account routes).
+ * Sessions are sliding: using one renews it for SESSION_DAYS.
  */
-export function authMiddleware(pool: Pool, cfg: Config): MiddlewareHandler<{ Variables: AuthVars }> {
+export function authMiddleware(pool: Pool, cfg: Config, now: () => Date = () => new Date()): MiddlewareHandler<Env> {
   const keys = parseApiKeys(cfg.API_KEYS);
   const keyByHash = new Map([...keys].map(([key, app]) => [hashToken(key), app]));
   return async (c, next) => {
-    if (c.req.method === "POST" && c.req.path === "/v1/installs") return next();
     const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "").trim();
     if (!token) return c.json({ error: "Unauthorized" }, 401);
     const h = hashToken(token);
     const staticApp = keyByHash.get(h);
+    c.set("installId", null);
     if (staticApp) {
       c.set("appId", staticApp);
-      c.set("installId", null);
       return next();
     }
-    const { rows } = await pool.query("UPDATE installs SET last_seen_at = now() WHERE token_hash = $1 RETURNING id", [h]);
-    if (!rows[0]) return c.json({ error: "Unauthorized" }, 401);
-    c.set("appId", `install:${rows[0].id}`);
-    c.set("installId", rows[0].id);
+    const t = now();
+    const { rows } = await pool.query<{ account_id: string; last_used_at: Date }>("SELECT account_id, last_used_at FROM sessions WHERE token_hash = $1 AND expires_at > $2", [h, t]);
+    const s = rows[0];
+    if (!s) return c.json({ error: "Unauthorized" }, 401);
+    if (t.getTime() - new Date(s.last_used_at).getTime() > TOUCH_EVERY_MS) {
+      const exp = new Date(t.getTime() + cfg.SESSION_DAYS * 86400_000);
+      await pool.query("UPDATE sessions SET last_used_at = $2, expires_at = $3 WHERE token_hash = $1", [h, t, exp]);
+      await pool.query("UPDATE accounts SET last_seen_at = $2 WHERE id = $1", [s.account_id, t]);
+    }
+    c.set("accountId", s.account_id);
+    c.set("appId", `account:${s.account_id}`);
     return next();
   };
 }
 
-/** Client IP for the per-IP install limit. Behind a proxy set TRUST_PROXY=true and make the proxy overwrite X-Forwarded-For. */
+/** Client IP for per-IP limits. Behind a proxy set TRUST_PROXY=true and make the proxy overwrite X-Forwarded-For. */
 export function clientIp(c: Context, cfg: Config): string {
   if (cfg.TRUST_PROXY === "true") {
     const xff = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();

@@ -42,6 +42,7 @@ export class StorageService {
    * @param platform - Detected online-meeting platform (e.g. "zoom"), or null for a local/manual recording
    * @param startedAt - Real recording start time (RFC3339), or null if unavailable
    * @param endedAt - Real recording end time (RFC3339), or null if unavailable
+   * @param summaryLanguage - The resolved summary language for this take (pinned default, else detected), or null
    * @returns Promise with { meeting_id: string }
    */
   async saveMeeting(
@@ -50,7 +51,8 @@ export class StorageService {
     folderPath: string | null,
     platform: string | null = null,
     startedAt: string | null = null,
-    endedAt: string | null = null
+    endedAt: string | null = null,
+    summaryLanguage: string | null = null
   ): Promise<SaveMeetingResponse> {
     return invoke<SaveMeetingResponse>('api_save_transcript', {
       meetingTitle,
@@ -59,6 +61,8 @@ export class StorageService {
       platform,
       startedAt,
       endedAt,
+      // The outcome's language, so a cloud run (which has no webview in the loop) writes in it. Null: follow the transcript.
+      summaryLanguage,
     });
   }
 

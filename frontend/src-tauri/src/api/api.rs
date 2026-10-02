@@ -1121,6 +1121,16 @@ async fn resolve_diarization_start_result(
     "pending".to_string()
 }
 
+/// The `diarization_status` of a meeting whose speakers come from the cloud job: `pending` until
+/// the job's result is stored (`audio::cloud_speakers` then sets `completed`), so nothing starts
+/// the on-device diarization and the status is never left empty.
+async fn cloud_diarization_status(pool: &sqlx::SqlitePool, meeting_id: &str) -> String {
+    if let Err(e) = MeetingsRepository::set_diarization_status(pool, meeting_id, "pending").await {
+        log_error!("Failed to set diarization_status = pending for meeting {}: {}", meeting_id, e);
+    }
+    "pending".to_string()
+}
+
 #[tauri::command]
 pub async fn api_save_transcript<R: Runtime>(
     app: AppHandle<R>,
@@ -1132,6 +1142,10 @@ pub async fn api_save_transcript<R: Runtime>(
     started_at: Option<String>,
     ended_at: Option<String>,
     auth_token: Option<String>,
+    // The meeting's summary language (its override, or the detected transcript language), resolved
+    // by the frontend. Only a cloud job uses it: it goes up with the audio so the outcome is
+    // written in it. None lets the model follow the transcript.
+    summary_language: Option<String>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
         "api_save_transcript called for meeting: {}, transcripts: {}, folder_path: {:?}, platform: {:?}, started_at: {:?}, ended_at: {:?}, auth_token: {}",
@@ -1221,7 +1235,9 @@ pub async fn api_save_transcript<R: Runtime>(
             // transcript and the outcome in the background (see `record_flow::cloud_process`);
             // a failure is stored on the meeting for the Processing screen.
             if crate::record_flow::cloud_process::should_start_after_save(pool, &meeting_id).await {
-                if let Err(e) = crate::record_flow::cloud_process::start_job(&app, &meeting_id, None, None).await {
+                if let Err(e) =
+                    crate::record_flow::cloud_process::start_job(&app, &meeting_id, summary_language, None).await
+                {
                     log_error!("Could not start the cloud job for {}: {}", meeting_id, e);
                 }
             }
@@ -1230,8 +1246,13 @@ pub async fn api_save_transcript<R: Runtime>(
             // to an integration, diarization is part of "the transcription",
             // so it fires once diarization reaches a terminal state, not
             // here at save time.
-            let diarization_status =
-                start_diarization_or_dispatch_sync_outcome(&app, pool, &meeting_id).await;
+            // A meeting Skjald Cloud is processing gets its speakers from the cloud result (matched
+            // with the voice prints on this device), so the on-device diarization does not run for it.
+            let diarization_status = if crate::record_flow::cloud_process::is_in_flight(&meeting_id) {
+                cloud_diarization_status(pool, &meeting_id).await
+            } else {
+                start_diarization_or_dispatch_sync_outcome(&app, pool, &meeting_id).await
+            };
 
             Ok(serde_json::json!({
                 "status": "success",

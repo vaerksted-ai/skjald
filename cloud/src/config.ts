@@ -22,8 +22,12 @@ const Env = z.object({
   RESULT_TTL_HOURS: z.coerce.number().default(24),
 
   // --- contract v2: accounts, entitlement, quota (see docs/contract-v2.md) ---
-  TRIAL_SECONDS: z.coerce.number().nonnegative().default(1800),
-  PLAN_SECONDS_PER_PERIOD: z.coerce.number().positive().default(36000),
+  // Usage is counted in WORDS (contract v3). TRIAL_WORDS unset: the `trial` row of the tiers table (10,000). Internal testers: TRIAL_WORDS=1000000.
+  TRIAL_WORDS: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().nonnegative().optional()),
+  // Reservation at submit: audio minutes x this = estimated words.
+  WORDS_PER_AUDIO_MINUTE: z.coerce.number().positive().default(150),
+  // JSON {"productId":"starter",...}: which tier an Apple product buys. A product not listed is refused.
+  APPLE_PRODUCT_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default("{}")), // "" (compose passes unset vars through) means none
   DAILY_COST_LIMIT_USD: z.coerce.number().nonnegative().default(50),
   MAX_AUDIO_SECONDS: z.coerce.number().positive().default(14400),
   INSTALL_JOBS_PER_HOUR: z.coerce.number().int().positive().default(20),
@@ -36,7 +40,6 @@ const Env = z.object({
   IP_HASH_SALT: z.string().default("skjald-cloud"),
   // Apple (StoreKit 2). Unset APPLE_ROOT_CERTS_DIR: PUT /v1/entitlements/apple answers 503.
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
-  APPLE_PRODUCT_IDS: z.string().default(""),
   APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),
   // Numeric App Store app id. Apple requires it to verify PRODUCTION transactions; without it only sandbox ones verify.
   // An empty string (docker compose passes `${APPLE_APP_ID:-}` through as "") means unset, not 0.
@@ -44,12 +47,66 @@ const Env = z.object({
   APPLE_ALLOW_SANDBOX: z.enum(["true", "false"]).default("true"),
   // OCSP revocation checks against Apple. Needs outbound network; off by default.
   APPLE_ONLINE_CHECKS: z.enum(["true", "false"]).default("false"),
+
+  // --- contract v3: accounts and sessions ---
+  NODE_ENV: z.string().default("development"),
+  // 1: POST /v1/auth/dev signs anyone in by email, no code. For local testing only; refused when NODE_ENV=production.
+  DEV_LOGIN: z.enum(["0", "1"]).default("0"),
+  // Comma-separated testers' emails. With DEV_LOGIN=1, developer sign-in and the printing of email codes to the log are open to anyone
+  // only when NODE_ENV=development (a developer's own machine). On any other non-production host (a staging server on the internet)
+  // they work ONLY for the addresses listed here, so the host cannot be left open to the world by accident.
+  DEV_LOGIN_EMAILS: z.string().default(""),
+  SESSION_DAYS: z.coerce.number().positive().default(90),
+  EMAIL_CODE_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  EMAIL_CODE_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+  EMAIL_STARTS_PER_ADDRESS_HOUR: z.coerce.number().int().positive().default(5),
+  EMAIL_STARTS_PER_IP_HOUR: z.coerce.number().int().positive().default(20),
+  EMAIL_VERIFIES_PER_IP_HOUR: z.coerce.number().int().positive().default(60),
+  // Resend (https://resend.com). Unset: codes are not sent (dev: printed to the log when DEV_LOGIN=1).
+  RESEND_API_KEY: z.string().optional(),
+  MAIL_FROM: z.string().default("Skjald <skjald@vaerksted.ai>"),
+
+  // --- contract v3: outcomes without audio, push (APNs) ---
+  OUTCOME_REWRITES_PER_DAY: z.coerce.number().int().positive().default(20),
+  MAX_OUTCOME_WORDS: z.coerce.number().int().positive().default(60000),
+  // APNs token auth. Unset APNS_KEY_P8 (or key/team id): push is off and notifyJobFinished is a no-op.
+  // APNS_KEY_P8 is the PEM text of the .p8 key (literal \n allowed) or a path to the file.
+  APNS_KEY_P8: z.string().optional(),
+  APNS_KEY_ID: z.string().optional(),
+  APNS_TEAM_ID: z.string().optional(),
+  APNS_TOPIC: z.string().default("skjald.vaerksted.ai"),
+
+  // Revoking the Sign in with Apple grant when an account is deleted (App Store requirement). All four must be set; see docs/DEPLOY.md.
+  // APPLE_SIGNIN_KEY_P8 is the PEM text of the Sign in with Apple .p8 key (literal \n allowed) or a path. The team id is APPLE_TEAM_ID.
+  APPLE_SIGNIN_KEY_P8: z.string().optional(),
+  APPLE_SIGNIN_KEY_ID: z.string().optional(),
+  APPLE_TEAM_ID: z.string().optional(),
+  // 32 bytes as 64 hex chars or base64 (`openssl rand -hex 32`). Encrypts the stored Apple refresh token (AES-256-GCM). Unset: none is stored.
+  TOKEN_ENCRYPTION_KEY: z.string().optional(),
 });
 
-export type Config = z.infer<typeof Env>;
+// Runtime (contract v3): concurrency, leases, retention, API versioning. Owner: S3. Read by worker.ts and middleware/clientVersion.ts.
+const RuntimeEnv = z.object({
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).default(3),
+  // Provider calls in flight across ALL jobs of this instance (3 jobs x 3 chunks must not stampede the gateway).
+  OPENROUTER_CONCURRENCY: z.coerce.number().int().min(1).default(6),
+  // Names this process in jobs.locked_by. Unset: random per process. Set it to something stable per replica to keep ownership across restarts.
+  INSTANCE_ID: z.string().min(1).max(100).optional(),
+  LEASE_SECONDS: z.coerce.number().positive().default(60),
+  ORPHAN_FAIL_AFTER_MINUTES: z.coerce.number().positive().default(30),
+  LEDGER_RETENTION_MONTHS: z.coerce.number().int().positive().default(13),
+  // How often an idle worker polls the queue, and how often the retention sweep runs.
+  WORKER_POLL_MS: z.coerce.number().int().min(10).default(1500),
+  SWEEP_INTERVAL_SECONDS: z.coerce.number().positive().default(60),
+  // JSON {"ios":"0.4.2","macos":"0.4.2"}; a client below its platform's minimum gets 426 upgrade_required.
+  MIN_CLIENT_VERSIONS: z.string().default("{}"),
+  REQUIRE_CLIENT_HEADER: z.enum(["0", "1"]).default("0"),
+});
+
+export type Config = z.infer<typeof Env> & z.infer<typeof RuntimeEnv>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return Env.parse(env);
+  return { ...Env.parse(env), ...RuntimeEnv.parse(env) };
 }
 
 export function parseApiKeys(raw: string): Map<string, string> {

@@ -21,7 +21,6 @@ import {
   formatCycleDay,
   formatKr,
   formatWords,
-  hoursEstimate,
   nextCycleStart,
   CLOUD_NOT_AVAILABLE_NOTE,
   PAYWALL_LEGAL_LINKS,
@@ -144,14 +143,6 @@ describe('costOfExtraWords', () => {
   });
 });
 
-describe('hoursEstimate', () => {
-  test('100 000 words is about 11 hours', () => {
-    expect(hoursEstimate(CLOUD_WORDS_INCLUDED)).toBe(11);
-    expect(hoursEstimate(0)).toBe(0);
-    expect(hoursEstimate(50_000)).toBe(6);
-  });
-});
-
 describe('the Words used row', () => {
   test('shows the count of the limit and the reset day', () => {
     const meter = wordsMeterCopy(14_200, true, '2026-08-01', 'iPad');
@@ -194,10 +185,10 @@ describe('plan copy', () => {
 
   test('the offer is one price, five points, and says what stays free', () => {
     expect(CLOUD_POINTS).toEqual([
-      'Process on the cloud instead of the device, on the same infrastructure as Maskin',
+      'Process on our cloud instead of the device',
       'Sync outcomes and transcripts between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
       'Cancel any time, nothing lost',
     ]);
     expect(cloudFreeNote('phone')).toBe(
@@ -212,7 +203,7 @@ describe('plan copy', () => {
       'Everything in Free',
       'Sync between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
     ]);
   });
 
@@ -272,9 +263,9 @@ describe("Apple's subscription disclosure", () => {
     expect(text).toContain('Settings > Apple ID > Subscriptions');
   });
 
-  test('the paywall links the Terms of Use and the Privacy Policy, still placeholders', () => {
+  test('the paywall links the Terms of Use and the Privacy Policy on skjald.vaerksted.ai', () => {
     expect(PAYWALL_LEGAL_LINKS.map((l) => l.label)).toEqual(['Terms of Use', 'Privacy Policy']);
-    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url).toContain('.invalid/TODO');
+    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url.startsWith('https://skjald.vaerksted.ai/')).toBe(true);
   });
 });
 
@@ -320,10 +311,10 @@ test('the honest line about what does not exist yet', () => {
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
     expect(PLAN_CARD_POINTS).toEqual([
-      `100${NNBSP}000 cloud words a month, about 11 hours`,
+      `100${NNBSP}000 cloud words a month`,
       'A larger model for hard audio',
       'Sync between iPhone, iPad, Mac and Watch',
-      'Cloud processing on the same infrastructure as Maskin',
+      'Cloud processing instead of the device',
     ]);
     expect(PLAN_BILLING_NOTE).toBe(
       'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.',

@@ -22,7 +22,7 @@ node scripts/dev-db.mjs &                       # a throwaway Postgres on :54340
 cp .env.example .env                            # then edit: OPENROUTER_API_KEY, and
 #   DATABASE_URL=postgres://t:t@localhost:54340/skjald
 #   API_KEYS=skjald:<any long random string>    # the "beta key" is the part after skjald:
-#   TRIAL_SECONDS=36000                         # 10 hours each, so testing does not run dry
+#   TRIAL_WORDS=1000000                         # about 110 hours each, so testing does not run dry
 set -a; . ./.env; set +a
 pnpm exec tsx src/index.ts                      # listens on :8787
 ```
@@ -67,7 +67,7 @@ The device steps (lock during upload, force quit, airplane mode) are in `docs/DE
 - Import a short audio file, Cloud on: a meeting appears with a transcript and an outcome.
 - Record 2 minutes, Stop: Processing shows sending, transcribing, writing, then the outcome.
 - Stop the service mid-job, then use "Transcribe the rest": the whole file is sent again.
-- Set `TRIAL_SECONDS=60`, restart the service, record 2 minutes: the plan screen appears. A
+- Set `TRIAL_WORDS=100`, restart the service, record 2 minutes: the plan screen appears. A
   wrong beta key gives "not signed in".
 - Turn off Wi-Fi after Stop: the recording is kept and the failure screen offers a retry.
 - Forget the connection and connect again: a new install, a new trial.

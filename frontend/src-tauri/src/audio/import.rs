@@ -896,6 +896,7 @@ async fn run_import<R: Runtime>(
     // Cloud (when chosen and connected) replaces decode, VAD and transcription, and also
     // brings the outcome; the meeting is then created exactly as for a local transcription.
     let mut cloud_outcome: Option<serde_json::Value> = None;
+    let mut cloud_speakers: Option<(Vec<super::cloud_speakers::SpeakerLine>, Vec<crate::cloud_processing::CloudSpeaker>)> = None;
     let cloud = match app.try_state::<AppState>() {
         Some(state) => crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await,
         None => None,
@@ -904,17 +905,24 @@ async fn run_import<R: Runtime>(
         Some(processor) => {
             emit_progress(&app, "transcribing", 30, "Sending the audio to Skjald Cloud...");
             let app_for_progress = app.clone();
-            let out = crate::cloud_run::transcribe_in_cloud(
+            let input = crate::record_flow::cloud_process::JobInput {
+                audio_path: &dest_path,
+                language: language.as_deref().filter(|l| !l.is_empty() && *l != "auto" && *l != "auto-translate"),
+                watch: origin.as_ref().map_or(false, |o| o.source == "watch"),
+                summary_language: None,
+                vocabulary: Vec::new(),
+                markers_ms: Vec::new(),
+            };
+            let out = crate::record_flow::cloud_process::run_job(
                 &processor,
-                &dest_path,
-                language.as_deref(),
-                origin.as_ref().map_or(false, |o| o.source == "watch"),
+                &input,
                 None,
+                std::sync::Arc::new(|| IMPORT_CANCELLED.load(Ordering::SeqCst)),
+                std::time::Duration::from_secs(3),
                 move |done, total| {
                     let pct = if total > 0.0 { 30 + ((done / total).min(1.0) * 50.0) as u32 } else { 30 };
                     emit_progress(&app_for_progress, "transcribing", pct, "Skjald Cloud is writing it up...");
                 },
-                || IMPORT_CANCELLED.load(Ordering::SeqCst),
             )
             .await;
             let out = match out {
@@ -925,6 +933,7 @@ async fn run_import<R: Runtime>(
                 }
             };
             cloud_outcome = Some(out.outcome);
+            cloud_speakers = Some((out.speaker_lines, out.speakers));
             (out.lines, ScoreMap::new(), out.duration_seconds)
         }
         None => transcribe_locally(&app, &dest_path, &meeting_folder, language, model, batch_engine).await?,
@@ -971,6 +980,14 @@ async fn run_import<R: Runtime>(
 
     crate::meeting_markdown::regenerate_meeting_markdown(app_state.db_manager.pool(), &meeting_id)
         .await;
+
+    // The cloud's voices, matched with the voice prints on this device (never uploaded).
+    if let Some((lines, speakers)) = &cloud_speakers {
+        let remember = crate::voice_privacy::remember_voices(&app);
+        if let Err(e) = super::cloud_speakers::apply(app_state.db_manager.pool(), remember, &meeting_id, lines, speakers).await {
+            warn!("Could not store the cloud speakers for {}: {}", meeting_id, e);
+        }
+    }
 
     if let Some(outcome) = &cloud_outcome {
         // A failed outcome does not fail the import: the transcript is saved and the outcome

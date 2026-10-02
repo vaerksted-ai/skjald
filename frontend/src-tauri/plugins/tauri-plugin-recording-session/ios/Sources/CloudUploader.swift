@@ -138,7 +138,7 @@ final class SkjaldCloudUploader: NSObject, URLSessionDataDelegate {
 
   /// Builds the body file and hands the task to the system. Resolves as soon as the task is
   /// resumed. A live upload for the same key and audio is attached to instead of restarted.
-  func start(key: String, baseURL: String, token: String, audioPath: String, metadataJSON: String) throws -> [String: Any] {
+  func start(key: String, baseURL: String, token: String, audioPath: String, metadataJSON: String, clientHeader: String = "") throws -> [String: Any] {
     lock.lock()
     if let existing = entries[key], existing.audioPath == audioPath, existing.state != "failed" {
       let snap = snapshot(existing)
@@ -168,6 +168,8 @@ final class SkjaldCloudUploader: NSObject, URLSessionDataDelegate {
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    // The service enforces a minimum app version from this header, so an upload must carry it too.
+    if !clientHeader.isEmpty { request.setValue(clientHeader, forHTTPHeaderField: "X-Skjald-Client") }
     request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
     request.setValue(String(length), forHTTPHeaderField: "Content-Length")
 

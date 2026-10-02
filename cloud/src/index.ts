@@ -8,6 +8,7 @@ import { startWorker } from "./worker.js";
 import { startMetricsServer } from "./metrics.js";
 import { setDraining } from "./ready.js";
 import { log } from "./log.js";
+import { instanceIdOf } from "./instance.js";
 
 const cfg = loadConfig();
 await mkdir(cfg.DATA_DIR, { recursive: true });
@@ -15,7 +16,8 @@ const pool = createPool(cfg.DATABASE_URL);
 await migrate(pool);
 const stopWorker = startWorker(pool, new OpenRouter(cfg), cfg);
 const server = serve({ fetch: createApp(pool, cfg).fetch, port: cfg.PORT });
-log("info", "listening", { port: cfg.PORT });
+log("info", "listening", { port: cfg.PORT, instance: instanceIdOf(cfg) });
+if (!cfg.INSTANCE_ID) log("warn", "instance_id_random", { note: "INSTANCE_ID is unset: after a restart this process cannot requeue the jobs the previous one left running (they fail as instance_lost after ORPHAN_FAIL_AFTER_MINUTES). Set a stable INSTANCE_ID per replica." });
 
 // Prometheus listener: separate from the public port. METRICS_HOST stays 127.0.0.1 unless the
 // process runs in a container, where compose sets 0.0.0.0 and publishes it on the host's loopback only.

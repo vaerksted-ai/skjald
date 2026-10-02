@@ -43,6 +43,7 @@ pub mod calendar;
 pub mod calendar_reminder;
 pub mod cloud_account;
 pub mod cloud_client;
+pub mod cloud_outcomes;
 pub mod cloud_processing;
 pub mod cloud_run;
 pub mod config;
@@ -59,6 +60,8 @@ pub mod voice_privacy;
 pub mod recording_health;
 pub mod recording_session;
 pub mod cloud_upload_ios;
+pub mod cloud_apple_ios;
+pub mod cloud_push_ios;
 pub mod storekit;
 pub mod eventkit;
 pub mod import_inbox;
@@ -559,6 +562,15 @@ pub fn run() {
             // iOS: the background URLSession uploader needs the app handle (cloud_upload_ios.rs).
             #[cfg(target_os = "ios")]
             cloud_upload_ios::init(_app.handle().clone());
+            // Skjald Cloud jobs the service still holds from the last run (a locked phone, a closed app):
+            // settled once the database is up and the startup sweeps above have had their turn.
+            {
+                let cloud_app = _app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    record_flow::cloud_process::resume_pending(&cloud_app).await;
+                });
+            }
             // iOS: Data Protection class on what is stored (and verified, for the processing record).
             data_protection::start(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
@@ -818,6 +830,13 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(focused) = event {
                 if window.label() == "main" {
                     notifications::outcome_ready::set_foreground(*focused);
+                    if *focused {
+                        // Skjald Cloud jobs that finished while the window was in the background.
+                        let cloud_app = window.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            record_flow::cloud_process::resume_pending(&cloud_app).await;
+                        });
+                    }
                 }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1192,10 +1211,16 @@ pub fn run() {
             cloud_run::api_set_cloud_connection,
             cloud_run::api_clear_cloud_connection,
             cloud_account::api_set_cloud_service_url,
-            cloud_account::api_cloud_connect,
             cloud_account::api_cloud_status,
+            cloud_account::api_cloud_sign_in_apple,
+            cloud_account::api_cloud_email_start,
+            cloud_account::api_cloud_email_verify,
+            cloud_account::api_cloud_dev_sign_in,
+            cloud_account::api_cloud_sign_out,
+            cloud_account::api_cloud_delete_account,
             cloud_account::api_cloud_register_entitlement,
-            cloud_account::api_cloud_disconnect,
+            record_flow::cloud_process::api_cloud_cancel_job,
+            record_flow::cloud_process::api_cloud_resume_pending,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,

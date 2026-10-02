@@ -17,3 +17,10 @@ export const recordRate = (pool: Pool, key: string, now = new Date()) => pool.qu
 
 /** Drops events older than a day. Called opportunistically; the longest window is 24 h. */
 export const pruneRate = (pool: Pool) => pool.query("DELETE FROM rate_events WHERE at < now() - interval '25 hours'");
+
+/** Check then record in one call: false (with retryAfter) when `key` already has `limit` events in the window. */
+export async function hit(pool: Pool, key: string, limit: number, windowSeconds: number, now = new Date()): Promise<{ ok: true } | { ok: false; retryAfter: number }> {
+  const r = await checkRate(pool, key, limit, windowSeconds, now);
+  if (r.ok) await recordRate(pool, key, now);
+  return r;
+}

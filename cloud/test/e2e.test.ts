@@ -12,8 +12,9 @@ import { createPool, migrate, type Pool } from "../src/db.js";
 import { OpenRouter } from "../src/openrouter.js";
 import { startWorker } from "../src/worker.js";
 
+process.env.DIARIZE_ENABLED = "0"; // the real diarizer spawns sherpa-onnx; this file is about the job flow (test/diarize.test.ts covers speakers)
 const KEY = "test-key";
-let pg: EmbeddedPostgres, pool: Pool, server: ReturnType<typeof serve>, base: string, cfg: Config, wavPath: string, stopWorker: () => void;
+let pg: EmbeddedPostgres, pool: Pool, server: ReturnType<typeof serve>, base: string, cfg: Config, wavPath: string, stopWorker: (graceMs?: number) => Promise<void>;
 const calls: string[] = [];
 
 // OpenRouter, faked: every chunk "hears" one 5 s line; the chat model returns a fixed outcome.
@@ -55,7 +56,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  stopWorker?.();
+  await stopWorker?.(2000);
   server?.close();
   await pool?.end();
   await pg?.stop();
@@ -115,7 +116,14 @@ describe("jobs", () => {
     expect(Number(row.cost_usd)).toBeCloseTo(0.05, 5); // 3 chunks x 0.01 + outcome 0.02
 
     expect((await fetch(`${base}/v1/jobs/${jobId}`, { method: "DELETE", headers: auth })).status).toBe(204);
-    expect((await fetch(`${base}/v1/jobs/${jobId}`, { headers: auth })).status).toBe(404);
+    // Deleting a finished job removes its content and keeps the usage record: the status stays, the result is gone (410).
+    expect((await fetch(`${base}/v1/jobs/${jobId}/result`, { headers: auth })).status).toBe(410);
+    const kept = (await pool.query("SELECT status, transcript, outcome, content_purged_at FROM jobs WHERE id = $1", [jobId])).rows[0];
+    expect(kept.status).toBe("done");
+    expect(kept.transcript).toBeNull();
+    expect(kept.outcome).toBeNull();
+    expect(kept.content_purged_at).not.toBeNull();
+    expect((await fetch(`${base}/v1/jobs/${jobId}`, { method: "DELETE", headers: { Authorization: "Bearer nope" } })).status).toBe(401);
   }, 60_000);
 
   it("does not show one app's job to another key", async () => {

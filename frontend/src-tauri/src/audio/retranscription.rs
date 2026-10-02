@@ -199,23 +199,35 @@ async fn run_retranscription<R: Runtime>(
             emit_progress(&app, &meeting_id, "transcribing", 10, "Sending the audio to Skjald Cloud...");
             let app_for_progress = app.clone();
             let id_for_progress = meeting_id.clone();
-            let out = crate::cloud_run::transcribe_in_cloud(
+            let input = crate::record_flow::cloud_process::JobInput {
+                audio_path: &audio_path,
+                language: language.as_deref().filter(|l| !l.is_empty() && *l != "auto" && *l != "auto-translate"),
+                watch: false,
+                summary_language: None,
+                vocabulary: Vec::new(),
+                markers_ms: Vec::new(),
+            };
+            let out = crate::record_flow::cloud_process::run_job(
                 &processor,
-                &audio_path,
-                language.as_deref(),
-                false,
+                &input,
                 None,
+                std::sync::Arc::new(|| RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst)),
+                std::time::Duration::from_secs(3),
                 move |done, total| {
                     let pct = if total > 0.0 { 10 + ((done / total).min(1.0) * 70.0) as u32 } else { 10 };
                     emit_progress(&app_for_progress, &id_for_progress, "transcribing", pct, "Skjald Cloud is writing it up...");
                 },
-                || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
             )
             .await
             .map_err(|e| anyhow!("{e}"))?;
             emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
             let segments = super::common::create_transcript_segments(&out.lines);
             let result = save_retranscription(&app, meeting_id.clone(), &folder_path, &audio_path, segments, out.duration_seconds, language).await?;
+            // The new lines have no speakers yet: the cloud's voices, matched with the prints on this device.
+            let remember = crate::voice_privacy::remember_voices(&app);
+            if let Err(e) = super::cloud_speakers::apply(state.db_manager.pool(), remember, &meeting_id, &out.speaker_lines, &out.speakers).await {
+                warn!("Could not store the cloud speakers for {}: {}", meeting_id, e);
+            }
             if let Err(e) = crate::cloud_run::store_outcome(&app, state.db_manager.pool(), &meeting_id, &out.outcome).await {
                 warn!("Could not store the cloud outcome for {}: {}", meeting_id, e);
             }

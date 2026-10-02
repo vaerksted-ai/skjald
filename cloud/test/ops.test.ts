@@ -109,7 +109,7 @@ describe("deploy config", () => {
 
 describe("readiness", () => {
   it("is ready with a database, ffmpeg and a writable DATA_DIR, and says which check failed", async () => {
-    expect(await checkReady(pool, cfg.DATA_DIR)).toEqual({ ready: true, checks: { database: true, ffmpeg: true, dataDir: true, accepting: true } });
+    expect(await checkReady(pool, cfg.DATA_DIR)).toMatchObject({ ready: true, checks: { database: true, ffmpeg: true, dataDir: true, accepting: true } }); // extra informational fields (diarization) are allowed
     const missing = await checkReady(pool, path.join(dir, "no-such-dir"));
     expect(missing.ready).toBe(false);
     expect(missing.checks.dataDir).toBe(false);

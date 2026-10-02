@@ -17,7 +17,8 @@
 //! GET    /v1/jobs/{id}          -> { status, transcribedUntil }
 //! GET    /v1/jobs/{id}/result   -> { transcript, outcome }
 //! DELETE /v1/jobs/{id}          removes the uploaded audio
-//! Authorization: Bearer <Skjald Cloud account token>
+//! Authorization: Bearer <session token, or a static beta key>
+//! X-Skjald-Client: ios/<version> | macos/<version>   (every request)
 //! ```
 
 use async_trait::async_trait;
@@ -103,6 +104,8 @@ pub enum JobState {
     Writing,
     Done,
     Failed,
+    /// `DELETE /v1/jobs/{id}` stopped it (contract v3).
+    Cancelled,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -123,10 +126,38 @@ pub struct ResultLine {
     pub text: String,
 }
 
+/// One voice the service found (contract v3, Diarization): an averaged, L2-normalised embedding
+/// made with the same model as the voice prints on the device, so the device can match it. It is
+/// matched against the prints stored here and never leaves the device again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudSpeaker {
+    /// `S1`, `S2`...: what `transcript[].speaker` says.
+    pub id: String,
+    #[serde(default)]
+    pub seconds: f64,
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub embedding: Vec<f32>,
+    #[serde(default)]
+    pub embedding_model: String,
+}
+
+/// `null` reads as the empty value (a job whose diarization failed may say `speakers: null`).
+fn null_as_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JobResult {
     pub transcript: Vec<ResultLine>,
+    /// Who spoke (contract v3). Empty when the service did not diarize.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub speakers: Vec<CloudSpeaker>,
     /// The outcome, as the JSON the local writer produces.
     pub outcome: serde_json::Value,
 }
@@ -135,15 +166,27 @@ pub struct JobResult {
 pub enum CloudError {
     #[error("Cloud processing is not available yet.")]
     NotAvailable,
+    /// No session token is stored at all.
     #[error("Skjald Cloud is not signed in.")]
     NotSignedIn,
+    /// The service refused the session token (401): the person is signed out and must sign in again.
+    #[error("Sign in to use Skjald Cloud")]
+    SignInRequired,
+    /// 426 `upgrade_required`: this build is older than the service accepts.
+    #[error("Update Skjald to keep using Cloud")]
+    UpgradeRequired { min_version: Option<String> },
+    /// The job was cancelled here or on another device, or the service no longer has it.
+    #[error("Cancelled")]
+    Cancelled,
     #[error("The cloud service answered with an error: {0}")]
     Service(String),
-    /// 402 `no_plan`: the free trial is used and there is no subscription.
-    #[error("Skjald Cloud needs a plan. Your free trial hours are used up.")]
+    /// 402 `no_plan`: the free trial's words are used and there is no subscription.
+    /// (The frontend classifier, `cloudState.ts`, matches "needs a plan".)
+    #[error("Skjald Cloud needs a plan. Your free words are used up.")]
     NoPlan,
-    /// 402 `quota_exceeded`: the plan's hours for this period are gone.
-    #[error("Your cloud plan's hours for this month are used up. The recording stays on this device.")]
+    /// 402 `quota_exceeded`: the plan's words for this period are gone. (The classifier matches
+    /// "words for this month are used up".)
+    #[error("Your plan's words for this month are used up. The recording stays on this device.")]
     QuotaExceeded,
     /// 503 `capacity`: the service has stopped taking work for today.
     #[error("Skjald Cloud is full for today. Try again tomorrow, or process this one on the device.")]

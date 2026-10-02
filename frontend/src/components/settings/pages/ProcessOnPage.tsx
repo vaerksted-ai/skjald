@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { cloudDevEnabled, cloudService, errorMessage } from '@/services/cloudService';
+import { canUseCloud } from '@/lib/cloudState';
+import { cloudDevEnabled, cloudService, errorMessage, useCloudStatus } from '@/services/cloudService';
+import { CloudSignInRows } from './CloudSignInRows';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { RadioListRows, SettingsIntro, SettingsNote } from '../rows';
+import { RadioListRows, SettingsCard, SettingsIntro, SettingsNote } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
@@ -13,8 +15,9 @@ import { useSettingsNav } from '../nav';
  * Settings > Process on (prototype Settings root: "Process on (Device / Cloud; Cloud requires
  * the paid plan)"), behind `ENABLE_SKJALD_CLOUD` like the Skjald Cloud row it sits under.
  *
- * Device is the default. Choosing Cloud connects automatically (`api_cloud_connect`), then saves
- * the choice when there is a plan or free time left; otherwise the plan card opens. A failed
+ * Device is the default. Choosing Cloud while signed out opens the sign-in rows here (Apple on
+ * iPhone and iPad, an emailed code everywhere), then saves the choice when there is a plan or
+ * free words left; otherwise the plan card opens. A failed
  * connect or save leaves the radio where it was and says so. Nothing is uploaded from here.
  */
 export function ProcessOnPage() {
@@ -24,6 +27,8 @@ export function ProcessOnPage() {
   const [setting, setSetting] = useState<ProcessOnSetting | null>(null);
   const [askedForCloud, setAskedForCloud] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const cloudStatus = useCloudStatus(signingIn);
   const deviceName = settingsDeviceName(device);
   const onCloudPlan = plan?.plan === 'cloud';
 
@@ -41,23 +46,29 @@ export function ProcessOnPage() {
   const choose = useCallback(
     async (mode: ProcessOn) => {
       if (mode === 'cloud') {
-        // Connecting is automatic: no URL, no token. A trial or the plan lets Cloud be chosen;
-        // otherwise the plan card opens.
+        // Cloud needs an account (words and plan belong to it): signed out opens the sign-in
+        // rows right here instead of connecting silently. A trial, the plan or a beta key lets
+        // Cloud be chosen; otherwise the plan card opens.
         setConnecting(true);
         try {
-          const status = await cloudService.connect();
-          const allowed = onCloudPlan || status.plan === 'cloud' || (status.trialSecondsLeft ?? 0) > 0 || cloudDevEnabled();
+          const status = await cloudService.status();
+          if (!status.signedIn) {
+            setSigningIn(true);
+            return;
+          }
+          const allowed = onCloudPlan || canUseCloud(status) || cloudDevEnabled();
           if (!allowed) {
             setAskedForCloud(true);
             return;
           }
         } catch (error) {
-          console.error('Failed to connect to Skjald Cloud:', error);
+          console.error('Failed to read Skjald Cloud:', error);
           toast.error('Could not reach Skjald Cloud', { description: errorMessage(error) });
           return;
         } finally {
           setConnecting(false);
         }
+        setSigningIn(false);
       }
       try {
         setSetting(await processOnService.set(mode));
@@ -105,12 +116,29 @@ export function ProcessOnPage() {
             value: 'cloud',
             label: 'Cloud',
             description: onCloudPlan
-              ? 'The audio is uploaded, processed on the same infrastructure as Maskin and removed. The transcript and outcome come back as text.'
+              ? 'The audio is uploaded, processed and deleted when transcription ends. The transcript and outcome come back as text.'
               : 'Needs Skjald Cloud. The audio is uploaded, processed and removed.',
           },
         ]}
       />
-      {connecting && <SettingsNote className="mt-3">Connecting to Skjald Cloud…</SettingsNote>}
+      {connecting && <SettingsNote className="mt-3">Checking Skjald Cloud…</SettingsNote>}
+      {signingIn && (
+        <div className="mt-6">
+          <SettingsCard
+            title="Sign in to use Cloud"
+            description="Cloud processing belongs to your Skjald account. Sign in, and Cloud is chosen for you."
+          >
+            <CloudSignInRows
+              cloud={cloudStatus}
+              device={device}
+              onSignedIn={() => {
+                setSigningIn(false);
+                void choose('cloud');
+              }}
+            />
+          </SettingsCard>
+        </div>
+      )}
     </>
   );
 }

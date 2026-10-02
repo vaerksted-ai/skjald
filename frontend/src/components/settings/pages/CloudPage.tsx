@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { toast } from 'sonner';
+import { tierWordsLine } from '@/lib/cloudState';
 import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CloudDevPanel } from './CloudDevPanel';
@@ -61,6 +63,10 @@ export function CloudPage() {
       ? wordsMeterCopy(plan.wordsUsedThisCycle ?? 0, plan.capAtLimit, plan.renewsOn, deviceName)
       : null;
 
+  // The words of the tier the service names, where it does; the placeholder copy otherwise.
+  const tierWords = tierWordsLine(cloud.status?.tier);
+  const points = tierWords ? CLOUD_POINTS.map((p) => (/words a month/.test(p) ? tierWords : p)) : CLOUD_POINTS;
+
   return (
     <>
       <PlanPreviewLabel className="mb-3" />
@@ -79,7 +85,15 @@ export function CloudPage() {
           }
           actionLabel={onCloud ? (cancel?.label ?? 'Cancel plan') : 'Start'}
           disabled={plan === null}
-          onAction={() => (onCloud ? (appStore ? void cancelCloud() : setCancelling(true)) : paywall.open('plan'))}
+          onAction={() => {
+            if (onCloud) return appStore ? void cancelCloud() : setCancelling(true);
+            // A purchase is tied to the account: sign in first (the rows are below).
+            if (appStore && cloud.status && !cloud.status.signedIn) {
+              toast('Sign in first', { description: 'The plan belongs to your Skjald account. Sign in below, then start it.' });
+              return;
+            }
+            paywall.open('plan');
+          }}
         />
         <ValueRow title="Process on" value={summary.processOn} onPress={() => open('processOn')} />
         <SwitchRow
@@ -102,7 +116,7 @@ export function CloudPage() {
             fraction={meter.fraction}
           />
         )}
-        <CloudUsageRows cloud={cloud} />
+        <CloudUsageRows cloud={cloud} device={device} />
         {restorePurchases && (
           <ButtonRow
             title="Restore purchases"
@@ -118,7 +132,7 @@ export function CloudPage() {
 
       {!onCloud && plan !== null && (
         <ul className="mb-6 divide-y divide-rule border-y border-rule">
-          {CLOUD_POINTS.map((point) => (
+          {points.map((point) => (
             <li key={point} className="flex items-baseline gap-3 py-[13px] text-[15px] leading-[1.45] text-fg">
               <span aria-hidden className="relative -top-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
               <span>{point}</span>

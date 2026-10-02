@@ -1,0 +1,145 @@
+import type { Config } from "./config.js";
+import type { Pool } from "./db.js";
+import { periodFor } from "./quota.js";
+
+export interface Tier {
+  id: string;
+  name: string;
+  wordsPerPeriod: number;
+  rank: number;
+}
+
+export type SubStatus = "active" | "grace" | "billing_retry" | "expired" | "revoked";
+
+export interface Subscription {
+  id: string;
+  accountId: string | null;
+  originalTransactionId: string;
+  productId: string;
+  tierId: string | null;
+  nextProductId: string | null;
+  status: SubStatus;
+  originalPurchaseDate: Date;
+  periodStart: Date;
+  periodEnd: Date;
+  willRenew: boolean;
+  environment: string;
+  appAccountToken: string | null;
+  lastNotificationAt: Date | null;
+}
+
+export const SUB_COLUMNS = `id, account_id, original_transaction_id, product_id, tier_id, next_product_id, status, original_purchase_date,
+  period_start, period_end, will_renew, environment, app_account_token, last_notification_at`;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const subFromRow = (r: any): Subscription => ({
+  id: r.id,
+  accountId: r.account_id,
+  originalTransactionId: r.original_transaction_id,
+  productId: r.product_id,
+  tierId: r.tier_id,
+  nextProductId: r.next_product_id,
+  status: r.status,
+  originalPurchaseDate: r.original_purchase_date,
+  periodStart: r.period_start,
+  periodEnd: r.period_end,
+  willRenew: r.will_renew,
+  environment: r.environment,
+  appAccountToken: r.app_account_token,
+  lastNotificationAt: r.last_notification_at,
+});
+
+/** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended. Refunds end it at once (period_end is set to the refund time). */
+export const hasAccess = (s: Subscription, now: Date): boolean => (s.status === "active" || s.status === "grace") && s.periodEnd > now;
+
+/** The tier an Apple product buys, from APPLE_PRODUCT_TIERS. Undefined: the product is not ours to sell. */
+export function productTierId(cfg: Pick<Config, "APPLE_PRODUCT_TIERS">, productId: string): string | undefined {
+  let map: unknown;
+  try {
+    map = JSON.parse(cfg.APPLE_PRODUCT_TIERS);
+  } catch {
+    return undefined;
+  }
+  const v = map && typeof map === "object" ? (map as Record<string, unknown>)[productId] : undefined;
+  return typeof v === "string" ? v : undefined;
+}
+
+export async function loadTiers(pool: Pool): Promise<Map<string, Tier>> {
+  const { rows } = await pool.query("SELECT id, name, words_per_period, rank FROM tiers WHERE active ORDER BY rank");
+  return new Map(rows.map((r) => [r.id as string, { id: r.id, name: r.name, wordsPerPeriod: Number(r.words_per_period), rank: r.rank }]));
+}
+
+export const tierView = (t: Tier | null) => (t ? { id: t.id, name: t.name, wordsPerPeriod: t.wordsPerPeriod } : null);
+
+export interface Standing {
+  mode: "plan" | "trial";
+  /** The tier being used: the subscription's, or null on the trial. */
+  tier: Tier | null;
+  /** The best live subscription, else the most recent one (shown by /v1/me even when it has lapsed). */
+  subscription: Subscription | null;
+  /** Words the person may use in this window: the tier's per period, or the trial's, once. */
+  limitWords: number;
+  /** Words already counted in this window (the plan's period, or all trial words, ever). */
+  usedWords: number;
+  /** Estimates of this account's jobs still in flight (other than `excludeJobId`). */
+  reservedWords: number;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  /** Null on a plan. */
+  trialWordsLeft: number | null;
+}
+
+/** Words that count against an account right now: this is the one place the rule lives. */
+export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
+  const tiers = await loadTiers(pool);
+  const { rows } = await pool.query(`SELECT ${SUB_COLUMNS} FROM subscriptions WHERE account_id = $1`, [accountId]);
+  const subs = rows.map(subFromRow);
+  const live = subs
+    .filter((s) => hasAccess(s, now) && s.tierId && tiers.has(s.tierId))
+    .sort((a, b) => tiers.get(b.tierId!)!.rank - tiers.get(a.tierId!)!.rank || b.periodEnd.getTime() - a.periodEnd.getTime());
+  const reservedQ = await pool.query(
+    "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
+    [accountId, excludeJobId ?? null],
+  );
+  const reservedWords = Number(reservedQ.rows[0].n);
+
+  if (live[0]) {
+    const sub = live[0];
+    const tier = tiers.get(sub.tierId!)!;
+    const win = periodFor(sub.originalPurchaseDate, now);
+    const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
+    return { mode: "plan", tier, subscription: sub, limitWords: tier.wordsPerPeriod, usedWords: Number(u.rows[0].n), reservedWords, periodStart: win.start, periodEnd: win.end, trialWordsLeft: null };
+  }
+  const trialLimit = cfg.TRIAL_WORDS ?? tiers.get("trial")?.wordsPerPeriod ?? 0;
+  const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND on_trial", [accountId]);
+  const used = Number(u.rows[0].n);
+  const last = subs.sort((a, b) => b.periodEnd.getTime() - a.periodEnd.getTime())[0] ?? null;
+  return { mode: "trial", tier: null, subscription: last, limitWords: trialLimit, usedWords: used, reservedWords, periodStart: null, periodEnd: null, trialWordsLeft: Math.max(0, trialLimit - used) };
+}
+
+export type SubmitDecision =
+  | { ok: true }
+  | { ok: false; status: 402; code: "no_plan" | "quota_exceeded"; error: string; tier?: string; resetsAt?: string };
+
+/**
+ * Pure rule for the submit check and the worker's re-check. A job is refused when its estimate does not fit in what is
+ * left (limit - used - reservations of jobs in flight). A job that was admitted may still overshoot by its own size once
+ * its real count is known: it is never failed for that, the NEXT one is refused.
+ */
+export function decide(st: Pick<Standing, "mode" | "tier" | "limitWords" | "usedWords" | "reservedWords" | "periodEnd">, wantWords: number): SubmitDecision {
+  const left = st.limitWords - st.usedWords - st.reservedWords;
+  if (wantWords <= left) return { ok: true };
+  if (st.mode === "trial") {
+    // Nothing left of the trial and nothing running: there is no plan to continue on.
+    if (st.limitWords - st.usedWords <= 0) return { ok: false, status: 402, code: "no_plan", error: "The free trial is used up. Subscribe to Skjald Cloud to continue." };
+    return { ok: false, status: 402, code: "quota_exceeded", error: "This recording is longer than the words you have left in the trial" };
+  }
+  return {
+    ok: false,
+    status: 402,
+    code: "quota_exceeded",
+    error: "This recording is longer than the words you have left this period",
+    tier: st.tier?.id,
+    resetsAt: st.periodEnd?.toISOString(),
+  };
+}

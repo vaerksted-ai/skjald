@@ -8,6 +8,8 @@ struct SkProductsArgs: Decodable {
 
 struct SkPurchaseArgs: Decodable {
   let id: String
+  /// The signed-in Skjald Cloud account's UUID; passed to StoreKit as `appAccountToken`.
+  let appAccountToken: String?
 }
 
 struct SkProductInfo: Encodable {
@@ -155,13 +157,21 @@ class StoreKitPlugin: Plugin {
   /// rejects. `success` means a verified transaction, already finished.
   @objc public func purchase(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SkPurchaseArgs.self)
+    var accountToken: UUID?
+    if let raw = args.appAccountToken, !raw.isEmpty {
+      guard let uuid = UUID(uuidString: raw) else {
+        invoke.reject("The account token is not a valid UUID")
+        return
+      }
+      accountToken = uuid
+    }
     Task {
       do {
         guard let product = try await Product.products(for: [args.id]).first else {
           invoke.reject("The store has no product \(args.id)")
           return
         }
-        let outcome = try await StoreKitPlugin.buy(product)
+        let outcome = try await StoreKitPlugin.buy(product, accountToken: accountToken)
         invoke.resolve(outcome)
       } catch {
         invoke.reject(error.localizedDescription)
@@ -169,7 +179,7 @@ class StoreKitPlugin: Plugin {
     }
   }
 
-  private static func buy(_ product: Product) async throws -> SkPurchaseReply {
+  private static func buy(_ product: Product, accountToken: UUID?) async throws -> SkPurchaseReply {
     func reply(_ state: String, _ transaction: Transaction? = nil, jws: String? = nil) -> SkPurchaseReply {
       SkPurchaseReply(
         state: state,
@@ -181,7 +191,9 @@ class StoreKitPlugin: Plugin {
     }
     let result: Product.PurchaseResult
     do {
-      result = try await product.purchase()
+      var options: Set<Product.PurchaseOption> = []
+      if let accountToken { options.insert(.appAccountToken(accountToken)) }
+      result = try await product.purchase(options: options)
     } catch StoreKitError.userCancelled {
       return reply("cancelled")
     }
