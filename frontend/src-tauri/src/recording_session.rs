@@ -198,6 +198,7 @@ async fn stop_from_outside<R: Runtime>(app: AppHandle<R>) {
         crate::audio::recording_commands::RecordingArgs { save_path: save_path.to_string_lossy().to_string() },
     )
     .await;
+    crate::audio::recording_commands::clear_deferred_transcription();
     if let Err(e) = app.recording_session().end_activity() {
         log::error!("recording-session: end activity after Stop failed: {}", e);
     }

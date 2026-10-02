@@ -122,7 +122,10 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       let folderPath = metadata.folderPath;
 
 
-      if (!folderPath) {
+      // The core's current folder is only a guess at where this take's audio is, so it is trusted
+      // only for a take that has lines; one with none must name its own folder, or it could be
+      // saved with another meeting's audio.
+      if (!folderPath && transcripts.length > 0) {
         // Try to get from backend (might exist if only app crashed, not system)
         try {
           folderPath = await invoke<string>('get_meeting_folder_path');

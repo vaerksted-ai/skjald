@@ -374,6 +374,32 @@ Denies the haptic command without any pre-configured scope.
 <tr>
 <td>
 
+`recording-session:allow-keep-awake`
+
+</td>
+<td>
+
+Enables the keep_awake command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`recording-session:deny-keep-awake`
+
+</td>
+<td>
+
+Denies the keep_awake command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `recording-session:allow-next-event`
 
 </td>

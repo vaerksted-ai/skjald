@@ -470,9 +470,21 @@ pub async fn whisper_download_model(
             }
             Err(e) if is_download_cancelled(&e) => {
                 // Cancellation is handled by the existing cancel command/UI path. Do not
-                // emit a terminal event or reject the original request, which would
+                // emit an error event or reject the original request, which would
                 // otherwise overwrite that path's Missing state with an error.
                 log::info!("Download cancelled for {}", model_name);
+                // Listeners that only track in-flight downloads (the iPhone Home card) still
+                // need to hear that this one stopped. Sent here, once the worker has actually
+                // stopped, rather than from whisper_cancel_download, which can return Pending
+                // while a last progress event is still on its way. Not a progress event with a
+                // "cancelled" status, as Parakeet does: the Whisper progress listeners would
+                // read that as "downloading, 0%".
+                if let Err(emit_e) = app_handle.emit(
+                    "model-download-cancelled",
+                    serde_json::json!({ "modelName": model_name }),
+                ) {
+                    log::error!("Failed to emit download cancelled event: {}", emit_e);
+                }
                 Ok(())
             }
             Err(e) => {
