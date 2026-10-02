@@ -175,6 +175,7 @@ struct OnboardingPoints: View {
                         Text(point.text)
                             .font(Theme.body(15))
                             .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(.vertical, 13)
