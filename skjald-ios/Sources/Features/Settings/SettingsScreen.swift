@@ -3,7 +3,10 @@ import SwiftUI
 /// Whether the Skjald Cloud row, page and paywall exist. Off, as in the web app (`ENABLE_SKJALD_CLOUD`): there is
 /// no backend (accounts, metering, sync, cloud model) behind them. Compile-time, so nothing of it ships while off.
 enum SettingsFlags {
-    static let skjaldCloud = false
+    /// ON for internal testing: the Skjald Cloud row opens a page to point the app at a service with a beta key
+    /// and choose Device or Cloud (Features/Cloud/CloudPage.swift). Plans, purchases and Sign in with Apple are not
+    /// built, so this is not a release switch.
+    static let skjaldCloud = true
     /// The erasure request and the processing record (`ENABLE_PRIVACY_TOOLS`).
     static let privacyTools = true
 }
@@ -275,7 +278,9 @@ struct SettingsPageScreen: View {
         case .models:
             if let models = SettingsHooks.modelsPage { models() }
         case .appleWatch: AppleWatchPage()
-        case .cloud, .processOn, .none:
+        case .cloud, .processOn:
+            CloudPage()
+        case .none:
             EmptyView()
         }
     }
