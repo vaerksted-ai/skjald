@@ -777,8 +777,8 @@ impl SkjaldCore {
                 disk_encrypted_by: None,
                 passcode_set: facts.passcode_set,
                 data_protection_verified: facts.data_protection_verified,
-                // Skjald Cloud has no backend, so audio is only ever processed on the device.
-                process_on: "device".to_string(),
+                // The stored choice resolved against whether a Cloud backend exists (lifecycle).
+                process_on: crate::lifecycle::effective_process_on(self).await,
             },
         )
         .await

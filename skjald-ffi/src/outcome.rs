@@ -75,7 +75,8 @@ fn outcome_env(core: &SkjaldCore) -> OutcomeEnv {
     OutcomeEnv {
         host: core.host.clone(),
         builtin: builtin_for(core).map(|b| Arc::new(b) as Arc<dyn BuiltinGenerator>),
-        hooks,
+        // After the host's hooks: "Delete audio after the outcome" (lifecycle).
+        hooks: crate::lifecycle::with_retention(core, Some(hooks)),
     }
 }
 

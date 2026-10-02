@@ -2,9 +2,9 @@ import SwiftUI
 import UIKit
 
 /// The theme setting: System / Dark / Light (components/ThemeProvider.tsx). Dark is the default look
-/// and System follows the phone. The web keeps the choice in the core (`get/set_theme_preference`) and
-/// caches it for first paint; natively it lives in UserDefaults under the same cache key until the
-/// settings workstream moves it into the core. Settings > General > Theme sets `ThemeSettings.shared.preference`.
+/// and System follows the phone. The choice lives in the core (`get/set_theme_preference`), as in the web
+/// app; `ThemeSettings` mirrors it and caches it in UserDefaults for first paint. Settings > General > Theme
+/// changes it through `SettingsTheme.apply`, which writes the mirror.
 enum ThemePreference: String, CaseIterable, Identifiable {
     case system, dark, light
     var id: String { rawValue }
@@ -32,8 +32,18 @@ final class ThemeSettings: ObservableObject {
     static let shared = ThemeSettings()
     private static let key = "skjald.theme"
 
+    /// What the app draws with. The core's `theme` preference is the source of truth; this is its mirror, and
+    /// UserDefaults only caches it so the first frame is right before the core has opened. Set it through
+    /// `adopt` (Lifecycle reads the core's value at launch; `SettingsTheme.apply` runs on every change), never
+    /// as a second place the choice is made.
     @Published var preference: ThemePreference {
         didSet { UserDefaults.standard.set(preference.rawValue, forKey: Self.key) }
+    }
+
+    /// Takes the core's value ("system", "dark" or "light"; anything else is "system").
+    func adopt(_ raw: String) {
+        let next = ThemePreference(rawValue: raw) ?? .system
+        if next != preference { preference = next }
     }
 
     init() {

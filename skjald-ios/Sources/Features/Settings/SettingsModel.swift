@@ -86,6 +86,8 @@ final class SettingsModel: ObservableObject {
 @MainActor
 enum SettingsTheme {
     static func apply(_ preference: String) {
+        // The app's own mirror (preferredColorScheme), so the two cannot disagree.
+        ThemeSettings.shared.adopt(preference)
         let style: UIUserInterfaceStyle = preference == "light" ? .light : preference == "dark" ? .dark : .unspecified
         for scene in UIApplication.shared.connectedScenes {
             guard let windowScene = scene as? UIWindowScene else { continue }

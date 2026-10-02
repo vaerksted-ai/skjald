@@ -22,6 +22,7 @@ pub mod ask;
 pub mod engines;
 pub mod calendar;
 pub mod importing;
+pub mod lifecycle;
 pub mod llm;
 pub mod onboarding;
 pub mod outcome;
