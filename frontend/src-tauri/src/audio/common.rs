@@ -1,4 +1,5 @@
 use crate::api::TranscriptSegment;
+use crate::audio::transcription::confidence::ApplyConfidence;
 use anyhow::Result;
 use log::{debug, info};
 use once_cell::sync::Lazy;

@@ -175,7 +175,7 @@ impl Transcriber for EngineAdapter {
 static ENGINES: OnceLock<Mutex<HashMap<usize, Arc<RecordingEngine>>>> = OnceLock::new();
 
 impl SkjaldCore {
-    fn recording(&self) -> Arc<RecordingEngine> {
+    pub(crate) fn recording(&self) -> Arc<RecordingEngine> {
         let key = Arc::as_ptr(&self.host) as usize;
         let mut engines = ENGINES.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
         engines
