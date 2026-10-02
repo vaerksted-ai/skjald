@@ -1,5 +1,9 @@
 name: SkjaldNative
 
+# The Apple Watch companion (watch workstream): its targets and the embed phase are in watch.yml.
+include:
+  - watch.yml
+
 # The native SwiftUI app. It shares the Rust core (skjald-core) through skjald-ffi; the Tauri app in
 # frontend/ is separate and unchanged.
 #

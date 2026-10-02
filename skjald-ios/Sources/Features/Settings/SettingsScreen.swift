@@ -26,6 +26,7 @@ enum SettingsHookError: Error { case notWired }
 enum SettingsPageKey: String {
     case general, calendar, notifications, destinations, cloud, privacy, models
     case language, processOn, erase, record
+    case appleWatch
 
     var title: String {
         switch self {
@@ -40,6 +41,7 @@ enum SettingsPageKey: String {
         case .processOn: return "Process on"
         case .erase: return "Remove a person"
         case .record: return "Processing record"
+        case .appleWatch: return "Apple Watch"
         }
     }
 }
@@ -52,6 +54,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = SettingsModel.shared
+    @ObservedObject private var watchState = WatchState.shared
     @State private var drag: CGFloat = 0
 
     var body: some View {
@@ -165,9 +168,11 @@ struct SettingsScreen: View {
         if SettingsFlags.skjaldCloud { connections.append(RowDef(key: .cloud, title: "Skjald Cloud")) }
         out.append(SectionDef(title: SettingsCopy.sectionConnections, rows: connections))
         out.append(SectionDef(title: SettingsCopy.sectionData, rows: [RowDef(key: .privacy, title: "Privacy")]))
-        if SettingsHooks.modelsPage != nil {
-            out.append(SectionDef(title: SettingsCopy.sectionDevices, rows: [RowDef(key: .models, title: "Models")]))
-        }
+        var devices: [RowDef] = []
+        if SettingsHooks.modelsPage != nil { devices.append(RowDef(key: .models, title: "Models")) }
+        // Shown only while a watch is paired (watch workstream; Features/Watch).
+        if watchState.status.visible { devices.append(RowDef(key: .appleWatch, title: "Apple Watch")) }
+        if !devices.isEmpty { out.append(SectionDef(title: SettingsCopy.sectionDevices, rows: devices)) }
         return out
     }
 
@@ -178,6 +183,7 @@ struct SettingsScreen: View {
         case .calendar: return model.calendarValue
         case .destinations: return model.destinationsValue
         case .privacy: return model.privacyValue
+        case .appleWatch: return WatchRules.statusValue(watchState.status)
         default: return ""
         }
     }
@@ -265,6 +271,7 @@ struct SettingsPageScreen: View {
         case .record: ProcessingRecordPage()
         case .models:
             if let models = SettingsHooks.modelsPage { models() }
+        case .appleWatch: AppleWatchPage()
         case .cloud, .processOn, .none:
             EmptyView()
         }
