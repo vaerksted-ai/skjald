@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { CloudUsageRows } from './CloudUsageRows';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
 import { ButtonRow, MeterRow, SettingsCard, SettingsNote, SwitchRow, ValueRow } from '../rows';
@@ -34,6 +36,7 @@ export function CloudPage() {
   const summary = useSettingsSummary('cloud');
   const { plan, billing, price, cancelCloud, restorePurchases, setFeature } = usePlan();
   const paywall = usePaywall();
+  const cloud = useCloudStatus(SETTINGS_FLAGS.skjaldCloud);
   const [cancelling, setCancelling] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
@@ -98,6 +101,7 @@ export function CloudPage() {
             fraction={meter.fraction}
           />
         )}
+        <CloudUsageRows cloud={cloud} />
         {restorePurchases && (
           <ButtonRow
             title="Restore purchases"

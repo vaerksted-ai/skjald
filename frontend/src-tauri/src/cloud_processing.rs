@@ -1,17 +1,16 @@
 //! Settings › "Process on": Device or Cloud.
 //!
-//! Device is the only mode that runs today. Cloud is the paid plan's alternative: the audio
-//! is uploaded to the Maskin infrastructure (a service outside this repo, never the archived
-//! `backend/`), which sends back a transcript and an outcome. This module holds the
-//! preference and the client contract; [`BACKEND_AVAILABLE`] stays false until a client for
-//! that service is written, and while it is false:
+//! Device is the default. Cloud is the paid plan's alternative: the audio is uploaded to Skjald
+//! Cloud (`cloud/` in this repo, never the archived `backend/`), which sends back a transcript
+//! and an outcome. This module holds the preference and the client contract; `cloud_client` is
+//! the HTTP client and `cloud_run` stores what comes back. Cloud only takes effect when a
+//! service URL and token are stored (`cloud_run::connection`), and until then:
 //!
 //! - Cloud cannot be saved (`api_set_process_on` refuses it), and
 //! - a stored Cloud is treated as Device ([`effective`]), so the processing record and every
 //!   privacy sentence built from it never claim Cloud when the audio in fact stays here.
 //!
-//! The contract, as proposed to the Maskin team (not agreed yet; paths are versioned so it can
-//! change without breaking a shipped client):
+//! The contract, implemented by `cloud/` (documented in its README; change both together):
 //!
 //! ```text
 //! POST   /v1/jobs               audio (resumable upload) + metadata  -> { jobId }
@@ -28,9 +27,6 @@ use tauri::State;
 
 use crate::retention::{get_setting, set_setting};
 use crate::state::AppState;
-
-/// True once a [`CloudProcessor`] that talks to the Maskin service exists.
-pub const BACKEND_AVAILABLE: bool = false;
 
 pub const PROCESS_ON_KEY: &str = "process_on";
 
@@ -64,13 +60,14 @@ pub async fn load(pool: &SqlitePool) -> ProcessOn {
     ProcessOn::parse(get_setting(pool, PROCESS_ON_KEY).await.as_deref())
 }
 
-/// What actually happens to the audio: the choice, unless the backend it needs is missing.
+/// What actually happens to the audio: the choice, unless there is nothing to send it to
+/// (no service URL and token stored, see `cloud_run`).
 pub fn resolve(chosen: ProcessOn, backend_available: bool) -> ProcessOn {
     if backend_available { chosen } else { ProcessOn::Device }
 }
 
 pub async fn effective(pool: &SqlitePool) -> ProcessOn {
-    resolve(load(pool).await, BACKEND_AVAILABLE)
+    resolve(load(pool).await, crate::cloud_run::is_configured(pool).await)
 }
 
 // --- The client contract -------------------------------------------------------------
@@ -87,6 +84,9 @@ pub struct JobRequest {
     pub markers_ms: Vec<u64>,
     /// "iphone", "ipad", "mac" or "watch".
     pub source: String,
+    /// The meeting's summary language; absent lets the model follow the transcript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -139,9 +139,21 @@ pub enum CloudError {
     NotSignedIn,
     #[error("The cloud service answered with an error: {0}")]
     Service(String),
+    /// 402 `no_plan`: the free trial is used and there is no subscription.
+    #[error("Skjald Cloud needs a plan. Your free trial hours are used up.")]
+    NoPlan,
+    /// 402 `quota_exceeded`: the plan's hours for this period are gone.
+    #[error("Your cloud plan's hours for this month are used up. The recording stays on this device.")]
+    QuotaExceeded,
+    /// 503 `capacity`: the service has stopped taking work for today.
+    #[error("Skjald Cloud is full for today. Try again tomorrow, or process this one on the device.")]
+    Capacity,
+    /// 429: too many requests; `Retry-After` in seconds (0 when the service gave none).
+    #[error("Skjald Cloud asked us to wait. Try again in {} seconds.", retry_after_secs)]
+    RateLimited { retry_after_secs: u64 },
 }
 
-/// A client for the Maskin service. The audio is read from `audio_path` and uploaded by the
+/// A client for Skjald Cloud. The audio is read from `audio_path` and uploaded by the
 /// implementation; nothing is sent by [`UnavailableProcessor`].
 #[async_trait]
 pub trait CloudProcessor: Send + Sync {
@@ -152,7 +164,7 @@ pub trait CloudProcessor: Send + Sync {
     async fn delete(&self, job: &JobHandle) -> Result<(), CloudError>;
 }
 
-/// The processor while [`BACKEND_AVAILABLE`] is false: refuses everything, sends nothing.
+/// A processor that refuses everything and sends nothing.
 pub struct UnavailableProcessor;
 
 #[async_trait]
@@ -186,7 +198,8 @@ pub struct ProcessOnSetting {
 
 async fn current(pool: &SqlitePool) -> ProcessOnSetting {
     let chosen = load(pool).await;
-    ProcessOnSetting { chosen, effective: resolve(chosen, BACKEND_AVAILABLE), available: BACKEND_AVAILABLE }
+    let available = crate::cloud_run::is_configured(pool).await;
+    ProcessOnSetting { chosen, effective: resolve(chosen, available), available }
 }
 
 #[tauri::command]
@@ -197,7 +210,7 @@ pub async fn api_get_process_on(state: State<'_, AppState>) -> Result<ProcessOnS
 #[tauri::command]
 pub async fn api_set_process_on(state: State<'_, AppState>, mode: ProcessOn) -> Result<ProcessOnSetting, String> {
     let pool = state.db_manager.pool();
-    if mode == ProcessOn::Cloud && !BACKEND_AVAILABLE {
+    if mode == ProcessOn::Cloud && !crate::cloud_run::is_configured(pool).await {
         return Err(CloudError::NotAvailable.to_string());
     }
     set_setting(pool, PROCESS_ON_KEY, mode.as_str())
@@ -255,7 +268,7 @@ mod tests {
     #[tokio::test]
     async fn the_unavailable_processor_sends_nothing() {
         let p = UnavailableProcessor;
-        let req = JobRequest { language: "auto".into(), vocabulary: vec![], markers_ms: vec![], source: "mac".into() };
+        let req = JobRequest { language: "auto".into(), vocabulary: vec![], markers_ms: vec![], source: "mac".into(), summary_language: None };
         assert_eq!(p.submit(std::path::Path::new("x.m4a"), &req).await, Err(CloudError::NotAvailable));
     }
 }

@@ -156,7 +156,7 @@ pub async fn append_scored_lines(
 }
 
 /// Rewrites transcripts.json in the meeting folder from the stored lines.
-async fn rewrite_transcripts_json(pool: &SqlitePool, meeting_id: &str, folder: &Path) {
+pub(crate) async fn rewrite_transcripts_json(pool: &SqlitePool, meeting_id: &str, folder: &Path) {
     let rows: Result<Vec<(String, String, String, Option<f64>, Option<f64>, Option<f64>)>, _> = sqlx::query_as(
         "SELECT id, transcript, timestamp, audio_start_time, audio_end_time, duration
          FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time, timestamp",
@@ -335,6 +335,12 @@ pub async fn api_transcribe_rest<R: Runtime>(
     }
     if crate::audio::recording_commands::is_recording().await {
         return Err("Stop the recording before transcribing the rest.".to_string());
+    }
+    // Skjald Cloud: the job runs again from the start of the recording (the service has no partial
+    // resume); lines the transcript already has are kept and not duplicated.
+    if crate::cloud_run::processor_if_cloud(pool).await.is_some() {
+        super::cloud_process::start_job(&app, &meeting_id, None, language).await?;
+        return Ok(());
     }
     let engine = engine_for_provider(configured_provider(pool).await?.as_deref())?;
 

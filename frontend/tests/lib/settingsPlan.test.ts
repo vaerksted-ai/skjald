@@ -201,7 +201,7 @@ describe('plan copy', () => {
       'Cancel any time, nothing lost',
     ]);
     expect(cloudFreeNote('phone')).toBe(
-      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio never leaves.',
+      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.',
     );
     expect(CLOUD_CANCEL_NOTE).toBe('Cancel any time. You are back on Free with nothing lost.');
   });
@@ -218,9 +218,9 @@ describe('plan copy', () => {
 
   test('the paywall footnote names the device', () => {
     expect(paywallFootnote('iPad')).toBe(
-      'Cancel any time and you are back on Free with nothing lost. Audio never leaves this iPad.',
+      'Cancel any time and you are back on Free with nothing lost. Audio stays on this iPad unless you choose Cloud for a meeting.',
     );
-    expect(paywallFootnote('computer')).toContain('never leaves this computer.');
+    expect(paywallFootnote('computer')).toContain('stays on this computer unless you choose Cloud for a meeting.');
   });
 
   test('the eyebrow says where the paywall was opened from', () => {

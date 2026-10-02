@@ -147,6 +147,63 @@ offered under "Copy to Skjald" / "Open in" (not in the share sheet's top row). D
 9. The import sheet's footer line ("Or share any audio file...") shows on iPhone, iPad and Mac.
 10. Free Personal Team: confirm nothing here needed an App Group or a capability (it should not).
 
+## Skjald Cloud upload (iPhone, background URLSession)
+
+What is being tested: in Cloud mode the phone records only, then uploads the audio through a native
+background `URLSession` (`CloudUploader.swift` in `tauri-plugin-recording-session`, glue
+`src/cloud_upload_ios.rs`). The system keeps sending with the phone locked or the app suspended and
+relaunches the app when the answer arrives. **None of this has run on a device yet.**
+
+Setup: the service must be reachable from the phone (a public URL, or your Mac's LAN address with
+the service listening on 0.0.0.0; plain http needs an ATS exception, prefer https). In Settings >
+Skjald Cloud enter the URL and token, choose Process on: Cloud (needs `ENABLE_SKJALD_CLOUD` and
+`BACKEND_AVAILABLE`). Use `NEXT_PUBLIC_SKJALD_CLOUD=1`. Watch the service log (`job_received`).
+
+Free Personal Team: a background `URLSession` needs **no capability and no Background Modes entitlement**
+(not `fetch`, not `processing`), so it signs on a free team. What a free team cannot do here is
+change nothing; the 7-day profile expiry applies as usual.
+
+1. Baseline, foreground: record 2 min, Stop. Processing shows an upload percentage that rises, then
+   "writing". The service log shows one upload, `Content-Length` set. Pass: outcome appears.
+2. **Lock during upload** (the main test): record ~2 min of speech (a longer take, 10 min, gives more
+   time), Stop, and as soon as the progress shows, press the side button. Wait until the service log
+   shows the job received (watch the Mac, not the phone). Unlock: the app must show the job as already
+   running or finished, not "upload failed", and must not upload again (the service log must show exactly
+   one `POST /v1/jobs`). Pass: one job, outcome arrives.
+3. **Home button / other app**: as 2 but switch to Safari for the duration. Same pass.
+4. **Crash or jetsam kill mid-upload** (not a force quit): hard to trigger; from Xcode, Stop the debug
+   session while uploading, then launch the app from the icon. Pass: the transfer continued without the
+   app; on launch `cloud_upload_ios::pending()` lists it and `take_finished` yields the job id.
+5. **Swipe-up force quit mid-upload**: iOS cancels background transfers when the person force quits
+   (documented Apple behaviour, expected here). Relaunch: the record must be `failed` with
+   `retryable`, and the take must restart the upload from the start (service log: a second
+   `POST /v1/jobs`, the first never completed so no duplicate job). Pass: outcome arrives after the
+   restart and the audio is not lost.
+6. **Airplane mode**: start an upload, enable Airplane mode for 1 minute, then disable it. Pass: the
+   progress stalls, resumes by itself, and finishes; no error shown. (Background sessions wait for
+   connectivity for up to 24 h, `timeoutIntervalForResource`.) Also enable it *before* tapping Stop: the
+   upload must wait and start by itself when the network returns.
+7. **Wi-Fi to cellular**: start on Wi-Fi, walk out of range (or turn Wi-Fi off) mid-upload. Pass: it
+   continues on cellular (`allowsCellularAccess` is on) or fails over; check the data use is acceptable
+   (an hour of AAC at 32 kbps is about 15 MB). Settings > Cellular > Skjald: Cellular Data on.
+8. **Low Power Mode** on during the upload: it should still finish (the session is not discretionary).
+9. **Relaunch by the system**: lock the phone, upload a 20+ min take; when the transfer completes iOS may
+   relaunch the app in the background. Unlock and check: Xcode console shows
+   `[skjald-cloud-upload] handleEventsForBackgroundURLSession hook added: true` at launch and no
+   "no AppDelegate class" line. If that line is missing, the hook was not installed (tao class not yet
+   declared when the plugin set up); transfers still work, only the system's snapshot of the app is
+   refreshed less eagerly.
+10. Token rejected: sign the install out on the service (or change the token), upload: the Processing
+    screen must say not signed in, not "upload failed" with HTTP codes.
+11. Files: after a finished or cancelled upload `Application Support/cloud-uploads/` (Xcode > Devices >
+    Download Container) holds no `*.body` file; `state.json` has no entry for a taken upload and never
+    contains the token (`grep -c Bearer`, expect 0).
+
+A pass: steps 2, 3, 5, 6 with exactly one finished job per recording and no leftover body file. Known
+limits: a force quit restarts the upload; the job keeps running on the service while the app is
+suspended, but the app only polls for it (and posts the outcome-ready notification) while it runs or
+after the person opens it. There is no BGAppRefresh job that checks pending cloud jobs.
+
 ## Where to look when something fails
 
 - Rust logs on iOS do not reach the console: use `xcrun devicectl device process launch --console …`, or Console.app filtered to the device.

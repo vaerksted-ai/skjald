@@ -1,0 +1,14 @@
+# Local run: `cp .env.example .env`, fill OPENROUTER_API_KEY and API_KEYS, then `docker compose up --build`.
+services:
+  db:
+    image: postgres:17
+    environment: { POSTGRES_USER: skjald, POSTGRES_PASSWORD: skjald, POSTGRES_DB: skjald }
+    volumes: [pgdata:/var/lib/postgresql/data]
+  api:
+    build: .
+    env_file: .env
+    environment: { DATABASE_URL: "postgres://skjald:skjald@db:5432/skjald" }
+    ports: ["8787:8787"]
+    volumes: [audio:/data]
+    depends_on: [db]
+volumes: { pgdata: {}, audio: {} }

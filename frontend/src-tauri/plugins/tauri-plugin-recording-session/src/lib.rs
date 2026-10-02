@@ -27,6 +27,13 @@ tauri::ios_plugin_binding!(init_plugin_recording_session);
 
 pub struct RecordingSession<R: Runtime>(PluginHandle<R>);
 
+#[cfg(target_os = "ios")]
+extern "C" {
+    /// `CloudUploader.swift`: recreates the background upload session and adds the
+    /// `handleEventsForBackgroundURLSession` method to tao's `AppDelegate` class.
+    fn skjald_cloud_upload_install();
+}
+
 /// A native event. `kind` is `interruption_began`, `interruption_ended`
 /// (with `should_resume`), `stop_requested`, or `low_battery` (with `level`,
 /// 0..1, sent once when the battery falls to 10% during a recording).
@@ -123,6 +130,67 @@ impl<R: Runtime> RecordingSession<R> {
     }
 
     pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudStartArgs {
+    key: String,
+    base_url: String,
+    token: String,
+    audio_path: String,
+    /// The `metadata` multipart field, already JSON.
+    metadata: String,
+}
+
+#[derive(Serialize)]
+struct CloudKeyArgs {
+    key: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudWaitArgs {
+    key: String,
+    after_seq: i64,
+    timeout_ms: i64,
+}
+
+/// What the native uploader knows about one upload. `kind` is `uploading`, `finished`, `failed`,
+/// `idle` (a `cloud_upload_wait` timed out with nothing new), `gone` or `cancelled`. On `finished`,
+/// `http_status` and `response_body` are the service's answer; on `failed`, `error` and `retryable`
+/// (iOS cancelled the transfer, e.g. a force quit: starting again is safe).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudUploadState {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub found: Option<bool>,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub audio_path: String,
+    #[serde(default)]
+    pub sent: u64,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub http_status: Option<u16>,
+    #[serde(default)]
+    pub response_body: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub retryable: bool,
+}
+
+#[derive(Deserialize)]
+struct CloudListReply {
+    #[serde(default)]
+    entries: Vec<CloudUploadState>,
+}
+
         self.0
             .run_mobile_plugin::<Empty>("startActivity", StartActivityArgs { started_at_ms, title })
             .map(|_| ())
@@ -189,6 +257,41 @@ impl<R: Runtime> RecordingSession<R> {
         self.0.run_mobile_plugin::<PasscodeReply>("passcodeStatus", ()).map(|r| r.passcode_set)
     }
 
+    /// Starts (or attaches to) a background `URLSession` upload of `audio_path` for `key`. Returns
+    /// once the system has the task; the transfer then continues with the app suspended.
+    pub fn cloud_upload_start(
+        &self,
+        key: String,
+        base_url: String,
+        token: String,
+        audio_path: String,
+        metadata: String,
+    ) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>(
+            "cloudUploadStart",
+            CloudStartArgs { key, base_url, token, audio_path, metadata },
+        )
+    }
+
+    /// Blocks until the upload's `seq` passes `after_seq` or `timeout_ms` elapses (`kind: "idle"`).
+    pub fn cloud_upload_wait(&self, key: String, after_seq: i64, timeout_ms: i64) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>("cloudUploadWait", CloudWaitArgs { key, after_seq, timeout_ms })
+    }
+
+    pub fn cloud_upload_cancel(&self, key: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("cloudUploadCancel", CloudKeyArgs { key }).map(|_| ())
+    }
+
+    /// `found: Some(false)` when nothing is held for `key`. A finished or failed upload is
+    /// returned once and forgotten.
+    pub fn cloud_upload_take(&self, key: String) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>("cloudUploadTake", CloudKeyArgs { key })
+    }
+
+    pub fn cloud_upload_list(&self) -> Result<Vec<CloudUploadState>, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudListReply>("cloudUploadList", ()).map(|r| r.entries)
+    }
+
     /// Plays a haptic: `light`, `medium`, `soft`, `selection`, `success`, `warning` or `error`.
     pub fn haptic(&self, kind: String) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("haptic", HapticArgs { kind }).map(|_| ())
@@ -219,3 +322,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         })
         .build()
 }
+            #[cfg(target_os = "ios")]
+            unsafe {
+                skjald_cloud_upload_install();
+            }

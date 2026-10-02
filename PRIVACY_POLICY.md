@@ -2,7 +2,7 @@
 
 *Last updated: 1 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
 
-Skjald is a meeting recorder that works on your own device. Recording, transcription and the write-up of each meeting happen on the device. Skjald has no accounts and no servers that receive your meetings.
+Skjald is a meeting recorder that works on your own device. By default, recording, transcription and the write-up of each meeting happen on the device and nothing is sent to us. If you subscribe to the optional Skjald Cloud plan and choose Cloud for a meeting, that meeting's audio is uploaded to be processed (see Skjald Cloud below). You do not need an account to use Skjald on your device.
 
 ## What stays on your device
 
@@ -10,7 +10,7 @@ Skjald is a meeting recorder that works on your own device. Recording, transcrip
 - The **speech and language models** Skjald runs. They are downloaded once and then run locally.
 - Your **settings**, and the **consent records** Skjald keeps for sessions you chose to record.
 
-None of this is uploaded to us. We do not have access to it. Deleting a session in Skjald, or using Settings › Privacy › Delete everything, removes it from the device.
+Unless you choose Cloud for a meeting (see Skjald Cloud below), none of this is uploaded to us. We do not have access to it. Deleting a session in Skjald, or using Settings › Privacy › Delete everything, removes it from the device.
 
 ## Voices
 
@@ -46,8 +46,22 @@ You can turn each of these off in system Settings. Skjald keeps working without 
 - **Send.** When you send an outcome by Mail, PDF, Word or a webhook, it goes where you send it. A webhook is a web address you enter yourself; what happens there is up to its owner.
 - **Google or Outlook calendar** (iPhone, iPad and Mac). If you connect one, Skjald reads events from that provider with your permission. The connection tokens are stored on your device. Disconnecting deletes them. Google's or Microsoft's own privacy policy applies to their side.
 - **Cloud language models** (Mac, optional). If you choose Claude, Groq or OpenRouter for outcomes or Ask, the text you select is sent to that provider under their terms. Settings › Models tells you when this is on. The default is a model that runs on the device, and iPhone and iPad use only that.
+- **Skjald Cloud** (optional, paid): see the section above.
 - **Model downloads.** Skjald downloads speech and language models from their public hosts. The request reveals your IP address to that host, as any download does. No meeting data is involved.
 - **Usage analytics, optional and off by default.** If you turn it on in Settings, Skjald sends usage and error information (for example which features are used, app version, crash reports) to PostHog, identified only by a random ID generated on your device, never your name, email or account. It never includes audio, transcripts, titles, names or anything from your calendar. Turn it off at any time.
+
+## Skjald Cloud (optional, paid, off by default)
+
+Only if you have the Skjald Cloud plan **and** choose Cloud for processing, for a meeting or in Settings. Local processing stays the default, and the app says which one a meeting used.
+
+- **What is sent:** that meeting's audio, the language, any saved words you have added, and the markers you set. The service re-encodes the audio and sends it in short pieces to a speech-to-text service through **OpenRouter**, then sends the transcript text to a language model through OpenRouter to write the outcome. OpenRouter passes the request on to an upstream model provider it chooses. **Processing is not limited to the EU**: OpenRouter cannot pin a region.
+- **How long it is kept:** the uploaded audio is deleted from the service as soon as transcription ends. The transcript and outcome are kept for at most 24 hours so the app can fetch them, then deleted, or deleted as soon as the app confirms it has them. The service also keeps usage counters (how much audio you have processed) and an install record that links your purchase to your installation, until that record is deleted. Skjald itself does not use your audio or transcripts to train models; what an upstream provider may do is set by its own terms.
+- **What it does not do:** it does not use the Danish-specialised hviske speech model, whose licence is non-commercial.
+- **Delete:** the app deletes a job from the service when it has the result. The service can delete your install record, its usage counters and any jobs (`DELETE /v1/installs/me`); the app does not offer that button yet.
+- **On your device:** the app stores the key that lets it talk to the service in its settings, without extra encryption (see Security).
+- **Other people:** audio uploaded to the cloud includes everyone who is heard. Where everyone must agree to a recording, tell them it will be processed in the cloud.
+
+*This section describes how the service is built today. It is pending legal sign-off.*
 
 ## Recording other people
 

@@ -192,6 +192,37 @@ async fn run_retranscription<R: Runtime>(
     let folder_path = PathBuf::from(&meeting_folder_path);
     let audio_path = find_audio_file(&folder_path)?;
 
+    // Cloud (when chosen and connected) replaces decode, VAD and transcription, and also brings
+    // a fresh outcome for the new transcript.
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Some(processor) = crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await {
+            emit_progress(&app, &meeting_id, "transcribing", 10, "Sending the audio to Skjald Cloud...");
+            let app_for_progress = app.clone();
+            let id_for_progress = meeting_id.clone();
+            let out = crate::cloud_run::transcribe_in_cloud(
+                &processor,
+                &audio_path,
+                language.as_deref(),
+                false,
+                None,
+                move |done, total| {
+                    let pct = if total > 0.0 { 10 + ((done / total).min(1.0) * 70.0) as u32 } else { 10 };
+                    emit_progress(&app_for_progress, &id_for_progress, "transcribing", pct, "Skjald Cloud is writing it up...");
+                },
+                || RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst),
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+            emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
+            let segments = super::common::create_transcript_segments(&out.lines);
+            let result = save_retranscription(&app, meeting_id.clone(), &folder_path, &audio_path, segments, out.duration_seconds, language).await?;
+            if let Err(e) = crate::cloud_run::store_outcome(&app, state.db_manager.pool(), &meeting_id, &out.outcome).await {
+                warn!("Could not store the cloud outcome for {}: {}", meeting_id, e);
+            }
+            return Ok(result);
+        }
+    }
+
     // Determine which provider to use (default to whisper)
     let batch_engine = BatchEngine::from_provider(provider.as_deref());
 
@@ -329,6 +360,20 @@ async fn run_retranscription<R: Runtime>(
     // Create transcript segments with proper timestamps from VAD
     let segments = create_scored_transcript_segments(&all_transcripts, &transcribed.scores);
 
+    save_retranscription(&app, meeting_id, &folder_path, &audio_path, segments, duration_seconds, language).await
+}
+
+/// Replaces the meeting's transcript lines with `segments` in one transaction and rewrites the
+/// files that mirror them. Shared by the on-device and the cloud retranscription.
+async fn save_retranscription<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_id: String,
+    folder_path: &Path,
+    audio_path: &Path,
+    segments: Vec<crate::api::TranscriptSegment>,
+    duration_seconds: f64,
+    language: Option<String>,
+) -> Result<RetranscriptionResult> {
     // Save to database
     let app_state = app
         .try_state::<AppState>()
@@ -379,9 +424,9 @@ async fn run_retranscription<R: Runtime>(
     );
 
     // Write updated transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, &meeting_id, "saving", 90, "Writing transcript files...");
+    emit_progress(app, &meeting_id, "saving", 90, "Writing transcript files...");
 
-    if let Err(e) = write_transcripts_json(&folder_path, &segments) {
+    if let Err(e) = write_transcripts_json(folder_path, &segments) {
         warn!("Failed to write transcripts.json: {}", e);
     }
 
@@ -393,7 +438,7 @@ async fn run_retranscription<R: Runtime>(
         .to_string();
 
     if let Err(e) = write_retranscription_metadata(
-        &folder_path,
+        folder_path,
         &meeting_id,
         duration_seconds,
         &audio_filename,
@@ -401,7 +446,7 @@ async fn run_retranscription<R: Runtime>(
         warn!("Failed to update metadata.json: {}", e);
     }
 
-    emit_progress(&app, &meeting_id, "complete", 100, "Retranscription complete");
+    emit_progress(app, &meeting_id, "complete", 100, "Retranscription complete");
 
     Ok(RetranscriptionResult {
         meeting_id,

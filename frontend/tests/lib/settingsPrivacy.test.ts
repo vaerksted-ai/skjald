@@ -433,8 +433,9 @@ describe('the processing record rows', () => {
     expect(usesCloudWords(CLOUD)).toBe(true);
     const r = rows(record(), true);
     expect(r.Controller).toBe('You. Skjald processes cloud words on your behalf.');
-    expect(r.Recipients).toBe('Skjald as processor, EU region, for cloud words only. Audio never leaves this Mac.');
-    expect(r.Transfers).toBe('None outside the EU.');
+    expect(r.Recipients).toBe('Skjald Cloud, for the cloud features you switched on. Audio stays on this Mac.');
+    expect(r.Recipients).not.toContain('EU region');
+    expect(r.Transfers).toBe('Not pinned to a region, so not limited to the EU.');
   });
 
   test('lists the countries whose consent wording was used', () => {
@@ -577,6 +578,35 @@ describe('the privacy status line', () => {
   });
 });
 
+describe('processing record when processOn is cloud', () => {
+  const cloudRows = () => rows(record({ processOn: 'cloud', transcription: { engine: 'Whisper', model: 'large-v3', onDevice: false }, outcome: { provider: 'ollama', model: 'llama3.2', onDevice: false, sendsTranscriptOffDevice: true } }), true);
+
+  test('says the audio is uploaded, who processes it, how long it is kept and that it is not EU-only', () => {
+    const r = cloudRows();
+    expect(r.Processing).toContain('Off this Mac, by Skjald Cloud.');
+    expect(r.Processing).toContain('uploaded');
+    expect(r.Processing).toContain('OpenRouter');
+    expect(r.Storage).toContain('deletes the audio when transcription ends');
+    expect(r.Storage).toContain('within 24 hours');
+    expect(r.Recipients).toContain('OpenRouter as a sub-processor');
+    expect(r.Recipients).toContain('upstream model provider');
+    expect(r.Transfers).toContain('not limited to the EU');
+    expect(r.Training).toContain('OpenRouter and the model providers');
+  });
+
+  test('never makes the on-device promises', () => {
+    const all = Object.values(cloudRows()).join(' ');
+    expect(all).not.toContain('never leaves');
+    expect(all).not.toContain('EU region');
+    expect(all).not.toContain('No processor');
+    expect(all).not.toContain('Nothing leaves');
+  });
+
+  test('marks the controller role as pending legal sign-off', () => {
+    expect(cloudRows().Controller).toContain('pending legal sign-off');
+  });
+});
+
 describe("Settings' footer promise", () => {
   test("is the prototype's line when the outcome model is on the device and Cloud is on", () => {
     expect(settingsPromiseLine(record(), 'phone', true)).toBe(
@@ -597,7 +627,9 @@ describe("Settings' footer promise", () => {
 
   test('says the audio goes to Skjald Cloud once cloud processing is what happens', () => {
     const line = settingsPromiseLine(record({ processOn: 'cloud' }), 'phone', true);
-    expect(line).toBe('The audio goes to Skjald Cloud to be processed. The transcript and outcome come back as text.');
+    expect(line).toBe(
+      'The audio is uploaded to Skjald Cloud and OpenRouter to be transcribed and written up. The service deletes it when transcription ends and the result within 24 hours. Not pinned to a region: processing is not limited to the EU.',
+    );
     expect(line).not.toContain('stays on');
   });
 

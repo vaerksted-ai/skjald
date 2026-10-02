@@ -36,6 +36,11 @@ export interface PurchaseOutcome {
   transactionId?: string;
   /** ISO 8601, UTC. */
   expiresAt?: string;
+  /**
+   * The transaction's JWS (`VerificationResult.jwsRepresentation`), for the cloud service to
+   * verify. Absent until the Swift plugin returns it; see `registerCloudEntitlement`.
+   */
+  signedTransaction?: string;
 }
 
 export interface StoreEntitlement {
@@ -44,6 +49,8 @@ export interface StoreEntitlement {
   expiresAt?: string;
   willRenew: boolean;
   isInTrial: boolean;
+  /** The JWS of the current transaction; absent until the Swift plugin returns it. */
+  signedTransaction?: string;
 }
 
 export interface StoreEntitlements {

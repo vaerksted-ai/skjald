@@ -6,6 +6,8 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useHeardLanguages } from '@/hooks/useHeardLanguages';
+import { CLOUD_RECORDING_LINE } from '@/lib/cloudState';
+import { useCloudMode } from '@/services/cloudService';
 import { useMeetingLanguage, useProcessingWhere, useRecordingHealth } from '@/hooks/useRecordingHealth';
 import { deviceWordNow } from '@/hooks/usePlatform';
 import { useRouter } from 'next/navigation';
@@ -50,6 +52,7 @@ export function DeskRecordingScreen() {
   const kind = useDeskKind();
 
   const router = useRouter();
+  const cloudMode = useCloudMode();
   const where = useProcessingWhere(`on this ${deviceWordNow()}`);
   const health = useRecordingHealth({
     isRecording,
@@ -105,7 +108,7 @@ export function DeskRecordingScreen() {
         interrupted={session.interruptedAt !== null}
         languages={languages}
         language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
-        latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
+        latestLine={cloudMode ? CLOUD_RECORDING_LINE : transcripts.length ? transcripts[transcripts.length - 1].text : ''}
         playbackNotice={playbackNotice}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,

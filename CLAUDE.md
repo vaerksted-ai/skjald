@@ -481,15 +481,57 @@ extending it:
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
-- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `pages/ProcessOnPage.tsx`,
-  a Settings row under Skjald Cloud, behind the same flag). Device is the default and the only
-  mode that runs. The module holds the preference and the client contract (`CloudProcessor`:
-  submit, status, result, delete; the proposed Maskin API is in its header, **not agreed with
-  that team**). `BACKEND_AVAILABLE` is false until a real client exists, and while it is false
-  Cloud cannot be saved and a stored Cloud resolves to Device, so the processing record's
-  `processOn` (what happens, not what was chosen) and the footer promise never claim Cloud
-  when the audio stays here. Choosing Cloud without the plan opens the paywall. Nothing is
-  uploaded by this code: `UnavailableProcessor` refuses everything.
+- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`,
+  `cloud_account.rs`, `cloud_run.rs`, `record_flow/cloud_process.rs`, `cloud_upload_ios.rs`; UI in
+  `services/cloudService.ts`, `lib/cloudState.ts`, `settings/pages/{ProcessOnPage,CloudUsageRows}.tsx`,
+  behind `ENABLE_SKJALD_CLOUD`). Device is the default. The service is `cloud/` (below). Cloud
+  takes effect only when chosen **and** connected; `effective()` resolves it to Device otherwise, so
+  the processing record and privacy sentences (`settings/privacy.ts`, pinned by tests) never claim
+  Cloud when audio stays here; with Cloud effective they say audio is uploaded, sent to OpenRouter,
+  deleted once transcribed, results kept at most 24 h, not region-pinned.
+  - **Account**: the app registers an anonymous install itself (`POST /v1/installs`, `api_cloud_connect`),
+    token in settings `cloud_token` (kind `cloud_token_kind` install|static; unencrypted SQLite, like the
+    summary keys). URL is `cloud_url` else build-time `SKJALD_CLOUD_URL` (**unset today: a build that sets
+    neither cannot connect**). A 401 re-registers once, install tokens only. Commands: `api_cloud_connect`,
+    `api_cloud_status` (never errors; offline = `stale`), `api_cloud_register_entitlement`,
+    `api_cloud_disconnect` (also erases the service record), plus the dev `api_set_cloud_connection`.
+    `CloudError` has `NoPlan`, `QuotaExceeded`, `Capacity`, `RateLimited{retry_after_secs}`; the frontend
+    classifies them from the Display text (`classifyCloudError`, pinned against the real strings: change
+    both together). A pre-upload `GET /v1/me` stops an exhausted trial/plan before any audio leaves.
+  - **Record flow**: in cloud mode recording is **record only** (no model, no live transcript;
+    `recording-started`/`recording-stopped` carry `cloud: true`); `api_save_transcript` starts
+    `cloud_process::start_job`, which uploads, appends lines idempotently, stores the outcome as the
+    markdown the local writer produces (tagged `"source":"cloud"`; `api_write_outcome` leaves one written in
+    the last 5 minutes alone). Failure keeps the audio and stores a reason in `transcription_error`;
+    "Transcribe the rest" re-runs the whole job (no partial resume). Imports and re-transcription use the
+    same path. **iPhone**: the upload is a native background `URLSession` (`CloudUploader.swift` in
+    `tauri-plugin-recording-session`; multipart body built as a file); a force quit cancels it (retryable),
+    a crash/suspension does not; **polling and the outcome-ready notification only run while the app runs**
+    (no BGAppRefresh for cloud jobs). StoreKit now returns `signedTransaction` (JWS), forwarded to the service.
+  - **Gaps**: "Write it up again" with an existing transcript needs a local model (no `POST /v1/outcomes`
+    yet); no summary language at save time; cloud speaker labels dropped; no cancel; no
+    `cloud-upload-progress` event emitted (UI handles its absence); marketing copy still says Cloud
+    "syncs between devices"/"larger model" (neither built); consent wordings still say "stays on my machine".
+- **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; **not** the
+  archived `backend/`. Contract: `cloud/docs/contract-v2.md` (single source of truth; mirrored in
+  `cloud_processing.rs`). Install tokens (SHA-256 only), Apple entitlement (`PUT /v1/entitlements/apple`),
+  trial/plan quota, rate limits, `DAILY_COST_LIMIT_USD` kill switch, `DELETE /v1/installs/me`. Jobs: audio is
+  cut at silences (never mid-sentence), transcribed in parallel, stitched (`stitch.ts`), audio deleted when
+  transcription ends, outcome written, results expire after 24 h. Models by language: `TRANSCRIBE_ROUTES`
+  (`routes.ts`; auto-detects language from a clip; falls back to the default model per chunk). hviske is
+  **not** used (CC BY-NC, gated: needs syv.ai's permission). Migrations are append-only (`db.ts`). Logs are
+  JSON via `log.ts`; Prometheus on a separate loopback listener (`METRICS_PORT`); `/health`, `/ready`.
+  Deploy: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml` (Coolify, Maskin's pattern), runbook
+  `cloud/docs/DEPLOY.md`, observability in `cloud/deploy/observability/`, CI `.github/workflows/cloud-*.yml`.
+  Tests: `cd cloud && pnpm test` (embedded Postgres, no Docker; ports 54330/54331/54351/54377/54380/54390).
+  Eval harness for real meetings: `cloud/scripts/eval/run.ts`, `cloud/docs/EVAL.md`.
+  - **Verified**: unit/e2e suites; real OpenRouter runs on synthetic speech ($0.08-0.13 per audio hour,
+    WER 1.6-4.5% with pauses, 11.6% without); client against the live service
+    (`live_service_round_trip`, `live_account_round_trip`, `--ignored`); iOS `cargo build` and Swift typecheck.
+  - **Not verified**: a real meeting (the ADR's win condition), the Docker image build, the Coolify deploy
+    and both workflows, real Apple sandbox verification, anything on an iPhone (see
+    `docs/DEVICE_TESTING.md` "Skjald Cloud upload"), a visual check of the cloud UI, and the app GUI
+    flow end to end. Legal sign-off on `docs/CLOUD_PRIVACY.md` and the policy section is pending.
 - **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
   overlay, and honours legal holds; the receipt never stores the searched name. The app does
   **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at

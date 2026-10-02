@@ -1,0 +1,142 @@
+name: Cloud CI
+
+# Skjald Cloud only (cloud/). The desktop and iOS workflows ignore it and this one ignores them.
+# Not enabled by anything but being on the default branch: it runs on pull requests and pushes that touch cloud/.
+
+on:
+  pull_request:
+    paths:
+      - 'cloud/**'
+      - '.github/workflows/cloud-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cloud/**'
+      - '.github/workflows/cloud-ci.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: cloud-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PNPM_VERSION: '11.20.0' # keep equal to ARG PNPM_VERSION in cloud/Dockerfile
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: cloud/pnpm-lock.yaml
+
+      # The end-to-end tests cut real audio with ffmpeg and run against an embedded Postgres.
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  # Builds the production image and checks it behaves like one: runs as `node`, can write /data,
+  # has ffmpeg, and answers /health. It does not start Postgres, so /ready is expected to be 503.
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: cloud
+          load: true
+          push: false
+          tags: skjald-cloud:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the image
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id skjald-cloud:ci -un)" = node
+          docker run --rm --entrypoint sh skjald-cloud:ci -c 'ffmpeg -version | head -1 && touch /data/.w && rm /data/.w'
+          docker network create ci
+          docker run -d --name pg --network ci -e POSTGRES_PASSWORD=ci postgres:16-alpine
+          for i in $(seq 1 30); do docker exec pg pg_isready -U postgres && break; sleep 1; done
+          docker run -d --name api --network ci -p 8787:8787 \
+            -e DATABASE_URL=postgres://postgres:ci@pg:5432/postgres \
+            -e OPENROUTER_API_KEY=ci -e API_KEYS=ci:ci -e METRICS_PORT=0 \
+            skjald-cloud:ci
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS localhost:8787/health; then ok=1; break; fi
+            sleep 1
+          done
+          [ "$ok" = 1 ] || { docker logs api; exit 1; }
+          echo
+          curl -fsS localhost:8787/ready
+          echo
+          # SIGTERM must end the process promptly and cleanly (graceful drain, exit 0).
+          docker stop -t 30 api
+          test "$(docker inspect -f '{{.State.ExitCode}}' api)" = 0 || { docker logs api; exit 1; }
+
+  # Parses the compose file with every required variable set, and with one missing (which must fail).
+  compose-config:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          export POSTGRES_PASSWORD=x OPENROUTER_API_KEY=x API_KEYS=a:b IP_HASH_SALT=x
+          docker compose -f docker-compose.prod.yml config --quiet
+          unset POSTGRES_PASSWORD
+          if docker compose -f docker-compose.prod.yml config --quiet 2>/dev/null; then
+            echo "compose accepted a missing POSTGRES_PASSWORD" >&2
+            exit 1
+          fi
+
+  # Alloy config and Grafana alert rules are shipped as text; nothing else parses them.
+  # `alloy validate` proves syntax only: a config can validate and still match nothing (see the header of
+  # cloud/deploy/observability/alloy.alloy). test/ops.test.ts separately asserts that every metric an alert
+  # names exists in the service's /metrics output.
+  observability-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: alloy validate
+        env:
+          ALLOY_IMAGE: grafana/alloy:v1.19.0
+        run: docker run --rm -v "$PWD:/w" -w /w "$ALLOY_IMAGE" validate cloud/deploy/observability/alloy.alloy
+
+      - name: Install promtool
+        env:
+          PROMETHEUS_VERSION: 2.55.1
+        run: |
+          set -euo pipefail
+          tarball="prometheus-${PROMETHEUS_VERSION}.linux-amd64"
+          curl -sSfL "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/${tarball}.tar.gz" | sudo tar xz --strip-components=1 -C /usr/local/bin "${tarball}/promtool"
+
+      - name: Validate alert rules
+        run: |
+          pip install --quiet pyyaml
+          python cloud/deploy/observability/validate-alerts.py

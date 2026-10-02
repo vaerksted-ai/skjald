@@ -1,0 +1,282 @@
+# Deploying Skjald Cloud
+
+A runbook for putting `cloud/` on a Coolify host, the way Maskin is deployed: a Docker Compose resource,
+Postgres beside it, Coolify's Traefik for TLS, Grafana Alloy shipping logs and metrics, Grafana Cloud alert rules.
+
+**Status: nothing here has been deployed.** The image was never built on a Docker daemon (none ran on the
+machine this was written on), no host was touched, no secret was set. Read "What I could not verify" at the end
+before trusting a step.
+
+## What runs
+
+```
+Internet --TLS--> Coolify Traefik --:8787--> skjald-api  (Hono + the worker loop + ffmpeg, user `node`)
+                                                |  \--> OpenRouter (and any TRANSCRIBE_ROUTES server)
+                                                |  127.0.0.1:9464 on the host: /metrics (Alloy only)
+                                                v
+                                            skjald-db   (Postgres 16, volume pgdata, no published port)
+          volume `audio` -> /data in skjald-api (uploads wait here until transcription ends)
+```
+
+One `skjald-api` process serves HTTP and runs the worker. To go faster, run a second instance: jobs are claimed
+with `FOR UPDATE SKIP LOCKED`. (A restart requeues every job in `transcribing`, including another instance's;
+run one instance until that is changed.)
+
+Files: `cloud/Dockerfile`, `cloud/docker-compose.prod.yml`, `cloud/deploy/` (`.env.prod.example`, `backup-pg.sh`,
+`observability/`), `.github/workflows/cloud-ci.yml` and `cloud-deploy.yml`.
+
+## Host prerequisites
+
+- A Coolify v4 host (the same kind as Maskin's; it can be the same server) with Docker, 2 vCPU, 2 GB RAM and 20 GB free
+  disk as a starting point (not measured: uploads are up to 500 MB each, so size `/data` for your peak concurrency).
+- Outbound HTTPS to `openrouter.ai` (and to any `TRANSCRIBE_ROUTES` host). Apple OCSP only if `APPLE_ONLINE_CHECKS=true`.
+- An OpenRouter account with credit and a **monthly spend limit** on the key (belt and braces next to `DAILY_COST_LIMIT_USD`).
+- Apple's root certificates on the host, for StoreKit verification:
+  `sudo mkdir -p /opt/skjald/apple-roots` and put the DER `.cer` files from https://www.apple.com/certificateauthority/
+  there (Apple Root CA - G3 at least; the library also wants the others it lists), `sudo chmod -R a+rX /opt/skjald`.
+  Without them everything works except `PUT /v1/entitlements/apple`, which answers 503.
+- Grafana Cloud (the Maskin stack works: use a separate folder `Skjald`), and Alloy on the host
+  (see "Observability").
+
+## Domain and TLS
+
+1. Pick a name, e.g. `cloud.skjald.app`. Create an `A` record to the Coolify host (DNS is yours to do).
+2. In Coolify: **New resource -> Public/Private repository -> vaerksted-ai/skjald**, build pack **Docker Compose**,
+   **base directory** `/cloud`, **compose file** `/docker-compose.prod.yml`.
+3. On the `skjald-api` service set the domain to `https://cloud.skjald.app:8787`. The `:8787` is the container
+   port (as with Maskin's `app`); Coolify's Traefik requests a Let's Encrypt certificate on its own.
+4. Do not give `skjald-db` a domain. Leave "Auto deploy" **off**: `cloud-deploy.yml` (or the Deploy button) is the
+   only trigger, so a merge cannot ship without the readiness check.
+5. If you run behind Cloudflare, use DNS-only (grey cloud) first: its default upload and timeout limits (100 MB on free plans)
+   break large recordings.
+
+## Environment and secrets
+
+Enter these in Coolify's Environment tab. `deploy/.env.prod.example` has the same list to paste from. Anything
+marked **secret** must be set as a secret there and never appears in the compose file (it only has `${NAME}` references).
+A missing required one fails the deploy with a message naming it.
+
+| Variable | Secret | Required | Default | What it is |
+|---|---|---|---|---|
+| `POSTGRES_PASSWORD` | **yes** | yes | | Database password. Use `openssl rand -hex 24`; it is inside `DATABASE_URL`, so no `@ : / #`. |
+| `OPENROUTER_API_KEY` | **yes** | yes | | Create a key just for this service. |
+| `API_KEYS` | **yes** | yes | | `skjald:<hex>[,other:<hex>]`. Static keys for testers and tooling; they bypass plan and quota. |
+| `IP_HASH_SALT` | **yes** | yes | | Salt of the stored client-IP hash. Changing it resets per-IP install counters, nothing else. |
+| `POSTGRES_USER`, `POSTGRES_DB` | no | no | `skjald` | |
+| `TRUST_PROXY` | no | no | `true` | Take the client IP from `X-Forwarded-For`. Correct behind Traefik, wrong when exposed directly. |
+| `DAILY_COST_LIMIT_USD` | no | no | `50` | Global kill switch per UTC day. Set it to what you can afford to lose in a day. |
+| `RESULT_TTL_HOURS` | no | no | `24` | How long a result waits for pickup. |
+| `TRANSCRIBE_MODEL`, `OUTCOME_MODEL` | no | no | see `.env.prod.example` | OpenRouter model ids. |
+| `TRANSCRIBE_ROUTES` | no | no | empty | Per-language routes (JSON). A route's `apiKeyEnv` names another env var, which is then a secret too. |
+| `SHUTDOWN_GRACE_SECONDS` | no | no | `100` | How long a stop waits for the job in flight. Keep below the compose `stop_grace_period` (130 s). |
+| `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
+| `APPLE_PRODUCT_IDS` | no | for paid plans | empty | Must equal the product id in the app (`SKJALD_CLOUD_PRODUCT_ID`) and in App Store Connect. |
+| `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | |
+| `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
+| `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |
+| `APPLE_ROOT_CERTS_HOST_DIR` | no | no | `/opt/skjald/apple-roots` | Host directory bind-mounted read-only at `/certs/apple`. |
+| `TRIAL_SECONDS`, `PLAN_SECONDS_PER_PERIOD`, `MAX_AUDIO_SECONDS`, `INSTALL_JOBS_PER_HOUR`, `IP_INSTALLS_PER_DAY`, ... | no | no | see `contract-v2.md` | Not in the compose file: add a line there to expose one. |
+
+Set by the compose file, not by you: `DATABASE_URL`, `DATA_DIR=/data`, `PORT=8787`, `METRICS_PORT=9464`,
+`METRICS_HOST=0.0.0.0` (inside the container; the host side is bound to loopback), `APPLE_ROOT_CERTS_DIR=/certs/apple`,
+`SOURCE_COMMIT` (Coolify fills it; it labels `skjald_build_info`).
+
+## First deploy
+
+1. Create the resource and the variables above. Deploy. The first build takes a few minutes (ffmpeg layer, pnpm).
+2. Watch for `skjald-db` healthy, then `skjald-api` healthy. The api migrates the schema on start.
+3. On the host, install Alloy and the alerts (next section), and the backup cron (below).
+4. Run the checklist and the smoke tests.
+
+### First-deploy checklist
+
+- [ ] `curl -fsS https://<domain>/health` is `{"ok":true}` and `/ready` is 200 with all four checks true.
+- [ ] `curl -s -o /dev/null -w '%{http_code}' https://<domain>/metrics` is **404** (the public port never serves it).
+- [ ] On the host: `curl -s 127.0.0.1:9464/metrics | head` shows `skjald_*` series.
+- [ ] `docker ps` on the host shows only `127.0.0.1:9464->9464` as a published port of this stack: nothing on 5432 or 8787, and nothing bound to `0.0.0.0`.
+- [ ] `docker exec <skjald-api container> id` says `node`, and `docker exec <id> sh -c 'touch /data/x && rm /data/x'` works.
+- [ ] The smoke test below passes end to end.
+- [ ] Grafana: `up{job="skjald-cloud"}` is 1, `skjald_build_info` has the commit, the LogQL query
+  `{service_name="skjald-api"} | json | evt="listening"` returns a row. (Status pages lie: a collector that validates
+  and reports healthy can still ship nothing. Run the queries.)
+- [ ] The alert rules are imported and **one fires on purpose** (see "Alerts and what to do"), reaching the contact point.
+- [ ] A backup ran and a restore into a scratch database worked.
+- [ ] `DAILY_COST_LIMIT_USD` is set deliberately, and the OpenRouter key has its own monthly limit.
+
+## Smoke tests
+
+Replace `BASE`. These were run against a local build of the production image's file layout with the real OpenRouter
+key (a 20 s tone, cost about $0.00007); the transcript is empty because it is a tone, which is the point of a cheap check.
+
+```bash
+BASE=https://cloud.skjald.app
+curl -fsS $BASE/health; echo
+curl -fsS $BASE/ready; echo                       # {"ready":true,"checks":{"database":true,"ffmpeg":true,"dataDir":true,"accepting":true}}
+curl -s -o /dev/null -w 'metrics on public port: %{http_code}\n' $BASE/metrics   # 404
+curl -fsS $BASE/openapi.json | head -c 120; echo
+
+# An anonymous install, as the app does it. The token is shown once.
+TOKEN=$(curl -fsS -X POST $BASE/v1/installs -H 'content-type: application/json' \
+  -d '{"platform":"macos","appVersion":"smoke"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+curl -fsS $BASE/v1/me -H "authorization: Bearer $TOKEN"; echo    # plan none, trial.secondsLeft 1800
+
+# A 20 s file (any m4a/mp3/wav works; `metadata` must come before `audio`).
+ffmpeg -y -v error -f lavfi -i sine=frequency=440:duration=20 -c:a aac -b:a 32k /tmp/tone.m4a
+ID=$(curl -fsS -X POST $BASE/v1/jobs -H "authorization: Bearer $TOKEN" \
+  -F 'metadata={"language":"en","vocabulary":[],"markersMs":[],"source":"mac"}' -F audio=@/tmp/tone.m4a \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["jobId"])')
+until curl -fsS $BASE/v1/jobs/$ID -H "authorization: Bearer $TOKEN" | tee /dev/stderr | grep -qE '"(done|failed)"'; do sleep 2; done
+curl -fsS $BASE/v1/jobs/$ID/result -H "authorization: Bearer $TOKEN"; echo
+curl -s -o /dev/null -w 'delete job: %{http_code}\n' -X DELETE $BASE/v1/jobs/$ID -H "authorization: Bearer $TOKEN"
+curl -s -o /dev/null -w 'erase install: %{http_code}\n' -X DELETE $BASE/v1/installs/me -H "authorization: Bearer $TOKEN"
+```
+
+Also upload one file larger than 100 MB **through the real domain** (a long m4a, not a tone) to find out whether the
+proxy path accepts it; the local run never went through Traefik.
+
+### Sandbox StoreKit test
+
+Not run yet. The steps are in `cloud/docs/contract-v2.md` ("Testing Apple verification"). In short: the product exists in
+App Store Connect and its id is in `APPLE_PRODUCT_IDS`; Apple's roots are in `/opt/skjald/apple-roots` (the checklist's
+`/ready` does not check them: `PUT /v1/entitlements/apple` answering **503** means the verifier did not load, see
+the `apple_verifier_unavailable` log line); a paid-team build with `NEXT_PUBLIC_SKJALD_CLOUD=1` on a device signed
+into a Sandbox Apple Account buys the subscription; then `GET /v1/me` shows `plan: "cloud"`, a second install sending
+the same transaction gets 409, and **a 422 is almost always** the wrong root directory, a product id missing from
+`APPLE_PRODUCT_IDS`, or (production) no `APPLE_APP_ID`. Leave `APPLE_ALLOW_SANDBOX=true` for this and for App Review.
+
+## Observability
+
+Everything is adapted from Maskin's `observability/coolify-host/` in `cloud/deploy/observability/`; nothing there edits Maskin.
+
+- **Logs.** The service writes one JSON object per line: `time`, `level`, `svc`, `evt`, plus fields (`src/log.ts`;
+  `job_done`, `job_failed`, `route_fallback`, `req`, `shutdown_started`, ...). No audio, transcript, token or key is logged.
+  Query: ``{service_name="skjald-api"} | json | evt="job_failed"``.
+- **Metrics.** `src/metrics.ts` on `127.0.0.1:9464`, a separate listener from the public port: jobs by status/model/language,
+  audio seconds, cost (counter and "today" gauge), queue depth and oldest-queued age, upstream requests and latency by
+  status, route fallbacks, HTTP duration by route pattern, worker heartbeat, free bytes under `/data`, build info.
+- **Alloy.** On a host with no Alloy, install it as a systemd service, copy `alloy.alloy` to `/etc/alloy/config.alloy`, fill
+  `/etc/default/alloy` from `alloy.env.example`, add the `alloy` user to the `docker` group. On a host that already
+  runs Maskin's Alloy, do **not** run a second one: add only pipeline 3 (SKJALD) to the existing config.
+  Run Alloy on the host, not in a container: the metrics port is published on the host's loopback.
+- **Alerts.** `alerts/skjald-cloud.yaml` (11 rules). Grafana Cloud cannot read files: substitute the four
+  placeholders in its header (`envsubst`) and import (Alerting -> Alert rules -> Import, or the provisioning API).
+  Validate any change with `python cloud/deploy/observability/validate-alerts.py` (needs `promtool` and PyYAML; CI runs it).
+
+### Alerts and what to do
+
+| Alert | Severity | Means | First action |
+|---|---|---|---|
+| Queue stuck | warning | oldest queued job older than 20 min for 10 min | Log: `evt=~"job_.*"`. Busy with one long recording, or worker dead. |
+| Worker stalled | page | process answers, loop neither polls nor runs a job | Restart `skjald-api` in Coolify (requeues jobs whose audio is on disk). |
+| Failure rate | warning | over 20% of the last hour's jobs failed (at least 5 jobs) | `evt="job_failed"` shows the first 500 characters of each error. |
+| Cost 80% / limit | warning / page | today's spend against `DAILY_COST_LIMIT_USD` | See "Cost alarm". |
+| Upstream errors | warning | over 25% of requests to an upstream were 5xx/429/timeout | status.openrouter.ai; check model ids. |
+| Upstream auth | page | a 401/402/403 from the upstream | Key invalid or out of credit. "Rotate the OpenRouter key". |
+| Disk low / critical | warning / page | under 20% / 10% free where `/data` lives | `docker system df`; `docker image prune -a` (Coolify keeps old images). Never touch `pgdata` by hand. |
+| Metrics unreachable | page | the scrape target is down | Container down, or Alloy cannot reach `127.0.0.1:9464`. |
+| Logs not shipping | warning | Alloy delivered nothing to Loki for 30 min | `journalctl -u alloy`; a 401 is usually crossed usernames. |
+
+Reading the rules honestly: metric-derived rules say `noDataState: OK` and clear on an empty series; the two
+`NoData` rules (unreachable, logs) are the safety nets for a vanished source. `test/ops.test.ts` fails if an alert names
+a `skjald_*` series the service does not expose, so a renamed metric breaks a test, not an alert. **It cannot tell you
+that Grafana receives anything.** After importing, make one fire: temporarily set `DAILY_COST_LIMIT_USD=0.0001`, deploy,
+run the smoke test, and watch the 80% and limit alerts reach the contact point; then put the real value back.
+
+### Cost alarm
+
+Two layers. (1) The service itself: once `daily_cost` for the UTC day reaches `DAILY_COST_LIMIT_USD`, `POST /v1/jobs` answers
+`503 {code:"capacity"}` with `Retry-After` until midnight UTC; running jobs finish and still count. (2) Grafana: 80% warns, 100% pages.
+When it fires: look at `skjald_cost_usd_total` by model/language and the OpenRouter dashboard for the same day; decide
+whether it is growth (raise the limit in Coolify and redeploy) or abuse (find the install, `DELETE FROM installs WHERE id = '<uuid>'`,
+which cascades to its usage and entitlement binding, and the token stops working; its jobs have no foreign key and simply expire after 24 h, or delete them by `install_id`). The limit and the alert read the same number
+(`skjald_cost_usd_today` is the `daily_cost` row), which can differ from OpenRouter's invoice by the cost of jobs that failed
+before reporting usage.
+
+## Backup and restore
+
+What matters, in order: `installs`, `entitlements` (the one-subscription-one-install binding), `usage` (quota already spent) and
+`daily_cost`. **Losing these** gives every install a fresh trial and lets a subscription be rebound. **Safe to lose:** the `jobs`
+table's contents. Results expire after 24 h anyway and the app is told to delete them after pickup; losing them costs
+the people with a job in flight one re-upload. Audio in `/data` is deleted by the service as soon as transcription ends; the `audio` volume needs no backup.
+
+```bash
+# nightly, on the host (cron); keeps 14 days; then copy the directory off the host
+0 3 * * *  /opt/skjald/backup-pg.sh >> /var/log/skjald-backup.log 2>&1
+
+# restore into a scratch database first, to prove the dump is readable
+docker exec -i <skjald-db container> sh -c 'createdb -U "$POSTGRES_USER" scratch'
+docker exec -i <skjald-db container> sh -c 'pg_restore -U "$POSTGRES_USER" -d scratch --no-owner' < /var/backups/skjald/skjald-<stamp>.dump
+docker exec -i <skjald-db container> sh -c 'psql -U "$POSTGRES_USER" -d scratch -c "SELECT count(*) FROM installs"'
+docker exec -i <skjald-db container> sh -c 'dropdb -U "$POSTGRES_USER" scratch'
+
+# real restore after losing the database: stop skjald-api in Coolify, then restore over an empty database
+#   (drop and recreate $POSTGRES_DB, or `pg_restore --clean --if-exists -d "$POSTGRES_DB"`), start skjald-api.
+```
+
+`<skjald-db container>`: `docker ps --filter label=com.docker.compose.service=skjald-db --format '{{.ID}}'` (Coolify's names change every deploy).
+Docker volume snapshots of `pgdata` are a second, coarser option; `pg_dump` is the one a major-version upgrade can use.
+
+## Rollback
+
+- **Bad deploy (the new container never turns healthy):** Coolify keeps routing to the old one and the deploy fails; nothing to do but fix and redeploy.
+- **Bad deploy that went live:** Coolify -> the resource -> Deployments -> an earlier successful one -> Redeploy. Or `git revert` and run
+  Cloud Deploy. Migrations are append-only and additive, so the previous image runs against the migrated schema; a migration that drops
+  or renames something would break that, so check `src/db.ts` before rolling back across one.
+- **A stop mid-job is safe:** SIGTERM turns `/ready` to 503, stops uploads, gives the job `SHUTDOWN_GRACE_SECONDS`, then puts it back in the queue
+  with its audio (`job_requeued_on_shutdown` in the log). Only a job already writing its outcome (audio gone) is failed on the next start,
+  with "The service restarted while writing"; the app should resubmit.
+
+## Rotate secrets
+
+### Rotate the OpenRouter key
+
+1. On OpenRouter, create a **new** key (same limit). 2. Coolify: change `OPENROUTER_API_KEY`, Redeploy. 3. Run the smoke test.
+4. Delete the old key on OpenRouter. In-flight jobs at the restart are requeued, so no job is lost. If the old key leaked, do step 4 first
+and accept a few minutes of failing jobs (the Upstream auth alert will tell you it works).
+
+### Rotate the static app keys (`API_KEYS`)
+
+List both: `skjald:<new>,skjald-old:<old>`, redeploy, move the testers, then remove the old entry and redeploy.
+
+### Install tokens
+
+They are stored only as SHA-256 hashes and returned once, so there is nothing to rotate or re-issue. To cut one install off:
+`DELETE FROM installs WHERE id = '<uuid>'` (cascades to usage and entitlement; its jobs expire on their own); the app's next call gets 401 and it registers a new install
+(with a new trial: the per-IP limit is the only brake). To cut off everyone, delete all rows from `installs`: subscribers re-send their
+transaction and rebind; usage counters restart.
+`IP_HASH_SALT` and `POSTGRES_PASSWORD`: change the variable and redeploy; for the Postgres password also run
+`ALTER USER skjald PASSWORD '<new>'` first, since the data volume keeps the old one.
+
+## Before telling users it is live
+
+- [ ] Everything under "First-deploy checklist", with the alert fired on purpose and a restore tried.
+- [ ] The sandbox StoreKit test passed on a real device, including the 409 for a second install and a lapse back to `none`.
+- [ ] One 30 to 60 minute multi-speaker recording went through end to end (accuracy against local Whisper, join quality). Never done with real speech.
+- [ ] A > 100 MB upload from a phone on cellular reached the service through the real domain.
+- [ ] `APPLE_APP_ID` set and a production-environment transaction verified (TestFlight uses sandbox; production needs the live app).
+- [ ] `APPLE_ALLOW_SANDBOX` decided (leave `true` through App Review).
+- [ ] Privacy policy and Terms URLs are real (`components/settings/plan.ts` still has placeholders) and say audio goes to OpenRouter and its providers.
+- [ ] `ENABLE_SKJALD_CLOUD` flipped in an app build only after all of this, and `BACKEND_AVAILABLE` in `cloud_processing.rs` matches reality.
+- [ ] Someone is on the contact point and knows which alerts are "page".
+- [ ] You tried stopping `skjald-api` during a job and saw it requeue.
+
+## What I could not verify
+
+- **The image was never built.** No Docker daemon was reachable (OrbStack is installed but its engine refused connections even after a restart),
+  so `docker build`, `docker compose up`, the `HEALTHCHECK`, the `node` user's write access to the `/data` volume, and the `ffmpeg` apt layer are unproven.
+  What was checked instead: `docker compose config` parses `docker-compose.prod.yml` and fails on a missing required variable; the same steps as
+  the Dockerfile (`pnpm install --frozen-lockfile --ignore-scripts`, `pnpm build`, `pnpm prune --prod`) were run in a scratch directory and the pruned
+  `dist/index.js` served `/health`, `/ready`, the loopback `/metrics`, a full install -> upload -> job -> result cycle against the real OpenRouter, and
+  exited 0 within 1 s of SIGTERM. `cloud-ci.yml`'s `docker-build` job is the first real build: expect to fix something there.
+- **Coolify specifics.** Whether Coolify keeps the `127.0.0.1:` port prefix, applies the `:?` required-variable syntax in its UI, honours `stop_grace_period`,
+  and names the bind mount as expected. Maskin's compose relies on the same loopback publish (verified there), the rest is unconfirmed.
+- **`pnpm install` as pnpm 11 on Linux** may refuse dependency build scripts. `pnpm-workspace.yaml` now allows the Linux embedded-Postgres builds
+  and the Docker build skips scripts, but CI's `pnpm install` is untested.
+- **Alloy and Grafana.** `alloy validate` (v1.19.0) and `promtool` (2.55.1) accept the files, and the alert validator passes. That proves syntax. Nothing was
+  shipped to Grafana Cloud, no alert was imported or fired, and `alloy.alloy`'s label choices (`job`, `service_name`) are unconfirmed against a live Loki.
+- **The graceful drain with a real long job.** Covered by a test with a fake upstream that never answers and by an idle SIGTERM; not by killing a real
+  multi-minute transcription.
+- **`backup-pg.sh` and the restore commands** were not run.
+- **Capacity.** Memory, CPU, upload throughput through Traefik, and how many concurrent jobs one instance carries are all unmeasured.
+- **`prom-client` 15.1.3** is marked deprecated on npm in favour of `@prometheus-io/client` (0.x). It is stable and widely used; revisit later.
+- The GitHub Actions workflows were parsed as YAML only; they have never run, and the secrets they name do not exist.
