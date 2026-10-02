@@ -5,3 +5,4 @@ Sources/Generated/
 build/
 DerivedData/
 Frameworks/
+Frameworks-macos/

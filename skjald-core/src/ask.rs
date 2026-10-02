@@ -632,9 +632,9 @@ async fn resolve_llm(app_data_dir: &std::path::Path, pool: &SqlitePool) -> Resul
     let cfg = config::get_model_config(pool)
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
-        .ok_or_else(|| "No summary model is set up".to_string())?;
+        .ok_or_else(|| "No summary model is set up. Open Settings to choose one.".to_string())?;
     if cfg.provider.trim().is_empty() || cfg.model.trim().is_empty() {
-        return Err("No summary model is set up".to_string());
+        return Err("No summary model is set up. Open Settings to choose one.".to_string());
     }
     let provider = LLMProvider::from_str(&cfg.provider)?;
 
@@ -1076,6 +1076,6 @@ mod tests {
         // No configured model: a plain sentence, nothing sent anywhere.
         sqlx::query("DELETE FROM settings").execute(&pool).await.unwrap();
         let err = ask(&pool, host.as_ref(), None, None, "launch?".into(), None).await.unwrap_err();
-        assert_eq!(err, "No summary model is set up");
+        assert_eq!(err, "No summary model is set up. Open Settings to choose one.");
     }
 }
