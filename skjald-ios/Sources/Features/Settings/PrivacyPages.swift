@@ -168,7 +168,7 @@ struct PrivacyPage: View {
                     }
                 }
                 Button { deleting = true } label: {
-                    Text("Delete everything").rowTitleStyle().foregroundStyle(Theme.pink)
+                    Text("Delete everything").rowTitleStyle(color: Theme.pink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, 15).frame(minHeight: 44).contentShape(Rectangle())
                 }

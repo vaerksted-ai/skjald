@@ -58,8 +58,8 @@ enum SettingsHaptics {
 // MARK: Text styles
 extension View {
     /// `text-row-title`: 16 / 600, -0.01em.
-    func rowTitleStyle() -> some View {
-        font(Theme.body(16, weight: .semibold)).tracking(-0.16).foregroundStyle(Theme.foreground)
+    func rowTitleStyle(color: Color = Theme.foreground) -> some View {
+        font(Theme.body(16, weight: .semibold)).tracking(-0.16).foregroundStyle(color)
     }
 
     /// `mt-[3px] text-[13px] leading-[1.45]` in ink-muted.

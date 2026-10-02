@@ -357,7 +357,7 @@ struct SpeakersCard: View {
     /// The row's text: the voice's name (dimmer while it is a placeholder) over "N sessions · M lines".
     private func voiceText(_ voice: SettingsVoice) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(voice.name).rowTitleStyle().foregroundStyle(voice.named ? Theme.foreground : Theme.lede)
+            Text(voice.name).rowTitleStyle(color: voice.named ? Theme.foreground : Theme.lede)
             Text("\(count(voice.sessions, "session", "sessions")) · \(count(voice.lines, "line", "lines"))")
                 .rowDescriptionStyle().padding(.top, 3)
         }

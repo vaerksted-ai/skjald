@@ -18,7 +18,7 @@ struct NotificationsPage: View {
         SettingsCard {
             if let off {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(off.title).rowTitleStyle().foregroundStyle(Theme.pink)
+                    Text(off.title).rowTitleStyle(color: Theme.pink)
                     Text(off.body).rowDescriptionStyle().padding(.top, 3).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
