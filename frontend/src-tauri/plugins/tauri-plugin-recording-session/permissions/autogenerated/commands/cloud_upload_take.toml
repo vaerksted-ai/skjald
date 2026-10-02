@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-cloud-upload-take"
+description = "Enables the cloud_upload_take command without any pre-configured scope."
+commands.allow = ["cloud_upload_take"]
+
+[[permission]]
+identifier = "deny-cloud-upload-take"
+description = "Denies the cloud_upload_take command without any pre-configured scope."
+commands.deny = ["cloud_upload_take"]

@@ -41,7 +41,10 @@ pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
 pub mod calendar_reminder;
+pub mod cloud_account;
+pub mod cloud_client;
 pub mod cloud_processing;
+pub mod cloud_run;
 pub mod config;
 pub mod console_utils;
 pub mod database;
@@ -55,6 +58,7 @@ pub mod privacy;
 pub mod voice_privacy;
 pub mod recording_health;
 pub mod recording_session;
+pub mod cloud_upload_ios;
 pub mod storekit;
 pub mod eventkit;
 pub mod import_inbox;
@@ -552,6 +556,9 @@ pub fn run() {
 
             // iOS: relay call interruptions and Live Activity Stop taps to the webview.
             recording_session::start_event_relay(_app.handle());
+            // iOS: the background URLSession uploader needs the app handle (cloud_upload_ios.rs).
+            #[cfg(target_os = "ios")]
+            cloud_upload_ios::init(_app.handle().clone());
             // iOS: Data Protection class on what is stored (and verified, for the processing record).
             data_protection::start(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
@@ -1172,6 +1179,12 @@ pub fn run() {
             consent::api_set_announce_before_recording,
             cloud_processing::api_get_process_on,
             cloud_processing::api_set_process_on,
+            cloud_run::api_set_cloud_connection,
+            cloud_run::api_clear_cloud_connection,
+            cloud_account::api_cloud_connect,
+            cloud_account::api_cloud_status,
+            cloud_account::api_cloud_register_entitlement,
+            cloud_account::api_cloud_disconnect,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,

@@ -97,7 +97,7 @@ pub async fn storekit_products<R: Runtime>(app: AppHandle<R>, ids: Vec<String>) 
 }
 
 /// Buys a product: `{ supported, state: "success" | "pending" | "cancelled" | "unverified",
-/// productId, transactionId?, expiresAt? }`.
+/// productId, transactionId?, expiresAt?, signedTransaction? }`.
 #[tauri::command]
 pub async fn storekit_purchase<R: Runtime>(app: AppHandle<R>, id: String) -> Result<Value, String> {
     #[cfg(target_os = "ios")]
@@ -137,7 +137,7 @@ pub async fn storekit_restore<R: Runtime>(app: AppHandle<R>) -> Result<Value, St
 }
 
 /// The verified, active subscriptions:
-/// `{ supported, active: [{ productId, expiresAt?, willRenew, isInTrial }] }`.
+/// `{ supported, active: [{ productId, expiresAt?, willRenew, isInTrial, signedTransaction? }] }`.
 #[tauri::command]
 pub async fn storekit_entitlements<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     #[cfg(target_os = "ios")]

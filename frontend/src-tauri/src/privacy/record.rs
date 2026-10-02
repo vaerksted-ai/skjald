@@ -193,6 +193,18 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         }
     };
 
+    // With Skjald Cloud the audio goes to the service, which transcribes it and writes the
+    // outcome: whatever the local settings say, neither happens on this device.
+    let process_on = crate::cloud_processing::effective(pool).await;
+    let (transcription, outcome) = if process_on == crate::cloud_processing::ProcessOn::Cloud {
+        (
+            TranscriptionInfo { on_device: false, ..transcription },
+            OutcomeInfo { on_device: false, sends_transcript_off_device: true, ..outcome },
+        )
+    } else {
+        (transcription, outcome)
+    };
+
     let retention = retention::load_settings(pool).await;
 
     let destinations = WebhooksRepository::list(pool)
@@ -232,7 +244,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         passcode_set: host.passcode_set,
         app_level_encryption: false,
         consent_regions_used: regions.into_iter().map(|(r,)| r).collect(),
-        process_on: crate::cloud_processing::effective(pool).await.as_str().to_string(),
+        process_on: process_on.as_str().to_string(),
     })
 }
 

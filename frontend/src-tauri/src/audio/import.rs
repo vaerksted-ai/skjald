@@ -510,80 +510,19 @@ pub async fn start_import<R: Runtime>(
     result
 }
 
-/// Internal function to run import
-async fn run_import<R: Runtime>(
-    app: AppHandle<R>,
-    source_path: String,
-    title: String,
+/// Transcribes the copied audio on this device: decode, VAD, then Whisper or Parakeet.
+/// Returns the lines as `(text, start_ms, end_ms)`, how sure the engine was of each, and the
+/// audio's length in seconds. Removes `meeting_folder` itself when the import is cancelled.
+async fn transcribe_locally<R: Runtime>(
+    app: &AppHandle<R>,
+    dest_path: &Path,
+    meeting_folder: &Path,
     language: Option<String>,
     model: Option<String>,
-    provider: Option<String>,
-    created_at: Option<chrono::DateTime<chrono::Utc>>,
-    origin: Option<ImportOrigin>,
-) -> Result<ImportResult> {
-    let source = PathBuf::from(&source_path);
-
-    // Validate source file
-    if !source.exists() {
-        return Err(anyhow!("Source file not found: {}", source.display()));
-    }
-
-    if source
-        .extension()
-        .and_then(|e| e.to_str())
-        .map_or(false, is_transcript_extension)
-    {
-        return run_transcript_import(app, source, title, created_at).await;
-    }
-
-    info!(
-        "Starting import for '{}' from {} with language {:?}, model {:?}, provider {:?}",
-        title, source_path, language, model, provider
-    );
-
-    // Determine which provider to use (default to whisper)
-    let use_parakeet = provider.as_deref() == Some("parakeet");
-
-    emit_progress(&app, "copying", 5, "Creating meeting folder...");
-
-    // Check for cancellation
-    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        return Err(anyhow!("Import cancelled"));
-    }
-
-    // Create meeting folder
-    let app_data_dir = app.path().app_data_dir().ok();
-    let base_folder = get_default_recordings_folder(app_data_dir.as_deref());
-    let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
-
-    // Copy audio file to meeting folder
-    emit_progress(&app, "copying", 10, "Copying audio file...");
-
-    let dest_filename = format!(
-        "audio.{}",
-        source
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("mp4")
-    );
-    let dest_path = meeting_folder.join(&dest_filename);
-
-    let src = source.clone();
-    let dst = dest_path.clone();
-    tokio::task::spawn_blocking(move || std::fs::copy(&src, &dst))
-        .await
-        .map_err(|e| anyhow!("Copy task join error: {}", e))?
-        .map_err(|e| anyhow!("Failed to copy audio file: {}", e))?;
-
-    info!("Copied audio to: {}", dest_path.display());
-
-    // Check for cancellation
-    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
-        // Cleanup: remove the meeting folder
-        let _ = std::fs::remove_dir_all(&meeting_folder);
-        return Err(anyhow!("Import cancelled"));
-    }
-
+    use_parakeet: bool,
+) -> Result<(Vec<(String, f64, f64)>, ScoreMap, f64)> {
+    let app = app.clone();
+    let dest_path = dest_path.to_path_buf();
     emit_progress(&app, "decoding", 15, "Decoding audio file...");
 
     // Decode the audio file with progress updates
@@ -863,6 +802,120 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
+    Ok((all_transcripts, scores, duration_seconds))
+}
+
+/// Internal function to run import
+async fn run_import<R: Runtime>(
+    app: AppHandle<R>,
+    source_path: String,
+    title: String,
+    language: Option<String>,
+    model: Option<String>,
+    provider: Option<String>,
+    created_at: Option<chrono::DateTime<chrono::Utc>>,
+    origin: Option<ImportOrigin>,
+) -> Result<ImportResult> {
+    let source = PathBuf::from(&source_path);
+
+    // Validate source file
+    if !source.exists() {
+        return Err(anyhow!("Source file not found: {}", source.display()));
+    }
+
+    if source
+        .extension()
+        .and_then(|e| e.to_str())
+        .map_or(false, is_transcript_extension)
+    {
+        return run_transcript_import(app, source, title, created_at).await;
+    }
+
+    info!(
+        "Starting import for '{}' from {} with language {:?}, model {:?}, provider {:?}",
+        title, source_path, language, model, provider
+    );
+
+    // Determine which provider to use (default to whisper)
+    let use_parakeet = provider.as_deref() == Some("parakeet");
+
+    emit_progress(&app, "copying", 5, "Creating meeting folder...");
+
+    // Check for cancellation
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        return Err(anyhow!("Import cancelled"));
+    }
+
+    // Create meeting folder
+    let app_data_dir = app.path().app_data_dir().ok();
+    let base_folder = get_default_recordings_folder(app_data_dir.as_deref());
+    let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
+
+    // Copy audio file to meeting folder
+    emit_progress(&app, "copying", 10, "Copying audio file...");
+
+    let dest_filename = format!(
+        "audio.{}",
+        source
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("mp4")
+    );
+    let dest_path = meeting_folder.join(&dest_filename);
+
+    let src = source.clone();
+    let dst = dest_path.clone();
+    tokio::task::spawn_blocking(move || std::fs::copy(&src, &dst))
+        .await
+        .map_err(|e| anyhow!("Copy task join error: {}", e))?
+        .map_err(|e| anyhow!("Failed to copy audio file: {}", e))?;
+
+    info!("Copied audio to: {}", dest_path.display());
+
+    // Check for cancellation
+    if IMPORT_CANCELLED.load(Ordering::SeqCst) {
+        // Cleanup: remove the meeting folder
+        let _ = std::fs::remove_dir_all(&meeting_folder);
+        return Err(anyhow!("Import cancelled"));
+    }
+
+    // Cloud (when chosen and connected) replaces decode, VAD and transcription, and also
+    // brings the outcome; the meeting is then created exactly as for a local transcription.
+    let mut cloud_outcome: Option<serde_json::Value> = None;
+    let cloud = match app.try_state::<AppState>() {
+        Some(state) => crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await,
+        None => None,
+    };
+    let (all_transcripts, scores, duration_seconds) = match cloud {
+        Some(processor) => {
+            emit_progress(&app, "transcribing", 30, "Sending the audio to Skjald Cloud...");
+            let app_for_progress = app.clone();
+            let out = crate::cloud_run::transcribe_in_cloud(
+                &processor,
+                &dest_path,
+                language.as_deref(),
+                origin.as_ref().map_or(false, |o| o.source == "watch"),
+                None,
+                move |done, total| {
+                    let pct = if total > 0.0 { 30 + ((done / total).min(1.0) * 50.0) as u32 } else { 30 };
+                    emit_progress(&app_for_progress, "transcribing", pct, "Skjald Cloud is writing it up...");
+                },
+                || IMPORT_CANCELLED.load(Ordering::SeqCst),
+            )
+            .await;
+            let out = match out {
+                Ok(o) => o,
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&meeting_folder);
+                    return Err(anyhow!("{e}"));
+                }
+            };
+            cloud_outcome = Some(out.outcome);
+            (out.lines, ScoreMap::new(), out.duration_seconds)
+        }
+        None => transcribe_locally(&app, &dest_path, &meeting_folder, language, model, use_parakeet).await?,
+    };
+
     emit_progress(&app, "saving", 85, "Creating meeting...");
 
     // Create transcript segments
@@ -904,6 +957,14 @@ async fn run_import<R: Runtime>(
 
     crate::meeting_markdown::regenerate_meeting_markdown(app_state.db_manager.pool(), &meeting_id)
         .await;
+
+    if let Some(outcome) = &cloud_outcome {
+        // A failed outcome does not fail the import: the transcript is saved and the outcome
+        // can be written again from the meeting.
+        if let Err(e) = crate::cloud_run::store_outcome(&app, app_state.db_manager.pool(), &meeting_id, outcome).await {
+            warn!("Could not store the cloud outcome for {}: {}", meeting_id, e);
+        }
+    }
 
     emit_progress(&app, "complete", 100, "Import complete");
 

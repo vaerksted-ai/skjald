@@ -249,6 +249,53 @@ pub async fn api_write_outcome<R: Runtime>(
     summary_language: Option<String>,
 ) -> Result<crate::summary::commands::ProcessTranscriptResponse, String> {
     let pool = state.db_manager.pool().clone();
+    // Skjald Cloud writes the outcome together with the transcript. The Processing screen asks
+    // for one right after, which must not replace it with a local rewrite (or fail for someone
+    // with no local model). Only a fresh one is left alone: "Write it up again" later still runs.
+    if let Ok(Some(existing)) =
+        crate::database::repositories::summary::SummaryProcessesRepository::get_summary_data(&pool, &meeting_id).await
+    {
+        if existing.status.eq_ignore_ascii_case("completed")
+            && crate::cloud_run::cloud_outcome_is_fresh(existing.result.as_deref(), existing.updated_at, chrono::Utc::now())
+        {
+            return Ok(crate::summary::commands::ProcessTranscriptResponse {
+                message: "The outcome was written by Skjald Cloud".to_string(),
+                process_id: meeting_id,
+            });
+        }
+    }
+    // Skjald Cloud: a take that was only recorded has no transcript yet; the cloud job writes
+    // both. A meeting that has a transcript is written again with the model on this device.
+    let cloud = crate::cloud_run::processor_if_cloud(&pool).await.is_some();
+    let route = {
+        use crate::record_flow::cloud_process as cp;
+        let in_flight = cp::is_in_flight(&meeting_id);
+        let (lines,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(&meeting_id)
+            .fetch_one(&pool)
+            .await
+            .map_err(|e| format!("Failed to read the transcript: {}", e))?;
+        let has_audio = cloud && !in_flight && lines == 0 && {
+            crate::record_flow::partial::load_coverage(&pool, &meeting_id).await?.audio_duration.is_some()
+        };
+        cp::route_write(in_flight, cloud, lines, has_audio)
+    };
+    match route {
+        crate::record_flow::cloud_process::WriteRoute::AlreadyRunning => {
+            return Ok(crate::summary::commands::ProcessTranscriptResponse {
+                message: "Skjald Cloud is writing the outcome".to_string(),
+                process_id: meeting_id,
+            });
+        }
+        crate::record_flow::cloud_process::WriteRoute::CloudJob => {
+            crate::record_flow::cloud_process::start_job(&app, &meeting_id, summary_language, None).await?;
+            return Ok(crate::summary::commands::ProcessTranscriptResponse {
+                message: "Skjald Cloud is transcribing and writing the outcome".to_string(),
+                process_id: meeting_id,
+            });
+        }
+        crate::record_flow::cloud_process::WriteRoute::Local => {}
+    }
     let text = outcome_input_text(&pool, &meeting_id).await?;
     if text.trim().is_empty() {
         return Err("There is no transcript to write an outcome from yet".to_string());
@@ -256,7 +303,13 @@ pub async fn api_write_outcome<R: Runtime>(
     let config = crate::database::repositories::setting::SettingsRepository::get_model_config(&pool)
         .await
         .map_err(|e| format!("Failed to load the summary model setting: {}", e))?
-        .ok_or_else(|| "No summary model is set up".to_string())?;
+        .ok_or_else(|| {
+            if cloud {
+                crate::record_flow::cloud_process::NEEDS_LOCAL_MODEL.to_string()
+            } else {
+                "No summary model is set up".to_string()
+            }
+        })?;
     // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
     // a Watch session finishing while away waits here until the app is in front.
     if cfg!(target_os = "ios") && config.provider == "builtin-ai" {
@@ -375,7 +428,19 @@ pub async fn api_get_processing_info(
         None => None,
     };
     let duration = session.duration.unwrap_or(0.0);
-    let coverage = crate::record_flow::partial::load_coverage(pool, &meeting_id).await?;
+    let mut coverage = crate::record_flow::partial::load_coverage(pool, &meeting_id).await?;
+    // A cloud job in flight is neither a failure nor "transcribe the rest by itself": the screen
+    // shows its reels until `outcome-written` / `outcome-failed`.
+    let cloud_in_flight = crate::record_flow::cloud_process::is_in_flight(&meeting_id);
+    if cloud_in_flight {
+        coverage.partial = false;
+        coverage.failure_reason = None;
+    }
+    let estimate_seconds = if cloud_in_flight {
+        crate::record_flow::cloud_process::estimate_seconds(coverage.audio_duration.unwrap_or(duration))
+    } else {
+        duration * outcome_real_time_factor(pool).await
+    };
     Ok(ProcessingInfo {
         title: session.title,
         duration,
@@ -383,7 +448,7 @@ pub async fn api_get_processing_info(
         imported: matches!(session.status, Some("imported") | Some("watch")),
         tag: session.tag,
         rule_destination,
-        estimate_seconds: duration * outcome_real_time_factor(pool).await,
+        estimate_seconds,
         transcribed_until: coverage.transcribed_until,
         audio_duration: coverage.audio_duration,
         deferred: coverage.partial

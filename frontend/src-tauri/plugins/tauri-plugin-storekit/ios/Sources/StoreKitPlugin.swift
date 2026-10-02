@@ -51,6 +51,9 @@ struct SkPurchaseReply: Encodable {
   let productId: String
   let transactionId: String?
   let expiresAt: String?
+  /// StoreKit's signed transaction (JWS) for a verified purchase, which Skjald Cloud verifies
+  /// server-side against Apple's root certificates. Nil unless the purchase succeeded.
+  let signedTransaction: String?
 }
 
 struct SkEntitlement: Encodable {
@@ -58,6 +61,8 @@ struct SkEntitlement: Encodable {
   let expiresAt: String?
   let willRenew: Bool
   let isInTrial: Bool
+  /// The JWS of the transaction behind this entitlement (see SkPurchaseReply).
+  let signedTransaction: String?
 }
 
 struct SkEntitlementsReply: Encodable {
@@ -165,12 +170,13 @@ class StoreKitPlugin: Plugin {
   }
 
   private static func buy(_ product: Product) async throws -> SkPurchaseReply {
-    func reply(_ state: String, _ transaction: Transaction? = nil) -> SkPurchaseReply {
+    func reply(_ state: String, _ transaction: Transaction? = nil, jws: String? = nil) -> SkPurchaseReply {
       SkPurchaseReply(
         state: state,
         productId: product.id,
         transactionId: transaction.map { String($0.id) },
-        expiresAt: transaction?.expirationDate.map(iso8601)
+        expiresAt: transaction?.expirationDate.map(iso8601),
+        signedTransaction: jws
       )
     }
     let result: Product.PurchaseResult
@@ -180,12 +186,13 @@ class StoreKitPlugin: Plugin {
       return reply("cancelled")
     }
     switch result {
-    case .success(.verified(let transaction)):
+    case .success(let verification):
+      guard case .verified(let transaction) = verification else {
+        // Not entitled, and not finished: StoreKit could not vouch for it.
+        return reply("unverified")
+      }
       await transaction.finish()
-      return reply("success", transaction)
-    case .success(.unverified):
-      // Not entitled, and not finished: StoreKit could not vouch for it.
-      return reply("unverified")
+      return reply("success", transaction, jws: verification.jwsRepresentation)
     case .pending:
       return reply("pending")
     case .userCancelled:
@@ -224,6 +231,7 @@ class StoreKitPlugin: Plugin {
   /// family-shared and an own subscription to the same product, the later expiry.
   private static func activeEntitlements() async -> [SkEntitlement] {
     var latest: [String: Transaction] = [:]
+    var signed: [String: String] = [:]
     for await result in Transaction.currentEntitlements {
       guard case .verified(let transaction) = result,
         transaction.revocationDate == nil,
@@ -232,6 +240,7 @@ class StoreKitPlugin: Plugin {
       let known = latest[transaction.productID]
       if known == nil || (transaction.expirationDate ?? .distantFuture) > (known?.expirationDate ?? .distantFuture) {
         latest[transaction.productID] = transaction
+        signed[transaction.productID] = result.jwsRepresentation
       }
     }
     var active: [SkEntitlement] = []
@@ -242,7 +251,8 @@ class StoreKitPlugin: Plugin {
           expiresAt: transaction.expirationDate.map(iso8601),
           willRenew: await willRenew(transaction.productID),
           // An introductory offer; a free trial when the product is set up with one.
-          isInTrial: transaction.offerType == .introductory
+          isInTrial: transaction.offerType == .introductory,
+          signedTransaction: signed[transaction.productID]
         ))
     }
     return active.sorted { $0.productId < $1.productId }

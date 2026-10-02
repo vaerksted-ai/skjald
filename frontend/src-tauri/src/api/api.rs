@@ -1213,6 +1213,15 @@ pub async fn api_save_transcript<R: Runtime>(
             // start_diarization's own spawn) so this response is never
             // blocked on it -- the transcript is available to the user
             // immediately, just without speakers until diarization catches
+            // Skjald Cloud: a take that was only recorded goes up now. The job writes the
+            // transcript and the outcome in the background (see `record_flow::cloud_process`);
+            // a failure is stored on the meeting for the Processing screen.
+            if crate::record_flow::cloud_process::should_start_after_save(pool, &meeting_id).await {
+                if let Err(e) = crate::record_flow::cloud_process::start_job(&app, &meeting_id, None, None).await {
+                    log_error!("Could not start the cloud job for {}: {}", meeting_id, e);
+                }
+            }
+
             // up. The transcription.completed webhook follows the same rule:
             // to an integration, diarization is part of "the transcription",
             // so it fires once diarization reaches a terminal state, not
