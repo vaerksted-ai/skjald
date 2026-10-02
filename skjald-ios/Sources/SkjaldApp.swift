@@ -13,6 +13,7 @@ struct SkjaldApp: App {
     var body: some Scene {
         WindowGroup {
             AppShell()
+                .debugLaunch()
                 .opensSentFiles()
                 .environmentObject(store)
                 .environmentObject(router)
