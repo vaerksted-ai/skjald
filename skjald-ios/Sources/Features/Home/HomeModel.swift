@@ -176,7 +176,20 @@ final class HomeModel: ObservableObject {
 
     func refreshMicrophone() {
         microphoneDenied = AVAudioSession.sharedInstance().recordPermission == .denied
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-skjaldMicOff") { microphoneDenied = true }
+        #endif
     }
+
+    #if DEBUG
+    /// `-skjaldSearch <text>` opens Home's search field with that text (screenshots).
+    func applyDebugLaunchOptions() {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-skjaldSearch") {
+            search = args.indices.contains(i + 1) ? args[i + 1] : ""
+        }
+    }
+    #endif
 
     func openAppSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

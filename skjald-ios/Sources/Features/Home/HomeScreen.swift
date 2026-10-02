@@ -25,6 +25,10 @@ struct HomeScreen: View {
         .environmentObject(model)
         .task {
             model.start { query in try await store.searchMoments(query) }
+            #if DEBUG
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            model.applyDebugLaunchOptions()
+            #endif
         }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
