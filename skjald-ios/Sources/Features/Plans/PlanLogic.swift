@@ -1,16 +1,53 @@
 import Foundation
 
-/// The pure rules of the Skjald Cloud plan (frontend/src/services/storeKitPlanService.ts and
-/// lib/cloudState.ts): no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
+/// The pure rules of the Skjald Cloud plans (frontend/src/services/storeKitPlanService.ts and lib/cloudState.ts):
+/// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
-/// Skjald Cloud is an auto-renewing subscription. The plan is Cloud exactly while StoreKit reports a
-/// verified, active entitlement for `SkjaldPlan.productID`. The entitlement is checked on the device
-/// (StoreKit 2's JWS verification); the service learns of it from the signed transaction.
-enum SkjaldPlan {
-    /// The App Store product id of the monthly subscription. A PLACEHOLDER until the owner creates the
-    /// product in App Store Connect; it must match `Skjald.storekit` for local testing, and it is the
-    /// only place the id appears in the app.
-    static let productID = "skjald.cloud.monthly"
+/// Skjald has three plans. **Free** needs no account and no purchase: everything is processed on the device.
+/// **Personal Cloud** and **Business** are auto-renewing monthly subscriptions in one App Store Connect group
+/// ("Skjald Cloud Subscriptions"). The plan is whichever of them StoreKit reports a verified, active
+/// entitlement for. The entitlement is checked on the device (StoreKit 2's JWS verification); the service
+/// learns of it from the signed transaction.
+enum SkjaldTier: String, CaseIterable, Equatable {
+    case personal, business
+
+    /// The App Store product id, as in App Store Connect (Skjald > Subscriptions). It must match
+    /// `Skjald.storekit` for local testing, and the cloud service maps it to a usage tier in `APPLE_PRODUCT_TIERS`.
+    var productID: String {
+        switch self {
+        case .personal: return "3002"
+        case .business: return "3003"
+        }
+    }
+
+    /// The name in App Store Connect and on the paywall.
+    var name: String {
+        switch self {
+        case .personal: return "Personal Cloud"
+        case .business: return "Business"
+        }
+    }
+
+    /// One line for the paywall's card (the App Store's own description of the product).
+    var blurb: String {
+        switch self {
+        case .personal: return "Cloud transcriptions and processing"
+        case .business: return "Great for individuals or small teams"
+        }
+    }
+
+    /// What is not built yet, said where it is sold. Nil: nothing to warn about.
+    var caveat: String? {
+        switch self {
+        case .personal: return nil
+        case .business: return "Meetings shared with a team are not available yet."
+        }
+    }
+
+    /// Higher is more: Business includes what Personal does.
+    var rank: Int { self == .personal ? 1 : 2 }
+
+    static func tier(forProduct id: String) -> SkjaldTier? { allCases.first { $0.productID == id } }
 }
 
 /// One active subscription, as StoreKit reports it.
@@ -38,22 +75,48 @@ enum StartOutcome: Equatable {
 }
 
 struct PlanState: Equatable {
-    enum Kind: Equatable { case free, cloud }
+    enum Kind: Equatable { case free, personal, business }
     var kind: Kind
     /// The local day (`YYYY-MM-DD`) the paid period ends.
     var renewsOn: String?
     var autoRenews: Bool
 
     static let free = PlanState(kind: .free, renewsOn: nil, autoRenews: false)
+
+    var isPaid: Bool { kind != .free }
+
+    /// "Free", "Personal Cloud" or "Business".
+    var name: String {
+        switch kind {
+        case .free: return "Free"
+        case .personal: return SkjaldTier.personal.name
+        case .business: return SkjaldTier.business.name
+        }
+    }
+
+    var tier: SkjaldTier? {
+        switch kind {
+        case .free: return nil
+        case .personal: return .personal
+        case .business: return .business
+        }
+    }
 }
 
 enum PlanLogic {
-    /// Cloud iff `entitlements` holds an active entitlement for `productId`.
-    static func plan(from entitlements: [StoreEntitlement], productId: String = SkjaldPlan.productID,
-                     timeZone: TimeZone = .current) -> PlanState {
-        guard let entitlement = entitlements.first(where: { $0.productId == productId }) else { return .free }
-        return PlanState(kind: .cloud, renewsOn: localDay(entitlement.expiresAt, timeZone: timeZone),
-                         autoRenews: entitlement.willRenew)
+    /// The highest paid tier `entitlements` holds an active entitlement for; Free when there is none.
+    static func plan(from entitlements: [StoreEntitlement], timeZone: TimeZone = .current) -> PlanState {
+        let held = entitlements.compactMap { e in SkjaldTier.tier(forProduct: e.productId).map { (tier: $0, entitlement: e) } }
+        guard let best = held.max(by: { $0.tier.rank < $1.tier.rank }) else { return .free }
+        return PlanState(kind: best.tier == .business ? .business : .personal,
+                         renewsOn: localDay(best.entitlement.expiresAt, timeZone: timeZone),
+                         autoRenews: best.entitlement.willRenew)
+    }
+
+    /// The entitlement to register with the account after a restore: the one behind the plan.
+    static func entitlement(for plan: PlanState, in entitlements: [StoreEntitlement]) -> StoreEntitlement? {
+        guard let tier = plan.tier else { return nil }
+        return entitlements.first { $0.productId == tier.productID }
     }
 
     static func outcome(for state: PurchaseState) -> StartOutcome {
@@ -94,6 +157,22 @@ enum PlanLogic {
         if text.contains("409") { return true }
         return ["another account", "another skjald account", "already used", "already bound", "already belongs",
                 "already registered", "other account"].contains { text.contains($0) }
+    }
+
+    // MARK: The paywall's buttons
+
+    struct TierButton: Equatable {
+        var title: String
+        var enabled: Bool
+    }
+
+    /// The Subscribe button of a tier's card. Only a tier the store knows (it has a price) can be bought; the plan
+    /// you have, or one your plan already includes, cannot be bought again; a purchase in progress blocks the rest.
+    static func button(for tier: SkjaldTier, plan: PlanState, price: String?, busy: Bool) -> TierButton {
+        if plan.tier == tier { return TierButton(title: "Your plan", enabled: false) }
+        if let held = plan.tier, held.rank > tier.rank { return TierButton(title: "Included in \(held.name)", enabled: false) }
+        guard let price else { return TierButton(title: "Not available yet", enabled: false) }
+        return TierButton(title: "Subscribe \u{B7} \(price) a month", enabled: !busy)
     }
 
     // MARK: Copy

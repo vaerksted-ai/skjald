@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// The plan and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
+/// The plan (Free, Personal Cloud or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
 /// purchase that finishes outside it is seen wherever the plan is shown.
 ///
 /// This is purchase plumbing: the service decides what Cloud includes. A purchase needs a signed-in
@@ -12,8 +12,8 @@ final class PlanModel: ObservableObject {
     static let shared = PlanModel()
 
     @Published private(set) var plan: PlanState = .free
-    /// The store's localized price ("39,00 kr."), once it is known.
-    @Published private(set) var displayPrice: String?
+    /// The store's localized price per tier ("39,00 kr."), once it is known. A tier missing here is not for sale.
+    @Published private(set) var prices: [SkjaldTier: String] = [:]
     @Published private(set) var busy = false
     @Published private(set) var notice: String?
 
@@ -32,7 +32,7 @@ final class PlanModel: ObservableObject {
 
     /// Reads the price and the entitlements.
     func refresh() async {
-        displayPrice = await StoreKitService.offer()?.displayPrice
+        prices = await StoreKitService.offers().mapValues(\.displayPrice)
         plan = PlanLogic.plan(from: await StoreKitService.entitlements())
     }
 
@@ -40,7 +40,7 @@ final class PlanModel: ObservableObject {
 
     // MARK: Subscribe
 
-    func subscribe(core: SkjaldCore) async {
+    func subscribe(_ tier: SkjaldTier, core: SkjaldCore) async {
         guard !busy else { return }
         busy = true
         notice = nil
@@ -54,7 +54,7 @@ final class PlanModel: ObservableObject {
             return
         }
         do {
-            let purchase = try await StoreKitService.purchase(accountToken: accountToken)
+            let purchase = try await StoreKitService.purchase(tier, accountToken: accountToken)
             var outcome = PlanLogic.outcome(for: purchase.state)
             var registered = true
             if purchase.state == .success {
@@ -82,7 +82,7 @@ final class PlanModel: ObservableObject {
         do {
             let entitlements = try await StoreKitService.restore()
             plan = PlanLogic.plan(from: entitlements)
-            guard let active = entitlements.first(where: { $0.productId == SkjaldPlan.productID }) else {
+            guard let active = PlanLogic.entitlement(for: plan, in: entitlements) else {
                 notice = PlanLogic.nothingToRestoreNotice
                 return
             }

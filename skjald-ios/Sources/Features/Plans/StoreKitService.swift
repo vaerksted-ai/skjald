@@ -2,7 +2,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-/// StoreKit 2 for the Skjald Cloud subscription (the Tauri app's `tauri-plugin-storekit`, without the
+/// StoreKit 2 for the Skjald Cloud subscriptions (Personal Cloud and Business) (the Tauri app's `tauri-plugin-storekit`, without the
 /// IPC). Only `.verified` results are ever treated as entitled, and only verified transactions are
 /// finished. Verification is StoreKit's on-device JWS check; the signed transaction is also handed to
 /// Skjald Cloud, which verifies it against Apple's roots.
@@ -20,20 +20,24 @@ enum StoreKitService {
 
     // MARK: Products
 
-    /// The store's own localized price for the monthly product; nil when the store does not know it
-    /// (or cannot be asked), in which case the paywall shows its own wording.
-    static func offer() async -> Offer? {
-        guard let product = try? await Product.products(for: [SkjaldPlan.productID]).first else { return nil }
-        return Offer(displayPrice: product.displayPrice)
+    /// The store's own localized price for each tier it knows. A tier the store does not know (or cannot be
+    /// asked about) is left out, and the paywall then offers nothing to buy for it.
+    static func offers() async -> [SkjaldTier: Offer] {
+        guard let products = try? await Product.products(for: SkjaldTier.allCases.map(\.productID)) else { return [:] }
+        var found: [SkjaldTier: Offer] = [:]
+        for product in products {
+            if let tier = SkjaldTier.tier(forProduct: product.id) { found[tier] = Offer(displayPrice: product.displayPrice) }
+        }
+        return found
     }
 
     // MARK: Purchase
 
-    /// Buys the monthly product, tied to the account by `appAccountToken`. Only a thrown StoreKit
-    /// failure throws; `.success` means a verified transaction, already finished.
-    static func purchase(accountToken: UUID) async throws -> Purchase {
-        guard let product = try await Product.products(for: [SkjaldPlan.productID]).first else {
-            throw StoreError("The store has no product \(SkjaldPlan.productID).")
+    /// Buys `tier`, tied to the account by `appAccountToken`. Only a thrown StoreKit failure throws;
+    /// `.success` means a verified transaction, already finished.
+    static func purchase(_ tier: SkjaldTier, accountToken: UUID) async throws -> Purchase {
+        guard let product = try await Product.products(for: [tier.productID]).first else {
+            throw StoreError("The store has no product \(tier.productID).")
         }
         let result: Product.PurchaseResult
         do {
