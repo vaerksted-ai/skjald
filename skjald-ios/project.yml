@@ -33,6 +33,13 @@ targets:
       # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
       # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
       - path: Shared
+    # Sign in with Apple (Settings > Skjald Cloud). Needs the capability on the App ID and a paid team: a
+    # free Personal Team cannot provision it, so build with CODE_SIGN_ENTITLEMENTS= (empty) there and the
+    # button reports that Apple sign-in is unavailable.
+    entitlements:
+      path: Resources/Skjald.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     settings:
       base:
         # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.

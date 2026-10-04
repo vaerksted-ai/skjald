@@ -34,17 +34,25 @@ const EMPTY = { destinations: '', calendar: '', privacy: '', processOn: processO
  * The grey values at the right of the list's rows. Read again whenever the page changes, so
  * a switch turned on in "Where outcomes go" shows in the list when the person is back.
  */
+// The last answer, kept across Settings pages so a page opens with the list's values at once.
+let lastValues: typeof EMPTY | null = null;
+let lastRecord: ProcessingRecord | null = null;
+
 export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
   const { plan } = usePlan();
   const { preference } = useTheme();
-  const [values, setValues] = useState(EMPTY);
+  const [values, setValues] = useState(lastValues ?? EMPTY);
   // Read from storage on each page change: another hook instance may have pinned a language.
   const [pinned, setPinned] = useState<string | null>(null);
-  const [record, setRecord] = useState<ProcessingRecord | null>(null);
+  const [record, setRecord] = useState<ProcessingRecord | null>(lastRecord);
 
   useEffect(() => {
     let cancelled = false;
     setPinned(readPinnedSummaryLanguageDefault());
+    // Seven calls (calendars, destinations, retention...) per page change made every hop in
+    // Settings wait. Once there is an answer, only the list itself (no page open) asks again,
+    // which is where a page's changes show.
+    if (page !== null && lastValues) return;
     (async () => {
       const [destinations, google, microsoft, apple, retention, processing, processOn] = await Promise.all([
         sessionService.listDestinations().catch(() => null),
@@ -56,12 +64,15 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
         processOnService.get().catch(() => null),
       ]);
       if (cancelled) return;
-      setValues({
+      const next = {
         destinations: destinations ? destinationsValue(destinations) : '',
         calendar: calendarValue([appleCalendarConnected(apple) ? 'Apple' : '', google ? 'Google' : '', microsoft ? 'Outlook' : ''].filter(Boolean)),
         privacy: retention ? privacyValue(retention.settings.audio) : '',
         processOn: processOnValue(processOn?.chosen ?? null),
-      });
+      };
+      lastValues = next;
+      lastRecord = processing;
+      setValues(next);
       setRecord(processing);
     })();
     return () => {

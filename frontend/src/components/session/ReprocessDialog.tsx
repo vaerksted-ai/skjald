@@ -50,7 +50,7 @@ export function ReprocessDialog({
             className="min-h-11 w-full rounded-[14px] border-[0.5px] border-fg/20 bg-transparent px-3 text-[14.5px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {WHISPER_LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code} className="text-black">
+              <option key={l.code} value={l.code} style={{ color: '#000' }}>
                 {l.name}
               </option>
             ))}

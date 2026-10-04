@@ -109,7 +109,7 @@ fn english_section(lowercase_title: &str) -> Option<Section> {
     let t = lowercase_title;
     if t.contains("decision") {
         Some(Section::Decisions)
-    } else if t.contains("action") || t.contains("next step") || t.contains("to-do") || t.contains("todo") {
+    } else if t.contains("action") || t.contains("next step") || t.contains("to-do") || t.contains("todo") || t.contains("to do") {
         Some(Section::Actions)
     } else if t.contains("summary") || t.contains("overview") {
         Some(Section::Summary)
@@ -261,6 +261,16 @@ fn strip_inline(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_to_do_heading_is_the_actions_section() {
+        let md = "## Summary\nWe met.\n## Key Decisions\n- Ship Friday\n## To do\n- [ ] Re-cut the plan \u{2014} Owner: Mette\n";
+        let out = parse_outcome_markdown(md);
+        assert_eq!(out.decisions.len(), 1);
+        assert_eq!(out.actions.len(), 1, "the To do list is read as actions: {:?}", out.actions);
+        assert!(out.actions[0].contains("Re-cut the plan"));
+        assert_eq!(split_owner(&out.actions[0]).1.as_deref(), Some("Mette"));
+    }
+
     use super::*;
 
     const MD: &str = "**Summary**\n\nScope for Q3 was cut to two things.\n\n**Key Decisions**\n\n- Launch date moves to 12 September.\n- **Danish** onboarding ships first.\n\n**Action Items**\n\n1. Re-cut the QA plan\n2. [ ] Ask Bergman for the price band\n\n**Discussion Highlights**\n\nLots of talk.";

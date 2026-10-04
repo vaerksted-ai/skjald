@@ -114,7 +114,7 @@ fn engine_label(provider: &str) -> String {
     match provider {
         "localWhisper" => "Whisper".to_string(),
         "parakeet" => "Parakeet".to_string(),
-        "hviske" => "Hviske".to_string(),
+        "hviske" => "hviske (Danish)".to_string(),
         "elevenLabs" => "ElevenLabs".to_string(),
         "deepgram" => "Deepgram".to_string(),
         "groq" => "Groq".to_string(),
@@ -438,7 +438,7 @@ mod tests {
         let pool = test_pool().await;
         save_transcript(&pool, "hviske", "hviske-v5-tiny").await;
         let r = build_record(&pool, host()).await.unwrap();
-        assert_eq!(r.transcription.engine, "Hviske");
+        assert_eq!(r.transcription.engine, "hviske (Danish)");
         assert_eq!(r.transcription.model, "hviske-v5-tiny");
         assert!(r.transcription.on_device, "hviske runs on the device: the record must not say audio leaves it");
     }

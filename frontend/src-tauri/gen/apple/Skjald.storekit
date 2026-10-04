@@ -38,7 +38,7 @@
               "locale" : "da_DK"
             }
           ],
-          "productID" : "skjald.cloud.monthly",
+          "productID" : "3002",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Skjald Cloud",
           "subscriptionGroupID" : "21482912",

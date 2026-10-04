@@ -411,18 +411,28 @@ struct ReprocessSheet: View {
 struct RenameVoiceCard: View {
     let voice: SessionVoice
     let guesses: [String]
+    /// The other voices in this meeting that this one can be merged into ("Same person as...").
+    let others: [SessionVoice]
     let onClose: () -> Void
     let onSave: (SessionVoice, String) async -> Void
+    let onMerge: (SessionVoice, SessionVoice) async -> Void
 
     @State private var draft: String
     @State private var busy = false
     @FocusState private var focused: Bool
 
-    init(voice: SessionVoice, guesses: [String], onClose: @escaping () -> Void, onSave: @escaping (SessionVoice, String) async -> Void) {
+    init(
+        voice: SessionVoice, guesses: [String], others: [SessionVoice],
+        onClose: @escaping () -> Void,
+        onSave: @escaping (SessionVoice, String) async -> Void,
+        onMerge: @escaping (SessionVoice, SessionVoice) async -> Void
+    ) {
         self.voice = voice
         self.guesses = guesses
+        self.others = others
         self.onClose = onClose
         self.onSave = onSave
+        self.onMerge = onMerge
         _draft = State(initialValue: voice.named ? voice.name : "")
     }
 
@@ -430,6 +440,12 @@ struct RenameVoiceCard: View {
         guard !busy else { return }
         busy = true
         Task { await onSave(voice, name.trimmingCharacters(in: .whitespaces)); busy = false }
+    }
+
+    private func merge(into other: SessionVoice) {
+        guard !busy else { return }
+        busy = true
+        Task { await onMerge(voice, other); busy = false }
     }
 
     var body: some View {
@@ -477,6 +493,31 @@ struct RenameVoiceCard: View {
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SessionStyle.outline, lineWidth: 0.5))
                     .padding(.top, 16)
                     .accessibilityLabel("Name")
+
+                if !others.isEmpty {
+                    SessionEyebrow(text: "Same person as").padding(.top, 20)
+                    Text("If the recording split one person into two voices, fold this one into the other. Every line moves over.")
+                        .font(Theme.body(13)).leading(13, 1.5)
+                        .foregroundStyle(Theme.dim)
+                        .padding(.top, 4)
+                    SessionFlow(spacing: 6) {
+                        ForEach(others, id: \.id) { other in
+                            Button { merge(into: other) } label: {
+                                Text(other.name)
+                                    .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 36)
+                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .contentShape(Capsule())
+                            }
+                            .sessionPress()
+                            .disabled(busy)
+                            .opacity(busy ? 0.5 : 1)
+                            .accessibilityLabel("Same person as \(other.name)")
+                        }
+                    }
+                    .padding(.top, 8)
+                }
 
                 HStack(spacing: 10) {
                     if voice.named {
