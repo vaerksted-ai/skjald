@@ -18,6 +18,8 @@ struct OnboardingScreen: View {
 }
 
 private struct OnboardingScreenBody: View {
+    /// The watch screen, and the count of steps, depend on whether an Apple Watch is paired.
+    @ObservedObject private var watch = WatchState.shared
     @ObservedObject var model: OnboardingModel
     let dismiss: () -> Void
 
@@ -44,7 +46,7 @@ private struct OnboardingScreenBody: View {
 
                 // The progress bar sits on top of the first step's screens.
                 if model.step == .welcome {
-                    OnboardingProgressBar(progress: FirstRun.welcomeProgress(progressStage))
+                    OnboardingProgressBar(progress: FirstRun.welcomeProgress(progressStage, watchPaired: watch.status.visible))
                         .padding(.horizontal, sideInset)
                         .padding(.top, max(18, safe.top + 8))
                         .frame(maxWidth: .infinity)
@@ -207,6 +209,15 @@ private struct WelcomeStepView: View {
                         .buttonStyle(OnboardingSecondaryButtonStyle())
                 }
                 .padding(.top, 6)
+            }
+        case .watch:
+            standard(title: copy.watch.title, body: copy.watch.body, points: copy.watch.points) {
+                Button { model.finishWatch() } label: {
+                    Text(copy.installOnWatch).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(OnboardingPrimaryButtonStyle())
+                Button(copy.noWatch) { model.finishWatch() }
+                    .buttonStyle(OnboardingSecondaryButtonStyle())
             }
         }
     }
