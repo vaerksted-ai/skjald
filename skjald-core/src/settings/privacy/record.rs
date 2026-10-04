@@ -114,6 +114,7 @@ fn engine_label(provider: &str) -> String {
     match provider {
         "localWhisper" => "Whisper".to_string(),
         "parakeet" => "Parakeet".to_string(),
+        "hviske" => "hviske (Danish)".to_string(),
         "elevenLabs" => "ElevenLabs".to_string(),
         "deepgram" => "Deepgram".to_string(),
         "groq" => "Groq".to_string(),
@@ -199,7 +200,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
     };
     let transcription = TranscriptionInfo {
         engine: engine_label(&t_provider),
-        on_device: matches!(t_provider.as_str(), "localWhisper" | "parakeet"),
+        on_device: matches!(t_provider.as_str(), "localWhisper" | "parakeet" | "hviske"),
         provider: t_provider,
         model: t_model,
     };

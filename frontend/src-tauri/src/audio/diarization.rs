@@ -748,9 +748,11 @@ pub async fn start_diarization<R: Runtime>(
 
     tauri::async_runtime::spawn(async move {
         let meeting_id_for_log = meeting_id.clone();
+        let app_for_background = app.clone();
         if let Err(e) = run_diarization(app, meeting_id, guard).await {
             error!("Diarization failed for meeting {}: {}", meeting_id_for_log, e);
         }
+        crate::recording_session::end_background_work(&app_for_background);
     });
 
     Ok(())

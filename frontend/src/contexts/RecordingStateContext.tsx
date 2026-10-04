@@ -112,8 +112,13 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
       const backendState = await recordingService.getRecordingState();
 
       // Keep the same state object when nothing moved, so a paused or idle poll re-renders nothing.
+      // A recording the core is still running while this page says idle (iOS reloads the webview
+      // in the background and the audio carries on) is picked up as RECORDING, so the recording
+      // screen, not Home, is what the person returns to - and polling resumes.
+      if (backendState.is_recording && !pollingIntervalRef.current) startPolling();
       setState(prev =>
         prev.isRecording === backendState.is_recording &&
+        !(backendState.is_recording && (prev.status === RecordingStatus.IDLE || prev.status === RecordingStatus.ERROR)) &&
         prev.isPaused === backendState.is_paused &&
         prev.isActive === backendState.is_active &&
         prev.recordingDuration === backendState.recording_duration &&
@@ -126,6 +131,10 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
               isActive: backendState.is_active,
               recordingDuration: backendState.recording_duration,
               activeDuration: backendState.active_duration,
+              status:
+                backendState.is_recording && (prev.status === RecordingStatus.IDLE || prev.status === RecordingStatus.ERROR)
+                  ? RecordingStatus.RECORDING
+                  : prev.status,
             },
       );
     } catch (error) {
@@ -430,6 +439,14 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
   useEffect(() => {
     console.log('[RecordingStateContext] Initial mount - syncing with backend');
     syncWithBackend();
+    // Timers are throttled while the app is in the background: ask again the moment it is back
+    // in front, so a recording that carried on (or ended) is shown as it is.
+    if (typeof document === 'undefined') return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncWithBackend();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
   // NEW: Computed helpers from status

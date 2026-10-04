@@ -286,6 +286,8 @@ pub struct DestinationTest {
     pub status_text: Option<String>,
     pub elapsed_ms: u64,
     pub error: Option<String>,
+    /// Why the endpoint refused, in its own words, when it said. Only for a non-2xx answer.
+    pub detail: Option<String>,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -324,6 +326,7 @@ impl SkjaldCore {
             status_text: r.status_text,
             elapsed_ms: r.elapsed_ms as u64,
             error: r.error,
+            detail: r.detail,
         })
     }
 

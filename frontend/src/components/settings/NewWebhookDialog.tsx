@@ -15,6 +15,8 @@ interface TestResult {
   status_text: string | null;
   elapsed_ms: number;
   error: string | null;
+  /** Why the endpoint refused, in its own words, when it said. */
+  detail: string | null;
 }
 
 type TestState = { kind: 'idle' } | { kind: 'busy' } | { kind: 'done'; result: TestResult };
@@ -74,6 +76,7 @@ function NewWebhookForm({
           status_text: null,
           elapsed_ms: 0,
           error: e instanceof Error ? e.message : String(e),
+          detail: null,
         },
       });
     }
@@ -189,6 +192,12 @@ function NewWebhookForm({
             ? `${test.result.status_code} ${test.result.status_text ?? ''}`.trim()
             : (test.result.error ?? 'No answer')}{' '}
           · {test.result.elapsed_ms} ms · sample payload, no real session
+          {test.result.detail && (
+            <>
+              <br />
+              <span className="break-words">“{test.result.detail}”</span>
+            </>
+          )}
         </div>
       )}
 

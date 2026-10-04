@@ -359,7 +359,7 @@ struct NewWebhookDialog: View {
             if case .done(let result) = test {
                 let line2 = result.statusCode.map { "\($0) \(result.statusText ?? "")".trimmingCharacters(in: .whitespaces) }
                     ?? result.error ?? "No answer"
-                Text("POST \(SettingsCopy.shortUrl(url.trimmingCharacters(in: .whitespaces)))\n\(line2) · \(result.elapsedMs) ms · sample payload, no real session")
+                Text("POST \(SettingsCopy.shortUrl(url.trimmingCharacters(in: .whitespaces)))\n\(line2) · \(result.elapsedMs) ms · sample payload, no real session" + (result.detail.map { "\n\($0)" } ?? ""))
                     .font(Theme.mono(12)).lineSpacing(5.2)
                     .foregroundStyle(passed ? Theme.lede : Theme.pink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -420,7 +420,7 @@ struct NewWebhookDialog: View {
             test = .done(try await core.testDestination(url: url.trimmingCharacters(in: .whitespaces), secret: secret,
                                                         sendTranscript: transcript, sendConsent: consent))
         } catch {
-            test = .done(DestinationTest(ok: false, statusCode: nil, statusText: nil, elapsedMs: 0, error: model.message(error)))
+            test = .done(DestinationTest(ok: false, statusCode: nil, statusText: nil, elapsedMs: 0, error: model.message(error), detail: nil))
         }
     }
 

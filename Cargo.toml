@@ -36,8 +36,11 @@ opt-level = 1
 # dropping the foreground banner, or an action-button tap) for any local notification - like our
 # own calendar reminders, scheduled minutes ahead - that fires after the app was backgrounded and
 # reclaimed. See vendor/tauri-plugin-notification-2.3.3/ios/Sources/NotificationHandler.swift for
-# the fix. Only that one file differs from the upstream crates.io release; remove this patch once
-# upstream ships the same fix. NOTE: `[patch]` must live at the workspace root - it is silently
-# ignored inside frontend/src-tauri/Cargo.toml (see that file's own patch-related comments).
+# the fix. Second patch: a `subtitle` on NotificationBuilder, rendered as UNNotificationContent.subtitle
+# on iOS (the outcome-ready notification's "<tag> · written on this phone" line) - see the LOCAL PATCH
+# markers in src/models.rs, src/lib.rs and ios/Sources/Notification{,Plugin}.swift. Remove the
+# crashing-map patch once upstream ships the same fix; the subtitle has no upstream equivalent yet.
+# NOTE: `[patch]` must live at the workspace root - it is silently ignored inside
+# frontend/src-tauri/Cargo.toml (see that file's own patch-related comments).
 [patch.crates-io]
 tauri-plugin-notification = { path = "vendor/tauri-plugin-notification-2.3.3" }

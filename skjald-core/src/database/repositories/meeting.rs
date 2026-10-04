@@ -34,6 +34,16 @@ impl MeetingsRepository {
                         "Successfully deleted meeting {} and all associated data",
                         meeting_id
                     );
+                    // Voices nobody named keep no sample once their meeting is gone. Waiting for the
+                    // next diarization to notice would leave the embedding on disk indefinitely.
+                    if let Err(e) = crate::database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository::purge_unnamed(
+                        pool,
+                        chrono::Duration::days(crate::engines::diarization::UNNAMED_SAMPLE_DAYS),
+                    )
+                    .await
+                    {
+                        error!("Failed to purge unnamed voice samples after deleting {}: {}", meeting_id, e);
+                    }
                     Ok(true)
                 } else {
                     transaction.rollback().await?;
