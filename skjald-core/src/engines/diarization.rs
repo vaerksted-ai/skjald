@@ -266,6 +266,35 @@ pub fn merge_similar_clusters(
     (segments, merged_embeddings)
 }
 
+/// Folds clusters that are too short to fingerprint into the nearest cluster that could be.
+///
+/// A cough, a laugh or one clipped word can come out of the clustering as a cluster of its own, and a
+/// one-person recording then shows "Speaker 2" and "Speaker 3" that hold a second of speech between
+/// them. Such a cluster has no embedding ([`voiceprint::MIN_ENROLLMENT_SECONDS`]), so it can neither be
+/// matched nor merged by similarity ([`merge_similar_clusters`]); this step gives each of its segments
+/// to the nearest segment in time that belongs to a cluster with an embedding.
+///
+/// Nothing changes when no cluster has an embedding (there is nothing to fold into) or when every
+/// cluster has one.
+pub fn fold_unfingerprinted_clusters(segments: Vec<Segment>, cluster_embeddings: &HashMap<i32, Vec<f32>>) -> Vec<Segment> {
+    if cluster_embeddings.is_empty() || segments.iter().all(|(_, _, c)| cluster_embeddings.contains_key(c)) {
+        return segments;
+    }
+    let anchors: Vec<Segment> = segments.iter().copied().filter(|(_, _, c)| cluster_embeddings.contains_key(c)).collect();
+    segments
+        .into_iter()
+        .map(|(start, end, cluster)| {
+            if cluster_embeddings.contains_key(&cluster) {
+                return (start, end, cluster);
+            }
+            // Gap between the two intervals: 0 when they overlap.
+            let gap = |a: &Segment| (a.0 - end).max(start - a.1).max(0.0);
+            let nearest = anchors.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|a| a.2).unwrap_or(cluster);
+            (start, end, nearest)
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // From a clustering to speakers and lines
 // ---------------------------------------------------------------------------
@@ -667,7 +696,9 @@ mod offline {
                 }
             }
 
-            Ok(merge_similar_clusters(segments, cluster_embeddings))
+            let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            let segments = fold_unfingerprinted_clusters(segments, &cluster_embeddings);
+            Ok((segments, cluster_embeddings))
         })
         .await
         .map_err(|e| anyhow!("Diarization task panicked: {}", e))?
@@ -775,6 +806,35 @@ mod tests {
         let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
         assert_eq!(speakers, vec![0, 1, 0]);
         assert_eq!(cluster_embeddings.len(), 1);
+    }
+
+    #[test]
+    fn test_fold_unfingerprinted_clusters_gives_a_cough_to_the_speaker_next_to_it() {
+        // One person, a 0.4 s stray cluster (1) right after the first stretch and another (2) far into the second.
+        let segments = vec![(0.0f32, 10.0f32, 0i32), (10.2f32, 10.6f32, 1i32), (30.0f32, 40.0f32, 3i32), (40.5f32, 40.9f32, 2i32)];
+        let mut embeddings = HashMap::new();
+        embeddings.insert(0, vec![1.0f32, 0.0]);
+        embeddings.insert(3, vec![0.0f32, 1.0]);
+        let folded = fold_unfingerprinted_clusters(segments, &embeddings);
+        let speakers: Vec<i32> = folded.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(speakers, vec![0, 0, 3, 3]);
+        assert_eq!(folded[1], (10.2, 10.6, 0), "times are kept");
+    }
+
+    #[test]
+    fn test_fold_unfingerprinted_clusters_changes_nothing_without_an_anchor() {
+        let segments = vec![(0.0f32, 0.5f32, 0i32), (1.0f32, 1.4f32, 1i32)];
+        let folded = fold_unfingerprinted_clusters(segments.clone(), &HashMap::new());
+        assert_eq!(folded, segments);
+    }
+
+    #[test]
+    fn test_fold_unfingerprinted_clusters_leaves_fingerprinted_speakers_alone() {
+        let segments = vec![(0.0f32, 5.0f32, 0i32), (6.0f32, 11.0f32, 1i32)];
+        let mut embeddings = HashMap::new();
+        embeddings.insert(0, vec![1.0f32, 0.0]);
+        embeddings.insert(1, vec![0.0f32, 1.0]);
+        assert_eq!(fold_unfingerprinted_clusters(segments.clone(), &embeddings), segments);
     }
 
     #[test]
