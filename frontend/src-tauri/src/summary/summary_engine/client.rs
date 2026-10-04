@@ -253,6 +253,10 @@ pub fn set_in_process_generator(generator: InProcessGenerator) {
     let _ = IN_PROCESS_GENERATOR.set(generator);
 }
 
+/// Held for the whole of one on-device generation.
+#[cfg(target_os = "ios")]
+static IN_PROCESS_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[cfg(target_os = "ios")]
 async fn generate_in_process(
     request_json: String,
@@ -262,14 +266,24 @@ async fn generate_in_process(
         .get()
         .ok_or_else(|| anyhow!("On-device generation is not available in this build"))?;
 
+    let never = CancellationToken::new();
+    let token = cancellation_token.unwrap_or(&never);
+
+    // One generation at a time. The Swift side serializes too, but it does so by parking the
+    // calling thread: a second request held a blocking-pool thread on a mutex while the first
+    // ran (both visible in the 2 Oct crash log). Waiting here costs nothing and can be
+    // cancelled, and the timeout below only starts once this request actually runs.
+    let _turn = tokio::select! {
+        guard = IN_PROCESS_TURN.lock() => guard,
+        _ = token.cancelled() => return Err(anyhow!("Generation cancelled by user")),
+    };
+
     log::info!("Generating in-process (llama.framework)");
     let id = uuid::Uuid::new_v4().to_string();
     let request_id = id.clone();
     let mut task = tokio::task::spawn_blocking(move || (generator.generate)(request_json, request_id));
     let timeout = tokio::time::sleep(Duration::from_secs(models::GENERATION_TIMEOUT_SECS));
     tokio::pin!(timeout);
-    let never = CancellationToken::new();
-    let token = cancellation_token.unwrap_or(&never);
 
     let stopped = tokio::select! {
         result = &mut task => {

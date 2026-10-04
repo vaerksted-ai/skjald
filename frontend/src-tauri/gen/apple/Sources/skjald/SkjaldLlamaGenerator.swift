@@ -5,10 +5,11 @@
 // Rust side (summary_engine::client) is otherwise unchanged.
 //
 // llama.cpp comes in as the dynamic `llama.framework` from upstream's
-// xcframework (scripts/fetch-ios-llama-xcframework.sh), not as a crate: a
+// xcframework (scripts/fetch-ios-llama-framework.sh), not as a crate: a
 // static llama.cpp would carry a second copy of ggml into libapp.a next to
-// whisper-rs's, and the duplicate symbols do not link. A dynamic framework
-// keeps its ggml to itself.
+// the Whisper engine's (whisper-rs, or transcribe.cpp after its migration),
+// and the duplicate symbols do not link. A dynamic framework keeps its ggml
+// to itself.
 //
 // Created by name from tauri-plugin-recording-session (NSClassFromString), like
 // SkjaldLiveActivityController, so that package does not depend on llama.
@@ -17,6 +18,9 @@
 
 import Foundation
 import llama
+#if os(iOS)
+import UIKit
+#endif
 
 @objc(SkjaldLlamaGenerator)
 final class SkjaldLlamaGenerator: NSObject {
@@ -102,6 +106,13 @@ final class SkjaldLlamaGenerator: NSObject {
     if isCancelled(id) { throw GenerateError("Generation cancelled") }
     guard let modelPath = request.model_path else { throw GenerateError("No model path in the request") }
     let maxTokens = max(1, request.max_tokens ?? 4096)
+    // Before the model is loaded: backstop for a caller that ignores the iOS chunk size: tokenizing and decoding a huge prompt
+    // in this process is what the system kills for memory. 4 bytes a token is a generous floor.
+    if request.prompt.utf8.count > 64_000 {
+      throw GenerateError("The transcript is too long for the on-device model (\(request.prompt.utf8.count / 1000) kB)")
+    }
+
+    try waitForForeground(id)
 
     var modelParams = llama_model_default_params()
     #if os(iOS) && !targetEnvironment(simulator)
@@ -128,7 +139,11 @@ final class SkjaldLlamaGenerator: NSObject {
     if UInt32(tokens.count) >= nCtx || tokenBudget < 1 {
       throw GenerateError("The transcript is too long for this model (\(tokens.count) tokens)")
     }
-    let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount / 2 + 2))
+    // With every layer on Metal the CPU only feeds the GPU: two threads are enough, and the
+    // rest stay free for the UI. (CPU-only runs, Simulator and the Mac harness, keep half the cores.)
+    let threads: Int32 = modelParams.n_gpu_layers > 0
+      ? 2
+      : Int32(max(1, ProcessInfo.processInfo.activeProcessorCount / 2))
     var ctxParams = llama_context_default_params()
     ctxParams.n_ctx = nCtx
     ctxParams.n_batch = UInt32(promptChunk)
@@ -144,12 +159,16 @@ final class SkjaldLlamaGenerator: NSObject {
     var start = 0
     while start < tokens.count {
       if isCancelled(id) { throw GenerateError("Generation cancelled") }
+      try waitForForeground(id)
       let count = min(Int(promptChunk), tokens.count - start)
       let status = tokens.withUnsafeMutableBufferPointer { buffer in
         llama_decode(ctx, llama_batch_get_one(buffer.baseAddress! + start, Int32(count)))
       }
       if status != 0 { throw GenerateError("llama_decode() failed on the prompt (\(status))") }
       start += count
+      // Back-to-back 512-token batches keep the GPU busy end to end, and the compositor draws
+      // on the same GPU: a short gap per chunk keeps the app and the phone responsive.
+      usleep(40_000)
     }
 
     let sampler = makeSampler(request, vocab: vocab)
@@ -163,6 +182,7 @@ final class SkjaldLlamaGenerator: NSObject {
 
     while generated < min(maxTokens, tokenBudget) {
       if isCancelled(id) { throw GenerateError("Generation cancelled") }
+      try waitForForeground(id)
       var token = llama_sampler_sample(sampler, ctx, -1)
       if llama_vocab_is_eog(vocab, token) { break }
 
@@ -181,12 +201,21 @@ final class SkjaldLlamaGenerator: NSObject {
       }
 
       generated += 1
+      usleep(3_000)  // lets the UI's frames through between tokens
       let status = withUnsafeMutablePointer(to: &token) { pointer in
         llama_decode(ctx, llama_batch_get_one(pointer, 1))
       }
       if status != 0 { throw GenerateError("llama_decode() failed while generating (\(status))") }
     }
     return output
+  }
+
+  /// Holds off while the app is in the background (see SkjaldForegroundGate); cancel still works.
+  private static func waitForForeground(_ id: String) throws {
+    while !SkjaldForegroundGate.shared.isActive {
+      if isCancelled(id) { throw GenerateError("Generation cancelled") }
+      usleep(300_000)
+    }
   }
 
   @available(iOS 16.4, macOS 13.3, *)
@@ -234,5 +263,41 @@ final class SkjaldLlamaGenerator: NSObject {
       llama_sampler_chain_add(chain, llama_sampler_init_dist(UInt32(truncatingIfNeeded: Int(Date().timeIntervalSince1970 * 1000))))
     }
     return chain
+  }
+}
+
+/// Whether the app is in front. iOS does not let a backgrounded app submit GPU work, and every
+/// layer of the model runs on Metal, so the generator waits here instead of decoding. The crash
+/// logs of 2 Oct show the writer model running while the app was in the background.
+final class SkjaldForegroundGate {
+  static let shared = SkjaldForegroundGate()
+  private let lock = NSLock()
+  private var active = true
+
+  private init() {
+    #if os(iOS)
+    let center = NotificationCenter.default
+    center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.set(false)
+    }
+    center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.set(true)
+    }
+    DispatchQueue.main.async { [weak self] in
+      self?.set(UIApplication.shared.applicationState != .background)
+    }
+    #endif
+  }
+
+  private func set(_ value: Bool) {
+    lock.lock()
+    active = value
+    lock.unlock()
+  }
+
+  var isActive: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return active
   }
 }

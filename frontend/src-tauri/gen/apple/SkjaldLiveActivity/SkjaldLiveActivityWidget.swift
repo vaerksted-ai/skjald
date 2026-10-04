@@ -2,9 +2,10 @@
 // recording Live Activity and the Lock Screen / Control Center Record button.
 //
 // v5.1 design ("System integration"): Lock Screen = "RECORDING" in pink with a blinking-dot
-// style marker, the mono timer, a pink waveform, and Mark and Stop buttons; Dynamic Island =
-// compact pill with three pink bars and the timer, expanded with the timer, Mark and a pink Stop.
-// Live Activities cannot animate freely, so the waveform is a fixed pattern (the prototype's).
+// style marker, the mono timer, a pink waveform, and a Stop button; Dynamic Island =
+// compact pill with three pink bars and the timer, expanded with the timer and a pink Stop.
+// Live Activities cannot animate freely, so the app pushes a `phase` tick each second and the
+// waveform scrolls by it (the system animates the change).
 
 import ActivityKit
 import AppIntents
@@ -50,7 +51,7 @@ struct SkjaldRecordingLiveActivity: Widget {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 8) {
           Circle().fill(context.state.paused ? dim : pink).frame(width: 8, height: 8)
-          Text(context.state.paused ? "PAUSED" : "RECORDING")
+          Text(context.state.stopping ? "STOPPING…" : context.state.paused ? "PAUSED" : "RECORDING")
             .font(.system(size: 12, weight: .regular, design: .monospaced))
             .tracking(1.2)
             .foregroundStyle(context.state.paused ? dim : pink)
@@ -59,9 +60,8 @@ struct SkjaldRecordingLiveActivity: Widget {
             .font(.system(size: 26, weight: .regular, design: .monospaced))
             .foregroundStyle(fg)
         }
-        WaveformBars(paused: context.state.paused)
+        WaveformBars(paused: context.state.paused, phase: context.state.phase)
         HStack(spacing: 8) {
-          MarkButton(height: 40)
           StopButton(wide: true)
         }
       }
@@ -73,7 +73,7 @@ struct SkjaldRecordingLiveActivity: Widget {
       DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           VStack(alignment: .leading, spacing: 0) {
-            Text(context.state.paused ? "Paused" : "Recording")
+            Text(context.state.stopping ? "Stopping…" : context.state.paused ? "Paused" : "Recording")
               .font(.system(size: 13, weight: .semibold)).foregroundStyle(context.state.paused ? dim : pink)
             RecordingTimer(state: context.state)
               .font(.system(size: 28, weight: .regular, design: .monospaced))
@@ -82,10 +82,7 @@ struct SkjaldRecordingLiveActivity: Widget {
           .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.trailing) {
-          HStack(spacing: 10) {
-            MarkButton(height: 44, circle: true)
-            StopButton(wide: false)
-          }
+          StopButton(wide: false)
         }
       } compactLeading: {
         ThreeBars(color: context.state.paused ? dim : pink)
@@ -114,14 +111,18 @@ private struct ThreeBars: View {
 /// The prototype's 20 bar heights (8-30 of 34 pt), pink at 85%.
 private struct WaveformBars: View {
   let paused: Bool
+  let phase: Int
   private static let heights: [CGFloat] = [10, 18, 28, 16, 8, 22, 30, 14, 20, 26, 12, 18, 30, 10, 24, 16, 28, 12, 20, 8]
   var body: some View {
     HStack(alignment: .center, spacing: 3) {
-      ForEach(Array(Self.heights.enumerated()), id: \.offset) { _, h in
+      ForEach(0..<Self.heights.count, id: \.self) { i in
+        // Paused holds the prototype's pattern; recording scrolls it one bar per tick.
+        let h = paused ? Self.heights[i] : Self.heights[(i + phase) % Self.heights.count]
         Capsule().fill((paused ? dim : pink).opacity(0.85)).frame(height: h)
       }
     }
     .frame(height: 34)
+    .animation(.easeInOut(duration: 0.8), value: phase)
   }
 }
 
@@ -142,24 +143,6 @@ private struct RecordingTimer: View {
     return s >= 3600
       ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
       : String(format: "%02d:%02d", s / 60, s % 60)
-  }
-}
-
-private struct MarkButton: View {
-  let height: CGFloat
-  var circle = false
-  var body: some View {
-    Button(intent: MarkRecordingIntent()) {
-      Text("Mark")
-        .font(.system(size: circle ? 12 : 14, weight: .semibold))
-        .foregroundStyle(fg)
-        .frame(maxWidth: circle ? height : .infinity)
-        .frame(width: circle ? height : nil, height: height)
-        .background(Capsule().fill(circle ? key : fg.opacity(0.08)))
-        .overlay(Capsule().stroke(fg.opacity(circle ? 0 : 0.2), lineWidth: 0.5))
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Add a mark")
   }
 }
 

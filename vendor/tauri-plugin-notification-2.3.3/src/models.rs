@@ -153,6 +153,8 @@ pub struct NotificationData {
     pub(crate) channel_id: Option<String>,
     pub(crate) title: Option<String>,
     pub(crate) body: Option<String>,
+    /// LOCAL PATCH (Skjald): the line under the title. iOS only; see `subtitle()`.
+    pub(crate) subtitle: Option<String>,
     pub(crate) schedule: Option<Schedule>,
     pub(crate) large_body: Option<String>,
     pub(crate) summary: Option<String>,
@@ -189,6 +191,7 @@ impl Default for NotificationData {
             channel_id: None,
             title: None,
             body: None,
+            subtitle: None,
             schedule: None,
             large_body: None,
             summary: None,

@@ -1,7 +1,9 @@
 'use client';
 
+import { haptic } from '@/lib/haptics';
 import React from 'react';
 import { Pause, Play, Square, Upload } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import Analytics from '@/lib/analytics';
 import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
@@ -18,6 +20,7 @@ import { formatDuration } from '@/lib/utils';
  * On desktop these controls live in the sidebar foot, which the phone shell drops.
  */
 export function IosRecordBar() {
+  const router = useRouter();
   const { openImportDialog } = useImportDialog();
   const { handleRecordingToggle } = useSidebar();
   const { isRecording, isPaused, activeDuration } = useRecordingState();
@@ -31,13 +34,24 @@ export function IosRecordBar() {
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + 28px)' }}
       >
         <div className="glass pointer-events-auto flex animate-rise items-center gap-3 py-1.5 pl-4 pr-1.5">
-          <span className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-blip bg-signal'}`} />
-          <span className="font-mono text-[15px] tabular-nums text-fg">
-            {formatDuration(Math.floor(activeDuration ?? 0))}
-          </span>
+          {/* Opens the recording (`/` shows it while one runs). */}
           <button
             type="button"
-            onClick={isPaused ? resumeRecording : pauseRecording}
+            onClick={() => router.push('/')}
+            aria-label="Open the recording"
+            className="press flex min-h-11 items-center gap-3 rounded-full"
+          >
+            <span className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-blip bg-signal'}`} />
+            <span className="font-mono text-[15px] tabular-nums text-fg">
+              {formatDuration(Math.floor(activeDuration ?? 0))}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              haptic('light');
+              (isPaused ? resumeRecording : pauseRecording)();
+            }}
             disabled={isPausing || isResuming || isStopping}
             aria-label={isPaused ? 'Resume recording' : 'Pause recording'}
             className="press flex h-11 w-11 items-center justify-center rounded-full text-fg transition-colors hover:bg-hover disabled:opacity-50"
@@ -46,7 +60,10 @@ export function IosRecordBar() {
           </button>
           <button
             type="button"
-            onClick={stopRecording}
+            onClick={() => {
+              haptic('medium');
+              stopRecording();
+            }}
             disabled={isStopping || isStartingRecording}
             aria-label="Stop recording"
             className="press flex h-11 w-11 items-center justify-center rounded-full bg-sunset text-on-sunset disabled:opacity-50"
@@ -61,16 +78,19 @@ export function IosRecordBar() {
   return (
     // The fade is the dock's own background: the list scrolls under it.
     <div
-      className="scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center gap-2.5 px-6 pt-[50px]"
-      style={{ paddingBottom: 'max(24px, calc(env(safe-area-inset-bottom) + 6px))' }}
+      className="scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center gap-2.5 px-6 pt-9"
+      style={{ paddingBottom: 'max(16px, calc(env(safe-area-inset-bottom) + 2px))' }}
     >
       <button
         type="button"
-        onClick={handleRecordingToggle}
+        onClick={() => {
+          haptic('medium');
+          handleRecordingToggle();
+        }}
         aria-label="Record"
-        className="pointer-events-auto flex h-[60px] animate-glow items-center justify-center gap-2.5 rounded-full bg-sunset px-9 text-[17px] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
+        className="pointer-events-auto flex h-12 animate-glow items-center justify-center gap-2 rounded-full bg-sunset px-6 text-[16px] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
       >
-        <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-on-sunset" />
+        <span aria-hidden className="h-2 w-2 rounded-full bg-on-sunset" />
         <span>Record</span>
       </button>
       <button
@@ -80,9 +100,9 @@ export function IosRecordBar() {
           openImportDialog();
         }}
         aria-label="Bring a recording"
-        className="glass pointer-events-auto flex h-[60px] w-[60px] items-center justify-center text-cyan transition-colors hover:border-cyan"
+        className="glass pointer-events-auto flex h-12 w-12 items-center justify-center text-cyan transition-colors hover:border-cyan"
       >
-        <Upload aria-hidden className="h-5 w-5" strokeWidth={2} />
+        <Upload aria-hidden className="h-[18px] w-[18px]" strokeWidth={2} />
       </button>
     </div>
   );

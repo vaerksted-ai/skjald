@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { invoke } from '@tauri-apps/api/core';
 import { processOnService } from '@/services/processOnService';
 import type { Transcript } from '@/types';
-import type { MeetingLanguage } from '@/lib/meetingLanguage';
+import { useConfig } from '@/contexts/ConfigContext';
+import { MEETING_LANGUAGES, type MeetingLanguage } from '@/lib/meetingLanguage';
 import {
   hardToHear,
   longNotice,
@@ -17,7 +18,8 @@ import {
 } from '@/lib/recordingNotices';
 
 // The meeting's language, for the recording in progress. Module state so the phone and the
-// desk screen share one; it goes back to Auto-detect whenever a recording is not running.
+// desk screen share one; it goes back to the default language (Settings > Language, Auto-detect
+// unless one is picked there) whenever a recording is not running.
 let choice: MeetingLanguage = 'auto';
 const listeners = new Set<() => void>();
 const setChoice = (next: MeetingLanguage) => {
@@ -28,8 +30,9 @@ const setChoice = (next: MeetingLanguage) => {
 
 /**
  * "Language of this meeting": the current choice and a setter that tells the transcription
- * engine (applies to the chunks that follow). Resets to Auto-detect for every new recording
- * (the core resets too, when a recording starts).
+ * engine (applies to the chunks that follow). Resets to the default language from Settings for
+ * every new recording (the core resets too, when a recording starts, and then falls back to
+ * that same default).
  */
 export function useMeetingLanguage(isRecording: boolean): [MeetingLanguage, (next: MeetingLanguage) => void] {
   const current = useSyncExternalStore(
@@ -40,9 +43,11 @@ export function useMeetingLanguage(isRecording: boolean): [MeetingLanguage, (nex
     () => choice,
     () => 'auto' as MeetingLanguage,
   );
+  const { selectedLanguage } = useConfig();
+  const fallback: MeetingLanguage = MEETING_LANGUAGES.find((o) => o.id === selectedLanguage)?.id ?? 'auto';
   useEffect(() => {
-    if (!isRecording) setChoice('auto');
-  }, [isRecording]);
+    if (!isRecording) setChoice(fallback);
+  }, [isRecording, fallback]);
   const pick = useCallback((next: MeetingLanguage) => {
     const previous = choice;
     setChoice(next);

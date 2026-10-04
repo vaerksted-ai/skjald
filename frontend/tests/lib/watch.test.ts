@@ -55,9 +55,7 @@ describe('the participant card the watch asked for', () => {
 });
 
 describe('system actions', () => {
-  test('a mark or a stop needs a recording', () => {
-    expect(systemActionFor('mark_requested', true)).toBe('mark');
-    expect(systemActionFor('mark_requested', false)).toBe('ignore');
+  test('a stop needs a recording', () => {
     expect(systemActionFor('stop_requested', true)).toBe('stop');
     expect(systemActionFor('stop_requested', false)).toBe('ignore');
   });

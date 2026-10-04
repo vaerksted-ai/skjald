@@ -52,7 +52,7 @@ export function IosConsentView({
   return (
     <section
       aria-labelledby="consent-title"
-      className="absolute inset-0 animate-fade overflow-y-auto bg-ground text-fg motion-reduce:animate-none"
+      className="absolute inset-0 animate-fade overflow-y-auto bg-page text-fg motion-reduce:animate-none"
     >
       <div
         className={`flex min-h-full flex-col justify-center gap-5 ${phone ? 'px-8 pb-12' : 'mx-auto max-w-[620px] px-[60px] pb-[60px]'}`}
