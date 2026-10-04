@@ -169,6 +169,10 @@ async fn update_meeting_name(pool: &SqlitePool, meeting_id: &str, new_title: &st
     Ok(true)
 }
 
+/// Largest prompt (in tokens) one on-device generation is given on iOS.
+#[cfg(target_os = "ios")]
+const IOS_BUILTIN_CHUNK_TOKENS: usize = 4096;
+
 static METADATA_CACHE: LazyLock<ModelMetadataCache> =
     LazyLock::new(|| ModelMetadataCache::new(Duration::from_secs(300)));
 
@@ -606,6 +610,12 @@ impl SummaryService {
                 Ok(model_def) => {
                     // Reserve 300 tokens for prompt overhead
                     let optimal = model_def.context_size.saturating_sub(300) as usize;
+                    // On a phone the model runs in the app's own process: a 30k-token prompt means
+                    // tokenizing and prefilling it against the jetsam limit (iPhone 13 logs: the
+                    // process was killed for memory with the tokenizer running). Longer
+                    // transcripts go through the chunk-and-combine path instead.
+                    #[cfg(target_os = "ios")]
+                    let optimal = optimal.min(IOS_BUILTIN_CHUNK_TOKENS);
                     info!(
                         "✓ Using BuiltInAI context size: {} tokens (chunk size: {})",
                         model_def.context_size, optimal
@@ -687,6 +697,12 @@ impl SummaryService {
                 }
             }),
         };
+
+        // Nearly every line doubted by the engine: a summary would be invented from noise.
+        if let Some(message) = Self::garbled_transcript_message(&pool, &meeting_id).await {
+            Self::fail_and_cleanup(&env, &pool, &meeting_id, started_at, &message).await;
+            return;
+        }
 
         let client = reqwest::Client::new();
         let result = generate_meeting_summary(
@@ -799,6 +815,24 @@ impl SummaryService {
     }
 
     /// Updates the summary process status to failed with error message
+    /// Why no write-up is made, when the engine was unsure of nearly every line.
+    async fn garbled_transcript_message(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .ok()?;
+        let low = crate::database::repositories::transcript_confidence::for_meeting(pool, meeting_id)
+            .await
+            .ok()?
+            .values()
+            .filter(|c| c.confidence.is_some_and(|v| v < crate::sessions::confidence::LOW_CONFIDENCE_BELOW))
+            .count();
+        crate::llm::processor::transcript_too_garbled(total as usize, low).then(|| {
+            "most of the audio could not be made out, so a summary would be guesswork. Check the transcript, or record again closer to the speaker".to_string()
+        })
+    }
+
     async fn fail_and_cleanup(
         env: &OutcomeEnv,
         pool: &SqlitePool,
@@ -1048,8 +1082,18 @@ pub async fn write_outcome(
         .ok_or_else(|| "No summary model is set up. Open Settings to choose one.".to_string())?;
     // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
     // a Watch session finishing while away waits here until the app is in front.
+    // Not forever: the startup resume loop writes outcomes one after another, and a wait that never
+    // ends would hold back every one behind it. The outcome is left for the next time the app is
+    // in front.
     if cfg!(target_os = "ios") && cfg.provider == "builtin-ai" {
-        crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome").await;
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(10 * 60),
+            crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome"),
+        )
+        .await;
+        if waited.is_err() {
+            return Err("The outcome is written while Skjald is open on screen. Open the app to finish it.".to_string());
+        }
     }
     let template = outcome_template_for(&cfg.provider, &cfg.model);
     process_transcript(

@@ -8,6 +8,7 @@ pub mod consent;
 pub mod destinations;
 pub mod kv;
 pub mod notifications;
+pub mod response_detail;
 pub mod retention;
 pub mod store;
 pub mod voices;

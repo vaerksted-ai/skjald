@@ -266,33 +266,96 @@ pub fn merge_similar_clusters(
     (segments, merged_embeddings)
 }
 
-/// Folds clusters that are too short to fingerprint into the nearest cluster that could be.
-///
-/// A cough, a laugh or one clipped word can come out of the clustering as a cluster of its own, and a
-/// one-person recording then shows "Speaker 2" and "Speaker 3" that hold a second of speech between
-/// them. Such a cluster has no embedding ([`voiceprint::MIN_ENROLLMENT_SECONDS`]), so it can neither be
-/// matched nor merged by similarity ([`merge_similar_clusters`]); this step gives each of its segments
-/// to the nearest segment in time that belongs to a cluster with an embedding.
-///
-/// Nothing changes when no cluster has an embedding (there is nothing to fold into) or when every
-/// cluster has one.
-pub fn fold_unfingerprinted_clusters(segments: Vec<Segment>, cluster_embeddings: &HashMap<i32, Vec<f32>>) -> Vec<Segment> {
-    if cluster_embeddings.is_empty() || segments.iter().all(|(_, _, c)| cluster_embeddings.contains_key(c)) {
-        return segments;
+/// A cluster with less speech than this (seconds) *and* less than
+/// `SLIVER_MAX_SHARE` of all speech is treated as noise, not a participant:
+/// a cough, a chair, a breath or a few mis-clustered syllables. It is folded
+/// into the nearest real speaker. A one-person recording used to come back as
+/// "95% / 2% / 2%" because these slivers were kept as speakers of their own.
+const SLIVER_MAX_SECONDS: f32 = 3.0;
+const SLIVER_MAX_SHARE: f32 = 0.10;
+
+/// Folds sliver clusters (see `SLIVER_MAX_SECONDS`) into a real speaker: the
+/// most similar one by embedding when the sliver has one, else the one whose
+/// speech is nearest in time. Does nothing if no cluster is substantial, so a
+/// recording of only short utterances keeps its speakers.
+fn absorb_sliver_clusters(
+    segments: Vec<(f32, f32, i32)>,
+    cluster_embeddings: HashMap<i32, Vec<f32>>,
+) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    let mut durations: HashMap<i32, f32> = HashMap::new();
+    for (start, end, speaker) in &segments {
+        *durations.entry(*speaker).or_default() += (end - start).max(0.0);
     }
-    let anchors: Vec<Segment> = segments.iter().copied().filter(|(_, _, c)| cluster_embeddings.contains_key(c)).collect();
-    segments
+    if durations.len() < 2 {
+        return (segments, cluster_embeddings);
+    }
+    let total: f32 = durations.values().sum();
+    if total <= 0.0 {
+        return (segments, cluster_embeddings);
+    }
+    let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS && d / total < SLIVER_MAX_SHARE;
+    let majors: Vec<i32> = durations
+        .iter()
+        .filter(|(_, d)| !is_sliver(**d))
+        .map(|(c, _)| *c)
+        .collect();
+    if majors.is_empty() {
+        return (segments, cluster_embeddings);
+    }
+
+    let mut remap: HashMap<i32, i32> = HashMap::new();
+    for (&cluster, &d) in &durations {
+        if !is_sliver(d) {
+            continue;
+        }
+        let by_embedding = cluster_embeddings.get(&cluster).and_then(|e| {
+            majors
+                .iter()
+                .filter_map(|m| {
+                    cluster_embeddings
+                        .get(m)
+                        .map(|me| (*m, voiceprint::cosine_similarity(e, me)))
+                })
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(m, _)| m)
+        });
+        let target = by_embedding.or_else(|| {
+            let sliver_start = segments
+                .iter()
+                .filter(|(_, _, s)| *s == cluster)
+                .map(|(start, _, _)| *start)
+                .fold(f32::INFINITY, f32::min);
+            segments
+                .iter()
+                .filter(|(_, _, s)| majors.contains(s))
+                .min_by(|a, b| {
+                    (a.0 - sliver_start)
+                        .abs()
+                        .total_cmp(&(b.0 - sliver_start).abs())
+                })
+                .map(|(_, _, s)| *s)
+        });
+        if let Some(target) = target {
+            info!(
+                "Absorbing sliver diarization cluster {} ({:.1}s of {:.1}s) into cluster {}",
+                cluster, d, total, target
+            );
+            remap.insert(cluster, target);
+        }
+    }
+    if remap.is_empty() {
+        return (segments, cluster_embeddings);
+    }
+
+    let segments = segments
         .into_iter()
-        .map(|(start, end, cluster)| {
-            if cluster_embeddings.contains_key(&cluster) {
-                return (start, end, cluster);
-            }
-            // Gap between the two intervals: 0 when they overlap.
-            let gap = |a: &Segment| (a.0 - end).max(start - a.1).max(0.0);
-            let nearest = anchors.iter().min_by(|a, b| gap(a).total_cmp(&gap(b))).map(|a| a.2).unwrap_or(cluster);
-            (start, end, nearest)
-        })
-        .collect()
+        .map(|(start, end, speaker)| (start, end, *remap.get(&speaker).unwrap_or(&speaker)))
+        .collect();
+    let cluster_embeddings = cluster_embeddings
+        .into_iter()
+        .filter(|(c, _)| !remap.contains_key(c))
+        .collect();
+    (segments, cluster_embeddings)
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +363,7 @@ pub fn fold_unfingerprinted_clusters(segments: Vec<Segment>, cluster_embeddings:
 // ---------------------------------------------------------------------------
 
 /// How long a stored sample of a voice nobody named is kept (naming can still activate it).
-const UNNAMED_SAMPLE_DAYS: i64 = 30;
+pub const UNNAMED_SAMPLE_DAYS: i64 = 30;
 
 /// Persists one `speaker_embeddings` sample for `speaker_id`. Best-effort: logs and continues on
 /// failure.
@@ -697,7 +760,7 @@ mod offline {
             }
 
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
-            let segments = fold_unfingerprinted_clusters(segments, &cluster_embeddings);
+            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
             Ok((segments, cluster_embeddings))
         })
         .await
@@ -809,32 +872,18 @@ mod tests {
     }
 
     #[test]
-    fn test_fold_unfingerprinted_clusters_gives_a_cough_to_the_speaker_next_to_it() {
-        // One person, a 0.4 s stray cluster (1) right after the first stretch and another (2) far into the second.
-        let segments = vec![(0.0f32, 10.0f32, 0i32), (10.2f32, 10.6f32, 1i32), (30.0f32, 40.0f32, 3i32), (40.5f32, 40.9f32, 2i32)];
-        let mut embeddings = HashMap::new();
-        embeddings.insert(0, vec![1.0f32, 0.0]);
-        embeddings.insert(3, vec![0.0f32, 1.0]);
-        let folded = fold_unfingerprinted_clusters(segments, &embeddings);
-        let speakers: Vec<i32> = folded.iter().map(|(_, _, s)| *s).collect();
-        assert_eq!(speakers, vec![0, 0, 3, 3]);
-        assert_eq!(folded[1], (10.2, 10.6, 0), "times are kept");
+    fn test_absorb_sliver_clusters_folds_noise_into_main_speaker() {
+        let segments = vec![(0.0, 50.0, 0), (50.0, 51.0, 1), (51.0, 70.0, 0), (70.0, 71.0, 2)];
+        let (segs, emb) = absorb_sliver_clusters(segments, HashMap::new());
+        assert!(segs.iter().all(|(_, _, s)| *s == 0));
+        assert!(emb.is_empty());
     }
 
     #[test]
-    fn test_fold_unfingerprinted_clusters_changes_nothing_without_an_anchor() {
-        let segments = vec![(0.0f32, 0.5f32, 0i32), (1.0f32, 1.4f32, 1i32)];
-        let folded = fold_unfingerprinted_clusters(segments.clone(), &HashMap::new());
-        assert_eq!(folded, segments);
-    }
-
-    #[test]
-    fn test_fold_unfingerprinted_clusters_leaves_fingerprinted_speakers_alone() {
-        let segments = vec![(0.0f32, 5.0f32, 0i32), (6.0f32, 11.0f32, 1i32)];
-        let mut embeddings = HashMap::new();
-        embeddings.insert(0, vec![1.0f32, 0.0]);
-        embeddings.insert(1, vec![0.0f32, 1.0]);
-        assert_eq!(fold_unfingerprinted_clusters(segments.clone(), &embeddings), segments);
+    fn test_absorb_sliver_clusters_keeps_real_second_speaker() {
+        let segments = vec![(0.0, 30.0, 0), (30.0, 50.0, 1)];
+        let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
+        assert!(segs.iter().any(|(_, _, s)| *s == 1));
     }
 
     #[test]

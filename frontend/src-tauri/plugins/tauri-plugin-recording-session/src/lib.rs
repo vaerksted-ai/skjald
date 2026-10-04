@@ -8,6 +8,8 @@
 //!   The app polls it from a dedicated thread and re-emits each event.
 //! - `start_activity` / `update_activity` / `end_activity`: the recording Live
 //!   Activity (timer + Stop on the lock screen and in the Dynamic Island).
+//! - `begin_background_work` / `end_background_work`: a UIKit background task that
+//!   keeps the app alive after Stop while the take is saved and diarized.
 //! - `reactivate_audio_session`: `AVAudioSession.setActive(true)` before
 //!   resuming after an interruption.
 //! - `share_files`: the system share sheet for exported files.
@@ -68,6 +70,16 @@ struct UpdateActivityArgs {
     paused: bool,
     started_at_ms: f64,
     elapsed_seconds: f64,
+}
+
+#[derive(Serialize)]
+struct KeepAwakeArgs {
+    enabled: bool,
+}
+
+#[derive(Serialize)]
+struct HapticArgs {
+    kind: String,
 }
 
 #[derive(Serialize)]
@@ -245,6 +257,21 @@ struct CloudListReply {
         self.0.run_mobile_plugin::<Empty>("endActivity", ()).map(|_| ())
     }
 
+    /// Asks iOS for background time to finish a recording after Stop (saving, diarization).
+    pub fn begin_background_work(&self) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("beginBackgroundWork", ()).map(|_| ())
+    }
+
+    /// Holds the screen's auto-lock off (`true`) or lets it go (`false`). Counted: every `true`
+    /// needs its own `false`, and the lock only returns when none are outstanding.
+    pub fn keep_awake(&self, enabled: bool) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("keepAwake", KeepAwakeArgs { enabled }).map(|_| ())
+    }
+
+    pub fn end_background_work(&self) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("endBackgroundWork", ()).map(|_| ())
+    }
+
     pub fn reactivate_audio_session(&self) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("reactivateAudioSession", ()).map(|_| ())
     }
@@ -332,6 +359,11 @@ struct CloudListReply {
         self.0
             .run_mobile_plugin::<Empty>("cloudPollConfigure", PollConfigureArgs { base_url, token, job_ids, client_header })
             .map(|_| ())
+    }
+
+    /// Plays a haptic: `light`, `medium`, `soft`, `selection`, `success`, `warning` or `error`.
+    pub fn haptic(&self, kind: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("haptic", HapticArgs { kind }).map(|_| ())
     }
 
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).
