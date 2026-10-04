@@ -23,6 +23,7 @@ struct CloudPage: View {
         VStack(alignment: .leading, spacing: 22) {
             statusBlock
             if status?.signedIn != true { appleBlock }
+            if status?.signedIn != true { EmailSignInBlock(serviceURL: serviceURL) { signedIn in status = signedIn; Task { await load() } } }
             serviceBlock
             processOnBlock
             Text("With Cloud, the audio is uploaded to the Skjald Cloud service, transcribed and written up there, and deleted when transcription ends. Results expire after 24 hours. With Device, nothing leaves the phone.")
