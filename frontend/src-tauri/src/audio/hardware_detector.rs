@@ -231,7 +231,11 @@ impl HardwareProfile {
     /// threads are plenty.
     pub fn whisper_threads(&self) -> usize {
         let physical = self.physical_cores as usize;
-        if self.has_gpu_acceleration {
+        // A phone has no spare core to give: leave two for the UI and capture, and never more
+        // than four, or the app and the whole phone stall while the backlog drains.
+        if cfg!(target_os = "ios") {
+            physical.saturating_sub(2).clamp(2, 4)
+        } else if self.has_gpu_acceleration {
             physical.clamp(2, 4)
         } else {
             physical.saturating_sub(1).clamp(2, 8)

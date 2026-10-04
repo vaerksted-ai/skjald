@@ -45,7 +45,7 @@ export function closeInterruption(): void {
  * - a phone call taking the microphone pauses the recording and opens the
  *   interruption card; the call ending (with iOS's "should resume") resumes;
  * - a low battery opens the same card while the recording carries on;
- * - Stop on the Live Activity stops the recording;
+ * - Stop on the Live Activity is performed by the core; the gap of a call is closed here;
  * - the Live Activity starts, follows pause/resume, and ends with the recording.
  */
 export function useRecordingSessionBridge(): void {
@@ -64,7 +64,6 @@ export function useRecordingSessionBridge(): void {
   useWatchSync();
   useSystemActions({
     isRecording,
-    onMark: () => recordingSession.mark(live.current.activeDuration ?? 0),
     onStart: () => {
       if (!live.current.isRecording) handleRecordingToggle();
     },
@@ -108,8 +107,11 @@ export function useRecordingSessionBridge(): void {
           if (now.isRecording && typeof event.level === 'number') recordingSession.batteryLow(event.level);
           break;
         case 'stop_requested':
+        case 'max_duration_reached':
+          // The core does the stop itself (recording_session.rs): the webview may be suspended
+          // or reloaded while the app is in the background. Here only the call gap is closed;
+          // `recording-stop-complete` then runs the save.
           if (recordingSession.get().interruptedAt !== null) closeInterruption();
-          now.stopRecording();
           break;
       }
     });

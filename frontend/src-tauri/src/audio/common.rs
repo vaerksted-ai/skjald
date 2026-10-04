@@ -15,10 +15,29 @@ pub(crate) async fn acquire_engine_lifecycle_lock() -> OwnedMutexGuard<()> {
     ENGINE_LIFECYCLE_LOCK.clone().lock_owned().await
 }
 
+/// Which local engine a batch job (import, re-transcription, transcribe the rest) runs on, from the
+/// configured provider. Anything that is not Parakeet or hviske is Whisper, the long-standing default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BatchEngine {
+    Whisper,
+    Parakeet,
+    Hviske,
+}
+
+impl BatchEngine {
+    pub(crate) fn from_provider(provider: Option<&str>) -> Self {
+        match provider {
+            Some("parakeet") => Self::Parakeet,
+            Some("hviske") => Self::Hviske,
+            _ => Self::Whisper,
+        }
+    }
+}
+
 /// Unload the transcription engine after a batch job (import or retranscription).
 /// Skips unloading if a live recording is currently in progress, since recording
 /// uses the same global engine instances.
-pub(crate) async fn unload_engine_after_batch(use_parakeet: bool) {
+pub(crate) async fn unload_engine_after_batch(engine: BatchEngine) {
     let _engine_lifecycle_guard = acquire_engine_lifecycle_lock().await;
 
     if crate::audio::recording_commands::is_recording().await {
@@ -26,7 +45,9 @@ pub(crate) async fn unload_engine_after_batch(use_parakeet: bool) {
         return;
     }
 
-    if use_parakeet {
+    if engine == BatchEngine::Hviske {
+        let _ = tokio::task::spawn_blocking(|| crate::hviske_engine::HviskeEngine::shared().unload()).await;
+    } else if engine == BatchEngine::Parakeet {
         use crate::parakeet_engine::commands::PARAKEET_ENGINE;
         let engine = {
             let guard = PARAKEET_ENGINE.lock().unwrap_or_else(|e| e.into_inner());

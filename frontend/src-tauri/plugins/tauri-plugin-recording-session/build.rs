@@ -5,6 +5,8 @@ const COMMANDS: &[&str] = &[
     "start_activity",
     "update_activity",
     "end_activity",
+    "begin_background_work",
+    "end_background_work",
     "reactivate_audio_session",
     "share_files",
     "generate",
@@ -19,6 +21,8 @@ const COMMANDS: &[&str] = &[
     "cloud_apple_sign_in",
     "cloud_push_status",
     "cloud_poll_configure",
+    "haptic",
+    "keep_awake",
 ];
 
 fn main() {

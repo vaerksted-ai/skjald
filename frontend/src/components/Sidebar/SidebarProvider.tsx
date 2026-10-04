@@ -139,9 +139,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   ];
 
 
-  const toggleCollapse = () => {
-    setIsCollapsed(!isCollapsed);
-  };
+  const toggleCollapse = React.useCallback(() => {
+    setIsCollapsed((collapsed) => !collapsed);
+  }, []);
 
   // Update current meeting when on home page
   useEffect(() => {
@@ -157,7 +157,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   }, [meetings]);
 
   // Function to handle recording toggle from sidebar
-  const handleRecordingToggle = () => {
+  const handleRecordingToggle = React.useCallback(() => {
     if (!isRecording) {
       // Check if already on home page
       if (pathname === '/') {
@@ -175,10 +175,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       Analytics.trackButtonClick('start_recording', 'sidebar');
     }
     // The actual recording start/stop is handled in the Home component
-  };
+  }, [isRecording, pathname, router]);
 
   // Function to search through meeting transcripts
-  const searchTranscripts = async (query: string) => {
+  const searchTranscripts = React.useCallback(async (query: string) => {
     if (!query.trim()) {
       setSearchResults([]);
       return;
@@ -196,7 +196,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsSearching(false);
     }
-  };
+  }, []);
 
   // Summary polling management
   const stopSummaryPolling = React.useCallback((meetingId: string, processId?: string) => {
@@ -297,8 +297,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
 
 
-  return (
-    <SidebarContext.Provider value={{
+  // One object per real change: every useSidebar() consumer re-renders when it changes,
+  // and a fresh object each render re-rendered all of them on every tap.
+  const value = React.useMemo(() => ({
       currentMeeting,
       setCurrentMeeting,
       sidebarItems,
@@ -320,7 +321,12 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       stopSummaryPolling,
       refetchMeetings: fetchMeetings,
 
-    }}>
+  }), [currentMeeting, sidebarItems, isCollapsed, toggleCollapse, meetings, isMeetingActive,
+    handleRecordingToggle, searchTranscripts, searchResults, isSearching, serverAddress,
+    transcriptServerAddress, startSummaryPolling, stopSummaryPolling, fetchMeetings]);
+
+  return (
+    <SidebarContext.Provider value={value}>
       {children}
     </SidebarContext.Provider>
   );

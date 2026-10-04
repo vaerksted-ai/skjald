@@ -106,7 +106,7 @@ export function AskBar({
         'scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-[25] pt-10',
         desk ? 'px-10 pb-[30px]' : 'px-5',
       )}
-      style={desk ? undefined : { paddingBottom: 'calc(env(safe-area-inset-bottom) + 14px)' }}
+      style={desk ? undefined : { paddingBottom: 'calc(var(--ios-safe-bottom, env(safe-area-inset-bottom)) + 14px)' }}
     >
       <div className={cn('mx-auto', desk && 'max-w-[640px]')}>
         {hasCard && (

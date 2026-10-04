@@ -11,3 +11,4 @@ Watch/*.entitlements
 WatchComplication/Info.plist
 WatchComplication/*.entitlements
 Frameworks-macos/
+Resources/*.entitlements

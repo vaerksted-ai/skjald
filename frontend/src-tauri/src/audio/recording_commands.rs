@@ -71,6 +71,12 @@ fn spawn_discard_sink(mut receiver: tokio::sync::mpsc::UnboundedReceiver<super::
     tauri::async_runtime::spawn(async move { while receiver.recv().await.is_some() {} });
 }
 
+/// Forgets a deferral that `stop_recording` did not consume (it returned before reaching it, e.g.
+/// because the recording had already ended): left set, the next ordinary Stop would skip transcribing.
+pub fn clear_deferred_transcription() {
+    DEFER_TRANSCRIPTION.store(false, Ordering::SeqCst);
+}
+
 static IS_RECORDING_STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// Recording is live and not being torn down — the only state in which the
@@ -917,6 +923,8 @@ pub async fn stop_recording<R: Runtime>(
         }
         Err(e) => {
             error!("❌ Failed to stop audio streams: {}", e);
+            // Nothing will be saved or diarized, so give the background time (and the screen) back.
+            crate::recording_session::end_background_work(&app);
             return Err(format!("Failed to stop audio streams: {}", e)); // _stopping_guard clears on return
         }
     }
@@ -1103,6 +1111,11 @@ pub async fn stop_recording<R: Runtime>(
         info!("Skipping transcription model unload after meeting stop: dictation session in progress");
     } else {
         match config.as_deref() {
+            Some("hviske") => {
+                info!("🇩🇰 Unloading hviske model...");
+                // Waits for a decode in progress, so not on the async worker.
+                let _ = tokio::task::spawn_blocking(|| crate::hviske_engine::HviskeEngine::shared().unload()).await;
+            }
             Some("parakeet") => {
                 info!("🦜 Unloading Parakeet model...");
                 let engine_clone = {
