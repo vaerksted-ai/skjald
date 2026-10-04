@@ -112,7 +112,7 @@ pub async fn get_processing_info(pool: &SqlitePool, meeting_id: &str) -> Result<
         estimate_seconds,
         transcribed_until: coverage.transcribed_until,
         audio_duration: coverage.audio_duration,
-        deferred: coverage.partial && crate::partial::is_deferred(coverage.failure_reason.as_deref()),
+        deferred: coverage.partial && crate::partial::is_resumable(coverage.failure_reason.as_deref()),
         failure_reason: coverage.failure_reason,
         partial: coverage.partial,
     })

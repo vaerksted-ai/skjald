@@ -21,8 +21,8 @@ const entitlement = (over: Partial<StoreEntitlement> = {}): StoreEntitlement => 
 });
 
 describe('the product id', () => {
-  test('is the placeholder the owner replaces, in one place', () => {
-    expect(SKJALD_CLOUD_PRODUCT_ID).toBe('skjald.cloud.monthly');
+  test('is the App Store Connect product id, in one place', () => {
+    expect(SKJALD_CLOUD_PRODUCT_ID).toBe('3002');
   });
 });
 

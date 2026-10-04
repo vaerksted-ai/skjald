@@ -40,6 +40,7 @@ struct SessionScreen: View {
                 RenameVoiceCard(
                     voice: voice,
                     guesses: SessionLogic.nameSuggestions(attendees: session.calendarEvent?.attendees, voices: model.voices, renamingId: voice.id),
+                    others: model.voices.filter { $0.id != voice.id && $0.id != sessionMeSpeakerId },
                     onClose: { withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil } },
                     onSave: { voice, name in
                         if await model.nameVoice(voice, name: name) {
@@ -47,6 +48,10 @@ struct SessionScreen: View {
                         } else {
                             model.renamingVoice = nil
                         }
+                    },
+                    onMerge: { from, into in
+                        await model.mergeVoice(from, into: into)
+                        withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
                     }
                 )
                 .zIndex(2)

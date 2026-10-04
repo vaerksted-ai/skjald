@@ -40,6 +40,24 @@ pub const OUTCOME_FAILED: &str = "outcome-failed";
 /// what the outcome parser splits.
 pub const OUTCOME_TEMPLATE: &str = "standard_meeting";
 
+/// The same notes for the small on-device models: a 1B model told to quote the transcript, add a
+/// timestamp and an owner to every task garbles or invents them. Below this file size the built-in
+/// model gets the short template (gemma3:1b, qwen3.5:2b); everything else, including every cloud
+/// model, keeps the full one.
+pub const OUTCOME_TEMPLATE_COMPACT: &str = "standard_meeting_compact";
+const SMALL_MODEL_MAX_MB: u64 = 1500;
+
+/// The template an outcome is written with for this provider and model.
+pub fn outcome_template_for(provider: &str, model: &str) -> &'static str {
+    let small = provider == "builtin-ai"
+        && crate::llm::builtin_models::get_model_by_name(model).is_some_and(|m| m.size_mb < SMALL_MODEL_MAX_MB);
+    if small {
+        OUTCOME_TEMPLATE_COMPACT
+    } else {
+        OUTCOME_TEMPLATE
+    }
+}
+
 /// Host work after an outcome is saved. Awaited before `outcome-written` is emitted.
 pub trait OutcomeHooks: Send + Sync {
     fn outcome_written<'a>(&'a self, pool: &'a SqlitePool, meeting_id: &'a str) -> BoxFuture<'a, ()>;
@@ -150,6 +168,10 @@ async fn update_meeting_name(pool: &SqlitePool, meeting_id: &str, new_title: &st
     transaction.commit().await?;
     Ok(true)
 }
+
+/// Largest prompt (in tokens) one on-device generation is given on iOS.
+#[cfg(target_os = "ios")]
+const IOS_BUILTIN_CHUNK_TOKENS: usize = 4096;
 
 static METADATA_CACHE: LazyLock<ModelMetadataCache> =
     LazyLock::new(|| ModelMetadataCache::new(Duration::from_secs(300)));
@@ -588,6 +610,12 @@ impl SummaryService {
                 Ok(model_def) => {
                     // Reserve 300 tokens for prompt overhead
                     let optimal = model_def.context_size.saturating_sub(300) as usize;
+                    // On a phone the model runs in the app's own process: a 30k-token prompt means
+                    // tokenizing and prefilling it against the jetsam limit (iPhone 13 logs: the
+                    // process was killed for memory with the tokenizer running). Longer
+                    // transcripts go through the chunk-and-combine path instead.
+                    #[cfg(target_os = "ios")]
+                    let optimal = optimal.min(IOS_BUILTIN_CHUNK_TOKENS);
                     info!(
                         "✓ Using BuiltInAI context size: {} tokens (chunk size: {})",
                         model_def.context_size, optimal
@@ -669,6 +697,12 @@ impl SummaryService {
                 }
             }),
         };
+
+        // Nearly every line doubted by the engine: a summary would be invented from noise.
+        if let Some(message) = Self::garbled_transcript_message(&pool, &meeting_id).await {
+            Self::fail_and_cleanup(&env, &pool, &meeting_id, started_at, &message).await;
+            return;
+        }
 
         let client = reqwest::Client::new();
         let result = generate_meeting_summary(
@@ -781,6 +815,24 @@ impl SummaryService {
     }
 
     /// Updates the summary process status to failed with error message
+    /// Why no write-up is made, when the engine was unsure of nearly every line.
+    async fn garbled_transcript_message(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+        let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_one(pool)
+            .await
+            .ok()?;
+        let low = crate::database::repositories::transcript_confidence::for_meeting(pool, meeting_id)
+            .await
+            .ok()?
+            .values()
+            .filter(|c| c.confidence.is_some_and(|v| v < crate::sessions::confidence::LOW_CONFIDENCE_BELOW))
+            .count();
+        crate::llm::processor::transcript_too_garbled(total as usize, low).then(|| {
+            "most of the audio could not be made out, so a summary would be guesswork. Check the transcript, or record again closer to the speaker".to_string()
+        })
+    }
+
     async fn fail_and_cleanup(
         env: &OutcomeEnv,
         pool: &SqlitePool,
@@ -1030,9 +1082,20 @@ pub async fn write_outcome(
         .ok_or_else(|| "No summary model is set up. Open Settings to choose one.".to_string())?;
     // The on-device model runs on the GPU, which iOS refuses to a backgrounded app: an import or
     // a Watch session finishing while away waits here until the app is in front.
+    // Not forever: the startup resume loop writes outcomes one after another, and a wait that never
+    // ends would hold back every one behind it. The outcome is left for the next time the app is
+    // in front.
     if cfg!(target_os = "ios") && cfg.provider == "builtin-ai" {
-        crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome").await;
+        let waited = tokio::time::timeout(
+            std::time::Duration::from_secs(10 * 60),
+            crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome"),
+        )
+        .await;
+        if waited.is_err() {
+            return Err("The outcome is written while Skjald is open on screen. Open the app to finish it.".to_string());
+        }
     }
+    let template = outcome_template_for(&cfg.provider, &cfg.model);
     process_transcript(
         env,
         pool,
@@ -1043,7 +1106,7 @@ pub async fn write_outcome(
         None,
         None,
         None,
-        Some(OUTCOME_TEMPLATE.to_string()),
+        Some(template.to_string()),
         summary_language,
     )
     .await
@@ -1052,6 +1115,25 @@ pub async fn write_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_on_device_models_get_the_short_template_and_the_rest_the_full_one() {
+        assert_eq!(outcome_template_for("builtin-ai", "gemma3:1b"), OUTCOME_TEMPLATE_COMPACT);
+        assert_eq!(outcome_template_for("builtin-ai", "qwen3.5:2b"), OUTCOME_TEMPLATE_COMPACT);
+        assert_eq!(outcome_template_for("builtin-ai", "qwen3.5:4b"), OUTCOME_TEMPLATE);
+        assert_eq!(outcome_template_for("builtin-ai", "gemma3:4b"), OUTCOME_TEMPLATE);
+        assert_eq!(outcome_template_for("builtin-ai", "no-such-model"), OUTCOME_TEMPLATE);
+        // A cloud model with a small-looking name is still a cloud model.
+        assert_eq!(outcome_template_for("openrouter", "gemma3:1b"), OUTCOME_TEMPLATE);
+    }
+
+    #[test]
+    fn the_short_template_loads_and_asks_for_a_to_do_list() {
+        let t = crate::llm::templates::get_template(OUTCOME_TEMPLATE_COMPACT).expect("compact template loads");
+        let instructions = t.to_section_instructions();
+        assert!(instructions.contains("To do"));
+        assert!(!instructions.to_lowercase().contains("timestamp"), "no timestamps asked of a small model");
+    }
 
     #[test]
     fn stale_cleanup_keeps_the_replacement_cancellation_token() {

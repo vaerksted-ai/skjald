@@ -9,6 +9,9 @@ pub const DAILY_STANDUP: &str = include_str!("../../../../frontend/src-tauri/tem
 /// Standard meeting notes template
 pub const STANDARD_MEETING: &str = include_str!("../../../../frontend/src-tauri/templates/standard_meeting.json");
 
+/// The standard notes for small on-device models: fewer sections, a plain To do list
+pub const STANDARD_MEETING_COMPACT: &str = include_str!("../../../../frontend/src-tauri/templates/standard_meeting_compact.json");
+
 /// Registry of all built-in templates
 ///
 /// Maps template identifiers to their embedded JSON content
@@ -17,6 +20,7 @@ pub fn get_builtin_templates() -> Vec<(&'static str, &'static str)> {
     vec![
         ("daily_standup", DAILY_STANDUP),
         ("standard_meeting", STANDARD_MEETING),
+        ("standard_meeting_compact", STANDARD_MEETING_COMPACT),
     ]
 }
 
@@ -31,13 +35,14 @@ pub fn get_builtin_template(id: &str) -> Option<&'static str> {
     match id {
         "daily_standup" => Some(DAILY_STANDUP),
         "standard_meeting" => Some(STANDARD_MEETING),
+        "standard_meeting_compact" => Some(STANDARD_MEETING_COMPACT),
         _ => None,
     }
 }
 
 /// List all built-in template identifiers
 pub fn list_builtin_template_ids() -> Vec<&'static str> {
-    vec!["daily_standup", "standard_meeting"]
+    vec!["daily_standup", "standard_meeting", "standard_meeting_compact"]
 }
 
 #[cfg(test)]
