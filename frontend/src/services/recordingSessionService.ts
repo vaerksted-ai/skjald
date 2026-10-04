@@ -4,7 +4,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 /**
  * `stop_requested` is the Live Activity's Stop (and Stop and write up); `start_requested` the Record button on the Lock
  * Screen / Control Center, the Action button and the Start recording Shortcut;
- * `send_last_requested` the Send the last outcome Shortcut. See `lib/systemActions.ts`.
+ * `send_last_requested` the Send the last outcome Shortcut; `ask_requested` the Ask Shortcut. See `lib/systemActions.ts`.
  */
 export type RecordingSessionEventKind =
   | 'interruption_began'
@@ -13,7 +13,8 @@ export type RecordingSessionEventKind =
   | 'max_duration_reached'
   | 'low_battery'
   | 'start_requested'
-  | 'send_last_requested';
+  | 'send_last_requested'
+  | 'ask_requested';
 
 /** Native recording-session events (frontend/src-tauri/src/recording_session.rs). */
 export interface RecordingSessionEvent {

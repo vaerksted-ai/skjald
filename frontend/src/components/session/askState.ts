@@ -22,8 +22,9 @@ export function typewriterSteps(text: string): number {
 }
 
 /** The field's placeholder: it changes once there is an answer on screen. */
-export function askPlaceholder(hasAnswer: boolean): string {
-  return hasAnswer ? 'Ask something else' : 'Ask this meeting anything';
+export function askPlaceholder(hasAnswer: boolean, allSessions = false): string {
+  if (hasAnswer) return 'Ask something else';
+  return allSessions ? 'Ask all your meetings anything' : 'Ask this meeting anything';
 }
 
 const CLOUD_PROVIDERS: Record<string, string> = {

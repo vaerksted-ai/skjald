@@ -67,6 +67,7 @@ export function useRecordingSessionBridge(): void {
     onStart: () => {
       if (!live.current.isRecording) handleRecordingToggle();
     },
+    onAsk: () => router.push('/ask'),
     // "Send the last outcome": open the newest session with its Send popover.
     onSendLast: () => {
       void sessionService.getTimeline().then((sessions) => {

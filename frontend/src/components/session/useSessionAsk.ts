@@ -13,7 +13,7 @@ export type AskStatus = 'idle' | 'loading' | 'answered' | 'error';
  * Switching session, or closing the card, starts over; an answer that arrives
  * after that (or after unmounting) is ignored.
  */
-export function useSessionAsk({ meetingId, language }: { meetingId: string; language?: string }) {
+export function useSessionAsk({ meetingId, language }: { meetingId: string | null; language?: string }) {
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<AskStatus>('idle');
   const [question, setQuestion] = useState('');
