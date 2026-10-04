@@ -40,6 +40,24 @@ pub const OUTCOME_FAILED: &str = "outcome-failed";
 /// what the outcome parser splits.
 pub const OUTCOME_TEMPLATE: &str = "standard_meeting";
 
+/// The same notes for the small on-device models: a 1B model told to quote the transcript, add a
+/// timestamp and an owner to every task garbles or invents them. Below this file size the built-in
+/// model gets the short template (gemma3:1b, qwen3.5:2b); everything else, including every cloud
+/// model, keeps the full one.
+pub const OUTCOME_TEMPLATE_COMPACT: &str = "standard_meeting_compact";
+const SMALL_MODEL_MAX_MB: u64 = 1500;
+
+/// The template an outcome is written with for this provider and model.
+pub fn outcome_template_for(provider: &str, model: &str) -> &'static str {
+    let small = provider == "builtin-ai"
+        && crate::llm::builtin_models::get_model_by_name(model).is_some_and(|m| m.size_mb < SMALL_MODEL_MAX_MB);
+    if small {
+        OUTCOME_TEMPLATE_COMPACT
+    } else {
+        OUTCOME_TEMPLATE
+    }
+}
+
 /// Host work after an outcome is saved. Awaited before `outcome-written` is emitted.
 pub trait OutcomeHooks: Send + Sync {
     fn outcome_written<'a>(&'a self, pool: &'a SqlitePool, meeting_id: &'a str) -> BoxFuture<'a, ()>;
@@ -1033,6 +1051,7 @@ pub async fn write_outcome(
     if cfg!(target_os = "ios") && cfg.provider == "builtin-ai" {
         crate::foreground::wait_for_foreground_named(&std::sync::atomic::AtomicBool::new(false), None, "Writing the outcome").await;
     }
+    let template = outcome_template_for(&cfg.provider, &cfg.model);
     process_transcript(
         env,
         pool,
@@ -1043,7 +1062,7 @@ pub async fn write_outcome(
         None,
         None,
         None,
-        Some(OUTCOME_TEMPLATE.to_string()),
+        Some(template.to_string()),
         summary_language,
     )
     .await
@@ -1052,6 +1071,25 @@ pub async fn write_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn small_on_device_models_get_the_short_template_and_the_rest_the_full_one() {
+        assert_eq!(outcome_template_for("builtin-ai", "gemma3:1b"), OUTCOME_TEMPLATE_COMPACT);
+        assert_eq!(outcome_template_for("builtin-ai", "qwen3.5:2b"), OUTCOME_TEMPLATE_COMPACT);
+        assert_eq!(outcome_template_for("builtin-ai", "qwen3.5:4b"), OUTCOME_TEMPLATE);
+        assert_eq!(outcome_template_for("builtin-ai", "gemma3:4b"), OUTCOME_TEMPLATE);
+        assert_eq!(outcome_template_for("builtin-ai", "no-such-model"), OUTCOME_TEMPLATE);
+        // A cloud model with a small-looking name is still a cloud model.
+        assert_eq!(outcome_template_for("openrouter", "gemma3:1b"), OUTCOME_TEMPLATE);
+    }
+
+    #[test]
+    fn the_short_template_loads_and_asks_for_a_to_do_list() {
+        let t = crate::llm::templates::get_template(OUTCOME_TEMPLATE_COMPACT).expect("compact template loads");
+        let instructions = t.to_section_instructions();
+        assert!(instructions.contains("To do"));
+        assert!(!instructions.to_lowercase().contains("timestamp"), "no timestamps asked of a small model");
+    }
 
     #[test]
     fn stale_cleanup_keeps_the_replacement_cancellation_token() {

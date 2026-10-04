@@ -1,0 +1,22 @@
+{
+  "name": "Standard Meeting Notes (short)",
+  "description": "The standard meeting notes, shaped for small on-device models: short sections and a plain To do list.",
+  "sections": [
+    {
+      "title": "Summary",
+      "instruction": "Write two or three plain sentences saying what the meeting was about and what came out of it.",
+      "format": "paragraph"
+    },
+    {
+      "title": "Key Decisions",
+      "instruction": "List each decision on its own line, in a few words. Write only decisions that were actually made. If there were none, write: None.",
+      "format": "list"
+    },
+    {
+      "title": "To do",
+      "instruction": "List each task someone agreed to do, one per line. Name who does it only if the transcript says so. Do not invent tasks, owners or dates. If there were none, write: None.",
+      "format": "list",
+      "item_format": "- [ ] Task — Owner: Name"
+    }
+  ]
+}
