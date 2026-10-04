@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// Skjald Cloud, for internal testing: where the service is, whether this phone is connected to it, and whether
@@ -15,10 +16,13 @@ struct CloudPage: View {
     @State private var key = ""
     @State private var busy = false
     @State private var message: String?
+    /// The nonce of the sign-in sheet that is open: Apple holds its hash, the service gets this.
+    @State private var rawNonce = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             statusBlock
+            if status?.signedIn != true { appleBlock }
             serviceBlock
             processOnBlock
             Text("With Cloud, the audio is uploaded to the Skjald Cloud service, transcribed and written up there, and deleted when transcription ends. Results expire after 24 hours. With Device, nothing leaves the phone.")
@@ -48,6 +52,29 @@ struct CloudPage: View {
             if let detail = statusDetail {
                 Text(detail).font(Theme.mono(12)).foregroundStyle(Theme.dim)
             }
+        }
+    }
+
+    /// Sign in with Apple: the person's account, with a plan and limits. The beta key below stays for internal testing.
+    private var appleBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            label("Account")
+            SignInWithAppleButton(.signIn) { request in
+                let raw = AppleSignIn.makeRawNonce()
+                rawNonce = raw
+                request.requestedScopes = [.email]
+                request.nonce = AppleSignIn.sha256Hex(raw)
+            } onCompletion: { result in
+                Task { await signInWithApple(result) }
+            }
+            .signInWithAppleButtonStyle(.white)
+            .frame(height: 50)
+            .clipShape(Capsule())
+            .disabled(busy)
+            .opacity(busy ? 0.5 : 1)
+            Text("Uses the service address below, or the app's own when it is empty.")
+                .font(Theme.body(13))
+                .foregroundStyle(Theme.dim)
         }
     }
 
@@ -170,6 +197,34 @@ struct CloudPage: View {
             processOn = await core.cloudProcessOn()
         } catch {
             message = Self.plain(error)
+        }
+    }
+
+    private func signInWithApple(_ result: Result<ASAuthorization, Error>) async {
+        let nonce = rawNonce
+        rawNonce = ""
+        switch AppleSignIn.credential(from: result, rawNonce: nonce) {
+        case .failure(.canceled):
+            return
+        case .failure(.message(let text)):
+            message = text
+        case .success(let credential):
+            busy = true; message = nil
+            defer { busy = false }
+            do {
+                let core = try await store.coreHandle()
+                // A changed address signs out (a token belongs to the service that issued it), so only set it when it differs.
+                let address = serviceURL.trimmingCharacters(in: .whitespaces)
+                if !address.isEmpty { _ = try await core.cloudSetServiceUrl(url: address) }
+                status = try await core.cloudSignInApple(
+                    identityToken: credential.identityToken,
+                    rawNonce: credential.rawNonce,
+                    authorizationCode: credential.authorizationCode
+                )
+                processOn = await core.cloudProcessOn()
+            } catch {
+                message = Self.plain(error)
+            }
         }
     }
 
