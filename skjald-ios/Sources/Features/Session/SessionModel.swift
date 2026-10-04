@@ -355,6 +355,19 @@ final class SessionModel: ObservableObject {
         }
     }
 
+    /// "Same person as...": folds one voice's lines into another in this meeting. The core merges when a
+    /// speaker is renamed to the name another speaker here already has, so the target's name is the key.
+    func mergeVoice(_ voice: SessionVoice, into target: SessionVoice) async {
+        guard voice.id != target.id, target.id != sessionMeSpeakerId, let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.renameSpeaker(meetingId: sessionId, speakerId: voice.id, displayName: target.name)
+            await load()
+            showToast("Merged into \(target.name)")
+        } catch {
+            showToast("The voices could not be merged", detail: message(error))
+        }
+    }
+
     /// The doubt card's choice: corrects every line that doubted the word and puts it in Vocabulary.
     /// Returns the confirmation to show, or nil when nothing could be changed.
     func fixDoubt(_ doubt: SessionLogic.Doubt, heard: String?, choice: String) async -> Bool {

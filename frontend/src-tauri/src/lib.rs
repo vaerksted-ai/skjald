@@ -723,6 +723,16 @@ pub fn run() {
                 let pool = app_state.db_manager.pool().clone();
                 let resume_app = _app.handle().clone();
                 tauri::async_runtime::spawn(async move {
+                    // Unnamed voices keep a sample only for a while (and not past their meeting):
+                    // sweep at launch, not only when a later meeting happens to be diarized.
+                    if let Err(e) = database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository::purge_unnamed(
+                        &pool,
+                        chrono::Duration::days(skjald_core::engines::diarization::UNNAMED_SAMPLE_DAYS),
+                    )
+                    .await
+                    {
+                        log::warn!("Could not purge unnamed voice samples at launch: {}", e);
+                    }
                     match audio::diarization::reconcile_stale_diarization_on_startup(&pool).await {
                         Ok(meeting_ids) if meeting_ids.is_empty() => {}
                         Ok(meeting_ids) => {

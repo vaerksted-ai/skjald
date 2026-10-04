@@ -43,6 +43,24 @@ static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
 static CHUNKS_QUEUED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
 static CHUNKS_COMPLETED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
 static CHUNKS_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+/// iOS only: how many chunks may wait for transcription at once. While the app is in the background
+/// Whisper cannot run (no GPU there), so a long recording on a locked screen would otherwise
+/// pile every chunk up in memory until the system kills the app and the audio with it. Chunks
+/// beyond this are not queued: the audio is still recorded, the session shows as partly
+/// transcribed, and "Transcribe the rest" fills the gap.
+#[cfg(target_os = "ios")]
+const MAX_PENDING_CHUNKS: u64 = 30;
+
+/// Whether the backlog is full: `queued` chunks handed to the worker, `completed` done.
+#[cfg(any(target_os = "ios", test))]
+fn backlog_is_full(queued: u64, completed: u64, max_pending: u64) -> bool {
+    queued.saturating_sub(completed) >= max_pending
+}
+
+/// Chunks left out of the queue because the backlog was full (see `MAX_PENDING_CHUNKS`).
+#[cfg(target_os = "ios")]
+static CHUNKS_DEFERRED: AtomicU64 = AtomicU64::new(0);
 /// `transcription-falling-behind` is sent once per recording.
 static FALLING_BEHIND_WARNED: AtomicBool = AtomicBool::new(false);
 /// Queued speech that would take longer than this to transcribe means live transcription
@@ -218,6 +236,8 @@ pub fn start_transcription_task<R: Runtime>(
         confidence::live_reset();
         DRAIN_STARTED.store(false, Ordering::SeqCst);
         CHUNKS_SKIPPED.store(0, Ordering::SeqCst);
+        #[cfg(target_os = "ios")]
+        CHUNKS_DEFERRED.store(0, Ordering::SeqCst);
         FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
         CHUNKS_QUEUED.store(0, Ordering::SeqCst);
         CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
@@ -429,8 +449,18 @@ pub fn start_transcription_task<R: Runtime>(
                                     && matches!(&outcome, Err(TranscriptionError::EngineFailed(m)) if is_gpu_refusal(m))
                                 {
                                     deferred_once = true;
-                                    crate::notifications::outcome_ready::set_foreground(false);
-                                    wait_for_foreground(&abort_flag, Some(epoch)).await;
+                                    // The app may already be back in front: the refusal can come from the
+                                    // stretch in the background that ended while the chunk was running.
+                                    // Then retry now. Otherwise wait for the next return to the front,
+                                    // but not forever: a stale flag must not stall every chunk behind it.
+                                    if crate::notifications::outcome_ready::foreground_epoch() <= epoch {
+                                        crate::notifications::outcome_ready::set_foreground(false);
+                                        let _ = tokio::time::timeout(
+                                            std::time::Duration::from_secs(120),
+                                            wait_for_foreground(&abort_flag, Some(epoch)),
+                                        )
+                                        .await;
+                                    }
                                     continue;
                                 }
                                 break outcome;
@@ -659,6 +689,21 @@ pub fn start_transcription_task<R: Runtime>(
         // Main dispatcher: receive chunks and distribute to workers
         let mut receiver = transcription_receiver;
         while let Some(chunk) = receiver.recv().await {
+            #[cfg(target_os = "ios")]
+            if backlog_is_full(
+                chunks_queued.load(Ordering::SeqCst),
+                chunks_completed.load(Ordering::SeqCst),
+                MAX_PENDING_CHUNKS,
+            ) {
+                let left_out = CHUNKS_DEFERRED.fetch_add(1, Ordering::SeqCst) + 1;
+                if left_out == 1 || left_out % 20 == 0 {
+                    warn!(
+                        "⏸️ {} chunk(s) not queued: {} are already waiting (the app is in the background). The audio is kept; \"Transcribe the rest\" will fill the gap.",
+                        left_out, MAX_PENDING_CHUNKS
+                    );
+                }
+                continue;
+            }
             let queued = chunks_queued.fetch_add(1, Ordering::SeqCst) + 1;
             info!(
                 "📥 Dispatching chunk {} to workers (total queued: {})",
@@ -983,6 +1028,15 @@ fn format_recording_time(seconds: f64) -> String {
 
     #[cfg(test)]
     mod tests {
+    #[test]
+    fn a_backlog_at_the_limit_is_full() {
+        use super::backlog_is_full as full;
+        assert!(!full(0, 0, 30));
+        assert!(!full(35, 6, 30)); // 29 waiting
+        assert!(full(36, 6, 30)); // 30 waiting
+        assert!(full(10, 11, 1) == false, "completed past queued saturates to zero");
+    }
+
         use super::*;
 
         #[test]

@@ -3,7 +3,7 @@
 import { minuteAnnouncement, spokenDuration } from '@/lib/spokenDuration';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignLeft, Pause, Play } from 'lucide-react';
-import { ghostClock, markHint, markPinX, recordingStatusLabel } from '@/lib/recordingFace';
+import { ghostClock, recordingStatusLabel } from '@/lib/recordingFace';
 import { recordingService } from '@/services/recordingService';
 import type { MeetingLanguage } from '@/lib/meetingLanguage';
 import { MeetingLanguageControl } from './MeetingLanguageMenu';
@@ -81,20 +81,9 @@ export function useBluetoothPlaybackNotice(active: boolean): string | null {
 /**
  * 48 bars, each with its own opacity, height, speed and delay (design prototype "Recording").
  * Animated while recording; still while paused and, under Reduce Motion, at their full
- * height. It is one button: a tap drops a marker, which stays as a white pin with a cyan
- * ripple ring that plays once.
+ * height.
  */
-function MarkerWave({
-  running,
-  wide,
-  markers,
-  onMark,
-}: {
-  running: boolean;
-  wide: boolean;
-  markers: number[];
-  onMark: () => void;
-}) {
+function Wave({ running, wide }: { running: boolean; wide: boolean }) {
   const bars = useMemo(
     () =>
       Array.from({ length: 48 }, (_, i) => {
@@ -105,10 +94,8 @@ function MarkerWave({
     [],
   );
   return (
-    <button
-      type="button"
-      onClick={onMark}
-      aria-label="Tap to mark this moment"
+    <div
+      aria-hidden
       className={`relative flex w-full items-center justify-center p-0 ${
         wide ? 'h-[170px] max-w-[620px] gap-[5px]' : 'h-[150px] gap-1'
       }`}
@@ -116,7 +103,6 @@ function MarkerWave({
       {bars.map((b, i) => (
         <div
           key={i}
-          aria-hidden
           className={`shrink-0 rounded-full bg-on-sunset motion-reduce:!animate-none ${wide ? 'w-[5px]' : 'w-1'}`}
           style={{
             height: b.h,
@@ -126,24 +112,7 @@ function MarkerWave({
           }}
         />
       ))}
-      {markers.map((t, i) => {
-        const x = markPinX(t, i);
-        return (
-          <React.Fragment key={i}>
-            <span
-              aria-hidden
-              className="absolute top-2 h-1.5 w-1.5 rounded-full bg-on-sunset shadow-[0_0_10px_currentColor]"
-              style={{ left: `${x}%` }}
-            />
-            <span
-              aria-hidden
-              className="pointer-events-none absolute -top-3.5 h-10 w-10 animate-ripple rounded-full border-[1.5px] border-cyan shadow-[0_0_16px_currentColor] text-cyan"
-              style={{ left: `calc(${x}% - 17px)` }}
-            />
-          </React.Fragment>
-        );
-      })}
-    </button>
+    </div>
   );
 }
 
@@ -188,8 +157,7 @@ function RoundButton({
 /**
  * The recording screen (design handoff v5, "Recording"): the sunset-deep ground takes the
  * whole pane and powers on like a CRT with one scanline. Status pill and what is heard on
- * top, the counter with its LCD ghost, the wave you tap to mark a moment, the live line and
- * hint, and Pause · Done · Notes. Pausing drifts two VHS tracking bars; a call brings the
+ * top, the counter with its LCD ghost, the wave, the live line, and Pause · Done · Notes. Pausing drifts two VHS tracking bars; a call brings the
  * inline `notice`. The same on iPhone (88 px counter) and iPad/Mac (132 px).
  */
 export function RecordingFace({
@@ -201,8 +169,6 @@ export function RecordingFace({
   languages,
   language,
   latestLine,
-  markers,
-  onMark,
   transport,
   notice,
   playbackNotice,
@@ -219,9 +185,6 @@ export function RecordingFace({
   /** "Language of this meeting": the choice, how to change it, and "on device" / "cloud". */
   language: { choice: MeetingLanguage; onChange: (next: MeetingLanguage) => void; where: string };
   latestLine: string;
-  /** Seconds at which each marker was dropped. */
-  markers: number[];
-  onMark: () => void;
   transport: {
     onTogglePause: () => void;
     pauseDisabled: boolean;
@@ -308,7 +271,7 @@ export function RecordingFace({
             {clock}
           </span>
         </div>
-        <MarkerWave running={running} wide={!phone} markers={markers} onMark={onMark} />
+        <Wave running={running} wide={!phone} />
         <p
           key={line}
           aria-live="polite"
@@ -317,12 +280,6 @@ export function RecordingFace({
           }`}
         >
           {line}
-        </p>
-        <p
-          aria-live="polite"
-          className={`font-mono text-eyebrow uppercase tracking-[0.1em] text-on-sunset/85 ${phone ? '-mt-[18px]' : '-mt-6'}`}
-        >
-          {markHint(markers.length)}
         </p>
       </div>
 
