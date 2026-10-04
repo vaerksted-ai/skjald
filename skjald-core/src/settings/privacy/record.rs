@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 pub struct TranscriptionInfo {
     /// "Whisper", "Parakeet", or the provider's own name for a cloud one.
     pub engine: String,
-    /// The provider key as stored ("localWhisper", "parakeet", "deepgram", …).
+    /// The provider key as stored ("localWhisper", "parakeet", "hviske", "deepgram", …).
     pub provider: String,
     pub model: String,
     /// False when audio is sent to a cloud transcription service.
@@ -114,6 +114,7 @@ fn engine_label(provider: &str) -> String {
     match provider {
         "localWhisper" => "Whisper".to_string(),
         "parakeet" => "Parakeet".to_string(),
+        "hviske" => "Hviske".to_string(),
         "elevenLabs" => "ElevenLabs".to_string(),
         "deepgram" => "Deepgram".to_string(),
         "groq" => "Groq".to_string(),
@@ -199,7 +200,7 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
     };
     let transcription = TranscriptionInfo {
         engine: engine_label(&t_provider),
-        on_device: matches!(t_provider.as_str(), "localWhisper" | "parakeet"),
+        on_device: matches!(t_provider.as_str(), "localWhisper" | "parakeet" | "hviske"),
         provider: t_provider,
         model: t_model,
     };
@@ -430,6 +431,16 @@ mod tests {
         assert!(r.consent_regions_used.is_empty());
         assert!(!r.app_level_encryption);
         assert_eq!(r.encrypted_at_rest, Some(true));
+    }
+
+    #[tokio::test]
+    async fn hviske_is_a_named_on_device_engine() {
+        let pool = test_pool().await;
+        save_transcript(&pool, "hviske", "hviske-v5-tiny").await;
+        let r = build_record(&pool, host()).await.unwrap();
+        assert_eq!(r.transcription.engine, "Hviske");
+        assert_eq!(r.transcription.model, "hviske-v5-tiny");
+        assert!(r.transcription.on_device, "hviske runs on the device: the record must not say audio leaves it");
     }
 
     async fn set_model(pool: &SqlitePool, provider: &str, model: &str, endpoint: Option<&str>) {

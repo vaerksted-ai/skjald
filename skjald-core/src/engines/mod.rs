@@ -7,6 +7,7 @@
 //!
 //! * `parakeet`: [`parakeet::ParakeetEngine`], a [`crate::recording::Transcriber`] and an
 //!   [`crate::importing::ImportEngine`]
+//! * `hviske`: [`hviske::HviskeEngine`], Danish speech-to-text (the weights are licence-gated: no download)
 //! * `diarization`: model download, offline clustering, [`voiceprint::enroll_speaker`]
 //!
 //! Always built: the audio decoder ([`audio16k`]), the voice-print arithmetic and everything in
@@ -16,6 +17,7 @@
 pub mod audio16k;
 pub mod confidence;
 pub mod diarization;
+pub mod hviske;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 pub mod voiceprint;
@@ -39,10 +41,45 @@ pub fn ensure_onnx_runtime_available() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The speech-to-text engine the person chose, `(provider, model)`: `("parakeet", "...")` or
-/// `("localWhisper", "...")`. `None` before onboarding saved a choice.
+/// The speech-to-text engine the person chose, `(provider, model)`: `("parakeet", "...")`,
+/// `("localWhisper", "...")` or `("hviske", "...")`. `None` before onboarding saved a choice.
 pub async fn saved_transcript_choice(pool: &SqlitePool) -> Option<(String, String)> {
     sqlx::query_as("SELECT provider, model FROM transcript_settings WHERE id = '1'").fetch_optional(pool).await.ok().flatten()
+}
+
+/// Saves the person's speech-to-text choice (`transcript_settings`), the row `saved_transcript_choice`
+/// reads and the processing record describes.
+pub async fn save_transcript_choice(pool: &SqlitePool, provider: &str, model: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO transcript_settings (id, provider, model) VALUES ('1', ?, ?)
+         ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, model = excluded.model",
+    )
+    .bind(provider)
+    .bind(model)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Where the engine that was chosen before hviske is kept, so switching hviske off goes back to it.
+const BEFORE_HVISKE_KEY: &str = "speech_engine_before_hviske";
+
+/// Remembers the saved choice, unless it is hviske itself, as the one to return to. Call before saving hviske.
+pub async fn remember_choice_before_hviske(pool: &SqlitePool) {
+    if let Some((provider, model)) = saved_transcript_choice(pool).await {
+        if provider != hviske::PROVIDER_HVISKE {
+            let _ = crate::settings::kv::set_setting(pool, BEFORE_HVISKE_KEY, &format!("{provider}|{model}")).await;
+        }
+    }
+}
+
+/// The engine to return to when hviske is switched off: the one remembered, else the default Parakeet model.
+pub async fn choice_before_hviske(pool: &SqlitePool) -> (String, String) {
+    crate::settings::kv::get_setting(pool, BEFORE_HVISKE_KEY)
+        .await
+        .and_then(|v| v.split_once('|').map(|(p, m)| (p.to_string(), m.to_string())))
+        .filter(|(p, m)| !p.is_empty() && !m.is_empty() && p != hviske::PROVIDER_HVISKE)
+        .unwrap_or_else(|| (crate::onboarding::speech::PROVIDER_PARAKEET.to_string(), crate::onboarding::config::DEFAULT_PARAKEET_MODEL.to_string()))
 }
 
 /// Called by the recording engine after Stop has saved a take, and by the importer after an audio
@@ -69,6 +106,31 @@ mod tests {
             saved_transcript_choice(&pool).await,
             Some(("parakeet".to_string(), "parakeet-tdt-0.6b-v3-int8".to_string()))
         );
+    }
+
+    #[tokio::test]
+    async fn saving_a_choice_writes_and_then_replaces_the_one_row() {
+        let pool = test_pool().await;
+        save_transcript_choice(&pool, "hviske", "hviske-v5-tiny").await.unwrap();
+        assert_eq!(saved_transcript_choice(&pool).await, Some(("hviske".to_string(), "hviske-v5-tiny".to_string())));
+        save_transcript_choice(&pool, "localWhisper", "base").await.unwrap();
+        assert_eq!(saved_transcript_choice(&pool).await, Some(("localWhisper".to_string(), "base".to_string())));
+    }
+
+    #[tokio::test]
+    async fn switching_hviske_off_returns_to_the_engine_that_was_chosen_before() {
+        let pool = test_pool().await;
+        // Nothing chosen yet: the default Parakeet model.
+        assert_eq!(choice_before_hviske(&pool).await, ("parakeet".to_string(), crate::onboarding::config::DEFAULT_PARAKEET_MODEL.to_string()));
+
+        save_transcript_choice(&pool, "localWhisper", "small").await.unwrap();
+        remember_choice_before_hviske(&pool).await;
+        save_transcript_choice(&pool, "hviske", "hviske-v5-tiny").await.unwrap();
+        assert_eq!(choice_before_hviske(&pool).await, ("localWhisper".to_string(), "small".to_string()));
+
+        // Choosing hviske again while it is already chosen must not remember hviske as the way back.
+        remember_choice_before_hviske(&pool).await;
+        assert_eq!(choice_before_hviske(&pool).await, ("localWhisper".to_string(), "small".to_string()));
     }
 
     #[test]
