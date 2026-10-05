@@ -23,6 +23,14 @@ SLICE="${2:-device}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
+# Xcode runs this phase with SDKROOT pointing at the iPhone SDK. Cargo also compiles build scripts and their
+# dependencies for the Mac, and the C code in those (`ring`, a build dependency of sherpa-onnx-sys) then fails
+# against the iPhone SDK with "architecture not supported". Unsetting it is no better: the compiler Xcode puts
+# first on PATH has no SDK of its own ("TargetConditionals.h not found"). So point it at the macOS SDK, which
+# is what a build from the terminal gets from the `cc` shim. cc-rs ignores an SDKROOT that is not the SDK a
+# target needs and asks `xcrun` for the iPhone SDK itself, so the iOS compile is unaffected. Earlier builds
+# only got away with it because a shared target folder already held the Mac build; a clean checkout does not.
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
 # Honour CARGO_TARGET_DIR (parallel worktrees share one build folder); default is <repo>/target.
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
