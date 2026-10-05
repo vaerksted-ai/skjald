@@ -72,7 +72,7 @@ mod engine {
     use crate::recording::segmenter::Segmenter;
     use crate::recording::{TranscribedLine as LiveLine, Transcriber};
     use anyhow::{anyhow, Result};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
     /// The model only speaks Danish; a language hint cannot change that.
@@ -81,10 +81,13 @@ mod engine {
     /// How much of an imported file is handed to the segmenter at a time.
     const FEED_SECONDS: usize = 30;
 
-    /// A loaded hviske model. Inference is serialised by a lock (one session per model).
+    /// A hviske model. Inference is serialised by a lock (one session per model). The model can be freed
+    /// ([`HviskeEngine::unload`]) and is loaded again from its folder on the next use: it takes well over a gigabyte
+    /// on a phone, which the on-device outcome model needs.
     pub struct HviskeEngine {
         name: String,
-        model: Mutex<HviskeModel>,
+        dir: PathBuf,
+        model: Mutex<Option<HviskeModel>>,
     }
 
     impl HviskeEngine {
@@ -95,21 +98,46 @@ mod engine {
                 return Err(anyhow!("The hviske model {name} is not on this device (missing: {})", state.missing.join(", ")));
             }
             crate::engines::ensure_onnx_runtime_available()?;
+            let dir = model_dir(models_dir, name);
+            let model = Self::load_model(&dir, name)?;
+            Ok(Arc::new(HviskeEngine { name: name.to_string(), dir, model: Mutex::new(Some(model)) }))
+        }
+
+        fn load_model(dir: &Path, name: &str) -> Result<HviskeModel> {
             let started = std::time::Instant::now();
-            let model = HviskeModel::load(&model_dir(models_dir, name)).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
+            let model = HviskeModel::load(dir).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
             log::info!("hviske: loaded {name} in {:.1}s", started.elapsed().as_secs_f32());
-            Ok(Arc::new(HviskeEngine { name: name.to_string(), model: Mutex::new(model) }))
+            Ok(model)
         }
 
         pub fn model_name(&self) -> &str {
             &self.name
         }
 
+        /// Whether the model is in memory.
+        pub fn is_loaded(&self) -> bool {
+            self.model.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        }
+
+        /// Frees the model's memory (true when it was loaded). The engine stays usable: the next transcription loads the
+        /// model again.
+        pub fn unload(&self) -> bool {
+            let freed = self.model.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
+            if freed {
+                log::info!("hviske: freed {}", self.name);
+            }
+            freed
+        }
+
         /// Transcribes 16 kHz mono samples. `None` when the audio held no words.
         pub fn transcribe_samples(&self, samples: &[f32]) -> Result<Option<String>> {
             let started = std::time::Instant::now();
             let text = {
-                let mut model = self.model.lock().unwrap_or_else(|e| e.into_inner());
+                let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.is_none() {
+                    *guard = Some(Self::load_model(&self.dir, &self.name)?);
+                }
+                let model = guard.as_mut().expect("loaded just above");
                 model.transcribe(samples, LANGUAGE).map_err(|e| anyhow!("hviske transcription failed: {e:#}"))?
             };
             log::info!("hviske: {:.1}s of audio in {:.2}s", samples.len() as f32 / SAMPLE_RATE as f32, started.elapsed().as_secs_f32());

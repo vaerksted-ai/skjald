@@ -155,6 +155,20 @@ pub(crate) fn register_loaded_onnx_engine(core: &SkjaldCore) -> bool {
     false
 }
 
+/// Frees the memory of the loaded Parakeet or hviske model (true when something was freed) without unregistering it:
+/// hviske loads its model again on the next transcription. The on-device outcome model needs that memory, and a phone
+/// cannot hold both. (Parakeet's model has no unload yet, so it stays resident.)
+pub(crate) fn release_loaded_onnx_models() -> bool {
+    #[cfg(feature = "hviske")]
+    {
+        let loaded = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(engine) = loaded {
+            return engine.unload();
+        }
+    }
+    false
+}
+
 #[uniffi::export]
 impl SkjaldCore {
     /// Which engines this build carries (a build without the ONNX libraries says false).

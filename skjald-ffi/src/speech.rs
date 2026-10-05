@@ -283,9 +283,12 @@ impl SkjaldCore {
     }
 
     /// Frees the speech model's memory (true when it was loaded); it loads again on next use. Call it
-    /// before running the on-device outcome model.
+    /// before running the on-device outcome model. Covers Whisper and the Danish hviske model: a phone cannot hold the
+    /// outcome model next to either (on an iPhone 13 the app was killed for passing 2 GB).
     pub fn speech_engine_release(&self) -> bool {
-        enabled::release()
+        let whisper = enabled::release();
+        let onnx = crate::engines::release_loaded_onnx_models();
+        whisper || onnx
     }
 
     pub fn speech_engine_status(&self) -> SpeechEngineStatus {
