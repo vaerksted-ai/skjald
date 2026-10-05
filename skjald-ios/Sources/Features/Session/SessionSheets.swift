@@ -347,13 +347,16 @@ struct TagPickerSheet: View {
 /// run only (ReprocessDialog.tsx).
 struct ReprocessSheet: View {
     let initialLanguage: String
+    /// The languages heard in this meeting: they head the list.
+    var heard: [String] = []
     let onCancel: () -> Void
     let onStart: (String) -> Void
 
     @State private var language: String
 
-    init(initialLanguage: String, onCancel: @escaping () -> Void, onStart: @escaping (String) -> Void) {
+    init(initialLanguage: String, heard: [String] = [], onCancel: @escaping () -> Void, onStart: @escaping (String) -> Void) {
         self.initialLanguage = initialLanguage
+        self.heard = heard
         self.onCancel = onCancel
         self.onStart = onStart
         _language = State(initialValue: initialLanguage)
@@ -372,7 +375,7 @@ struct ReprocessSheet: View {
 
             SheetEyebrow(text: "Language spoken")
             Picker("Language spoken", selection: $language) {
-                ForEach(SessionLanguages.all, id: \.code) { Text($0.name).tag($0.code) }
+                ForEach(SessionLanguages.options(heard: heard), id: \.code) { Text($0.name).tag($0.code) }
             }
             .pickerStyle(.menu)
             .tint(Theme.foreground)

@@ -110,7 +110,8 @@ struct SessionScreen: View {
         }
         .deskDialog(isPresented: $model.reprocessOpen, height: 420) {
             ReprocessSheet(
-                initialLanguage: "auto",
+                initialLanguage: SessionLanguages.startingLanguage(heard: model.session?.languages ?? []),
+                heard: model.session?.languages ?? [],
                 onCancel: { model.reprocessOpen = false },
                 onStart: { language in Task { await model.startReprocess(language: language) } }
             )
