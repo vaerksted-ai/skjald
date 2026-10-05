@@ -19,6 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod download;
+
 #[cfg(feature = "hviske")]
 mod model;
 
