@@ -14,6 +14,8 @@ struct SkjaldApp: App {
         SystemBackgroundRefresh.register()
         // The background upload to Skjald Cloud and the poll for a finished job.
         CloudUploadWiring.install()
+        // The memory trail in the diagnostics log (a kill for passing the limit otherwise leaves nothing).
+        MemoryWatch.start()
         // The APNs token for "Your meeting is ready" pushes, given to the core at sign-in.
         PushRegistration.install()
         // StoreKit's transaction updates, from launch, so a purchase finished outside the app is not missed.

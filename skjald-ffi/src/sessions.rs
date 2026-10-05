@@ -331,6 +331,22 @@ impl SkjaldCore {
         })
     }
 
+    /// "This is a person I have already saved": this meeting's voice becomes the saved voice `known_speaker_id` (every line
+    /// moves over; a second voice with the same name is not made), and the voice is enrolled in the background under the saved
+    /// person, so their voice print learns from this meeting.
+    pub async fn assign_to_known_voice(
+        &self,
+        meeting_id: String,
+        speaker_id: String,
+        known_speaker_id: String,
+    ) -> Result<SessionSpeakerRenameResult, SkjaldError> {
+        let out = core::assign_to_known_voice(&self.pool, &meeting_id, &speaker_id, &known_speaker_id)
+            .await
+            .map_err(SkjaldError::from_display)?;
+        self.engines_spawn_enroll(&meeting_id, &known_speaker_id);
+        Ok(SessionSpeakerRenameResult { speaker_id: out.speaker_id, display_name: out.display_name, merged: out.merged })
+    }
+
     /// Corrects one line (the original is kept). `speaker_id` changes the speaker for this line
     /// only. `add_to_vocabulary`: `true` always learns the corrected word, `false` never, `None`
     /// lets the "learn corrected words" preference decide. Returns the stored correction, or `None`

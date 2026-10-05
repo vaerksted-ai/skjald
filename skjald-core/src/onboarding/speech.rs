@@ -405,7 +405,9 @@ async fn download_file(
     let part = part_path(dest);
     let existing = fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
 
-    let mut request = client.get(url);
+    // A release can fetch from our own storage instead of upstream (`crate::mirror`).
+    let url = crate::mirror::rewrite(url);
+    let mut request = client.get(&url);
     if existing > 0 {
         request = request.header("Range", format!("bytes={existing}-"));
     }
@@ -462,6 +464,15 @@ async fn download_file(
     drop(file);
     fs::rename(&part, dest).await.map_err(|e| anyhow!("Failed to move file into place: {e}"))?;
     Ok(())
+}
+
+/// Every address the speech catalogues download from, in upstream form (`crate::mirror::all_model_urls`).
+pub fn catalogue_urls() -> Vec<String> {
+    let mut urls: Vec<String> = WHISPER_MODEL_CATALOG.iter().map(|m| format!("{WHISPER_BASE_URL}/{}", m.1)).collect();
+    for spec in PARAKEET_SPECS {
+        urls.extend(spec.artifacts.iter().map(|a| format!("{}/{}", spec.base_url, a.filename)));
+    }
+    urls
 }
 
 /// Downloads a Whisper model from the catalogue. Returns when it is on disk and validated.

@@ -24,7 +24,9 @@ struct CloudPage: View {
             statusBlock
             if status?.signedIn != true { appleBlock }
             if status?.signedIn != true { EmailSignInBlock(serviceURL: serviceURL) { signedIn in status = signedIn; Task { await load() } } }
+            #if DEBUG
             serviceBlock
+            #endif
             processOnBlock
             Text("With Cloud, the audio is uploaded to the Skjald Cloud service, transcribed and written up there, and deleted when transcription ends. Results expire after 24 hours. With Device, nothing leaves the phone.")
                 .font(Theme.body(13))
@@ -73,9 +75,6 @@ struct CloudPage: View {
             .clipShape(Capsule())
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
-            Text("Uses the service address below, or the app's own when it is empty.")
-                .font(Theme.body(13))
-                .foregroundStyle(Theme.dim)
         }
     }
 
@@ -208,6 +207,7 @@ struct CloudPage: View {
         case .failure(.canceled):
             return
         case .failure(.message(let text)):
+            diagNote(category: "cloud", message: "Sign in with Apple failed: \(text)")
             message = text
         case .success(let credential):
             busy = true; message = nil
@@ -224,6 +224,7 @@ struct CloudPage: View {
                 )
                 processOn = await core.cloudProcessOn()
             } catch {
+                diagNote(category: "cloud", message: "Sign in with Apple was refused by the service: \(Self.plain(error))")
                 message = Self.plain(error)
             }
         }
