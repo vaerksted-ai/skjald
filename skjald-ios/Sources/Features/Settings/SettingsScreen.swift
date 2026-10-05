@@ -4,8 +4,8 @@ import SwiftUI
 /// no backend (accounts, metering, sync, cloud model) behind them. Compile-time, so nothing of it ships while off.
 enum SettingsFlags {
     /// ON for internal testing: the Skjald Cloud row opens a page to point the app at a service with a beta key
-    /// and choose Device or Cloud (Features/Cloud/CloudPage.swift). Plans, purchases and Sign in with Apple are not
-    /// built, so this is not a release switch.
+    /// and choose Device or Cloud (Features/Cloud/CloudPage.swift). The paywall buys through StoreKit 2
+    /// (Features/Plans); Sign in with Apple is not built, so this is not a release switch.
     static let skjaldCloud = true
     /// The erasure request and the processing record (`ENABLE_PRIVACY_TOOLS`).
     static let privacyTools = true
@@ -58,6 +58,7 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = SettingsModel.shared
     @ObservedObject private var watchState = WatchState.shared
+    @ObservedObject private var plans = PlanModel.shared
     @State private var drag: CGFloat = 0
 
     var body: some View {
@@ -149,8 +150,9 @@ struct SettingsScreen: View {
 
     /// "Free · 12 meetings"; just the plan until the count is known.
     private var planLine: String {
-        guard let n = model.meetingCount else { return "Free" }
-        return "Free · \(n) \(n == 1 ? "meeting" : "meetings")"
+        let plan = plans.plan.name
+        guard let n = model.meetingCount else { return plan }
+        return "\(plan) · \(n) \(n == 1 ? "meeting" : "meetings")"
     }
 
     // MARK: Rows
@@ -314,12 +316,13 @@ extension View {
 }
 
 // MARK: Paywall
-/// Plan / Skjald Cloud paywall (behind the same flag as the web app: off). The plan and purchase card's offer state
-/// (price, the four points, Subscribe, Apple's billing note and disclosure, Restore, Team and Enterprise). UI only: there
-/// is no Cloud backend and no StoreKit client in this app, so Subscribe does nothing and says so.
+/// Plans paywall (behind the same flag as the web app). Free needs no account: everything is processed on this
+/// device. Personal Cloud and Business are monthly subscriptions bought through StoreKit 2 (`PlanModel`); a purchase
+/// needs a signed-in Skjald Cloud account. Prices are the store's own; a tier the store does not know cannot be bought.
 struct PaywallScreen: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var notice: String?
+    @EnvironmentObject private var store: TimelineStore
+    @ObservedObject private var plans = PlanModel.shared
 
     var body: some View {
         ZStack {
@@ -328,32 +331,16 @@ struct PaywallScreen: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(SettingsCopy.planCardEyebrow.uppercased())
                         .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(SettingsCopy.cardPrice(nil))
-                            .font(Theme.body(44, weight: .bold)).tracking(-1.76).foregroundStyle(Theme.foreground)
-                        Text("a month").font(Theme.body(14)).foregroundStyle(Theme.muted)
+                    Text(plans.plan.isPaid ? "You are on \(plans.plan.name)." : "You are on Free.")
+                        .font(Theme.body(22, weight: .bold)).tracking(-0.44).foregroundStyle(Theme.foreground)
+                        .padding(.top, 12)
+                    Text("Free needs no account. Recordings are transcribed and written up on this device and never leave it.")
+                        .font(Theme.body(14)).lineSpacing(3).foregroundStyle(Theme.muted).padding(.top, 6)
+                    ForEach(SkjaldTier.allCases, id: \.self) { tier in
+                        tierCard(tier).padding(.top, 18)
                     }
-                    .padding(.top, 16)
-                    VStack(alignment: .leading, spacing: 0) {
-                        SettingsRule()
-                        ForEach(Array(SettingsCopy.planCardPoints.enumerated()), id: \.offset) { index, point in
-                            if index > 0 { SettingsRule() }
-                            Text(point).font(Theme.body(15)).foregroundStyle(Theme.foreground)
-                                .padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(.top, 22)
-                    Text(SettingsCopy.cloudNotAvailableNote)
-                        .font(Theme.body(13)).lineSpacing(3.5).foregroundStyle(Theme.pink).padding(.top, 8)
-                    Button { notice = SettingsCopy.cloudNotAvailableNote } label: {
-                        Text(SettingsCopy.subscribeLabel(nil))
-                            .font(Theme.body(16, weight: .bold)).foregroundStyle(Color.white)
-                            .frame(maxWidth: .infinity).frame(height: 54)
-                            .background(Capsule().fill(Theme.sunset))
-                    }
-                    .settingsPress().padding(.top, 22)
                     Text(SettingsCopy.planBillingNote)
-                        .font(Theme.body(12.5)).lineSpacing(3.5).foregroundStyle(Theme.muted).padding(.top, 16)
+                        .font(Theme.body(12.5)).lineSpacing(3.5).foregroundStyle(Theme.muted).padding(.top, 18)
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(SettingsCopy.subscriptionDisclosure(price: nil), id: \.self) { line in
                             Text(line).font(Theme.body(12)).lineSpacing(3).foregroundStyle(Theme.dim)
@@ -365,14 +352,16 @@ struct PaywallScreen: View {
                         .font(Theme.body(13)).foregroundStyle(Theme.cyan)
                     }
                     .padding(.top, 8)
-                    HStack {
-                        Text("Restore purchases")
-                        Spacer()
-                        Text(SettingsCopy.planTeamLabel)
+                    Button { run { await plans.restore(core: $0) } } label: { Text("Restore purchases") }
+                        .disabled(plans.busy)
+                        .font(Theme.body(13)).foregroundStyle(Theme.cyan).frame(minHeight: 44)
+                    if plans.plan.isPaid {
+                        Button { Task { await plans.manage() } } label: { Text("Manage subscription") }
+                            .font(Theme.body(13)).foregroundStyle(Theme.cyan).frame(minHeight: 44)
                     }
-                    .font(Theme.body(13)).foregroundStyle(Theme.cyan).frame(minHeight: 44)
-                    if let notice {
+                    if let notice = plans.notice {
                         Text(notice).font(Theme.body(13)).foregroundStyle(Theme.foreground).padding(.top, 8)
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
                     Button { dismiss() } label: {
                         Text("Not now").font(Theme.body(13)).foregroundStyle(Theme.dim)
@@ -388,6 +377,48 @@ struct PaywallScreen: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .presentationBackground(.clear)
+        .task {
+            plans.clearNotice()
+            await plans.refresh()
+        }
+    }
+
+    /// One plan: its name, the store's price, the App Store's description, what is not built yet, and the button.
+    private func tierCard(_ tier: SkjaldTier) -> some View {
+        let button = PlanLogic.button(for: tier, plan: plans.plan, price: plans.prices[tier], busy: plans.busy)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(tier.name).font(Theme.body(18, weight: .bold)).foregroundStyle(Theme.foreground)
+            if let price = plans.prices[tier] {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(price).font(Theme.body(28, weight: .bold)).tracking(-0.8).foregroundStyle(Theme.foreground)
+                    Text("a month").font(Theme.body(13)).foregroundStyle(Theme.muted)
+                }
+                .padding(.top, 6)
+            }
+            Text(tier.blurb).font(Theme.body(14)).foregroundStyle(Theme.lede).padding(.top, 8)
+            if let caveat = tier.caveat {
+                Text(caveat).font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.pink).padding(.top, 6)
+            }
+            Button { run { await plans.subscribe(tier, core: $0) } } label: {
+                Text(button.title)
+                    .font(Theme.body(15, weight: .bold)).foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(Capsule().fill(Theme.sunset))
+                    .opacity(button.enabled ? 1 : 0.5)
+            }
+            .disabled(!button.enabled)
+            .settingsPress().padding(.top, 14)
+        }
+        .padding(18)
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
+    }
+
+    /// Runs a purchase action with the app's core.
+    private func run(_ action: @escaping (SkjaldCore) async -> Void) {
+        Task {
+            guard let core = try? await store.coreHandle() else { return }
+            await action(core)
+        }
     }
 }
 

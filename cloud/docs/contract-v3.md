@@ -31,8 +31,8 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
 
 ## Tiers and usage are counted in WORDS
 - A tier is `{id, name, wordsPerPeriod, rank}` in a `tiers` table, seeded by migration with **placeholders the
-  owner will change**: `trial` 10,000 words once per account; `starter` 100,000 words per month; `plus` 300,000;
-  `pro` 1,000,000. Product ids map to tiers by env `APPLE_PRODUCT_TIERS` (JSON `{"productId":"starter",...}`).
+  owner will change**: `trial` 10,000 words once per account; `personal` (Personal Cloud) 100,000 words per month; `business` (Business) 300,000;
+  `pro` 1,000,000. Product ids map to tiers by env `APPLE_PRODUCT_TIERS` (JSON `{"productId":"personal",...}`).
 - A period is the subscription's own billing period (monthly, from `originalPurchaseDate`, as v2 did).
 - **Words processed** = the word count of the transcript a job produced (split on whitespace; characters/2 for
   languages written without spaces: zh, ja, th, ko). Counted when a job reaches `done`; a failed or cancelled job

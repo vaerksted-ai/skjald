@@ -1,0 +1,67 @@
+{
+  "identifier": "5D2A6C41",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "da_DK",
+    "_storefront": "DNK"
+  },
+  "subscriptionGroups": [
+    {
+      "id": "22428239",
+      "localizations": [],
+      "name": "Skjald Cloud Subscriptions",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "39",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6817775823",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Cloud transcriptions and processing",
+              "displayName": "Personal Cloud",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "3002",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Personal Cloud",
+          "subscriptionGroupID": "22428239",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6819075115",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Great for individuals or small teams",
+              "displayName": "Business",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "3003",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Business",
+          "subscriptionGroupID": "22428239",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

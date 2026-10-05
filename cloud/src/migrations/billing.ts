@@ -77,4 +77,17 @@ CREATE VIEW usage_ledger AS
   SELECT id, account_id, status, audio_seconds, words, cost_usd, model, language, created_at, finished_at
   FROM jobs WHERE account_id IS NOT NULL;`,
   },
+  {
+    version: 201,
+    name: "tiers_named_after_products",
+    // The paid tiers carry the names of the App Store products they are bought through: Personal Cloud (3002) and
+    // Business (3003). The ids change with the names, so subscriptions.tier_id follows (ON UPDATE CASCADE). 'pro' is
+    // not sold and keeps its name.
+    sql: `
+ALTER TABLE subscriptions DROP CONSTRAINT subscriptions_tier_id_fkey;
+ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_tier_id_fkey
+  FOREIGN KEY (tier_id) REFERENCES tiers(id) ON UPDATE CASCADE;
+UPDATE tiers SET id = 'personal', name = 'Personal Cloud' WHERE id = 'starter';
+UPDATE tiers SET id = 'business', name = 'Business' WHERE id = 'plus';`,
+  },
 ];

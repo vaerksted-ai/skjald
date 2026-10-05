@@ -34,7 +34,7 @@ interface TxSpec { orig: string; product?: string; days?: number; token?: string
 const txStr = (o: TxSpec) => JSON.stringify({ kind: "tx", ...o });
 const parseTx = (o: TxSpec): VerifiedTransaction => ({
   originalTransactionId: o.orig,
-  productId: o.product ?? "p.starter",
+  productId: o.product ?? "p.personal",
   bundleId: o.bundle ?? "skjald.vaerksted.ai",
   environment: o.env ?? "Sandbox",
   expiresAt: new Date(Date.now() + (o.days ?? 20) * DAY),
@@ -89,7 +89,7 @@ beforeAll(async () => {
     DEV_LOGIN: "1",
     TRUST_PROXY: "true",
     INSTALL_JOBS_PER_HOUR: "1000",
-    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.starter": "starter", "p.plus": "plus", "p.pro": "pro" }),
+    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.personal": "personal", "p.business": "business", "p.pro": "pro" }),
     ESTIMATE_BITRATE_BPS: String(Math.round((bytes * 8) / 70)), // the upload-size estimate then comes to 70 s, like the real duration
     WORDS_PER_AUDIO_MINUTE: "60", // an estimate of 70 words for the 70 s file
   });
@@ -156,7 +156,7 @@ const put = (a: Acct, signedTransaction: string) => fetch(`${base}/v1/entitlemen
 const notify = (spec: NoteSpec) => fetch(`${base}/v1/apple/notifications`, { method: "POST", headers: json, body: JSON.stringify({ signedPayload: noteStr(spec) }) });
 const setTier = (id: string, words: number) => pool.query("UPDATE tiers SET words_per_period = $2 WHERE id = $1", [id, words]);
 /** Subscribes an account (through the app's PUT) to a tier's product. */
-async function subscribe(a: Acct, product = "p.starter", orig = `orig-${randomUUID()}`) {
+async function subscribe(a: Acct, product = "p.personal", orig = `orig-${randomUUID()}`) {
   const r = await put(a, txStr({ orig, product, token: a.appAccountToken }));
   expect(r.status).toBe(200);
   return orig;
@@ -181,9 +181,9 @@ describe("words", () => {
     expect(estimateWords(0.1)).toBe(1);
   });
   it("decides: fits, trial used up, quota exceeded with tier and resetsAt", () => {
-    const base = { mode: "plan" as const, tier: { id: "starter", name: "Starter", wordsPerPeriod: 100, rank: 1 }, limitWords: 100, usedWords: 0, reservedWords: 0, periodEnd: new Date("2030-01-01T00:00:00Z") };
+    const base = { mode: "plan" as const, tier: { id: "personal", name: "Personal Cloud", wordsPerPeriod: 100, rank: 1 }, limitWords: 100, usedWords: 0, reservedWords: 0, periodEnd: new Date("2030-01-01T00:00:00Z") };
     expect(decide(base, 100).ok).toBe(true);
-    expect(decide({ ...base, usedWords: 40, reservedWords: 30 }, 31)).toMatchObject({ ok: false, code: "quota_exceeded", tier: "starter", resetsAt: "2030-01-01T00:00:00.000Z" });
+    expect(decide({ ...base, usedWords: 40, reservedWords: 30 }, 31)).toMatchObject({ ok: false, code: "quota_exceeded", tier: "personal", resetsAt: "2030-01-01T00:00:00.000Z" });
     expect(decide({ ...base, usedWords: 130 }, 1)).toMatchObject({ ok: false, code: "quota_exceeded" }); // an overshoot leaves nothing
     const trial = { ...base, mode: "trial" as const, tier: null };
     expect(decide({ ...trial, usedWords: 100 }, 1)).toMatchObject({ ok: false, code: "no_plan" });
@@ -196,8 +196,8 @@ describe("migrations", () => {
     const { rows } = await pool.query("SELECT id, words_per_period, rank FROM tiers ORDER BY rank");
     expect(rows).toEqual([
       { id: "trial", words_per_period: 10000, rank: 0 },
-      { id: "starter", words_per_period: 100000, rank: 1 },
-      { id: "plus", words_per_period: 300000, rank: 2 },
+      { id: "personal", words_per_period: 100000, rank: 1 },
+      { id: "business", words_per_period: 300000, rank: 2 },
       { id: "pro", words_per_period: 1000000, rank: 3 },
     ]);
   });
@@ -272,11 +272,11 @@ describe("trial", () => {
 describe("a tier's limit", () => {
   it("counts reservations of jobs in flight, refuses with tier and resetsAt, and allows the last job by overshoot", async () => {
     const a = await newAccount();
-    await subscribe(a, "p.starter");
-    await setTier("starter", 100);
+    await subscribe(a, "p.personal");
+    await setTier("personal", 100);
     try {
       const m = await me(a);
-      expect(m.tier).toEqual({ id: "starter", name: "Starter", wordsPerPeriod: 100 });
+      expect(m.tier).toEqual({ id: "personal", name: "Personal Cloud", wordsPerPeriod: 100 });
       expect(m.subscription).toMatchObject({ status: "active", willRenew: true, source: "apple" });
       expect(m.trial).toBeNull();
       expect(m.usage.limitWords).toBe(100);
@@ -288,7 +288,7 @@ describe("a tier's limit", () => {
       const res = await upload(a.h);
       expect(res.status).toBe(402);
       const body = (await res.json()) as { code: string; tier: string; resetsAt: string };
-      expect(body).toMatchObject({ code: "quota_exceeded", tier: "starter" });
+      expect(body).toMatchObject({ code: "quota_exceeded", tier: "personal" });
       expect(body.resetsAt).toBe(m.usage.periodEnd);
       // Cancelled/failed: its reservation goes back.
       await pool.query("UPDATE jobs SET status = 'failed' WHERE id = $1", [flight]);
@@ -297,18 +297,18 @@ describe("a tier's limit", () => {
 
       // Overshoot: estimates of 2 words, real counts of 10.
       await withCfg({ WORDS_PER_AUDIO_MINUTE: 1 }, async () => {
-        await setTier("starter", 12);
+        await setTier("personal", 12);
         await runJob(a); // 10 used, 2 left, est 2 fits: ends at 20
         expect((await me(a)).usage.words).toBe(20);
         expect((await upload(a.h)).status).toBe(402);
       });
     } finally {
-      await setTier("starter", 100000);
+      await setTier("personal", 100000);
     }
   });
   it("resets at the subscription's own period, not the calendar's", async () => {
     const a = await newAccount();
-    await subscribe(a, "p.starter");
+    await subscribe(a, "p.personal");
     const sub = (await pool.query("SELECT original_purchase_date FROM subscriptions WHERE account_id = $1", [a.id])).rows[0];
     const anchor: Date = sub.original_purchase_date;
     await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at) VALUES (gen_random_uuid(), $1, 777, false, now())", [a.id]);
@@ -325,7 +325,7 @@ describe("a tier's limit", () => {
   it("the plan's words do not touch the trial's and vice versa", async () => {
     const a = await newAccount();
     await runJob(a); // trial: 10
-    await subscribe(a, "p.starter");
+    await subscribe(a, "p.personal");
     await runJob(a); // plan: 10
     const t = await pool.query("SELECT on_trial, sum(words)::int AS w FROM usage_words WHERE account_id = $1 GROUP BY on_trial ORDER BY on_trial", [a.id]);
     expect(t.rows).toEqual([{ on_trial: false, w: 10 }, { on_trial: true, w: 10 }]);
@@ -333,8 +333,8 @@ describe("a tier's limit", () => {
   });
   it("the worker re-checks with the real duration: an upload whose size under-estimated is failed, costs nothing", async () => {
     const a = await newAccount();
-    await subscribe(a, "p.starter");
-    await setTier("starter", 50);
+    await subscribe(a, "p.personal");
+    await setTier("personal", 50);
     try {
       await withCfg({ ESTIMATE_BITRATE_BPS: 1e12 }, async () => {
         const res = await upload(a.h); // estimate from the size: 1 word, admitted
@@ -346,7 +346,7 @@ describe("a tier's limit", () => {
         expect((await me(a)).usage.words).toBe(0);
       });
     } finally {
-      await setTier("starter", 100000);
+      await setTier("personal", 100000);
     }
   });
   it("a failed job costs nothing and releases its reservation", async () => {
@@ -380,12 +380,12 @@ describe("usage ledger", () => {
 describe("PUT /v1/entitlements/apple", () => {
   it("binds a transaction to the signed-in account, reading the environment from it", async () => {
     const a = await newAccount();
-    const r = await put(a, txStr({ orig: "o-env-1", product: "p.plus", env: "Production", token: a.appAccountToken }));
+    const r = await put(a, txStr({ orig: "o-env-1", product: "p.business", env: "Production", token: a.appAccountToken }));
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ tier: { id: "plus", wordsPerPeriod: 300000 }, status: "active" });
+    expect(await r.json()).toMatchObject({ tier: { id: "business", wordsPerPeriod: 300000 }, status: "active" });
     const s = (await pool.query("SELECT environment, account_id FROM subscriptions WHERE original_transaction_id = 'o-env-1'")).rows[0];
     expect(s).toEqual({ environment: "production", account_id: a.id });
-    expect((await me(a)).tier?.id).toBe("plus");
+    expect((await me(a)).tier?.id).toBe("business");
     const b = await newAccount();
     const sandbox = await put(b, txStr({ orig: "o-env-2", env: "Sandbox" }));
     expect(sandbox.status).toBe(200);
@@ -438,7 +438,7 @@ describe("POST /v1/apple/notifications", () => {
     const tx = (o: Partial<TxSpec> = {}): TxSpec => ({ orig, token: a.appAccountToken, ...o });
 
     expect((await notify({ type: "SUBSCRIBED", subtype: "INITIAL_BUY", tx: tx(), renewal: { willRenew: true } })).status).toBe(200);
-    expect(await me(a)).toMatchObject({ tier: { id: "starter" }, subscription: { status: "active", willRenew: true } });
+    expect(await me(a)).toMatchObject({ tier: { id: "personal" }, subscription: { status: "active", willRenew: true } });
 
     await notify({ type: "DID_CHANGE_RENEWAL_STATUS", subtype: "AUTO_RENEW_DISABLED", tx: tx(), renewal: { willRenew: false } });
     expect((await me(a)).subscription).toMatchObject({ status: "active", willRenew: false });
@@ -449,22 +449,22 @@ describe("POST /v1/apple/notifications", () => {
     await notify({ type: "DID_CHANGE_RENEWAL_PREF", subtype: "UPGRADE", tx: tx({ product: "p.pro" }), renewal: { willRenew: true } });
     expect((await me(a)).tier?.id).toBe("pro");
     // Downgrade: the transaction still carries the current product; only the next one changes, so the tier stays until renewal.
-    await notify({ type: "DID_CHANGE_RENEWAL_PREF", subtype: "DOWNGRADE", tx: tx({ product: "p.pro" }), renewal: { willRenew: true, next: "p.starter" } });
+    await notify({ type: "DID_CHANGE_RENEWAL_PREF", subtype: "DOWNGRADE", tx: tx({ product: "p.pro" }), renewal: { willRenew: true, next: "p.personal" } });
     expect((await me(a)).tier?.id).toBe("pro");
-    expect((await pool.query("SELECT next_product_id FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].next_product_id).toBe("p.starter");
-    await notify({ type: "DID_RENEW", tx: tx({ product: "p.starter" }), renewal: { willRenew: true } });
-    expect((await me(a)).tier?.id).toBe("starter");
+    expect((await pool.query("SELECT next_product_id FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].next_product_id).toBe("p.personal");
+    await notify({ type: "DID_RENEW", tx: tx({ product: "p.personal" }), renewal: { willRenew: true } });
+    expect((await me(a)).tier?.id).toBe("personal");
     expect((await pool.query("SELECT next_product_id FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].next_product_id).toBeNull();
 
     // A failed renewal: Apple's grace period keeps the plan, then billing retry ends it.
     await notify({ type: "DID_FAIL_TO_RENEW", subtype: "GRACE_PERIOD", tx: tx({ days: -1 }), renewal: { graceDays: 5 } });
-    expect(await me(a)).toMatchObject({ tier: { id: "starter" }, subscription: { status: "grace" } });
+    expect(await me(a)).toMatchObject({ tier: { id: "personal" }, subscription: { status: "grace" } });
     await notify({ type: "GRACE_PERIOD_EXPIRED", tx: tx({ days: -1 }) });
     expect(await me(a)).toMatchObject({ tier: null, subscription: { status: "billing_retry" } });
     expect((await me(a)).trial).not.toBeNull();
     await notify({ type: "DID_RENEW", tx: tx(), renewal: { willRenew: true } }); // the card works again
     expect(await status(a)).toBe("active");
-    expect((await me(a)).tier?.id).toBe("starter");
+    expect((await me(a)).tier?.id).toBe("personal");
     // A failed renewal without a grace period goes straight to billing retry.
     await notify({ type: "DID_FAIL_TO_RENEW", tx: tx({ days: -1 }) });
     expect(await me(a)).toMatchObject({ tier: null, subscription: { status: "billing_retry" } });
@@ -479,7 +479,7 @@ describe("POST /v1/apple/notifications", () => {
     await notify({ type: "SUBSCRIBED", tx: { orig, token: a.appAccountToken, days: 12 } });
     await notify({ type: "DID_CHANGE_RENEWAL_STATUS", subtype: "AUTO_RENEW_DISABLED", tx: { orig, token: a.appAccountToken, days: 12 }, renewal: { willRenew: false } });
     const m = await me(a);
-    expect(m.tier?.id).toBe("starter");
+    expect(m.tier?.id).toBe("personal");
     expect(new Date(m.subscription!.expiresAt).getTime()).toBeGreaterThan(Date.now() + 11 * DAY);
   });
 
@@ -488,7 +488,7 @@ describe("POST /v1/apple/notifications", () => {
       const a = await newAccount();
       const orig = `${type}-${randomUUID()}`;
       await notify({ type: "SUBSCRIBED", tx: { orig, token: a.appAccountToken, days: 25 } });
-      expect((await me(a)).tier?.id).toBe("starter");
+      expect((await me(a)).tier?.id).toBe("personal");
       await notify({ type, tx: { orig, token: a.appAccountToken, days: 25 } });
       const m = await me(a);
       expect(m.tier).toBeNull();
@@ -544,7 +544,7 @@ describe("POST /v1/apple/notifications", () => {
     const a = await newAccount();
     expect((await me(a)).tier).toBeNull();
     expect((await put(a, txStr({ orig }))).status).toBe(200);
-    expect(await me(a)).toMatchObject({ tier: { id: "starter" }, subscription: { status: "active" } });
+    expect(await me(a)).toMatchObject({ tier: { id: "personal" }, subscription: { status: "active" } });
     // From then on notifications find the account by the bound transaction, with or without a token.
     await notify({ type: "REFUND", tx: { orig } });
     expect((await me(a)).tier).toBeNull();
@@ -553,9 +553,9 @@ describe("POST /v1/apple/notifications", () => {
   it("finds the account by appAccountToken before it has registered anything", async () => {
     const a = await newAccount();
     const orig = `bytoken-${randomUUID()}`;
-    await notify({ type: "SUBSCRIBED", tx: { orig, token: a.appAccountToken, product: "p.plus" } });
+    await notify({ type: "SUBSCRIBED", tx: { orig, token: a.appAccountToken, product: "p.business" } });
     expect((await pool.query("SELECT account_id FROM subscriptions WHERE original_transaction_id = $1", [orig])).rows[0].account_id).toBe(a.id);
-    expect((await me(a)).tier?.id).toBe("plus");
+    expect((await me(a)).tier?.id).toBe("business");
     // ... and the app's later PUT of the same transaction keeps what the notifications said.
     await notify({ type: "DID_FAIL_TO_RENEW", subtype: "GRACE_PERIOD", tx: { orig, token: a.appAccountToken, days: -1 }, renewal: { graceDays: 4 } });
     expect((await put(a, txStr({ orig, token: a.appAccountToken, days: -1 }))).status).toBe(200);
