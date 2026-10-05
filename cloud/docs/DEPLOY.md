@@ -114,7 +114,7 @@ A missing required one fails the deploy with a message naming it.
 | `MIN_CLIENT_VERSIONS` | no | no | `{}` | JSON `{"ios":"0.4.2","macos":"0.4.2"}`. A client (header `X-Skjald-Client: ios/0.4.1`) below its platform's minimum gets `426 upgrade_required`. Raise it to retire a release. |
 | `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
-| `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. |
+| `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. `*`: any signed-in account (every TestFlight tester is a design partner). |
 | `HVISKE_MODEL_HOST_DIR` | no | no | `/opt/skjald/hviske` | Host folder with the model's files and `manifest.json`, mounted read-only at `/models/hviske`. |
 | `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business"}`: product 3002 is Personal Cloud, 3003 is Business. A product not listed is refused. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | the app's bundle id: the `aud` of its Apple identity token |
