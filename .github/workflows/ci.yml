@@ -130,6 +130,11 @@ jobs:
           triple="$(rustc -vV | sed -n 's/^host: //p')"
           touch "frontend/src-tauri/binaries/llama-helper-${triple}"
 
+      - name: Stage one ONNX Runtime for ort and sherpa-onnx
+        shell: bash
+        run: |
+          ./frontend/scripts/stage-desktop-onnx.sh | tail -2 | sed -e 's/^export //' -e 's/"//g' >> "$GITHUB_ENV"
+
       - name: Unit tests
         run: cargo test -p skjald --lib
 
