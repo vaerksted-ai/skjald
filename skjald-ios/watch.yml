@@ -57,7 +57,7 @@ targets:
       path: Watch/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.1.0
+        CFBundleShortVersionString: 0.5.0
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         # The phone app's bundle id.
@@ -108,7 +108,7 @@ targets:
       path: WatchComplication/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.1.0
+        CFBundleShortVersionString: 0.5.0
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
