@@ -153,6 +153,19 @@ final class ImportJobStore: ObservableObject {
         (try? await coreHandle().importTagNames()) ?? []
     }
 
+    /// The Whisper models on the device, and whether Parakeet is the registered engine (which takes
+    /// no model: see `ImportModelChoice`). Empty and false when the core cannot say.
+    func speechChoices() async -> (parakeet: Bool, options: [ImportModelOption]) {
+        guard let core = try? await coreHandle() else { return (false, []) }
+        let parakeet = core.enginesStatus().parakeetLoaded != nil
+        let models = (try? core.speechModels(provider: ImportModelChoice.whisperProvider)) ?? []
+        let options = models.compactMap { record -> ImportModelOption? in
+            guard case .available = record.state else { return nil }
+            return ImportModelOption(name: record.name, sizeMB: Int(record.sizeMb))
+        }
+        return (parakeet, options)
+    }
+
     func discardInboxFile(_ path: String) {
         Task { if let core = try? await coreHandle() { core.importDiscardInboxFile(path: path) } }
     }
