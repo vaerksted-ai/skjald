@@ -2,8 +2,7 @@
 
 Optional transcription and outcome service for the Skjald app (ADR-S1 in Maskin's
 "Skjald - Architecture & Decisions"). Local processing stays the default; the app uses this only
-when the person has the cloud plan and picks Cloud for a meeting. **This is not the archived
-`backend/`.** It shares no code with it.
+when the person has the cloud plan and picks Cloud for a meeting. 
 
 Hono + Zod OpenAPI, Postgres job table, ffmpeg, OpenRouter (speech-to-text, then a chat model for the outcome).
 

@@ -59,6 +59,8 @@ services:
       # Apple's public root certificates for StoreKit verification (see DEPLOY.md). Read-only.
       # Without them PUT /v1/entitlements/apple answers 503; nothing else is affected.
       - ${APPLE_ROOT_CERTS_HOST_DIR:-/opt/skjald/apple-roots}:/certs/apple:ro
+      # The Danish model for design partners (DEPLOY.md "The Danish model for design partners"). Empty folder: the routes answer 503 (no manifest); an empty allow list refuses everyone (403).
+      - ${HVISKE_MODEL_HOST_DIR:-/opt/skjald/hviske}:/models/hviske:ro
     # `docker stop` sends SIGTERM; the service then answers /ready 503, stops taking uploads and gives
     # the job in flight SHUTDOWN_GRACE_SECONDS to finish before putting it back in the queue.
     # This must be longer than SHUTDOWN_GRACE_SECONDS plus a few seconds, or Docker SIGKILLs the drain.
@@ -87,6 +89,9 @@ services:
       DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
       DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
       DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-7200}
+      # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
+      HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
+      HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}
       # Push (optional, needs the paid Apple developer program): see DEPLOY.md "What the owner must set up for push".
       APNS_KEY_P8: ${APNS_KEY_P8:-}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
