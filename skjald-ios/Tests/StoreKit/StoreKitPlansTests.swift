@@ -33,8 +33,8 @@ final class StoreKitPlansTests: XCTestCase {
     func testBothTiersAreOnSaleWithAPrice() async {
         let offers = await StoreKitService.offers()
         XCTAssertEqual(Set(offers.keys), [.personal, .business])
-        XCTAssertTrue(offers[.personal]?.displayPrice.contains("39") == true, "Personal: \(String(describing: offers[.personal]))")
-        XCTAssertTrue(offers[.business]?.displayPrice.contains("99") == true, "Business: \(String(describing: offers[.business]))")
+        XCTAssertTrue(offers[.personal]?.displayPrice.contains("49") == true, "Personal: \(String(describing: offers[.personal]))")
+        XCTAssertTrue(offers[.business]?.displayPrice.contains("119") == true, "Business: \(String(describing: offers[.business]))")
     }
 
     func testNothingBoughtIsFree() async {

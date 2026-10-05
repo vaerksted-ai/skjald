@@ -64,12 +64,12 @@ check(!PlanLogic.isEntitlementConflict(nil), "nil")
 let free = PlanState.free
 let onPersonal = PlanLogic.plan(from: [cloud], timeZone: utc)
 let onBusiness = PlanLogic.plan(from: [business], timeZone: utc)
-check(PlanLogic.button(for: .personal, plan: free, price: "39,00 kr.", busy: false) == PlanLogic.TierButton(title: "Subscribe \u{B7} 39,00 kr. a month", enabled: true), "subscribe shows the store's price")
-check(!PlanLogic.button(for: .personal, plan: free, price: "39,00 kr.", busy: true).enabled, "busy blocks it")
+check(PlanLogic.button(for: .personal, plan: free, price: "49,00 kr.", busy: false) == PlanLogic.TierButton(title: "Subscribe \u{B7} 49,00 kr. a month", enabled: true), "subscribe shows the store's price")
+check(!PlanLogic.button(for: .personal, plan: free, price: "49,00 kr.", busy: true).enabled, "busy blocks it")
 check(PlanLogic.button(for: .business, plan: free, price: nil, busy: false) == PlanLogic.TierButton(title: "Not available yet", enabled: false), "no price, nothing to buy")
-check(PlanLogic.button(for: .personal, plan: onPersonal, price: "39,00 kr.", busy: false) == PlanLogic.TierButton(title: "Your plan", enabled: false), "the plan you have")
+check(PlanLogic.button(for: .personal, plan: onPersonal, price: "49,00 kr.", busy: false) == PlanLogic.TierButton(title: "Your plan", enabled: false), "the plan you have")
 check(PlanLogic.button(for: .business, plan: onPersonal, price: "99,00 kr.", busy: false).enabled, "Business can be bought on top of Personal")
-check(PlanLogic.button(for: .personal, plan: onBusiness, price: "39,00 kr.", busy: false) == PlanLogic.TierButton(title: "Included in Business", enabled: false), "Business includes Personal")
+check(PlanLogic.button(for: .personal, plan: onBusiness, price: "49,00 kr.", busy: false) == PlanLogic.TierButton(title: "Included in Business", enabled: false), "Business includes Personal")
 
 // What the paywall says
 check(PlanLogic.notice(for: .started) == nil, "worked: the card changes")

@@ -625,7 +625,7 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
   placeholders in `components/settings/plan.ts`.
 - **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
-  configuration (LOCAL MODIFICATION 9) supplies a 39 DKK monthly product, and Xcode's Debug >
+  configuration (LOCAL MODIFICATION 9) supplies a 49 DKK monthly product, and Xcode's Debug >
   StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
   use a Sandbox Apple Account (App Store Connect > Users and Access > Sandbox).
 - **Personal Team**: the local `.storekit` route needs no App Store Connect. What we do not
