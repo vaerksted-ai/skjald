@@ -14,6 +14,8 @@ struct SkjaldApp: App {
         SystemBackgroundRefresh.register()
         // The background upload to Skjald Cloud and the poll for a finished job.
         CloudUploadWiring.install()
+        // Model downloads by the system's background transfer service: they go on with the phone locked.
+        ModelDownloadWiring.install()
         // The memory trail in the diagnostics log (a kill for passing the limit otherwise leaves nothing).
         MemoryWatch.start()
         // The APNs token for "Your meeting is ready" pushes, given to the core at sign-in.

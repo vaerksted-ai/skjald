@@ -459,6 +459,12 @@ impl ModelManager {
             fs::create_dir_all(&self.models_dir).await?;
         }
 
+        // On iOS the system's background transfer service does the download, so it goes on with the phone locked.
+        // It cannot continue a file this client started, so a partial one is removed.
+        if let Some(native) = crate::native_download::downloader() {
+            return self.download_natively(&native, model_name, &model_def, &file_path, progress_callback).await;
+        }
+
         // Check for existing partial download to resume
         let existing_size: u64 = if file_path.exists() {
             fs::metadata(&file_path)
@@ -778,6 +784,99 @@ impl ModelManager {
         Ok(())
     }
 
+    /// The download through the host's background transfer service (`native_download`): same statuses, progress and
+    /// validation as the loop above.
+    async fn download_natively(
+        &self,
+        native: &std::sync::Arc<dyn crate::native_download::FileDownloader>,
+        model_name: &str,
+        model_def: &crate::llm::builtin_models::ModelDef,
+        file_path: &PathBuf,
+        progress_callback: Option<Box<dyn Fn(DownloadProgress) + Send>>,
+    ) -> Result<()> {
+        use crate::native_download::NativeError;
+        let _ = fs::remove_file(file_path).await;
+        let total = model_def.size_mb as u64 * 1024 * 1024;
+        let mut downloaded = 0u64;
+        let started = std::time::Instant::now();
+        crate::diag::note("download", &format!("{model_name}: handed to the background transfer service, {} MB", model_def.size_mb));
+        let url = crate::mirror::rewrite(&model_def.download_url);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<u64>();
+        let flag = self.cancel_download_flag.clone();
+        let name = model_name.to_string();
+        let transfer = crate::native_download::run(
+            native,
+            &url,
+            file_path,
+            total,
+            move || flag.try_read().map(|g| g.as_deref() == Some(name.as_str())).unwrap_or(false),
+            move |n| {
+                let _ = tx.send(n);
+            },
+        );
+        tokio::pin!(transfer);
+        let outcome = loop {
+            tokio::select! {
+                result = &mut transfer => break result,
+                Some(n) = rx.recv() => {
+                    downloaded += n;
+                    let percent = ((downloaded as f64 / total as f64) * 100.0).min(99.0) as u8;
+                    {
+                        let mut models = self.available_models.write().await;
+                        if let Some(info) = models.get_mut(model_name) {
+                            info.status = ModelStatus::Downloading { progress: percent };
+                        }
+                    }
+                    if let Some(ref callback) = progress_callback {
+                        let speed = downloaded as f64 / (1024.0 * 1024.0) / started.elapsed().as_secs_f64().max(0.001);
+                        callback(DownloadProgress::new(downloaded.min(total), total, speed));
+                    }
+                }
+            }
+        };
+        let finish = |status: ModelStatus| async {
+            let mut models = self.available_models.write().await;
+            if let Some(info) = models.get_mut(model_name) {
+                info.status = status;
+            }
+            drop(models);
+            self.active_downloads.write().await.remove(model_name);
+        };
+        match outcome {
+            Err(NativeError::Cancelled) => {
+                finish(ModelStatus::NotDownloaded).await;
+                crate::diag::note("download", &format!("{model_name}: cancelled"));
+                Err(anyhow!("CANCELLED: Download cancelled by user"))
+            }
+            Err(NativeError::Failed(e)) => {
+                crate::diag::note("download", &format!("{model_name}: the transfer failed: {e}"));
+                finish(ModelStatus::Error(format!("Download failed: {e}"))).await;
+                Err(anyhow!("Download failed: {e}"))
+            }
+            Ok(()) => {
+                if let Some(ref callback) = progress_callback {
+                    callback(DownloadProgress::new(total, total, 0.0));
+                }
+                if let Err(e) = self.validate_gguf_file(file_path).await {
+                    let _ = fs::remove_file(file_path).await;
+                    crate::diag::note("download", &format!("{model_name}: the file did not validate: {e}"));
+                    finish(ModelStatus::Error(format!("Validation failed: {e}"))).await;
+                    return Err(anyhow!("File validation failed: {e}"));
+                }
+                crate::diag::note("download", &format!("{model_name}: downloaded and valid"));
+                {
+                    let mut models = self.available_models.write().await;
+                    if let Some(info) = models.get_mut(model_name) {
+                        info.status = ModelStatus::Available;
+                        info.path = file_path.clone();
+                    }
+                }
+                self.active_downloads.write().await.remove(model_name);
+                Ok(())
+            }
+        }
+    }
+
     /// Validate that a file is a valid GGUF model
     async fn validate_gguf_file(&self, path: &PathBuf) -> Result<()> {
         let mut file = fs::File::open(path).await?;
@@ -856,5 +955,51 @@ impl ModelManager {
     /// Get models directory path
     pub fn get_models_directory(&self) -> PathBuf {
         self.models_dir.clone()
+    }
+}
+
+#[cfg(test)]
+mod native_download_tests {
+    use super::*;
+    use crate::native_download::{set_downloader, FileDownloader};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    /// Stands in for the host's background transfer service: writes a small GGUF file where it was asked to.
+    struct WritesFile {
+        got: AtomicU64,
+        valid: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl FileDownloader for WritesFile {
+        async fn download(&self, _key: String, url: String, dest: String, _expected: u64) -> Result<(), String> {
+            assert!(url.contains("gemma-3-1b"), "{url}");
+            let body = if self.valid { b"GGUF-model-bytes".to_vec() } else { b"nope".to_vec() };
+            self.got.store(body.len() as u64, Ordering::SeqCst);
+            std::fs::write(&dest, body).map_err(|e| e.to_string())
+        }
+        fn received(&self, _key: String) -> u64 {
+            self.got.load(Ordering::SeqCst)
+        }
+        fn cancel(&self, _key: String) {}
+    }
+
+    #[tokio::test]
+    async fn a_model_downloaded_by_the_host_is_validated_and_marked_available() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ModelManager::new_with_models_dir(Some(dir.path().to_path_buf())).unwrap();
+        manager.init().await.unwrap();
+        set_downloader(Some(Arc::new(WritesFile { got: AtomicU64::new(0), valid: true })));
+        let result = manager.download_model("gemma3:1b", None).await;
+        let bad = {
+            set_downloader(Some(Arc::new(WritesFile { got: AtomicU64::new(0), valid: false })));
+            let _ = std::fs::remove_file(dir.path().join("gemma-3-1b-it-Q8_0.gguf"));
+            manager.download_model("gemma3:1b", None).await
+        };
+        set_downloader(None);
+        result.unwrap();
+        assert!(bad.is_err(), "a file that is not a GGUF must be refused");
+        assert!(!dir.path().join("gemma-3-1b-it-Q8_0.gguf").exists(), "and removed");
     }
 }

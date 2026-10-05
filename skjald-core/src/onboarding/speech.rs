@@ -402,11 +402,22 @@ async fn download_file(
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent).await.map_err(|e| anyhow!("Failed to create models directory: {e}"))?;
     }
-    let part = part_path(dest);
-    let existing = fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
-
     // A release can fetch from our own storage instead of upstream (`crate::mirror`).
     let url = crate::mirror::rewrite(url);
+
+    // On iOS the system's background transfer service does the download, so it goes on with the phone locked.
+    if let Some(native) = crate::native_download::downloader() {
+        let _ = fs::remove_file(part_path(dest)).await;
+        let _ = fs::remove_file(dest).await;
+        return match crate::native_download::run(&native, &url, dest, 0, || cancel.is_cancelled(), &mut on_bytes).await {
+            Ok(()) => Ok(()),
+            Err(crate::native_download::NativeError::Cancelled) => Err(Cancelled.into()),
+            Err(crate::native_download::NativeError::Failed(e)) => Err(anyhow!("{e}")),
+        };
+    }
+
+    let part = part_path(dest);
+    let existing = fs::metadata(&part).await.map(|m| m.len()).unwrap_or(0);
     let mut request = client.get(&url);
     if existing > 0 {
         request = request.header("Range", format!("bytes={existing}-"));
