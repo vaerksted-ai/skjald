@@ -47,11 +47,13 @@ struct TranscriptTab: View {
                         TranscriptLine(
                             line: line,
                             highlighted: active || line.id == model.focusLine,
+                            quoted: model.quotes.contains { $0.text == line.text && $0.startSeconds == (line.t ?? 0) },
                             onTap: { if let t = line.t { audio.playFrom(t) } },
                             onEdit: {
                                 audio.pause()
                                 model.editing = SessionEditTarget(line)
-                            }
+                            },
+                            onQuote: { Task { await model.saveQuote(line, end: next) } }
                         )
                         .id(line.id)
                     }
@@ -122,8 +124,11 @@ private extension String {
 private struct TranscriptLine: View {
     let line: SessionLine
     let highlighted: Bool
+    /// This line is already saved as a quote.
+    let quoted: Bool
     let onTap: () -> Void
     let onEdit: () -> Void
+    let onQuote: () -> Void
 
     var body: some View {
         let marker = SessionLogic.lineMarker(line)
@@ -154,6 +159,17 @@ private struct TranscriptLine: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(named: SessionLogic.lineAction(line), onEdit)
+
+                Button(action: onQuote) {
+                    Image(systemName: "quote.opening")
+                        .font(.system(size: 13))
+                        .foregroundStyle(quoted ? Theme.cyan : Theme.dim)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(quoted)
+                .accessibilityLabel(quoted ? "Saved as a quote" : "Save as a quote")
 
                 Button(action: onEdit) {
                     Text(SessionLogic.lineAction(line).uppercased())

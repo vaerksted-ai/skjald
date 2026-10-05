@@ -303,3 +303,16 @@ pub struct MicrosoftCalendarConnection {
     pub scope: String,
     pub connected_at: chrono::DateTime<chrono::Utc>,
 }
+
+/// A saved quote. See `migrations/20261003000000_add_quotes.sql`.
+#[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
+pub struct Quote {
+    pub id: String,
+    pub meeting_id: String,
+    pub line_id: Option<String>,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub speaker_name: Option<String>,
+    pub text: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

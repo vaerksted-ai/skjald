@@ -108,8 +108,20 @@ do {
     check((try await core.listTags()).map(\.name).contains("Finance"), "tag list")
     _ = try await core.setMeetingTag(meetingId: "s1", tag: nil)
 
+    // MARK: Quotes
+    let later = try await core.quoteSave(meetingId: "s1", lineId: "l2", startSeconds: 130, endSeconds: 132, speakerName: "Speaker 2", text: "Sounds good.")
+    let earlier = try await core.quoteSave(meetingId: "s1", lineId: "l0", startSeconds: 0, endSeconds: 5, speakerName: nil, text: "  Welcome everyone, let us start.  ")
+    let saved = try await core.quoteList(meetingId: "s1")
+    check(saved.map(\.id) == [earlier.id, later.id], "quotes come back in the order they were said")
+    check(saved.first?.text == "Welcome everyone, let us start." && saved.first?.speakerName == nil, "a quote keeps trimmed text and no speaker")
+    do { _ = try await core.quoteSave(meetingId: "s1", lineId: nil, startSeconds: 9, endSeconds: 3, speakerName: nil, text: "x"); check(false, "a backwards quote is refused") } catch { check(true, "a backwards quote is refused") }
+    check(try await core.quoteDelete(id: later.id), "a quote can be removed")
+    check(try await core.quoteDelete(id: later.id) == false, "removing it twice finds nothing")
+    check((try await core.quoteList(meetingId: "s1")).count == 1, "one quote left")
+
     // MARK: Delete
     try await core.deleteMeeting(meetingId: "s1")
+    check((try await core.quoteList(meetingId: "s1")).isEmpty, "deleting a session deletes its quotes")
     do { _ = try await core.session(meetingId: "s1"); check(false, "a deleted session is gone") } catch { check(true, "a deleted session is gone") }
     do { try await core.deleteMeeting(meetingId: "s1"); check(false, "deleting twice fails") } catch { check(true, "deleting twice fails") }
 } catch {
