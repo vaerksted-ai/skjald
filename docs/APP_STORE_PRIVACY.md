@@ -116,10 +116,10 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 ## Decisions for the first submission
 
 - **Label A** (analytics kept, opt-in, off by default): submit "Data Linked to You" as in the tables above.
-- **No Apple Watch app in v1.** `SKJALD_EMBED_WATCH` in `gen/apple/project.yml` is `NO`, so the watch
-  app and its complication are not in the iOS archive, whatever the HealthKit status: HealthKit is
-  gone, but wrist-down recording must pass a real-watch test first. Switch it back on with `YES`, then
-  `xcodegen generate`. The watch targets and their manifests stay in the repo.
+- **The Apple Watch app is in the TestFlight builds** (`SKJALD_EMBED_WATCH` is `YES` in `skjald-ios/watch.yml`). It has
+  no HealthKit, and uses the microphone with the `audio` background mode. It records on the wrist and sends the
+  audio to the iPhone, which processes it. Wrist-down recording is still to be proven on a real watch: if it
+  fails, set the switch back to `NO` before a public App Store submission and run `xcodegen generate`.
 
 ## Before you press Submit
 
