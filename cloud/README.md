@@ -108,7 +108,7 @@ A person signs in with Apple or with an emailed code and gets an opaque 32-byte 
 
 | Env | Default | |
 |---|---|---|
-| `APPLE_BUNDLE_ID` | `skjald.vaerksted.ai` | the `aud` an Apple identity token must carry (native app: the bundle id) |
+| `APPLE_BUNDLE_ID` | `skjald.vaerksted.ai.native` | the `aud` an Apple identity token must carry: the native app's bundle id |
 | `RESEND_API_KEY` | unset | Resend API key. Unset: no mail is sent (with `DEV_LOGIN=1` the code is printed to the log instead) |
 | `MAIL_FROM` | `Skjald <login@example.com>` | sender; its domain must be verified in Resend |
 | `DEV_LOGIN` | `0` | `1` enables `POST /v1/auth/dev`; ignored (404) when `NODE_ENV=production` |
@@ -131,7 +131,7 @@ curl -s localhost:8787/v1/jobs/00000000-0000-4000-8000-000000000000 -H "Authoriz
 Without `DEV_LOGIN`, the email flow works locally too: `DEV_LOGIN=1` with no `RESEND_API_KEY` prints the code to the service log (`dev_login_code`).
 
 **Production set-up the owner must do.**
-1. Apple Developer: the App ID `skjald.vaerksted.ai` needs the **Sign in with Apple** capability (Identifiers > App IDs), and the iOS entitlement `com.apple.developer.applesignin` in the app. A native app needs no Services ID or key; the identity token's `aud` is the bundle id. (A Services ID plus a client secret is needed only for sign-in on the web or for revoking tokens on account deletion.)
+1. Apple Developer: the App ID `skjald.vaerksted.ai.native` (the native app) needs the **Sign in with Apple** and **Push Notifications** capabilities (Identifiers > App IDs), and the iOS entitlement `com.apple.developer.applesignin` in the app. A native app needs no Services ID or key; the identity token's `aud` is the bundle id. (A Services ID plus a client secret is needed only for sign-in on the web or for revoking tokens on account deletion.)
 2. Resend: create an account, add and verify the sending domain (the DNS records Resend shows: SPF, DKIM, optionally DMARC), create an API key with sending access, set `RESEND_API_KEY` and `MAIL_FROM` (an address on that domain).
 3. Set `NODE_ENV=production`, leave `DEV_LOGIN` unset, set `IP_HASH_SALT` to a random value, `TRUST_PROXY=true` behind the proxy.
 
@@ -157,7 +157,7 @@ Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An a
 Everything above is tested with a fake `AppleVerifier`; **the real `SignedDataVerifier` path (transactions and notifications) has never run against Apple-signed data.** To do it:
 
 1. App Store Connect: create the subscription group and the products (one per tier you sell), and a Sandbox Apple Account (Users and Access > Sandbox). Set `APPLE_PRODUCT_TIERS` to `{"3002":"personal","3003":"business"}` (Personal Cloud and Business: the product ids in App Store Connect, equal to the native app's `SkjaldTier.productID`).
-2. Download Apple's root certificates (Apple Root CA G3 and the others, https://www.apple.com/certificateauthority/) as `.cer` into a directory; set `APPLE_ROOT_CERTS_DIR`, `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, `APPLE_ALLOW_SANDBOX=true` (and `APPLE_APP_ID` for production). Run the service where Apple and the phone can reach it over HTTPS (a tunnel is fine for sandbox).
+2. Download Apple's root certificates (Apple Root CA G3 and the others, https://www.apple.com/certificateauthority/) as `.cer` into a directory; set `APPLE_ROOT_CERTS_DIR`, `APPLE_BUNDLE_ID=skjald.vaerksted.ai.native`, `APPLE_ALLOW_SANDBOX=true` (and `APPLE_APP_ID` for production). Run the service where Apple and the phone can reach it over HTTPS (a tunnel is fine for sandbox).
 3. App Store Connect > the app > App Information > App Store Server Notifications: set the **Sandbox Server URL** (and later the Production one) to `https://<host>/v1/apple/notifications`, version 2.
 4. Build the app with a paid team and `NEXT_PUBLIC_SKJALD_CLOUD=1`, sign in (Settings > Developer > Sandbox Apple Account on the phone), and buy: the app must pass `appAccountToken` = the account's `appAccountToken` (from `GET /v1/me`). Expect `PUT /v1/entitlements/apple` to answer `200` with the tier, `GET /v1/me` to show it, and a `SUBSCRIBED` row in `apple_notifications` (`select type, subtype, received_at from apple_notifications order by received_at`). The sandbox renews every few minutes (up to 6 times): expect `DID_RENEW` rows, then `EXPIRED`. Cancel in Settings > Subscriptions to see `DID_CHANGE_RENEWAL_STATUS`.
 5. To send a test notification without buying: App Store Connect > Users and Access > Integrations > In-App Purchase (or the App Store Server API) > "Request a Test Notification" (`POST https://api.storekit-sandbox.itunes.apple.com/inApps/v1/notifications/test` with an App Store Connect API JWT); Apple posts a `TEST` notification to the sandbox URL. Expect `200` and a `TEST` row. `GET /inApps/v1/notifications/history` shows what Apple sent and whether the server answered 200.
