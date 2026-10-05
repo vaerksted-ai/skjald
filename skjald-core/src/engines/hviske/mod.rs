@@ -22,6 +22,11 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "hviske")]
 mod model;
 
+/// The inference itself, for a host that wants the model without [`HviskeEngine`] (the desktop app keeps its own load
+/// lock and idle unload around it).
+#[cfg(feature = "hviske")]
+pub use model::HviskeModel;
+
 #[cfg(feature = "hviske")]
 pub use engine::HviskeEngine;
 
@@ -105,7 +110,7 @@ mod engine {
 
         fn load_model(dir: &Path, name: &str) -> Result<HviskeModel> {
             let started = std::time::Instant::now();
-            let model = HviskeModel::load(dir).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
+            let model = HviskeModel::load_low_memory(dir).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
             log::info!("hviske: loaded {name} in {:.1}s", started.elapsed().as_secs_f32());
             Ok(model)
         }

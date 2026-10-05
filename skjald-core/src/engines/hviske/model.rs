@@ -235,23 +235,34 @@ pub struct HviskeModel {
 }
 
 impl HviskeModel {
+    /// Loads the model with ONNX Runtime's defaults (the desktop app, where speed matters and memory does not).
     pub fn load(dir: &Path) -> Result<Self> {
+        Self::load_with(dir, false)
+    }
+
+    /// For a phone: no ONNX Runtime memory arena and no planned-memory pattern. The arena keeps what it grew to for as long
+    /// as the process lives, so dropping the model would not give its memory back, and an iPhone is killed for passing 2 GB
+    /// while the on-device outcome model needs a gigabyte of it.
+    pub fn load_low_memory(dir: &Path) -> Result<Self> {
+        Self::load_with(dir, true)
+    }
+
+    fn load_with(dir: &Path, low_memory: bool) -> Result<Self> {
         let missing = missing_files(dir);
         if !missing.is_empty() {
             bail!("hviske model files missing in {}: {}", dir.display(), missing.join(", "));
         }
 
         let session = |file: &str| -> Result<Session> {
-            Ok(Session::builder()?
+            let mut builder = Session::builder()?
                 .with_optimization_level(GraphOptimizationLevel::Level3)?
                 // The graphs are small: more threads lose to the overhead (per the model card).
                 .with_intra_threads(2)?
-                // No memory arena and no planned-memory pattern. ONNX Runtime's arena keeps what it grew to for as
-                // long as the process lives, so dropping the model would not give the memory back, and an iPhone is
-                // killed for passing 2 GB while the on-device outcome model needs a gigabyte of it.
-                .with_memory_pattern(false)?
-                .with_execution_providers([CPUExecutionProvider::default().with_arena_allocator(false).build()])?
-                .commit_from_file(dir.join(file))?)
+                .with_execution_providers([CPUExecutionProvider::default().with_arena_allocator(!low_memory).build()])?;
+            if low_memory {
+                builder = builder.with_memory_pattern(false)?;
+            }
+            Ok(builder.commit_from_file(dir.join(file))?)
         };
         let encoder = session("encoder.onnx").context("load hviske encoder")?;
         let decoder = session("decoder.int8.onnx").context("load hviske decoder")?;
