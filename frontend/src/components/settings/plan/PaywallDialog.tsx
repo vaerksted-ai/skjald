@@ -46,7 +46,7 @@ const LINK = 'min-h-11 text-[13px] text-cyan focus-visible:outline-none focus-vi
  * never what this card hopes.
  *
  * Through the App Store the price is the store's own string and Subscribe waits for it; the
- * "39 kr" shown meanwhile is the prototype's fallback and is never charged. Apple's
+ * "49 kr" shown meanwhile is the prototype's fallback and is never charged. Apple's
  * subscription disclosure and the Terms / Privacy links stay under the card's copy
  * (LEGAL COPY PENDING SIGN-OFF, see plan.ts).
  */

@@ -62,8 +62,8 @@ describe('what the paywall says for a card payment', () => {
   });
 
   test('the disclosure names the price, the VAT, Stripe and where to cancel, and never mentions Apple', () => {
-    const text = cardDisclosure('39 kr').join(' ');
-    expect(text).toContain('39 kr a month');
+    const text = cardDisclosure('49 kr').join(' ');
+    expect(text).toContain('49 kr a month');
     expect(text).toMatch(/25% Danish VAT/);
     expect(text).toMatch(/Stripe/);
     expect(text).toMatch(/Manage billing/);

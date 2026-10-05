@@ -59,7 +59,7 @@ export const cardPlanService: PlanService = {
 
   getPlan: currentPlan,
 
-  // The price is the service's own (39 kr, VAT included): `priceLabel` quotes it.
+  // The price is the service's own (49 kr, VAT included): `priceLabel` quotes it.
   getOffer: async () => null,
 
   startCloud: async () => {

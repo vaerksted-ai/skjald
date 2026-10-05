@@ -108,7 +108,7 @@ describe('formatting', () => {
 
   test('kr uses the Danish decimal comma', () => {
     expect(formatKr(0.5)).toBe('0,50 kr');
-    expect(formatKr(39)).toBe('39 kr');
+    expect(formatKr(49)).toBe('49 kr');
     expect(formatKr(0)).toBe('0 kr');
     expect(formatKr(1.2)).toBe('1,20 kr');
   });
@@ -180,7 +180,7 @@ describe('the limit row', () => {
 
 describe('plan copy', () => {
   test('the renewal line', () => {
-    expect(renewalLine('2026-08-01', true, '39 kr')).toBe('39 kr a month · renews 1 August');
+    expect(renewalLine('2026-08-01', true, '49 kr')).toBe('49 kr a month · renews 1 August');
   });
 
   test('the offer is one price, five points, and says what stays free', () => {
@@ -227,16 +227,16 @@ describe("the price is the store's on the App Store and the prototype's elsewher
     expect(priceLabel('app-store', null)).toBeNull();
   });
 
-  test('the stand-in quotes 39 kr whatever an offer says', () => {
-    expect(priceLabel('local', null)).toBe('39 kr');
-    expect(priceLabel('local', { displayPrice: '$4.99' })).toBe('39 kr');
+  test('the stand-in quotes 49 kr whatever an offer says', () => {
+    expect(priceLabel('local', null)).toBe('49 kr');
+    expect(priceLabel('local', { displayPrice: '$4.99' })).toBe('49 kr');
   });
 
   test("the store's price reaches every line that quotes one", () => {
-    const price = '39,00 kr.';
-    expect(pricePerMonth(price)).toBe('39,00 kr. a month');
-    expect(renewalLine('2026-08-01', true, price)).toBe('39,00 kr. a month · renews 1 August');
-    expect(subscriptionDisclosure(price)[0]).toContain('39,00 kr. a month');
+    const price = '49,00 kr.';
+    expect(pricePerMonth(price)).toBe('49,00 kr. a month');
+    expect(renewalLine('2026-08-01', true, price)).toBe('49,00 kr. a month · renews 1 August');
+    expect(subscriptionDisclosure(price)[0]).toContain('49,00 kr. a month');
   });
 
   test('no price is never replaced by a made-up one', () => {
@@ -248,13 +248,13 @@ describe("the price is the store's on the App Store and the prototype's elsewher
 
 describe('a cancelled plan', () => {
   test('says when it ends, and no price', () => {
-    expect(renewalLine('2026-08-01', false, '39 kr')).toBe('Cancelled · ends 1 August');
-    expect(renewalLine(null, false, '39 kr')).toBe('Cancelled · does not renew');
+    expect(renewalLine('2026-08-01', false, '49 kr')).toBe('Cancelled · ends 1 August');
+    expect(renewalLine(null, false, '49 kr')).toBe('Cancelled · does not renew');
   });
 });
 
 describe("Apple's subscription disclosure", () => {
-  const text = subscriptionDisclosure('39 kr').join(' ');
+  const text = subscriptionDisclosure('49 kr').join(' ');
 
   test('says what it is, when the Apple ID is charged, how it renews and where to cancel', () => {
     expect(text).toContain('auto-renewing monthly subscription');
@@ -321,14 +321,14 @@ describe('the plan and purchase card', () => {
     );
   });
 
-  test('the price is the store\'s, with 39 kr only as a fallback', () => {
-    expect(cardPrice('39,00 kr.')).toBe('39,00 kr.');
-    expect(cardPrice(null)).toBe('39 kr');
-    expect(subscribeLabel(null)).toBe('Subscribe · 39 kr a month');
+  test('the price is the store\'s, with 49 kr only as a fallback', () => {
+    expect(cardPrice('49,00 kr.')).toBe('49,00 kr.');
+    expect(cardPrice(null)).toBe('49 kr');
+    expect(subscribeLabel(null)).toBe('Subscribe · 49 kr a month');
   });
 
   test('active headline', () => {
-    expect(activeHeadline('2026-11-01', true, null)).toBe('Renews 1 November for 39 kr.');
+    expect(activeHeadline('2026-11-01', true, null)).toBe('Renews 1 November for 49 kr.');
     expect(activeHeadline('2026-11-01', false, null)).toBe('Ends 1 November.');
   });
 

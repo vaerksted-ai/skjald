@@ -31,7 +31,7 @@ export type BillingKind = 'app-store' | 'card' | 'local';
 
 /** What the store sells the plan for. The price is the store's, in its own words and currency. */
 export interface CloudOffer {
-  /** The store's localized price for one month ("39,00 kr."). */
+  /** The store's localized price for one month ("49,00 kr."). */
   displayPrice: string;
 }
 
