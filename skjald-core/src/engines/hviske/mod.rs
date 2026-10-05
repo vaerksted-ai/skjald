@@ -105,8 +105,12 @@ mod engine {
 
         fn load_model(dir: &Path, name: &str) -> Result<HviskeModel> {
             let started = std::time::Instant::now();
-            let model = HviskeModel::load(dir).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
+            let model = HviskeModel::load(dir).map_err(|e| {
+                crate::diag::note("engine", &format!("hviske {name} failed to load: {e:#}"));
+                anyhow!("Failed to load hviske model {name}: {e:#}")
+            })?;
             log::info!("hviske: loaded {name} in {:.1}s", started.elapsed().as_secs_f32());
+            crate::diag::note("engine", &format!("hviske {name} loaded in {:.1} s", started.elapsed().as_secs_f32()));
             Ok(model)
         }
 
@@ -125,6 +129,7 @@ mod engine {
             let freed = self.model.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
             if freed {
                 log::info!("hviske: freed {}", self.name);
+                crate::diag::note("engine", &format!("hviske {} freed", self.name));
             }
             freed
         }

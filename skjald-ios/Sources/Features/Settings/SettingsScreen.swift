@@ -29,6 +29,7 @@ enum SettingsHookError: Error { case notWired }
 enum SettingsPageKey: String {
     case general, calendar, notifications, destinations, cloud, privacy, models
     case language, processOn, erase, record
+    case speakers, diagnostics
     case appleWatch
 
     var title: String {
@@ -44,6 +45,8 @@ enum SettingsPageKey: String {
         case .processOn: return "Process on"
         case .erase: return "Remove a person"
         case .record: return "Processing record"
+        case .speakers: return "Speakers"
+        case .diagnostics: return "Diagnostics"
         case .appleWatch: return "Apple Watch"
         }
     }
@@ -172,7 +175,11 @@ struct SettingsScreen: View {
         var connections = [RowDef(key: .destinations, title: "Send to")]
         if SettingsFlags.skjaldCloud { connections.append(RowDef(key: .cloud, title: "Skjald Cloud")) }
         out.append(SectionDef(title: SettingsCopy.sectionConnections, rows: connections))
-        out.append(SectionDef(title: SettingsCopy.sectionData, rows: [RowDef(key: .privacy, title: "Privacy")]))
+        out.append(SectionDef(title: SettingsCopy.sectionData, rows: [
+            RowDef(key: .privacy, title: "Privacy"),
+            RowDef(key: .speakers, title: "Speakers"),
+            RowDef(key: .diagnostics, title: "Diagnostics"),
+        ]))
         var devices: [RowDef] = []
         if SettingsHooks.modelsPage != nil { devices.append(RowDef(key: .models, title: "Models")) }
         // Shown only while a watch is paired (watch workstream; Features/Watch).
@@ -277,6 +284,8 @@ struct SettingsPageScreen: View {
         case .privacy: PrivacyPage()
         case .erase: ErasePage()
         case .record: ProcessingRecordPage()
+        case .speakers: SpeakersPage()
+        case .diagnostics: DiagnosticsPage()
         case .models:
             if let models = SettingsHooks.modelsPage { models() }
         case .appleWatch: AppleWatchPage()
