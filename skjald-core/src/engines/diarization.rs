@@ -36,6 +36,11 @@ use uuid::Uuid;
 /// `(start seconds, end seconds, cluster id)`.
 pub type Segment = (f32, f32, i32);
 
+/// The two model addresses speaker separation downloads from (`crate::mirror::all_model_urls`).
+pub fn model_urls() -> Vec<String> {
+    vec![SEGMENTATION_ARCHIVE_URL.to_string(), EMBEDDING_MODEL_URL.to_string()]
+}
+
 /// Cosine-similarity threshold for merging two clusters produced by the *same*
 /// diarization run into a single speaker. Deliberately looser than
 /// `voiceprint::VOICE_MATCH_THRESHOLD` (which gates matching a voice *across*
@@ -51,9 +56,7 @@ pub const SEGMENTATION_DIR_NAME: &str = "sherpa-onnx-pyannote-segmentation-3-0";
 pub const SEGMENTATION_MODEL_FILE: &str = "model.onnx";
 pub const EMBEDDING_MODEL_FILE: &str = "nemo_en_titanet_small.onnx";
 
-#[cfg(feature = "diarization")]
 const SEGMENTATION_ARCHIVE_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";
-#[cfg(feature = "diarization")]
 const EMBEDDING_MODEL_URL: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_small.onnx";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -651,7 +654,8 @@ mod offline {
     }
 
     async fn download_file(url: &str, dest: &Path) -> Result<()> {
-        let response = reqwest::get(url).await?.error_for_status()?;
+        // A release can fetch from our own storage instead of upstream (`crate::mirror`).
+        let response = reqwest::get(crate::mirror::rewrite(url)).await?.error_for_status()?;
         let bytes = response.bytes().await?;
         let tmp = dest.with_extension("part");
         tokio::fs::write(&tmp, &bytes).await?;
