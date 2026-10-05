@@ -214,10 +214,19 @@ mod tests {
             .await
             .unwrap();
 
+        sqlx::query(
+            "INSERT INTO quotes (id, meeting_id, start_seconds, end_seconds, text, created_at)
+             VALUES ('q1', 'a', 1, 2, 'hello', 'now')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let seen = std::sync::Mutex::new(Vec::new());
         let report = wipe(&pool, &[root.clone()], |d, t| seen.lock().unwrap().push((d, t))).await.unwrap();
 
         assert_eq!(report.sessions_deleted, 2);
+        assert_eq!(count(&pool, "quotes").await, 0);
         assert_eq!(report.sessions_held, 0);
         assert_eq!(report.folders_left, 0);
         assert_eq!(report.vocabulary_deleted, 1);

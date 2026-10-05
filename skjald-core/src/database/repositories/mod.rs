@@ -1,4 +1,5 @@
 pub mod recording_extras;
+pub mod quote;
 pub mod tag;
 pub mod webhook;
 pub mod dictionary;
