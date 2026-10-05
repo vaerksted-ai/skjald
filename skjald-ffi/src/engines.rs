@@ -243,6 +243,19 @@ impl SkjaldCore {
         skjald_core::engines::hviske::download::is_downloading()
     }
 
+    /// A partner build carries the hviske model inside the app: links it as the model on the device (no copy), so
+    /// `engines_hviske_status` says installed. `bundle_path` is the folder in the app bundle. Safe to call at every
+    /// launch; returns whether anything changed. A model already on the device is left alone.
+    pub fn engines_use_bundled_hviske(&self, bundle_path: String) -> Result<bool, SkjaldError> {
+        let models = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
+        skjald_core::engines::hviske::link_bundled(
+            std::path::Path::new(&bundle_path),
+            &models,
+            skjald_core::engines::hviske::DEFAULT_HVISKE_MODEL,
+        )
+        .map_err(SkjaldError::from_display)
+    }
+
     /// Whether the hviske model is on this device (any build: this reads the folder, not the engine).
     pub fn engines_hviske_status(&self) -> HviskeStatus {
         let dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());

@@ -139,6 +139,25 @@ targets:
           if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
             codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
           fi
+      # Design-partner (TestFlight) builds only: puts the hviske model (Danish speech recognition) inside the app, so a
+      # partner needs no download and no sign-in. CC BY-NC weights, cleared for design partners only: never in git, never
+      # in a public release. Build with SKJALD_BUNDLE_HVISKE=YES [HVISKE_WEIGHTS_DIR=<folder>]; see docs/BUNDLED_HVISKE.md.
+      - name: Bundle hviske (partner builds only)
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/hviske-v5-tiny"
+          rm -rf "$DEST"
+          [ "${SKJALD_BUNDLE_HVISKE:-NO}" = YES ] || { echo "hviske not bundled (SKJALD_BUNDLE_HVISKE != YES)"; exit 0; }
+          SRC="${HVISKE_WEIGHTS_DIR:-$HOME/hviske-weights}"
+          FILES="encoder.onnx encoder.onnx.data decoder.int8.onnx mel_filters.npy tokenizer.json config.json generation_config.json"
+          for f in $FILES; do
+            [ -f "$SRC/$f" ] || { echo "error: the hviske weights in $SRC are incomplete (missing $f)"; exit 1; }
+          done
+          mkdir -p "$DEST"
+          for f in $FILES; do cp "$SRC/$f" "$DEST/$f"; done
+          echo "hviske bundled from $SRC"
       # Calendars (Google, Outlook): the OAuth client ids are per deployment and never in git. This writes
       # them into the built Info.plist from frontend/src-tauri/ios-secrets.env (the file the Tauri iOS build
       # reads) or the build's environment, before code signing. See the script's header.

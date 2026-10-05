@@ -8,10 +8,9 @@
 //! [`crate::recording::Transcriber`] (live, one utterance at a time) and
 //! [`crate::importing::ImportEngine`] (a whole file, cut into utterances).
 //!
-//! **Licence.** The weights are CC BY-NC 4.0 and the repository is gated on Hugging Face. There is no
-//! download, nothing is bundled and no shipped build offers it: the files have to be on the device
-//! already (copied there for development). Do not add a download or surface the option in a release
-//! without syv.ai's permission.
+//! **Licence.** The weights are CC BY-NC 4.0 and the repository is gated on Hugging Face, cleared by syv.ai for
+//! the design partners only. They are never in the repository or on a public address. A design-partner (TestFlight)
+//! build carries them inside the app (`link_bundled`, `docs/BUNDLED_HVISKE.md`); a public release must not.
 //!
 //! The file layout ([`REQUIRED_FILES`], [`missing_files`], [`status`]) is always built, so a host can
 //! say whether the model is on the device in a build without ONNX Runtime; the engine is behind the
@@ -69,6 +68,91 @@ pub struct HviskeStatus {
 pub fn status(models_dir: &Path, model: &str) -> HviskeStatus {
     let missing: Vec<String> = missing_files(&model_dir(models_dir, model)).iter().map(|f| f.to_string()).collect();
     HviskeStatus { installed: missing.is_empty(), missing }
+}
+
+/// Makes the model that ships inside the app (a partner build, see `docs/BUNDLED_HVISKE.md`) the model on the device,
+/// without copying it: `<models dir>/hviske/<model>` becomes a link to `source`, the folder in the app bundle. A copy
+/// would cost the phone another 740 MB. The bundle's path changes with every install of the app, so the link is made
+/// again when it points somewhere else. A real folder already there (copied by hand, or downloaded) is left alone.
+/// Returns whether the link was made or changed.
+#[cfg(unix)]
+pub fn link_bundled(source: &Path, models_dir: &Path, model: &str) -> anyhow::Result<bool> {
+    let missing = missing_files(source);
+    if !missing.is_empty() {
+        anyhow::bail!("The bundled hviske model is incomplete (missing: {})", missing.join(", "));
+    }
+    let target = model_dir(models_dir, model);
+    if let Ok(meta) = std::fs::symlink_metadata(&target) {
+        if !meta.file_type().is_symlink() {
+            return Ok(false); // a real folder: someone put it there
+        }
+        if std::fs::read_link(&target).map(|p| p == source).unwrap_or(false) {
+            return Ok(false);
+        }
+        std::fs::remove_file(&target)?;
+    }
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::os::unix::fs::symlink(source, &target)?;
+    Ok(true)
+}
+
+#[cfg(not(unix))]
+pub fn link_bundled(_source: &Path, _models_dir: &Path, _model: &str) -> anyhow::Result<bool> {
+    Ok(false)
+}
+
+#[cfg(all(test, unix))]
+mod bundled_tests {
+    use super::*;
+
+    fn fake_model(dir: &Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        for f in REQUIRED_FILES {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+    }
+
+    #[test]
+    fn the_bundled_model_is_linked_and_counts_as_installed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join("bundle/hviske-v5-tiny");
+        let models = tmp.path().join("models");
+        fake_model(&bundle);
+        assert!(link_bundled(&bundle, &models, DEFAULT_HVISKE_MODEL).unwrap());
+        assert!(status(&models, DEFAULT_HVISKE_MODEL).installed);
+        // Again: nothing to do.
+        assert!(!link_bundled(&bundle, &models, DEFAULT_HVISKE_MODEL).unwrap());
+    }
+
+    #[test]
+    fn a_new_bundle_path_after_an_update_replaces_the_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old/hviske-v5-tiny"), tmp.path().join("new/hviske-v5-tiny"));
+        let models = tmp.path().join("models");
+        fake_model(&old);
+        fake_model(&new);
+        link_bundled(&old, &models, DEFAULT_HVISKE_MODEL).unwrap();
+        assert!(link_bundled(&new, &models, DEFAULT_HVISKE_MODEL).unwrap());
+        assert_eq!(std::fs::read_link(model_dir(&models, DEFAULT_HVISKE_MODEL)).unwrap(), new);
+    }
+
+    #[test]
+    fn a_real_folder_is_left_alone_and_an_incomplete_bundle_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bundle = tmp.path().join("bundle/hviske-v5-tiny");
+        let models = tmp.path().join("models");
+        fake_model(&bundle);
+        fake_model(&model_dir(&models, DEFAULT_HVISKE_MODEL));
+        assert!(!link_bundled(&bundle, &models, DEFAULT_HVISKE_MODEL).unwrap());
+        assert!(!std::fs::symlink_metadata(model_dir(&models, DEFAULT_HVISKE_MODEL)).unwrap().file_type().is_symlink());
+
+        let partial = tmp.path().join("partial/hviske-v5-tiny");
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::write(partial.join("config.json"), b"x").unwrap();
+        assert!(link_bundled(&partial, &tmp.path().join("other"), DEFAULT_HVISKE_MODEL).is_err());
+    }
 }
 
 #[cfg(feature = "hviske")]
