@@ -13,6 +13,7 @@ pub mod home;
 pub mod host;
 pub mod markers;
 pub mod mirror;
+pub mod native_download;
 pub mod meeting_markdown;
 pub mod partial;
 pub mod processing;

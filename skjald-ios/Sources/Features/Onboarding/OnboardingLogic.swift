@@ -303,8 +303,8 @@ enum FirstRun {
             return "One download. After this, every meeting is transcribed on this \(device.word), offline, for free."
         case .downloading:
             return withOutcome
-                ? "You can open Skjald now and look around. The models keep downloading, with their progress on the home screen. Keep the app open until they are in."
-                : "You can open Skjald now and look around. The speech model keeps downloading, with its progress on the home screen. Keep the app open until it is in."
+                ? "You can open Skjald now and look around. The models keep downloading, with their progress on the home screen, even if you lock the phone or leave the app."
+                : "You can open Skjald now and look around. The speech model keeps downloading, with its progress on the home screen, even if you lock the phone or leave the app."
         case .speechReady:
             return outcome == .failed
                 ? "The speech model is in place, so you can open Skjald now. The language model did not finish; try it again below or set it up later in Settings."

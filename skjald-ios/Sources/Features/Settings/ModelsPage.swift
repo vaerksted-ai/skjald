@@ -27,7 +27,7 @@ struct ModelsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsIntro(text: "The models Skjald runs on this phone, and which one is used. Keep the app open and the screen on while one downloads. Larger models read better and need more memory.")
+            SettingsIntro(text: "The models Skjald runs on this phone, and which one is used. A download goes on if you lock the phone or leave the app. Larger models read better and need more memory.")
             SettingsCard(title: "Transcriber", description: "Turns speech into text. Whisper reads many languages; hviske reads Danish only, and better.") {
                 ForEach(speech) { row($0) }
             }

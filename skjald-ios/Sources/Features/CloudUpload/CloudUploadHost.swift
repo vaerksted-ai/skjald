@@ -36,7 +36,11 @@ final class SkjaldAppDelegate: NSObject, UIApplicationDelegate {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
-        NativeCloudUploader.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        if identifier == BackgroundModelDownloader.sessionIdentifier {
+            BackgroundModelDownloader.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        } else {
+            NativeCloudUploader.shared.handleEvents(identifier: identifier, completionHandler: completionHandler)
+        }
     }
 }
 

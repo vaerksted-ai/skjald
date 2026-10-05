@@ -354,3 +354,39 @@ impl SkjaldCore {
             .map_err(SkjaldError::from_display)
     }
 }
+
+// --- Background model downloads ---------------------------------------------------------------
+
+/// The host's own download service for model files. On iOS this is a background `URLSession`, so a model keeps
+/// downloading with the phone locked or the app left; `download` returns when the file is at `dest`, whole.
+#[uniffi::export(with_foreign)]
+#[async_trait::async_trait]
+pub trait ModelFileDownloader: Send + Sync {
+    async fn download(&self, key: String, url: String, dest: String, expected_bytes: u64) -> Result<(), SkjaldError>;
+    /// Bytes received so far by the transfer `key`.
+    fn received(&self, key: String) -> u64;
+    fn cancel(&self, key: String);
+}
+
+struct ForeignDownloader(std::sync::Arc<dyn ModelFileDownloader>);
+
+#[async_trait::async_trait]
+impl skjald_core::native_download::FileDownloader for ForeignDownloader {
+    async fn download(&self, key: String, url: String, dest: String, expected_bytes: u64) -> Result<(), String> {
+        self.0.download(key, url, dest, expected_bytes).await.map_err(|e| e.to_string())
+    }
+    fn received(&self, key: String) -> u64 {
+        self.0.received(key)
+    }
+    fn cancel(&self, key: String) {
+        self.0.cancel(key)
+    }
+}
+
+/// Registers (or, with `None`, removes) the host's model downloader. Call once at launch, before any download.
+#[uniffi::export]
+pub fn model_set_file_downloader(downloader: Option<std::sync::Arc<dyn ModelFileDownloader>>) {
+    skjald_core::native_download::set_downloader(
+        downloader.map(|d| std::sync::Arc::new(ForeignDownloader(d)) as std::sync::Arc<dyn skjald_core::native_download::FileDownloader>),
+    );
+}
