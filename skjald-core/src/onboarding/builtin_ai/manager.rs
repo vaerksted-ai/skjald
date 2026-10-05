@@ -513,6 +513,10 @@ impl ModelManager {
         };
 
         log::info!("Total size: {} MB", total_size / (1024 * 1024));
+        crate::diag::note("download", &format!(
+            "{model_name}: started, status {}, {} MB already on disk, {} MB in all, resuming: {resuming}",
+            response.status(), existing_size / (1024 * 1024), total_size / (1024 * 1024)
+        ));
 
         // Open file for append if resuming, or create new
         let file = if resuming {
@@ -591,6 +595,7 @@ impl ModelManager {
                 // Timeout - no data received for 30 seconds
                 Err(_) => {
                     log::warn!("Download timeout for {}: no data received for 30 seconds", model_name);
+                    crate::diag::note("download", &format!("{model_name}: no data for 30 s at {} MB of {} MB, stopped", downloaded / (1024 * 1024), total_size / (1024 * 1024)));
                     let _ = writer.flush().await;
 
                     // Cleanup: Remove from active downloads
@@ -608,7 +613,10 @@ impl ModelManager {
                     return Err(anyhow!("Download timeout - No data received for 30 seconds"));
                 },
                 // Stream ended
-                Ok(None) => break,
+                Ok(None) => {
+                    crate::diag::note("download", &format!("{model_name}: the stream ended at {} MB of {} MB", downloaded / (1024 * 1024), total_size / (1024 * 1024)));
+                    break;
+                }
                 // Got chunk result
                 Ok(Some(chunk_result)) => {
                     match chunk_result {
@@ -616,6 +624,7 @@ impl ModelManager {
                         // Detect error type for better user feedback
                         Err(e) => {
                             log::error!("Download error for {}: {:?}", model_name, e);
+                            crate::diag::note("download", &format!("{model_name}: stream error at {} MB of {} MB: {e}", downloaded / (1024 * 1024), total_size / (1024 * 1024)));
                             let _ = writer.flush().await;
 
                             // Cleanup: Remove from active downloads
