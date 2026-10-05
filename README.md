@@ -1,7 +1,5 @@
 <div align="center" style="border-bottom: none">
     <h1>
-        <img src="frontend/src-tauri/icons/128x128@2x.png" width="128" alt="Skjald" style="border-radius: 10px;" />
-        <br>
         Skjald
         <br>
         <sub>Privacy-First AI Meeting Assistant</sub>

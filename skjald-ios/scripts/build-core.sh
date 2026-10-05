@@ -58,7 +58,7 @@ else
   while IFS= read -r line; do ONNX_ENV+=("$line"); done < <("$HERE/scripts/stage-onnx-ios.sh" "$SLICE" "$TRIPLE")
 fi
 
-# Same deployment target the Tauri iOS build uses (llama.framework needs 16.4; keep in step).
+# Deployment target (llama.framework needs 16.4; keep in step with project.yml).
 # Only the static library is built: the crate also declares a cdylib (the host build for the Swift
 # bindings needs it), and linking that for iOS fails once ONNX Runtime is in the graph, because
 # ort-sys asks for `-lclang_rt.osx` on every Apple target. The app links libskjald_ffi.a in Xcode.

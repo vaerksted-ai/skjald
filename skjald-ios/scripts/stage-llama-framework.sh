@@ -15,7 +15,7 @@
 # ggml: whisper-rs statically links its own ggml; llama.framework carries a different one. Keep
 # `-framework llama` AFTER the Rust static library in OTHER_LDFLAGS (see project.yml).
 #
-# Build number and sha256 are the same pins as frontend/scripts/fetch-ios-llama-framework.sh.
+# Build number and sha256 are pinned here.
 set -euo pipefail
 
 LLAMA_BUILD="b11242"

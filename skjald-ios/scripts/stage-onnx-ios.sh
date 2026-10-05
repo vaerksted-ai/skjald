@@ -11,7 +11,7 @@
 # build, so without them `cargo build --target aarch64-apple-ios` dies in a build script. The real
 # work (download of the upstream sherpa-onnx iOS release, thinning of the Mach-O universal archives
 # that rustc cannot read, the one bundled ONNX Runtime, the empty stand-in archives) is
-# frontend/scripts/fetch-ios-onnx-libs.sh, shared with the Tauri iOS build; read its header.
+# fetch-ios-onnx-libs.sh next to this script; read its header.
 #
 # The variables must be given to cargo on the command line (see build-core.sh): Xcode script phases
 # and the environment they inherit do not carry arbitrary exports into a nested build, and they must
@@ -31,5 +31,5 @@ case "$TRIPLE" in
 esac
 
 # The fetch script prints its progress (to stdout, with the export lines last); keep ours clean.
-OUT="$("$ROOT/frontend/scripts/fetch-ios-onnx-libs.sh" "$SLICE" "$ARCH" 2>&1)" || { echo "$OUT" >&2; exit 1; }
+OUT="$("$HERE/scripts/fetch-ios-onnx-libs.sh" "$SLICE" "$ARCH" 2>&1)" || { echo "$OUT" >&2; exit 1; }
 echo "$OUT" | grep -E '^export (ORT_LIB_LOCATION|SHERPA_ONNX_LIB_DIR)=' | sed -E 's/^export //; s/"//g'

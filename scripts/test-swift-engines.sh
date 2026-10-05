@@ -19,7 +19,7 @@ cd "$ROOT"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 TARGET_DIR="$CARGO_TARGET_DIR"
 
-SHERPA_VERSION="$(grep -E '^sherpa-onnx = ' "$ROOT/frontend/src-tauri/Cargo.toml" | sed -E 's/.*version = "([^"]+)".*/\1/')"
+SHERPA_VERSION="$(awk '/^\[dependencies\.sherpa-onnx\]/{f=1;next} /^\[/{f=0} f && /^version *=/{gsub(/.*= *"|".*/,"");print;exit}' "$ROOT/skjald-core/Cargo.toml")"
 case "$(uname -m)" in arm64) PLAT=osx-arm64 ;; *) PLAT=osx-x64 ;; esac
 LIB="$TARGET_DIR/sherpa-onnx-prebuilt/sherpa-onnx-v$SHERPA_VERSION-$PLAT-static-lib/lib"
 [ -f "$LIB/libonnxruntime.a" ] && export ORT_LIB_LOCATION="$LIB"

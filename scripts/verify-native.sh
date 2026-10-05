@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Integration check for the native app: the desktop crate still compiles (tests included), the FFI
+# Integration check for the native app: the core compiles (tests included), the FFI
 # crate builds, and the SwiftUI app builds for an iPhone (unsigned).
 #
 #   scripts/verify-native.sh [tag]        logs go to /tmp/skjald-verify-<tag>-*.log
@@ -11,14 +11,8 @@ TAG="${1:-run}"
 LOG="/tmp/skjald-verify-$TAG"
 cd "$ROOT"
 
-# The Tauri crate declares a sidecar it needs at build time; an empty placeholder is enough to type-check.
-mkdir -p frontend/src-tauri/binaries
-for t in x86_64-apple-darwin aarch64-apple-darwin; do
-  [ -e "frontend/src-tauri/binaries/llama-helper-$t" ] || : > "frontend/src-tauri/binaries/llama-helper-$t"
-done
-
-cargo check -p skjald --lib --tests > "$LOG-tauri.log" 2>&1
-echo "tauri check exit: $?"
+cargo check -p skjald-core --tests > "$LOG-core.log" 2>&1
+echo "core check exit: $?"
 cargo build -p skjald-ffi > "$LOG-ffi.log" 2>&1
 echo "ffi build exit: $?"
 cd skjald-ios

@@ -11,14 +11,14 @@
 # a binary can only have one. Left alone the Mac build links ort's 1.22 first and sherpa then aborts
 # with "The requested API version [27] is not available, only API versions [1, 22]". Pointing ort at
 # the runtime inside sherpa's prebuilt archive gives one, newer runtime (the C API is backward
-# compatible): the same arrangement frontend/scripts/fetch-ios-onnx-libs.sh makes for iOS.
+# compatible): the same arrangement skjald-ios/scripts/fetch-ios-onnx-libs.sh makes for iOS.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AUDIO="${1:?usage: test-engines-real.sh <audio file> [app data dir]}"
 DATA="${2:-$HOME/Library/Application Support/skjald.vaerksted.ai}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
-SHERPA_VERSION="$(grep -E '^sherpa-onnx = ' "$ROOT/frontend/src-tauri/Cargo.toml" | sed -E 's/.*version = "([^"]+)".*/\1/')"
+SHERPA_VERSION="$(awk '/^\[dependencies\.sherpa-onnx\]/{f=1;next} /^\[/{f=0} f && /^version *=/{gsub(/.*= *"|".*/,"");print;exit}' "$ROOT/skjald-core/Cargo.toml")"
 case "$(uname -m)" in arm64) PLAT=osx-arm64 ;; *) PLAT=osx-x64 ;; esac
 LIB="$CARGO_TARGET_DIR/sherpa-onnx-prebuilt/sherpa-onnx-v$SHERPA_VERSION-$PLAT-static-lib/lib"
 if [ -f "$LIB/libonnxruntime.a" ]; then

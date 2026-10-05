@@ -4,13 +4,13 @@
 /// when custom templates are not available.
 
 /// Daily standup template for engineering/product teams
-pub const DAILY_STANDUP: &str = include_str!("../../../../frontend/src-tauri/templates/daily_standup.json");
+pub const DAILY_STANDUP: &str = include_str!("../../../templates/daily_standup.json");
 
 /// Standard meeting notes template
-pub const STANDARD_MEETING: &str = include_str!("../../../../frontend/src-tauri/templates/standard_meeting.json");
+pub const STANDARD_MEETING: &str = include_str!("../../../templates/standard_meeting.json");
 
 /// The standard notes for small on-device models: fewer sections, a plain To do list
-pub const STANDARD_MEETING_COMPACT: &str = include_str!("../../../../frontend/src-tauri/templates/standard_meeting_compact.json");
+pub const STANDARD_MEETING_COMPACT: &str = include_str!("../../../templates/standard_meeting_compact.json");
 
 /// Registry of all built-in templates
 ///

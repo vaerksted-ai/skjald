@@ -1,12 +1,12 @@
 name: CI
 
-# Fast checks on every pull request. The build/release workflows produce installers; none of
-# them run tests or type-checking, so this is the only gate on code correctness.
+# Fast checks on every pull request: the Rust core's unit tests, the Swift logic that runs on a Mac
+# without the iOS SDK, and a compile of the FFI library for iOS. Skjald Cloud has its own workflow
+# (cloud-ci.yml).
 #
-# macOS runners bill at ten times the Linux rate, so the three macOS jobs (Rust, Swift, iOS)
-# run only when native code changed in a pull request, and always on main and on a manual
-# run. A frontend-only pull request gets the Linux job alone. A job skipped this way counts
-# as passed for a required check.
+# macOS runners bill at ten times the Linux rate, so these jobs run only when native code changed
+# in a pull request, and always on main and on a manual run. A job skipped this way counts as
+# passed for a required check.
 
 on:
   pull_request:
@@ -51,58 +51,13 @@ jobs:
             echo "native=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Rust, the Xcode project and its Swift, the sidecar, vendored crates, the build
-          # scripts, and this workflow itself.
-          if git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(frontend/src-tauri/|frontend/scripts/|llama-helper/|vendor/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$)'; then
+          # The core, the FFI crate, the SwiftUI app, the test scripts, the workspace manifests,
+          # and this workflow itself.
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(skjald-core/|skjald-ffi/|skjald-ios/|scripts/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$)'; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           else
             echo "native=false" >> "$GITHUB_OUTPUT"
           fi
-
-  frontend:
-    name: Frontend (types + tests)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-
-      # Keep this equal to "packageManager" in frontend/package.json (tests/config guards it).
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.34.5
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-
-      # The frontend tests use bun:test.
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-
-      - name: Install dependencies
-        working-directory: frontend
-        run: pnpm install --frozen-lockfile
-
-      - name: Type-check
-        working-directory: frontend
-        run: pnpm exec tsc --noEmit
-
-      # Hook-dependency findings are warnings; only real errors fail. The one rule turned off is
-      # react/no-unescaped-entities (the copy uses straight quotes on purpose).
-      - name: Lint
-        working-directory: frontend
-        run: pnpm lint
-
-      # --isolate gives every test file a fresh global. Several suites mock the same modules
-      # (@tauri-apps/api/core, next/navigation) and snapshot the "original" with a dynamic
-      # import, so a mock left behind by one file breaks whichever file runs next, and file
-      # order differs between macOS and Linux.
-      - name: Tests
-        working-directory: frontend
-        run: bun run test
 
   rust:
     name: Rust (unit tests)
@@ -122,19 +77,11 @@ jobs:
           workspaces: ". -> target"
           key: ci-macos-latest
 
-      # tauri-build validates these at compile time; neither is in git. Empty stand-ins are
-      # enough for check/test builds (build.rs downloads the real ffmpeg itself).
-      - name: Stage build inputs that are not in git
-        run: |
-          mkdir -p frontend/out frontend/src-tauri/binaries
-          triple="$(rustc -vV | sed -n 's/^host: //p')"
-          touch "frontend/src-tauri/binaries/llama-helper-${triple}"
-
       - name: Unit tests
-        run: cargo test -p skjald --lib
+        run: cargo test -p skjald-core
 
       - name: Check every target (tests, bins)
-        run: cargo check -p skjald --all-targets
+        run: cargo check --workspace --all-targets
 
   swift-logic:
     name: Swift (pure logic)
@@ -145,13 +92,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The reminder planner (a port of lib/calendarReminders.ts) and the watch's routing, consent
-      # and reminder-gating logic are plain Swift, so they run on the Mac with no iOS SDK.
-      - name: Reminder planner
-        run: ./frontend/scripts/test-reminder-planner.sh
-
-      - name: Watch logic
-        run: ./frontend/scripts/test-watch-logic.sh
+      # Plain Swift rules (no UI, no core, no iOS SDK): each script compiles one logic file with
+      # its tests and runs it on the Mac.
+      - name: Logic tests
+        run: |
+          set -e
+          for script in skjald-ios/scripts/test-*.sh; do
+            echo "== $script"
+            "$script"
+          done
 
   ios-compile:
     name: iOS (compile)
@@ -173,14 +122,10 @@ jobs:
           workspaces: ". -> target"
           key: ci-ios-aarch64
 
-      - name: Stage build inputs that are not in git
-        run: mkdir -p frontend/out
-
-      # tauri.ios.conf.json clears externalBin, so no sidecars are needed for this target.
       # ort-sys / sherpa-onnx-sys have no iOS downloads; the script stages prebuilt libraries
       # and prints the env vars that point the -sys crates at them.
-      - name: Compile the library for iOS
+      - name: Compile the FFI library for iOS
         run: |
-          eval "$(./frontend/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
+          eval "$(./skjald-ios/scripts/fetch-ios-onnx-libs.sh device | tail -2)"
           export IPHONEOS_DEPLOYMENT_TARGET=16.4
-          cargo build -p skjald --lib --target aarch64-apple-ios
+          cargo rustc -p skjald-ffi --lib --crate-type staticlib --target aarch64-apple-ios
