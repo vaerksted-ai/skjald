@@ -19,6 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod download;
+
 #[cfg(feature = "hviske")]
 mod model;
 
@@ -95,12 +97,34 @@ mod engine {
         pub fn load(models_dir: &Path, name: &str) -> Result<Arc<Self>> {
             let state = status(models_dir, name);
             if !state.installed {
+                crate::diag::note("engine", &format!("hviske {name} is not on this device (missing: {})", state.missing.join(", ")));
                 return Err(anyhow!("The hviske model {name} is not on this device (missing: {})", state.missing.join(", ")));
             }
             crate::engines::ensure_onnx_runtime_available()?;
             let dir = model_dir(models_dir, name);
             let model = Self::load_model(&dir, name)?;
             Ok(Arc::new(HviskeEngine { name: name.to_string(), dir, model: Mutex::new(Some(model)) }))
+        }
+
+        /// Registers the model without loading it: the files are checked, and the model is loaded on first use (or by
+        /// [`HviskeEngine::ensure_loaded`]). The app does this at launch, so an idle app does not hold the model's 700 MB.
+        pub fn lazy(models_dir: &Path, name: &str) -> Result<Arc<Self>> {
+            let state = status(models_dir, name);
+            if !state.installed {
+                crate::diag::note("engine", &format!("hviske {name} is not on this device (missing: {})", state.missing.join(", ")));
+                return Err(anyhow!("The hviske model {name} is not on this device (missing: {})", state.missing.join(", ")));
+            }
+            crate::diag::note("engine", &format!("hviske {name} registered, not loaded"));
+            Ok(Arc::new(HviskeEngine { name: name.to_string(), dir: model_dir(models_dir, name), model: Mutex::new(None) }))
+        }
+
+        /// Loads the model now if it is not in memory (a few seconds on a phone).
+        pub fn ensure_loaded(&self) -> Result<()> {
+            let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_none() {
+                *guard = Some(Self::load_model(&self.dir, &self.name)?);
+            }
+            Ok(())
         }
 
         fn load_model(dir: &Path, name: &str) -> Result<HviskeModel> {

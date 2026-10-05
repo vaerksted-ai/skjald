@@ -115,10 +115,13 @@ struct LanguagePage: View {
     @State private var autoAdd: Bool?
     @State private var dialog: WordDialog?
     @State private var draft = ""
-    /// Danish speech recognition (hviske): offered only when its model is already on this device.
+    /// Danish speech recognition (hviske): the switch appears once its model is on this device; before that, a
+    /// design partner can download it (the engine must be in this build).
     @State private var hviskeModel: String?
     @State private var hviskeOn = false
     @State private var hviskeBusy = false
+    @State private var hviskeEngine = false
+    @StateObject private var hviskeDownload = HviskeDownloadModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -140,7 +143,7 @@ struct LanguagePage: View {
                     .padding(.vertical, 12)
             }
 
-            if hviskeModel != nil { hviskeCard.padding(.top, 8) }
+            if hviskeModel != nil { hviskeCard.padding(.top, 8) } else if hviskeEngine { hviskeDownloadCard.padding(.top, 8) }
             outcomeCard.padding(.top, 8)
             wordsCard.padding(.top, 8)
 
@@ -155,21 +158,60 @@ struct LanguagePage: View {
 
         }
         .task { await load() }
+        .task { await hviskeDownload.listen() }
         .settingsDialog(isPresented: pickingOther) { languageDialog }
         .settingsDialog(isPresented: dialog != nil) { wordDialog }
     }
 
     // MARK: Danish speech recognition
-    /// Hviske (syv.ai) reads Danish only. Its weights are not licensed for a released app, so there is no download:
-    /// this card exists only where someone has put the model on the device.
+    /// Hviske (syv.ai) reads Danish only. Its weights are CC BY-NC, cleared for the design partners and nobody else,
+    /// so they come from the Skjald Cloud service (allow-listed accounts) and never from a public address.
     private var hviskeCard: some View {
         SettingsCard(title: "Danish") {
             SwitchRow(
                 title: "Danish speech recognition",
-                description: "Hviske, a model made for Danish, is on this device. It reads Danish only, so the language above is ignored. For development: its licence does not allow it in a released app.",
+                description: "Hviske, a model made for Danish, is on this device. It reads Danish only, so the language above is ignored. Its licence covers design partners only.",
                 isOn: Binding(get: { hviskeOn }, set: { changeHviske($0) }),
                 disabled: hviskeBusy
             )
+        }
+    }
+
+    /// Before the model is on the device: what it is, and the download.
+    private var hviskeDownloadCard: some View {
+        SettingsCard(title: "Danish") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Hviske, a model made for Danish by syv.ai, reads Danish far better than the general models. It is for design partners (\(HviskeDownloadLogic.sizeLabel)), needs your Skjald Cloud sign-in, and is best downloaded on Wi-Fi.")
+                    .font(Theme.body(13)).lineSpacing(3.5).foregroundStyle(Theme.muted)
+                if hviskeDownload.downloading {
+                    ProgressView(value: Double(hviskeDownload.percent), total: 100).tint(Theme.cyan)
+                    HStack {
+                        Text(HviskeDownloadLogic.progressLabel(hviskeDownload.percent)).font(Theme.mono(12)).foregroundStyle(Theme.dim)
+                        Spacer()
+                        Button("Cancel") { Task { if let core = try? await model.core() { hviskeDownload.cancel(core: core) } } }
+                            .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.cyan).frame(minHeight: 44)
+                    }
+                } else {
+                    Button { startHviskeDownload() } label: {
+                        Text("Download the Danish model")
+                            .font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
+                            .padding(.horizontal, 22).frame(height: 44)
+                            .background(Capsule().fill(Theme.sunset))
+                    }
+                    .disabled(!HviskeDownloadLogic.canStart(engineInBuild: hviskeEngine, installed: hviskeModel != nil, downloading: hviskeDownload.downloading))
+                }
+                if let message = hviskeDownload.message {
+                    Text(message).font(Theme.body(14)).foregroundStyle(Theme.pink).accessibilityAddTraits(.updatesFrequently)
+                }
+            }
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func startHviskeDownload() {
+        Task {
+            guard let core = try? await model.core() else { return }
+            await hviskeDownload.start(core: core) { await load() }
         }
     }
 
@@ -294,7 +336,8 @@ struct LanguagePage: View {
         pinned = core.outcomeLanguage()
         autoAdd = core.learnCorrectedWords()
         let hviske = core.enginesHviskeStatus()
-        hviskeModel = core.enginesCapabilities().hviske && hviske.installed ? hviske.model : nil
+        hviskeEngine = core.enginesCapabilities().hviske
+        hviskeModel = hviskeEngine && hviske.installed ? hviske.model : nil
         hviskeOn = await core.enginesSavedChoice()?.provider == "hviske"
         do { terms = SettingsCopy.sortTerms(try await core.vocabulary()) } catch { loadFailed = true }
     }

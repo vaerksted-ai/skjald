@@ -54,6 +54,25 @@ impl ParakeetEngine {
         Ok(Arc::new(ParakeetEngine { name: name.to_string(), dir, model: Mutex::new(Some(model)) }))
     }
 
+    /// Registers the model without loading it: the files are checked, and the model is loaded on first use (or by
+    /// [`ParakeetEngine::ensure_loaded`]). The app does this at launch, so an idle app does not hold the model.
+    pub fn lazy(models_dir: &Path, name: &str) -> Result<Arc<Self>> {
+        if !is_model_available(models_dir, PROVIDER_PARAKEET, name) {
+            return Err(anyhow!("The Parakeet model {name} is not downloaded"));
+        }
+        crate::diag::note("engine", &format!("parakeet {name} registered, not loaded"));
+        Ok(Arc::new(ParakeetEngine { name: name.to_string(), dir: models_dir.join("parakeet").join(name), model: Mutex::new(None) }))
+    }
+
+    /// Loads the model now if it is not in memory.
+    pub fn ensure_loaded(&self) -> Result<()> {
+        let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.is_none() {
+            *guard = Some(Self::load_model(&self.dir, &self.name)?);
+        }
+        Ok(())
+    }
+
     fn load_model(dir: &Path, name: &str) -> Result<ParakeetModel> {
         let started = std::time::Instant::now();
         // Every model in the catalogue is the int8 build; `ParakeetModel` falls back to fp32 files by name when the int8

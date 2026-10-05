@@ -76,6 +76,13 @@ const Env = z.object({
   APNS_TEAM_ID: z.string().optional(),
   APNS_TOPIC: z.string().default("skjald.vaerksted.ai"),
 
+  // hviske, the Danish speech model, for design partners only (routes/models.ts). HVISKE_MODEL_DIR holds the model
+  // files and their manifest.json (scripts/hviske-manifest.sh); unset, the routes answer 404. Only the accounts whose
+  // email is listed (comma separated, case does not matter) can download it: its licence is CC BY-NC, cleared for
+  // the design partners and nobody else.
+  HVISKE_MODEL_DIR: z.string().optional(),
+  HVISKE_ALLOWED_EMAILS: z.string().default(""),
+
   // Revoking the Sign in with Apple grant when an account is deleted (App Store requirement). All four must be set; see docs/DEPLOY.md.
   // APPLE_SIGNIN_KEY_P8 is the PEM text of the Sign in with Apple .p8 key (literal \n allowed) or a path. The team id is APPLE_TEAM_ID.
   APPLE_SIGNIN_KEY_P8: z.string().optional(),
