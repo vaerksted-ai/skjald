@@ -346,8 +346,8 @@ struct PaywallScreen: View {
                             Text(line).font(Theme.body(12)).lineSpacing(3).foregroundStyle(Theme.dim)
                         }
                         HStack(spacing: 16) {
-                            Text(SettingsCopy.termsLabel).underline()
-                            Text(SettingsCopy.privacyLabel).underline()
+                            Link(destination: SettingsCopy.termsURL) { Text(SettingsCopy.termsLabel).underline() }
+                            Link(destination: SettingsCopy.privacyURL) { Text(SettingsCopy.privacyLabel).underline() }
                         }
                         .font(Theme.body(13)).foregroundStyle(Theme.cyan)
                     }
