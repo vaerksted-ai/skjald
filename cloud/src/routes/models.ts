@@ -73,11 +73,14 @@ export function parseRange(header: string | undefined, size: number): { start: n
 export function registerModelRoutes(app: App, ctx: Ctx): void {
   const dir = ctx.cfg.HVISKE_MODEL_DIR;
   const allowed = allowedEmails(ctx.cfg.HVISKE_ALLOWED_EMAILS);
+  // "*" lets any signed-in account download (every TestFlight tester is a design partner); a signed-in account is still required.
+  const everyone = allowed.has("*");
 
   /** null when the caller may download; otherwise the answer to send. */
   async function gate(accountId: string | undefined): Promise<{ status: 403 | 404; body: { error: string; code: string } } | null> {
     if (!dir) return { status: 404, body: { error: "This model is not offered here.", code: "not_offered" } };
     if (!accountId) return { status: 403, body: { error: "Sign in to Skjald Cloud to download this model.", code: "account_required" } };
+    if (everyone) return null;
     const { rows } = await ctx.pool.query<{ email: string | null }>("SELECT email FROM accounts WHERE id = $1", [accountId]);
     const email = rows[0]?.email?.toLowerCase();
     if (!email || !allowed.has(email)) {

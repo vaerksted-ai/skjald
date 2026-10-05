@@ -77,6 +77,15 @@ describe("who may download", () => {
     }
   });
 
+  it("lets any signed-in account in when the list is \"*\", but still not a request with no account", async () => {
+    const app = appFor({ modelDir: dir, allowed: "*" });
+    const res = await get(app, "/v1/models/hviske", { "x-test-account": "stranger" });
+    expect(res.status).toBe(200);
+    const anon = await get(app, "/v1/models/hviske");
+    expect(anon.status).toBe(403);
+    expect((await anon.json()).code).toBe("account_required");
+  });
+
   it("refuses everyone when the list is empty", async () => {
     const res = await get(appFor({ modelDir: dir, allowed: "" }), "/v1/models/hviske", partner);
     expect(res.status).toBe(403);
