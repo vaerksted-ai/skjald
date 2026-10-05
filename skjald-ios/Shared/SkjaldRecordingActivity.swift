@@ -32,6 +32,7 @@ enum SkjaldSystemAction {
   static let start = "start_requested"
   static let stop = "stop_requested"
   static let sendLast = "send_last_requested"
+  static let ask = "ask_requested"
 
   /// Kept in defaults as well as posted: an intent that launches the app cold runs before the app
   /// has an observer, and the app reads what is waiting when it starts.
