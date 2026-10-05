@@ -42,6 +42,7 @@ targets:
             /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
             -configuration "${CONFIGURATION:?}" \
             CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
+            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-1}" MARKETING_VERSION="${MARKETING_VERSION:-0.5.0}" \
             $SIGNING build
           DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
           rm -rf "$DEST"
