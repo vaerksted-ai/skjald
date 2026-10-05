@@ -227,6 +227,16 @@ pub struct SessionSpeakerRenameResult {
 }
 
 /// What a correction left on a line (the original is kept underneath).
+/// A voice in a meeting that sounds like a person already saved, to be confirmed by the person.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct VoiceSuggestionRecord {
+    pub speaker_id: String,
+    pub known_speaker_id: String,
+    pub name: String,
+    /// 0 to 1: how alike the two voices are.
+    pub score: f64,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SessionLineEdit {
     pub line_id: String,
@@ -329,6 +339,22 @@ impl SkjaldCore {
             display_name: outcome.result.display_name,
             merged: outcome.result.merged,
         })
+    }
+
+    /// The voices in this meeting that still have no name and sound like a saved person (not close enough to be named
+    /// without asking). Ask "Is this {name}?"; yes is `assign_to_known_voice`.
+    pub async fn voice_suggestions(&self, meeting_id: String) -> Vec<VoiceSuggestionRecord> {
+        skjald_core::engines::voiceprint::suggest_voices(&self.pool, &meeting_id)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| VoiceSuggestionRecord {
+                speaker_id: s.speaker_id,
+                known_speaker_id: s.known_speaker_id,
+                name: s.name,
+                score: s.score as f64,
+            })
+            .collect()
     }
 
     /// "This is a person I have already saved": this meeting's voice becomes the saved voice `known_speaker_id` (every line

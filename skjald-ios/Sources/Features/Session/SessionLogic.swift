@@ -323,6 +323,14 @@ enum SessionLogic {
         )
     }
 
+    /// "Is this Mette?" for a voice that sounds like a saved person, with why it is being asked.
+    static func voiceSuggestionPrompt(name: String) -> (question: String, reason: String) {
+        (
+            "Is this \(name)?",
+            "It sounds like \(name), but not enough for me to be sure. If you say yes, I learn their voice better for next time."
+        )
+    }
+
     // MARK: IosTagPicker.tsx
 
     /// The tag's rule sentence (design handoff section 9). Rules live on destinations; setting a tag

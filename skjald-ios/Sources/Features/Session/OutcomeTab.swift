@@ -260,6 +260,15 @@ private struct WhoSpoke: View {
         SessionLogic.singleGuest(speakers: session.speakers, voices: model.voices, attendees: attendees)
     }
     private var declinedKey: String { "skjald.speaker-guess-declined.\(session.id)" }
+    @State private var declinedVoices: [String] = []
+    private var declinedVoicesKey: String { "skjald.voice-suggestion-declined.\(session.id)" }
+    private func suggestionKey(_ s: VoiceSuggestionRecord) -> String { "\(s.speakerId)|\(s.knownSpeakerId)" }
+    /// A voice that still has no name and sounds like a saved person, not yet answered with "No".
+    private var suggestion: VoiceSuggestionRecord? {
+        model.voiceSuggestions.first { s in
+            !declinedVoices.contains(suggestionKey(s)) && model.voices.contains { $0.id == s.speakerId && !$0.named }
+        }
+    }
 
     private static let tones: [Color] = [Theme.pink, SessionStyle.violet, Theme.cyan]
 
@@ -275,7 +284,7 @@ private struct WhoSpoke: View {
                 .padding(.top, 12)
 
                 if let guess, declined != guess.name {
-                    GuessCard(guess: guess, onYes: {
+                    GuessCard(prompt: SessionLogic.speakerGuessPrompt(guess), onYes: {
                         if let voice = model.voices.first(where: { $0.id == guess.voiceId }) {
                             _ = await model.nameVoice(voice, name: guess.name)
                         }
@@ -285,9 +294,21 @@ private struct WhoSpoke: View {
                     })
                     .padding(.top, 20)
                     .transition(.opacity)
+                } else if let suggestion {
+                    GuessCard(prompt: SessionLogic.voiceSuggestionPrompt(name: suggestion.name), onYes: {
+                        await model.acceptVoiceSuggestion(suggestion)
+                    }, onNo: {
+                        declinedVoices.append(suggestionKey(suggestion))
+                        UserDefaults.standard.set(declinedVoices, forKey: declinedVoicesKey)
+                    })
+                    .padding(.top, 20)
+                    .transition(.opacity)
                 }
             }
-            .onAppear { declined = UserDefaults.standard.string(forKey: declinedKey) }
+            .onAppear {
+                declined = UserDefaults.standard.string(forKey: declinedKey)
+                declinedVoices = UserDefaults.standard.stringArray(forKey: declinedVoicesKey) ?? []
+            }
         }
     }
 
@@ -320,13 +341,12 @@ private struct WhoSpoke: View {
 /// The inline "did you mean" card for a voice: only asked when the meeting has two speakers and the
 /// invite names exactly one other person. A question, never applied by itself.
 private struct GuessCard: View {
-    let guess: SessionLogic.SpeakerGuess
+    let prompt: (question: String, reason: String)
     let onYes: () async -> Void
     let onNo: () -> Void
     @State private var busy = false
 
     var body: some View {
-        let prompt = SessionLogic.speakerGuessPrompt(guess)
         VStack(alignment: .leading, spacing: 0) {
             Text(prompt.question)
                 .font(Theme.body(16, weight: .semibold)).leading(16, 1.35)

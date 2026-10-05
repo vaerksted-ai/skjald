@@ -55,6 +55,76 @@ pub fn average_embeddings(samples: &[Vec<f32>]) -> Vec<f32> {
     sum
 }
 
+/// Below this a voice is not offered as a suggestion at all.
+pub const SUGGEST_MIN: f32 = 0.55;
+/// The best candidate must beat the next one by this much, or the voice is ambiguous and nobody is suggested.
+pub const SUGGEST_MARGIN: f32 = 0.03;
+
+/// A voice in a meeting that sounds like a person already saved, but not enough to be named without asking
+/// (the same person scores 0.6 to 0.7 between a phone and a later phone recording; naming needs
+/// `VOICE_MATCH_THRESHOLD`). The person decides: yes names the voice (and teaches the print), no does nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VoiceSuggestion {
+    pub speaker_id: String,
+    pub known_speaker_id: String,
+    pub name: String,
+    pub score: f32,
+}
+
+/// The saved person a stored sample sounds most like, if one clearly does: at least `SUGGEST_MIN`, and ahead of the
+/// next by `SUGGEST_MARGIN`. `known` is (id, name, voice print).
+pub fn best_suggestion(sample: &[f32], known: &[(String, String, Vec<f32>)]) -> Option<(String, String, f32)> {
+    let mut scored: Vec<(&(String, String, Vec<f32>), f32)> =
+        known.iter().map(|k| (k, cosine_similarity(sample, &k.2))).collect();
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    let (best, score) = scored.first()?;
+    if *score < SUGGEST_MIN {
+        return None;
+    }
+    if let Some((_, second)) = scored.get(1) {
+        if score - second < SUGGEST_MARGIN {
+            return None;
+        }
+    }
+    Some((best.0.clone(), best.1.clone(), *score))
+}
+
+/// For each voice in the meeting still called "Speaker N" that kept a sample, the saved person it sounds like.
+pub async fn suggest_voices(pool: &sqlx::SqlitePool, meeting_id: &str) -> Result<Vec<VoiceSuggestion>> {
+    use crate::database::repositories::speaker::SpeakersRepository;
+    let samples: Vec<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT s.id, e.embedding FROM speakers s JOIN speaker_embeddings e ON e.speaker_id = s.id AND e.meeting_id = ?
+          WHERE s.display_name GLOB 'Speaker [0-9]*' AND s.display_name NOT GLOB 'Speaker [0-9]*[^0-9]*' AND s.id != 'speaker-me'",
+    )
+    .bind(meeting_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| anyhow!("Failed to read the voices of this meeting: {e}"))?;
+    if samples.is_empty() {
+        return Ok(Vec::new());
+    }
+    let enrolled = SpeakersRepository::get_enrolled_speakers(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to read the saved voices: {e}"))?;
+    let known: Vec<(String, String, Vec<f32>)> = enrolled
+        .into_iter()
+        .filter(|s| !(s.display_name.starts_with("Speaker ") && s.display_name[8..].chars().all(|c| c.is_ascii_digit())))
+        .filter_map(|s| {
+            let print = blob_to_embedding(s.voiceprint.as_deref()?).ok()?;
+            Some((s.id, s.display_name, print))
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (speaker_id, blob) in samples {
+        let Ok(sample) = blob_to_embedding(&blob) else { continue };
+        if let Some((known_id, name, score)) = best_suggestion(&sample, &known) {
+            out.push(VoiceSuggestion { speaker_id, known_speaker_id: known_id, name, score });
+        }
+    }
+    crate::diag::note("voices", &format!("{} voice(s) of a meeting sound like a saved person", out.len()));
+    Ok(out)
+}
+
 /// Naming a voice that diarization already stored a sample for (it keeps one per new voice, without
 /// a voice print, because the audio is deleted before anyone names anyone): average it into the
 /// voice's voice print now, so later meetings can recognise it. False when there is no stored sample
@@ -296,5 +366,61 @@ mod tests {
     fn test_average_embeddings_empty() {
         let samples: Vec<Vec<f32>> = Vec::new();
         assert_eq!(average_embeddings(&samples), Vec::<f32>::new());
+    }
+}
+
+#[cfg(test)]
+mod suggestion_tests {
+    use super::*;
+
+    fn known(id: &str, name: &str, print: Vec<f32>) -> (String, String, Vec<f32>) {
+        (id.to_string(), name.to_string(), print)
+    }
+
+    #[test]
+    fn a_clear_second_tier_match_is_suggested() {
+        // cosine of (1,0) and (0.65, 0.76) is 0.65: under the 0.75 that names a voice, over the 0.55 that suggests one.
+        let sample = vec![1.0, 0.0];
+        let people = vec![known("a", "Mette", vec![0.65, 0.76]), known("b", "Jens", vec![0.0, 1.0])];
+        let (id, name, score) = best_suggestion(&sample, &people).unwrap();
+        assert_eq!((id.as_str(), name.as_str()), ("a", "Mette"));
+        assert!((0.55..0.75).contains(&score), "{score}");
+    }
+
+    #[test]
+    fn nothing_close_suggests_nobody() {
+        assert!(best_suggestion(&[1.0, 0.0], &[known("b", "Jens", vec![0.0, 1.0])]).is_none());
+        assert!(best_suggestion(&[1.0, 0.0], &[]).is_none());
+    }
+
+    #[test]
+    fn two_equally_close_people_suggest_nobody() {
+        let sample = vec![1.0, 0.0];
+        let people = vec![known("a", "Mette", vec![0.65, 0.76]), known("b", "Anna", vec![0.64, -0.77])];
+        assert!(best_suggestion(&sample, &people).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_unnamed_voice_with_a_stored_sample_is_matched_to_a_saved_person() {
+        use crate::test_support::test_pool;
+        let pool = test_pool().await;
+        let now = chrono::Utc::now();
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, started_at) VALUES ('m1','A',?,?,?)")
+            .bind(now).bind(now).bind(now.to_rfc3339()).execute(&pool).await.unwrap();
+        for (id, name, print) in [("k1", "Mette", Some(vec![0.65f32, 0.76])), ("sp1", "Speaker 1", None), ("sp2", "Anna", None)] {
+            sqlx::query("INSERT INTO speakers (id, display_name, voiceprint, created_at, updated_at) VALUES (?,?,?,?,?)")
+                .bind(id).bind(name).bind(print.map(|p| embedding_to_blob(&p))).bind(now).bind(now)
+                .execute(&pool).await.unwrap();
+        }
+        for (i, speaker) in ["sp1", "sp2"].iter().enumerate() {
+            sqlx::query("INSERT INTO speaker_embeddings (id, speaker_id, meeting_id, embedding, embedding_model, created_at) VALUES (?,?, 'm1', ?, 'm', ?)")
+                .bind(format!("e{i}")).bind(speaker).bind(embedding_to_blob(&[1.0f32, 0.0])).bind(now)
+                .execute(&pool).await.unwrap();
+        }
+        let found = suggest_voices(&pool, "m1").await.unwrap();
+        // Only the unnamed voice is asked about, and it sounds like Mette; Anna is already named.
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].speaker_id.as_str(), found[0].known_speaker_id.as_str(), found[0].name.as_str()), ("sp1", "k1", "Mette"));
+        assert!(suggest_voices(&pool, "none").await.unwrap().is_empty());
     }
 }

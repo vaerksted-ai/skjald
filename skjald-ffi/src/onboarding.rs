@@ -94,6 +94,18 @@ pub fn recommended_models(ram_mib: u64) -> ModelRecommendation {
     }
 }
 
+/// `recommended_models` for a phone set to `language` ("da", "da-DK", "en-US"): a Danish phone gets the Whisper that reads
+/// Danish well. The outcome model is the same as without a language.
+#[uniffi::export]
+pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelRecommendation {
+    let (provider, model) = ob::config::recommend_ios_transcript_engine_for(ram_mib, &language);
+    ModelRecommendation {
+        transcript_provider: provider.to_string(),
+        transcript_model: model.to_string(),
+        summary_model: ob::builtin_ai::recommend_ios_summary_model(ram_mib).to_string(),
+    }
+}
+
 // --- Speech models --------------------------------------------------------------------------
 
 #[derive(Debug, Clone, uniffi::Enum)]

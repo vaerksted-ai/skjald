@@ -67,6 +67,8 @@ final class SessionModel: ObservableObject {
     @Published var renamingVoice: SessionVoice?
     /// The people already saved (named in other meetings) that this meeting's voices can be assigned to.
     @Published private(set) var savedVoices: [SavedVoiceChoice] = []
+    /// Voices in this meeting that sound like a saved person; the screen asks "Is this {name}?".
+    @Published private(set) var voiceSuggestions: [VoiceSuggestionRecord] = []
     @Published var reprocessOpen = false
     @Published var deleteAsked = false
     /// Transcribing the recording again, before the outcome is written again.
@@ -133,6 +135,7 @@ final class SessionModel: ObservableObject {
             session = loaded.session
             voices = loaded.voices
             await loadSavedVoices(core)
+            voiceSuggestions = await core.voiceSuggestions(meetingId: sessionId)
             if let saved = try? await core.quoteList(meetingId: sessionId) { quotes = saved }
             error = nil
             audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
@@ -158,6 +161,18 @@ final class SessionModel: ObservableObject {
             inMeeting: Set(voices.map(\.id)),
             meId: sessionMeSpeakerId
         )
+    }
+
+    /// "Yes, this is {name}" to a suggestion: the voice becomes the saved person.
+    func acceptVoiceSuggestion(_ suggestion: VoiceSuggestionRecord) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.assignToKnownVoice(meetingId: sessionId, speakerId: suggestion.speakerId, knownSpeakerId: suggestion.knownSpeakerId)
+            await load()
+            showToast("This is \(suggestion.name)")
+        } catch {
+            showToast("The voice could not be assigned", detail: message(error))
+        }
     }
 
     /// "This is a person I have already saved": the meeting's voice becomes the saved person (every line moves over), and the saved voice

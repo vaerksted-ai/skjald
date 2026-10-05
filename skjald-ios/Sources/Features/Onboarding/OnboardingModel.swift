@@ -152,6 +152,11 @@ final class OnboardingModel: ObservableObject {
 
     static var deviceRamMib: UInt64 { ProcessInfo.processInfo.physicalMemory / 1_048_576 }
 
+    /// The language the phone is set to ("da-DK", "en-US"): a Danish phone gets the model that reads Danish well, and
+    /// meetings start as Danish.
+    static var phoneLanguage: String { Locale.preferredLanguages.first ?? "en" }
+    static var phoneIsDanish: Bool { phoneLanguage.lowercased().hasPrefix("da") }
+
     /// Reads the saved status and the recommendation, and checks what is already on disk. Safe to
     /// call again; it only loads once.
     func load() async {
@@ -162,7 +167,7 @@ final class OnboardingModel: ObservableObject {
             core.setEventListener(listener: CoreEvents.shared)
             startListening()
 
-            let recommendation = recommendedModels(ramMib: Self.deviceRamMib)
+            let recommendation = recommendedModelsForLanguage(ramMib: Self.deviceRamMib, language: Self.phoneLanguage)
             let recommendedProvider = FirstRun.TranscriptProvider(rawValue: recommendation.transcriptProvider) ?? .localWhisper
             recommendedSpeechProvider = recommendedProvider
             recommendedSpeechModel = recommendation.transcriptModel
@@ -496,6 +501,8 @@ final class OnboardingModel: ObservableObject {
             // An outcome model that is not in yet is requested now, so it keeps downloading after
             // the screen is gone.
             if summary != nil, !outcomeDownloaded { launchOutcomeDownload() }
+            // A Danish phone: meetings start as Danish (Settings > Language can change it).
+            if Self.phoneIsDanish, core.spokenLanguage() == "auto" { try? core.setSpokenLanguage(language: "da") }
             try await core.completeOnboarding(
                 summaryModel: summary,
                 transcriptProvider: speechProvider?.rawValue,
