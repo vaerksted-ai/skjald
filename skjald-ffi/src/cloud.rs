@@ -205,7 +205,7 @@ pub trait CloudUploader: Send + Sync {
 /// Implemented in Swift: the APNs token, when the system has given one.
 #[uniffi::export(with_foreign)]
 pub trait CloudPushTokenProvider: Send + Sync {
-    /// `["<token hex>", "production" | "sandbox"]`, or empty when there is none yet.
+    /// `["<token hex>", "production" | "development"]`, or empty when there is none yet.
     fn current_token(&self) -> Vec<String>;
 }
 
@@ -263,12 +263,22 @@ impl seams::BackgroundUploads for ForeignUploader {
     }
 }
 
+/// The service only accepts "development" and "production"; Apple's own word for the first is
+/// "sandbox" in places, and an unknown or missing value means a store build.
+fn normalize_apns_environment(raw: Option<&str>) -> String {
+    match raw.map(|r| r.trim().to_ascii_lowercase()).as_deref() {
+        Some("development") | Some("sandbox") => "development".to_string(),
+        _ => "production".to_string(),
+    }
+}
+
 struct ForeignPush(Arc<dyn CloudPushTokenProvider>);
 
 impl seams::PushTokenProvider for ForeignPush {
     fn current_token(&self) -> Option<(String, String)> {
         let mut parts = self.0.current_token().into_iter();
-        Some((parts.next().filter(|t| !t.is_empty())?, parts.next().unwrap_or_else(|| "production".into())))
+        let token = parts.next().filter(|t| !t.is_empty())?;
+        Some((token, normalize_apns_environment(parts.next().as_deref())))
     }
 }
 
@@ -388,6 +398,12 @@ impl SkjaldCore {
         account::email_verify(&self.pool, &email, &code).await.map(Into::into).map_err(failed)
     }
 
+    /// The APNs token arrived (or changed) after sign-in: send it to the service now. Best effort;
+    /// does nothing without an account session.
+    pub async fn cloud_register_push_token(&self) {
+        account::register_push_token_now(&self.pool).await;
+    }
+
     pub async fn cloud_sign_out(&self) {
         account::sign_out(&self.pool).await;
     }
@@ -473,5 +489,18 @@ impl SkjaldCore {
         language: Option<String>,
     ) -> Result<bool, SkjaldError> {
         jobs::rewrite_outcome(&job_env(self), &self.pool, &meeting_id, summary_language, language).await.map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn apns_environment_names_are_the_ones_the_service_accepts() {
+        use super::normalize_apns_environment as n;
+        assert_eq!(n(Some("development")), "development");
+        assert_eq!(n(Some("sandbox")), "development");
+        assert_eq!(n(Some(" Production ")), "production");
+        assert_eq!(n(None), "production");
+        assert_eq!(n(Some("something else")), "production");
     }
 }

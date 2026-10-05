@@ -10,8 +10,8 @@ use std::sync::{Arc, RwLock};
 
 use super::client::UploadTransport;
 
-/// The device's push token and its APNs environment (`"production"` / `"sandbox"`), when the system
-/// has given one.
+/// The device's push token and its APNs environment (`"production"` / `"development"`, the two names
+/// the service accepts), when the system has given one.
 pub trait PushTokenProvider: Send + Sync {
     fn current_token(&self) -> Option<(String, String)>;
 }

@@ -33,13 +33,16 @@ targets:
       # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
       # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
       - path: Shared
-    # Sign in with Apple (Settings > Skjald Cloud). Needs the capability on the App ID and a paid team: a
-    # free Personal Team cannot provision it, so build with CODE_SIGN_ENTITLEMENTS= (empty) there and the
-    # button reports that Apple sign-in is unavailable.
+    # Sign in with Apple (Settings > Skjald Cloud) and push ("Your meeting is ready"). Both need the
+    # capability on the App ID and a paid team: a free Personal Team cannot provision them, so build with
+    # CODE_SIGN_ENTITLEMENTS= (empty) there; the Apple button reports it is unavailable and the
+    # background poll announces finished jobs instead of a push. `aps-environment` is `development` for
+    # Xcode and devicectl builds; Xcode swaps in `production` when exporting for TestFlight or the App Store.
     entitlements:
       path: Resources/Skjald.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
+        aps-environment: development
     settings:
       base:
         # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.

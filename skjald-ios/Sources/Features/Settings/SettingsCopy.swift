@@ -723,6 +723,10 @@ enum SettingsCopy {
     static let cloudNotAvailableNote = "Sync and the larger model are not available yet."
     static let termsLabel = "Terms of Use"
     static let privacyLabel = "Privacy Policy"
+    /// Apple requires both to be working links on a subscription's screen (App Review 3.1.2). The Terms are
+    /// Apple's standard licence agreement until Skjald has its own; swap the address then.
+    static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    static let privacyURL = URL(string: "https://skjald.vaerksted.ai/privacy.html")!
 
     static func formatWords(_ words: Int) -> String {
         let digits = String(max(0, words))
@@ -735,15 +739,6 @@ enum SettingsCopy {
     }
 
     static func hoursEstimate(_ words: Int) -> Int { Int((Double(words) * 11 / Double(cloudWordsIncluded)).rounded()) }
-
-    static var planCardPoints: [String] {
-        [
-            "\(formatWords(cloudWordsIncluded)) cloud words a month, about \(hoursEstimate(cloudWordsIncluded)) hours",
-            "A larger model for hard audio",
-            "Sync between iPhone, iPad, Mac and Watch",
-            "Cloud processing on the same infrastructure as Maskin",
-        ]
-    }
 
     static func cardPrice(_ price: String?) -> String { price ?? "\(cloudPriceKr) kr" }
     static func subscribeLabel(_ price: String?) -> String { "Subscribe · \(cardPrice(price)) a month" }

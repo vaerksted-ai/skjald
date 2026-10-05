@@ -14,6 +14,8 @@
 		<string>audio</string>
 		<!-- System workstream: the background refresh of the meeting reminders (BGAppRefreshTask). -->
 		<string>fetch</string>
+		<!-- Push: a finished Skjald Cloud job arrives as an APNs alert with content-available. -->
+		<string>remote-notification</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
