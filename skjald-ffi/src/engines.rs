@@ -155,10 +155,18 @@ pub(crate) fn register_loaded_onnx_engine(core: &SkjaldCore) -> bool {
     false
 }
 
+/// Held while an ONNX engine registers or loads its model, and while one is freed. Loading is one at a time: the app
+/// asks for the saved engine from several places at once (every core it opens, and the start of a recording), and a
+/// check-then-load without this started a copy each: two copies of hviske are 1.4 GB, and an iPhone is killed at 2 GB.
+static ONNX_LOAD: Mutex<()> = Mutex::new(());
+
 /// Frees the memory of the loaded Parakeet or hviske model (true when something was freed) without unregistering it: the
 /// engine loads its model again on the next transcription. The on-device outcome model needs that memory, and a phone
 /// cannot hold both.
 pub(crate) fn release_loaded_onnx_models() -> bool {
+    // Wait for a model that is loading right now: freeing before it finishes would free nothing, and the model would then
+    // sit in memory next to whatever the caller is about to load (a write-up at launch did exactly that).
+    let _loading = ONNX_LOAD.lock().unwrap_or_else(|e| e.into_inner());
     let mut freed = false;
     #[cfg(feature = "parakeet")]
     {
@@ -236,38 +244,7 @@ impl SkjaldCore {
     /// whatever engine was registered for either.
     #[allow(unused_variables)]
     pub async fn engines_use_parakeet(&self, model_name: String) -> Result<(), SkjaldError> {
-        #[cfg(not(feature = "parakeet"))]
-        {
-            return Err(SkjaldError::Failed { message: "Parakeet is not part of this build".to_string() });
-        }
-        #[cfg(feature = "parakeet")]
-        {
-            use skjald_core::engines::parakeet::ParakeetEngine;
-            let engine = {
-                let loaded = parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                match loaded {
-                    Some(e) if e.model_name() == model_name => e,
-                    _ => {
-                        let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
-                        let name = model_name.clone();
-                        let e = tokio::task::spawn_blocking(move || ParakeetEngine::load(&models_dir, &name))
-                            .await
-                            .map_err(SkjaldError::from_display)?
-                            .map_err(SkjaldError::from_display)?;
-                        *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.clone());
-                        e
-                    }
-                }
-            };
-            self.recording_set_transcription_engine(Some(Arc::new(parakeet_support::ParakeetLive(engine.clone()))));
-            skjald_core::importing::set_engine(Some(engine));
-            #[cfg(feature = "hviske")]
-            {
-                // The other ONNX model is no longer used; its weights should not stay in memory.
-                *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            }
-            Ok(())
-        }
+        self.use_parakeet(model_name, true).await
     }
 
     /// Loads the hviske model `model_name` (copied to the device; there is no download) and registers it
@@ -275,37 +252,7 @@ impl SkjaldCore {
     /// only: a meeting language is ignored.
     #[allow(unused_variables)]
     pub async fn engines_use_hviske(&self, model_name: String) -> Result<(), SkjaldError> {
-        #[cfg(not(feature = "hviske"))]
-        {
-            return Err(SkjaldError::Failed { message: "Danish speech recognition is not part of this build".to_string() });
-        }
-        #[cfg(feature = "hviske")]
-        {
-            use skjald_core::engines::hviske::HviskeEngine;
-            let engine = {
-                let loaded = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                match loaded {
-                    Some(e) if e.model_name() == model_name => e,
-                    _ => {
-                        let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
-                        let name = model_name.clone();
-                        let e = tokio::task::spawn_blocking(move || HviskeEngine::load(&models_dir, &name))
-                            .await
-                            .map_err(SkjaldError::from_display)?
-                            .map_err(SkjaldError::from_display)?;
-                        *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.clone());
-                        e
-                    }
-                }
-            };
-            self.recording_set_transcription_engine(Some(Arc::new(hviske_support::HviskeLive(engine.clone()))));
-            skjald_core::importing::set_engine(Some(engine));
-            #[cfg(feature = "parakeet")]
-            {
-                *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            }
-            Ok(())
-        }
+        self.use_hviske(model_name, true).await
     }
 
     /// Applies and saves the person's speech-to-text choice: `provider` is `"localWhisper"`, `"parakeet"` or
@@ -349,15 +296,13 @@ impl SkjaldCore {
     /// or none when nothing was saved; for Whisper it changes nothing, so the Whisper registration stays
     /// as it is. A saved Parakeet or hviske whose model is not on the device is an error the caller can show.
     pub async fn engines_apply_saved_choice(&self) -> Result<Option<String>, SkjaldError> {
-        let Some((provider, model)) = skjald_core::engines::saved_transcript_choice(&self.pool).await else {
-            return Ok(None);
-        };
-        if provider == skjald_core::onboarding::speech::PROVIDER_PARAKEET {
-            self.engines_use_parakeet(model).await?;
-        } else if provider == skjald_core::engines::hviske::PROVIDER_HVISKE {
-            self.engines_use_hviske(model).await?;
-        }
-        Ok(Some(provider))
+        self.apply_saved_choice(true).await
+    }
+
+    /// The same, for launch: registers the saved Parakeet or hviske without loading its model (it loads on first use, or
+    /// by `engines_apply_saved_choice` when a recording starts), so an app that is only opened does not hold the model.
+    pub async fn engines_apply_saved_choice_lazy(&self) -> Result<Option<String>, SkjaldError> {
+        self.apply_saved_choice(false).await
     }
 
     /// Runs "who spoke" for a session now (it also runs by itself after Stop and after an import).
@@ -436,6 +381,104 @@ impl SkjaldCore {
                     log::warn!("Voice enrolment for speaker {speaker_id} failed: {e}");
                 }
             });
+        }
+    }
+}
+
+impl SkjaldCore {
+    async fn apply_saved_choice(&self, eager: bool) -> Result<Option<String>, SkjaldError> {
+        let Some((provider, model)) = skjald_core::engines::saved_transcript_choice(&self.pool).await else {
+            return Ok(None);
+        };
+        if provider == skjald_core::onboarding::speech::PROVIDER_PARAKEET {
+            self.use_parakeet(model, eager).await?;
+        } else if provider == skjald_core::engines::hviske::PROVIDER_HVISKE {
+            self.use_hviske(model, eager).await?;
+        }
+        Ok(Some(provider))
+    }
+
+    /// Registers Parakeet for live transcription and import. `eager` loads the model now; otherwise it loads on first use.
+    /// One at a time (`ONNX_LOAD`), and an engine already registered under that name is reused, never loaded again.
+    #[allow(unused_variables)]
+    async fn use_parakeet(&self, model_name: String, eager: bool) -> Result<(), SkjaldError> {
+        #[cfg(not(feature = "parakeet"))]
+        {
+            return Err(SkjaldError::Failed { message: "Parakeet is not part of this build".to_string() });
+        }
+        #[cfg(feature = "parakeet")]
+        {
+            use skjald_core::engines::parakeet::ParakeetEngine;
+            let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
+            let name = model_name.clone();
+            let engine = tokio::task::spawn_blocking(move || -> anyhow::Result<Arc<ParakeetEngine>> {
+                let _loading = ONNX_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+                let existing = parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let engine = match existing {
+                    Some(e) if e.model_name() == name => e,
+                    _ => {
+                        let e = if eager { ParakeetEngine::load(&models_dir, &name)? } else { ParakeetEngine::lazy(&models_dir, &name)? };
+                        *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.clone());
+                        e
+                    }
+                };
+                if eager {
+                    engine.ensure_loaded()?;
+                }
+                Ok(engine)
+            })
+            .await
+            .map_err(SkjaldError::from_display)?
+            .map_err(SkjaldError::from_display)?;
+            self.recording_set_transcription_engine(Some(Arc::new(parakeet_support::ParakeetLive(engine.clone()))));
+            skjald_core::importing::set_engine(Some(engine));
+            #[cfg(feature = "hviske")]
+            {
+                // The other ONNX model is no longer used; its weights should not stay in memory.
+                *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+            Ok(())
+        }
+    }
+
+    /// The same for hviske (Danish only: a meeting language is ignored).
+    #[allow(unused_variables)]
+    async fn use_hviske(&self, model_name: String, eager: bool) -> Result<(), SkjaldError> {
+        #[cfg(not(feature = "hviske"))]
+        {
+            return Err(SkjaldError::Failed { message: "Danish speech recognition is not part of this build".to_string() });
+        }
+        #[cfg(feature = "hviske")]
+        {
+            use skjald_core::engines::hviske::HviskeEngine;
+            let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
+            let name = model_name.clone();
+            let engine = tokio::task::spawn_blocking(move || -> anyhow::Result<Arc<HviskeEngine>> {
+                let _loading = ONNX_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+                let existing = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let engine = match existing {
+                    Some(e) if e.model_name() == name => e,
+                    _ => {
+                        let e = if eager { HviskeEngine::load(&models_dir, &name)? } else { HviskeEngine::lazy(&models_dir, &name)? };
+                        *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.clone());
+                        e
+                    }
+                };
+                if eager {
+                    engine.ensure_loaded()?;
+                }
+                Ok(engine)
+            })
+            .await
+            .map_err(SkjaldError::from_display)?
+            .map_err(SkjaldError::from_display)?;
+            self.recording_set_transcription_engine(Some(Arc::new(hviske_support::HviskeLive(engine.clone()))));
+            skjald_core::importing::set_engine(Some(engine));
+            #[cfg(feature = "parakeet")]
+            {
+                *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+            Ok(())
         }
     }
 }
