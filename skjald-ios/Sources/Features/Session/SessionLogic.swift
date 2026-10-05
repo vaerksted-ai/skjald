@@ -9,6 +9,13 @@ import Foundation
 let sessionMeSpeakerId = "speaker-me"
 
 enum SessionLogic {
+    /// The summary's paragraphs: split on blank lines, trimmed, none empty. A single line break inside one stays.
+    static func paragraphs(_ text: String) -> [String] {
+        text.components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
     // MARK: sessionFormat.ts
 
     /// "12:41", or "1:02:41" past an hour; empty when the moment is unknown (a note typed after the
