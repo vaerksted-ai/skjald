@@ -40,7 +40,7 @@ const Env = z.object({
   IP_HASH_SALT: z.string().default("skjald-cloud"),
   // Apple (StoreKit 2). Unset APPLE_ROOT_CERTS_DIR: PUT /v1/entitlements/apple answers 503.
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
-  APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai.native"),
+  APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),
   // Numeric App Store app id. Apple requires it to verify PRODUCTION transactions; without it only sandbox ones verify.
   // An empty string (docker compose passes `${APPLE_APP_ID:-}` through as "") means unset, not 0.
   APPLE_APP_ID: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().optional()),
@@ -74,7 +74,7 @@ const Env = z.object({
   APNS_KEY_P8: z.string().optional(),
   APNS_KEY_ID: z.string().optional(),
   APNS_TEAM_ID: z.string().optional(),
-  APNS_TOPIC: z.string().default("skjald.vaerksted.ai.native"),
+  APNS_TOPIC: z.string().default("skjald.vaerksted.ai"),
 
   // Revoking the Sign in with Apple grant when an account is deleted (App Store requirement). All four must be set; see docs/DEPLOY.md.
   // APPLE_SIGNIN_KEY_P8 is the PEM text of the Sign in with Apple .p8 key (literal \n allowed) or a path. The team id is APPLE_TEAM_ID.

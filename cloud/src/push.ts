@@ -20,7 +20,7 @@ export function setPushSettingsForTest(s: ApnsSettings | null | undefined): void
 function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): ApnsSettings | null {
   const { APNS_KEY_P8: keyP8, APNS_KEY_ID: keyId, APNS_TEAM_ID: teamId } = env;
   if (!keyP8 || !keyId || !teamId) return null;
-  return { keyP8, keyId, teamId, topic: env.APNS_TOPIC || "skjald.vaerksted.ai.native" };
+  return { keyP8, keyId, teamId, topic: env.APNS_TOPIC || "skjald.vaerksted.ai" };
 }
 
 function client(): ApnsClient | null {

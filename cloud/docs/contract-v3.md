@@ -87,7 +87,7 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
 ## Push (APNs)
 - `PUT /v1/devices/push` `{platform: "ios", token, environment: "development"|"production"}` -> `204`; `DELETE /v1/devices/push` `{token}` -> `204`.
 - When a job reaches `done` or `failed` the service sends one APNs notification to the account's iOS devices if configured
-  (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`=`skjald.vaerksted.ai.native`, the native app's bundle id): `{aps: {alert: {title: "Your meeting is ready"}, "content-available": 1}, jobId}`.
+  (`APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC`=`skjald.vaerksted.ai`, the app's bundle id): `{aps: {alert: {title: "Your meeting is ready"}, "content-available": 1}, jobId}`.
   **No transcript, title or outcome text in a push.** Without the key the sender is a no-op that logs once. Invalid-token responses delete the token.
 
 ## App-side seams (Rust and Swift; names are exact)

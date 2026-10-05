@@ -83,7 +83,7 @@ rather than failing silently.
 The SwiftUI app signs in with `ASWebAuthenticationSession` and the same Rust core code
 (`skjald-core/src/calendar`). It has **no client secret**: it needs Google's **iOS** OAuth client type,
 not the "Desktop app" one above, and that client is registered against the app's bundle id
-(`skjald.vaerksted.ai.native`, not the Tauri app's `skjald.vaerksted.ai`). Put its id in
+(`skjald.vaerksted.ai`, the same id the Tauri iOS app used, so its existing iOS client works). Put its id in
 `frontend/src-tauri/ios-secrets.env` (gitignored, the file the Tauri iOS build already reads):
 
 ```

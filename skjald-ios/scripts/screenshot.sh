@@ -21,7 +21,7 @@ DEVICE_TYPE="${DEVICE_TYPE:-iPhone 17 Pro}"
 APPEARANCE="${APPEARANCE:-dark}"
 SETTLE="${SETTLE:-8}"
 DD="${DERIVED_DATA:-/tmp/skjald-native-dd-sim-$SIM_NAME}"
-BUNDLE=skjald.vaerksted.ai.native
+BUNDLE=skjald.vaerksted.ai
 
 UDID="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/' || true)"
 if [ -z "$UDID" ]; then

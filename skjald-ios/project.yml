@@ -45,8 +45,9 @@ targets:
         aps-environment: development
     settings:
       base:
-        # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.
-        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native
+        # The id of the existing App Store Connect record (and its subscriptions, Live Activity and Watch App IDs).
+        # It replaces the retired Tauri iOS app; the two cannot be installed side by side.
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai
         PRODUCT_NAME: Skjald Native
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
@@ -154,7 +155,7 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.LiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.LiveActivity
         PRODUCT_NAME: SkjaldLiveActivity
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: SkjaldLiveActivity/Info.plist
