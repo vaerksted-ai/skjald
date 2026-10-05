@@ -10,7 +10,7 @@ PORT=$((20000 + RANDOM % 20000))
 (cd "$WORK/www" && exec python3 -m http.server "$PORT" >/dev/null 2>&1) &
 SERVER=$!
 sleep 1
-swiftc -swift-version 5 "$HERE/Tests/BackgroundModelDownload/stubs.swift" "$HERE/Sources/Features/Models/BackgroundModelDownloader.swift" \
+swiftc -swift-version 5 "$HERE/Tests/BackgroundModelDownload/stubs.swift" "$HERE/Sources/Features/ModelDownload/BackgroundModelDownloader.swift" \
   "$HERE/Tests/BackgroundModelDownload/main.swift" -o "$WORK/build/test"
 for mode in ok 404 cancel; do
   perl -e 'alarm 60; exec @ARGV' "$WORK/build/test" "$PORT" "$WORK/out" "$mode"
