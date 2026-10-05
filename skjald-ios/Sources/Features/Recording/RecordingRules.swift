@@ -121,6 +121,24 @@ enum MeetingLanguage: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Getting ready
+
+/// What the screen says between pressing Record and the take actually running. Loading the speech model takes several seconds on a
+/// phone, and nothing is being recorded until it is ready, so the screen has to say so.
+enum RecordingStartCopy {
+    /// `engine`: the saved speech engine being made ready ("hviske", "parakeet"), or nil when there is nothing to load.
+    static func lines(engine: String?) -> (title: String, detail: String) {
+        switch engine {
+        case "hviske":
+            return ("Loading Danish speech recognition", "This takes a few seconds. Nothing is being recorded yet; recording starts when this is done.")
+        case "parakeet":
+            return ("Loading speech recognition", "This takes a few seconds. Nothing is being recorded yet; recording starts when this is done.")
+        default:
+            return ("Getting ready", "Nothing is being recorded yet.")
+        }
+    }
+}
+
 // MARK: - Consent
 
 struct ConsentParticipantState: Equatable, Identifiable {

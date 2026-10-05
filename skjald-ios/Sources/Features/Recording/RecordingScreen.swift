@@ -25,7 +25,9 @@ struct RecordingScreen: View {
                 ConsentView(model: model)
             case .live:
                 RecordingFace(model: model, notesOpen: $notesOpen)
-            case .idle, .starting:
+            case .starting:
+                GettingReadyView(engine: model.startingEngine)
+            case .idle:
                 Theme.background.ignoresSafeArea()
             }
         }
@@ -726,5 +728,35 @@ private struct RecordingHealthNoticeCard: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(notice.tag)
+    }
+}
+
+/// Between pressing Record and the take running. Loading the speech model takes several seconds on a phone, and nothing is being
+/// recorded until it is done, so the screen says what it is waiting for and that nothing is recorded yet.
+private struct GettingReadyView: View {
+    let engine: String?
+
+    var body: some View {
+        let copy = RecordingStartCopy.lines(engine: engine)
+        ZStack {
+            Theme.background.ignoresSafeArea()
+            VStack(spacing: 18) {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(Theme.pink)
+                Text(copy.title)
+                    .font(Theme.body(21, weight: .bold))
+                    .foregroundStyle(Theme.foreground)
+                    .multilineTextAlignment(.center)
+                Text(copy.detail)
+                    .font(Theme.body(15))
+                    .lineSpacing(3)
+                    .foregroundStyle(Theme.lede)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 36)
+            .accessibilityElement(children: .combine)
+        }
     }
 }
