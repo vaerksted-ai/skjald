@@ -166,3 +166,28 @@ targets:
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework
+
+  # The Skjald Cloud plans against StoreKit's local test session (Tests/StoreKit): Skjald.storekit is bundled so
+  # SKTestSession can load it. Hosted by the app so the real StoreKitService runs. No signing needed on the Simulator.
+  SkjaldNativeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/StoreKit
+        excludes:
+          - "*.storekit"
+      - path: Tests/StoreKit/Minimal.storekit
+        buildPhase: resources
+      - path: Skjald.storekit
+        buildPhase: resources
+    dependencies:
+      - target: SkjaldNative
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Skjald Native.app/Skjald Native"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Automatic
+        # The app's Swift interface imports the Rust core's C module.
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
