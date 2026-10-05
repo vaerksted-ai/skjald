@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uploads a notarized Mac DMG to the R2 bucket behind downloads.skjald.vaerksted.ai.
+# Uploads a notarized Mac DMG to the R2 bucket behind downloads.vaerksted.ai.
 #
 #   frontend/scripts/upload-mac-release.sh <path-to.dmg> <version>
 #
