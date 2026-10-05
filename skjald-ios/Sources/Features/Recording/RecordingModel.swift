@@ -209,6 +209,8 @@ final class RecordingModel: ObservableObject {
             if !onnxEngine, attached?.modelPresent == true { SpeechEngine.preload(core: core) }
             // hviske reads Danish only: the meeting is Danish, not "auto-detect".
             danishOnly = engines.hviskeLoaded != nil
+            let engineName = engines.hviskeLoaded != nil ? "hviske" : engines.parakeetLoaded != nil ? "parakeet" : "whisper"
+            diagNote(category: "recording", message: "started, speech engine \(engineName), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             if danishOnly {
                 meetingLanguage = MeetingLanguage.startsAs(danishOnly: true)
                 try? core.recordingSetLanguage(language: meetingLanguage.rawValue)
@@ -427,6 +429,7 @@ final class RecordingModel: ObservableObject {
         RecordingHaptics.impact(.medium)
         do {
             let result = try await core.recordingStop()
+            diagNote(category: "recording", message: "stopped after \(Int(result.duration)) s, \(ProcessMemory.footprintMB() ?? -1) MB in use")
             teardown()
             finished = result
             // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).

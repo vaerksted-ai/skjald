@@ -1,3 +1,4 @@
+import UIKit
 import Foundation
 
 extension TimelineSession: Identifiable {}
@@ -30,6 +31,8 @@ final class TimelineStore: ObservableObject {
         let opened = try await openCore(dbPath: databaseURL.path)
         // Events from the core (names and payloads as in the Tauri app) fan out through CoreEvents.
         opened.setEventListener(listener: CoreEvents.shared)
+        let info = Bundle.main.infoDictionary
+        diagNote(category: "app", message: "Skjald \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?")), iOS \(UIDevice.current.systemVersion), \(ProcessMemory.footprintMB() ?? -1) MB in use")
         OutcomeActions.wire(core: opened)
         // An erasure that blanked outcomes rewrites them (Settings > Privacy > Remove a person).
         SettingsHooks.writeOutcome = { id in try await OutcomeActions.current.writeOutcome(id, nil) }
