@@ -361,7 +361,7 @@ pub async fn dev_sign_in(pool: &SqlitePool, email: &str) -> Result<CloudStatus, 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntitlementResult {
-    /// The tier id ("starter", ...), absent when the service named none.
+    /// The tier id ("personal", "business", ...), absent when the service named none.
     pub tier: Option<String>,
     pub expires_at: Option<String>,
 }
@@ -613,7 +613,7 @@ mod tests {
                         Code::OK,
                         Json(json!({
                             "account": {"id":"a1","email":"ann@example.com","appAccountToken":"11111111-1111-4111-8111-111111111111"},
-                            "tier": if tier { json!({"id":"starter","name":"Starter","wordsPerPeriod":100000}) } else { Value::Null },
+                            "tier": if tier { json!({"id":"personal","name":"Personal Cloud","wordsPerPeriod":100000}) } else { Value::Null },
                             "subscription": if tier { json!({"status":"active","expiresAt":"2026-11-01T00:00:00Z","willRenew":true,"source":"apple"}) } else { Value::Null },
                             "usage": {"words":1200,"limitWords":100000,"periodStart":"2026-10-01T00:00:00Z","periodEnd":"2026-11-01T00:00:00Z"},
                             "trial": if tier { Value::Null } else { json!({"wordsLeft":8800}) },
@@ -631,7 +631,7 @@ mod tests {
                     }
                     assert_eq!(b["signedTransaction"], "jws");
                     match g.entitlement {
-                        200 => (Code::OK, Json(json!({"tier":{"id":"starter","name":"Starter","wordsPerPeriod":100000},"expiresAt":"2026-11-01T00:00:00Z"}))),
+                        200 => (Code::OK, Json(json!({"tier":{"id":"personal","name":"Personal Cloud","wordsPerPeriod":100000},"expiresAt":"2026-11-01T00:00:00Z"}))),
                         c => (Code::from_u16(c).unwrap(), Json(json!({"error":"no"}))),
                     }
                 }),
@@ -781,7 +781,7 @@ mod tests {
         set_setting(&pool, URL_KEY, "http://127.0.0.1:1").await.unwrap();
         let s = status(&pool).await;
         assert!(s.signed_in && s.stale);
-        assert_eq!(s.tier.as_ref().unwrap().id, "starter", "shows what it last knew");
+        assert_eq!(s.tier.as_ref().unwrap().id, "personal", "shows what it last knew");
         assert_eq!(s.usage.unwrap().words, 1200.0);
         assert_eq!(s.account.unwrap().email.as_deref(), Some("ann@example.com"));
         assert!(s.error.is_some());
@@ -798,9 +798,9 @@ mod tests {
     async fn cloud_entitlement_registers_and_maps_refusals() {
         let (pool, _url, svc) = signed_in_pool().await;
         let r = register_entitlement(&pool, "jws").await.unwrap();
-        assert_eq!((r.tier.as_deref(), r.expires_at.as_deref()), (Some("starter"), Some("2026-11-01T00:00:00Z")));
+        assert_eq!((r.tier.as_deref(), r.expires_at.as_deref()), (Some("personal"), Some("2026-11-01T00:00:00Z")));
         let v = serde_json::to_value(&r).unwrap();
-        assert_eq!((v["tier"].as_str(), v["expiresAt"].as_str()), (Some("starter"), Some("2026-11-01T00:00:00Z")));
+        assert_eq!((v["tier"].as_str(), v["expiresAt"].as_str()), (Some("personal"), Some("2026-11-01T00:00:00Z")));
         svc.lock().unwrap().entitlement = 422;
         assert!(matches!(register_entitlement(&pool, "jws").await, Err(CloudError::Service(m)) if m.contains("could not be verified")));
         svc.lock().unwrap().entitlement = 409;

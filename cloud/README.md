@@ -137,7 +137,7 @@ Without `DEV_LOGIN`, the email flow works locally too: `DEV_LOGIN=1` with no `RE
 
 ## Plans, usage and subscriptions
 
-Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An account has a trial (once, never reset) or a subscription whose **tier** gives it words per period. The tiers are rows of the `tiers` table (`trial` 10,000, `starter` 100,000, `plus` 300,000, `pro` 1,000,000: **placeholders**, change them with an `UPDATE`; nothing is cached). `GET /v1/me` shows the tier, the subscription, words used and the trial words left.
+Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An account has a trial (once, never reset) or a subscription whose **tier** gives it words per period. The tiers are rows of the `tiers` table (`trial` 10,000, `personal` 100,000 (Personal Cloud), `business` 300,000 (Business), `pro` 1,000,000: **placeholders**, change them with an `UPDATE`; nothing is cached). `GET /v1/me` shows the tier, the subscription, words used and the trial words left.
 
 - **At submit** (`POST /v1/jobs`) the service reserves `audio minutes x WORDS_PER_AUDIO_MINUTE` words and refuses with `402 {code: "no_plan" | "quota_exceeded", tier?, resetsAt?}` when the estimate does not fit in *limit - words used - reservations of jobs in flight*. After the real duration is probed the worker checks again with the real figure.
 - **At `done`** the real word count (whitespace words; characters / 2 for zh, ja, th, ko by the job's language) replaces the reservation and is written to `usage_words`; a failed or cancelled job costs nothing. A job admitted on its estimate may end above the limit (one job may overshoot by its own size); the next one is refused. `usage_words` is separate from `jobs` so deleting a job or the retention purge never hands words back; the `usage_ledger` view shows the per-job ledger.
@@ -146,7 +146,7 @@ Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An a
 
 | Variable | Default | |
 |---|---|---|
-| `APPLE_PRODUCT_TIERS` | `{}` | JSON `{"<product id>":"starter"}`: which tier a product buys. A product not listed is refused. |
+| `APPLE_PRODUCT_TIERS` | `{}` | JSON `{"<product id>":"personal"}`: which tier a product buys. A product not listed is refused. |
 | `TRIAL_WORDS` | the `trial` tier (10,000) | Size of the one-off trial. **Internal testers: `TRIAL_WORDS=1000000` gives a long trial.** |
 | `WORDS_PER_AUDIO_MINUTE` | `150` | The estimate reserved at submit. |
 
@@ -156,7 +156,7 @@ Usage is counted in **words** ([docs/contract-v3.md](docs/contract-v3.md)). An a
 
 Everything above is tested with a fake `AppleVerifier`; **the real `SignedDataVerifier` path (transactions and notifications) has never run against Apple-signed data.** To do it:
 
-1. App Store Connect: create the subscription group and the products (one per tier you sell), and a Sandbox Apple Account (Users and Access > Sandbox). Set `APPLE_PRODUCT_TIERS` to `{"<product id>":"starter", ...}`, equal to the app's `SKJALD_CLOUD_PRODUCT_ID`.
+1. App Store Connect: create the subscription group and the products (one per tier you sell), and a Sandbox Apple Account (Users and Access > Sandbox). Set `APPLE_PRODUCT_TIERS` to `{"3002":"personal","3003":"business"}` (Personal Cloud and Business: the product ids in App Store Connect, equal to the native app's `SkjaldTier.productID`).
 2. Download Apple's root certificates (Apple Root CA G3 and the others, https://www.apple.com/certificateauthority/) as `.cer` into a directory; set `APPLE_ROOT_CERTS_DIR`, `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, `APPLE_ALLOW_SANDBOX=true` (and `APPLE_APP_ID` for production). Run the service where Apple and the phone can reach it over HTTPS (a tunnel is fine for sandbox).
 3. App Store Connect > the app > App Information > App Store Server Notifications: set the **Sandbox Server URL** (and later the Production one) to `https://<host>/v1/apple/notifications`, version 2.
 4. Build the app with a paid team and `NEXT_PUBLIC_SKJALD_CLOUD=1`, sign in (Settings > Developer > Sandbox Apple Account on the phone), and buy: the app must pass `appAccountToken` = the account's `appAccountToken` (from `GET /v1/me`). Expect `PUT /v1/entitlements/apple` to answer `200` with the tier, `GET /v1/me` to show it, and a `SUBSCRIBED` row in `apple_notifications` (`select type, subtype, received_at from apple_notifications order by received_at`). The sandbox renews every few minutes (up to 6 times): expect `DID_RENEW` rows, then `EXPIRED`. Cancel in Settings > Subscriptions to see `DID_CHANGE_RENEWAL_STATUS`.

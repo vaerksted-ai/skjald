@@ -14,6 +14,8 @@ struct SkjaldApp: App {
         SystemBackgroundRefresh.register()
         // The background upload to Skjald Cloud and the poll for a finished job.
         CloudUploadWiring.install()
+        // StoreKit's transaction updates, from launch, so a purchase finished outside the app is not missed.
+        Task { @MainActor in PlanModel.shared.start() }
     }
 
     var body: some Scene {
