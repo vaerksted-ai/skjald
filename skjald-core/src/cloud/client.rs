@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(CloudError::SignInRequired.to_string(), "Sign in to use Skjald Cloud");
         assert_eq!(CloudError::UpgradeRequired { min_version: None }.to_string(), "Update Skjald to keep using Cloud");
         // 402 keeps its code mapping when the service adds resetsAt.
-        let u = serve_refusing(402, json!({"error":"x","code":"quota_exceeded","tier":"starter","resetsAt":"2026-11-01T00:00:00Z"}), None).await;
+        let u = serve_refusing(402, json!({"error":"x","code":"quota_exceeded","tier":"personal","resetsAt":"2026-11-01T00:00:00Z"}), None).await;
         assert_eq!(submit(u).await, Err(CloudError::QuotaExceeded));
         let u = serve_refusing(426, json!({"error":"old","code":"upgrade_required","minVersion":"0.5.0","platform":"ios"}), None).await;
         assert_eq!(submit(u).await, Err(CloudError::UpgradeRequired { min_version: Some("0.5.0".into()) }));
@@ -759,7 +759,7 @@ mod tests {
             (format!("http://{addr}"), posts)
         }
         let usage = |w: u64, l: u64| json!({"words": w, "limitWords": l, "periodStart":"2026-10-01T00:00:00Z", "periodEnd":"2026-11-01T00:00:00Z"});
-        let tier = json!({"id":"starter","name":"Starter","wordsPerPeriod":100000});
+        let tier = json!({"id":"personal","name":"Personal Cloud","wordsPerPeriod":100000});
         // No tier and no trial words left: no plan.
         let (u, posts) = svc(json!({"tier":null,"subscription":null,"usage":usage(10000, 10000),"trial":{"wordsLeft":0}})).await;
         assert_eq!(HttpCloudProcessor::new(u, "t").submit(audio().path(), &request()).await, Err(CloudError::NoPlan));

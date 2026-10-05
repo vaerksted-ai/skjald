@@ -26,7 +26,7 @@ const Env = z.object({
   TRIAL_WORDS: z.preprocess((v) => (v === "" ? undefined : v), z.coerce.number().int().nonnegative().optional()),
   // Reservation at submit: audio minutes x this = estimated words.
   WORDS_PER_AUDIO_MINUTE: z.coerce.number().positive().default(150),
-  // JSON {"productId":"starter",...}: which tier an Apple product buys. A product not listed is refused.
+  // JSON {"productId":"personal",...}: which tier an Apple product buys. A product not listed is refused.
   APPLE_PRODUCT_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default("{}")), // "" (compose passes unset vars through) means none
   DAILY_COST_LIMIT_USD: z.coerce.number().nonnegative().default(50),
   MAX_AUDIO_SECONDS: z.coerce.number().positive().default(14400),
