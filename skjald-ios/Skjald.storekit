@@ -9,7 +9,7 @@
   },
   "subscriptionGroups": [
     {
-      "id": "21482912",
+      "id": "22428239",
       "localizations": [],
       "name": "Skjald Cloud Subscriptions",
       "subscriptions": [
@@ -31,7 +31,7 @@
           "productID": "3002",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Personal Cloud",
-          "subscriptionGroupID": "21482912",
+          "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []
         },
@@ -53,7 +53,7 @@
           "productID": "3003",
           "recurringSubscriptionPeriod": "P1M",
           "referenceName": "Business",
-          "subscriptionGroupID": "21482912",
+          "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []
         }

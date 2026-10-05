@@ -40,7 +40,7 @@ enum SkjaldTier: String, CaseIterable, Equatable {
     var caveat: String? {
         switch self {
         case .personal: return nil
-        case .business: return "Meetings shared with a team are not available yet."
+        case .business: return "Not available yet: meetings shared with a team, participant records, remote call capture and usability tests."
         }
     }
 
