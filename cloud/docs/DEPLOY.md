@@ -114,7 +114,7 @@ A missing required one fails the deploy with a message naming it.
 | `MIN_CLIENT_VERSIONS` | no | no | `{}` | JSON `{"ios":"0.4.2","macos":"0.4.2"}`. A client (header `X-Skjald-Client: ios/0.4.1`) below its platform's minimum gets `426 upgrade_required`. Raise it to retire a release. |
 | `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
-| `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"starter"}`. The keys must equal the product ids in App Store Connect (and `SKJALD_CLOUD_PRODUCT_ID` in the app); the value is a tier id (`starter`, `plus`, `pro`). A product not listed is refused. |
+| `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`starter`, `plus`, `pro`). Set it to `{"3002":"starter","3003":"plus"}`: Personal Cloud buys Starter, Business buys Plus. A product not listed is refused. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
 | `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |
