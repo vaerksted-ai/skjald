@@ -517,8 +517,10 @@ pub async fn apply_clustering(
         warn!("Failed to purge the voice data of unnamed speakers: {}", e);
     }
 
+    // A new voice keeps a sample (no voice print) so naming it later can activate it: the audio is
+    // gone by then. Only while Remember voices is on.
     let (cluster_order, speaker_ids) =
-        label_and_persist_clusters(pool, meeting_id, &segments, &cluster_embeddings, &enrolled, false).await?;
+        label_and_persist_clusters(pool, meeting_id, &segments, &cluster_embeddings, &enrolled, remember).await?;
 
     let transcripts: Vec<Transcript> =
         sqlx::query_as::<_, Transcript>("SELECT * FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time ASC")
