@@ -203,6 +203,14 @@ final class RecordingModel: ObservableObject {
             // Live transcription: the engine chosen in Settings. Whisper (the default) is registered here and its model
             // loaded while consent is sorted out; Parakeet and hviske are already loaded and keep the take (the core does
             // not hand it back to Whisper), and loading Whisper's model as well would only cost memory.
+            // A chosen Parakeet or hviske may still be loading from launch (it takes several seconds on a phone): load it
+            // here if it is not, which also puts it on this core's recording engine, so that this take is read with it
+            // and the meeting starts as Danish. Without this a recording started soon after launch fell back to Whisper
+            // and "auto-detect".
+            if let choice = await core.enginesSavedChoice(), choice.provider == "hviske" || choice.provider == "parakeet" {
+                do { _ = try await core.enginesApplySavedChoice() }
+                catch { diagNote(category: "recording", message: "the chosen speech engine \(choice.provider) could not be loaded: \(error)") }
+            }
             let attached = await SpeechEngine.attach(to: core)
             let engines = core.enginesStatus()
             let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
