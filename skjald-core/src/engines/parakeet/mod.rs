@@ -21,7 +21,7 @@ use crate::onboarding::speech::{is_model_available, PROVIDER_PARAKEET};
 use crate::recording::segmenter::{Segmenter, SAMPLE_RATE};
 use crate::recording::{TranscribedLine as LiveLine, Transcriber};
 use anyhow::{anyhow, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// One utterance, as the engine returns it.
@@ -34,10 +34,13 @@ pub struct ParakeetLine {
     pub uncertain_end: Option<u32>,
 }
 
-/// A loaded Parakeet model. Inference is serialised by a lock (one session per model).
+/// A Parakeet model. Inference is serialised by a lock (one session per model). The model can be freed
+/// ([`ParakeetEngine::unload`]) and is loaded again from its folder on the next use: it takes a large part of a phone's
+/// memory, which the on-device outcome model needs.
 pub struct ParakeetEngine {
     name: String,
-    model: Mutex<ParakeetModel>,
+    dir: PathBuf,
+    model: Mutex<Option<ParakeetModel>>,
 }
 
 impl ParakeetEngine {
@@ -47,14 +50,39 @@ impl ParakeetEngine {
             return Err(anyhow!("The Parakeet model {name} is not downloaded"));
         }
         let dir = models_dir.join("parakeet").join(name);
-        // Every model in the catalogue is the int8 build; `ParakeetModel` falls back to fp32
-        // files by name when the int8 ones are not there.
-        let model = ParakeetModel::new(&dir, true).map_err(|e| anyhow!("Failed to load Parakeet model {name}: {e}"))?;
-        Ok(Arc::new(ParakeetEngine { name: name.to_string(), model: Mutex::new(model) }))
+        let model = Self::load_model(&dir, name)?;
+        Ok(Arc::new(ParakeetEngine { name: name.to_string(), dir, model: Mutex::new(Some(model)) }))
+    }
+
+    fn load_model(dir: &Path, name: &str) -> Result<ParakeetModel> {
+        let started = std::time::Instant::now();
+        // Every model in the catalogue is the int8 build; `ParakeetModel` falls back to fp32 files by name when the int8
+        // ones are not there. Low memory: this engine is the phone's, and gives its memory back when unloaded.
+        let model = ParakeetModel::new_low_memory(dir, true).map_err(|e| {
+            crate::diag::note("engine", &format!("parakeet {name} failed to load: {e}"));
+            anyhow!("Failed to load Parakeet model {name}: {e}")
+        })?;
+        crate::diag::note("engine", &format!("parakeet {name} loaded in {:.1} s", started.elapsed().as_secs_f32()));
+        Ok(model)
     }
 
     pub fn model_name(&self) -> &str {
         &self.name
+    }
+
+    /// Whether the model is in memory.
+    pub fn is_loaded(&self) -> bool {
+        self.model.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// Frees the model's memory (true when it was loaded). The engine stays usable: the next transcription loads the model
+    /// again.
+    pub fn unload(&self) -> bool {
+        let freed = self.model.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
+        if freed {
+            crate::diag::note("engine", &format!("parakeet {} freed", self.name));
+        }
+        freed
     }
 
     /// Transcribes 16 kHz mono samples. `None` when the audio held no words.
@@ -67,7 +95,11 @@ impl ParakeetEngine {
             input.resize(MIN_SAMPLES, 0.0);
         }
         let result = {
-            let mut model = self.model.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_none() {
+                *guard = Some(Self::load_model(&self.dir, &self.name)?);
+            }
+            let model = guard.as_mut().expect("loaded just above");
             model.transcribe_samples(input).map_err(|e| anyhow!("Parakeet transcription failed: {e}"))?
         };
         let text = result.text.trim().to_string();
