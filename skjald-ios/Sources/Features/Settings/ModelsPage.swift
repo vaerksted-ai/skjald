@@ -39,7 +39,9 @@ struct ModelsPage: View {
                 act(key) { try await remove(m) }
             }
         case .downloading(let percent):
-            ValueRow(title: m.displayName, description: "\(m.sizeMb) MB", value: "\(percent)%")
+            ButtonRow(title: m.displayName, description: "\(m.sizeMb) MB \u{00B7} downloading, \(percent)%", actionLabel: "Cancel") {
+                Task { await cancel(m) }
+            }
         case .corrupted:
             ButtonRow(title: m.displayName, description: "\(m.sizeMb) MB \u{00B7} unfinished download: remove it, then download again", actionLabel: "Remove", destructive: true, disabled: busy) {
                 act(key) { try await remove(m) }
@@ -53,6 +55,15 @@ struct ModelsPage: View {
                 act(key) { try await download(m) }
             }
         }
+    }
+
+    /// Stops a running download (the partly downloaded file is kept, and shows as unfinished).
+    private func cancel(_ m: ModelRecord) async {
+        guard let core = try? await model.core() else { return }
+        if m.provider == "builtin-ai" { try? await core.cancelBuiltinDownload(name: m.name) }
+        else { _ = core.cancelSpeechDownload(provider: m.provider, name: m.name) }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        await refresh()
     }
 
     private func remove(_ m: ModelRecord) async throws {
@@ -72,7 +83,11 @@ struct ModelsPage: View {
         working.insert(key); failure = nil
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
-            do { try await work() } catch { failure = String(describing: error) }
+            do { try await work() } catch {
+                // A download the person stopped is not a failure.
+                let text = String(describing: error)
+                if !text.contains("CANCELLED") { failure = text }
+            }
             working.remove(key)
             if working.isEmpty { UIApplication.shared.isIdleTimerDisabled = false }
             await refresh()
@@ -90,7 +105,9 @@ struct ModelsPage: View {
     private func poll() async {
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            if !working.isEmpty { await refresh() }
+            // Also while a download that onboarding started is running: its progress is not ours to wait for.
+            let downloading = (writers + speech).contains { if case .downloading = $0.state { return true } else { return false } }
+            if !working.isEmpty || downloading { await refresh() }
         }
     }
 }
