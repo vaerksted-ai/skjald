@@ -90,4 +90,19 @@ ALTER TABLE subscriptions ADD CONSTRAINT subscriptions_tier_id_fkey
 UPDATE tiers SET id = 'personal', name = 'Personal Cloud' WHERE id = 'starter';
 UPDATE tiers SET id = 'business', name = 'Business' WHERE id = 'plus';`,
   },
+  {
+    version: 202,
+    name: "stripe_subscriptions",
+    // A Stripe subscription is a row of the same table as an Apple one, so the plan, the quota and /v1/me need no second code
+    // path: original_transaction_id is "stripe:<subscription id>", product_id the price's lookup key. `provider` says which store.
+    // stripe_events makes a webhook delivery harmless to repeat (Stripe retries, and delivers an event more than once).
+    sql: `
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS stripe_customer_id text UNIQUE;
+ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS provider text NOT NULL DEFAULT 'apple' CHECK (provider IN ('apple','stripe'));
+CREATE TABLE stripe_events (
+  id          text PRIMARY KEY,
+  type        text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now()
+);`,
+  },
 ];

@@ -140,6 +140,11 @@ services:
       APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-skjald.vaerksted.ai}
       # JSON {"<product id in App Store Connect>":"starter|plus|pro"}: which tier each product buys.
       APPLE_PRODUCT_TIERS: ${APPLE_PRODUCT_TIERS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_TIERS: ${STRIPE_PRICE_TIERS:-}
+      STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-https://skjald.vaerksted.ai/thanks.html}
+      STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-https://skjald.vaerksted.ai/thanks.html?cancelled=1}
       # Numeric app id (App Store Connect -> App Information -> Apple ID). Required for PRODUCTION
       # transactions; leave empty until the app record exists (sandbox then still verifies).
       APPLE_APP_ID: ${APPLE_APP_ID:-}

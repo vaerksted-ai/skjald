@@ -1,0 +1,86 @@
+import { z } from "zod";
+import type { App, Ctx } from "../context.js";
+import { log } from "../log.js";
+import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent } from "../stripe.js";
+
+const CheckoutBody = z.object({ tier: z.enum(["personal", "business"]) });
+
+/**
+ * POST /v1/webhooks/stripe (public: Stripe calls it, verified by signature). Registered before the auth middleware.
+ * 200 for every verified event (Stripe retries anything else); 400 for a bad signature; 500 on our own failure so Stripe retries.
+ */
+export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
+  app.post("/v1/webhooks/stripe", async (c) => {
+    const secret = ctx.cfg.STRIPE_WEBHOOK_SECRET;
+    if (!secret) return c.json({ error: "Stripe is not configured on this server" }, 503);
+    const raw = await c.req.text();
+    if (!verifySignature(raw, c.req.header("stripe-signature"), secret, ctx.now().getTime())) return c.json({ error: "Invalid signature" }, 400);
+    let event: StripeEvent;
+    try {
+      event = JSON.parse(raw) as StripeEvent;
+    } catch {
+      return c.json({ error: "Invalid body" }, 400);
+    }
+    try {
+      const outcome = await applyEvent(ctx.pool, ctx.cfg, event);
+      log("info", "stripe_event", { type: event.type, outcome });
+      return c.json({ ok: true }, 200);
+    } catch (e) {
+      log("error", "stripe_event_failed", { type: event.type, error: (e as Error).message });
+      return c.json({ error: "Could not process, retry" }, 500);
+    }
+  });
+}
+
+/** POST /v1/billing/checkout {tier} and POST /v1/billing/portal: each answers {url} to open in the browser. After the auth middleware. */
+export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
+  const { pool, cfg } = ctx;
+
+  /** The Stripe customer of this account: made on first use, kept on the account. */
+  async function customerFor(accountId: string): Promise<string> {
+    const acc = await pool.query("SELECT email, stripe_customer_id FROM accounts WHERE id = $1", [accountId]);
+    if (acc.rows[0]?.stripe_customer_id) return acc.rows[0].stripe_customer_id;
+    const id = await ctx.stripe!.createCustomer(accountId, acc.rows[0]?.email ?? null);
+    // Two taps at once could make two customers: the column is unique, so the loser keeps the winner's.
+    const r = await pool.query("UPDATE accounts SET stripe_customer_id = COALESCE(stripe_customer_id, $2) WHERE id = $1 RETURNING stripe_customer_id", [accountId, id]);
+    return r.rows[0].stripe_customer_id;
+  }
+
+  app.post("/v1/billing/checkout", async (c) => {
+    const accountId = c.get("accountId");
+    if (!accountId) return c.json({ error: "Sign in to subscribe" }, 403);
+    if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
+    const body = CheckoutBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"}' }, 400);
+    const lookupKey = Object.entries(priceTiers(cfg)).find(([, tier]) => tier === body.data.tier)?.[0];
+    if (!lookupKey) return c.json({ error: "That plan is not for sale here" }, 422);
+    try {
+      const url = await ctx.stripe.createCheckout({
+        customerId: await customerFor(accountId),
+        priceId: await ctx.stripe.priceIdForLookupKey(lookupKey),
+        accountId,
+        successUrl: cfg.STRIPE_SUCCESS_URL,
+        cancelUrl: cfg.STRIPE_CANCEL_URL,
+      });
+      return c.json({ url }, 200);
+    } catch (e) {
+      if (e instanceof StripeError) return c.json({ error: "Could not start the payment. Try again in a moment." }, 502);
+      throw e;
+    }
+  });
+
+  app.post("/v1/billing/portal", async (c) => {
+    const accountId = c.get("accountId");
+    if (!accountId) return c.json({ error: "Sign in to manage a subscription" }, 403);
+    if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
+    const acc = await pool.query("SELECT stripe_customer_id FROM accounts WHERE id = $1", [accountId]);
+    const customer: string | undefined = acc.rows[0]?.stripe_customer_id;
+    if (!customer) return c.json({ error: "There is no card subscription to manage. App Store subscriptions are managed in Settings on your device." }, 404);
+    try {
+      return c.json({ url: await ctx.stripe.createPortal(customer, cfg.STRIPE_SUCCESS_URL) }, 200);
+    } catch (e) {
+      if (e instanceof StripeError) return c.json({ error: "Could not open the billing page. Try again in a moment." }, 502);
+      throw e;
+    }
+  });
+}

@@ -23,6 +23,8 @@ import { registerBillingRoutes } from "./routes/billing.js";
 import { registerOutcomeRoutes } from "./routes/outcomes.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerModelRoutes } from "./routes/models.js";
+import { registerStripeBillingRoutes, registerStripeWebhookRoute } from "./routes/stripe.js";
+import { StripeClient } from "./stripe.js";
 import { readyHandler } from "./ready.js";
 import { clientVersionMiddleware } from "./middleware/clientVersion.js";
 import { instanceIdOf } from "./instance.js";
@@ -100,6 +102,8 @@ export interface AppDeps {
   appleIdentity?: import("./appleSignIn.js").AppleIdentityVerifier;
   mailer?: import("./mailer.js").Mailer;
   appleTokens?: import("./appleRevoke.js").AppleTokenClient;
+  /** Stripe client; tests inject a fake. Default: built from STRIPE_SECRET_KEY. */
+  stripe?: import("./stripe.js").StripeClient;
 }
 
 export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
@@ -132,14 +136,25 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   app.get("/ready", readyHandler(pool, cfg.DATA_DIR));
 
   // Route modules, one per concern (see src/routes). Public ones first: they are reached without a session.
-  const ctx: Ctx = { pool, cfg, now, apple, appleIdentity: deps.appleIdentity, mailer: deps.mailer, appleTokens: deps.appleTokens };
+  const ctx: Ctx = {
+    pool,
+    cfg,
+    now,
+    apple,
+    appleIdentity: deps.appleIdentity,
+    mailer: deps.mailer,
+    appleTokens: deps.appleTokens,
+    stripe: deps.stripe ?? (cfg.STRIPE_SECRET_KEY ? new StripeClient(cfg.STRIPE_SECRET_KEY) : undefined),
+  };
   registerAuthRoutes(app, ctx);
   registerAppleNotificationRoutes(app, ctx);
+  registerStripeWebhookRoute(app, ctx);
 
   app.use("/v1/*", authMiddleware(pool, cfg, now));
 
   registerAccountRoutes(app, ctx);
   registerBillingRoutes(app, ctx);
+  registerStripeBillingRoutes(app, ctx);
   registerOutcomeRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerModelRoutes(app, ctx);

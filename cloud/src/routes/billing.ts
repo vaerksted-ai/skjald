@@ -21,7 +21,7 @@ export function registerBillingRoutes(app: App, ctx: Ctx): void {
     return c.json({
       account: { id: acc.rows[0].id, email: acc.rows[0].email ?? null, appAccountToken: acc.rows[0].app_account_token },
       tier: tierView(st.tier),
-      subscription: sub ? { status: sub.status, expiresAt: sub.periodEnd.toISOString(), willRenew: sub.willRenew, source: "apple" as const } : null,
+      subscription: sub ? { status: sub.status, expiresAt: sub.periodEnd.toISOString(), willRenew: sub.willRenew, source: sub.provider } : null,
       usage: { words: st.usedWords, limitWords: st.limitWords, periodStart: st.periodStart?.toISOString() ?? null, periodEnd: st.periodEnd?.toISOString() ?? null },
       trial: st.trialWordsLeft === null ? null : { wordsLeft: st.trialWordsLeft },
     });

@@ -1,0 +1,259 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.setConfig({ testTimeout: 60_000 });
+import EmbeddedPostgres from "embedded-postgres";
+import { createHmac, randomUUID } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createSession } from "../src/accounts.js";
+import { createApp } from "../src/app.js";
+import { loadConfig, type Config } from "../src/config.js";
+import { createPool, migrate, type Pool } from "../src/db.js";
+import { applyEvent, mapStatus, priceTiers, StripeClient, StripeError, toFields, verifySignature, type StripeEvent, type StripeSubscription } from "../src/stripe.js";
+
+// Port 54412: the other test files use 54321, 54330/54331/54351/54377/54380, 54390, 54395, 54401 to 54405 and 54410.
+const PORT = 54412;
+const SECRET = "whsec_test";
+const NOW = Date.UTC(2026, 9, 5, 12, 0, 0);
+const sec = (ms: number) => Math.floor(ms / 1000);
+let pg: EmbeddedPostgres, pool: Pool, cfg: Config;
+
+const sign = (body: string, t = sec(NOW), secret = SECRET) => `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${body}`).digest("hex")}`;
+
+const sub = (o: Partial<StripeSubscription> & { lookup?: string | null } = {}): StripeSubscription => ({
+  id: o.id ?? "sub_1",
+  customer: o.customer ?? "cus_1",
+  status: o.status ?? "active",
+  cancel_at_period_end: o.cancel_at_period_end ?? false,
+  start_date: sec(NOW - 5 * 86400_000),
+  livemode: o.livemode ?? true,
+  metadata: o.metadata ?? {},
+  items: { data: [{ current_period_start: sec(NOW - 5 * 86400_000), current_period_end: sec(NOW + 25 * 86400_000), price: { lookup_key: o.lookup === undefined ? "skjald_cloud_personal_monthly" : o.lookup } }] },
+});
+let eventClock = sec(NOW);
+const event = (type: string, object: StripeSubscription, created = ++eventClock): StripeEvent => ({ id: `evt_${randomUUID()}`, type, created, data: { object: object as unknown as Record<string, unknown> } });
+
+beforeAll(async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "skjald-cloud-stripe-"));
+  pg = new EmbeddedPostgres({ databaseDir: path.join(dir, "pg"), user: "t", password: "t", port: PORT, persistent: false });
+  await pg.initialise();
+  await pg.start();
+  await pg.createDatabase("t");
+  cfg = loadConfig({
+    DATABASE_URL: `postgres://t:t@localhost:${PORT}/t`,
+    OPENROUTER_API_KEY: "x",
+    API_KEYS: "skjald:static-key",
+    DATA_DIR: path.join(dir, "data"),
+    STRIPE_SECRET_KEY: "sk_test_x",
+    STRIPE_WEBHOOK_SECRET: SECRET,
+  });
+  pool = createPool(cfg.DATABASE_URL);
+  await migrate(pool);
+}, 120_000);
+
+afterAll(async () => {
+  await pool?.end().catch(() => {});
+  await pg?.stop().catch(() => {});
+});
+
+async function account(email: string, customer?: string) {
+  const r = await pool.query<{ id: string }>("INSERT INTO accounts (email, stripe_customer_id) VALUES ($1, $2) RETURNING id", [email, customer ?? null]);
+  return r.rows[0].id;
+}
+
+describe("webhook signature", () => {
+  const body = '{"id":"evt_1"}';
+  it("accepts a good signature and refuses a wrong secret, a changed body and a stale timestamp", () => {
+    expect(verifySignature(body, sign(body), SECRET, NOW)).toBe(true);
+    expect(verifySignature(body, sign(body, sec(NOW), "whsec_other"), SECRET, NOW)).toBe(false);
+    expect(verifySignature(body + " ", sign(body), SECRET, NOW)).toBe(false);
+    expect(verifySignature(body, sign(body, sec(NOW) - 301), SECRET, NOW)).toBe(false);
+    expect(verifySignature(body, sign(body, sec(NOW) + 400), SECRET, NOW)).toBe(false);
+  });
+  it("refuses a missing or malformed header", () => {
+    expect(verifySignature(body, undefined, SECRET, NOW)).toBe(false);
+    expect(verifySignature(body, "garbage", SECRET, NOW)).toBe(false);
+    expect(verifySignature(body, `t=${sec(NOW)}`, SECRET, NOW)).toBe(false);
+    expect(verifySignature(body, `t=${sec(NOW)},v1=zz`, SECRET, NOW)).toBe(false);
+  });
+  it("accepts when any of several v1 signatures matches (a secret being rolled)", () => {
+    const good = sign(body).split("v1=")[1];
+    expect(verifySignature(body, `t=${sec(NOW)},v1=${"0".repeat(64)},v1=${good}`, SECRET, NOW)).toBe(true);
+  });
+});
+
+describe("what a Stripe subscription means for us", () => {
+  const tiers = priceTiers(cfg ?? ({ STRIPE_PRICE_TIERS: '{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business"}' } as Config));
+  it("maps statuses: paid and trial are active, a failing card is grace, the rest are over, an unpaid first invoice is nothing", () => {
+    expect(mapStatus("active")).toBe("active");
+    expect(mapStatus("trialing")).toBe("active");
+    expect(mapStatus("past_due")).toBe("grace");
+    for (const s of ["unpaid", "canceled", "incomplete_expired", "paused"]) expect(mapStatus(s)).toBe("expired");
+    expect(mapStatus("incomplete")).toBeNull();
+  });
+  it("reads the tier from the price's lookup key, the period from the item, and a pending cancel as will-not-renew", () => {
+    const f = toFields(sub({ cancel_at_period_end: true, lookup: "skjald_cloud_business_monthly" }), tiers)!;
+    expect(f).toMatchObject({ originalTransactionId: "stripe:sub_1", tierId: "business", status: "active", willRenew: false, environment: "production" });
+    expect(f.periodEnd.getTime()).toBe(sec(NOW + 25 * 86400_000) * 1000);
+  });
+  it("also reads the period from the subscription itself (the older API shape)", () => {
+    const s = sub();
+    const item = s.items!.data![0];
+    const old: StripeSubscription = { ...s, current_period_start: item.current_period_start, current_period_end: item.current_period_end, items: { data: [{ price: item.price }] } };
+    expect(toFields(old, tiers)?.tierId).toBe("personal");
+  });
+  it("ignores another product on the same Stripe account, and a test-mode subscription is marked sandbox", () => {
+    expect(toFields(sub({ lookup: "maskin_pro_monthly" }), tiers)).toBeNull();
+    expect(toFields(sub({ lookup: null }), tiers)).toBeNull();
+    expect(toFields(sub({ livemode: false }), tiers)?.environment).toBe("sandbox");
+  });
+});
+
+describe("recording events", () => {
+  it("records a subscription for the account named in its metadata, once, however often Stripe repeats the event", async () => {
+    const id = await account("a@example.com");
+    const e = event("customer.subscription.created", sub({ id: "sub_meta", metadata: { account_id: id } }));
+    expect(await applyEvent(pool, cfg, e)).toBe("recorded");
+    expect(await applyEvent(pool, cfg, e)).toBe("duplicate");
+    const r = await pool.query("SELECT provider, tier_id, status, product_id FROM subscriptions WHERE account_id = $1", [id]);
+    expect(r.rows).toEqual([{ provider: "stripe", tier_id: "personal", status: "active", product_id: "skjald_cloud_personal_monthly" }]);
+  });
+
+  it("finds the account by its Stripe customer when the metadata is missing", async () => {
+    const id = await account("b@example.com", "cus_b");
+    expect(await applyEvent(pool, cfg, event("customer.subscription.created", sub({ id: "sub_b", customer: "cus_b" })))).toBe("recorded");
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE account_id = $1", [id])).rowCount).toBe(1);
+  });
+
+  it("does nothing for a subscription that is not ours or whose customer is not an account, and says so", async () => {
+    await account("c@example.com", "cus_c");
+    expect(await applyEvent(pool, cfg, event("customer.subscription.created", sub({ id: "sub_maskin", customer: "cus_c", lookup: "maskin_pro_monthly" })))).toBe("ignored");
+    expect(await applyEvent(pool, cfg, event("customer.subscription.created", sub({ id: "sub_nobody", customer: "cus_nobody" })))).toBe("no_account");
+    expect(await applyEvent(pool, cfg, event("invoice.paid", sub()))).toBe("ignored");
+    expect((await pool.query("SELECT 1 FROM subscriptions WHERE original_transaction_id IN ('stripe:sub_maskin','stripe:sub_nobody')")).rowCount).toBe(0);
+  });
+
+  it("lets a later event update the row (cancelled at period end, then over) and an older one never overwrite a newer one", async () => {
+    const id = await account("d@example.com", "cus_d");
+    const base = sub({ id: "sub_d", customer: "cus_d" });
+    await applyEvent(pool, cfg, event("customer.subscription.created", base, 1000));
+    await applyEvent(pool, cfg, event("customer.subscription.updated", { ...base, cancel_at_period_end: true }, 2000));
+    const read = async () => (await pool.query("SELECT status, will_renew FROM subscriptions WHERE account_id = $1", [id])).rows[0];
+    expect(await read()).toEqual({ status: "active", will_renew: false });
+    await applyEvent(pool, cfg, event("customer.subscription.deleted", { ...base, status: "canceled" }, 3000));
+    expect(await read()).toEqual({ status: "expired", will_renew: false });
+    // Stripe delivers late: the first "active" event arrives again with an old timestamp and a new id.
+    await applyEvent(pool, cfg, event("customer.subscription.updated", base, 1500));
+    expect(await read()).toEqual({ status: "expired", will_renew: false });
+  });
+
+  it("gives the account its plan: the quota logic sees a Stripe subscription like an Apple one", async () => {
+    const id = await account("e@example.com", "cus_e");
+    await applyEvent(pool, cfg, event("customer.subscription.created", sub({ id: "sub_e", customer: "cus_e", lookup: "skjald_cloud_business_monthly" }, )));
+    const { standing } = await import("../src/tiers.js");
+    const st = await standing(pool, cfg, id, new Date(NOW));
+    expect(st.mode).toBe("plan");
+    expect(st.tier?.id).toBe("business");
+    expect(st.subscription?.provider).toBe("stripe");
+  });
+});
+
+describe("the routes", () => {
+  const calls: string[] = [];
+  const fakeStripe = {
+    createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), "cus_new"),
+    priceIdForLookupKey: async (k: string) => (calls.push(`price:${k}`), "price_x"),
+    createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
+    createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
+    deleteCustomer: async (c: string) => void calls.push(`delete:${c}`),
+  } as unknown as StripeClient;
+  const app = () => createApp(pool, cfg, { stripe: fakeStripe, now: () => new Date(NOW) });
+  const hdr = (token?: string) => ({ "content-type": "application/json", "x-skjald-client": "mac/0.4.3", ...(token ? { authorization: `Bearer ${token}` } : {}) });
+  const signedIn = async (email: string) => {
+    const id = await account(email);
+    return { id, token: await createSession(pool, cfg, id, { platform: "macos", appVersion: "0.4.3" }, new Date(NOW)) };
+  };
+
+  it("takes a signed webhook and shows the plan in /v1/me as bought with a card", async () => {
+    const { id, token } = await signedIn("f@example.com");
+    const body = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_f", metadata: { account_id: id } })));
+    const bad = await app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body, sec(NOW), "whsec_wrong") } });
+    expect(bad.status).toBe(400);
+    const ok = await app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    expect(ok.status).toBe(200);
+    const me = await (await app().request("/v1/me", { headers: hdr(token) })).json();
+    expect(me.tier.id).toBe("personal");
+    expect(me.subscription).toMatchObject({ status: "active", willRenew: true, source: "stripe" });
+  });
+
+  it("starts a checkout for a signed-in account: one Stripe customer, kept, and the price found by its lookup key", async () => {
+    calls.length = 0;
+    const { id, token } = await signedIn("g@example.com");
+    const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "business" }) });
+    expect(r.status).toBe(200);
+    expect((await r.json()).url).toBe("https://checkout.stripe.test/c/1");
+    expect(calls).toEqual([`customer:${id}`, "price:skjald_cloud_business_monthly", "checkout:cus_new:price_x"]);
+    calls.length = 0;
+    await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "personal" }) });
+    expect(calls[0]).toBe("price:skjald_cloud_personal_monthly"); // the customer was kept, not made again
+  });
+
+  it("refuses what it should: no session, a plan we do not sell, and a portal for someone who never paid by card", async () => {
+    expect((await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(), body: JSON.stringify({ tier: "personal" }) })).status).toBe(401);
+    const { token } = await signedIn("h@example.com");
+    expect((await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "pro" }) })).status).toBe(400);
+    const portal = await app().request("/v1/billing/portal", { method: "POST", headers: hdr(token) });
+    expect(portal.status).toBe(404);
+    expect((await portal.json()).error).toMatch(/App Store/);
+  });
+
+  it("opens the portal for a customer, and stops the card subscription before it deletes an account", async () => {
+    calls.length = 0;
+    const id = await account("i@example.com", "cus_i");
+    const token = await createSession(pool, cfg, id, { platform: "macos", appVersion: "0.4.3" }, new Date(NOW));
+    const portal = await app().request("/v1/billing/portal", { method: "POST", headers: hdr(token) });
+    expect((await portal.json()).url).toBe("https://billing.stripe.test/p/1");
+    const del = await app().request("/v1/accounts/me", { method: "DELETE", headers: hdr(token) });
+    expect(del.status).toBe(204);
+    expect(calls).toContain("delete:cus_i");
+    expect((await pool.query("SELECT 1 FROM accounts WHERE id = $1", [id])).rowCount).toBe(0);
+  });
+
+  it("keeps the account when Stripe cannot cancel the subscription: a deleted account must not keep being billed", async () => {
+    const id = await account("j@example.com", "cus_j");
+    const token = await createSession(pool, cfg, id, { platform: "macos", appVersion: "0.4.3" }, new Date(NOW));
+    const failing = { ...fakeStripe, deleteCustomer: async () => { throw new StripeError("down", 500); } } as unknown as StripeClient;
+    const r = await createApp(pool, cfg, { stripe: failing, now: () => new Date(NOW) }).request("/v1/accounts/me", { method: "DELETE", headers: hdr(token) });
+    expect(r.status).toBe(502);
+    expect((await pool.query("SELECT 1 FROM accounts WHERE id = $1", [id])).rowCount).toBe(1);
+  });
+});
+
+describe("the Stripe client", () => {
+  it("asks for a VAT-aware subscription checkout with the account in the metadata", async () => {
+    let seen: { url: string; body: string; auth: string } | undefined;
+    const client = new StripeClient("sk_test_k", (async (url: string, init: RequestInit) => {
+      seen = { url, body: String(init.body), auth: String((init.headers as Record<string, string>).Authorization) };
+      return Response.json({ url: "https://checkout.stripe.com/x" });
+    }) as unknown as typeof fetch);
+    await client.createCheckout({ customerId: "cus_1", priceId: "price_1", accountId: "acc_1", successUrl: "https://s", cancelUrl: "https://c" });
+    const form = new URLSearchParams(seen!.body);
+    expect(seen!.url).toBe("https://api.stripe.com/v1/checkout/sessions");
+    expect(seen!.auth).toBe("Bearer sk_test_k");
+    expect(form.get("mode")).toBe("subscription");
+    expect(form.get("automatic_tax[enabled]")).toBe("true");
+    expect(form.get("billing_address_collection")).toBe("required");
+    expect(form.get("tax_id_collection[enabled]")).toBe("true");
+    expect(form.get("customer_update[address]")).toBe("auto");
+    expect(form.get("subscription_data[metadata][account_id]")).toBe("acc_1");
+    expect(form.get("client_reference_id")).toBe("acc_1");
+  });
+
+  it("turns a Stripe error into a StripeError and a missing price into a 404", async () => {
+    const down = new StripeClient("k", (async () => Response.json({ error: { message: "nope", code: "x" } }, { status: 402 })) as unknown as typeof fetch);
+    await expect(down.createPortal("cus", "https://r")).rejects.toBeInstanceOf(StripeError);
+    const empty = new StripeClient("k", (async () => Response.json({ data: [] })) as unknown as typeof fetch);
+    await expect(empty.priceIdForLookupKey("nope")).rejects.toMatchObject({ status: 404 });
+  });
+});

@@ -38,6 +38,16 @@ const Env = z.object({
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   // Mixed into the stored hash of a client IP (per-IP install limit). Set it in production.
   IP_HASH_SALT: z.string().default("skjald-cloud"),
+  // Stripe, the way a Mac (or any non-App-Store) install buys a plan. Unset STRIPE_SECRET_KEY: the checkout and portal
+  // routes answer 503. The webhook needs STRIPE_WEBHOOK_SECRET (the endpoint's signing secret, whsec_...).
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  // JSON {"<price lookup key>":"<tier id>"}: which tier a Stripe price buys. A price not listed is not ours (the Stripe
+  // account also sells other products and sends us their events): it is ignored.
+  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business"}')),
+  // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
+  STRIPE_SUCCESS_URL: z.string().default("https://skjald.vaerksted.ai/thanks.html"),
+  STRIPE_CANCEL_URL: z.string().default("https://skjald.vaerksted.ai/thanks.html?cancelled=1"),
   // Apple (StoreKit 2). Unset APPLE_ROOT_CERTS_DIR: PUT /v1/entitlements/apple answers 503.
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
   APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),

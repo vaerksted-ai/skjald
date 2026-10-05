@@ -9,7 +9,7 @@ import { log } from "../log.js";
 import { defaultMailer, devAllows, isDevMode } from "../mailer.js";
 import { hit, pruneRate } from "../ratelimit.js";
 
-const Platform = z.enum(["ios", "ipados", "macos", "watchos"]);
+const Platform = z.enum(["ios", "ipados", "macos", "watchos", "windows", "linux"]);
 const Device = { platform: Platform, appVersion: z.string().min(1).max(40), deviceName: z.string().max(80).optional() };
 const Email = z.string().trim().max(254).email();
 const AppleBody = z.object({ identityToken: z.string().min(20).max(20000), rawNonce: z.string().min(8).max(200), authorizationCode: z.string().min(1).max(4000).optional(), ...Device });

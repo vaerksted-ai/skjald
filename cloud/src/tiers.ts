@@ -26,10 +26,12 @@ export interface Subscription {
   environment: string;
   appAccountToken: string | null;
   lastNotificationAt: Date | null;
+  /** Where it was bought: the App Store, or Stripe (a Mac or web install). */
+  provider: "apple" | "stripe";
 }
 
 export const SUB_COLUMNS = `id, account_id, original_transaction_id, product_id, tier_id, next_product_id, status, original_purchase_date,
-  period_start, period_end, will_renew, environment, app_account_token, last_notification_at`;
+  period_start, period_end, will_renew, environment, app_account_token, last_notification_at, provider`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const subFromRow = (r: any): Subscription => ({
@@ -47,6 +49,7 @@ export const subFromRow = (r: any): Subscription => ({
   environment: r.environment,
   appAccountToken: r.app_account_token,
   lastNotificationAt: r.last_notification_at,
+  provider: r.provider === "stripe" ? "stripe" : "apple",
 });
 
 /** Access to the plan: paid up (active) or inside Apple's grace period, and the period has not ended. Refunds end it at once (period_end is set to the refund time). */
