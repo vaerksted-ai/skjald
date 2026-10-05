@@ -142,6 +142,17 @@ struct ModelsPage: View {
 
     // MARK: Loading
 
+    /// The speech models offered for download on a phone.
+    private static let offered: Set<String> = ["small-q5_1", "large-v3-turbo-q5_0", "parakeet-tdt-0.6b-v3-int8"]
+
+    private static func title(provider: String, name: String, fallback: String) -> String {
+        switch name {
+        case "small-q5_1": return "Whisper, small (fast)"
+        case "large-v3-turbo-q5_0": return "Whisper, large (better)"
+        default: return provider == "parakeet" ? "Parakeet" : "Whisper \(fallback)"
+        }
+    }
+
     private static func state(_ s: ModelState) -> Item.State {
         switch s {
         case .available: return .available
@@ -168,8 +179,14 @@ struct ModelsPage: View {
         let parakeet = (try? core.speechModels(provider: "parakeet")) ?? []
         for r in whisper + parakeet {
             let inUse = saved?.provider == r.provider && saved?.model == r.name
-            out.append(Item(kind: .speech, provider: r.provider, name: r.name, title: r.provider == "parakeet" ? "Parakeet" : "Whisper \(r.displayName)",
-                            sizeMb: Int(r.sizeMb), state: Self.state(r.state), inUse: inUse))
+            let state = Self.state(r.state)
+            // A short list: one small and one better Whisper, and Parakeet. The other sizes are not offered on a phone,
+            // but one that is already here (or in use, or downloading) stays so it can be used or removed.
+            var present = inUse
+            if case .missing = state {} else { present = true }
+            guard Self.offered.contains(r.name) || present else { continue }
+            out.append(Item(kind: .speech, provider: r.provider, name: r.name, title: Self.title(provider: r.provider, name: r.name, fallback: r.displayName),
+                            sizeMb: Int(r.sizeMb), state: state, inUse: inUse))
         }
         if core.enginesCapabilities().hviske {
             let h = core.enginesHviskeStatus()
