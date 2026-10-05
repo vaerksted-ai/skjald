@@ -29,7 +29,7 @@ struct OutcomeTab: View {
 
             if !hasContent {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(SessionLogic.emptyOutcomeText(status: outcome.status, error: outcome.error))
+                    Text(SessionLogic.emptyOutcomeText(status: outcome.status, error: outcome.error, memoryMB: ProcessMemory.footprintMB()))
                         .font(Theme.serif(19)).italic()
                         .leading(19, 1.5)
                         .foregroundStyle(Theme.lede)

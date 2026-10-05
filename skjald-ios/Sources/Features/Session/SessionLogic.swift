@@ -331,10 +331,15 @@ enum SessionLogic {
     // MARK: Outcome tab wording
 
     /// The text shown in place of the outcome while there is none (OutcomeTab.tsx).
-    static func emptyOutcomeText(status: String, error: String?) -> String {
+    /// `memoryMB`: the app's memory right now, said when the on-device model could not get the memory it needs.
+    static func emptyOutcomeText(status: String, error: String?, memoryMB: Int? = nil) -> String {
         if status == "pending" { return "Writing it up\u{2026}" }
         if status == "failed" {
-            return "I could not write this up\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+            var text = "I could not write this up\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
+            if let memoryMB, error?.contains("llama context") == true {
+                text += " The phone ran short of memory: Skjald is using \(memoryMB) MB, and iOS stops an app near 2,000 MB."
+            }
+            return text
         }
         if status == "completed" { return "The write-up is saved but I could not read it. Write it up again to retry." }
         return "Nothing has been written for this meeting yet."

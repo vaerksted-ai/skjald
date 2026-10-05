@@ -104,4 +104,37 @@ enum SessionLanguages {
         ("jw", "Javanese"),
         ("su", "Sundanese"),
     ]
+
+    // MARK: Transcribe again
+
+    /// The languages people most often pick here: shown right after the meeting's own and Auto, before the long list.
+    static let common = ["da", "en", "de", "sv", "no"]
+
+    /// The language "Transcribe again" starts on: the meeting's own when exactly one language was heard in it (Danish in a
+    /// Danish meeting), else Auto. A choice made during the recording is what the transcript was read in, so it is what was heard.
+    static func startingLanguage(heard: [String]) -> String {
+        let known = Set(all.map(\.code))
+        let codes = heard.map { $0.lowercased() }.filter { known.contains($0) && $0 != "auto" && $0 != "auto-translate" }
+        var seen = Set<String>()
+        let unique = codes.filter { seen.insert($0).inserted }
+        return unique.count == 1 ? unique[0] : "auto"
+    }
+
+    /// The picker's order: the languages heard in the meeting, Auto, the common ones, then everything else alphabetically, so that
+    /// Danish is not the 29th entry of a list of a hundred.
+    static func options(heard: [String]) -> [(code: String, name: String)] {
+        let byCode = Dictionary(uniqueKeysWithValues: all.map { ($0.code, $0) })
+        var out: [(code: String, name: String)] = []
+        var used = Set<String>()
+        func add(_ code: String) {
+            guard let entry = byCode[code], used.insert(code).inserted else { return }
+            out.append(entry)
+        }
+        for code in heard.map({ $0.lowercased() }) { add(code) }
+        add("auto")
+        add("auto-translate")
+        for code in common { add(code) }
+        for entry in all.filter({ !used.contains($0.code) }).sorted(by: { $0.name < $1.name }) { add(entry.code) }
+        return out
+    }
 }

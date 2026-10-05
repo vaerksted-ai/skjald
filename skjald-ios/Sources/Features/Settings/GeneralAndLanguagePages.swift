@@ -103,8 +103,8 @@ private enum WordDialog: Equatable {
     }
 }
 
-/// Settings > Language: the language spoken in meetings, the language the outcome is written in, the words it should
-/// know, and the speakers across sessions.
+/// Settings > Language: the language spoken in meetings, the language the outcome is written in, and the words it should
+/// know. (Speakers have their own row, Settings > Speakers.)
 struct LanguagePage: View {
     @ObservedObject private var model = SettingsModel.shared
     @State private var spoken = "auto"
@@ -156,7 +156,6 @@ struct LanguagePage: View {
                 )
             }
 
-            SpeakersCard()
         }
         .task { await load() }
         .task { await hviskeDownload.listen() }

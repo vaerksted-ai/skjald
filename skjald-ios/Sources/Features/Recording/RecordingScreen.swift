@@ -25,7 +25,9 @@ struct RecordingScreen: View {
                 ConsentView(model: model)
             case .live:
                 RecordingFace(model: model, notesOpen: $notesOpen)
-            case .idle, .starting:
+            case .starting:
+                GettingReadyView(engine: model.startingEngine)
+            case .idle:
                 Theme.background.ignoresSafeArea()
             }
         }
@@ -726,5 +728,33 @@ private struct RecordingHealthNoticeCard: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(notice.tag)
+    }
+}
+
+/// Between pressing Record and the take running. Loading the speech model takes several seconds on a phone, and nothing is
+/// recorded until it is done, so the screen says so. Same look as the write-up screen: two turning reels, one italic line, a caption.
+private struct GettingReadyView: View {
+    let engine: String?
+
+    var body: some View {
+        let copy = RecordingStartCopy.lines(engine: engine)
+        VStack(spacing: 24) {
+            HStack(spacing: 26) {
+                Reel(tone: .pink, seconds: 2.6)
+                Rectangle().fill(RecordingTokens.hairline).frame(width: 64, height: 2)
+                Reel(tone: .cyan, seconds: 1.7)
+            }
+            Text(copy.title)
+                .font(Theme.serifItalic(26))
+                .lineSpacing(26 * 0.03)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.foreground)
+            EyebrowText(text: copy.detail, color: Theme.pink, tracking: 12 * 0.1)
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }

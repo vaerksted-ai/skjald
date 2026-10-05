@@ -195,6 +195,21 @@ pub fn find_best_voice_match<'a>(cluster_embedding: &[f32], enrolled: &'a [Speak
         }
     }
 
+    // In the diagnostics log, with no names: a voice that was not recognised is told apart from one that had nothing to be compared
+    // with, and how close it came to the threshold.
+    let compared = enrolled.iter().filter(|s| s.voiceprint.is_some()).count();
+    match &best {
+        None => crate::diag::note("voices", &format!("a voice had no saved voice prints to compare with ({} saved voices in all)", enrolled.len())),
+        Some((_, score)) => crate::diag::note(
+            "voices",
+            &format!(
+                "a voice was compared with {compared} saved voice prints: best score {score:.2}, a match needs {:.2}: {}",
+                voiceprint::VOICE_MATCH_THRESHOLD,
+                if *score >= voiceprint::VOICE_MATCH_THRESHOLD { "matched" } else { "no match" }
+            ),
+        ),
+    }
+
     best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
 }
 

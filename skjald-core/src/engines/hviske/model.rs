@@ -9,6 +9,7 @@
 use super::missing_files;
 use anyhow::{anyhow, bail, Context, Result};
 use ndarray::{Array2, ArrayD, IxDyn};
+use ort::execution_providers::CPUExecutionProvider;
 use ort::inputs;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
@@ -245,6 +246,11 @@ impl HviskeModel {
                 .with_optimization_level(GraphOptimizationLevel::Level3)?
                 // The graphs are small: more threads lose to the overhead (per the model card).
                 .with_intra_threads(2)?
+                // No memory arena and no planned-memory pattern. ONNX Runtime's arena keeps what it grew to for as
+                // long as the process lives, so dropping the model would not give the memory back, and an iPhone is
+                // killed for passing 2 GB while the on-device outcome model needs a gigabyte of it.
+                .with_memory_pattern(false)?
+                .with_execution_providers([CPUExecutionProvider::default().with_arena_allocator(false).build()])?
                 .commit_from_file(dir.join(file))?)
         };
         let encoder = session("encoder.onnx").context("load hviske encoder")?;

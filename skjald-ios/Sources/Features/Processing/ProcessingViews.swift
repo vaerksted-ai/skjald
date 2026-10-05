@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// One reel: a dashed ring with a small ring at its hub, turning (`h-14 w-14`, 2 px dashed border).
-private struct Reel: View {
+struct Reel: View {
     enum Tone { case pink, cyan }
     let tone: Tone
     /// Seconds per turn.
