@@ -47,6 +47,8 @@ enum Section {
 /// "Action Items"/"Next Steps". Without a summary heading, the text before the
 /// first heading is the summary.
 pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
+    // Outcomes written before the cleaner dropped echoed prompt tags still carry them.
+    let markdown = &crate::llm::text::clean_llm_markdown_detailed(markdown).markdown;
     let mut out = OutcomeContent::default();
     let mut section = Section::Preamble;
     let mut summary_lines: Vec<&str> = vec![];
@@ -102,7 +104,47 @@ pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
         .join("\n")
         .trim()
         .to_string();
+    split_inline_labels(&mut out);
     out
+}
+
+/// A small model sometimes writes the whole outcome as one paragraph that ends "... To do: A; B." instead of
+/// using headings. When there are no decision or action items, a trailing "To do:" / "Action items:" /
+/// "Next steps:" label (and a "Decisions:" label) is split into its own list, and runs of spaces after a full
+/// stop become paragraph breaks.
+fn split_inline_labels(out: &mut OutcomeContent) {
+    use once_cell::sync::Lazy;
+    use regex::Regex;
+    static ACTION_LABEL: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?is)(?:^|[\s.])(?:to[- ]?do|action items?|actions|next steps)\s*:\s*(.+)$").unwrap());
+    static DECISION_LABEL: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?is)(?:^|[\s.])(?:key )?decisions?\s*:\s*(.+?)(?:\s+(?:to[- ]?do|action items?|actions|next steps)\s*:|$)").unwrap());
+    static AFTER_STOP: Lazy<Regex> = Lazy::new(|| Regex::new(r"([.!?])[ \t]{2,}").unwrap());
+
+    if out.decisions.is_empty() && out.actions.is_empty() {
+        let items = |text: &str| -> Vec<String> {
+            text.split([';', '\n'])
+                .map(|i| i.trim().trim_start_matches(['-', '*', '\u{2022}']).trim().trim_end_matches('.').trim().to_string())
+                .filter(|i| !i.is_empty())
+                .collect()
+        };
+        let summary = out.summary.clone();
+        let mut keep = summary.clone();
+        if let Some(m) = ACTION_LABEL.captures(&summary) {
+            out.actions = items(&m[1]);
+            let whole = m.get(0).unwrap();
+            keep.truncate(whole.start());
+        }
+        let head = keep.clone();
+        if let Some(m) = DECISION_LABEL.captures(&head) {
+            out.decisions = items(&m[1]);
+            keep.truncate(m.get(0).unwrap().start());
+        }
+        if !out.actions.is_empty() || !out.decisions.is_empty() {
+            out.summary = keep.trim().to_string();
+        }
+    }
+    out.summary = AFTER_STOP.replace_all(&out.summary, "$1\n\n").trim().to_string();
 }
 
 fn english_section(lowercase_title: &str) -> Option<Section> {
@@ -319,5 +361,34 @@ mod tests {
         assert_eq!(split_timestamp("Launch moves (1:02:03)"), (Some(3723.0), "Launch moves".into()));
         assert_eq!(split_timestamp("Ship at 12 noon"), (None, "Ship at 12 noon".into()));
         assert_eq!(split_timestamp("Q3: scope"), (None, "Q3: scope".into()));
+    }
+}
+
+#[cfg(test)]
+mod inline_label_tests {
+    use super::*;
+
+    #[test]
+    fn a_one_paragraph_outcome_gets_its_to_do_list() {
+        let o = parse_outcome_markdown(
+            "The meeting focused on progress.  Decisions were made to prioritize feedback. To do: Conduct user testing; Review bug reports.",
+        );
+        assert_eq!(o.actions, vec!["Conduct user testing".to_string(), "Review bug reports".to_string()]);
+        assert!(o.summary.starts_with("The meeting focused on progress.\n\nDecisions were made"));
+        assert!(!o.summary.contains("To do"));
+    }
+
+    #[test]
+    fn an_old_outcome_with_an_echoed_tag_is_shown_without_it() {
+        let o = parse_outcome_markdown("We met. To do: Call Anna.\n</document>");
+        assert_eq!(o.actions, vec!["Call Anna".to_string()]);
+        assert!(!o.summary.contains("document"));
+    }
+
+    #[test]
+    fn headings_are_left_alone() {
+        let o = parse_outcome_markdown("## Summary\nWe met.  Next steps: none yet.\n\n## Action items\n- Ship it\n");
+        assert_eq!(o.actions, vec!["Ship it".to_string()]);
+        assert!(o.summary.contains("Next steps: none yet."));
     }
 }

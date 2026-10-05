@@ -58,12 +58,18 @@ struct OutcomeTab: View {
                         .padding(.top, 16)
                 }
                 if !outcome.summary.isEmpty {
-                    Text(outcome.summary)
-                        .font(Theme.serif(19))
-                        .leading(19, 1.5)
-                        .foregroundStyle(Theme.lede)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 24)
+                    // One block per paragraph, with a real gap between them (a blank line in a Text is a full line high).
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(Array(SessionLogic.paragraphs(outcome.summary).enumerated()), id: \.offset) { _, paragraph in
+                            Text(paragraph)
+                                .font(Theme.serif(19))
+                                .leading(19, 1.5)
+                                .foregroundStyle(Theme.lede)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(.top, 24)
                 }
                 if !outcome.decisions.isEmpty {
                     decided(outcome.decisions).padding(.top, 36)
