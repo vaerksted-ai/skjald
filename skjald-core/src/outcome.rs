@@ -87,6 +87,8 @@ impl OutcomeEnv {
     }
 
     pub fn emit_outcome_failed(&self, meeting_id: &str, error: &str) {
+        // The reason the person is shown, in the diagnostics log (no meeting text: this is an error message).
+        crate::diag::note("outcome", &format!("write-up failed: {error}"));
         self.host.emit(OUTCOME_FAILED, json!({ "meetingId": meeting_id, "error": error }));
     }
 }

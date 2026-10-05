@@ -614,6 +614,12 @@ jobs:
         run: |
           "RUSTFLAGS=$env:APP_RUSTFLAGS" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Stage one ONNX Runtime for ort and sherpa-onnx
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          ./frontend/scripts/stage-desktop-onnx.sh | tail -2 | sed -e 's/^export //' -e 's/"//g' >> "$GITHUB_ENV"
+
       - name: Build with Tauri
         id: tauri-build
         uses: tauri-apps/tauri-action@v0

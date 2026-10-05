@@ -14,6 +14,7 @@ uniffi::setup_scaffolding!();
 mod ask;
 mod engines;
 mod calendar;
+mod diag;
 mod cloud;
 pub mod events;
 mod home;
@@ -130,6 +131,8 @@ pub async fn open_core(db_path: String) -> Result<Arc<SkjaldCore>, SkjaldError> 
         .await
         .map_err(SkjaldError::from_display)?;
     let data_dir = path.parent().map(PathBuf::from).unwrap_or_default();
+    skjald_core::diag::init(&data_dir);
+    skjald_core::diag::note("app", "core opened");
     // The native app keeps the meeting's title as the person (or the default "Meeting - <date>") left it:
     // a finished write-up must not rename it.
     skjald_core::outcome::set_rename_meeting_from_outcome(false);

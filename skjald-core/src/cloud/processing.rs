@@ -1,7 +1,7 @@
 //! Settings › "Process on": Device or Cloud.
 //!
 //! Device is the default. Cloud is the paid plan's alternative: the audio is uploaded to Skjald
-//! Cloud (`cloud/` in this repo, never the archived `backend/`), which sends back a transcript
+//! Cloud (`cloud/` in this repo), which sends back a transcript
 //! and an outcome. This module holds the preference and the client contract; `cloud_client` is
 //! the HTTP client and `cloud_run` stores what comes back. Cloud only takes effect when a
 //! service URL and token are stored (`cloud_run::connection`), and until then:

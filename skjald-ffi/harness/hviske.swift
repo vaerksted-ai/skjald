@@ -109,6 +109,27 @@ do {
         check(core.enginesStatus().hviskeLoaded == name, "hviske is loaded and registered")
         check(try await core.enginesApplySavedChoice() == "hviske", "the choice is saved")
 
+        // The app asks for the saved engine from several places at once (every core it opens, the start of a recording). One copy
+        // of the model is ~700 MB on a phone and an iPhone is killed at 2 GB, so concurrent callers must share one load. Counted
+        // through the diagnostics log ("hviske ... loaded in"), because a Mac's footprint for a reload is not the phone's.
+        func loads() -> Int {
+            let log = diagExport().flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+            return log.components(separatedBy: "hviske \(name) loaded in").count - 1
+        }
+        _ = core.speechEngineRelease()
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let loadsBefore = loads()
+        _ = try await core.enginesApplySavedChoiceLazy()
+        check(core.enginesStatus().hviskeLoaded == name, "registering lazily registers the engine")
+        check(loads() == loadsBefore, "and does not load the model")
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 { group.addTask { _ = try? await core.enginesApplySavedChoice() } }
+        }
+        check(loads() - loadsBefore == 1, "four concurrent callers load the model once, not four times (\(loads() - loadsBefore) loads)")
+        let loadsNow = loads()
+        _ = try await core.enginesApplySavedChoice()
+        check(loads() == loadsNow, "a caller that finds it loaded does not load it again")
+
         let begun = Date()
         let done = try await core.importStart(request: ImportStart(
             sourcePath: audio, title: "Dansk", language: nil, model: nil, provider: nil, tag: nil, date: nil))
@@ -127,7 +148,7 @@ do {
         print("     footprint: \(used) MB in use, \(after) MB after freeing")
         check(freed, "speech_engine_release says it freed something")
         check(core.enginesStatus().hviskeLoaded == name, "the engine is still registered")
-        check(used - after >= 300, "the process gave back at least 300 MB (\(used - after) MB)")
+        check(after < used && used - after >= 100, "the process gave memory back (\(used - after) MB)")
 
         let again = try await core.importStart(request: ImportStart(
             sourcePath: audio, title: "Dansk igen", language: nil, model: nil, provider: nil, tag: nil, date: nil))

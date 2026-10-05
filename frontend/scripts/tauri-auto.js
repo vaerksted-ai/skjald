@@ -47,6 +47,20 @@ if (platform === 'linux' && feature === 'cuda') {
   env.CMAKE_POSITION_INDEPENDENT_CODE = 'ON';
 }
 
+// macOS and Linux: ort and sherpa-onnx must share one ONNX Runtime, or the app aborts when speaker
+// separation starts (see stage-desktop-onnx.sh). The script prints `export NAME="value"` lines.
+if (platform === 'darwin' || platform === 'linux') {
+  try {
+    const out = execSync(`bash "${path.join(__dirname, 'stage-desktop-onnx.sh')}"`, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    for (const m of out.matchAll(/^export (\w+)="(.*)"$/gm)) env[m[1]] = m[2];
+  } catch (err) {
+    console.error('⚠️  Could not stage the shared ONNX Runtime; speaker separation may abort at run time.');
+  }
+}
+
 // Build the tauri command
 let tauriCmd = `tauri ${command}`;
 if (feature && feature !== 'none') {

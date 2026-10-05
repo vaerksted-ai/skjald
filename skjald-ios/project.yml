@@ -68,7 +68,9 @@ targets:
         # background mode keeps a take alive with the screen locked.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "This application needs access to your microphone to record meeting audio."
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
-        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        # All four on iPad: App Store Connect rejects an iPad app with fewer ("you need to include all of the ... orientations
+        # to support iPad multitasking") unless it opts out of multitasking with UIRequiresFullScreen.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         # Settings > Meetings reads the device's calendars (EventKit). Same wording as the Tauri app's Info.plist.
         # Permission strings first run asks with (onboarding): same wording as frontend/src-tauri/Info.plist.
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."

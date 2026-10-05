@@ -57,6 +57,8 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 "$SCRIPT_DIR/scripts/build-llama-helper.sh" release
 
 echo "Building Tauri app..."
+# One ONNX Runtime for ort and sherpa-onnx (macOS and Linux); see scripts/stage-desktop-onnx.sh
+if [ "$(uname -s)" != "Windows_NT" ]; then eval "$(./scripts/stage-desktop-onnx.sh | tail -2)"; fi
 pnpm run tauri build
 sleep
 

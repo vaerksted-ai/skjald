@@ -479,7 +479,7 @@ impl ModelManager {
             .map_err(|e| anyhow!("Failed to create HTTP client: {}", e))?;
 
         // Build request with Range header if resuming
-        let mut request = client.get(&model_def.download_url);
+        let mut request = client.get(crate::mirror::rewrite(&model_def.download_url));
         if existing_size > 0 {
             log::info!(
                 "Resuming download from byte {} ({:.1} MB)",

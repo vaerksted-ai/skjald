@@ -6,11 +6,13 @@
 pub mod audio_files;
 pub mod custom_openai;
 pub mod database;
+pub mod diag;
 pub mod dictionary;
 pub mod foreground;
 pub mod home;
 pub mod host;
 pub mod markers;
+pub mod mirror;
 pub mod meeting_markdown;
 pub mod partial;
 pub mod processing;
