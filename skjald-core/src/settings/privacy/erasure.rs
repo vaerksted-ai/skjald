@@ -342,6 +342,18 @@ async fn scrub_sources(
         dry_run,
     )
     .await?;
+    // A quote is a copy of what was said, so it carries the name like the line it came from.
+    n += scrub_table(
+        conn,
+        "quotes",
+        &[text("text"), text("speaker_name")],
+        "meeting_id = ?",
+        &id,
+        Some(("line_id", skip_lines)),
+        needle,
+        dry_run,
+    )
+    .await?;
     n += scrub_table(
         conn,
         "transcript_chunks",
@@ -716,6 +728,12 @@ async fn apply_session(
                 .bind(&line.id)
                 .execute(&mut *tx)
                 .await?;
+            // A saved quote is a copy of the line: removing the line removes it too.
+            sqlx::query("DELETE FROM quotes WHERE meeting_id = ? AND line_id = ?")
+                .bind(&m.id)
+                .bind(&line.id)
+                .execute(&mut *tx)
+                .await?;
             sqlx::query("DELETE FROM transcripts WHERE id = ?").bind(&line.id).execute(&mut *tx).await?;
             change.lines_removed += 1;
             change.removed.push(RemovedLine { text: line.text.clone(), start: line.start });
@@ -773,6 +791,7 @@ pub async fn delete_session_rows(conn: &mut SqliteConnection, meeting_id: &str) 
         .execute(&mut *tx)
         .await?;
     for table in [
+        "quotes",
         "transcript_edits",
         "transcript_chunks",
         "summary_processes",
@@ -955,4 +974,52 @@ pub async fn run_erasure(
         ));
     }
     Ok(RunResult { receipt, rewrite_outcomes, regenerate_markdown: regenerate })
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::*;
+    use crate::test_support::test_pool;
+
+    async fn seed(pool: &SqlitePool) {
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'Interview', 'now', 'now')")
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO quotes (id, meeting_id, start_seconds, end_seconds, speaker_name, text, created_at)
+             VALUES ('q1', 'm1', 1, 5, 'Maja Bergman', 'Maja Bergman said the export is hidden', 'now')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_erasure_scrubs_the_name_from_a_saved_quote() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        let needle = Needle::new("Maja Bergman").unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+
+        let found = scrub_sources(&mut conn, "m1", &needle, true, &HashSet::new()).await.unwrap();
+        assert_eq!(found, 2, "the quote's text and its speaker name");
+        let (text,): (String,) = sqlx::query_as("SELECT text FROM quotes WHERE id = 'q1'").fetch_one(&mut *conn).await.unwrap();
+        assert!(text.contains("Maja Bergman"), "a dry run writes nothing");
+
+        scrub_sources(&mut conn, "m1", &needle, false, &HashSet::new()).await.unwrap();
+        let (text, speaker): (String, Option<String>) =
+            sqlx::query_as("SELECT text, speaker_name FROM quotes WHERE id = 'q1'").fetch_one(&mut *conn).await.unwrap();
+        assert!(!text.contains("Maja") && !speaker.unwrap().contains("Maja"));
+    }
+
+    #[tokio::test]
+    async fn deleting_a_session_deletes_its_quotes() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        let mut conn = pool.acquire().await.unwrap();
+        delete_session_rows(&mut conn, "m1").await.unwrap();
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quotes").fetch_one(&mut *conn).await.unwrap();
+        assert_eq!(n, 0);
+    }
 }

@@ -58,6 +58,8 @@ final class SessionModel: ObservableObject {
     @Published private(set) var tags: [String] = []
     @Published private(set) var rules: [SessionTagRule] = []
     @Published private(set) var voices: [SessionVoice] = []
+    /// Lines saved as quotes, in the order they were said.
+    @Published private(set) var quotes: [SessionQuote] = []
     @Published var tagOpen = false
     @Published var editing: SessionEditTarget?
     @Published var renaming = false
@@ -128,6 +130,7 @@ final class SessionModel: ObservableObject {
             let loaded = try await core.openedSession(sessionId)
             session = loaded.session
             voices = loaded.voices
+            if let saved = try? await core.quoteList(meetingId: sessionId) { quotes = saved }
             error = nil
             audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
             managePolling()
@@ -317,6 +320,34 @@ final class SessionModel: ObservableObject {
         } catch {
             showToast("The meeting could not be deleted", detail: message(error))
             return false
+        }
+    }
+
+    // MARK: Quotes
+
+    /// Saves a transcript line as a quote. `end` is where the next line starts, so the quote spans what was said.
+    func saveQuote(_ line: SessionLine, end: Double?) async {
+        guard let core = try? await coreProvider?() else { return }
+        let start = line.t ?? 0
+        do {
+            _ = try await core.quoteSave(
+                meetingId: sessionId, lineId: line.id, startSeconds: start, endSeconds: max(start, end ?? start),
+                speakerName: line.speakerName, text: line.text
+            )
+            quotes = try await core.quoteList(meetingId: sessionId)
+            showToast("Saved as a quote", isError: false)
+        } catch {
+            showToast("The quote could not be saved", detail: message(error))
+        }
+    }
+
+    func removeQuote(_ quote: SessionQuote) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.quoteDelete(id: quote.id)
+            quotes.removeAll { $0.id == quote.id }
+        } catch {
+            showToast("The quote could not be removed", detail: message(error))
         }
     }
 

@@ -73,6 +73,7 @@ struct OutcomeTab: View {
                 }
             }
 
+            QuotesSection(model: model)
             WhoSpoke(model: model, session: session)
             DoubtCard(model: model, session: session)
 
@@ -409,6 +410,58 @@ private struct DoubtCard: View {
             suggestions = nil
             guard let id = doubt?.lineId else { return }
             suggestions = await model.lineSuggestions(lineId: id)
+        }
+    }
+}
+
+// MARK: - Quotes
+
+/// The lines saved from the transcript, in the order they were said. Tap one to hear it in the
+/// transcript; Remove drops it. Nothing shows until a line has been saved.
+private struct QuotesSection: View {
+    @ObservedObject var model: SessionModel
+
+    var body: some View {
+        if !model.quotes.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SessionSectionLabel(text: "Quotes").padding(.top, 32)
+                ForEach(model.quotes, id: \.id) { quote in
+                    VStack(spacing: 0) {
+                        SessionRule()
+                        HStack(alignment: .top, spacing: 12) {
+                            Button { model.jumpTo(quote.startSeconds) } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("\u{201C}\(quote.text)\u{201D}")
+                                        .font(Theme.serif(18)).italic()
+                                        .leading(18, 1.45)
+                                        .foregroundStyle(Theme.foreground)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .multilineTextAlignment(.leading)
+                                    Text([quote.speakerName, SessionLogic.formatMoment(quote.startSeconds)]
+                                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                                        .font(Theme.mono(12))
+                                        .foregroundStyle(Theme.dim)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Plays it in the transcript")
+
+                            Button { Task { await model.removeQuote(quote) } } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.dim)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove quote")
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+            }
         }
     }
 }

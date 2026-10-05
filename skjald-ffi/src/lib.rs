@@ -21,6 +21,7 @@ mod importing;
 mod lifecycle;
 mod onboarding;
 pub mod outcome;
+mod quotes;
 mod recording;
 mod sessions;
 mod settings;
