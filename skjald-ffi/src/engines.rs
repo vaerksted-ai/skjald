@@ -9,7 +9,8 @@
 //!   that when the person's saved choice (`transcript_settings`) is Parakeet and leaves everything
 //!   alone otherwise, so the Whisper engine's registration is not disturbed.
 //! * hviske (Danish) is the same shape: [`SkjaldCore::engines_use_hviske`]. Its weights are licence-gated
-//!   (CC BY-NC 4.0) and are never downloaded or bundled: [`SkjaldCore::engines_hviske_status`] says whether
+//!   (CC BY-NC 4.0) and are never bundled or on a public mirror; a design partner downloads them from the Skjald
+//!   Cloud service ([`SkjaldCore::engines_hviske_download`]): [`SkjaldCore::engines_hviske_status`] says whether
 //!   they are on the device. [`SkjaldCore::engines_choose`] applies and saves a choice of any engine.
 //! * Diarization runs by itself after a take is saved and after an audio import is saved (the core
 //!   starts it, see `skjald_core::engines::after_session_saved`); [`SkjaldCore::engines_diarize`]
@@ -42,7 +43,8 @@ pub struct SpeechChoice {
     pub model: String,
 }
 
-/// Whether the hviske model is on this device. It is never downloaded: the files have to be copied there.
+/// Whether the hviske model is on this device. It is only ever downloaded for a design partner, from the
+/// Skjald Cloud service (`engines_hviske_download`); it is never on a public mirror or bundled.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct HviskeStatus {
     /// The model's name: the folder under `<models>/hviske/` and what `engines_choose` takes.
@@ -50,6 +52,15 @@ pub struct HviskeStatus {
     pub installed: bool,
     /// The required files that are not there yet.
     pub missing: Vec<String>,
+}
+
+/// How a hviske download ended. `code` is "done", "sign_in" (not signed in to Skjald Cloud), "not_allowed"
+/// (signed in but not a design partner; `message` is the service's own sentence), "not_offered", "cancelled"
+/// or "failed". `message` is for the person.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HviskeDownloadResult {
+    pub code: String,
+    pub message: String,
 }
 
 /// Where the engines stand on this device.
@@ -204,6 +215,18 @@ impl SkjaldCore {
         EnginesStatus { capabilities: self.engines_capabilities(), parakeet_loaded, hviske_loaded, diarization_models_ready }
     }
 
+    /// Stops a running `engines_hviske_download`; what arrived is kept and the next call continues from it.
+    pub fn engines_hviske_cancel_download(&self) {
+        if let Some(token) = HVISKE_CANCEL.lock().unwrap().as_ref() {
+            token.cancel();
+        }
+    }
+
+    /// Whether a hviske download is running.
+    pub fn engines_hviske_downloading(&self) -> bool {
+        skjald_core::engines::hviske::download::is_downloading()
+    }
+
     /// Whether the hviske model is on this device (any build: this reads the folder, not the engine).
     pub fn engines_hviske_status(&self) -> HviskeStatus {
         let dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
@@ -216,8 +239,25 @@ impl SkjaldCore {
     }
 }
 
+/// The running hviske download's cancel token, so `engines_hviske_cancel_download` can stop it.
+static HVISKE_CANCEL: Mutex<Option<tokio_util::sync::CancellationToken>> = Mutex::new(None);
+
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
+    /// Downloads the Danish model for a design partner from the Skjald Cloud service (signed-in account on its
+    /// allow list). Resumes a stopped download and checks every file; progress arrives as `model-download-progress`
+    /// events (`provider: "hviske"`), the end as `hviske-model-download-complete` or `-error`.
+    pub async fn engines_hviske_download(&self) -> HviskeDownloadResult {
+        let cancel = tokio_util::sync::CancellationToken::new();
+        *HVISKE_CANCEL.lock().unwrap() = Some(cancel.clone());
+        let result = skjald_core::engines::hviske::download::download(self.host.as_ref(), &self.pool, &cancel).await;
+        *HVISKE_CANCEL.lock().unwrap() = None;
+        match result {
+            Ok(()) => HviskeDownloadResult { code: "done".into(), message: String::new() },
+            Err(e) => HviskeDownloadResult { code: e.code().into(), message: e.message() },
+        }
+    }
+
     /// The saved speech-to-text choice, read as it is: nothing is loaded. None before one was saved.
     pub async fn engines_saved_choice(&self) -> Option<SpeechChoice> {
         skjald_core::engines::saved_transcript_choice(&self.pool).await.map(|(provider, model)| SpeechChoice { provider, model })
