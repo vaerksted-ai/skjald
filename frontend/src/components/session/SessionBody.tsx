@@ -60,7 +60,7 @@ export function SessionOverlays({ screen, session }: { screen: Screen; session: 
       <ReprocessDialog
         open={screen.reprocessOpen}
         initialLanguage={screen.reprocessLanguage}
-        canChooseLanguage={screen.canChooseReprocessLanguage}
+        engineFor={screen.reprocessEngineFor}
         onCancel={() => screen.setReprocessOpen(false)}
         onStart={screen.startReprocess}
       />

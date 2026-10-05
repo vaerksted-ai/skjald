@@ -1,0 +1,132 @@
+import Foundation
+
+// Checks the pure recording rules (Sources/Features/Recording/RecordingRules.swift) against the
+// values the web app's tests and code give. Run with scripts/test-recording-rules.sh.
+
+var failures = 0
+func expect<T: Equatable>(_ actual: T, _ expected: T, _ what: String, line: Int = #line) {
+    if actual != expected {
+        failures += 1
+        print("FAIL line \(line): \(what): got \(actual), expected \(expected)")
+    }
+}
+
+// Clock
+expect(RecordingClock.format(0), "00:00", "zero")
+expect(RecordingClock.format(761.9), "12:41", "minutes")
+expect(RecordingClock.format(3761), "1:02:41", "hours")
+expect(RecordingClock.format(-5), "00:00", "negative")
+expect(RecordingClock.spoken(9), "9 seconds", "seconds")
+expect(RecordingClock.spoken(1), "1 second", "one second")
+expect(RecordingClock.spoken(724), "12 minutes 4 seconds", "minutes and seconds")
+expect(RecordingClock.spoken(3720), "1 hour 2 minutes", "hour, seconds dropped")
+expect(RecordingClock.spoken(0), "0 seconds", "zero")
+expect(RecordingClock.minuteAnnouncement(59), "", "under a minute")
+expect(RecordingClock.minuteAnnouncement(125), "Recording, 2 minutes", "per minute")
+expect(RecordingClock.ghost("12:41"), "88:88", "ghost")
+expect(RecordingClock.ghost("1:02:41"), "8:88:88", "ghost hours")
+
+// Face
+expect(RecordingFaceRules.statusLabel(paused: false, interrupted: false), "Recording", "status")
+expect(RecordingFaceRules.statusLabel(paused: true, interrupted: false), "Paused", "status paused")
+expect(RecordingFaceRules.statusLabel(paused: true, interrupted: true), "Paused by a call", "status call")
+expect(RecordingFaceRules.markHint(0), "Tap the wave to mark a moment", "hint 0")
+expect(RecordingFaceRules.markHint(1), "1 moment marked", "hint 1")
+expect(RecordingFaceRules.markHint(3), "3 moments marked", "hint 3")
+// 6 + ((floor(12.9)*7 + 2*23) % 88) = 6 + ((84 + 46) % 88) = 6 + 42
+expect(RecordingFaceRules.markPinX(t: 12.9, index: 2), 48, "pin x")
+expect(RecordingFaceRules.hearingLabel([], where: "on device"), "on device", "hearing none")
+expect(RecordingFaceRules.hearingLabel(["da", "en"], where: "on device"), "DA · EN · on device", "hearing")
+
+// Language
+expect(MeetingLanguage.names(["da"]), "Danish", "one")
+expect(MeetingLanguage.names(["da", "en"]), "Danish and English", "two")
+expect(MeetingLanguage.names(["da", "en", "de"]), "Danish, English and German", "three")
+expect(MeetingLanguage.names(["sv"]), "SV", "unknown")
+expect(MeetingLanguage.auto.sub(heard: []), "Follows whoever speaks.", "auto sub")
+expect(MeetingLanguage.auto.sub(heard: ["da"]), "Follows whoever speaks. Now hearing Danish.", "auto sub heard")
+expect(MeetingLanguage.shown(choice: .auto, heard: ["da"]), ["da"], "shown auto")
+expect(MeetingLanguage.shown(choice: .de, heard: ["da"]), ["de"], "shown chosen")
+
+// Consent
+var list: [ConsentParticipantState] = []
+list = RecordingConsentRules.add(list, "  Mette   Jensen ")
+list = RecordingConsentRules.add(list, "mette jensen")
+list = RecordingConsentRules.add(list, "   ")
+expect(list.map(\.name), ["Mette Jensen"], "add dedupes and normalises")
+list = RecordingConsentRules.add(list, "Jonas")
+expect(RecordingConsentRules.confirm(strict: false, participants: []), .init(label: "Record", enabled: true), "not strict")
+expect(RecordingConsentRules.confirm(strict: true, participants: []), .init(label: "Add who is in the room", enabled: false), "strict empty")
+expect(RecordingConsentRules.confirm(strict: true, participants: list), .init(label: "0 of 2 agreed", enabled: false), "strict none")
+list = RecordingConsentRules.toggle(list, "METTE JENSEN")
+expect(RecordingConsentRules.confirm(strict: true, participants: list), .init(label: "1 of 2 agreed", enabled: false), "strict one")
+list = RecordingConsentRules.toggle(list, "Jonas")
+expect(RecordingConsentRules.confirm(strict: true, participants: list), .init(label: "Record", enabled: true), "strict all")
+expect(RecordingConsentRules.remove(list, "jonas").count, 1, "remove")
+expect(RecordingConsentRules.seed(list, ["Anna"]).count, 2, "seed keeps a hand-made list")
+expect(RecordingConsentRules.seed([], ["Anna", "anna", "Bo"]).map(\.name), ["Anna", "Bo"], "seed from invite")
+expect(RecordingConsentRules.announcementRequired(announce: false, strict: true), true, "strict forces it")
+expect(RecordingConsentRules.announcementRequired(announce: false, strict: false), false, "off")
+expect(RecordingConsentRules.holdWarning(strict: true, held: true), nil, "held")
+expect(RecordingConsentRules.holdWarning(strict: true, held: false) != nil, true, "not held")
+expect(RecordingConsentRules.holdWarning(strict: false, held: false), nil, "not strict")
+expect(RecordingConsentRules.nextRegion("DK"), "DE", "cycle")
+expect(RecordingConsentRules.nextRegion("FR"), "DK", "wrap")
+expect(RecordingConsentRules.nextRegion("SE"), "DK", "unknown")
+expect(RecordingConsentRules.jurisdictionLine("DE"), "Rules for Germany. Tap to change.", "jurisdiction")
+expect(RecordingConsentRules.jurisdictionLine("SE"), "Rules for SE. Tap to change.", "jurisdiction unknown")
+expect(RecordingConsentRules.ruleLine(region: "DE", strict: true), "In Germany everyone has to agree first. Tap each person as they say yes.", "rule DE")
+expect(RecordingConsentRules.ruleLine(region: "SE", strict: false), "Tell people you are recording. Skjald keeps the record that you told them.", "rule fallback")
+expect(RecordingConsentWording.for(region: "DK").text, "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine.", "wording DK")
+expect(RecordingConsentWording.for(region: "SE").language, "en", "wording fallback")
+
+// Interruptions
+expect(
+    InterruptionCopy.notice(cause: .call, mac: false, deviceName: "iPhone", batteryLevel: nil, clock: "12:41").text,
+    "A call came in. Recording paused itself at 12:41. Nothing was lost.", "call"
+)
+expect(
+    InterruptionCopy.notice(cause: .battery, mac: false, deviceName: "iPhone", batteryLevel: 0.094, clock: "1:00").text,
+    "The iPhone is at 9%. Recording continues. Plug in if you can.", "battery"
+)
+expect(InterruptionCopy.active(interruptedAt: 5, lowBattery: 0.1), .call, "call outranks")
+expect(InterruptionCopy.active(interruptedAt: nil, lowBattery: 0.1), .battery, "battery")
+expect(InterruptionCopy.active(interruptedAt: nil, lowBattery: nil), nil, "none")
+
+// Notices
+expect(RecordingNotices.storageLow(499 * 1024 * 1024), true, "storage low")
+expect(RecordingNotices.storageLow(500 * 1024 * 1024), false, "storage ok")
+expect(RecordingNotices.storageLow(nil), false, "storage unknown")
+let s = RecordingNotices.storage(freeBytes: 300 * 1024 * 1024, device: "phone")
+expect(s.title, "About 50 minutes left", "storage minutes")
+expect(s.body, "Recording stops when the phone is full. Free up 1.7 GB, or move older audio off the phone.", "storage body")
+expect(RecordingNotices.hardToHear([0.2, 0.3, 0.4, 0.9]), true, "noisy")
+expect(RecordingNotices.hardToHear([0.2, 0.3, 0.9, 0.9]), false, "not noisy")
+expect(RecordingNotices.hardToHear([nil, 0.2, 0.2, 0.2]), false, "needs four known")
+expect(RecordingNotices.noisy(device: "phone").secondary, nil, "noisy has one button")
+expect(RecordingNotices.long(batteryLevel: 0.5, device: "phone").body, "Battery is at 50%. Long recordings are saved in chunks, so nothing is lost if the phone dies.", "long")
+expect(RecordingNotices.long(batteryLevel: nil, device: "phone").body, "Long recordings are saved in chunks, so nothing is lost if the phone dies.", "long no battery")
+expect(RecordingNotices.longRecording(7200), true, "two hours")
+expect(RecordingNotices.current(recording: true, seconds: 8000, freeBytes: 1, confidences: [], device: "phone", batteryLevel: nil, dismissed: [])?.kind, .storage, "storage first")
+expect(RecordingNotices.current(recording: true, seconds: 8000, freeBytes: 1, confidences: [], device: "phone", batteryLevel: nil, dismissed: [.storage])?.kind, .long, "then long")
+expect(RecordingNotices.current(recording: false, seconds: 8000, freeBytes: 1, confidences: [], device: "phone", batteryLevel: nil, dismissed: []), nil, "not recording")
+
+// Processing
+expect(ProcessingRules.writeUpLineIndex(transcribing: true, elapsedSeconds: 100, estimateSeconds: 10), 0, "listening")
+expect(ProcessingRules.writeUpLineIndex(transcribing: false, elapsedSeconds: 1, estimateSeconds: 10), 1, "writing")
+expect(ProcessingRules.writeUpLineIndex(transcribing: false, elapsedSeconds: 8, estimateSeconds: 10), 2, "almost")
+expect(ProcessingRules.writeUpLineIndex(transcribing: false, elapsedSeconds: 8, estimateSeconds: 0), 1, "no estimate")
+expect(ProcessingRules.stopLineIndex(saving: true), 1, "saving")
+expect(ProcessingRules.caption(clock: "48:12", device: "phone"), "48:12 · on this phone", "caption")
+expect(ProcessingRules.outcomeFailedNote(nil), "The outcome could not be written. The recording and the transcript are kept.", "failed")
+expect(ProcessingRules.outcomeFailedNote("boom"), "The outcome could not be written: boom. The recording and the transcript are kept.", "failed with reason")
+expect(ProcessingRules.unfinishedTitle(transcribedUntil: 31 * 60 + 5), "The write-up stopped 31 minutes in. Your recording is whole.", "unfinished")
+expect(ProcessingRules.unfinishedTitle(transcribedUntil: 61), "The write-up stopped 1 minute in. Your recording is whole.", "unfinished singular")
+expect(ProcessingRules.unfinishedTitle(transcribedUntil: 20), "The write-up stopped early. Your recording is whole.", "unfinished early")
+expect(ProcessingRules.unfinishedBody(reason: "out of memory", device: "phone"), "The phone ran low on memory. Try again when it is idle, or read what you have.", "memory")
+expect(ProcessingRules.unfinishedBody(reason: "device went to sleep", device: "phone"), "The phone went to sleep before it finished. Try again while it stays awake, or read what you have.", "sleep")
+expect(ProcessingRules.unfinishedBody(reason: "model exploded", device: "phone"), "The transcriber stopped before the end. Try again, or read what you have.", "other")
+expect(ProcessingRules.readPartialLabel(transcribedUntil: 31 * 60), "Read 31 min", "read")
+expect(ProcessingRules.readPartialLabel(transcribedUntil: 10), "Read what I have", "read short")
+
+if failures == 0 { print("recording rules: all checks passed") } else { print("\(failures) FAILED"); exit(1) }

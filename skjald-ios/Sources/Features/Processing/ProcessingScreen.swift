@@ -1,0 +1,300 @@
+import SwiftUI
+import UIKit
+
+// `OutcomeActions` (write the outcome, transcribe the rest, mark opened) is defined in
+// Features/Session/OutcomeActions.swift and wired to the core when it is opened.
+
+/// Which tab the session should open on when Processing pushes it ("outcome" or "transcript", as the
+/// web's `?tab=`). The session screen reads and clears it on appear; nothing reads it until
+/// integration wires that.
+enum SessionTabRequest {
+    static var next: String?
+}
+
+// MARK: - The screen
+
+/// What comes after Done or an import (design handoff v5): the reels while the outcome is written,
+/// ending in the outcome itself. When the transcriber stopped early this is the Unfinished page
+/// instead. Leaving is fine: the work runs in the Rust core. Ported from `IosProcessingScreen`,
+/// `TranscriptionFailedView` and `Reels` (components/ios/recording/, components/processing/).
+struct ProcessingScreen: View {
+    let sessionId: String
+    @EnvironmentObject private var router: AppRouter
+    @State private var info: ProcessingInfo?
+    @State private var failedToLoad = false
+
+    var body: some View {
+        ZStack {
+            #if DEBUG
+            if let fake = debugView { fake } else { real }
+            #else
+            real
+            #endif
+        }
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
+        .task {
+            #if DEBUG
+            if sessionId.hasPrefix("debug-") { return }
+            #endif
+            do {
+                let core = try await RecordingCore.shared.core()
+                info = try await core.processingInfo(meetingId: sessionId)
+            } catch {
+                // The session itself is always safe to open.
+                openSession(replacing: true)
+            }
+        }
+    }
+
+    #if DEBUG
+    /// `-skjaldRoute processing:debug-reels | debug-failed | debug-unfinished`: fake states for screenshots.
+    private var debugView: AnyView? {
+        switch sessionId {
+        case "debug-reels":
+            return AnyView(ProcessingReels(line: 1, length: "48:12"))
+        case "debug-failed":
+            return AnyView(ProcessingPage(
+                eyebrow: "Unfinished",
+                title: "The outcome could not be written.",
+                message: ProcessingRules.outcomeFailedNote("No model is set up for outcomes.")
+            ) {
+                GlassTextButton(label: "Open the session") {}.fixedSize(horizontal: true, vertical: false)
+                SunsetTextButton(label: "Write it again") {}
+            })
+        case "debug-unfinished":
+            return AnyView(ProcessingPage(
+                eyebrow: "Unfinished",
+                title: ProcessingRules.unfinishedTitle(transcribedUntil: 1860),
+                message: ProcessingRules.unfinishedBody(reason: "The speech model ran out of memory.", device: RecordingDevice.now),
+                problem: nil
+            ) {
+                GlassTextButton(label: ProcessingRules.readPartialLabel(transcribedUntil: 1860)) {}
+                SunsetTextButton(label: "Try again") {}
+            })
+        default:
+            return nil
+        }
+    }
+    #endif
+
+    @ViewBuilder private var real: some View {
+        ZStack {
+            if let info {
+                // Decided once, on arrival: Unfinished stays up while the rest is transcribed.
+                if info.partial {
+                    TranscriptionFailedView(meetingId: sessionId, initialInfo: info)
+                } else {
+                    OutcomeProgress(meetingId: sessionId, info: info)
+                }
+            } else {
+                Theme.background.ignoresSafeArea()
+            }
+        }
+    }
+
+    private func openSession(replacing: Bool) {
+        router.path = router.path.filter { $0 != .processing(id: sessionId) } + [.session(id: sessionId)]
+    }
+}
+
+// MARK: - Writing the outcome
+
+private enum OutcomeState: Equatable { case writing, written, failed }
+
+private struct OutcomeProgress: View {
+    let meetingId: String
+    let info: ProcessingInfo
+    @EnvironmentObject private var router: AppRouter
+    @State private var outcome: OutcomeState = .writing
+    @State private var error: String?
+    @State private var startedAt = Date()
+
+    /// The outcome is written once per visit; a reload must not start it twice.
+    private static var started = Set<String>()
+
+    var body: some View {
+        ZStack {
+            if outcome == .failed {
+                ProcessingPage(
+                    eyebrow: "Unfinished",
+                    title: "The outcome could not be written.",
+                    message: ProcessingRules.outcomeFailedNote(error)
+                ) {
+                    GlassTextButton(label: "Open the session") { openSession() }
+                        .fixedSize(horizontal: true, vertical: false)
+                    SunsetTextButton(label: "Write it again") { Task { await write() } }
+                }
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    ProcessingReels(
+                        line: ProcessingRules.writeUpLineIndex(
+                            transcribing: false,
+                            elapsedSeconds: context.date.timeIntervalSince(startedAt),
+                            estimateSeconds: info.estimateSeconds
+                        ),
+                        length: RecordingClock.format(info.duration),
+                        large: UIDevice.current.userInterfaceIdiom == .pad
+                    )
+                }
+            }
+        }
+        .task {
+            if !OutcomeActions.current.isWired {
+                // Nothing here can write an outcome yet: open the session as it is.
+                openSession()
+                return
+            }
+            if !Self.started.contains(meetingId) {
+                Self.started.insert(meetingId)
+                await write()
+            }
+        }
+        .task {
+            // Events make it prompt (`outcome-written`, `outcome-failed`).
+            for await event in CoreEvents.shared.stream() {
+                guard let payload = event.decode(OutcomePayload.self), payload.meetingId == meetingId else { continue }
+                if event.name == "outcome-written" { outcome = .written }
+                if event.name == "outcome-failed" {
+                    outcome = .failed
+                    error = payload.error
+                }
+            }
+        }
+        // It ends in the outcome.
+        .onChange(of: outcome) { next in
+            if next == .written { openSession() }
+        }
+        .animation(.easeOut(duration: 0.25), value: outcome)
+    }
+
+    private struct OutcomePayload: Decodable {
+        let meetingId: String
+        let error: String?
+    }
+
+    private func write() async {
+        outcome = .writing
+        error = nil
+        startedAt = Date()
+        do {
+            try await OutcomeActions.current.writeOutcome(meetingId, nil)
+            // The call returns once the outcome is written.
+            if outcome == .writing { outcome = .written }
+        } catch {
+            outcome = .failed
+            self.error = error.skjaldText
+        }
+    }
+
+    private func openSession() {
+        OutcomeActions.current.markOpened(meetingId)
+        router.path = router.path.filter { $0 != .processing(id: meetingId) } + [.session(id: meetingId)]
+    }
+}
+
+// MARK: - Unfinished
+
+/// Unfinished (design handoff v5): the transcriber stopped before the end of the recording. One
+/// inline page: what happened in a sentence, and two actions. "Read 31 min" opens what there is;
+/// "Try again" transcribes only the rest (the reels show while it works), then the outcome is
+/// written from the whole transcript and opened.
+private struct TranscriptionFailedView: View {
+    let meetingId: String
+    @State var initialInfo: ProcessingInfo
+    @EnvironmentObject private var router: AppRouter
+
+    private enum RestPhase: Equatable { case idle, running, done, error }
+    @State private var restPhase: RestPhase = .idle
+    @State private var restError: String?
+    @State private var writing = false
+    @State private var writeError: String?
+
+    var body: some View {
+        let info = initialInfo
+        let length = info.audioDuration ?? info.duration
+        ZStack {
+            if restPhase == .running || writing || (restPhase == .done && writeError == nil) {
+                ProcessingReels(
+                    line: writing ? 1 : 0,
+                    length: RecordingClock.format(length),
+                    large: UIDevice.current.userInterfaceIdiom == .pad
+                )
+            } else {
+                ProcessingPage(
+                    eyebrow: "Unfinished",
+                    title: ProcessingRules.unfinishedTitle(transcribedUntil: info.transcribedUntil),
+                    message: ProcessingRules.unfinishedBody(reason: info.failureReason, device: RecordingDevice.now),
+                    problem: writeError ?? (restPhase == .error ? restError : nil)
+                ) {
+                    GlassTextButton(label: ProcessingRules.readPartialLabel(transcribedUntil: info.transcribedUntil)) {
+                        open(tab: "transcript")
+                    }
+                    SunsetTextButton(label: "Try again") { Task { await tryAgain() } }
+                }
+            }
+        }
+        .task {
+            // Progress, completion and errors of the rest, from the core.
+            for await event in CoreEvents.shared.stream() {
+                guard let payload = event.decode(RestPayload.self), payload.meetingId == meetingId, restPhase == .running else { continue }
+                switch event.name {
+                case "retranscription-complete":
+                    restPhase = .done
+                    await restIsIn()
+                case "retranscription-error":
+                    restError = payload.error
+                    restPhase = .error
+                default:
+                    break
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: restPhase)
+    }
+
+    private struct RestPayload: Decodable {
+        let meetingId: String
+        let error: String?
+    }
+
+    private func tryAgain() async {
+        guard restPhase != .running else { return }
+        restError = nil
+        writeError = nil
+        restPhase = .running
+        do {
+            try await OutcomeActions.current.transcribeRest(meetingId)
+        } catch {
+            guard restPhase == .running else { return }
+            restError = error.skjaldText
+            restPhase = .error
+        }
+    }
+
+    /// The rest is in: take the new numbers, then write the outcome from all of it and open it.
+    private func restIsIn() async {
+        if let core = try? await RecordingCore.shared.core(), let next = try? await core.processingInfo(meetingId: meetingId) {
+            initialInfo = next
+        }
+        guard OutcomeActions.current.isWired else {
+            open(tab: "outcome")
+            return
+        }
+        writing = true
+        do {
+            try await OutcomeActions.current.writeOutcome(meetingId, nil)
+            open(tab: "outcome")
+        } catch {
+            writeError = ProcessingRules.outcomeFailedNote(error.skjaldText)
+            writing = false
+        }
+    }
+
+    /// Pushes the session, so Back returns to Unfinished.
+    private func open(tab: String) {
+        OutcomeActions.current.markOpened(meetingId)
+        SessionTabRequest.next = tab
+        router.push(.session(id: meetingId))
+    }
+}

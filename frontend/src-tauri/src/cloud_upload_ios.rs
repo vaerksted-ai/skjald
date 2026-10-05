@@ -32,41 +32,7 @@ use serde::Deserialize;
 
 use crate::cloud_processing::{CloudError, JobHandle};
 
-/// How the service's answer to `POST /v1/jobs` reads. 2xx carries `{jobId}`; 401 is "not signed
-/// in"; anything else is the service's `{error}`, or the status when there is none (a proxy's HTML
-/// page never ends up in a sentence the person reads).
-#[allow(dead_code)]
-pub(crate) fn interpret_answer(status: u16, body: Option<&str>) -> Result<JobHandle, CloudError> {
-    if (200..300).contains(&status) {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Accepted {
-            job_id: String,
-        }
-        return match body.and_then(|b| serde_json::from_str::<Accepted>(b).ok()) {
-            Some(a) if !a.job_id.is_empty() => Ok(JobHandle { job_id: a.job_id }),
-            _ => Err(CloudError::Service("Unexpected answer from Skjald Cloud".into())),
-        };
-    }
-    let value = body.and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok());
-    let code = value.as_ref().and_then(|v| v.get("code")).and_then(|c| c.as_str());
-    // The same answers `cloud_client::fail` maps for a request this process makes itself.
-    match (status, code) {
-        (401, _) => return Err(CloudError::SignInRequired),
-        (402, Some("no_plan")) => return Err(CloudError::NoPlan),
-        (402, Some("quota_exceeded")) => return Err(CloudError::QuotaExceeded),
-        (426, _) => {
-            let min_version = value.as_ref().and_then(|v| v.get("minVersion")).and_then(|m| m.as_str()).map(str::to_string);
-            return Err(CloudError::UpgradeRequired { min_version });
-        }
-        (503, Some("capacity")) => return Err(CloudError::Capacity),
-        _ => {}
-    }
-    let message = value
-        .and_then(|v| v.get("error").and_then(|e| e.as_str().map(str::to_string)))
-        .unwrap_or_else(|| format!("HTTP {status}"));
-    Err(CloudError::Service(message))
-}
+pub(crate) use skjald_core::cloud::upload::interpret_answer;
 
 /// A failed upload. `retryable`: iOS cancelled the transfer (a force quit); the audio is intact
 /// and starting again is safe.
@@ -245,47 +211,51 @@ mod native {
 #[cfg(target_os = "ios")]
 pub use native::*;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
 
-    #[test]
-    fn accepted_answer_gives_the_job_id() {
-        let h = interpret_answer(202, Some(r#"{"jobId":"abc"}"#)).unwrap();
-        assert_eq!(h.job_id, "abc");
-    }
+/// The core's seams (`skjald_core::cloud::seams`) over this module and `cloud_push_ios`, registered
+/// once at setup (`register_seams`). iOS only.
+#[cfg(target_os = "ios")]
+pub mod seam {
+    use futures_util::future::BoxFuture;
+    use skjald_core::cloud::seams::{self, Adopted, BackgroundUploads, PushTokenProvider};
 
-    #[test]
-    fn accepted_without_a_job_id_is_an_error() {
-        assert!(matches!(interpret_answer(202, Some("{}")), Err(CloudError::Service(_))));
-        assert!(matches!(interpret_answer(200, None), Err(CloudError::Service(_))));
-    }
+    struct IosUploads;
 
-    #[test]
-    fn unauthorized_means_sign_in_again() {
-        assert!(matches!(interpret_answer(401, Some(r#"{"error":"x"}"#)), Err(CloudError::SignInRequired)));
-    }
+    impl BackgroundUploads for IosUploads {
+        fn configure_poll(&self, base_url: String, session_token: String, job_ids: Vec<String>) {
+            crate::cloud_push_ios::configure_background_poll(base_url, session_token, job_ids);
+        }
 
-    #[test]
-    fn plan_quota_capacity_and_upgrade_answers_keep_their_meaning() {
-        assert!(matches!(interpret_answer(402, Some(r#"{"error":"x","code":"no_plan"}"#)), Err(CloudError::NoPlan)));
-        assert!(matches!(interpret_answer(402, Some(r#"{"error":"x","code":"quota_exceeded"}"#)), Err(CloudError::QuotaExceeded)));
-        assert!(matches!(interpret_answer(503, Some(r#"{"error":"x","code":"capacity"}"#)), Err(CloudError::Capacity)));
-        match interpret_answer(426, Some(r#"{"error":"x","code":"upgrade_required","minVersion":"0.5.0"}"#)) {
-            Err(CloudError::UpgradeRequired { min_version }) => assert_eq!(min_version.as_deref(), Some("0.5.0")),
-            other => panic!("{other:?}"),
+        fn cancel_upload<'a>(&'a self, key: &'a str) -> BoxFuture<'a, ()> {
+            Box::pin(super::cancel(key))
+        }
+
+        fn adopt_upload<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Adopted> {
+            Box::pin(async move {
+                match super::take_finished(key).await {
+                    Some(Ok(handle)) => Adopted::Job(handle.job_id),
+                    Some(Err(f)) => Adopted::Failed(f.error),
+                    None => {
+                        let still = super::pending().await.into_iter().any(|p| p.key == key && p.state == "uploading");
+                        if still { Adopted::StillUploading } else { Adopted::Lost }
+                    }
+                }
+            })
         }
     }
 
-    #[test]
-    fn service_error_text_is_used_and_html_is_not() {
-        match interpret_answer(400, Some(r#"{"error":"Send the audio as multipart field 'audio'"}"#)) {
-            Err(CloudError::Service(m)) => assert_eq!(m, "Send the audio as multipart field 'audio'"),
-            other => panic!("{other:?}"),
+    struct IosPush;
+
+    impl PushTokenProvider for IosPush {
+        fn current_token(&self) -> Option<(String, String)> {
+            crate::cloud_push_ios::current_token()
         }
-        match interpret_answer(502, Some("<html>Bad gateway</html>")) {
-            Err(CloudError::Service(m)) => assert_eq!(m, "HTTP 502"),
-            other => panic!("{other:?}"),
-        }
+    }
+
+    /// The background URLSession uploader, the push token and the pending-job poll for the core.
+    pub fn register_seams() {
+        seams::set_upload_transport(Some(super::transport()));
+        seams::set_background_uploads(Some(std::sync::Arc::new(IosUploads)));
+        seams::set_push_token_provider(Some(std::sync::Arc::new(IosPush)));
     }
 }

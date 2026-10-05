@@ -9,7 +9,7 @@
 use serde_json::Value;
 
 /// What replaces a name in text.
-pub const MARKER: &str = "[removed]";
+pub use skjald_core::markers::MARKER;
 
 /// A name to look for, normalised once.
 #[derive(Debug, Clone, PartialEq)]

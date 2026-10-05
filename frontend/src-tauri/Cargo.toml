@@ -20,7 +20,8 @@ name = "skjald-mcp"
 path = "src/bin/mcp_server.rs"
 
 
-# Hardware acceleration features for whisper-rs
+# Hardware acceleration features for whisper-rs. Each is forwarded to skjald-core too, which holds the
+# same inference (skjald-core/src/whisper) for the native app, so one flag switches both.
 # Cross-platform GPU acceleration with smart defaults
 #
 # BUILD INSTRUCTIONS:
@@ -47,15 +48,15 @@ default = ["platform-default"]  # Automatically enables best backend per platfor
 platform-default = []
 
 # Manual GPU acceleration options (for power users to override defaults)
-metal = ["whisper-rs/metal"]       # macOS: Apple Metal GPU (Auto-enabled on macOS)
-coreml = ["whisper-rs/coreml"]     # macOS: Apple CoreML acceleration
-cuda = ["whisper-rs/cuda"]         # Windows/Linux: NVIDIA CUDA GPU
-vulkan = ["whisper-rs/vulkan"]     # Windows/Linux: AMD/Intel Vulkan GPU
-hipblas = ["whisper-rs/hipblas"]   # Linux: AMD ROCm HIP
+metal = ["whisper-rs/metal", "skjald-core/metal"]       # macOS: Apple Metal GPU (Auto-enabled on macOS)
+coreml = ["whisper-rs/coreml", "skjald-core/coreml"]     # macOS: Apple CoreML acceleration
+cuda = ["whisper-rs/cuda", "skjald-core/cuda"]         # Windows/Linux: NVIDIA CUDA GPU
+vulkan = ["whisper-rs/vulkan", "skjald-core/vulkan"]     # Windows/Linux: AMD/Intel Vulkan GPU
+hipblas = ["whisper-rs/hipblas", "skjald-core/hipblas"]   # Linux: AMD ROCm HIP
 
 # CPU optimizations (fallback for systems without GPU)
-openblas = ["whisper-rs/openblas"] # Optimized BLAS (Auto-enabled on Windows/Linux)
-openmp = ["whisper-rs/openmp"]     # OpenMP parallel processing
+openblas = ["whisper-rs/openblas", "skjald-core/openblas"] # Optimized BLAS (Auto-enabled on Windows/Linux)
+openmp = ["whisper-rs/openmp", "skjald-core/openmp"]     # OpenMP parallel processing
 
 [build-dependencies]
 tauri-build = { version = "2.3.0", features = [] }
@@ -70,6 +71,7 @@ sha2 = "0.10"
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
+skjald-core = { path = "../../skjald-core", features = ["parakeet", "diarization"] }
 anyhow = "1.0"
 once_cell = "1.17.1"
 uuid = { version = "1.0", features = ["v4", "serde"] }

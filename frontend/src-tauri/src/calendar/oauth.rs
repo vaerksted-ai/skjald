@@ -2,53 +2,19 @@ use axum::extract::Query;
 use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use base64::Engine;
-use rand::RngCore;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, Mutex};
 use tokio_util::sync::CancellationToken;
 
-/// Read-only Calendar scope -- this feature only ever reads event
-/// titles/times/attendees, never writes.
-pub const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
+pub use skjald_core::calendar::google::{CALENDAR_SCOPE, USERINFO_EMAIL_SCOPE};
+pub use skjald_core::calendar::oauth::{generate_csrf_state, generate_pkce_pair, PkcePair, TokenResponse};
 
-/// Identity scope needed so the resulting access token is authorized to
-/// call Google's userinfo endpoint (`fetch_account_email`) -- without it,
-/// that request comes back 401 "Login Required" even though the calendar
-/// scope itself was granted.
-pub const USERINFO_EMAIL_SCOPE: &str = "https://www.googleapis.com/auth/userinfo.email";
+use skjald_core::calendar::Endpoints;
 
 const CALLBACK_TIMEOUT_SECS: u64 = 180;
-
-pub struct PkcePair {
-    pub verifier: String,
-    pub challenge: String,
-}
-
-/// Generates a PKCE `code_verifier`/`code_challenge` pair (RFC 7636, S256).
-pub fn generate_pkce_pair() -> PkcePair {
-    let mut bytes = [0u8; 32];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    let verifier = URL_SAFE_NO_PAD.encode(bytes);
-
-    let mut hasher = Sha256::new();
-    hasher.update(verifier.as_bytes());
-    let challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
-
-    PkcePair { verifier, challenge }
-}
-
-/// Generates an opaque CSRF token for the OAuth `state` parameter.
-pub fn generate_csrf_state() -> String {
-    let mut bytes = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
-}
 
 pub fn build_authorization_url(
     client_id: &str,
@@ -56,22 +22,13 @@ pub fn build_authorization_url(
     code_challenge: &str,
     csrf_state: &str,
 ) -> Result<String, String> {
-    let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
-        .map_err(|e| format!("Failed to build Google authorization URL: {}", e))?;
-    url.query_pairs_mut()
-        .append_pair("client_id", client_id)
-        .append_pair("redirect_uri", redirect_uri)
-        .append_pair("response_type", "code")
-        .append_pair(
-            "scope",
-            &format!("{} {}", CALENDAR_SCOPE, USERINFO_EMAIL_SCOPE),
-        )
-        .append_pair("code_challenge", code_challenge)
-        .append_pair("code_challenge_method", "S256")
-        .append_pair("state", csrf_state)
-        .append_pair("access_type", "offline")
-        .append_pair("prompt", "consent");
-    Ok(url.to_string())
+    skjald_core::calendar::google::build_authorization_url(
+        &Endpoints::default(),
+        client_id,
+        redirect_uri,
+        code_challenge,
+        csrf_state,
+    )
 }
 
 #[derive(Deserialize)]
@@ -163,16 +120,6 @@ pub async fn wait_for_callback(
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct TokenResponse {
-    pub access_token: String,
-    #[serde(default)]
-    pub refresh_token: Option<String>,
-    pub expires_in: i64,
-    #[serde(default)]
-    pub scope: String,
-}
-
 pub async fn exchange_code_for_tokens(
     client_id: &str,
     // `None` on iOS: Google's "iOS" OAuth client type is a public/PKCE-only client and has
@@ -182,39 +129,15 @@ pub async fn exchange_code_for_tokens(
     code_verifier: &str,
     redirect_uri: &str,
 ) -> Result<TokenResponse, String> {
-    let mut form: Vec<(&str, &str)> = vec![
-        ("client_id", client_id),
-        ("code", code),
-        ("code_verifier", code_verifier),
-        ("redirect_uri", redirect_uri),
-        ("grant_type", "authorization_code"),
-    ];
-    if let Some(secret) = client_secret {
-        form.push(("client_secret", secret));
-    }
-
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://oauth2.googleapis.com/token")
-        .form(&form)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to reach Google's token endpoint: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "Google token exchange failed ({}): {}",
-            status, body
-        ));
-    }
-
-    response
-        .json::<TokenResponse>()
-        .await
-        .map_err(|e| format!("Failed to parse Google token response: {}", e))
+    skjald_core::calendar::google::exchange_code_for_tokens(
+        &Endpoints::default(),
+        client_id,
+        client_secret,
+        code,
+        code_verifier,
+        redirect_uri,
+    )
+    .await
 }
 
 pub async fn refresh_access_token(
@@ -222,89 +145,18 @@ pub async fn refresh_access_token(
     client_secret: Option<&str>,
     refresh_token: &str,
 ) -> Result<TokenResponse, String> {
-    let mut form: Vec<(&str, &str)> = vec![
-        ("client_id", client_id),
-        ("refresh_token", refresh_token),
-        ("grant_type", "refresh_token"),
-    ];
-    if let Some(secret) = client_secret {
-        form.push(("client_secret", secret));
-    }
-
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://oauth2.googleapis.com/token")
-        .form(&form)
-        .timeout(Duration::from_secs(10))
-        .send()
+    skjald_core::calendar::google::refresh_access_token(&Endpoints::default(), client_id, client_secret, refresh_token)
         .await
-        .map_err(|e| format!("Failed to reach Google's token endpoint: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let body = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "Google token refresh failed ({}): {}",
-            status, body
-        ));
-    }
-
-    response
-        .json::<TokenResponse>()
-        .await
-        .map_err(|e| format!("Failed to parse Google token response: {}", e))
 }
 
 /// Best-effort token revocation on disconnect. Callers should log and
 /// continue on error rather than block deleting the local connection row.
 pub async fn revoke_token(token: &str) -> Result<(), String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://oauth2.googleapis.com/revoke")
-        .form(&[("token", token)])
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to reach Google's revoke endpoint: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "Google token revoke returned status {}",
-            response.status()
-        ));
-    }
-
-    Ok(())
-}
-
-#[derive(Debug, Deserialize)]
-struct UserInfo {
-    email: String,
+    skjald_core::calendar::google::revoke_token(&Endpoints::default(), token).await
 }
 
 pub async fn fetch_account_email(access_token: &str) -> Result<String, String> {
-    let client = reqwest::Client::new();
-    let response = client
-        .get("https://www.googleapis.com/oauth2/v2/userinfo")
-        .bearer_auth(access_token)
-        .timeout(Duration::from_secs(10))
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch Google account info: {}", e))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "Google userinfo request returned status {}",
-            response.status()
-        ));
-    }
-
-    let info: UserInfo = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse Google userinfo response: {}", e))?;
-
-    Ok(info.email)
+    skjald_core::calendar::google::fetch_account_email(&Endpoints::default(), access_token).await
 }
 
 /// Google's "Desktop app" OAuth client type (used by SKJALD_GOOGLE_CLIENT_ID/

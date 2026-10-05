@@ -80,7 +80,7 @@ pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
 pub mod local_api;
-pub mod meeting_markdown;
+pub use skjald_core::meeting_markdown;
 pub mod parakeet_engine;
 pub mod hviske_engine;
 pub mod state;
@@ -136,6 +136,8 @@ where
 #[cfg(target_os = "windows")]
 fn record_onnx_runtime_failure(error: String) {
     log::error!("{error}");
+    // The Parakeet model (now in skjald-core) checks the core's copy before it loads.
+    skjald_core::engines::record_onnx_runtime_failure(error.clone());
     let _ = ONNX_RUNTIME_INIT_ERROR.set(error);
 }
 
@@ -561,7 +563,15 @@ pub fn run() {
             recording_session::start_event_relay(_app.handle());
             // iOS: the background URLSession uploader needs the app handle (cloud_upload_ios.rs).
             #[cfg(target_os = "ios")]
-            cloud_upload_ios::init(_app.handle().clone());
+            {
+                cloud_upload_ios::init(_app.handle().clone());
+                // The core's cloud client uploads through it, polls through it and asks it for the push token.
+                cloud_upload_ios::seam::register_seams();
+            }
+            // Skjald Cloud: the app's version for `X-Skjald-Client` (the service answers 426 to an
+            // old one), the webhook hook and the language preference for jobs.
+            skjald_core::cloud::seams::set_client_version(env!("CARGO_PKG_VERSION"));
+            record_flow::cloud_process::install();
             // Skjald Cloud jobs the service still holds from the last run (a locked phone, a closed app):
             // settled once the database is up and the startup sweeps above have had their turn.
             {
@@ -717,7 +727,7 @@ pub fn run() {
                     // sweep at launch, not only when a later meeting happens to be diarized.
                     if let Err(e) = database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository::purge_unnamed(
                         &pool,
-                        chrono::Duration::days(audio::diarization::UNNAMED_SAMPLE_DAYS),
+                        chrono::Duration::days(skjald_core::engines::diarization::UNNAMED_SAMPLE_DAYS),
                     )
                     .await
                     {

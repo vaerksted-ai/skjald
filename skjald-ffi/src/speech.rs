@@ -1,0 +1,306 @@
+//! Speech-to-text on the phone: Whisper (whisper.cpp, Metal and CoreML on Apple hardware) running
+//! inside this library, from Rust, so Swift writes no inference code.
+//!
+//! `speech_engine_enable` registers one engine as the live transcriber of every take, the engine
+//! the importer uses, and the "transcribe the rest" seam; `retranscribe` redoes a whole session.
+//! The model file is the one onboarding downloads (`<app data>/models/ggml-<name>.bin`). Built
+//! without the `whisper` cargo feature every call still exists and says the engine is not in this
+//! build, so Swift compiles either way.
+
+use crate::{SkjaldCore, SkjaldError};
+
+/// What the engine is, and what it will run on.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpeechEngineStatus {
+    /// Whisper is compiled into this library.
+    pub available: bool,
+    /// "Metal", "CPU", ...: the GPU backend the build has.
+    pub backend: String,
+    /// Will actually run on the GPU on this device (Metal is refused on the Simulator and Intel Macs).
+    pub accelerated: bool,
+    /// Registered with the recording engine, the importer and "transcribe the rest".
+    pub enabled: bool,
+    /// The model file that is in memory right now, if any.
+    pub loaded_model: Option<String>,
+    /// A model file is on the device, so the first utterance will not fail for lack of one.
+    pub model_present: bool,
+    /// A sentence for the log or a status line.
+    pub detail: String,
+}
+
+/// One file run through decode, speech detection and Whisper (the harness and diagnostics).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SpeechFileResult {
+    pub text: String,
+    pub lines: u64,
+    pub audio_seconds: f64,
+    /// Seconds from decoding to the last word.
+    pub elapsed_seconds: f64,
+    /// Audio length divided by the time it took; above 1 is faster than real time.
+    pub realtime_factor: f64,
+    pub model: String,
+    pub backend: String,
+}
+
+#[cfg(feature = "whisper")]
+mod enabled {
+    use super::*;
+    use skjald_core::onboarding::speech::models_dir;
+    use skjald_core::recording::transcribe::Transcriber;
+    use skjald_core::whisper::engine::Backend;
+    use skjald_core::whisper::rest::{self, WhisperRest};
+    use skjald_core::whisper::service::WhisperService;
+    use std::sync::{Arc, Mutex};
+
+    static SERVICE: Mutex<Option<Arc<WhisperService>>> = Mutex::new(None);
+
+    fn current() -> Option<Arc<WhisperService>> {
+        SERVICE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn status(core: &SkjaldCore) -> SpeechEngineStatus {
+        let backend = Backend::compiled();
+        let service = current();
+        let probe = service.clone().unwrap_or_else(|| WhisperService::new(models_dir(core.host.as_ref()), None));
+        let present = probe.resolve_model(None).is_ok();
+        let loaded = service.as_ref().and_then(|s| s.engine().loaded_path());
+        SpeechEngineStatus {
+            available: true,
+            backend: backend.as_str().to_string(),
+            accelerated: probe.engine().tuning().use_gpu,
+            enabled: service.is_some(),
+            loaded_model: loaded,
+            model_present: present,
+            detail: format!("Whisper on {}", probe.engine().tuning().label()),
+        }
+    }
+
+    pub async fn enable(core: &SkjaldCore, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+        // The model named in settings, when Whisper is the chosen engine.
+        let chosen = match model {
+            Some(m) => Some(m),
+            None => {
+                let row: Option<(String, String)> =
+                    sqlx::query_as("SELECT provider, model FROM transcript_settings WHERE id = '1'")
+                        .fetch_optional(&core.pool)
+                        .await
+                        .ok()
+                        .flatten();
+                row.filter(|(p, _)| p == "localWhisper" || p == "whisper").map(|(_, m)| m)
+            }
+        };
+        let service = {
+            let mut slot = SERVICE.lock().unwrap_or_else(|e| e.into_inner());
+            match slot.as_ref() {
+                Some(existing) => {
+                    existing.set_default_model(chosen);
+                    existing.clone()
+                }
+                None => {
+                    let created = WhisperService::new(models_dir(core.host.as_ref()), chosen);
+                    *slot = Some(created.clone());
+                    created
+                }
+            }
+        };
+        core.recording().set_transcriber(Some(service.clone() as Arc<dyn Transcriber>));
+        skjald_core::importing::set_engine(Some(service.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
+        crate::outcome::set_rest_transcriber(Some(Arc::new(WhisperRest(service))));
+        Ok(status(core))
+    }
+
+    pub fn disable(core: &SkjaldCore) {
+        core.recording().set_transcriber(None);
+        skjald_core::importing::set_engine(None);
+        crate::outcome::set_rest_transcriber(None);
+        if let Some(service) = SERVICE.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            service.engine().unload();
+        }
+    }
+
+    /// Frees the model's memory but leaves the engine registered: the next use loads it again. The
+    /// on-device outcome model needs that memory (a 4 GB phone cannot hold both), so the app calls
+    /// this right before a write-up or an Ask.
+    pub fn release() -> bool {
+        match current() {
+            Some(service) => service.engine().unload(),
+            None => false,
+        }
+    }
+
+    pub async fn preload(core: &SkjaldCore) -> Result<(), SkjaldError> {
+        let service = match current() {
+            Some(s) => s,
+            None => {
+                enable(core, None).await?;
+                current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?
+            }
+        };
+        tokio::task::spawn_blocking(move || service.ensure_loaded(None))
+            .await
+            .map_err(SkjaldError::from_display)?
+            .map_err(SkjaldError::from_display)
+    }
+
+    pub async fn retranscribe(core: &SkjaldCore, meeting_id: String, language: Option<String>) -> Result<(), SkjaldError> {
+        let service = current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?;
+        if core.recording().state().is_recording {
+            return Err(SkjaldError::from_display("Stop the recording before transcribing again."));
+        }
+        // Fail at once for what can be known now; the rest of the job reports through events.
+        let coverage = skjald_core::partial::load_coverage(&core.pool, &meeting_id)
+            .await
+            .map_err(SkjaldError::from_display)?;
+        if coverage.folder.is_none() {
+            return Err(SkjaldError::from_display("This session has no saved audio."));
+        }
+        if rest::is_job_running() {
+            return Err(SkjaldError::from_display("Another transcription is already running"));
+        }
+        service.resolve_model(None).map_err(SkjaldError::from_display)?;
+        let pool = core.pool.clone();
+        let host = core.host.clone();
+        tokio::spawn(async move {
+            // Errors reach the screen as `retranscription-error`; `run_retranscribe` emits it.
+            let _ = rest::run_retranscribe(&service, &pool, host.as_ref(), &meeting_id, language).await;
+        });
+        Ok(())
+    }
+
+    pub fn cancel() {
+        if let Some(service) = current() {
+            service.cancel();
+        }
+    }
+
+    pub async fn transcribe_file(
+        path: String,
+        language: Option<String>,
+        model: Option<String>,
+    ) -> Result<SpeechFileResult, SkjaldError> {
+        let service = current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?;
+        tokio::task::spawn_blocking(move || -> Result<SpeechFileResult, String> {
+            let started = std::time::Instant::now();
+            service.reset_cancel();
+            let quiet = |_: &str, _: u32, _: &str| true;
+            let (segments, duration, _) = service.prepare_file(std::path::Path::new(&path), &quiet).map_err(|e| e.to_string())?;
+            service.ensure_loaded(model.as_deref()).map_err(|e| e.to_string())?;
+            let lines = service
+                .transcribe_segments(&segments, language.as_deref(), |_, _, _| true)
+                .map_err(|e| e.to_string())?;
+            let elapsed = started.elapsed().as_secs_f64();
+            Ok(SpeechFileResult {
+                text: lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" "),
+                lines: lines.len() as u64,
+                audio_seconds: duration,
+                elapsed_seconds: elapsed,
+                realtime_factor: if elapsed > 0.0 { duration / elapsed } else { 0.0 },
+                model: service.engine().loaded_path().unwrap_or_default(),
+                // What it actually ran on: the build may have Metal and the machine not.
+                backend: if service.engine().tuning().use_gpu { Backend::compiled().as_str() } else { "CPU" }.to_string(),
+            })
+        })
+        .await
+        .map_err(SkjaldError::from_display)?
+        .map_err(SkjaldError::from_display)
+    }
+}
+
+#[cfg(not(feature = "whisper"))]
+mod enabled {
+    use super::*;
+
+    const ABSENT: &str = "Speech-to-text is not part of this build";
+
+    pub fn status(_: &SkjaldCore) -> SpeechEngineStatus {
+        SpeechEngineStatus {
+            available: false,
+            backend: "none".into(),
+            accelerated: false,
+            enabled: false,
+            loaded_model: None,
+            model_present: false,
+            detail: ABSENT.into(),
+        }
+    }
+
+    pub async fn enable(_: &SkjaldCore, _: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+        Err(SkjaldError::from_display(ABSENT))
+    }
+
+    pub fn disable(_: &SkjaldCore) {}
+
+    pub fn release() -> bool {
+        false
+    }
+
+    pub async fn preload(_: &SkjaldCore) -> Result<(), SkjaldError> {
+        Err(SkjaldError::from_display(ABSENT))
+    }
+
+    pub async fn retranscribe(_: &SkjaldCore, _: String, _: Option<String>) -> Result<(), SkjaldError> {
+        Err(SkjaldError::from_display(ABSENT))
+    }
+
+    pub fn cancel() {}
+
+    pub async fn transcribe_file(_: String, _: Option<String>, _: Option<String>) -> Result<SpeechFileResult, SkjaldError> {
+        Err(SkjaldError::from_display(ABSENT))
+    }
+}
+
+#[uniffi::export(async_runtime = "tokio")]
+impl SkjaldCore {
+    /// Registers Whisper as the live transcriber of every take, the importer's engine and the
+    /// "transcribe the rest" seam. Cheap: the model is loaded on first use (or `speech_engine_preload`).
+    /// `model` names a catalog model ("small-q5_1"); `None` uses the one chosen in settings, else the
+    /// best one on the device. Call once after opening the core.
+    pub async fn speech_engine_enable(&self, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+        enabled::enable(self, model).await
+    }
+
+    /// Unregisters it and frees the model.
+    pub fn speech_engine_disable(&self) {
+        enabled::disable(self);
+    }
+
+    /// Frees the speech model's memory (true when it was loaded); it loads again on next use. Call it
+    /// before running the on-device outcome model.
+    pub fn speech_engine_release(&self) -> bool {
+        enabled::release()
+    }
+
+    pub fn speech_engine_status(&self) -> SpeechEngineStatus {
+        enabled::status(self)
+    }
+
+    /// Loads the model now (a second or two on a phone), so the first words of a take are not late.
+    /// Fails with a plain message when no speech model is on the device.
+    pub async fn speech_engine_preload(&self) -> Result<(), SkjaldError> {
+        enabled::preload(self).await
+    }
+
+    /// Transcribes the whole recording again and replaces the transcript. Returns once the job has
+    /// started (or failed to); progress, the end and failures are the `retranscription-progress`,
+    /// `retranscription-complete` (`mode: "full"`) and `retranscription-error` events. `language`
+    /// is a code ("da"), or none for automatic.
+    pub async fn retranscribe(&self, meeting_id: String, language: Option<String>) -> Result<(), SkjaldError> {
+        enabled::retranscribe(self, meeting_id, language).await
+    }
+
+    /// Stops a running "transcribe again" / "transcribe the rest" at its next utterance.
+    pub fn retranscribe_cancel(&self) {
+        enabled::cancel();
+    }
+
+    /// Runs one audio file through decoding, speech detection and Whisper and returns the words
+    /// with the real-time factor. Nothing is saved. For the test harness and diagnostics.
+    pub async fn speech_transcribe_file(
+        &self,
+        path: String,
+        language: Option<String>,
+        model: Option<String>,
+    ) -> Result<SpeechFileResult, SkjaldError> {
+        enabled::transcribe_file(path, language, model).await
+    }
+}

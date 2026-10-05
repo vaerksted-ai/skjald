@@ -128,32 +128,8 @@ pub struct DeleteMeetingRequest {
     pub meeting_id: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MeetingDetails {
-    pub id: String,
-    pub title: String,
-    pub created_at: String,
-    pub updated_at: String,
-    pub transcripts: Vec<MeetingTranscript>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct MeetingTranscript {
-    pub id: String,
-    pub text: String,
-    pub timestamp: String,
-    // Recording-relative timestamps for audio-transcript synchronization
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub audio_start_time: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub audio_end_time: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub speaker_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub speaker_name: Option<String>,
-}
+// Moved to `skjald-core`; re-exported so `crate::api::<name>` still resolves.
+pub use skjald_core::sessions::{MeetingDetails, MeetingTranscript};
 
 /// Meeting metadata without transcripts (for pagination)
 #[derive(Debug, Serialize, Deserialize)]
@@ -790,56 +766,13 @@ pub async fn api_delete_meeting<R: Runtime>(
         auth_token.is_some()
     );
 
-    let pool = state.db_manager.pool();
-
-    // Delete promises "Recording, transcript, outcome and notes are removed from
-    // this phone", so the meeting's own folder (audio, transcript files) goes too.
-    let folder_path = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
-        .await
-        .ok()
-        .flatten()
-        .and_then(|m| m.folder_path);
-
-    match MeetingsRepository::delete_meeting(pool, &meeting_id).await {
-        Ok(true) => {
-            log_info!("Successfully deleted meeting {}", meeting_id);
-            if let Some(folder) = folder_path {
-                remove_meeting_folder(&_app, std::path::Path::new(&folder)).await;
-            }
-            Ok(serde_json::json!({
-                "status": "success",
-                "message": "Meeting deleted successfully"
-            }))
-        }
-        Ok(false) => {
-            log_warn!("Meeting not found or already deleted: {}", meeting_id);
-            Err(format!(
-                "Meeting not found or could not be deleted: {}",
-                meeting_id
-            ))
-        }
-        Err(e) => {
-            log_error!("Error deleting meeting {}: {}", meeting_id, e);
-            Err(format!("Failed to delete meeting: {}", e))
-        }
-    }
-}
-
-/// Removes a deleted meeting's folder, but only one that lives inside a
-/// recordings folder Skjald manages (the configured one or the default) --
-/// never an arbitrary path that happens to be stored on the row.
-async fn remove_meeting_folder<R: Runtime>(app: &AppHandle<R>, folder: &std::path::Path) {
-    if !folder.exists() {
-        return; // already gone
-    }
-    let roots = crate::retention::recordings_roots(app).await;
-    if !crate::retention::inside_roots(folder, &roots) {
-        log_warn!("Not removing meeting folder outside the recordings folder: {:?}", folder);
-        return;
-    }
-    if let Err(e) = std::fs::remove_dir_all(folder) {
-        log_error!("Failed to remove meeting folder {:?}: {}", folder, e);
-    }
+    let roots = crate::retention::recordings_roots(&_app).await;
+    skjald_core::sessions::delete_meeting(state.db_manager.pool(), &meeting_id, &roots).await?;
+    log_info!("Successfully deleted meeting {}", meeting_id);
+    Ok(serde_json::json!({
+        "status": "success",
+        "message": "Meeting deleted successfully"
+    }))
 }
 
 /// "Discard these 7 seconds": removes the folder a just-stopped, unsaved
@@ -860,7 +793,8 @@ pub async fn api_discard_recording_folder<R: Runtime>(
     if referenced.is_some() {
         return Err("That recording belongs to a saved session".to_string());
     }
-    remove_meeting_folder(&app, std::path::Path::new(&folder_path)).await;
+    let roots = crate::retention::recordings_roots(&app).await;
+    skjald_core::sessions::remove_meeting_folder(std::path::Path::new(&folder_path), &roots);
     Ok(())
 }
 
@@ -1023,27 +957,9 @@ pub async fn api_save_meeting_title<R: Runtime>(
         meeting_id,
         auth_token.is_some()
     );
-    let title = title.trim().to_string();
-    if title.is_empty() {
-        return Err("A meeting needs a title".to_string());
-    }
-    let pool = state.db_manager.pool();
-    match MeetingsRepository::update_meeting_title(pool, &meeting_id, &title).await {
-        Ok(true) => {
-            log_info!("Successfully saved meeting title");
-            crate::meeting_markdown::sync_metadata_title(pool, &meeting_id, &title).await;
-            crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
-            Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
-        }
-        Ok(false) => {
-            log_error!("No meeting found with id {}", meeting_id);
-            Err(format!("No meeting found with id {}", meeting_id))
-        }
-        Err(e) => {
-            log_error!("Failed to update meeting {}", e);
-            Err(format!("Failed to update meeting: {}", e))
-        }
-    }
+    skjald_core::sessions::save_meeting_title(state.db_manager.pool(), &meeting_id, &title).await?;
+    log_info!("Successfully saved meeting title");
+    Ok(serde_json::json!({"message": "Meeting title saved successfully"}))
 }
 
 /// Resolves diarization's two purely-synchronous outcomes for a just-saved
@@ -1310,12 +1226,7 @@ pub async fn api_update_transcript_segments<R: Runtime>(
     Ok(())
 }
 
-#[derive(Debug, Serialize)]
-pub struct SpeakerRenameResult {
-    pub speaker_id: String,
-    pub display_name: String,
-    pub merged: bool,
-}
+pub use skjald_core::sessions::SpeakerRenameResult;
 
 /// Renames a diarized speaker; the new display name applies to every transcript
 /// row referencing that speaker_id. A successful rename is treated as explicit
@@ -1339,51 +1250,11 @@ pub async fn api_rename_speaker<R: Runtime>(
         display_name
     );
 
-    if speaker_id == ME_SPEAKER_ID {
-        return Err("The \"Me\" speaker cannot be renamed".to_string());
-    }
-
-    let trimmed = display_name.trim();
     let pool = state.db_manager.pool();
+    let outcome = skjald_core::sessions::rename_speaker(pool, &meeting_id, &speaker_id, &display_name).await?;
 
-    let meeting_speakers = SpeakersRepository::get_speakers_for_meeting(pool, &meeting_id)
-        .await
-        .map_err(|e| {
-            log_error!("Failed to load meeting speakers: {}", e);
-            format!("Failed to load meeting speakers: {}", e)
-        })?;
-
-    let merge_target = meeting_speakers.into_iter().find(|s| {
-        s.id != speaker_id
-            && s.id != ME_SPEAKER_ID
-            && s.display_name.trim().eq_ignore_ascii_case(trimmed)
-    });
-
-    if let Some(target) = merge_target {
-        SpeakersRepository::reassign_all_meeting_transcripts(pool, &meeting_id, &speaker_id, &target.id)
-            .await
-            .map_err(|e| {
-                log_error!("Failed to merge speaker {} into {}: {}", speaker_id, target.id, e);
-                format!("Failed to merge speakers: {}", e)
-            })?;
-
-        crate::meeting_markdown::regenerate_meeting_markdown(pool, &meeting_id).await;
-
-        return Ok(SpeakerRenameResult {
-            speaker_id: target.id,
-            display_name: target.display_name,
-            merged: true,
-        });
-    }
-
-    let renamed = SpeakersRepository::rename_speaker(pool, &speaker_id, trimmed)
-        .await
-        .map_err(|e| {
-            log_error!("Failed to rename speaker {}: {}", speaker_id, e);
-            format!("Failed to rename speaker: {}", e)
-        })?;
-
-    if renamed {
+    // A successful rename is explicit voice enrollment (a merge is not).
+    if outcome.enroll {
         let enroll_speaker_id = speaker_id.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(e) = voiceprint::enroll_speaker(app, meeting_id, enroll_speaker_id).await {
@@ -1392,11 +1263,7 @@ pub async fn api_rename_speaker<R: Runtime>(
         });
     }
 
-    Ok(SpeakerRenameResult {
-        speaker_id,
-        display_name: trimmed.to_string(),
-        merged: false,
-    })
+    Ok(outcome.result)
 }
 
 #[derive(Debug, Serialize)]

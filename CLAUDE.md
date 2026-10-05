@@ -253,6 +253,20 @@ stops it at the next token.
 - On the Mac, the generator can be exercised against the xcframework's macOS slice with a
   small `swiftc` harness (CPU only - Metal on Intel Macs gives garbage output).
 
+**Native SwiftUI app: speech-to-text (`skjald-core/src/whisper`, `skjald-ffi/src/speech.rs`).** Whisper
+inference lives in the Tauri-free core behind the cargo feature `whisper` (GPU features `metal`, `coreml`, `cuda`,
+`vulkan`, `hipblas`, `openblas`, `openmp` forward to whisper-rs; the Tauri crate's same-named features forward to the
+core). Pure parts (text cleanup, confidence, Symphonia decode, rubato resample, energy speech segments) always compile;
+`engine` (model + inference), `service` (`WhisperService`: the live `Transcriber`, the `ImportEngine`) and `rest`
+("transcribe the rest", "transcribe again") need the feature. `speech_engine_enable` registers all three; the iOS static
+library is built with `whisper,metal,coreml` by `skjald-ios/scripts/build-core.sh` (`SKJALD_FFI_FEATURES=` for none), and
+`project.yml` names Accelerate, Metal, MetalKit and CoreML in `OTHER_LDFLAGS` because a staticlib records no autolink
+entries. Keep `-lskjald_ffi` before `-framework llama` if llama.framework is linked, so whisper binds its own ggml.
+Voice activity is the core's energy segmenter, NOT Silero (Silero needs ONNX Runtime, which the core does not carry; the
+Tauri app still uses Silero and Parakeet). Metal is only requested on Apple silicon and real iPhones (`gpu_usable`);
+the Simulator and Intel Macs run on the CPU. Test with `scripts/test-swift-speech.sh [model]` (makes a clip with `say`)
+and `cargo test -p skjald-core --features whisper,metal,coreml --test whisper_real -- --ignored --nocapture`.
+
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
 unchanged**. The switch is one boolean, `useIsIOSPhone()` in
@@ -481,6 +495,21 @@ extending it:
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
+- **Where the cloud client lives now (native-app merge).** The Tauri-free client is `skjald-core/src/cloud/`
+  (`processing` contract and Process-on resolution, `client` HTTP + `UploadTransport`, `account`, `outcomes`,
+  `run` connection / `store_outcome`, `speakers`, `store` line storage, `upload` answer reading, `jobs` the whole
+  job runner: start / resume / cancel / poll, the `cloud_jobs` table as `jobs::pending`, with their tests);
+  `src-tauri/src/cloud_*.rs` and `record_flow/cloud_process.rs` are thin wrappers (commands, `AppHandle` to `JobEnv`).
+  The cloud migration is `skjald-core/migrations/20261002100000_add_cloud_jobs.sql`. What only a host can do is injected
+  through `cloud::seams`: the upload transport (iOS: the background URLSession), the push token, the pending-job poll
+  and adoption of an upload after a relaunch (`BackgroundUploads`), the app version for `X-Skjald-Client` (426 rule),
+  the language preference. Tauri registers them in `lib.rs` setup (`cloud_upload_ios::seam::register_seams`, iOS only,
+  **unverified: not built for iOS here**); the SwiftUI app through `skjald-ffi/src/cloud.rs` (`CloudUploader`,
+  `CloudPushTokenProvider`, `cloud_set_client_version`, `cloud_set_uploader`). Sign in with Apple and the StoreKit
+  signed transaction are plain arguments (`cloud_sign_in_apple`, `cloud_register_entitlement`). The core's own flows
+  route to the cloud when it is chosen and connected: `outcome::write_outcome`, `importing`, `recording::session`
+  (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. **Not ported to the core:**
+  cloud "transcribe again" (retranscribe), the Hviske engine, and the "stop in the background" deferral of recording.
 - **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`, `cloud_account.rs`,
   `cloud_run.rs`, `cloud_outcomes.rs`, `record_flow/cloud_process.rs`, `audio/cloud_speakers.rs`,
   `cloud_upload_ios.rs`, `cloud_apple_ios.rs`, `cloud_push_ios.rs`; UI in `services/cloudService.ts`,

@@ -11,5 +11,5 @@
 pub mod cloud_process;
 pub mod events;
 pub mod failure;
-pub mod partial;
+pub use skjald_core::partial;
 pub mod transcribe_rest;

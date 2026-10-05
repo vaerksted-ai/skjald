@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// v5.1 empty states that sit at the top of Home (components/ios/home/HomeEmptyCards.tsx).
+/// Calendar off: no calendar is connected, so Today has nothing to show; the card offers one step or
+/// "Not now", which is remembered on this device. Microphone off: Skjald has no input to hear, and
+/// the card says where to turn it on, or to import a recording instead.
+struct HomeEmptyCards: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            MicrophoneOffCard()
+            CalendarOffCard()
+        }
+    }
+}
+
+/// `PRIMARY` of the web's cards: 44 pt pill, sunset, 14 / 600 white, px 20.
+private struct CardPrimary: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
+                .padding(.horizontal, 20).frame(height: 44).background(Theme.sunset, in: Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+/// `SECONDARY`: 44 pt pill, 0.5 pt rule border, 14 / 600 fg.
+private struct CardSecondary: View {
+    let title: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
+                .padding(.horizontal, 20).frame(height: 44)
+                .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: Theme.halfHairline) }
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+private struct CalendarOffCard: View {
+    @EnvironmentObject private var model: HomeModel
+
+    var body: some View {
+        // Nothing flashes while the answer is unknown (connected == nil).
+        if model.calendarConnected == false && !model.calendarOffDismissed {
+            VStack(alignment: .leading, spacing: 0) {
+                Eyebrow("Today", color: Theme.dim)
+                Text("Your calendar is off.")
+                    .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
+                    .padding(.top, 6)
+                Text("Turn it on to see today’s meetings and get a reminder before they start. Events stay on the \(deviceWordNow()).")
+                    .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
+                    .padding(.top, 6)
+                HStack(spacing: 10) {
+                    CardPrimary(title: "Turn on Calendar") { model.turnOnCalendar() }
+                    CardSecondary(title: "Not now") { model.dismissCalendarCard() }
+                }
+                .padding(.top, 14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .glass(radius: 18)
+            .padding(.top, 16)
+            .fadeInOnAppear()
+        }
+    }
+}
+
+private struct MicrophoneOffCard: View {
+    @EnvironmentObject private var model: HomeModel
+    @EnvironmentObject private var router: AppRouter
+
+    var body: some View {
+        if model.microphoneDenied && UIDevice.current.userInterfaceIdiom == .phone {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Skjald cannot hear the room.")
+                    .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
+                Text("Microphone access is off. Turn it on in Settings, then come back. Your meetings are safe.")
+                    .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
+                    .padding(.top, 6)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { buttons }
+                    VStack(alignment: .leading, spacing: 10) { buttons }
+                }
+                .padding(.top, 14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .glass(radius: 18)
+            .padding(.top, 16)
+            .fadeInOnAppear()
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        CardPrimary(title: "Open Settings") { model.openAppSettings() }
+        CardSecondary(title: "Import a recording instead") { router.push(.importAudio) }
+    }
+}
+
+/// Home before anything is recorded (design handoff v5.1, "Nothing here yet"): a title, one serif
+/// line, and the speech-model download while there is one. Record and Import are already on screen
+/// (the floating pill), so nothing else is offered here. (components/shared/EmptyHome.tsx)
+struct EmptyHome: View {
+    let download: HomeModelDownload?
+    let onOpenDownload: () -> Void
+    #if DEBUG
+    var onLoadSamples: (() -> Void)?
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Nothing yet.")
+                    .font(Theme.body(28, weight: .bold)).tracking(-0.03 * 28).foregroundStyle(Theme.foreground)
+                Text("Press Record when you are ready. Meetings you record appear here, on this \(deviceWordNow()).")
+                    .font(Theme.serif(19)).lineSpacing(19 * 0.3).foregroundStyle(Theme.muted)
+                    .padding(.top, 12)
+            }
+            if let download { DownloadCard(percent: download.percent, onOpen: onOpenDownload) }
+            #if DEBUG
+            if let onLoadSamples {
+                Button("Load sample sessions", action: onLoadSamples)
+                    .font(Theme.mono(12)).foregroundStyle(Theme.dim)
+            }
+            #endif
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 44)
+        .fadeInOnAppear()
+    }
+}
+
+/// "Speech model downloading" card (design handoff section 1). Recording never waits for it.
+/// (components/ios/home/IosDownloadCard.tsx)
+struct DownloadCard: View {
+    let percent: Int
+    let onOpen: () -> Void
+
+    var body: some View {
+        Button(action: onOpen) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    Text("Speech model downloading")
+                        .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                    Spacer(minLength: 0)
+                    Text("\(percent)%").font(Theme.mono(12)).monospacedDigit().foregroundStyle(Theme.muted)
+                }
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.hairlineFill)
+                        Capsule().fill(Theme.foreground).frame(width: proxy.size.width * CGFloat(percent) / 100)
+                            .animation(.easeOut(duration: 0.4), value: percent)
+                    }
+                }
+                .frame(height: 5)
+                .padding(.top, 9)
+                .accessibilityElement()
+                .accessibilityLabel("Speech model download")
+                .accessibilityValue("\(percent) percent")
+                Text("You can record now. Transcripts are written the moment the model is in place.")
+                    .font(Theme.body(13.5)).lineSpacing(13.5 * 0.25).foregroundStyle(Theme.lede)
+                    .multilineTextAlignment(.leading)
+                    .padding(.top, 10)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+        }
+        .buttonStyle(PressStyle())
+    }
+}

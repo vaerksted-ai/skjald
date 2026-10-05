@@ -1,0 +1,186 @@
+import Foundation
+import LocalAuthentication
+import SwiftUI
+import UIKit
+import UserNotifications
+
+/// The Settings workstream's door onto the Rust core, and the state the Settings list shows.
+///
+/// Pages keep their own state and call `core()`; this object holds only what more than one screen reads
+/// (the list's grey values, the footer, the toast).
+@MainActor
+final class SettingsModel: ObservableObject {
+    static let shared = SettingsModel()
+
+    /// Integration hook: set this to hand Settings the app's one `SkjaldCore` instead of opening a second
+    /// handle on the same database file.
+    static var coreProvider: (() async throws -> SkjaldCore)?
+
+    private var opened: SkjaldCore?
+
+    /// The same database file `TimelineStore` opens.
+    nonisolated static var databaseURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SkjaldNative", isDirectory: true)
+            .appendingPathComponent("skjald.sqlite")
+    }
+
+    func core() async throws -> SkjaldCore {
+        if let provider = Self.coreProvider { return try await provider() }
+        if let opened { return opened }
+        let core = try await openCore(dbPath: Self.databaseURL.path)
+        core.setEventListener(listener: CoreEvents.shared)
+        opened = core
+        return core
+    }
+
+    // MARK: Toast (the web's sonner)
+    @Published var toast: String?
+    private var toastTask: Task<Void, Never>?
+
+    func show(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if !Task.isCancelled { self?.toast = nil }
+        }
+    }
+
+    func message(_ error: Error) -> String {
+        if let e = error as? SkjaldError, case .Failed(let message) = e { return message }
+        return String(describing: error)
+    }
+
+    // MARK: List summary (useSettingsSummary)
+    @Published var themePreference = "system"
+    @Published var destinationsValue = ""
+    @Published var calendarValue = SettingsCopy.calendarValue([])
+    @Published var privacyValue = ""
+    @Published var record: ProcessingRecord?
+    @Published var meetingCount: UInt64?
+
+    /// Read again whenever the list is back in front, so a switch turned on in "Send to" shows in the list.
+    func loadSummary() async {
+        guard let handle = try? await self.core() else { return }
+        themePreference = handle.themePreference()
+        async let destinations = try? handle.sendToDestinations()
+        async let retention = try? handle.retention()
+        async let storage = try? handle.storageSummary()
+        async let processing = try? handle.processingRecord(facts: SettingsDevice.facts())
+        let d = await destinations, r = await retention, s = await storage, rec = await processing
+        if let d { destinationsValue = SettingsCopy.destinationsValue(d) }
+        if let r { privacyValue = SettingsCopy.privacyValue(r.audio) }
+        if let s { meetingCount = s.sessions }
+        self.record = rec
+        let apple = await AppleCalendarAccess.shared.status()
+        let appleOn = apple == .authorized && handle.appleCalendarEnabled()
+        await CalendarAccounts.shared.reload()
+        calendarValue = SettingsCopy.calendarValue((appleOn ? ["Apple"] : []) + CalendarAccounts.shared.connectedShortNames)
+    }
+}
+
+// MARK: Theme
+/// System / Dark / Light, saved by the core (`theme`). Applied to every window, so the dynamic colours of `Theme`
+/// follow it. Call `SettingsTheme.applySaved()` at launch (the app root); Settings applies it on change.
+@MainActor
+enum SettingsTheme {
+    static func apply(_ preference: String) {
+        // The app's own mirror (preferredColorScheme), so the two cannot disagree.
+        ThemeSettings.shared.adopt(preference)
+        let style: UIUserInterfaceStyle = preference == "light" ? .light : preference == "dark" ? .dark : .unspecified
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            for window in windowScene.windows { window.overrideUserInterfaceStyle = style }
+        }
+    }
+
+    static func applySaved() async {
+        if let core = try? await SettingsModel.shared.core() { apply(core.themePreference()) }
+    }
+}
+
+// MARK: Device facts
+enum SettingsDevice {
+    /// The hardware identifier ("iPhone15,2").
+    static var hardwareIdentifier: String {
+        var system = utsname()
+        uname(&system)
+        return withUnsafePointer(to: &system.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: Int(_SYS_NAMELEN)) { String(cString: $0) }
+        }
+    }
+
+    /// What the device can say about where the data lives (the processing record's `HostFacts`).
+    static func facts() -> SettingsHostFacts {
+        let root = SettingsModel.databaseURL.deletingLastPathComponent()
+        return SettingsHostFacts(
+            device: hardwareIdentifier,
+            deviceKind: SettingsCopy.deviceName,
+            passcodeSet: DataProtection.passcodeSet(),
+            dataProtectionVerified: DataProtection.protect(root: root)
+        )
+    }
+
+    static var versionLine: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        return ["Skjald", version, UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS", "on-device build"]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+// MARK: Data protection (data_protection.rs)
+/// iOS Data Protection for what Skjald stores. The class is `completeUntilFirstUserAuthentication` (not
+/// `complete`: a recording has to keep writing with the screen locked). Applied explicitly to what is already
+/// there and read back, so "encrypted at rest" is claimed from a check rather than an assumption. Models are skipped.
+enum DataProtection {
+    static let skipDirectories: Set<String> = ["models"]
+
+    /// `total > 0 && failed == 0 && mismatched == 0`.
+    static func verified(total: Int, failed: Int, mismatched: Int) -> Bool { total > 0 && failed == 0 && mismatched == 0 }
+
+    /// Whether a passcode is set: `canEvaluatePolicy(.deviceOwnerAuthentication)` is true when one is (Face ID cannot be
+    /// enrolled without one) and fails with `.passcodeNotSet` when none is. Anything else is unknown (nil).
+    static func passcodeSet() -> Bool? {
+        let context = LAContext()
+        var error: NSError?
+        if context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) { return true }
+        if let error, error.code == LAError.passcodeNotSet.rawValue { return false }
+        return nil
+    }
+
+    /// Applies the class under `root` and reads it back: `true` only when every item carries it.
+    static func protect(root: URL) -> Bool? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return nil }
+        let wanted = FileProtectionType.completeUntilFirstUserAuthentication
+        var total = 0, failed = 0, mismatched = 0
+        var items: [URL] = [root]
+        if let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: []) {
+            for case let url as URL in walker {
+                let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+                if isDirectory && skipDirectories.contains(url.lastPathComponent) { walker.skipDescendants(); continue }
+                items.append(url)
+            }
+        }
+        for url in items {
+            total += 1
+            let current = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+            if current != wanted {
+                do { try fm.setAttributes([.protectionKey: wanted], ofItemAtPath: url.path) } catch { failed += 1; continue }
+                let after = (try? fm.attributesOfItem(atPath: url.path))?[.protectionKey] as? FileProtectionType
+                if after != wanted { mismatched += 1 }
+            }
+        }
+        return verified(total: total, failed: failed, mismatched: mismatched)
+    }
+}
+
+// MARK: Notification permission
+enum SettingsNotificationPermission {
+    /// True only when the person refused: "prompt" (not asked yet) is not a refusal.
+    static func denied() async -> Bool {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied
+    }
+}
