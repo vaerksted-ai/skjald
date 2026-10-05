@@ -73,6 +73,9 @@ final class SystemCoordinator: NSObject {
             stopRecording()
         case SkjaldSystemAction.sendLast:
             if let id = latestSessionId() { router.presentedSheet = .share(sessionId: id) }
+        case SkjaldSystemAction.ask:
+            // Across every kept session; one already on screen is left alone.
+            if router.path.last != .ask(sessionId: nil) { router.push(.ask(sessionId: nil)) }
         default:
             break
         }
