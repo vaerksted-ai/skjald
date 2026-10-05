@@ -249,6 +249,8 @@ struct CloudPage: View {
         do {
             let core = try await store.coreHandle()
             processOn = try await core.cloudSetProcessOn(mode: mode)
+            // The watch words and routes its recordings by it.
+            await WatchConnection.shared.pushContext()
         } catch {
             message = Self.plain(error)
             if let core = try? await store.coreHandle() { processOn = await core.cloudProcessOn() }

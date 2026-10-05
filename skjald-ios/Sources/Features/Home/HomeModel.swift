@@ -52,7 +52,8 @@ final class HomeModel: ObservableObject {
     // MARK: Calendar, clock, download, import
     @Published private(set) var upcoming: [UpcomingEvent] = []
     @Published private(set) var now = Date()
-    @Published private(set) var download: HomeModelDownload?
+    /// Keeps the phone awake while a model downloads: a sleeping phone stops the download.
+    @Published private(set) var download: HomeModelDownload? { didSet { UIApplication.shared.isIdleTimerDisabled = download != nil } }
     @Published var importJob: HomeImportJob?
     @Published var importDoneLine: String?
     var cancelImport: () -> Void = {}

@@ -147,7 +147,10 @@ final class SkjaldLlamaCpp {
     modelParams.n_gpu_layers = 0  // Simulator, and the macOS test harness (Intel Metal is unreliable)
     #endif
     guard let model = llama_model_load_from_file(modelPath, modelParams) else {
-      throw GenerateError("Unable to load the model at \(modelPath)")
+      // Almost always a download that stopped half way (the phone went to sleep): the file is there, but short.
+      let bytes = (try? FileManager.default.attributesOfItem(atPath: modelPath)[.size] as? Int64) ?? nil
+      let size = bytes.map { " (the file is \($0 / 1_048_576) MB)" } ?? ""
+      throw GenerateError("Unable to load the language model\(size). It is probably an unfinished download: remove it in Settings > Models and download it again, with the screen on.")
     }
     defer { llama_model_free(model) }
     guard let vocab = llama_model_get_vocab(model) else { throw GenerateError("The model has no vocabulary") }

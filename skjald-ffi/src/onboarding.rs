@@ -289,6 +289,35 @@ impl SkjaldCore {
             .map_err(speech_error)
     }
 
+    /// The outcome model the person has chosen (what a write-up and Ask use), if any.
+    pub async fn builtin_chosen_model(&self) -> Option<String> {
+        sqlx::query_scalar::<_, String>("SELECT model FROM settings WHERE id = '1' AND provider = 'builtin-ai'")
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+            .filter(|m| !m.is_empty())
+    }
+
+    /// Chooses the outcome model, which must be on this phone and whole. Only this choice changes.
+    pub async fn builtin_choose_model(&self, name: String) -> Result<(), SkjaldError> {
+        let manager = self.builtin_manager().await?;
+        if !manager.is_model_ready(&name, true).await {
+            return Err(SkjaldError::from_display("That model is not on this phone yet."));
+        }
+        sqlx::query(
+            r#"INSERT INTO settings (id, provider, model, whisperModel, ollamaEndpoint)
+               VALUES ('1', 'builtin-ai', $1, 'large-v3', NULL)
+               ON CONFLICT(id) DO UPDATE SET provider = 'builtin-ai', model = excluded.model"#,
+        )
+        .bind(&name)
+        .execute(&self.pool)
+        .await
+        .map_err(SkjaldError::from_display)?;
+        skjald_core::diag::note("models", &format!("outcome model chosen: {name}"));
+        Ok(())
+    }
+
     /// Stops a running outcome-model download (keeps the partial file).
     pub async fn cancel_builtin_download(&self, name: String) -> Result<(), SkjaldError> {
         self.builtin_manager().await?.cancel_download(&name).await.map_err(SkjaldError::from_display)
