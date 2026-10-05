@@ -48,6 +48,11 @@ targets:
           rm -rf "$DEST"
           mkdir -p "$DEST"
           cp -R "$WATCH_DIR/products/SkjaldWatch.app" "$DEST/"
+          # The watch app's symbols, so an archive (and the crash reports App Store Connect symbolicates from it) has them:
+          # this build runs on the side, so Xcode does not collect them itself.
+          if [ -n "${DWARF_DSYM_FOLDER_PATH:-}" ]; then
+            find "$WATCH_DIR/products" -maxdepth 3 -name "*.dSYM" -type d -exec cp -R {} "$DWARF_DSYM_FOLDER_PATH/" \;
+          fi
 
   SkjaldWatch:
     type: application
