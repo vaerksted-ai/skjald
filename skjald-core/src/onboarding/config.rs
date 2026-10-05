@@ -58,6 +58,18 @@ pub fn recommend_ios_transcript_engine(ram_mib: u64) -> (&'static str, &'static 
     }
 }
 
+/// The same, for a person whose phone is set to `language` ("da", "da-DK", "en"). Whisper small is weak at Danish, so a
+/// Danish phone gets the large turbo model in its compact size (547 MB) whatever its RAM: the speech model is freed before
+/// the outcome model runs, so the two never sit in memory together.
+pub fn recommend_ios_transcript_engine_for(ram_mib: u64, language: &str) -> (&'static str, &'static str) {
+    let danish = language.trim().to_ascii_lowercase().starts_with("da");
+    if danish && ram_mib >= 3 * 1024 {
+        ("localWhisper", "large-v3-turbo-q5_0")
+    } else {
+        recommend_ios_transcript_engine(ram_mib)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -75,6 +87,14 @@ mod tests {
         assert_eq!(recommend_ios_transcript_engine(3800), ("localWhisper", "small-q5_1"));
         assert_eq!(recommend_ios_transcript_engine(5700), ("localWhisper", "large-v3-turbo-q5_0"));
         assert_eq!(recommend_ios_transcript_engine(7800), ("localWhisper", "large-v3-turbo-q5_0"));
+    }
+
+    #[test]
+    fn a_danish_phone_gets_the_better_whisper_even_with_little_ram() {
+        assert_eq!(recommend_ios_transcript_engine_for(3800, "da-DK"), ("localWhisper", "large-v3-turbo-q5_0"));
+        assert_eq!(recommend_ios_transcript_engine_for(3800, "da"), ("localWhisper", "large-v3-turbo-q5_0"));
+        assert_eq!(recommend_ios_transcript_engine_for(3800, "en-US"), ("localWhisper", "small-q5_1"));
+        assert_eq!(recommend_ios_transcript_engine_for(2000, "da"), ("localWhisper", "small-q5_1"));
     }
 
     #[test]
