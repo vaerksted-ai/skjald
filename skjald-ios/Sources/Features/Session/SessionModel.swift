@@ -65,6 +65,8 @@ final class SessionModel: ObservableObject {
     @Published var renaming = false
     /// The voice whose "Who is this?" card is open.
     @Published var renamingVoice: SessionVoice?
+    /// The people already saved (named in other meetings) that this meeting's voices can be assigned to.
+    @Published private(set) var savedVoices: [SavedVoiceChoice] = []
     @Published var reprocessOpen = false
     @Published var deleteAsked = false
     /// Transcribing the recording again, before the outcome is written again.
@@ -130,6 +132,7 @@ final class SessionModel: ObservableObject {
             let loaded = try await core.openedSession(sessionId)
             session = loaded.session
             voices = loaded.voices
+            await loadSavedVoices(core)
             if let saved = try? await core.quoteList(meetingId: sessionId) { quotes = saved }
             error = nil
             audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
@@ -145,6 +148,29 @@ final class SessionModel: ObservableObject {
         guard let core = try? await coreProvider?() else { return }
         if let list = try? await core.listTags() { tags = list.map(\.name) }
         if let rules = try? await core.tagRules() { self.rules = rules }
+    }
+
+    /// The saved people to offer in the naming dialog (see `SavedVoices`).
+    private func loadSavedVoices(_ core: SkjaldCore) async {
+        guard let all = try? await core.settingsVoices() else { return }
+        savedVoices = SavedVoices.choices(
+            all: all.map { (id: $0.id, name: $0.name, named: $0.named, lines: Int($0.lines)) },
+            inMeeting: Set(voices.map(\.id)),
+            meId: sessionMeSpeakerId
+        )
+    }
+
+    /// "This is a person I have already saved": the meeting's voice becomes the saved person (every line moves over), and the saved voice
+    /// print learns from this meeting, so the next one is more likely to recognise them.
+    func assignToSavedVoice(_ voice: SessionVoice, to saved: SavedVoiceChoice) async {
+        guard voice.id != saved.id, voice.id != sessionMeSpeakerId, let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.assignToKnownVoice(meetingId: sessionId, speakerId: voice.id, knownSpeakerId: saved.id)
+            await load()
+            showToast("This is \(saved.name)")
+        } catch {
+            showToast("The voice could not be assigned", detail: message(error))
+        }
     }
 
     func reloadVoices() async {

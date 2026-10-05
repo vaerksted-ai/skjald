@@ -16,9 +16,10 @@ enum EnginesBootstrap {
             let saved = await core.enginesSavedChoice()
             diagNote(category: "engine", message: "launch: saved speech engine \(saved?.provider ?? "none") \(saved?.model ?? "")")
             do {
-                let provider = try await core.enginesApplySavedChoice()
+                // Registered, not loaded: an app that is only opened must not hold the model. It loads when a recording starts.
+                let provider = try await core.enginesApplySavedChoiceLazy()
                 NSLog("Skjald engines: saved speech engine = %@", provider ?? "none")
-                diagNote(category: "engine", message: "launch: applied the saved choice (\(provider ?? "none")), \(ProcessMemory.footprintMB() ?? -1) MB in use")
+                diagNote(category: "engine", message: "launch: registered the saved choice (\(provider ?? "none")), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             } catch {
                 // A saved Parakeet whose model is not downloaded yet lands here; the person is not
                 // told, the recording screen already says when no engine is available.

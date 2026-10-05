@@ -154,6 +154,46 @@ pub async fn rename_speaker(
     })
 }
 
+/// "This is a person I have already saved": moves every line of `speaker_id` in this meeting to the saved voice
+/// `known_speaker_id`, so the meeting's voice is that person and not a second voice with the same name. The host then enrols
+/// this meeting's sample under the saved person (`RenameOutcome::enroll`), so their voice print learns from it and the next meeting
+/// is more likely to recognise them. Typing the name of a person you already saved would have made a separate voice.
+pub async fn assign_to_known_voice(
+    pool: &SqlitePool,
+    meeting_id: &str,
+    speaker_id: &str,
+    known_speaker_id: &str,
+) -> Result<SpeakerRenameResult, String> {
+    if speaker_id == ME_SPEAKER_ID || known_speaker_id == ME_SPEAKER_ID {
+        return Err("The \"Me\" voice keeps its own name".to_string());
+    }
+    if speaker_id == known_speaker_id {
+        return Err("That is already this voice".to_string());
+    }
+    let known: Option<(String,)> = sqlx::query_as("SELECT display_name FROM speakers WHERE id = ?")
+        .bind(known_speaker_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("Failed to load the saved voice: {}", e))?;
+    let Some((known_name,)) = known else {
+        return Err("That saved voice is not there any more".to_string());
+    };
+    if crate::sessions::is_placeholder_name(&known_name) {
+        return Err("That voice has no name yet".to_string());
+    }
+    let in_meeting = SpeakersRepository::get_speakers_for_meeting(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load meeting speakers: {}", e))?;
+    if !in_meeting.iter().any(|s| s.id == speaker_id) {
+        return Err("That voice is not in this meeting".to_string());
+    }
+    SpeakersRepository::reassign_all_meeting_transcripts(pool, meeting_id, speaker_id, known_speaker_id)
+        .await
+        .map_err(|e| format!("Failed to assign the voice: {}", e))?;
+    meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
+    Ok(SpeakerRenameResult { speaker_id: known_speaker_id.to_string(), display_name: known_name, merged: true })
+}
+
 /// Whether a corrected word goes into the vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LearnWords {
@@ -385,6 +425,71 @@ mod tests {
         let voices = session_voices(&pool, "m1").await.unwrap();
         assert_eq!(voices.len(), 1);
         assert_eq!(voices[0].lines, 3);
+    }
+
+    /// A second meeting with one voice, and a saved person ("Mette") from an earlier one.
+    async fn seed_saved_person(pool: &SqlitePool) {
+        seed(pool).await;
+        name_voice(pool, "sp1", "Mette").await.unwrap(); // the saved person: named in m1
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, started_at) VALUES ('m2','Later',?,?,?)")
+            .bind(Utc::now())
+            .bind(Utc::now())
+            .bind(Utc::now().to_rfc3339())
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO speakers (id, display_name, created_at, updated_at) VALUES ('sp9', 'Speaker 9', ?, ?)")
+            .bind(Utc::now())
+            .bind(Utc::now())
+            .execute(pool)
+            .await
+            .unwrap();
+        for (i, text) in ["Good morning", "Shall we begin"].iter().enumerate() {
+            sqlx::query(
+                "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, speaker_id, audio_start_time, audio_end_time)
+                 VALUES (?, 'm2', ?, ?, 'sp9', ?, ?)",
+            )
+            .bind(format!("n{i}"))
+            .bind(text)
+            .bind(Utc::now().to_rfc3339())
+            .bind(i as f64 * 5.0)
+            .bind(i as f64 * 5.0 + 4.0)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_voice_can_be_assigned_to_a_person_already_saved() {
+        let pool = test_pool().await;
+        seed_saved_person(&pool).await;
+        let out = assign_to_known_voice(&pool, "m2", "sp9", "sp1").await.unwrap();
+        assert!(out.merged);
+        assert_eq!(out.speaker_id, "sp1");
+        assert_eq!(out.display_name, "Mette");
+        // The meeting's lines now belong to the saved person, under her name: one voice, not a second "Mette".
+        let voices = session_voices(&pool, "m2").await.unwrap();
+        assert_eq!(voices.len(), 1);
+        assert_eq!(voices[0].id, "sp1");
+        assert_eq!(voices[0].name, "Mette");
+        assert_eq!(voices[0].lines, 2);
+        // The earlier meeting is untouched.
+        assert_eq!(session_voices(&pool, "m1").await.unwrap().iter().map(|v| v.lines).sum::<i64>(), 3);
+    }
+
+    #[tokio::test]
+    async fn assigning_refuses_what_it_should() {
+        let pool = test_pool().await;
+        seed_saved_person(&pool).await;
+        assert!(assign_to_known_voice(&pool, "m2", ME_SPEAKER_ID, "sp1").await.is_err(), "the Me voice keeps its name");
+        assert!(assign_to_known_voice(&pool, "m2", "sp9", ME_SPEAKER_ID).await.is_err(), "and cannot be the target");
+        assert!(assign_to_known_voice(&pool, "m2", "sp9", "sp9").await.is_err(), "a voice is not assigned to itself");
+        assert!(assign_to_known_voice(&pool, "m2", "sp9", "sp2").await.is_err(), "a voice with no name is not a saved person");
+        assert!(assign_to_known_voice(&pool, "m2", "sp9", "nobody").await.is_err(), "nor is one that does not exist");
+        assert!(assign_to_known_voice(&pool, "m1", "sp9", "sp1").await.is_err(), "the voice must be in the meeting");
+        // Nothing moved.
+        assert_eq!(session_voices(&pool, "m2").await.unwrap()[0].id, "sp9");
     }
 
     #[tokio::test]

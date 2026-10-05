@@ -103,6 +103,8 @@ final class RecordingModel: ObservableObject {
     /// Danish speech recognition (hviske) is the engine: it reads Danish only, so the meeting is Danish and the language
     /// menu offers nothing else.
     @Published private(set) var danishOnly = false
+    /// The speech engine being loaded before the take can start ("hviske", "parakeet"), shown on the "Getting ready" screen.
+    @Published private(set) var startingEngine: String?
     @Published private(set) var playbackNotice: String?
     @Published private(set) var freeBytes: UInt64?
     @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
@@ -208,8 +210,10 @@ final class RecordingModel: ObservableObject {
             // and the meeting starts as Danish. Without this a recording started soon after launch fell back to Whisper
             // and "auto-detect".
             if let choice = await core.enginesSavedChoice(), choice.provider == "hviske" || choice.provider == "parakeet" {
+                startingEngine = choice.provider
                 do { _ = try await core.enginesApplySavedChoice() }
                 catch { diagNote(category: "recording", message: "the chosen speech engine \(choice.provider) could not be loaded: \(error)") }
+                startingEngine = nil
             }
             let attached = await SpeechEngine.attach(to: core)
             let engines = core.enginesStatus()
@@ -280,6 +284,7 @@ final class RecordingModel: ObservableObject {
         lowBattery = nil
         meetingLanguage = .auto
         danishOnly = false
+        startingEngine = nil
         playbackNotice = nil
         freeBytes = nil
         dismissedNotices = []

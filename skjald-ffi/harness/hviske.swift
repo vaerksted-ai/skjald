@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // Exercises the hviske (Danish) engine through the UniFFI surface the app uses. Without weights (the
@@ -19,6 +20,34 @@ let audio = CommandLine.arguments.count > 3 ? CommandLine.arguments[3] : nil
 let name = "hviske-v5-tiny"
 let required = ["encoder.onnx", "encoder.onnx.data", "decoder.int8.onnx", "mel_filters.npy",
                 "tokenizer.json", "config.json", "generation_config.json"]
+
+/// The footprint the system counts against the process, in MB.
+func footprintMB() -> Int {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    let status = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    return status == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+}
+
+final class Probe: EventListener, @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen: [String] = []
+    func onEvent(name: String, payloadJson: String) { lock.lock(); seen.append(name); lock.unlock() }
+    func count(_ name: String) -> Int { lock.lock(); defer { lock.unlock() }; return seen.filter { $0 == name }.count }
+}
+
+/// Who-spoke analysis starts by itself after an import: let it finish so it does not blur the memory readings.
+func settle(_ probe: Probe, after expected: Int) async {
+    let end = Date().addingTimeInterval(180)
+    while Date() < end, probe.count("diarization-complete") + probe.count("diarization-error") < expected {
+        try? await Task.sleep(nanoseconds: 250_000_000)
+    }
+    try? await Task.sleep(nanoseconds: 1_500_000_000)
+}
 
 func refused(_ what: String, _ body: () async throws -> Void) async -> String? {
     do { try await body(); print("FAIL \(what): did not throw"); failures += 1; return nil }
@@ -68,13 +97,38 @@ do {
 
     // The real thing, when given weights and a recording.
     if let realModel, let audio {
+        let probe = Probe()
+        core.setEventListener(listener: probe)
         try FileManager.default.createSymbolicLink(at: models, withDestinationURL: URL(fileURLWithPath: realModel))
         check(core.enginesHviskeStatus().installed, "the real model is installed")
+        let before = footprintMB()
         let started = Date()
         try await core.enginesChoose(provider: "hviske", model: name)
-        print("     load + register + save: \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        let loaded = footprintMB()
+        print("     load + register + save: \(String(format: "%.1f", Date().timeIntervalSince(started))) s; footprint \(before) -> \(loaded) MB")
         check(core.enginesStatus().hviskeLoaded == name, "hviske is loaded and registered")
         check(try await core.enginesApplySavedChoice() == "hviske", "the choice is saved")
+
+        // The app asks for the saved engine from several places at once (every core it opens, the start of a recording). One copy
+        // of the model is ~700 MB on a phone and an iPhone is killed at 2 GB, so concurrent callers must share one load. Counted
+        // through the diagnostics log ("hviske ... loaded in"), because a Mac's footprint for a reload is not the phone's.
+        func loads() -> Int {
+            let log = diagExport().flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+            return log.components(separatedBy: "hviske \(name) loaded in").count - 1
+        }
+        _ = core.speechEngineRelease()
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let loadsBefore = loads()
+        _ = try await core.enginesApplySavedChoiceLazy()
+        check(core.enginesStatus().hviskeLoaded == name, "registering lazily registers the engine")
+        check(loads() == loadsBefore, "and does not load the model")
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 { group.addTask { _ = try? await core.enginesApplySavedChoice() } }
+        }
+        check(loads() - loadsBefore == 1, "four concurrent callers load the model once, not four times (\(loads() - loadsBefore) loads)")
+        let loadsNow = loads()
+        _ = try await core.enginesApplySavedChoice()
+        check(loads() == loadsNow, "a caller that finds it loaded does not load it again")
 
         let begun = Date()
         let done = try await core.importStart(request: ImportStart(
@@ -82,8 +136,24 @@ do {
         print("     import: \(String(format: "%.1f", Date().timeIntervalSince(begun))) s, \(done.segmentsCount) lines")
         check(done.segmentsCount > 0, "the import produced lines")
         let view = try await core.session(meetingId: done.meetingId)
-        for line in view.lines.prefix(5) { print("     > \(line.text)") }
+        for line in view.lines.prefix(6) { print("     > \(line.text)") }
         check(view.lines.allSatisfy { !$0.text.isEmpty }, "every line carries text")
+        await settle(probe, after: 1)
+
+        // Freed the way a write-up frees it, then used again.
+        let used = footprintMB()
+        let freed = core.speechEngineRelease()
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        let after = footprintMB()
+        print("     footprint: \(used) MB in use, \(after) MB after freeing")
+        check(freed, "speech_engine_release says it freed something")
+        check(core.enginesStatus().hviskeLoaded == name, "the engine is still registered")
+        check(after < used && used - after >= 100, "the process gave memory back (\(used - after) MB)")
+
+        let again = try await core.importStart(request: ImportStart(
+            sourcePath: audio, title: "Dansk igen", language: nil, model: nil, provider: nil, tag: nil, date: nil))
+        check(again.segmentsCount > 0, "after freeing it reloads by itself and transcribes again (\(again.segmentsCount) lines)")
+
     } else {
         print("     (no weights given: the import part is skipped)")
     }

@@ -347,13 +347,16 @@ struct TagPickerSheet: View {
 /// run only (ReprocessDialog.tsx).
 struct ReprocessSheet: View {
     let initialLanguage: String
+    /// The languages heard in this meeting: they head the list.
+    var heard: [String] = []
     let onCancel: () -> Void
     let onStart: (String) -> Void
 
     @State private var language: String
 
-    init(initialLanguage: String, onCancel: @escaping () -> Void, onStart: @escaping (String) -> Void) {
+    init(initialLanguage: String, heard: [String] = [], onCancel: @escaping () -> Void, onStart: @escaping (String) -> Void) {
         self.initialLanguage = initialLanguage
+        self.heard = heard
         self.onCancel = onCancel
         self.onStart = onStart
         _language = State(initialValue: initialLanguage)
@@ -372,7 +375,7 @@ struct ReprocessSheet: View {
 
             SheetEyebrow(text: "Language spoken")
             Picker("Language spoken", selection: $language) {
-                ForEach(SessionLanguages.all, id: \.code) { Text($0.name).tag($0.code) }
+                ForEach(SessionLanguages.options(heard: heard), id: \.code) { Text($0.name).tag($0.code) }
             }
             .pickerStyle(.menu)
             .tint(Theme.foreground)
@@ -413,26 +416,32 @@ struct RenameVoiceCard: View {
     let guesses: [String]
     /// The other voices in this meeting that this one can be merged into ("Same person as...").
     let others: [SessionVoice]
+    /// People already saved from other meetings: one tap says "this is them".
+    var saved: [SavedVoiceChoice] = []
     let onClose: () -> Void
     let onSave: (SessionVoice, String) async -> Void
     let onMerge: (SessionVoice, SessionVoice) async -> Void
+    var onAssign: (SessionVoice, SavedVoiceChoice) async -> Void = { _, _ in }
 
     @State private var draft: String
     @State private var busy = false
     @FocusState private var focused: Bool
 
     init(
-        voice: SessionVoice, guesses: [String], others: [SessionVoice],
+        voice: SessionVoice, guesses: [String], others: [SessionVoice], saved: [SavedVoiceChoice] = [],
         onClose: @escaping () -> Void,
         onSave: @escaping (SessionVoice, String) async -> Void,
-        onMerge: @escaping (SessionVoice, SessionVoice) async -> Void
+        onMerge: @escaping (SessionVoice, SessionVoice) async -> Void,
+        onAssign: @escaping (SessionVoice, SavedVoiceChoice) async -> Void = { _, _ in }
     ) {
         self.voice = voice
         self.guesses = guesses
         self.others = others
+        self.saved = saved
         self.onClose = onClose
         self.onSave = onSave
         self.onMerge = onMerge
+        self.onAssign = onAssign
         _draft = State(initialValue: voice.named ? voice.name : "")
     }
 
@@ -440,6 +449,12 @@ struct RenameVoiceCard: View {
         guard !busy else { return }
         busy = true
         Task { await onSave(voice, name.trimmingCharacters(in: .whitespaces)); busy = false }
+    }
+
+    private func assign(to person: SavedVoiceChoice) {
+        guard !busy else { return }
+        busy = true
+        Task { await onAssign(voice, person); busy = false }
     }
 
     private func merge(into other: SessionVoice) {
@@ -476,6 +491,31 @@ struct RenameVoiceCard: View {
                             .sessionPress()
                             .disabled(busy)
                             .opacity(busy ? 0.5 : 1)
+                        }
+                    }
+                    .padding(.top, 8)
+                }
+
+                if !saved.isEmpty {
+                    SessionEyebrow(text: "People you have saved").padding(.top, 16)
+                    Text("Tap one if this is them. The saved voice learns from this meeting, so it is recognised next time.")
+                        .font(Theme.body(13)).leading(13, 1.5)
+                        .foregroundStyle(Theme.dim)
+                        .padding(.top, 4)
+                    SessionFlow(spacing: 6) {
+                        ForEach(saved) { person in
+                            Button { assign(to: person) } label: {
+                                Text(person.name)
+                                    .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 36)
+                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .contentShape(Capsule())
+                            }
+                            .sessionPress()
+                            .disabled(busy)
+                            .opacity(busy ? 0.5 : 1)
+                            .accessibilityLabel("This is \(person.name)")
                         }
                     }
                     .padding(.top, 8)

@@ -41,6 +41,7 @@ struct SessionScreen: View {
                     voice: voice,
                     guesses: SessionLogic.nameSuggestions(attendees: session.calendarEvent?.attendees, voices: model.voices, renamingId: voice.id),
                     others: model.voices.filter { $0.id != voice.id && $0.id != sessionMeSpeakerId },
+                    saved: model.savedVoices,
                     onClose: { withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil } },
                     onSave: { voice, name in
                         if await model.nameVoice(voice, name: name) {
@@ -51,6 +52,10 @@ struct SessionScreen: View {
                     },
                     onMerge: { from, into in
                         await model.mergeVoice(from, into: into)
+                        withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
+                    },
+                    onAssign: { voice, person in
+                        await model.assignToSavedVoice(voice, to: person)
                         withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
                     }
                 )
@@ -110,7 +115,8 @@ struct SessionScreen: View {
         }
         .deskDialog(isPresented: $model.reprocessOpen, height: 420) {
             ReprocessSheet(
-                initialLanguage: "auto",
+                initialLanguage: SessionLanguages.startingLanguage(heard: model.session?.languages ?? []),
+                heard: model.session?.languages ?? [],
                 onCancel: { model.reprocessOpen = false },
                 onStart: { language in Task { await model.startReprocess(language: language) } }
             )

@@ -22,8 +22,9 @@ default = ["parakeet", "hviske", "diarization", "vad"]
 vad = ["skjald-core/vad"]
 parakeet = ["skjald-core/parakeet"]
 diarization = ["skjald-core/diarization"]
-# Danish speech-to-text (hviske). The weights are licence-gated and never downloaded or bundled: the engine
-# only loads them when they are already on the device.
+# Danish speech-to-text (hviske). The weights are licence-gated (CC BY-NC, cleared for design partners): they are
+# never bundled or on a public mirror, and are downloaded only from the Skjald Cloud service for an allow-listed
+# account (`engines_hviske_download`).
 hviske = ["skjald-core/hviske"]
 # Whisper speech-to-text inside the library (see src/speech.rs). Off: the calls exist and say it is
 # not in this build, so Swift compiles either way. The iOS build (skjald-ios/scripts/build-core.sh)
@@ -36,6 +37,7 @@ coreml = ["skjald-core/coreml"]
 skjald-core = { path = "../skjald-core" }
 uniffi = { version = "0.32", features = ["tokio", "cli"] }
 tokio = { workspace = true }
+tokio-util = "0.7"
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
