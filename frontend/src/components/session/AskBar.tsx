@@ -76,7 +76,8 @@ export function AskBar({
   language,
   onOpenCitation,
 }: {
-  meetingId: string;
+  /** The session to ask about; `null` asks across every kept session. */
+  meetingId: string | null;
   desk: boolean;
   /** Overrides the language the answer is written in; left out, Rust chooses it. */
   language?: string;
@@ -165,8 +166,8 @@ export function AskBar({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) ask.submit(ask.draft);
             }}
-            placeholder={askPlaceholder(ask.status === 'answered')}
-            aria-label="Ask this meeting"
+            placeholder={askPlaceholder(ask.status === 'answered', meetingId === null)}
+            aria-label={meetingId === null ? 'Ask all your meetings' : 'Ask this meeting'}
             className="min-w-0 flex-1 bg-transparent text-[15.5px] text-fg outline-none placeholder:text-dim"
           />
           <button

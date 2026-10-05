@@ -12,6 +12,8 @@ export type SystemAction =
   | 'start'
   /** Send the newest outcome to the destination the person chose. */
   | 'send-last'
+  /** Open Ask across every kept session. */
+  | 'ask'
   | 'ignore';
 
 export function systemActionFor(kind: RecordingSessionEventKind, isRecording: boolean): SystemAction {
@@ -23,6 +25,8 @@ export function systemActionFor(kind: RecordingSessionEventKind, isRecording: bo
       return isRecording ? 'ignore' : 'start';
     case 'send_last_requested':
       return 'send-last';
+    case 'ask_requested':
+      return 'ask';
     default:
       return 'ignore';
   }

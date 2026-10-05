@@ -187,7 +187,7 @@ class RecordingSessionPlugin: Plugin {
     let pending = defaults.stringArray(forKey: SkjaldLiveActivityNotification.pendingKey) ?? []
     guard !pending.isEmpty else { return }
     defaults.removeObject(forKey: SkjaldLiveActivityNotification.pendingKey)
-    let known: Set<String> = ["start_requested", "stop_requested", "send_last_requested"]
+    let known: Set<String> = ["start_requested", "stop_requested", "send_last_requested", "ask_requested"]
     for kind in pending where known.contains(kind) { push(["kind": kind]) }
   }
 

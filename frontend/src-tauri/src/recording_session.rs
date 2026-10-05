@@ -14,7 +14,7 @@ use tauri::{AppHandle, Runtime};
 pub const EVENT: &str = "recording-session-event";
 
 /// `kind`: `interruption_began` | `interruption_ended` | `stop_requested` |
-/// `low_battery` | `start_requested` | `send_last_requested` | `max_duration_reached`.
+/// `low_battery` | `start_requested` | `send_last_requested` | `ask_requested` | `max_duration_reached`.
 ///
 /// The start and send ones come from outside the app (see `system_actions` below): the
 /// Shortcuts / Control Center / Action button actions. `stop_requested` is the Live Activity's
@@ -231,7 +231,7 @@ pub mod system_actions {
     pub const MAX_AGE: Duration = Duration::from_secs(60);
     /// Kinds worth remembering: starting and sending make sense to run late; a stop
     /// only makes sense while a recording is running, which means the webview is up.
-    pub const REMEMBERED: &[&str] = &["start_requested", "send_last_requested"];
+    pub const REMEMBERED: &[&str] = &["start_requested", "send_last_requested", "ask_requested"];
 
     static PENDING: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
 

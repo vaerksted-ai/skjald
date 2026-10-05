@@ -10,11 +10,13 @@ export interface SystemActionHandlers {
   onStart: () => void;
   /** Send the last outcome Shortcut. */
   onSendLast: () => void;
+  /** Ask Shortcut: open Ask across every session. */
+  onAsk: () => void;
 }
 
 /**
  * Acts on what the outside world asked for (see `lib/systemActions.ts`): start, send the
- * last outcome. Stop is NOT handled here: it arrives as `stop_requested`, which the core turns into a
+ * last outcome, ask. Stop is NOT handled here: it arrives as `stop_requested`, which the core turns into a
  * Stop itself (`recording_session.rs`). Mount once, where the recording state lives.
  *
  * A cold launch from a Shortcut raises its event before any listener exists; the core keeps
@@ -30,6 +32,7 @@ export function useSystemActions(handlers: SystemActionHandlers) {
       const action: SystemAction = systemActionFor(kind, now.isRecording);
       if (action === 'start') now.onStart();
       else if (action === 'send-last') now.onSendLast();
+      else if (action === 'ask') now.onAsk();
     };
 
     let cancelled = false;
@@ -39,7 +42,7 @@ export function useSystemActions(handlers: SystemActionHandlers) {
       if (!cancelled) kinds.forEach(run);
     });
     const unlisten = recordingSessionService.onEvent((event) => {
-      if (event.kind === 'start_requested' || event.kind === 'send_last_requested') {
+      if (event.kind === 'start_requested' || event.kind === 'send_last_requested' || event.kind === 'ask_requested') {
         // Heard live: take it off the core's list so a remount does not run it again.
         void recordingSessionService.takePendingActions();
       }
