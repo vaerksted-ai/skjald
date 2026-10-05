@@ -4,250 +4,84 @@
         <br>
         <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
-    <a href="https://github.com/vaerksted-ai/skjald/releases/"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/vaerksted-ai/skjald?style=flat">
-</a>
- <a href="https://github.com/vaerksted-ai/skjald/releases"> <img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/vaerksted-ai/skjald/total?style=plastic"> </a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img src="https://img.shields.io/badge/Supported_OS-macOS,_Windows-white" alt="Supported OS"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Tag" src="https://img.shields.io/github/v/tag/vaerksted-ai/skjald?include_prereleases&color=yellow">
-</a>
+    <a href="https://github.com/vaerksted-ai/skjald/blob/main/LICENSE.md"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License"></a>
     <br>
     <h3>
     <br>
-    Open Source • Privacy-First • Enterprise-Ready
+    Open Source • Privacy-First
     </h3>
     <p align="center">
     <a href="https://vaerksted.ai"><b>Website</b></a>
 </p>
-    <p align="center">
-
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own infrastructure by default, with an optional paid cloud mode. Built by expert AI engineers passionate about data sovereignty and open source solutions. Perfect for enterprises that need advanced meeting intelligence without compromising on privacy, compliance, or control.
-
-</p>
-
-<p align="center">
-    <a href="https://youtu.be/6FnhSC_eSz8">View full Demo Video</a>
-</p>
-
 </div>
 
 ---
 
-> **Skjald PRO Upgrade Offer** - Skjald PRO is available for users who need enhanced accuracy, advanced exports, custom summary workflows, and team-ready features. Use coupon code **LAUNCH20** for **20% off** until the next Skjald Community Edition release. Speaker diarization is also planned for PRO in mid-June. [Explore Skjald PRO →](https://vaerksted.ai/pro/)
-
----
-
-<details>
-<summary>Table of Contents</summary>
-
-- [Introduction](#introduction)
-- [Why Skjald?](#why-skjald)
-- [Features](#features)
-- [Installation](#installation)
-- [Key Features in Action](#key-features-in-action)
-- [System Architecture](#system-architecture)
-- [For Developers](#for-developers)
-- [Skjald PRO](#skjald-pro)
-- [Contributing](#contributing)
-- [License](#license)
-
-</details>
-
 ## Introduction
 
-Skjald is a privacy-first AI meeting assistant that runs on your local machine by default. It captures your meetings, transcribes them in real-time, and generates summaries, and nothing leaves your device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)). This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
+Skjald is a privacy-first AI meeting assistant for iPhone and iPad. It records a meeting, transcribes it, and writes up the outcome on the device by default. Nothing leaves the device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud, or send an outcome somewhere yourself (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)).
 
 Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions), which is released under the MIT License. See [Acknowledgments](#acknowledgments).
 
 ## Why Skjald?
 
-While there are many meeting transcription tools available, this solution stands out by offering:
-
-- **Privacy First:** Processing happens locally on your device by default. Cloud processing is optional, paid, and off until you choose it.
-- **Cost-Effective:** Uses open-source AI models instead of expensive APIs.
-- **Flexible:** Works offline and supports multiple meeting platforms.
-- **Customizable:** Self-host and modify for your specific needs.
-
-<details>
-<summary>The Privacy Problem</summary>
-
-Meeting AI tools create significant privacy and compliance risks across all sectors:
-
-- **$4.4M average cost per data breach** (IBM 2024)
-- **€5.88 billion in GDPR fines** issued by 2025
-- **400+ unlawful recording cases** filed in California this year
-
-Whether you're a defense consultant, enterprise executive, legal professional, or healthcare provider, your sensitive discussions shouldn't live on servers you don't control. Cloud meeting tools promise convenience but deliver privacy nightmares with unclear data storage practices and potential unauthorized access.
-
-**Skjald solves this:** Complete data sovereignty on your infrastructure, zero vendor lock-in, and full control over your sensitive conversations.
-
-</details>
+- **Privacy first:** Recording, transcription and the write-up run on the device by default. Cloud processing is optional, paid, and off until you choose it.
+- **Open models:** Whisper and Parakeet for speech, and a built-in on-device language model for the outcome, instead of a metered API.
+- **Works offline:** Once the models are on the device, a meeting needs no connection.
+- **Open source:** MIT licensed. Read it, build it, change it.
 
 ## Features
 
-- **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose the cloud plan and Cloud for processing, or send an outcome somewhere yourself.
-- **Real-time Transcription:** Get a live transcript of your meeting as it happens.
-- **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
-- **Multi-Platform:** Works on macOS, Windows, and Linux.
-- **Open Source:** Skjald is open source and free to use.
-- **Flexible AI Provider Support:** Choose from Ollama (local), Claude, Groq, OpenRouter, or use your own OpenAI-compatible endpoint.
+- **Record:** Microphone capture with a live Recording screen, a Live Activity on the Lock Screen and Dynamic Island, and Shortcuts to start, stop, send the last outcome, or ask a question.
+- **Transcribe on the device:** Whisper (Metal and Core ML) or Parakeet, with voice activity detection and speaker diarization. Voices you name are remembered across meetings; you can turn that off or forget them in Settings.
+- **The outcome:** A summary with to-dos, written by the built-in model (llama.cpp running in the app), or by Ollama, Claude, Groq, OpenRouter or your own OpenAI-compatible endpoint.
+- **Ask:** Ask a question of one meeting or of everything you have kept; answers cite the lines they come from.
+- **Import:** Bring in an existing recording or a transcript, with a choice of model and language.
+- **Calendar:** Reminders before meetings from Apple Calendar, Google and Outlook, and a Record button that already knows the meeting and its attendees.
+- **Consent and privacy:** Regional consent rules, an erasure tool that scrubs a person's name from stored text, and a delete-everything switch. See [docs/ENCRYPTION.md](docs/ENCRYPTION.md) and [docs/APP_STORE_PRIVACY.md](docs/APP_STORE_PRIVACY.md).
+- **Share:** Send to Mail, a webhook, PDF, Word or the clipboard.
+- **Apple Watch:** Capture on the wrist and process on the phone (in development; see [docs/DEVICE_TESTING.md](docs/DEVICE_TESTING.md)).
+- **Danish:** Danish speech recognition (hviske) exists for development only; its weights are not licensed for a released app.
 
-## Installation
+## Repository layout
 
-### 🪟 **Windows**
+| Path | What it is |
+|---|---|
+| `skjald-core/` | The Rust core: recording, transcription engines, diarization, storage, outcome writing, Ask, calendar, the Skjald Cloud client. |
+| `skjald-ffi/` | uniffi bindings that give the app its Swift API. |
+| `skjald-ios/` | The SwiftUI app, its Live Activity and Watch targets. |
+| `cloud/` | Skjald Cloud, the optional processing service. |
+| `site/` | The landing page. |
 
-1. Download the latest `x64-setup.exe` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
-2. Run the installer
+## Building
 
-> **Windows compatibility:** The packaged installer uses a Vulkan-enabled Whisper build. It requires an AVX2-capable x64 CPU; AVX-512 is not required. CUDA acceleration requires a source build configured with a compatible NVIDIA CUDA toolchain.
-
-### 🍎 **macOS**
-
-1. Download `skjald_0.4.1_aarch64.dmg` from [Releases](https://github.com/vaerksted-ai/skjald/releases/latest)
-2. Open the downloaded `.dmg` file
-3. Drag **Skjald** to your Applications folder
-4. Open **Skjald** from Applications folder
-
-### 🐧 **Linux**
-
-Build from source following our detailed guides:
-
-- [Building on Linux](docs/building_in_linux.md)
-- [General Build Instructions](docs/BUILDING.md)
-
-**Quick start:**
+You need Rust (with the `aarch64-apple-ios` target), the full Xcode app, `xcodegen` and CMake. The app is built from `skjald-ios/`:
 
 ```bash
 git clone https://github.com/vaerksted-ai/skjald
-cd skjald/frontend
-pnpm install --frozen-lockfile
-./build-gpu.sh
+cd skjald/skjald-ios
+./scripts/build-core.sh debug device     # the Rust core and the Swift bindings
+xcodegen generate                         # the Xcode project is generated, not tracked
 ```
 
-## Key Features in Action
+Then open the generated project, pick your signing team, and run. A free Apple ID is enough for a device build. [CLAUDE.md](CLAUDE.md) has the build and test commands in full, with the signing and deployment-target notes.
 
-### 🎯 Local Transcription
+```bash
+cargo test -p skjald-core                 # the core's tests
+skjald-ios/scripts/test-plans.sh          # one of the Swift logic tests (one per feature area)
+```
 
-Transcribe meetings entirely on your device using **Whisper** or **Parakeet** models. No cloud required; local is the default.
+## System architecture
 
-<p align="center">
-    <img src="docs/home.png" width="650" style="border-radius: 10px;" alt="Skjald Demo" />
-</p>
-
-### 📥 Import & Enhance `Beta`
-
-Import existing audio files to generate transcripts, or enhance to re-transcribe any recorded meeting with a different model or language, all processed locally.
-
-> Contributed by [Jeremi Joslin](https://github.com/jeremi), improved by [Vishnu P S](https://github.com/p-s-vishnu) and [Mohammed Safvan](https://github.com/mohammedsafvan)
-
-### 🤖 AI-Powered Summaries
-
-Generate meeting summaries with your choice of AI provider. **Ollama** (local) is recommended, with support for Claude, Groq, OpenRouter, and OpenAI.
-
-<p align="center">
-    <img src="docs/summary.png" width="650" style="border-radius: 10px;" alt="Summary generation" />
-</p>
-
-<p align="center">
-    <img src="docs/editor1.png" width="650" style="border-radius: 10px;" alt="Editor Summary generation" />
-</p>
-
-### 🔒 Privacy-First Design
-
-Your data stays on your machine by default. Transcription models, recordings, and transcripts are stored locally. If you choose Skjald Cloud for a meeting, that meeting's audio is uploaded to be processed; see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md).
-
-<p align="center">
-    <img src="docs/settings.png" width="650" style="border-radius: 10px;" alt="Local Transcription and storage" />
-</p>
-
-### 🌐 Custom OpenAI Endpoint Support
-
-Use your own OpenAI-compatible endpoint for AI summaries. Perfect for organizations with custom AI infrastructure or preferred providers.
-
-<p align="center">
-    <img src="docs/custom.png" width="650" style="border-radius: 10px;" alt="Custom OpenAI Endpoint Configuration" />
-</p>
-
-### 🎙️ Professional Audio Mixing
-
-Capture microphone and system audio simultaneously with intelligent ducking and clipping prevention.
-
-<p align="center">
-    <img src="docs/audio.png" width="650" style="border-radius: 10px;" alt="Device selection" />
-</p>
-
-### ⚡ GPU Acceleration
-
-Acceleration depends on the platform and build you use:
-
-- **macOS packages:** Metal and CoreML are enabled automatically.
-- **Windows packages:** Whisper is built with Vulkan support.
-- **Linux:** Build from source with the acceleration configuration appropriate for your system.
-
-CUDA is available through an appropriately configured NVIDIA source build; the standard Windows installer does not select it automatically.
-
-## System Architecture
-
-Skjald is a single, self-contained application built with [Tauri](https://tauri.app/). It uses a Rust-based backend to handle all the core logic, and a Next.js frontend for the user interface.
-
-For more details, see the [Architecture documentation](docs/architecture.md).
-
-## For Developers
-
-If you want to contribute to Skjald or build it from source, you'll need to have Rust and Node.js installed. For detailed build instructions, please see the [Building from Source guide](docs/BUILDING.md).
-
-## Skjald Pro
-
-<p align="center">
-    <img src="docs/pv2.1.png" width="650" style="border-radius: 10px;" alt="Upcoming version" />
-</p>
-
-**Skjald PRO** is a professional-grade solution with enhanced accuracy and advanced features for serious users and teams. Built on a different codebase with superior transcription models and enterprise-ready capabilities.
-
-### Community Thank-You Offer
-
-Skjald Community Edition will remain free and open source. PRO exists for users and teams who want a more advanced meeting workflow, including higher transcription accuracy, custom summary templates, advanced exports, auto-meeting detection, and self-hosted deployment options.
-
-For the community that helped Skjald grow, we are making the upgrade easier: use coupon code **LAUNCH20** for **20% off Skjald PRO** until the next Skjald Community Edition release.
-
-Speaker diarization is planned for mid-June, bringing automatic speaker separation to PRO meetings.
-
-### Key Advantages Over Community Edition:
-
-- **Enhanced Accuracy**: Superior transcription models for professional-grade accuracy
-- **Custom Summary Templates**: Tailor summaries to your specific workflow and needs
-- **Advanced Export Options**: PDF, DOCX, and Markdown exports with formatting
-- **Auto-detect and Join Meetings**: Automatic meeting detection and joining
-- **Speaker Identification**: Distinguish between speakers automatically *(Coming Soon)*
-- **Chat with Meetings**: AI-powered meeting insights and queries *(Coming Soon)*
-- **Calendar Integration**: Seamless integration with your calendar *(Coming Soon)*
-- **Self-Hosted Deployment**: Deploy on your own infrastructure for teams
-- **GDPR Compliance Built-In**: Privacy by design architecture with complete audit trails
-- **Priority Support**: Dedicated support for PRO users
-
-### Who is PRO for?
-
-- **Professionals** who need the highest accuracy for critical meetings
-- **Teams and organizations** (2-100 users) requiring self-hosted deployment
-- **Power users** who need advanced export formats and custom workflows
-- **Compliance-focused organizations** requiring GDPR readiness
-
-> **Note:** Skjald Community Edition remains **free & open source forever** with local transcription, AI summaries, and core features. PRO is a separate professional solution for users who need enhanced accuracy and advanced capabilities.
-
-For organizations needing 100+ users or managed compliance solutions, explore [Skjald Enterprise](https://vaerksted.ai/enterprise/).
-
-**Learn more about pricing and features:** [https://vaerksted.ai/pro/](https://vaerksted.ai/pro/)
+The core owns the behaviour and Swift owns the presentation: a feature is a core function, a wrapper in `skjald-ffi`, and a SwiftUI screen. See the [Architecture documentation](docs/architecture.md).
 
 ## Contributing
 
-We welcome contributions from the community! If you have any questions or suggestions, please open an issue or submit a pull request. Please follow the established project structure and guidelines. For more details, refer to the [CONTRIBUTING.md](CONTRIBUTING.md) file.
-
-Thanks for all the contributions. Our community is what makes this project possible.
+We welcome contributions. If you have a question or a suggestion, open an issue or a pull request. For details, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT License - Feel free to use this project for your own purposes. Skjald is derived from Meetily (Copyright (c) 2024 Zackriya Solutions) and keeps its original license; see [LICENSE.md](LICENSE.md).
+MIT License. Skjald is derived from Meetily (Copyright (c) 2024 Zackriya Solutions) and keeps its original license; see [LICENSE.md](LICENSE.md).
 
 ## Acknowledgments
 

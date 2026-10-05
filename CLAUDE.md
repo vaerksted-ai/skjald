@@ -12,13 +12,13 @@ service for processing off the device.
 |---|---|
 | `skjald-core/` | The Rust core: recording, transcription engines (Whisper, Parakeet, hviske), diarization, SQLite storage, outcome writing, Ask, calendar, Skjald Cloud client. No UI, no Tauri. |
 | `skjald-ffi/` | uniffi bindings over the core. Generates the Swift API the app compiles in. |
-| `skjald-ios/` | The SwiftUI app (iPhone, iPad, Mac), its Live Activity and Watch targets, and their build scripts. The Xcode project is generated from `project.yml` with xcodegen. |
+| `skjald-ios/` | The SwiftUI app (iPhone and iPad), its Live Activity and Watch targets, and their build scripts. The Xcode project is generated from `project.yml` with xcodegen. |
 | `cloud/` | Skjald Cloud: the optional transcription and outcome service (Node/TypeScript). See `cloud/README.md`. |
+| `site/` | The landing page (static HTML). |
 | `scripts/` | Host-side checks that drive the core from Swift harnesses (`test-swift-*.sh`). |
-| `backend/` | **Archived** Python/FastAPI backend. Unsupported; do not use or extend it. |
 
 The earlier Tauri desktop app (`frontend/`, `llama-helper/`, the vendored Tauri plugin and the installer
-workflows) was removed. Its history, and the long iOS-port notes the old version of this file carried,
+workflows) and the archived Python/FastAPI `backend/` were removed. Its history, and the long iOS-port notes the old version of this file carried,
 are in git (`git log -- frontend/`).
 
 ## Essential Commands
@@ -68,7 +68,7 @@ xcodegen generate                            # the .xcodeproj is not tracked
   download and nothing is bundled; the Danish switch shows only when the files are already on the device.
   Do not add a download, bundle them, or surface the option in a shipped build without syv.ai's permission.
 - **Skjald Cloud** is optional and off the device only when the person chooses it. Anything that uploads
-  audio or transcripts must be gated on that choice in the core. `backend/` must not be revived.
+  audio or transcripts must be gated on that choice in the core.
 - Built-in summary templates are JSON in `skjald-core/templates/`, embedded at compile time.
 
 ## Conventions

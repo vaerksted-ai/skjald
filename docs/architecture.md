@@ -1,41 +1,67 @@
 # System Architecture
 
-Skjald is a self-contained desktop application built with [Tauri](https://tauri.app/). It combines a Rust-based backend with a Next.js frontend into a single, efficient, and cross-platform application.
+Skjald is a native SwiftUI app (iPhone and iPad) on a shared Rust core. The core owns the behaviour;
+Swift owns the presentation.
 
 ## High-Level Architecture Diagram
 
 ```mermaid
 graph TD
-    subgraph User Interface
-        A[Next.js Frontend]
+    subgraph "skjald-ios (Swift)"
+        A[SwiftUI screens]
+        H[Host seams: model generator, cloud uploader]
     end
 
-    subgraph "Core Logic (Rust)"
-        B[Tauri Core]
-        C[Audio Engine]
-        D[Transcription Engine]
-        E[Database]
-        F[Summary Engine]
+    subgraph "skjald-ffi"
+        F[uniffi bindings]
     end
 
-    A -- Tauri Commands --> B
-    B -- Manages --> C
-    B -- Manages --> D
-    B -- Manages --> E
-    B -- Manages --> F
+    subgraph "skjald-core (Rust)"
+        R[Recording and audio]
+        T[Transcription engines]
+        D[(SQLite)]
+        O[Outcome and Ask]
+        C[Calendar]
+        K[Skjald Cloud client]
+    end
+
+    A -- generated Swift API --> F
+    F --> R
+    F --> T
+    F --> D
+    F --> O
+    F --> C
+    F --> K
+    O -- host traits --> H
+    K -- host traits --> H
 ```
 
 ## Component Details
 
-### Frontend (Next.js)
+### skjald-ios (Swift)
 
-*   Provides the user interface for managing meetings, displaying transcriptions, and configuring the application.
-*   Communicates with the Rust core through Tauri's command system.
+*   The screens: Home, Recording, Session (Outcome, Transcript, Notes), Ask, Import, Settings, Onboarding.
+*   Platform pieces the core cannot own: the Live Activity and Shortcuts, EventKit, StoreKit, the Apple Watch
+    companion, and the in-process llama.cpp generator for the built-in model.
+*   Pure rules (copy, state, ordering) live in plain Swift files with host-only tests in `skjald-ios/Tests`.
 
-### Backend (Rust Core)
+### skjald-ffi
 
-*   **Tauri Core:** The heart of the application, responsible for managing the window, handling events, and exposing the Rust core to the frontend.
-*   **Audio Engine:** Captures audio from the microphone and system, processes it, and prepares it for transcription.
-*   **Transcription Engine:** Uses local speech-to-text models (Whisper or Parakeet) to transcribe the captured audio. It can be accelerated with a GPU.
-*   **Database:** A local SQLite database that stores meeting metadata, transcripts, and summaries.
-*   **Summary Engine:** Generates meeting summaries using various Large Language Models (LLMs), including local models via Ollama.
+*   Thin wrappers that expose core functions to Swift through uniffi, and generate the Swift API the app compiles in.
+
+### skjald-core (Rust)
+
+*   **Recording and audio:** Capture, mixing and checkpointing of a take.
+*   **Transcription engines:** Whisper, Parakeet and (development only) hviske, with voice activity detection,
+    speaker diarization and voice prints.
+*   **Database:** A local SQLite database for meetings, transcripts, outcomes, quotes and settings.
+*   **Outcome and Ask:** Writes the outcome with the built-in model or a configured provider (Ollama, Claude,
+    Groq, OpenRouter, an OpenAI-compatible endpoint), and answers questions with citations.
+*   **Calendar:** Google, Outlook and Apple Calendar events, merged, with meeting reminders.
+*   **Skjald Cloud client:** The optional upload, job poll and account, used only when a person picks Cloud.
+
+### cloud (TypeScript)
+
+*   The optional Skjald Cloud service (transcription and outcome). See `cloud/README.md`.
+
+Build and test commands are in [CLAUDE.md](../CLAUDE.md).
