@@ -58,9 +58,11 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 ## Introduction
 
-Skjald is a privacy-first AI meeting assistant that runs on your local machine by default. It captures your meetings, transcribes them in real-time, and generates summaries, and nothing leaves your device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)). This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
+Skjald is a privacy-first AI meeting assistant that runs on your own device by default. It captures your meetings, transcribes them in real-time, and generates summaries, and nothing leaves your device unless you choose the optional Skjald Cloud plan and set a meeting to process in the cloud (see [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md)). This makes it the perfect solution for professionals and enterprises who need to maintain complete control over their sensitive information.
 
 Skjald is based on [Meetily](https://github.com/Zackriya-Solutions/meetily) by [Zackriya Solutions](https://github.com/Zackriya-Solutions), which is released under the MIT License. See [Acknowledgments](#acknowledgments).
+
+Skjald ships as two apps over one Rust core: a **desktop app** (Tauri) for Windows, Linux and macOS, and a **native iPhone and iPad app** (SwiftUI). They share the core in `skjald-core/`.
 
 ## Why Skjald?
 
@@ -91,7 +93,7 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 - **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose the cloud plan and Cloud for processing, or send an outcome somewhere yourself.
 - **Real-time Transcription:** Get a live transcript of your meeting as it happens.
 - **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
-- **Multi-Platform:** Works on macOS, Windows, and Linux.
+- **Multi-Platform:** The desktop app runs on Windows, Linux and macOS; a native app covers iPhone and iPad.
 - **Open Source:** Skjald is open source and free to use.
 - **Flexible AI Provider Support:** Choose from Ollama (local), Claude, Groq, OpenRouter, or use your own OpenAI-compatible endpoint.
 
@@ -126,6 +128,19 @@ cd skjald/frontend
 pnpm install --frozen-lockfile
 ./build-gpu.sh
 ```
+
+### 📱 **iPhone and iPad**
+
+The native app is built from source for now (no store release is claimed here). You need Rust with the `aarch64-apple-ios` target, the full Xcode app, `xcodegen` and CMake:
+
+```bash
+git clone https://github.com/vaerksted-ai/skjald
+cd skjald/skjald-ios
+./scripts/build-core.sh debug device     # the Rust core and the Swift bindings
+xcodegen generate                         # the Xcode project is generated, not tracked
+```
+
+Then open the generated project, pick your signing team, and run. A free Apple ID is enough for a device build. [CLAUDE.md](CLAUDE.md) has the details.
 
 ## Key Features in Action
 
@@ -191,13 +206,13 @@ CUDA is available through an appropriately configured NVIDIA source build; the s
 
 ## System Architecture
 
-Skjald is a single, self-contained application built with [Tauri](https://tauri.app/). It uses a Rust-based backend to handle all the core logic, and a Next.js frontend for the user interface.
+Both apps sit on one Rust core (`skjald-core/`). The desktop app is built with [Tauri](https://tauri.app/): a Rust backend and a Next.js frontend in `frontend/`. The iPhone and iPad app is SwiftUI in `skjald-ios/`, reaching the same core through the `skjald-ffi/` bindings. The optional Skjald Cloud service is `cloud/`, and the landing page is `site/`.
 
 For more details, see the [Architecture documentation](docs/architecture.md).
 
 ## For Developers
 
-If you want to contribute to Skjald or build it from source, you'll need to have Rust and Node.js installed. For detailed build instructions, please see the [Building from Source guide](docs/BUILDING.md).
+If you want to contribute to Skjald or build the desktop app from source, you'll need to have Rust and Node.js installed (for the iPhone and iPad app, see above). For detailed build instructions, please see the [Building from Source guide](docs/BUILDING.md).
 
 ## Skjald Pro
 

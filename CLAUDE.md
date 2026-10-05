@@ -4,11 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Skjald** is a privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on local infrastructure. The supported application is the Tauri desktop app with a Rust core.
+**Skjald** is a privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on local infrastructure. The product ships as two apps over one Rust core: the Tauri desktop app (the Windows and Linux product, also built for macOS) and the native SwiftUI iPhone/iPad app (`skjald-ios/`, on `skjald-core` and `skjald-ffi`).
 
 1. **Frontend**: Tauri-based desktop application (Rust + Next.js + TypeScript)
 2. **Rust Backend**: Tauri commands, audio capture, transcription, storage, and summarization orchestration
-3. **Legacy Backend Archive**: the old Python/FastAPI, Docker, and standalone whisper-server backend under `backend/` is archived and unsupported
 
 ### Key Technology Stack
 - **Desktop App**: Tauri 2.x (Rust) + Next.js 14 + React 18
@@ -509,7 +508,7 @@ extending it:
   pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
   done (the UI is px-based).
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
-  (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
+  (accounts, metering, sync, cloud model) in the app itself; the service is `cloud/`. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
 - **Where the cloud client lives now (native-app merge).** The Tauri-free client is `skjald-core/src/cloud/`
   (`processing` contract and Process-on resolution, `client` HTTP + `UploadTransport`, `account`, `outcomes`,
@@ -565,8 +564,7 @@ extending it:
   - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
     account is deleted (Apple requires it); `JobGone` is detected from error text; marketing copy still says Cloud
     "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
-- **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; **not** the archived
-  `backend/`. Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
+- **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
   - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
     results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).
     Models by language: `TRANSCRIBE_ROUTES` (`routes.ts`); hviske is **not** used (CC BY-NC, gated).
@@ -877,14 +875,6 @@ not to be needed at all** - `devicectl` handles install and launch (see above). 
 only required by `tauri ios dev`, which is worth avoiding here anyway since it serves the
 frontend from a dev server over the network instead of embedding it.
 
-### Legacy Backend Archive
-
-**Location**: `/backend`
-
-The Python/FastAPI backend, Docker setup, and standalone whisper-server scripts are archived for historical reference and migration context only. Do not use them for current development, new installs, production deployments, or issue triage for the supported app.
-
-The archived FastAPI service had unauthenticated, development-oriented CORS behavior. Treat that behavior as obsolete legacy context, not as a supported production API.
-
 ### Service Endpoints
 - **Frontend Dev**: http://localhost:3118
 
@@ -1119,9 +1109,7 @@ RUST_LOG=app_lib::audio=debug ./clean_run.sh
 
 ### Tauri Backend Development
 
-Current app behavior should be implemented in the Rust/Tauri core, not in the archived Python backend. Add new frontend-facing behavior through Tauri commands/events and existing Rust services under `frontend/src-tauri/src`.
-
-Do not add new endpoints to `backend/app/main.py`; that FastAPI code is legacy archive material only.
+Current app behavior should be implemented in the Rust/Tauri core, Add new frontend-facing behavior through Tauri commands/events and existing Rust services under `frontend/src-tauri/src`.
 
 ## Testing and Debugging
 
@@ -1200,9 +1188,7 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
 
 3. **Whisper Model Loading**: Models are loaded once and cached. Changing models requires app restart or manual unload/reload.
 
-4. **No Separate Backend Dependency**: Meeting persistence, transcription, and LLM features are handled by the Tauri app. Do not reintroduce the archived FastAPI backend as a supported requirement.
-
-5. **Legacy FastAPI Security Context**: The archived FastAPI/CORS behavior is unsupported legacy code and must not be treated as a supported production API.
+4. **No Separate Backend Dependency**: Meeting persistence, transcription, and LLM features are handled by the app itself (the optional Skjald Cloud service is `cloud/`).
 
 6. **File Paths**: Use Tauri's path APIs (`downloadDir`, etc.) for cross-platform compatibility. Never hardcode paths.
 
