@@ -22,11 +22,22 @@ enum FirstRun {
 
     // MARK: - Welcome (step 1)
 
-    /// The screens of the first step: what Skjald is, the microphone, the calendar, then the reminders.
-    /// (The web's fifth, "watch", is only shown while a watch is paired; no watch detection exists in
-    /// the native app yet, so it is not built.)
+    /// The screens of the first step: what Skjald is, the microphone, the calendar, the reminders, and, only while
+    /// an Apple Watch is paired, the watch (firstRun.ts `WelcomeStage`).
     enum WelcomeStage: Int, CaseIterable {
-        case intro, microphone, calendar, notifications
+        case intro, microphone, calendar, notifications, watch
+    }
+
+    /// The screens in order. The watch screen is there only while a watch is paired ("the watch step is skipped if
+    /// no watch is paired"), so there are five with a watch and four without.
+    static func welcomeStages(watchPaired: Bool) -> [WelcomeStage] {
+        let base: [WelcomeStage] = [.intro, .microphone, .calendar, .notifications]
+        return watchPaired ? base + [.watch] : base
+    }
+
+    /// What follows the reminders: the watch screen while a watch is paired, else nothing (on to the model download).
+    static func stageAfterReminders(watchPaired: Bool) -> WelcomeStage? {
+        watchPaired ? .watch : nil
     }
 
     struct OnboardingProgressLabel: Equatable {
@@ -35,10 +46,12 @@ enum FirstRun {
         let label: String
     }
 
-    /// The progress bar on top: Intro, Microphone, Calendar, Notifications (four without a watch).
-    static func welcomeProgress(_ stage: WelcomeStage) -> OnboardingProgressLabel {
-        let of = WelcomeStage.allCases.count
-        let step = stage.rawValue + 1
+    /// The progress bar on top: Intro, Microphone, Calendar, Notifications, and Apple Watch while one is paired.
+    static func welcomeProgress(_ stage: WelcomeStage, watchPaired: Bool = false) -> OnboardingProgressLabel {
+        let stages = welcomeStages(watchPaired: watchPaired)
+        let of = stages.count
+        // A watch screen still showing after the watch went away counts as the last step.
+        let step = min((stages.firstIndex(of: stage) ?? of - 1) + 1, of)
         return OnboardingProgressLabel(step: step, of: of, label: "Step \(step) of \(of)")
     }
 
@@ -67,6 +80,10 @@ enum FirstRun {
         let notificationsTitle: String
         let notificationsBody: String
         let turnOnReminders: String
+        /// Only while a watch is paired; Skjald is installed on it by the Watch app, so there is nothing to allow.
+        let watch: Screen
+        let installOnWatch: String
+        let noWatch: String
         let notNow: String
     }
 
@@ -107,6 +124,17 @@ enum FirstRun {
             notificationsTitle: "A reminder before each meeting",
             notificationsBody: "Skjald tells you 5 minutes ahead, so you remember to record. It also tells you when a write-up is ready. Nothing is sent anywhere.",
             turnOnReminders: "Turn on reminders",
+            watch: WelcomeCopy.Screen(
+                title: "Record from your wrist.",
+                body: "If you wear an Apple Watch, Skjald installs on it. Recordings are saved on the watch and sent to the phone.",
+                points: [
+                    WelcomePoint(n: "01", text: "Start from the meeting reminder"),
+                    WelcomePoint(n: "02", text: "Sent when the phone is near"),
+                    WelcomePoint(n: "03", text: "Skip this if you have no watch"),
+                ]
+            ),
+            installOnWatch: "Install on Apple Watch",
+            noWatch: "No watch",
             notNow: "Not now"
         )
     }

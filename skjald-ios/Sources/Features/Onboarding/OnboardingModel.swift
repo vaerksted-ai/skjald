@@ -375,10 +375,22 @@ final class OnboardingModel: ObservableObject {
         busy = true
         _ = await OnboardingPermissions.requestNotifications()
         busy = false
-        goToInstall()
+        afterReminders()
     }
 
-    func skipReminders() { goToInstall() }
+    func skipReminders() { afterReminders() }
+
+    /// The watch screen while an Apple Watch is paired, else on to the model download.
+    private func afterReminders() {
+        if let next = FirstRun.stageAfterReminders(watchPaired: WatchState.shared.status.visible) {
+            stage = next
+        } else {
+            goToInstall()
+        }
+    }
+
+    /// Either button on the watch screen: Skjald is installed on the watch by the Watch app, so both go on.
+    func finishWatch() { goToInstall() }
 
     // MARK: Step 2: models
 
@@ -559,6 +571,7 @@ final class OnboardingModel: ObservableObject {
         case "microphone": step = .welcome; stage = .microphone
         case "calendar": step = .welcome; stage = .calendar
         case "notifications": step = .welcome; stage = .notifications
+        case "watch": step = .welcome; stage = .watch
         case "denied": step = .welcome; stage = .microphone; microphone = .denied
         case "install": step = .install
         case "downloading":

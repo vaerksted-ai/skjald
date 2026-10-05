@@ -33,6 +33,25 @@ equal(FirstRun.welcomeCopy(phone).points.map(\.text),
 equal(FirstRun.welcomeProgress(.intro), FirstRun.OnboardingProgressLabel(step: 1, of: 4, label: "Step 1 of 4"), "intro progress")
 equal(FirstRun.welcomeProgress(.notifications).label, "Step 4 of 4", "last progress")
 
+// The watch screen is there only while a watch is paired: five steps with one, four without
+equal(FirstRun.welcomeStages(watchPaired: false), [.intro, .microphone, .calendar, .notifications], "stages without a watch")
+equal(FirstRun.welcomeStages(watchPaired: true), [.intro, .microphone, .calendar, .notifications, .watch], "stages with a watch")
+equal(FirstRun.welcomeProgress(.intro, watchPaired: true).label, "Step 1 of 5", "intro with a watch")
+equal(FirstRun.welcomeProgress(.notifications, watchPaired: true).label, "Step 4 of 5", "reminders with a watch")
+equal(FirstRun.welcomeProgress(.watch, watchPaired: true).label, "Step 5 of 5", "the watch screen")
+equal(FirstRun.welcomeProgress(.watch).label, "Step 4 of 4", "the watch went away while its screen was up: still the last step")
+equal(FirstRun.stageAfterReminders(watchPaired: true), .watch, "reminders lead to the watch screen when a watch is paired")
+equal(FirstRun.stageAfterReminders(watchPaired: false), nil, "and straight on to the download when none is")
+
+// Watch copy (firstRun.ts `watch`)
+let watch = FirstRun.welcomeCopy(phone)
+equal(watch.watch.title, "Record from your wrist.", "watch title")
+equal(watch.watch.body, "If you wear an Apple Watch, Skjald installs on it. Recordings are saved on the watch and sent to the phone.", "watch body")
+equal(watch.watch.points.map(\.text), ["Start from the meeting reminder", "Sent when the phone is near", "Skip this if you have no watch"], "watch points")
+equal(watch.watch.points.map(\.n), ["01", "02", "03"], "watch point numbers")
+equal(watch.installOnWatch, "Install on Apple Watch", "install button")
+equal(watch.noWatch, "No watch", "no watch button")
+
 // Microphone
 equal(FirstRun.microphoneAnswer(true), .authorized, "granted")
 equal(FirstRun.microphoneAnswer(false), .denied, "refused")
