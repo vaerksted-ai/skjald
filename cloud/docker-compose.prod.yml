@@ -132,7 +132,7 @@ services:
 
       # --- Apple StoreKit 2 ---
       APPLE_ROOT_CERTS_DIR: /certs/apple
-      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-skjald.vaerksted.ai}
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-skjald.vaerksted.ai.native}
       # JSON {"<product id in App Store Connect>":"starter|plus|pro"}: which tier each product buys.
       APPLE_PRODUCT_TIERS: ${APPLE_PRODUCT_TIERS:-}
       # Numeric app id (App Store Connect -> App Information -> Apple ID). Required for PRODUCTION
