@@ -14,12 +14,14 @@
 		<string>audio</string>
 		<!-- System workstream: the background refresh of the meeting reminders (BGAppRefreshTask). -->
 		<string>fetch</string>
+		<!-- Push: a finished Skjald Cloud job arrives as an APNs alert with content-available. -->
+		<string>remote-notification</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>skjald.vaerksted.ai.native.refresh</string>
+		<string>skjald.vaerksted.ai.refresh</string>
 		<!-- Cloud: the poll for a finished job when no push arrives (CloudBackgroundPoll). -->
-		<string>skjald.vaerksted.ai.native.cloudpoll</string>
+		<string>skjald.vaerksted.ai.cloudpoll</string>
 	</array>
     <!--
       Merged with the keys the build generates (GENERATE_INFOPLIST_FILE). Owned by the import

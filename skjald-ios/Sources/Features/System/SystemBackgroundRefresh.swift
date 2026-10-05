@@ -10,9 +10,9 @@ import Foundation
 /// only the lead time the foreground refresh last saw (kept in UserDefaults).
 ///
 /// Unverified on a device. To trigger a run, pause in Xcode's debugger and run:
-///   e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.native.refresh"]
+///   e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"skjald.vaerksted.ai.refresh"]
 enum SystemBackgroundRefresh {
-    static let identifier = "skjald.vaerksted.ai.native.refresh"
+    static let identifier = "skjald.vaerksted.ai.refresh"
     static let leadKey = "skjald.reminders.lead"
     static let lastRunKey = "skjald.reminders.lastRefresh"
     /// Ask for a run at least this far ahead; iOS treats it as a floor, not a time.

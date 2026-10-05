@@ -15,7 +15,7 @@ import UIKit
 /// cancel background transfers (documented behaviour): the entry then ends as a retryable failure.
 final class NativeCloudUploader: NSObject, CloudUploader, URLSessionDataDelegate, @unchecked Sendable {
     static let shared = NativeCloudUploader()
-    static let sessionIdentifier = "skjald.vaerksted.ai.native.cloud-upload"
+    static let sessionIdentifier = "skjald.vaerksted.ai.cloud-upload"
 
     private let lock = NSLock()
     private var entries: [String: CloudUploadEntry] = [:]

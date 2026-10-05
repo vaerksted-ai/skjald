@@ -32,7 +32,7 @@ struct SkjaldLiveActivityBundle: WidgetBundle {
 @available(iOS 18.0, *)
 struct SkjaldRecordControl: ControlWidget {
   var body: some ControlWidgetConfiguration {
-    StaticControlConfiguration(kind: "skjald.vaerksted.ai.native.record") {
+    StaticControlConfiguration(kind: "skjald.vaerksted.ai.record") {
       ControlWidgetButton(action: StartRecordingControlIntent()) {
         Label("Record", systemImage: "waveform")
       }

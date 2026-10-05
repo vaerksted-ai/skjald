@@ -3,7 +3,7 @@ import SwiftUI
 /// Debug-only launch options, so any screen can be reached (and screenshotted in the Simulator) without
 /// tapping through the app. Release builds contain none of this.
 ///
-///     xcrun simctl launch <device> skjald.vaerksted.ai.native -skjaldSeed -skjaldRoute session:demo-1
+///     xcrun simctl launch <device> skjald.vaerksted.ai -skjaldSeed -skjaldRoute session:demo-1
 ///
 /// - `-skjaldSeed`            load the sample sessions (the same ones as the wordmark long-press menu)
 /// - `-skjaldRoute <route>`   push a screen after launch:

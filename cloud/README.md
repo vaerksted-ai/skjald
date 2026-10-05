@@ -108,7 +108,7 @@ A person signs in with Apple or with an emailed code and gets an opaque 32-byte 
 
 | Env | Default | |
 |---|---|---|
-| `APPLE_BUNDLE_ID` | `skjald.vaerksted.ai` | the `aud` an Apple identity token must carry (native app: the bundle id) |
+| `APPLE_BUNDLE_ID` | `skjald.vaerksted.ai` | the `aud` an Apple identity token must carry: the app's bundle id |
 | `RESEND_API_KEY` | unset | Resend API key. Unset: no mail is sent (with `DEV_LOGIN=1` the code is printed to the log instead) |
 | `MAIL_FROM` | `Skjald <login@example.com>` | sender; its domain must be verified in Resend |
 | `DEV_LOGIN` | `0` | `1` enables `POST /v1/auth/dev`; ignored (404) when `NODE_ENV=production` |
@@ -131,7 +131,7 @@ curl -s localhost:8787/v1/jobs/00000000-0000-4000-8000-000000000000 -H "Authoriz
 Without `DEV_LOGIN`, the email flow works locally too: `DEV_LOGIN=1` with no `RESEND_API_KEY` prints the code to the service log (`dev_login_code`).
 
 **Production set-up the owner must do.**
-1. Apple Developer: the App ID `skjald.vaerksted.ai` needs the **Sign in with Apple** capability (Identifiers > App IDs), and the iOS entitlement `com.apple.developer.applesignin` in the app. A native app needs no Services ID or key; the identity token's `aud` is the bundle id. (A Services ID plus a client secret is needed only for sign-in on the web or for revoking tokens on account deletion.)
+1. Apple Developer: the App ID `skjald.vaerksted.ai` needs the **Sign in with Apple** and **Push Notifications** capabilities (Identifiers > App IDs), and the iOS entitlement `com.apple.developer.applesignin` in the app. A native app needs no Services ID or key; the identity token's `aud` is the bundle id. (A Services ID plus a client secret is needed only for sign-in on the web or for revoking tokens on account deletion.)
 2. Resend: create an account, add and verify the sending domain (the DNS records Resend shows: SPF, DKIM, optionally DMARC), create an API key with sending access, set `RESEND_API_KEY` and `MAIL_FROM` (an address on that domain).
 3. Set `NODE_ENV=production`, leave `DEV_LOGIN` unset, set `IP_HASH_SALT` to a random value, `TRUST_PROXY=true` behind the proxy.
 

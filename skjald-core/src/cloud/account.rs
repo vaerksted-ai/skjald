@@ -299,6 +299,15 @@ async fn register_push_token(pool: &SqlitePool) {
     }
 }
 
+/// For a token iOS hands over after the person already signed in (it arrives asynchronously, often
+/// a moment after launch, and `finish_sign_in` only sends the token it has by then). Registers it
+/// when there is an account session; a pasted beta key has no account to bind a device to.
+pub async fn register_push_token_now(pool: &SqlitePool) {
+    if token_kind(pool).await.as_deref() == Some(KIND_SESSION) {
+        register_push_token(pool).await;
+    }
+}
+
 async fn finish_sign_in(pool: &SqlitePool, res: Response, refused: &str) -> Result<CloudStatus, CloudError> {
     if !res.status().is_success() {
         return Err(sign_in_failure(res, refused).await);

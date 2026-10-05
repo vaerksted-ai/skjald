@@ -19,8 +19,8 @@ import UserNotifications
 /// base URL, the client header, the pending job ids and the already-notified ids are not secret and
 /// live in UserDefaults.
 enum CloudBackgroundPoll {
-    static let taskIdentifier = "skjald.vaerksted.ai.native.cloudpoll"  // also in Resources/Info.plist BGTaskSchedulerPermittedIdentifiers
-    private static let service = "skjald.vaerksted.ai.native.cloud"
+    static let taskIdentifier = "skjald.vaerksted.ai.cloudpoll"  // also in Resources/Info.plist BGTaskSchedulerPermittedIdentifiers
+    private static let service = "skjald.vaerksted.ai.cloud"
     private static let account = "session-token"
     private static let baseKey = "skjald.native.cloud.poll.baseUrl"
     private static let clientKey = "skjald.native.cloud.poll.client"

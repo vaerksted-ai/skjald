@@ -115,7 +115,7 @@ A missing required one fails the deploy with a message naming it.
 | `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
 | `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business"}`: product 3002 is Personal Cloud, 3003 is Business. A product not listed is refused. |
-| `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | |
+| `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | the app's bundle id: the `aud` of its Apple identity token |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
 | `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |
 | `APPLE_ROOT_CERTS_HOST_DIR` | no | no | `/opt/skjald/apple-roots` | Host directory bind-mounted read-only at `/certs/apple`. |
@@ -298,7 +298,7 @@ Push (a notification when a meeting is ready) needs the paid Apple Developer Pro
 - [ ] Apple Developer > Certificates, Identifiers & Profiles > Keys: create a key with **Apple Push Notifications service (APNs)** enabled; download the `.p8` once (Apple shows it only once). Note its **Key ID**.
 - [ ] Note the **Team ID** (Membership details).
 - [ ] The App ID `skjald.vaerksted.ai` has the **Push Notifications** capability (and the app target has it in Signing & Capabilities, adding `aps-environment` to the entitlements). A free Personal Team cannot do this.
-- [ ] Set in Coolify (secrets): `APNS_KEY_P8` (the PEM text, or a path to a mounted file), `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPIC` stays `skjald.vaerksted.ai` unless the bundle id changes. Unset `APNS_KEY_P8`: push is off and the log says `push_disabled` once.
+- [ ] Set in Coolify (secrets): `APNS_KEY_P8` (the PEM text, or a path to a mounted file), `APNS_KEY_ID`, `APNS_TEAM_ID`; `APNS_TOPIC` stays `skjald.vaerksted.ai` (the app's bundle id) unless the bundle id changes. Unset `APNS_KEY_P8`: push is off and the log says `push_disabled` once.
 - [ ] Sandbox vs production: a device token only works against its own APNs environment. Debug and Xcode-installed builds get **development** (sandbox) tokens; TestFlight and App Store builds get **production** tokens. The app sends `environment` with the token and the service picks `api.sandbox.push.apple.com` or `api.push.apple.com` from it. A token sent to the wrong one comes back `BadDeviceToken` and is deleted.
 - [ ] Smoke test: sign in on a device, let the app register its token, finish a cloud job with the app in the background, see the notification; check `skjald_push_total{result="sent"}` and no `push_failed` lines.
 - [ ] Notifications never contain transcript, title or outcome text (only "Your meeting is ready" and a job id); the app fetches the rest itself.

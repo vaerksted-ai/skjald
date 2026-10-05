@@ -33,17 +33,21 @@ targets:
       # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
       # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
       - path: Shared
-    # Sign in with Apple (Settings > Skjald Cloud). Needs the capability on the App ID and a paid team: a
-    # free Personal Team cannot provision it, so build with CODE_SIGN_ENTITLEMENTS= (empty) there and the
-    # button reports that Apple sign-in is unavailable.
+    # Sign in with Apple (Settings > Skjald Cloud) and push ("Your meeting is ready"). Both need the
+    # capability on the App ID and a paid team: a free Personal Team cannot provision them, so build with
+    # CODE_SIGN_ENTITLEMENTS= (empty) there; the Apple button reports it is unavailable and the
+    # background poll announces finished jobs instead of a push. `aps-environment` is `development` for
+    # Xcode and devicectl builds; Xcode swaps in `production` when exporting for TestFlight or the App Store.
     entitlements:
       path: Resources/Skjald.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
+        aps-environment: development
     settings:
       base:
-        # Not the Tauri app's id (skjald.vaerksted.ai), so both can be installed side by side.
-        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native
+        # The id of the existing App Store Connect record (and its subscriptions, Live Activity and Watch App IDs).
+        # It replaces the retired Tauri iOS app; the two cannot be installed side by side.
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai
         PRODUCT_NAME: Skjald Native
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
@@ -55,6 +59,9 @@ targets:
         # UIBackgroundModes: audio, which keeps a take alive with the screen locked (recording).
         INFOPLIST_FILE: Resources/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        # Only standard encryption (HTTPS, the OS's own): the same answer as the Tauri app's Info.plist, so a
+        # TestFlight upload does not stop on the export-compliance question.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         # Recording (recording workstream). Same wording as the Tauri app's Info.plist; the `audio`
@@ -66,7 +73,7 @@ targets:
         # Permission strings first run asks with (onboarding): same wording as frontend/src-tauri/Info.plist.
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
         INFOPLIST_KEY_NSCalendarsUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "0.5.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
@@ -151,13 +158,13 @@ targets:
       - path: Shared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.LiveActivity
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.LiveActivity
         PRODUCT_NAME: SkjaldLiveActivity
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: SkjaldLiveActivity/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Skjald
         # Must equal the app's, or the App Store rejects the upload (ITMS-90473).
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "0.5.0"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES

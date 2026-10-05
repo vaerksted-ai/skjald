@@ -14,6 +14,8 @@ struct SkjaldApp: App {
         SystemBackgroundRefresh.register()
         // The background upload to Skjald Cloud and the poll for a finished job.
         CloudUploadWiring.install()
+        // The APNs token for "Your meeting is ready" pushes, given to the core at sign-in.
+        PushRegistration.install()
         // StoreKit's transaction updates, from launch, so a purchase finished outside the app is not missed.
         Task { @MainActor in PlanModel.shared.start() }
     }
@@ -24,6 +26,7 @@ struct SkjaldApp: App {
                 .debugLaunch()
                 .opensSentFiles()
                 .watchHost()
+                .pushTokenHost()
                 .systemIntegration()
                 .lifecycleDuties()
                 .environmentObject(store)
