@@ -9,6 +9,7 @@ import { useIosHome } from '@/components/ios/home/IosHomeContext';
 import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
 import { useConfig } from '@/contexts/ConfigContext';
 import { confirmAction } from '@/lib/confirmAction';
+import { engineForLanguage } from '@/lib/reprocessEngine';
 import { processingService, watchTranscribeRest } from '@/services/processingService';
 import { Destination, SessionView, sessionService } from '@/services/sessionService';
 import type { AskCitationTarget } from './AskBar';
@@ -64,7 +65,20 @@ export function useSessionScreen({
   /** Transcribing the recording again, before the outcome is written again. */
   const [reprocessing, setReprocessing] = useState<string | null>(null);
   const [reprocessOpen, setReprocessOpen] = useState(false);
+  /** Whether hviske's files are on this device; asked each time the sheet opens, since it can be added in Settings meanwhile. */
+  const [hviskeInstalled, setHviskeInstalled] = useState(false);
   const { selectedLanguage, transcriptModelConfig } = useConfig();
+
+  useEffect(() => {
+    if (!reprocessOpen) return;
+    let cancelled = false;
+    invoke<{ installed: boolean }>('hviske_status')
+      .then((s) => !cancelled && setHviskeInstalled(!!s.installed))
+      .catch(() => !cancelled && setHviskeInstalled(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [reprocessOpen]);
 
   const load = useCallback(async () => {
     try {
@@ -121,7 +135,9 @@ export function useSessionScreen({
   const startReprocess = async (chosen: string) => {
     setReprocessOpen(false);
     if (!session?.audioPath || !session.folderPath || reprocessing) return;
-    const language = transcriptModelConfig.provider === 'parakeet' || transcriptModelConfig.provider === 'hviske' || chosen === 'auto' ? null : chosen;
+    // The language picks the engine: Danish goes to hviske when it is installed, whatever the
+    // Settings engine is, so one badly transcribed meeting is repaired without changing Settings.
+    const engine = engineForLanguage(chosen, transcriptModelConfig.provider, hviskeInstalled);
     const toastId = `reprocess-${meetingId}`;
     const show = (text: string) => {
       setReprocessing(text);
@@ -144,7 +160,7 @@ export function useSessionScreen({
       },
     });
     try {
-      await processingService.retranscribe(meetingId, session.folderPath, language, transcriptModelConfig.provider ?? null);
+      await processingService.retranscribe(meetingId, session.folderPath, engine.language, engine.provider);
     } catch (e) {
       stop();
       setReprocessing(null);
@@ -318,7 +334,8 @@ export function useSessionScreen({
     setReprocessOpen,
     startReprocess,
     reprocessLanguage: selectedLanguage,
-    canChooseReprocessLanguage: transcriptModelConfig.provider !== 'parakeet' && transcriptModelConfig.provider !== 'hviske',
+    /** The engine "Transcribe again" would use for a language, for the sheet to show. */
+    reprocessEngineFor: (language: string) => engineForLanguage(language, transcriptModelConfig.provider, hviskeInstalled),
     jumpTo,
     openCitation,
     pickTag,

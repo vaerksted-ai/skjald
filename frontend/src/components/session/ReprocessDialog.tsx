@@ -3,30 +3,32 @@
 import React, { useEffect, useId, useState } from 'react';
 import { WHISPER_LANGUAGES } from '@/components/LanguageSelection';
 import { cn } from '@/lib/utils';
+import type { ReprocessEngine } from '@/lib/reprocessEngine';
 import { IosSheet } from '../ios/IosSheet';
 import { usePresentation } from '../ios/presentation';
 
 /**
- * "Transcribe and write up again": which language to listen for, then go. The choice is for this
- * run only; it does not change the language the person records in. Parakeet picks the language
- * itself, so it gets no choice.
+ * "Transcribe and write up again": which language was spoken, then go. The language also picks the
+ * engine (Danish goes to hviske when it is installed), and the sheet says which one will run. The
+ * choice is for this run only; it does not change the language the person records in.
  */
 export function ReprocessDialog({
   open,
   initialLanguage,
-  canChooseLanguage,
+  engineFor,
   onCancel,
   onStart,
 }: {
   open: boolean;
   initialLanguage: string;
-  canChooseLanguage: boolean;
+  engineFor: (language: string) => ReprocessEngine;
   onCancel: () => void;
   onStart: (language: string) => void;
 }) {
   const onSheet = usePresentation() === 'sheet';
   const [language, setLanguage] = useState(initialLanguage);
   const selectId = useId();
+  const engine = engineFor(language);
   useEffect(() => {
     if (open) setLanguage(initialLanguage);
   }, [open, initialLanguage]);
@@ -38,25 +40,25 @@ export function ReprocessDialog({
         The recording is transcribed from the start and the write-up is written again. The new transcript replaces the
         old one, so corrections and speaker names are lost.
       </p>
-      {canChooseLanguage && (
-        <>
-          <label htmlFor={selectId} className="block pb-2 pt-[18px] font-mono text-eyebrow uppercase text-ink-muted">
-            Language spoken
-          </label>
-          <select
-            id={selectId}
-            value={language}
-            onChange={(e) => setLanguage(e.target.value)}
-            className="min-h-11 w-full rounded-[14px] border-[0.5px] border-fg/20 bg-transparent px-3 text-[14.5px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {WHISPER_LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code} style={{ color: '#000' }}>
-                {l.name}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
+      <label htmlFor={selectId} className="block pb-2 pt-[18px] font-mono text-eyebrow uppercase text-ink-muted">
+        Language spoken
+      </label>
+      <select
+        id={selectId}
+        value={language}
+        onChange={(e) => setLanguage(e.target.value)}
+        className="min-h-11 w-full rounded-[14px] border-[0.5px] border-fg/20 bg-transparent px-3 text-[14.5px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {WHISPER_LANGUAGES.map((l) => (
+          <option key={l.code} value={l.code} style={{ color: '#000' }}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+      <p className="mt-2 text-[13px] leading-[1.5] text-lede" aria-live="polite">
+        Transcribed with {engine.label}.
+        {engine.note ? <span className="block text-pink">{engine.note}</span> : null}
+      </p>
       <div className={cn('mt-[18px] flex gap-2.5', !onSheet && 'justify-end')}>
         <button
           type="button"
