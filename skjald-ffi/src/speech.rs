@@ -75,7 +75,9 @@ mod enabled {
         }
     }
 
-    pub async fn enable(core: &SkjaldCore, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+    /// `take_over`: also register Whisper as the live transcriber and the importer's engine. False leaves those to
+    /// whichever engine holds them (Parakeet or hviske) and only registers what only Whisper serves.
+    pub async fn enable(core: &SkjaldCore, model: Option<String>, take_over: bool) -> Result<SpeechEngineStatus, SkjaldError> {
         // The model named in settings, when Whisper is the chosen engine.
         let chosen = match model {
             Some(m) => Some(m),
@@ -103,8 +105,11 @@ mod enabled {
                 }
             }
         };
-        core.recording().set_transcriber(Some(service.clone() as Arc<dyn Transcriber>));
-        skjald_core::importing::set_engine(Some(service.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
+        if take_over {
+            core.recording().set_transcriber(Some(service.clone() as Arc<dyn Transcriber>));
+            skjald_core::importing::set_engine(Some(service.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
+        }
+        // "Transcribe the rest" and "transcribe again" are Whisper's whichever engine does the live transcript.
         crate::outcome::set_rest_transcriber(Some(Arc::new(WhisperRest(service))));
         Ok(status(core))
     }
@@ -132,7 +137,8 @@ mod enabled {
         let service = match current() {
             Some(s) => s,
             None => {
-                enable(core, None).await?;
+                // Loading Whisper's model is not a switch of engine: leave the live transcript to Parakeet or hviske.
+                enable(core, None, !crate::engines::register_loaded_onnx_engine(core)).await?;
                 current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?
             }
         };
@@ -224,7 +230,7 @@ mod enabled {
         }
     }
 
-    pub async fn enable(_: &SkjaldCore, _: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+    pub async fn enable(_: &SkjaldCore, _: Option<String>, _: bool) -> Result<SpeechEngineStatus, SkjaldError> {
         Err(SkjaldError::from_display(ABSENT))
     }
 
@@ -249,14 +255,26 @@ mod enabled {
     }
 }
 
+/// Switches to Whisper for good (`engines_choose`): takes over live and import transcription whatever is loaded.
+pub(crate) async fn enable_whisper(core: &SkjaldCore, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
+    enabled::enable(core, model, true).await
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
     /// Registers Whisper as the live transcriber of every take, the importer's engine and the
     /// "transcribe the rest" seam. Cheap: the model is loaded on first use (or `speech_engine_preload`).
     /// `model` names a catalog model ("small-q5_1"); `None` uses the one chosen in settings, else the
     /// best one on the device. Call once after opening the core.
+    ///
+    /// When Parakeet or hviske is loaded it keeps the live transcript and the importer: calling this (the app does,
+    /// at launch, at every recording and before "transcribe the rest") must not hand them back to Whisper. Whisper
+    /// still gets its "transcribe the rest" seam. `engines_choose("localWhisper", ...)` is what switches back.
     pub async fn speech_engine_enable(&self, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
-        enabled::enable(self, model).await
+        // The recording engine is per core: put the loaded Parakeet or hviske on this one too, so the core that
+        // records has it whichever core the engine was chosen through.
+        let take_over = !crate::engines::register_loaded_onnx_engine(self);
+        enabled::enable(self, model, take_over).await
     }
 
     /// Unregisters it and frees the model.
@@ -265,9 +283,12 @@ impl SkjaldCore {
     }
 
     /// Frees the speech model's memory (true when it was loaded); it loads again on next use. Call it
-    /// before running the on-device outcome model.
+    /// before running the on-device outcome model. Covers Whisper and the Danish hviske model: a phone cannot hold the
+    /// outcome model next to either (on an iPhone 13 the app was killed for passing 2 GB).
     pub fn speech_engine_release(&self) -> bool {
-        enabled::release()
+        let whisper = enabled::release();
+        let onnx = crate::engines::release_loaded_onnx_models();
+        whisper || onnx
     }
 
     pub fn speech_engine_status(&self) -> SpeechEngineStatus {

@@ -1,0 +1,249 @@
+//! Danish speech recognition with syv.ai's hviske-v5-tiny, on ONNX Runtime.
+//!
+//! hviske is a Cohere-Transcribe fine-tune (Conformer encoder, 4-layer transformer decoder) that
+//! whisper.cpp cannot run. Its authors publish an ONNX export (an fp32 encoder that also produces the
+//! cross-attention K/V, and an int8 decoder step with an explicit KV cache), so it runs on the same
+//! `ort` the Parakeet engine uses. The inference is in [`model`]; [`HviskeEngine`] wraps a loaded model
+//! and implements both seams the core defines for an engine, like [`crate::engines::parakeet`]:
+//! [`crate::recording::Transcriber`] (live, one utterance at a time) and
+//! [`crate::importing::ImportEngine`] (a whole file, cut into utterances).
+//!
+//! **Licence.** The weights are CC BY-NC 4.0 and the repository is gated on Hugging Face. There is no
+//! download, nothing is bundled and no shipped build offers it: the files have to be on the device
+//! already (copied there for development). Do not add a download or surface the option in a release
+//! without syv.ai's permission.
+//!
+//! The file layout ([`REQUIRED_FILES`], [`missing_files`], [`status`]) is always built, so a host can
+//! say whether the model is on the device in a build without ONNX Runtime; the engine is behind the
+//! `hviske` cargo feature.
+
+use std::path::{Path, PathBuf};
+
+#[cfg(feature = "hviske")]
+mod model;
+
+#[cfg(feature = "hviske")]
+pub use engine::HviskeEngine;
+
+/// The folder name under `<models dir>/hviske/` and the id stored in the transcript settings.
+pub const DEFAULT_HVISKE_MODEL: &str = "hviske-v5-tiny";
+
+/// The provider name stored in `transcript_settings` for this engine.
+pub const PROVIDER_HVISKE: &str = "hviske";
+
+/// Files that must be present in the model folder.
+pub const REQUIRED_FILES: &[&str] = &[
+    "encoder.onnx",
+    "encoder.onnx.data",
+    "decoder.int8.onnx",
+    "mel_filters.npy",
+    "tokenizer.json",
+    "config.json",
+    "generation_config.json",
+];
+
+/// `<models dir>/hviske/<model>`.
+pub fn model_dir(models_dir: &Path, model: &str) -> PathBuf {
+    models_dir.join("hviske").join(model)
+}
+
+/// The required files missing from `dir` (empty when the model is complete).
+pub fn missing_files(dir: &Path) -> Vec<&'static str> {
+    REQUIRED_FILES.iter().copied().filter(|f| !dir.join(f).is_file()).collect()
+}
+
+/// Whether the model is on the device, and what is missing when it is not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HviskeStatus {
+    pub installed: bool,
+    pub missing: Vec<String>,
+}
+
+pub fn status(models_dir: &Path, model: &str) -> HviskeStatus {
+    let missing: Vec<String> = missing_files(&model_dir(models_dir, model)).iter().map(|f| f.to_string()).collect();
+    HviskeStatus { installed: missing.is_empty(), missing }
+}
+
+#[cfg(feature = "hviske")]
+mod engine {
+    use super::model::{HviskeModel, SAMPLE_RATE};
+    use super::{model_dir, status};
+    use crate::importing::{ImportEngine, ProgressFn, TranscribeOutput, TranscribeRequest, TranscribedLine as ImportLine};
+    use crate::recording::segmenter::Segmenter;
+    use crate::recording::{TranscribedLine as LiveLine, Transcriber};
+    use anyhow::{anyhow, Result};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    /// The model only speaks Danish; a language hint cannot change that.
+    const LANGUAGE: &str = "da";
+
+    /// How much of an imported file is handed to the segmenter at a time.
+    const FEED_SECONDS: usize = 30;
+
+    /// A hviske model. Inference is serialised by a lock (one session per model). The model can be freed
+    /// ([`HviskeEngine::unload`]) and is loaded again from its folder on the next use: it takes well over a gigabyte
+    /// on a phone, which the on-device outcome model needs.
+    pub struct HviskeEngine {
+        name: String,
+        dir: PathBuf,
+        model: Mutex<Option<HviskeModel>>,
+    }
+
+    impl HviskeEngine {
+        /// Loads `<models_dir>/hviske/<name>`. Blocking (a few seconds).
+        pub fn load(models_dir: &Path, name: &str) -> Result<Arc<Self>> {
+            let state = status(models_dir, name);
+            if !state.installed {
+                return Err(anyhow!("The hviske model {name} is not on this device (missing: {})", state.missing.join(", ")));
+            }
+            crate::engines::ensure_onnx_runtime_available()?;
+            let dir = model_dir(models_dir, name);
+            let model = Self::load_model(&dir, name)?;
+            Ok(Arc::new(HviskeEngine { name: name.to_string(), dir, model: Mutex::new(Some(model)) }))
+        }
+
+        fn load_model(dir: &Path, name: &str) -> Result<HviskeModel> {
+            let started = std::time::Instant::now();
+            let model = HviskeModel::load(dir).map_err(|e| anyhow!("Failed to load hviske model {name}: {e:#}"))?;
+            log::info!("hviske: loaded {name} in {:.1}s", started.elapsed().as_secs_f32());
+            Ok(model)
+        }
+
+        pub fn model_name(&self) -> &str {
+            &self.name
+        }
+
+        /// Whether the model is in memory.
+        pub fn is_loaded(&self) -> bool {
+            self.model.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        }
+
+        /// Frees the model's memory (true when it was loaded). The engine stays usable: the next transcription loads the
+        /// model again.
+        pub fn unload(&self) -> bool {
+            let freed = self.model.lock().unwrap_or_else(|e| e.into_inner()).take().is_some();
+            if freed {
+                log::info!("hviske: freed {}", self.name);
+            }
+            freed
+        }
+
+        /// Transcribes 16 kHz mono samples. `None` when the audio held no words.
+        pub fn transcribe_samples(&self, samples: &[f32]) -> Result<Option<String>> {
+            let started = std::time::Instant::now();
+            let text = {
+                let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.is_none() {
+                    *guard = Some(Self::load_model(&self.dir, &self.name)?);
+                }
+                let model = guard.as_mut().expect("loaded just above");
+                model.transcribe(samples, LANGUAGE).map_err(|e| anyhow!("hviske transcription failed: {e:#}"))?
+            };
+            log::info!("hviske: {:.1}s of audio in {:.2}s", samples.len() as f32 / SAMPLE_RATE as f32, started.elapsed().as_secs_f32());
+            let text = text.trim().to_string();
+            Ok((!text.is_empty()).then_some(text))
+        }
+    }
+
+    impl Transcriber for HviskeEngine {
+        fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<LiveLine>, String> {
+            if let Some(lang) = language.filter(|l| !matches!(*l, "auto" | "da")) {
+                log::warn!("hviske only transcribes Danish; ignoring the language '{lang}'");
+            }
+            match self.transcribe_samples(samples).map_err(|e| e.to_string())? {
+                None => Ok(Vec::new()),
+                // The model gives no per-token scores, so there is no confidence to report.
+                Some(text) => Ok(vec![LiveLine {
+                    text,
+                    confidence: None,
+                    uncertain_word: None,
+                    uncertain_start: None,
+                    uncertain_end: None,
+                    language: Some(LANGUAGE.to_string()),
+                }]),
+            }
+        }
+    }
+
+    impl ImportEngine for HviskeEngine {
+        fn transcribe(&self, audio: &Path, _request: &TranscribeRequest, progress: ProgressFn<'_>) -> Result<TranscribeOutput> {
+            if !progress("decoding", 15, "Decoding audio...") {
+                return Err(anyhow!("Import cancelled"));
+            }
+            let samples = crate::engines::audio16k::decode_16k_mono(audio)?;
+            let duration_seconds = samples.len() as f64 / SAMPLE_RATE as f64;
+
+            if !progress("vad", 30, "Finding speech...") {
+                return Err(anyhow!("Import cancelled"));
+            }
+            let mut segmenter = Segmenter::new();
+            let mut utterances = Vec::new();
+            for block in samples.chunks(FEED_SECONDS * SAMPLE_RATE) {
+                utterances.extend(segmenter.feed(block));
+            }
+            utterances.extend(segmenter.finish());
+
+            let mut lines: Vec<ImportLine> = Vec::new();
+            let total = utterances.len().max(1);
+            for (i, u) in utterances.iter().enumerate() {
+                let pct = 35 + (45 * i / total) as u32;
+                if !progress("transcribing", pct, &format!("Transcribing {} of {}...", i + 1, total)) {
+                    return Err(anyhow!("Import cancelled"));
+                }
+                // One bad utterance does not lose the whole file.
+                match self.transcribe_samples(&u.samples) {
+                    Ok(Some(text)) => lines.push(ImportLine {
+                        text,
+                        start_ms: u.start * 1000.0,
+                        end_ms: (u.start + u.duration()) * 1000.0,
+                        confidence: None,
+                        uncertain_word: None,
+                        uncertain_start: None,
+                        uncertain_end: None,
+                    }),
+                    Ok(None) => {}
+                    Err(e) => log::warn!("Skipping an utterance hviske could not transcribe: {e}"),
+                }
+            }
+
+            let warning = lines
+                .is_empty()
+                .then(|| ("No speech detected in audio file".to_string(), "The file was read, but no words were found in it.".to_string()));
+            Ok(TranscribeOutput { lines, duration_seconds, warning })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_folder_lists_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = status(dir.path(), DEFAULT_HVISKE_MODEL);
+        assert!(!state.installed);
+        assert_eq!(state.missing.len(), REQUIRED_FILES.len());
+    }
+
+    #[test]
+    fn a_complete_folder_is_installed_and_a_partial_one_names_what_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = model_dir(dir.path(), DEFAULT_HVISKE_MODEL);
+        std::fs::create_dir_all(&folder).unwrap();
+        for f in REQUIRED_FILES.iter().filter(|f| **f != "tokenizer.json") {
+            std::fs::write(folder.join(f), b"x").unwrap();
+        }
+        let partial = status(dir.path(), DEFAULT_HVISKE_MODEL);
+        assert!(!partial.installed);
+        assert_eq!(partial.missing, vec!["tokenizer.json".to_string()]);
+        std::fs::write(folder.join("tokenizer.json"), b"{}").unwrap();
+        assert!(status(dir.path(), DEFAULT_HVISKE_MODEL).installed);
+    }
+
+    #[test]
+    fn the_folder_is_under_hviske_in_the_models_directory() {
+        assert_eq!(model_dir(Path::new("/m"), "x"), PathBuf::from("/m/hviske/x"));
+    }
+}

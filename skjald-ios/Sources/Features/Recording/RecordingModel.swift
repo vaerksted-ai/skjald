@@ -100,6 +100,9 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var interruptedAt: Double?
     @Published private(set) var lowBattery: Double?
     @Published private(set) var meetingLanguage: MeetingLanguage = .auto
+    /// Danish speech recognition (hviske) is the engine: it reads Danish only, so the meeting is Danish and the language
+    /// menu offers nothing else.
+    @Published private(set) var danishOnly = false
     @Published private(set) var playbackNotice: String?
     @Published private(set) var freeBytes: UInt64?
     @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
@@ -197,8 +200,19 @@ final class RecordingModel: ObservableObject {
         do {
             let core = try await RecordingCore.shared.core()
             self.core = core
-            // Live transcription: Whisper inside the core, model loaded while consent is sorted out.
-            if await SpeechEngine.attach(to: core)?.modelPresent == true { SpeechEngine.preload(core: core) }
+            // Live transcription: the engine chosen in Settings. Whisper (the default) is registered here and its model
+            // loaded while consent is sorted out; Parakeet and hviske are already loaded and keep the take (the core does
+            // not hand it back to Whisper), and loading Whisper's model as well would only cost memory.
+            let attached = await SpeechEngine.attach(to: core)
+            let engines = core.enginesStatus()
+            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
+            if !onnxEngine, attached?.modelPresent == true { SpeechEngine.preload(core: core) }
+            // hviske reads Danish only: the meeting is Danish, not "auto-detect".
+            danishOnly = engines.hviskeLoaded != nil
+            if danishOnly {
+                meetingLanguage = MeetingLanguage.startsAs(danishOnly: true)
+                try? core.recordingSetLanguage(language: meetingLanguage.rawValue)
+            }
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
@@ -255,6 +269,7 @@ final class RecordingModel: ObservableObject {
         interruptedAt = nil
         lowBattery = nil
         meetingLanguage = .auto
+        danishOnly = false
         playbackNotice = nil
         freeBytes = nil
         dismissedNotices = []

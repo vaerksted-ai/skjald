@@ -267,6 +267,22 @@ Tauri app still uses Silero and Parakeet). Metal is only requested on Apple sili
 the Simulator and Intel Macs run on the CPU. Test with `scripts/test-swift-speech.sh [model]` (makes a clip with `say`)
 and `cargo test -p skjald-core --features whisper,metal,coreml --test whisper_real -- --ignored --nocapture`.
 
+**Native SwiftUI app: hviske (Danish speech-to-text; `skjald-core/src/engines/hviske`, `skjald-ffi/src/engines.rs`).** The
+engine of the Tauri app's `hviske_engine`, ported into the core behind the cargo feature `hviske` (ONNX Runtime and
+`realfft`; on by default in `skjald-ffi`, like Parakeet). `HviskeEngine` is a `Transcriber` and an `ImportEngine`; the
+file layout (`status`, `missing_files`) is always built. **The weights are CC BY-NC 4.0 and gated: there is no download and
+nothing is bundled.** Settings > Language shows a Danish switch only when the model folder is already on the device
+(`engines_hviske_status`), so a release build never offers it. `engines_choose(provider, model)` applies and then saves a
+choice of `localWhisper`, `parakeet` or `hviske` (a model that fails to load saves nothing and the old engine keeps
+running), drops the other ONNX model from memory, and `engines_leave_hviske` goes back to the engine chosen before it
+(remembered in `app_settings`, else Parakeet's default). `engines_apply_saved_choice` (called at launch) loads a saved
+hviske. **`speech_engine_enable` (Whisper) no longer takes over live and import transcription while Parakeet or hviske is loaded** (`register_loaded_onnx_engine`: it puts the loaded engine on that core's recording engine, which is per core, and still registers Whisper's "transcribe the rest"): the app calls it at launch, at every recording start and before "transcribe the rest", and it used to hand the take back to Whisper each time. `engines_choose("localWhisper", ...)` is what switches back. **Memory:** hviske takes well over 1 GB resident on a phone (an iPhone 13 was killed for passing 2 GB, jetsam reason `per-process-limit`, when the 1 GB outcome model loaded next to it), so `speech_engine_release` (which the app calls before every write-up and Ask) also frees hviske's model; the engine stays registered and reloads on the next transcription (a few seconds). Parakeet has no unload yet. With hviske loaded the recording screen starts the meeting as Dansk and offers no other language. The processing record names it "hviske (Danish)" and counts it as on-device. The model has no per-token scores, so lines carry
+no confidence. **Not ported**: the Tauri crate still has its own copy (`hviske_engine`; it does not re-export the core's);
+re-transcribe and "transcribe the rest" use the Whisper registration. **Verified**: unit tests, the FFI harness without weights
+(`scripts/test-swift-hviske.sh`), the Swift app typechecks. **Not verified**: a transcription - no weights were available
+here. Run it with `scripts/test-swift-hviske.sh <model folder> <audio file>` or `SKJALD_HVISKE_MODEL_DIR=... SKJALD_HVISKE_WAV=...
+cargo test -p skjald-core --features hviske -- --ignored --nocapture`.
+
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
 unchanged**. The switch is one boolean, `useIsIOSPhone()` in
@@ -509,7 +525,7 @@ extending it:
   signed transaction are plain arguments (`cloud_sign_in_apple`, `cloud_register_entitlement`). The core's own flows
   route to the cloud when it is chosen and connected: `outcome::write_outcome`, `importing`, `recording::session`
   (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. **Not ported to the core:**
-  cloud "transcribe again" (retranscribe), the Hviske engine, and the "stop in the background" deferral of recording.
+  cloud "transcribe again" (retranscribe) and the "stop in the background" deferral of recording.
 - **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`, `cloud_account.rs`,
   `cloud_run.rs`, `cloud_outcomes.rs`, `record_flow/cloud_process.rs`, `audio/cloud_speakers.rs`,
   `cloud_upload_ios.rs`, `cloud_apple_ios.rs`, `cloud_push_ios.rs`; UI in `services/cloudService.ts`,

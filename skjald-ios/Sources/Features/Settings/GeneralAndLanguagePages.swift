@@ -115,6 +115,10 @@ struct LanguagePage: View {
     @State private var autoAdd: Bool?
     @State private var dialog: WordDialog?
     @State private var draft = ""
+    /// Danish speech recognition (hviske): offered only when its model is already on this device.
+    @State private var hviskeModel: String?
+    @State private var hviskeOn = false
+    @State private var hviskeBusy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -136,6 +140,7 @@ struct LanguagePage: View {
                     .padding(.vertical, 12)
             }
 
+            if hviskeModel != nil { hviskeCard.padding(.top, 8) }
             outcomeCard.padding(.top, 8)
             wordsCard.padding(.top, 8)
 
@@ -153,6 +158,38 @@ struct LanguagePage: View {
         .task { await load() }
         .settingsDialog(isPresented: pickingOther) { languageDialog }
         .settingsDialog(isPresented: dialog != nil) { wordDialog }
+    }
+
+    // MARK: Danish speech recognition
+    /// Hviske (syv.ai) reads Danish only. Its weights are not licensed for a released app, so there is no download:
+    /// this card exists only where someone has put the model on the device.
+    private var hviskeCard: some View {
+        SettingsCard(title: "Danish") {
+            SwitchRow(
+                title: "Danish speech recognition",
+                description: "Hviske, a model made for Danish, is on this device. It reads Danish only, so the language above is ignored. For development: its licence does not allow it in a released app.",
+                isOn: Binding(get: { hviskeOn }, set: { changeHviske($0) }),
+                disabled: hviskeBusy
+            )
+        }
+    }
+
+    private func changeHviske(_ on: Bool) {
+        guard let name = hviskeModel, !hviskeBusy else { return }
+        let previous = hviskeOn
+        hviskeOn = on
+        hviskeBusy = true
+        Task {
+            do {
+                let core = try await model.core()
+                if on { try await core.enginesChoose(provider: "hviske", model: name) }
+                else { try await core.enginesLeaveHviske() }
+            } catch {
+                hviskeOn = previous
+                model.show("The speech engine could not be changed: \(model.message(error))")
+            }
+            hviskeBusy = false
+        }
     }
 
     // MARK: Outcome language
@@ -257,6 +294,9 @@ struct LanguagePage: View {
         spoken = core.spokenLanguage()
         pinned = core.outcomeLanguage()
         autoAdd = core.learnCorrectedWords()
+        let hviske = core.enginesHviskeStatus()
+        hviskeModel = core.enginesCapabilities().hviske && hviske.installed ? hviske.model : nil
+        hviskeOn = await core.enginesSavedChoice()?.provider == "hviske"
         do { terms = SettingsCopy.sortTerms(try await core.vocabulary()) } catch { loadFailed = true }
     }
 
