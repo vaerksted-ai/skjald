@@ -19,6 +19,10 @@ struct ImportScreen: View {
     @State private var tags: [String] = []
     @State private var tag: String?
     @State private var language = "auto"
+    /// nil is the engine's default (the model chosen in Settings).
+    @State private var model: String?
+    @State private var modelOptions: [ImportModelOption] = []
+    @State private var parakeet = false
     @State private var showAdvanced = false
     @State private var showPicker = false
     @State private var autoPick = false
@@ -234,8 +238,7 @@ struct ImportScreen: View {
         .transition(.opacity)
     }
 
-    /// Advanced options (iPad and Mac only on the web). The model picker is not built: it needs the
-    /// onboarding workstream's model listing.
+    /// Advanced options (iPad and Mac only on the web): the model, when there is a choice, and the language.
     private var advanced: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(.easeOut(duration: 0.2)) { showAdvanced.toggle() } } label: {
@@ -251,29 +254,59 @@ struct ImportScreen: View {
             .buttonStyle(.plain)
             .accessibilityValue(showAdvanced ? "expanded" : "collapsed")
             if showAdvanced {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Language")
-                        .font(Theme.mono(12)).textCase(.uppercase).tracking(12 * 0.12)
-                        .foregroundStyle(Theme.dim)
-                    Menu {
-                        Picker("Language", selection: $language) {
-                            ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
+                VStack(alignment: .leading, spacing: 14) {
+                    if ImportModelChoice.showsModelPicker(parakeet: parakeet, options: modelOptions) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            eyebrow("Model")
+                            Menu {
+                                Picker("Model", selection: $model) {
+                                    Text("Default").tag(String?.none)
+                                    ForEach(modelOptions) { Text($0.label).tag(Optional($0.name)) }
+                                }
+                            } label: {
+                                menuLabel(modelOptions.first { $0.name == model }?.label ?? "Default")
+                            }
+                            .accessibilityLabel("Model")
                         }
-                    } label: {
-                        HStack {
-                            Text(Self.languages.first { $0.code == language }?.name ?? "Select language")
-                                .font(Theme.body(15)).foregroundStyle(Theme.foreground)
-                            Spacer()
-                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        eyebrow("Language")
+                        if parakeet {
+                            Text("Parakeet always detects the language automatically.")
+                                .font(Theme.body(13)).lineSpacing(2)
+                                .foregroundStyle(Theme.muted)
+                        } else {
+                            Menu {
+                                Picker("Language", selection: $language) {
+                                    ForEach(Self.languages, id: \.code) { Text($0.name).tag($0.code) }
+                                }
+                            } label: {
+                                menuLabel(Self.languages.first { $0.code == language }?.name ?? "Select language")
+                            }
+                            .accessibilityLabel("Language")
                         }
-                        .padding(.horizontal, 14)
-                        .frame(height: 44)
-                        .background(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.border, lineWidth: 1))
                     }
                 }
                 .padding(.top, 6)
             }
         }
+    }
+
+    private func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.mono(12)).textCase(.uppercase).tracking(12 * 0.12)
+            .foregroundStyle(Theme.dim)
+    }
+
+    private func menuLabel(_ text: String) -> some View {
+        HStack {
+            Text(text).font(Theme.body(15)).foregroundStyle(Theme.foreground)
+            Spacer()
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Theme.dim)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.border, lineWidth: 1))
     }
 
     // MARK: Pieces
@@ -310,6 +343,10 @@ struct ImportScreen: View {
         store.clearDone()
         if store.isRunning { return }
         tags = await store.tagNames()
+        let choices = await store.speechChoices()
+        parakeet = choices.parakeet
+        modelOptions = choices.options
+        model = ImportModelChoice.valid(model, in: choices.options)
         if let path = store.takeFileForSheet() {
             await validate(path)
         } else {
@@ -359,14 +396,14 @@ struct ImportScreen: View {
             ? ImportCopy.stripExtension(info.filename)
             : title.trimmingCharacters(in: .whitespaces)
         started = true
-        // Provider and model are the transcription workstream's (the web passes the configured
-        // Whisper/Parakeet choice); nil means the engine's default.
+        // A model is only sent when one was picked from the list; nil is the engine's default.
+        let choice = ImportModelChoice.request(model: model, parakeet: parakeet, language: language)
         let request = ImportStart(
             sourcePath: info.path,
             title: name,
-            language: language == "auto" ? nil : language,
-            model: nil,
-            provider: nil,
+            language: choice.language,
+            model: choice.model,
+            provider: choice.provider,
             tag: tag,
             date: ImportCopy.dateForCore(date)
         )
