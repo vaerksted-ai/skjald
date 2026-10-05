@@ -32,6 +32,18 @@ const MODEL_TOAST = 'models-card';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** The hviske download rejects with `{ code, message }` as JSON; show the sentence, else the plain error. */
+function downloadMessage(e: unknown): string {
+  const text = message(e);
+  try {
+    const parsed = JSON.parse(text) as { message?: string };
+    if (parsed.message) return parsed.message;
+  } catch {
+    /* Not JSON: an ordinary error. */
+  }
+  return text;
+}
+
 function toTierStatus(state: ReturnType<typeof engineStatus>['state'], progress: number): TierStatus {
   if (state === 'available') return { kind: 'ready' };
   if (state === 'downloading') return { kind: 'downloading', progress };
@@ -177,7 +189,14 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
       } catch {
         /* Nothing listed: the rows read as not installed. */
       }
-      next[key(HVISKE_MODEL)] = hviskeInstalled.current ? { kind: 'ready' } : { kind: 'missing' };
+      const hviske = await invoke<{ installed: boolean }>('hviske_status').catch(() => ({ installed: false }));
+      hviskeInstalled.current = hviske.installed;
+      const hviskeDownload = await invoke<{ downloading: boolean; progress: number }>('hviske_download_progress').catch(() => null);
+      next[key(HVISKE_MODEL)] = hviskeInstalled.current
+        ? { kind: 'ready' }
+        : hviskeDownload?.downloading
+          ? { kind: 'downloading', progress: hviskeDownload.progress }
+          : { kind: 'missing' };
       setStatus(next);
 
       for (const kind of ['speech', 'writer'] as const) {
@@ -211,8 +230,11 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
       if (!live) return;
       const hviske = await invoke<{ installed: boolean }>('hviske_status').catch(() => ({ installed: false }));
       hviskeInstalled.current = hviske.installed;
+      // The weights are licence-gated: they are offered for download only to a signed-in Skjald Cloud account
+      // (the service then checks the design-partner list). Without one, Danish shows only when the files are here.
+      const cloud = await invoke<{ signedIn?: boolean }>('api_cloud_status').catch(() => null);
       const base = speechTiers(engine, touch);
-      const s = hviske.installed ? { ...base, danish: HVISKE_MODEL } : base;
+      const s = hviske.installed || cloud?.signedIn ? { ...base, danish: HVISKE_MODEL } : base;
       const w = writerTiers(writerModel);
       setSpeech(s);
       setWriter(w);
@@ -236,6 +258,10 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
   const statusOf = (model: TierModel): TierStatus => status[key(model)] ?? { kind: 'missing' };
 
   const download = async (model: TierModel) => {
+    if (model.provider === 'hviske') {
+      await invoke('hviske_download_start');
+      return;
+    }
     const command =
       model.provider === 'builtin-ai' ? 'builtin_ai_download_model' : model.provider === 'parakeet' ? 'parakeet_download_model' : 'whisper_download_model';
     await invoke(command, { modelName: model.model });
@@ -271,12 +297,17 @@ export function ModelTiersCard({ touch }: { touch: boolean }) {
       const cancelled = pending.current[kind] !== model;
       pending.current[kind] = null;
       await refresh(speech, writer);
-      if (!cancelled) toast.error(`${model.name} could not be downloaded`, { description: message(e) });
+      if (!cancelled) toast.error(`${model.name} could not be downloaded`, { description: downloadMessage(e) });
     }
   };
 
   const cancel = (kind: 'speech' | 'writer') => async (model: TierModel) => {
     pending.current[kind] = null;
+    if (model.provider === 'hviske') {
+      await invoke('hviske_download_cancel');
+      await refresh(speech, writer);
+      return;
+    }
     const command =
       model.provider === 'builtin-ai' ? 'builtin_ai_cancel_download' : model.provider === 'parakeet' ? 'parakeet_cancel_download' : 'whisper_cancel_download';
     await invoke(command, { modelName: model.model }).catch((e) => toast.error('Could not cancel', { description: message(e) }));

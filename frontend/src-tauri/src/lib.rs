@@ -83,6 +83,7 @@ pub mod local_api;
 pub use skjald_core::meeting_markdown;
 pub mod parakeet_engine;
 pub mod hviske_engine;
+pub mod hviske_download;
 pub mod state;
 pub mod summary;
 #[cfg(test)]
@@ -1174,6 +1175,9 @@ pub fn run() {
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
             hviske_engine::hviske_status,
+            hviske_download::hviske_download_start,
+            hviske_download::hviske_download_cancel,
+            hviske_download::hviske_download_progress,
             voice_privacy::get_remember_voices,
             voice_privacy::set_remember_voices,
             voice_privacy::forget_voice_prints,
