@@ -56,6 +56,12 @@ expect(MeetingLanguage.en.sub(heard: [], danishOnly: true), "Not used while Dani
 expect(MeetingLanguage.auto.sub(heard: ["da"], danishOnly: false), "Follows whoever speaks. Now hearing Danish.", "default argument is unchanged")
 expect(MeetingLanguage.shown(choice: .de, heard: ["da"]), ["de"], "shown chosen")
 
+// The meeting starts as the language chosen in Settings > Language; Danish speech recognition always starts it as Danish
+expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "da"), .da, "spoken Danish starts Danish")
+expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "auto"), .auto, "auto stays auto")
+expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "xx"), .auto, "an unknown value is auto")
+expect(MeetingLanguage.startsAs(danishOnly: true, spoken: "en"), .da, "hviske overrides")
+
 // Getting ready: the screen says what it is waiting for, and that nothing is being recorded
 expect(RecordingStartCopy.lines(engine: "hviske").title, "Loading Danish speech recognition", "hviske is named")
 expect(RecordingStartCopy.lines(engine: "parakeet").title, "Loading speech recognition", "parakeet is not called Danish")

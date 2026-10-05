@@ -223,10 +223,8 @@ final class RecordingModel: ObservableObject {
             danishOnly = engines.hviskeLoaded != nil
             let engineName = engines.hviskeLoaded != nil ? "hviske" : engines.parakeetLoaded != nil ? "parakeet" : "whisper"
             diagNote(category: "recording", message: "started, speech engine \(engineName), \(ProcessMemory.footprintMB() ?? -1) MB in use")
-            if danishOnly {
-                meetingLanguage = MeetingLanguage.startsAs(danishOnly: true)
-                try? core.recordingSetLanguage(language: meetingLanguage.rawValue)
-            }
+            meetingLanguage = MeetingLanguage.startsAs(danishOnly: danishOnly, spoken: core.spokenLanguage())
+            if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()

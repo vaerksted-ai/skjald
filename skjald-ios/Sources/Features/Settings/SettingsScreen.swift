@@ -178,10 +178,10 @@ struct SettingsScreen: View {
         out.append(SectionDef(title: SettingsCopy.sectionData, rows: [
             RowDef(key: .privacy, title: "Privacy"),
             RowDef(key: .speakers, title: "Speakers"),
+            RowDef(key: .models, title: "Models"),
             RowDef(key: .diagnostics, title: "Diagnostics"),
         ]))
         var devices: [RowDef] = []
-        if SettingsHooks.modelsPage != nil { devices.append(RowDef(key: .models, title: "Models")) }
         // Shown only while a watch is paired (watch workstream; Features/Watch).
         if watchState.status.visible { devices.append(RowDef(key: .appleWatch, title: "Apple Watch")) }
         if !devices.isEmpty { out.append(SectionDef(title: SettingsCopy.sectionDevices, rows: devices)) }
@@ -287,7 +287,7 @@ struct SettingsPageScreen: View {
         case .speakers: SpeakersPage()
         case .diagnostics: DiagnosticsPage()
         case .models:
-            if let models = SettingsHooks.modelsPage { models() }
+            if let models = SettingsHooks.modelsPage { models() } else { ModelsPage() }
         case .appleWatch: AppleWatchPage()
         case .cloud, .processOn:
             CloudPage()

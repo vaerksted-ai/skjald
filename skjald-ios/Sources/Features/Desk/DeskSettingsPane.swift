@@ -13,9 +13,8 @@ struct DeskSettingsPane: View {
         var out: [(String, [Row])] = [
             (SettingsCopy.sectionRecording, [Row(key: .general, title: "General"), Row(key: .calendar, title: "Meetings"), Row(key: .notifications, title: "Notifications")]),
             (SettingsCopy.sectionConnections, [Row(key: .destinations, title: "Send to")]),
-            (SettingsCopy.sectionData, [Row(key: .privacy, title: "Privacy")]),
+            (SettingsCopy.sectionData, [Row(key: .privacy, title: "Privacy"), Row(key: .models, title: "Models")]),
         ]
-        if SettingsHooks.modelsPage != nil { out.append((SettingsCopy.sectionDevices, [Row(key: .models, title: "Models")])) }
         return out
     }
 

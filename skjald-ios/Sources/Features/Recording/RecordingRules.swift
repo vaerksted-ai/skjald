@@ -87,7 +87,11 @@ enum MeetingLanguage: String, CaseIterable, Identifiable {
 
     /// With Danish speech recognition (hviske) on, the meeting is read as Danish whatever is chosen here: it reads
     /// Danish only, so the other languages are not offered and Danish is where the meeting starts.
-    static func startsAs(danishOnly: Bool) -> MeetingLanguage { danishOnly ? .da : .auto }
+    static func startsAs(danishOnly: Bool, spoken: String = "auto") -> MeetingLanguage {
+        if danishOnly { return .da }
+        // Settings > Language: the language people speak in meetings is where each recording starts.
+        return MeetingLanguage(rawValue: spoken) ?? .auto
+    }
 
     func isAvailable(danishOnly: Bool) -> Bool { !danishOnly || self == .da }
 

@@ -303,8 +303,8 @@ enum FirstRun {
             return "One download. After this, every meeting is transcribed on this \(device.word), offline, for free."
         case .downloading:
             return withOutcome
-                ? "Skjald opens the moment the speech model is in place. The language model keeps downloading in the background."
-                : "Skjald opens the moment the speech model is in place."
+                ? "You can open Skjald now and look around. The models keep downloading, with their progress on the home screen. Keep the app open until they are in."
+                : "You can open Skjald now and look around. The speech model keeps downloading, with its progress on the home screen. Keep the app open until it is in."
         case .speechReady:
             return outcome == .failed
                 ? "The speech model is in place, so you can open Skjald now. The language model did not finish; try it again below or set it up later in Settings."
@@ -380,7 +380,7 @@ enum FirstRun {
         switch phase {
         case .idle: return InstallButton(label: "Download and continue", action: .start)
         case .downloading:
-            return InstallButton(label: "Downloading \u{00B7} \(Int(clampPercent(Double(percent))))%", action: .wait)
+            return InstallButton(label: "Continue \u{00B7} downloading \(Int(clampPercent(Double(percent))))%", action: .open)
         case .failed: return InstallButton(label: "Try again", action: .retry)
         case .speechReady, .ready: return InstallButton(label: "Open Skjald", action: .open)
         }

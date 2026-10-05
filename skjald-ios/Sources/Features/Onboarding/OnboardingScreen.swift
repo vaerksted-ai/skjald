@@ -472,6 +472,10 @@ private struct InstallStepView: View {
         }
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity)
+        // The phone going to sleep stops the download (the screen locks, the network is cut), so keep it awake while it runs.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.started }
+        .onChange(of: model.started) { UIApplication.shared.isIdleTimerDisabled = $0 }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         .overlay(alignment: .center) {
             if let error = model.loadError {
                 Text(error).font(Theme.body(13)).foregroundStyle(Theme.pink).padding()

@@ -152,10 +152,11 @@ impl SkjaldCore {
         .map_err(|message| SkjaldError::Failed { message })
     }
 
-    /// What to put in the watch's application context. The native app has no cloud client, so the
-    /// watch is always told processing is on the device.
+    /// What to put in the watch's application context. `processOn` is what actually happens ("cloud" only
+    /// while Cloud is chosen and the phone is connected), so the watch's wording and routing match.
     pub async fn watch_context(&self) -> WatchContextRecord {
-        watch::build_context(&self.pool, "device").await.into()
+        let current = skjald_core::cloud::processing::current(&self.pool).await;
+        watch::build_context(&self.pool, current.effective.as_str()).await.into()
     }
 
     /// Remembers what only the UI knows (the announcement wording for the region, the next
