@@ -12,7 +12,7 @@ final class PlanModel: ObservableObject {
     static let shared = PlanModel()
 
     @Published private(set) var plan: PlanState = .free
-    /// The store's localized price per tier ("39,00 kr."), once it is known. A tier missing here is not for sale.
+    /// The store's localized price per tier ("49,00 kr."), once it is known. A tier missing here is not for sale.
     @Published private(set) var prices: [SkjaldTier: String] = [:]
     @Published private(set) var busy = false
     @Published private(set) var notice: String?

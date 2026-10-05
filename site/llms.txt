@@ -6,7 +6,7 @@
 - Platforms: iPhone, iPad, Mac, Windows, Apple Watch (records and stores audio; iPhone or cloud writes it up)
 - Privacy: recording, transcription and write-up run locally; cloud processing uploads audio only when switched on
 - Output: decisions, to dos and who spoke; send to Mail, Notion, Slack, Maskin, PDF, Word or a webhook
-- Pricing: free on device; Skjald Cloud 39 kr a month (100 000 cloud words); Team 119 kr per user a month; Enterprise on request
+- Pricing: free on device; Skjald Cloud 49 kr a month (100 000 cloud words); Team 119 kr per user a month; Enterprise on request
 - Languages: many, including Danish and English
 
 ## Pages
