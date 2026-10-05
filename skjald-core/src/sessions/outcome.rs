@@ -287,9 +287,13 @@ pub fn list_item_text(line: &str) -> Option<String> {
             t = &t[dot + 2..];
         }
     }
-    for checkbox in ["[ ] ", "[x] ", "[X] "] {
+    // The model sometimes escapes the brackets ("\\[ ] x", "\\[ \\] x"), which would otherwise show up as text.
+    for checkbox in [
+        "[ ] ", "[x] ", "[X] ", "\\[ ] ", "\\[x] ", "\\[X] ", "\\[ \\] ", "\\[x\\] ", "\\[X\\] ",
+    ] {
         if let Some(rest) = t.strip_prefix(checkbox) {
             t = rest;
+            break;
         }
     }
     let text = strip_inline(t.trim());
@@ -316,6 +320,13 @@ mod tests {
     use super::*;
 
     const MD: &str = "**Summary**\n\nScope for Q3 was cut to two things.\n\n**Key Decisions**\n\n- Launch date moves to 12 September.\n- **Danish** onboarding ships first.\n\n**Action Items**\n\n1. Re-cut the QA plan\n2. [ ] Ask Bergman for the price band\n\n**Discussion Highlights**\n\nLots of talk.";
+
+    #[test]
+    fn escaped_checkbox_is_not_kept_in_item_text() {
+        assert_eq!(list_item_text("- \\[ ] Prepare recording setup.").as_deref(), Some("Prepare recording setup."));
+        assert_eq!(list_item_text("- \\[ \\] Acquire bacon.").as_deref(), Some("Acquire bacon."));
+        assert_eq!(list_item_text("- [x] Done thing").as_deref(), Some("Done thing"));
+    }
 
     #[test]
     fn splits_an_owner_off_an_action() {

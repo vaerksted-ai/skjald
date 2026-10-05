@@ -43,12 +43,33 @@ struct CoreAskService: AskService {
     }
 }
 
+/// The service the environment defaults to: it forwards to the core-backed one once
+/// `TimelineStore` has opened the core (`AskServices.core`), and refuses plainly before that.
+/// Nothing injected `CoreAskService` into the environment, so Ask always said "isn't available".
 struct UnavailableAskService: AskService {
     func ask(meetingId: String?, question: String, language: String?) async throws -> AskAnswer {
-        throw AskFailure(message: "Ask isn't available yet.")
+        guard let live = AskServices.core.value else {
+            throw AskFailure(message: "Ask isn't available yet.")
+        }
+        return try await live.ask(meetingId: meetingId, question: question, language: language)
     }
 
-    func provider() async -> String? { nil }
+    func provider() async -> String? { await AskServices.core.value?.provider() }
+}
+
+enum AskServices {
+    /// Set when the core is opened.
+    static let core = AskServiceBox()
+}
+
+final class AskServiceBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var service: CoreAskService?
+
+    var value: CoreAskService? {
+        get { lock.lock(); defer { lock.unlock() }; return service }
+        set { lock.lock(); service = newValue; lock.unlock() }
+    }
 }
 
 struct AskFailure: LocalizedError {
