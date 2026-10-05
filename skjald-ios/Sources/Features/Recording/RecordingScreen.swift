@@ -731,32 +731,30 @@ private struct RecordingHealthNoticeCard: View {
     }
 }
 
-/// Between pressing Record and the take running. Loading the speech model takes several seconds on a phone, and nothing is being
-/// recorded until it is done, so the screen says what it is waiting for and that nothing is recorded yet.
+/// Between pressing Record and the take running. Loading the speech model takes several seconds on a phone, and nothing is
+/// recorded until it is done, so the screen says so. Same look as the write-up screen: two turning reels, one italic line, a caption.
 private struct GettingReadyView: View {
     let engine: String?
 
     var body: some View {
         let copy = RecordingStartCopy.lines(engine: engine)
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            VStack(spacing: 18) {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(Theme.pink)
-                Text(copy.title)
-                    .font(Theme.body(21, weight: .bold))
-                    .foregroundStyle(Theme.foreground)
-                    .multilineTextAlignment(.center)
-                Text(copy.detail)
-                    .font(Theme.body(15))
-                    .lineSpacing(3)
-                    .foregroundStyle(Theme.lede)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 24) {
+            HStack(spacing: 26) {
+                Reel(tone: .pink, seconds: 2.6)
+                Rectangle().fill(RecordingTokens.hairline).frame(width: 64, height: 2)
+                Reel(tone: .cyan, seconds: 1.7)
             }
-            .padding(.horizontal, 36)
-            .accessibilityElement(children: .combine)
+            Text(copy.title)
+                .font(Theme.serifItalic(26))
+                .lineSpacing(26 * 0.03)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(Theme.foreground)
+            EyebrowText(text: copy.detail, color: Theme.pink, tracking: 12 * 0.1)
         }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.updatesFrequently)
     }
 }
