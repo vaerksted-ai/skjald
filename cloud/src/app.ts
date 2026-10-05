@@ -22,6 +22,7 @@ import { registerAccountRoutes } from "./routes/accounts.js";
 import { registerBillingRoutes } from "./routes/billing.js";
 import { registerOutcomeRoutes } from "./routes/outcomes.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
+import { registerModelRoutes } from "./routes/models.js";
 import { readyHandler } from "./ready.js";
 import { clientVersionMiddleware } from "./middleware/clientVersion.js";
 import { instanceIdOf } from "./instance.js";
@@ -141,6 +142,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   registerBillingRoutes(app, ctx);
   registerOutcomeRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
+  registerModelRoutes(app, ctx);
 
   app.post("/v1/jobs", async (c) => {
     const installId = c.get("installId");
