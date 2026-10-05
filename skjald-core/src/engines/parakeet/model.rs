@@ -84,9 +84,20 @@ impl Drop for ParakeetModel {
 
 impl ParakeetModel {
     pub fn new<P: AsRef<Path>>(model_dir: P, quantized: bool) -> Result<Self, ParakeetError> {
-        let encoder = Self::init_session(&model_dir, "encoder-model", None, quantized)?;
-        let decoder_joint = Self::init_session(&model_dir, "decoder_joint-model", None, quantized)?;
-        let preprocessor = Self::init_session(&model_dir, "nemo128", None, false)?;
+        Self::new_with(model_dir, quantized, false)
+    }
+
+    /// For a phone: no ONNX Runtime memory arena and no planned-memory pattern. The arena keeps what it grew to for as long
+    /// as the process lives, so dropping the model would not give its memory back, and the on-device outcome model needs
+    /// that memory (an iPhone is killed for passing 2 GB).
+    pub fn new_low_memory<P: AsRef<Path>>(model_dir: P, quantized: bool) -> Result<Self, ParakeetError> {
+        Self::new_with(model_dir, quantized, true)
+    }
+
+    fn new_with<P: AsRef<Path>>(model_dir: P, quantized: bool, low_memory: bool) -> Result<Self, ParakeetError> {
+        let encoder = Self::init_session(&model_dir, "encoder-model", None, quantized, low_memory)?;
+        let decoder_joint = Self::init_session(&model_dir, "decoder_joint-model", None, quantized, low_memory)?;
+        let preprocessor = Self::init_session(&model_dir, "nemo128", None, false, low_memory)?;
 
         let (vocab, blank_idx) = Self::load_vocab(&model_dir)?;
         let vocab_size = vocab.len();
@@ -112,11 +123,12 @@ impl ParakeetModel {
         model_name: &str,
         intra_threads: Option<usize>,
         try_quantized: bool,
+        low_memory: bool,
     ) -> Result<Session, ParakeetError> {
         crate::engines::ensure_onnx_runtime_available()
             .map_err(|error| ParakeetError::RuntimeUnavailable(error.to_string()))?;
 
-        let providers = vec![CPUExecutionProvider::default().build()];
+        let providers = vec![CPUExecutionProvider::default().with_arena_allocator(!low_memory).build()];
 
         // Try quantized version first if requested, fallback to regular version
         let model_filename = if try_quantized {
@@ -143,6 +155,9 @@ impl ParakeetModel {
             .with_optimization_level(GraphOptimizationLevel::Level3)?
             .with_execution_providers(providers)?
             .with_parallel_execution(true)?;
+        if low_memory {
+            builder = builder.with_memory_pattern(false)?;
+        }
 
         if let Some(threads) = intra_threads {
             builder = builder

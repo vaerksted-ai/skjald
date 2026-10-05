@@ -56,6 +56,15 @@ expect(MeetingLanguage.en.sub(heard: [], danishOnly: true), "Not used while Dani
 expect(MeetingLanguage.auto.sub(heard: ["da"], danishOnly: false), "Follows whoever speaks. Now hearing Danish.", "default argument is unchanged")
 expect(MeetingLanguage.shown(choice: .de, heard: ["da"]), ["de"], "shown chosen")
 
+// Getting ready: the screen says what it is waiting for, and that nothing is being recorded
+expect(RecordingStartCopy.lines(engine: "hviske").title, "Loading Danish speech recognition", "hviske is named")
+expect(RecordingStartCopy.lines(engine: "parakeet").title, "Loading speech recognition", "parakeet is not called Danish")
+expect(RecordingStartCopy.lines(engine: nil).title, "Getting ready", "nothing to load")
+expect(RecordingStartCopy.lines(engine: "whisper").title, "Getting ready", "loads with the take")
+for engine in ["hviske", "parakeet", nil, "whisper"] as [String?] {
+    expect(RecordingStartCopy.lines(engine: engine).detail.contains("Nothing is being recorded yet"), true, "every state says nothing is recorded yet")
+}
+
 // Consent
 var list: [ConsentParticipantState] = []
 list = RecordingConsentRules.add(list, "  Mette   Jensen ")

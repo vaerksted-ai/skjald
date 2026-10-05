@@ -114,6 +114,8 @@ A missing required one fails the deploy with a message naming it.
 | `MIN_CLIENT_VERSIONS` | no | no | `{}` | JSON `{"ios":"0.4.2","macos":"0.4.2"}`. A client (header `X-Skjald-Client: ios/0.4.1`) below its platform's minimum gets `426 upgrade_required`. Raise it to retire a release. |
 | `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
+| `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. |
+| `HVISKE_MODEL_HOST_DIR` | no | no | `/opt/skjald/hviske` | Host folder with the model's files and `manifest.json`, mounted read-only at `/models/hviske`. |
 | `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business"}`: product 3002 is Personal Cloud, 3003 is Business. A product not listed is refused. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | the app's bundle id: the `aud` of its Apple identity token |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
@@ -290,6 +292,18 @@ They are stored only as SHA-256 hashes and returned once, so there is nothing to
 transaction and rebind; usage counters restart.
 `IP_HASH_SALT` and `POSTGRES_PASSWORD`: change the variable and redeploy; for the Postgres password also run
 `ALTER USER skjald PASSWORD '<new>'` first, since the data volume keeps the old one.
+
+## The Danish model for design partners
+hviske's weights are CC BY-NC 4.0, cleared for the design partners and not the public, so the app downloads them from here and not from
+a public mirror. Only a signed-in account whose email is in `HVISKE_ALLOWED_EMAILS` gets them (`routes/models.ts`).
+1. Get the files from Hugging Face's gated `syvai/hviske-v5-tiny` repo (the `onnx/` export plus the tokenizer and config files) into
+   `HVISKE_MODEL_HOST_DIR` on the host: `encoder.onnx`, `encoder.onnx.data`, `decoder.int8.onnx`, `mel_filters.npy`, `tokenizer.json`,
+   `config.json`, `generation_config.json` (about 740 MB).
+2. `scripts/hviske-manifest.sh /opt/skjald/hviske` writes `manifest.json` with each file's size and SHA-256.
+3. Set `HVISKE_ALLOWED_EMAILS` in Coolify and redeploy. Check: sign in as a listed account, `GET /v1/models/hviske` is 200; a
+   non-listed account gets 403 `not_allowed`; with the folder empty it is 503, and with `HVISKE_MODEL_DIR` unset 404.
+An account that signed in with Apple's hidden address has a relay email that will not match the list: have partners sign in with an
+emailed code, or add the relay address.
 
 ## What the owner must set up for push
 

@@ -98,6 +98,25 @@ async fn send(pool: &SqlitePool, method: Method, path: &str, body: Option<&Value
     Ok(res)
 }
 
+/// A GET with the session token for a large file (a model): no overall timeout, so a long download is not cut
+/// at 20 s (the caller watches for a stall), and `Range: bytes=N-` when resuming. Like [`send`], a 401 on a
+/// session token signs the device out before the answer is returned.
+pub async fn get_authed(pool: &SqlitePool, path: &str, resume_from: Option<u64>) -> Result<Response, CloudError> {
+    let base = service_url(pool).await.ok_or(CloudError::NotAvailable)?;
+    let token = stored_token(pool).await.ok_or(CloudError::SignInRequired)?;
+    let client = client_builder().connect_timeout(Duration::from_secs(10)).build().expect("reqwest client");
+    let mut rb = client.get(format!("{base}{path}")).bearer_auth(&token);
+    if let Some(from) = resume_from.filter(|f| *f > 0) {
+        rb = rb.header("Range", format!("bytes={from}-"));
+    }
+    let res = rb.send().await.map_err(network)?;
+    if res.status() == StatusCode::UNAUTHORIZED && token_kind(pool).await.as_deref() == Some(KIND_SESSION) {
+        log::warn!("cloud: the service refused the session token, signing out on this device");
+        let _ = clear_session(pool).await;
+    }
+    Ok(res)
+}
+
 /// Clears the session when the job processor's calls are refused with 401.
 pub struct AccountGuard {
     pub pool: SqlitePool,
