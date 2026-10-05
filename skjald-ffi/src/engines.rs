@@ -131,18 +131,27 @@ mod hviske_support {
     }
 }
 
-/// Whether Parakeet or hviske is loaded and registered. `speech_engine_enable` consults it so that enabling Whisper
-/// (which the app does at launch, at every recording and before "transcribe the rest") leaves live and import
-/// transcription with the engine that holds them.
-pub(crate) fn onnx_engine_loaded() -> bool {
+/// Registers the loaded Parakeet or hviske model as `core`'s live transcriber, and says whether there was one. The
+/// recording engine belongs to a core, and the app has several (Settings, the recording screen, ...): choosing an engine
+/// through one must not leave the one that records without a transcriber.
+pub(crate) fn register_loaded_onnx_engine(core: &SkjaldCore) -> bool {
     #[cfg(feature = "parakeet")]
-    if parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return true;
+    {
+        let loaded = parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(engine) = loaded {
+            core.recording_set_transcription_engine(Some(Arc::new(parakeet_support::ParakeetLive(engine))));
+            return true;
+        }
     }
     #[cfg(feature = "hviske")]
-    if hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return true;
+    {
+        let loaded = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(engine) = loaded {
+            core.recording_set_transcription_engine(Some(Arc::new(hviske_support::HviskeLive(engine))));
+            return true;
+        }
     }
+    let _ = core;
     false
 }
 

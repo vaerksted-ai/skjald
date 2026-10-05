@@ -138,7 +138,7 @@ mod enabled {
             Some(s) => s,
             None => {
                 // Loading Whisper's model is not a switch of engine: leave the live transcript to Parakeet or hviske.
-                enable(core, None, !crate::engines::onnx_engine_loaded()).await?;
+                enable(core, None, !crate::engines::register_loaded_onnx_engine(core)).await?;
                 current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?
             }
         };
@@ -271,7 +271,9 @@ impl SkjaldCore {
     /// at launch, at every recording and before "transcribe the rest") must not hand them back to Whisper. Whisper
     /// still gets its "transcribe the rest" seam. `engines_choose("localWhisper", ...)` is what switches back.
     pub async fn speech_engine_enable(&self, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
-        let take_over = !crate::engines::onnx_engine_loaded();
+        // The recording engine is per core: put the loaded Parakeet or hviske on this one too, so the core that
+        // records has it whichever core the engine was chosen through.
+        let take_over = !crate::engines::register_loaded_onnx_engine(self);
         enabled::enable(self, model, take_over).await
     }
 
