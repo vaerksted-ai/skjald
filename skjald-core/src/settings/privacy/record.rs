@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 pub struct TranscriptionInfo {
     /// "Whisper", "Parakeet", or the provider's own name for a cloud one.
     pub engine: String,
-    /// The provider key as stored ("localWhisper", "parakeet", "deepgram", …).
+    /// The provider key as stored ("localWhisper", "parakeet", "hviske", "deepgram", …).
     pub provider: String,
     pub model: String,
     /// False when audio is sent to a cloud transcription service.
@@ -431,6 +431,16 @@ mod tests {
         assert!(r.consent_regions_used.is_empty());
         assert!(!r.app_level_encryption);
         assert_eq!(r.encrypted_at_rest, Some(true));
+    }
+
+    #[tokio::test]
+    async fn hviske_is_a_named_on_device_engine() {
+        let pool = test_pool().await;
+        save_transcript(&pool, "hviske", "hviske-v5-tiny").await;
+        let r = build_record(&pool, host()).await.unwrap();
+        assert_eq!(r.transcription.engine, "hviske (Danish)");
+        assert_eq!(r.transcription.model, "hviske-v5-tiny");
+        assert!(r.transcription.on_device, "hviske runs on the device: the record must not say audio leaves it");
     }
 
     async fn set_model(pool: &SqlitePool, provider: &str, model: &str, endpoint: Option<&str>) {

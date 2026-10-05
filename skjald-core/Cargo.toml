@@ -21,6 +21,9 @@ openblas = ["whisper", "whisper-rs/openblas"]
 openmp = ["whisper", "whisper-rs/openmp"]
 # The ONNX inference halves (engines-onnx). Off, the crate carries no ONNX Runtime and the engines are simply absent.
 parakeet = ["dep:ort", "dep:ndarray"]
+# Danish speech-to-text (hviske-v5-tiny, ONNX Runtime). The weights are CC BY-NC 4.0 and gated: nothing downloads
+# or bundles them (see engines/hviske).
+hviske = ["dep:ort", "dep:ndarray", "dep:realfft"]
 diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
 # Silero VAD (the model is embedded in the crate, 1.7 MB) as the live and file speech detector, with the
 # energy gate as fallback. Same ONNX Runtime as Parakeet, same crate and revision as the Tauri app.
@@ -86,6 +89,11 @@ optional = true
 
 [dependencies.ndarray]
 version = "0.16"
+optional = true
+
+# hviske's log-mel frontend (the same crate and version as the Tauri app).
+[dependencies.realfft]
+version = "3.4.0"
 optional = true
 
 # Speaker diarization and voice prints (sherpa-onnx: pyannote segmentation + TitaNet embeddings).
