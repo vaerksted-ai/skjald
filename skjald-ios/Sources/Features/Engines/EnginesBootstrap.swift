@@ -13,13 +13,17 @@ enum EnginesBootstrap {
     /// never undo another engine's registration. Runs off the main thread (loading takes seconds).
     static func apply(core: SkjaldCore) {
         Task.detached(priority: .utility) {
+            let saved = await core.enginesSavedChoice()
+            diagNote(category: "engine", message: "launch: saved speech engine \(saved?.provider ?? "none") \(saved?.model ?? "")")
             do {
                 let provider = try await core.enginesApplySavedChoice()
                 NSLog("Skjald engines: saved speech engine = %@", provider ?? "none")
+                diagNote(category: "engine", message: "launch: applied the saved choice (\(provider ?? "none")), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             } catch {
                 // A saved Parakeet whose model is not downloaded yet lands here; the person is not
                 // told, the recording screen already says when no engine is available.
                 NSLog("Skjald engines: the saved speech engine was not registered: %@", String(describing: error))
+                diagNote(category: "engine", message: "launch: the saved speech engine was not registered: \(error)")
             }
         }
     }

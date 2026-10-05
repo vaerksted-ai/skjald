@@ -95,6 +95,7 @@ mod engine {
         pub fn load(models_dir: &Path, name: &str) -> Result<Arc<Self>> {
             let state = status(models_dir, name);
             if !state.installed {
+                crate::diag::note("engine", &format!("hviske {name} is not on this device (missing: {})", state.missing.join(", ")));
                 return Err(anyhow!("The hviske model {name} is not on this device (missing: {})", state.missing.join(", ")));
             }
             crate::engines::ensure_onnx_runtime_available()?;
