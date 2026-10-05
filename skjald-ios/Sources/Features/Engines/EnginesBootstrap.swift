@@ -13,6 +13,7 @@ enum EnginesBootstrap {
     /// never undo another engine's registration. Runs off the main thread (loading takes seconds).
     static func apply(core: SkjaldCore) {
         Task.detached(priority: .utility) {
+            BundledHviske.link(core: core)
             let saved = await core.enginesSavedChoice()
             diagNote(category: "engine", message: "launch: saved speech engine \(saved?.provider ?? "none") \(saved?.model ?? "")")
             do {

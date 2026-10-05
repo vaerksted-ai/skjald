@@ -509,6 +509,13 @@ final class OnboardingModel: ObservableObject {
                 transcriptModel: speechModel.isEmpty ? nil : speechModel,
                 deviceRamMib: Self.deviceRamMib
             )
+            // A partner build has Danish speech recognition in the app: a Danish phone uses it from the first recording.
+            if Self.phoneIsDanish, BundledHviske.isInBuild {
+                BundledHviske.link(core: core)
+                let status = core.enginesHviskeStatus()
+                // Loading it takes a few seconds: not while the person waits to get into the app.
+                if status.installed { Task { try? await core.enginesChoose(provider: "hviske", model: status.model) } }
+            }
             onFinished()
             onFinishedDismiss()
         } catch {
