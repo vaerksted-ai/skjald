@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SkjaldApp: App {
+    @UIApplicationDelegateAdaptor(SkjaldAppDelegate.self) private var appDelegate
     @StateObject private var store = TimelineStore()
     @StateObject private var router = AppRouter()
 
@@ -11,6 +12,8 @@ struct SkjaldApp: App {
         // Before the app finishes launching, so a cold launch from a notification button reaches us.
         SystemCoordinator.shared.installNotificationDelegate()
         SystemBackgroundRefresh.register()
+        // The background upload to Skjald Cloud and the poll for a finished job.
+        CloudUploadWiring.install()
     }
 
     var body: some Scene {
