@@ -8,8 +8,8 @@ import type { SettingsFlags } from './model';
  * prototype's (`plan`, `paywall`, `CLOUD`); nothing here talks to a service.
  */
 
-/** 39 kr a month (prototype `CLOUD.price`). */
-export const CLOUD_PRICE_KR = 39;
+/** 49 kr a month, VAT included (Personal). */
+export const CLOUD_PRICE_KR = 49;
 /** Words included each cycle (prototype `CLOUD.words`). */
 export const CLOUD_WORDS_INCLUDED = 100_000;
 /** Extra words cost this much per 1 000 when "Stop at 100 000 words" is off (prototype `CLOUD.over`, 0,50 kr). */
@@ -29,7 +29,7 @@ export function formatWords(words: number): string {
   return String(Math.max(0, Math.round(words))).replace(/\B(?=(\d{3})+(?!\d))/g, GROUP_SEPARATOR);
 }
 
-/** "39 kr", "0,50 kr": whole amounts bare, the rest with two decimals and the Danish comma. */
+/** "49 kr", "0,50 kr": whole amounts bare, the rest with two decimals and the Danish comma. */
 export function formatKr(amount: number): string {
   const rounded = Math.round(amount * 100) / 100;
   const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace('.', ',');
@@ -144,19 +144,19 @@ export function capCopy(
 /**
  * The price to quote, or null when it is not known. Through the App Store it is
  * the store's own localized string and nothing else (Apple's rule), so null
- * until the store has answered; the stand-in quotes the prototype's 39 kr.
+ * until the store has answered; the stand-in quotes the prototype's 49 kr.
  */
 export function priceLabel(billing: BillingKind, offer: CloudOffer | null): string | null {
   return billing === 'app-store' ? (offer?.displayPrice ?? null) : formatKr(CLOUD_PRICE_KR);
 }
 
-/** "39 kr a month", or what stands in for it while the store's price is unknown. */
+/** "49 kr a month", or what stands in for it while the store's price is unknown. */
 export function pricePerMonth(price: string | null): string {
   return price ? `${price} a month` : 'Price not available';
 }
 
 /**
- * The line under "Your plan" once on Cloud: "39 kr a month · renews 1 August",
+ * The line under "Your plan" once on Cloud: "49 kr a month · renews 1 August",
  * or, once cancelled, "Ends 1 August" (the plan runs to the end of the paid month).
  */
 export function renewalLine(renewsOn: string | null, autoRenews: boolean, price: string | null): string {
@@ -193,17 +193,17 @@ export const PLAN_TEAM_LABEL = 'Team and Enterprise';
 /** PLACEHOLDER on a reserved domain, like the legal URLs below: the owner supplies the real page. */
 export const PLAN_TEAM_URL = 'https://example.invalid/TODO-skjald-team-and-enterprise';
 
-/** The price shown on the card: the store's own string, else the prototype's "39 kr". */
+/** The price shown on the card: the store's own string, else the prototype's "49 kr". */
 export function cardPrice(price: string | null): string {
   return price ?? formatKr(CLOUD_PRICE_KR);
 }
 
-/** "Subscribe · 39 kr a month". */
+/** "Subscribe · 49 kr a month". */
 export function subscribeLabel(price: string | null): string {
   return `Subscribe · ${cardPrice(price)} a month`;
 }
 
-/** The active card's headline: "Renews 1 August for 39 kr." */
+/** The active card's headline: "Renews 1 August for 49 kr." */
 export function activeHeadline(renewsOn: string | null, autoRenews: boolean, price: string | null): string {
   const day = renewsOn ? formatCycleDay(renewsOn) : '';
   if (!autoRenews) return day ? `Ends ${day}.` : 'Does not renew.';
@@ -303,14 +303,28 @@ export function subscriptionDisclosure(price: string | null): string[] {
   ];
 }
 
+/**
+ * What a card payment tells the buyer before they pay: the price is VAT-inclusive, where they pay, how it renews and where it
+ * is cancelled. LEGAL COPY PENDING SIGN-OFF, like the App Store disclosure.
+ */
+export function cardDisclosure(price: string | null): string[] {
+  return [
+    `Skjald Cloud is a monthly subscription${price ? ` at ${price} a month` : ''}, including 25% Danish VAT.`,
+    'You pay by card on Stripe\'s secure page, opened in your browser. Skjald never sees your card number.',
+    'It renews every month until you cancel. Cancel any time under Manage billing; Skjald Cloud then runs to the end of the paid month.',
+  ];
+}
+
 /** How a start attempt went, for the paywall: the outcome, or `failed` when the store errored. */
 export type StartResult = StartOutcome | 'failed';
 
 /** What the paywall says after a start attempt; null when it says nothing (started, or backed out). */
-export function purchaseNotice(result: StartResult): string | null {
+export function purchaseNotice(result: StartResult, billing: BillingKind = 'app-store'): string | null {
   switch (result) {
     case 'pending':
       return 'Waiting for approval. Skjald Cloud starts as soon as it is approved.';
+    case 'in_browser':
+      return 'Finish paying in your browser. Skjald Cloud starts here by itself as soon as the payment goes through.';
     case 'unverified':
       return 'The App Store could not confirm this purchase, so Skjald Cloud was not started.';
     case 'sign_in_required':
@@ -318,7 +332,9 @@ export function purchaseNotice(result: StartResult): string | null {
     case 'account_conflict':
       return entitlementErrorCopy('409');
     case 'failed':
-      return 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
+      return billing === 'card'
+        ? 'The payment page could not be opened. Check your connection and try again in a moment.'
+        : 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
     case 'started':
     case 'cancelled':
       return null;
@@ -349,6 +365,12 @@ export function cancelAction(
   autoRenews: boolean,
 ): { label: string; note: string | null } {
   if (billing === 'local') return { label: 'Cancel plan', note: null };
+  if (billing === 'card') {
+    return {
+      label: 'Manage billing',
+      note: 'Billing is managed on Stripe\'s page in your browser: cancel, change card, invoices. Skjald Cloud stays until the end of the paid month.',
+    };
+  }
   return {
     label: autoRenews ? 'Cancel plan' : 'Manage',
     note: 'Subscriptions bought in the app are managed with Apple, not here. This opens your subscriptions; Skjald Cloud stays until the end of the paid period.',

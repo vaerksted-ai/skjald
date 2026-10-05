@@ -95,7 +95,7 @@ function isPrefs(value: unknown): value is CloudPrefs {
   );
 }
 
-function readPrefs(): CloudPrefs {
+export function readPrefs(): CloudPrefs {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
@@ -105,7 +105,7 @@ function readPrefs(): CloudPrefs {
   }
 }
 
-function writePrefs(prefs: CloudPrefs): void {
+export function writePrefs(prefs: CloudPrefs): void {
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {

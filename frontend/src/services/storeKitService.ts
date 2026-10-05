@@ -14,7 +14,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 export interface StoreProduct {
   id: string;
   displayName: string;
-  /** The store's localized price ("39,00 kr."): the only price that may be shown. */
+  /** The store's localized price ("49,00 kr."): the only price that may be shown. */
   displayPrice: string;
   /** The decimal amount ("39"), for logic only. */
   price: string;

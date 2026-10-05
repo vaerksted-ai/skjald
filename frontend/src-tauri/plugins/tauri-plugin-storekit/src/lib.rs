@@ -29,7 +29,7 @@ tauri::ios_plugin_binding!(init_plugin_storekit);
 pub struct StoreKit<R: Runtime>(PluginHandle<R>);
 
 /// One product as the store describes it. `display_price` is the store's own
-/// localized string ("39,00 kr.") and is what the UI must show; `price` is the
+/// localized string ("49,00 kr.") and is what the UI must show; `price` is the
 /// decimal amount ("39") for logic only.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

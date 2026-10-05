@@ -71,6 +71,10 @@ pub fn platform_name() -> Option<&'static str> {
         Some("ios")
     } else if cfg!(target_os = "macos") {
         Some("macos")
+    } else if cfg!(target_os = "windows") {
+        Some("windows")
+    } else if cfg!(target_os = "linux") {
+        Some("linux")
     } else {
         None
     }
@@ -345,6 +349,41 @@ fn apple_sign_in_body(identity_token: &str, raw_nonce: &str, authorization_code:
     body
 }
 
+/// `POST /v1/billing/checkout`: the address of a Stripe Checkout page for `tier` ("personal" or "business"), to open in
+/// the browser. This is how a Mac, Windows or Linux install buys a plan (the iPhone uses the App Store). The service
+/// finds the price, collects the address for Danish VAT and records the subscription when Stripe tells it.
+pub async fn checkout_url(pool: &SqlitePool, tier: &str) -> Result<String, CloudError> {
+    let res = send(pool, Method::POST, "/v1/billing/checkout", Some(&json!({ "tier": tier })), true).await?;
+    page_url(res).await
+}
+
+/// `POST /v1/billing/portal`: the address of Stripe's page for managing the card subscription (cancel, change card,
+/// invoices). 404 from the service when the plan was not bought by card.
+pub async fn portal_url(pool: &SqlitePool) -> Result<String, CloudError> {
+    let res = send(pool, Method::POST, "/v1/billing/portal", None, true).await?;
+    page_url(res).await
+}
+
+async fn page_url(res: Response) -> Result<String, CloudError> {
+    if !res.status().is_success() {
+        return Err(fail(res).await);
+    }
+    #[derive(Deserialize)]
+    struct Page {
+        url: String,
+    }
+    let page: Page = res.json().await.map_err(network)?;
+    openable_payment_page(&page.url).ok_or_else(|| CloudError::Service("The service sent an address that cannot be opened.".to_string()))
+}
+
+/// Only an https page on stripe.com is opened from here: the address comes from a server, and the app then hands it to
+/// the system browser.
+fn openable_payment_page(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw.trim()).ok()?;
+    let host = url.host_str()?;
+    (url.scheme() == "https" && (host == "stripe.com" || host.ends_with(".stripe.com"))).then(|| url.to_string())
+}
+
 /// `POST /v1/auth/apple` with the credential the iPhone's native sign-in produced.
 pub async fn sign_in_apple(pool: &SqlitePool, identity_token: &str, raw_nonce: &str, authorization_code: Option<&str>) -> Result<CloudStatus, CloudError> {
     let platform = platform_name().ok_or(CloudError::NotAvailable)?;
@@ -517,6 +556,18 @@ pub async fn set_service_url(pool: &SqlitePool, raw: &str) -> Result<(), String>
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_stripe_https_page_is_opened() {
+        assert!(super::openable_payment_page("https://checkout.stripe.com/c/pay/cs_live_abc").is_some());
+        assert!(super::openable_payment_page("https://billing.stripe.com/p/session/x").is_some());
+        assert!(super::openable_payment_page("http://checkout.stripe.com/x").is_none());
+        assert!(super::openable_payment_page("https://stripe.com.evil.test/x").is_none());
+        assert!(super::openable_payment_page("https://evilstripe.com/x").is_none());
+        assert!(super::openable_payment_page("file:///etc/passwd").is_none());
+        assert!(super::openable_payment_page("javascript:alert(1)").is_none());
+        assert!(super::openable_payment_page("not a url").is_none());
+    }
+
     use super::*;
     use crate::test_support::test_pool;
     use axum::{

@@ -1,7 +1,7 @@
 //! The Skjald Cloud account (sign-in, status, entitlement, delete): `skjald_core::cloud::account`.
 //! This file keeps the Tauri commands and, on iOS, the native Sign in with Apple sheet.
 
-use tauri::State;
+use tauri::{AppHandle, Runtime, State};
 
 use crate::state::AppState;
 
@@ -72,3 +72,21 @@ pub async fn api_cloud_register_entitlement(state: State<'_, AppState>, signed_t
     register_entitlement(state.db_manager.pool(), signed_transaction.trim()).await.map_err(|e| e.to_string())
 }
 
+
+/// Starts buying a plan by card (Mac, Windows, Linux; the iPhone uses the App Store): asks the service for a Stripe Checkout
+/// page and opens it in the browser. The app then notices the plan by asking `api_cloud_status` again.
+#[tauri::command]
+pub async fn api_cloud_checkout<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>, tier: String) -> Result<(), String> {
+    if tier != "personal" && tier != "business" {
+        return Err("Choose Personal or Business.".to_string());
+    }
+    let url = checkout_url(state.db_manager.pool(), &tier).await.map_err(|e| e.to_string())?;
+    crate::api::open_external_url(app, url).await
+}
+
+/// Opens Stripe's page for managing the card subscription (cancel, change card, invoices) in the browser.
+#[tauri::command]
+pub async fn api_cloud_portal<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> Result<(), String> {
+    let url = portal_url(state.db_manager.pool()).await.map_err(|e| e.to_string())?;
+    crate::api::open_external_url(app, url).await
+}
