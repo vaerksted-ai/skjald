@@ -885,6 +885,17 @@ The Python/FastAPI backend, Docker setup, and standalone whisper-server scripts 
 
 The archived FastAPI service had unauthenticated, development-oriented CORS behavior. Treat that behavior as obsolete legacy context, not as a supported production API.
 
+### One ONNX Runtime on macOS and Linux (desktop)
+
+`ort` (Parakeet, Silero VAD) and `sherpa-onnx` (speaker diarization) each bring an ONNX Runtime, and a
+binary links only one. Left alone, ort's 1.22 wins and sherpa's first call aborts the app with
+`The requested API version [27] is not available, only API versions [1, 22]` when speaker separation starts.
+`frontend/scripts/stage-desktop-onnx.sh` points ort at the runtime inside sherpa's prebuilt archive
+(`ORT_LIB_LOCATION`, plus `SHERPA_ONNX_LIB_DIR`), so one newer runtime serves both. `pnpm tauri:dev` /
+`tauri:build`, the `clean_*`/`package-app` scripts and the CI workflows run it. **Direct `cargo build -p skjald`
+or `tauri dev` needs it too**: `eval "$(./frontend/scripts/stage-desktop-onnx.sh | tail -2)"` first. Windows is
+unaffected (ort loads `onnxruntime.dll` at run time there). Check with `scripts/test-engines-real.sh`.
+
 ### Service Endpoints
 - **Frontend Dev**: http://localhost:3118
 

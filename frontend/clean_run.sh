@@ -46,6 +46,8 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 echo "Building Tauri app..."
 source "$SCRIPT_DIR/scripts/dev-log.sh"
+# One ONNX Runtime for ort and sherpa-onnx (macOS and Linux); see scripts/stage-desktop-onnx.sh
+if [ "$(uname -s)" != "Windows_NT" ]; then eval "$(./scripts/stage-desktop-onnx.sh | tail -2)"; fi
 run_logged pnpm run tauri dev
 sleep
 
