@@ -303,14 +303,28 @@ export function subscriptionDisclosure(price: string | null): string[] {
   ];
 }
 
+/**
+ * What a card payment tells the buyer before they pay: the price is VAT-inclusive, where they pay, how it renews and where it
+ * is cancelled. LEGAL COPY PENDING SIGN-OFF, like the App Store disclosure.
+ */
+export function cardDisclosure(price: string | null): string[] {
+  return [
+    `Skjald Cloud is a monthly subscription${price ? ` at ${price} a month` : ''}, including 25% Danish VAT.`,
+    'You pay by card on Stripe\'s secure page, opened in your browser. Skjald never sees your card number.',
+    'It renews every month until you cancel. Cancel any time under Manage billing; Skjald Cloud then runs to the end of the paid month.',
+  ];
+}
+
 /** How a start attempt went, for the paywall: the outcome, or `failed` when the store errored. */
 export type StartResult = StartOutcome | 'failed';
 
 /** What the paywall says after a start attempt; null when it says nothing (started, or backed out). */
-export function purchaseNotice(result: StartResult): string | null {
+export function purchaseNotice(result: StartResult, billing: BillingKind = 'app-store'): string | null {
   switch (result) {
     case 'pending':
       return 'Waiting for approval. Skjald Cloud starts as soon as it is approved.';
+    case 'in_browser':
+      return 'Finish paying in your browser. Skjald Cloud starts here by itself as soon as the payment goes through.';
     case 'unverified':
       return 'The App Store could not confirm this purchase, so Skjald Cloud was not started.';
     case 'sign_in_required':
@@ -318,7 +332,9 @@ export function purchaseNotice(result: StartResult): string | null {
     case 'account_conflict':
       return entitlementErrorCopy('409');
     case 'failed':
-      return 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
+      return billing === 'card'
+        ? 'The payment page could not be opened. Check your connection and try again in a moment.'
+        : 'Something went wrong with the App Store. Try again in a moment. If you were charged, Restore purchases on the Plan page brings Skjald Cloud back.';
     case 'started':
     case 'cancelled':
       return null;
@@ -349,6 +365,12 @@ export function cancelAction(
   autoRenews: boolean,
 ): { label: string; note: string | null } {
   if (billing === 'local') return { label: 'Cancel plan', note: null };
+  if (billing === 'card') {
+    return {
+      label: 'Manage billing',
+      note: 'Billing is managed on Stripe\'s page in your browser: cancel, change card, invoices. Skjald Cloud stays until the end of the paid month.',
+    };
+  }
   return {
     label: autoRenews ? 'Cancel plan' : 'Manage',
     note: 'Subscriptions bought in the app are managed with Apple, not here. This opens your subscriptions; Skjald Cloud stays until the end of the paid period.',

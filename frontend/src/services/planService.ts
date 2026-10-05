@@ -2,6 +2,7 @@ import { nextCycleStart } from '@/components/settings/plan';
 import type { SettingsFlags } from '@/components/settings/model';
 import { deviceKindNow, type DeviceKind } from '@/hooks/usePlatform';
 import { FREE_PLAN, type CloudFeature, type PlanKind, type PlanState } from './planState';
+import { cardPlanService } from './cardPlanService';
 import { storeKitPlanService } from './storeKitPlanService';
 
 export { FREE_PLAN };
@@ -22,8 +23,11 @@ export type { CloudFeature, PlanKind, PlanState };
  * exist (and the archived `backend/` must not be revived for them).
  */
 
-/** Where the plan is bought: the App Store's In-App Purchase, or nowhere (the dev stand-in). */
-export type BillingKind = 'app-store' | 'local';
+/**
+ * Where the plan is bought: the App Store's In-App Purchase (iPhone and iPad), a card on Stripe's page in the browser
+ * (Mac, Windows and Linux, through Skjald Cloud), or nowhere (the dev stand-in).
+ */
+export type BillingKind = 'app-store' | 'card' | 'local';
 
 /** What the store sells the plan for. The price is the store's, in its own words and currency. */
 export interface CloudOffer {
@@ -34,13 +38,15 @@ export interface CloudOffer {
 /**
  * How a start attempt ended. `pending`: waiting for approval (Ask to Buy), the
  * plan changes later. `cancelled`: the person backed out. `unverified`: the
- * store could not vouch for the purchase, so nothing started. `sign_in_required`: nobody is
+ * store could not vouch for the purchase, so nothing started. `in_browser`: the payment page was opened in the browser; the plan starts here
+ * when it is paid, and the app notices by itself. `sign_in_required`: nobody is
  * signed in to Skjald, so nothing was bought (a purchase is tied to the account).
  * `account_conflict`: the purchase belongs to another Skjald account.
  */
 export type StartOutcome =
   | 'started'
   | 'pending'
+  | 'in_browser'
   | 'cancelled'
   | 'unverified'
   | 'sign_in_required'
@@ -156,9 +162,10 @@ export function planEnvironmentNow(): PlanEnvironment {
   };
 }
 
-/** The App Store on iPhone and iPad in the app; nothing else can buy (the Mac app has no payment route). */
+/** The App Store on iPhone and iPad; a card (Stripe, in the browser) on the Mac and other desktops; the stand-in in a plain browser. */
 export function billingFor(env: PlanEnvironment): BillingKind {
-  return env.native && (env.device === 'iphone' || env.device === 'ipad') ? 'app-store' : 'local';
+  if (!env.native) return 'local';
+  return env.device === 'iphone' || env.device === 'ipad' ? 'app-store' : 'card';
 }
 
 /**
@@ -168,5 +175,6 @@ export function billingFor(env: PlanEnvironment): BillingKind {
  */
 export function planServiceFor(flags: Pick<SettingsFlags, 'skjaldCloud'>, env: PlanEnvironment): PlanService | null {
   if (!flags.skjaldCloud) return null;
-  return billingFor(env) === 'app-store' ? storeKitPlanService : localDevPlanService;
+  const billing = billingFor(env);
+  return billing === 'app-store' ? storeKitPlanService : billing === 'card' ? cardPlanService : localDevPlanService;
 }

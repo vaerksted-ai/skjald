@@ -24,6 +24,7 @@ import {
   purchaseNotice,
   restoreNotice,
   subscribeLabel,
+  cardDisclosure,
   subscriptionDisclosure,
   type PaywallSource,
   type StartResult,
@@ -76,6 +77,7 @@ export function PaywallDialog({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const appStore = billing === 'app-store';
+  const card = billing === 'card';
   const active = plan?.plan === 'cloud';
 
   const changeOpen = (next: boolean) => {
@@ -90,7 +92,7 @@ export function PaywallDialog({
     setNotice(null);
     const result = await onStart();
     setBusy(false);
-    setNotice(purchaseNotice(result));
+    setNotice(purchaseNotice(result, billing));
   };
 
   const restore = async () => {
@@ -151,7 +153,7 @@ export function PaywallDialog({
                 onClick={() => void onManage()}
                 className="press h-12 rounded-full border-[0.5px] border-rule text-[15px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {appStore ? 'Manage in iOS Settings' : 'Cancel plan'}
+                {appStore ? 'Manage in iOS Settings' : card ? 'Manage billing' : 'Cancel plan'}
               </button>
               <div className="flex items-center justify-between">
                 {onRestore ? (
@@ -191,9 +193,9 @@ export function PaywallDialog({
                 {subscribeLabel(price)}
               </button>
               <p className="mt-4 text-pretty text-[12.5px] leading-[1.5] text-ink-muted">{PLAN_BILLING_NOTE}</p>
-              {appStore && (
+              {(appStore || card) && (
                 <div className="mt-2 flex flex-col gap-2 text-pretty text-[12px] leading-[1.5] text-dim">
-                  {subscriptionDisclosure(price === null ? null : price).map((line) => (
+                  {(card ? cardDisclosure(price) : subscriptionDisclosure(price === null ? null : price)).map((line) => (
                     <p key={line}>{line}</p>
                   ))}
                   <p className="flex gap-x-4">

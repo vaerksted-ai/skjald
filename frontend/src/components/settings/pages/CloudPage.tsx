@@ -45,6 +45,8 @@ export function CloudPage() {
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
   const deviceName = settingsDeviceName(device);
   const appStore = billing === 'app-store';
+  // A plan bought through a store or by card is managed on that store's or Stripe's page; only the stand-in cancels locally.
+  const managedElsewhere = appStore || billing === 'card';
   const onCloud = plan?.plan === 'cloud';
 
   const restore = async () => {
@@ -86,9 +88,9 @@ export function CloudPage() {
           actionLabel={onCloud ? (cancel?.label ?? 'Cancel plan') : 'Start'}
           disabled={plan === null}
           onAction={() => {
-            if (onCloud) return appStore ? void cancelCloud() : setCancelling(true);
+            if (onCloud) return managedElsewhere ? void cancelCloud() : setCancelling(true);
             // A purchase is tied to the account: sign in first (the rows are below).
-            if (appStore && cloud.status && !cloud.status.signedIn) {
+            if (managedElsewhere && cloud.status && !cloud.status.signedIn) {
               toast('Sign in first', { description: 'The plan belongs to your Skjald account. Sign in below, then start it.' });
               return;
             }

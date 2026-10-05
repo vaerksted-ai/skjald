@@ -96,7 +96,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.2
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     scheme:
       # LOCAL MODIFICATION (9th): the Run action uses Skjald.storekit, so a run from Xcode
@@ -298,7 +298,7 @@ targets:
         CFBundleDisplayName: Skjald
         # Must equal the app's version above (skjald_iOS info), or the App Store rejects
         # the upload (ITMS-90473). Bump both together with tauri.conf.json.
-        CFBundleShortVersionString: 0.4.2
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -328,7 +328,7 @@ targets:
       path: SkjaldWatch/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.2
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
@@ -380,7 +380,7 @@ targets:
       path: SkjaldWatchComplication/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.2
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

@@ -1232,6 +1232,8 @@ pub fn run() {
             cloud_account::api_cloud_dev_sign_in,
             cloud_account::api_cloud_sign_out,
             cloud_account::api_cloud_delete_account,
+            cloud_account::api_cloud_checkout,
+            cloud_account::api_cloud_portal,
             cloud_account::api_cloud_register_entitlement,
             record_flow::cloud_process::api_cloud_cancel_job,
             record_flow::cloud_process::api_cloud_resume_pending,
