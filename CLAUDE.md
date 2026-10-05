@@ -276,7 +276,7 @@ nothing is bundled.** Settings > Language shows a Danish switch only when the mo
 choice of `localWhisper`, `parakeet` or `hviske` (a model that fails to load saves nothing and the old engine keeps
 running), drops the other ONNX model from memory, and `engines_leave_hviske` goes back to the engine chosen before it
 (remembered in `app_settings`, else Parakeet's default). `engines_apply_saved_choice` (called at launch) loads a saved
-hviske. The processing record names it "hviske (Danish)" and counts it as on-device. The model has no per-token scores, so lines carry
+hviske. **`speech_engine_enable` (Whisper) no longer takes over live and import transcription while Parakeet or hviske is loaded** (`onnx_engine_loaded`; it still registers Whisper's "transcribe the rest"): the app calls it at launch, at every recording start and before "transcribe the rest", and it used to hand the take back to Whisper each time. `engines_choose("localWhisper", ...)` is what switches back. With hviske loaded the recording screen starts the meeting as Dansk and offers no other language. The processing record names it "hviske (Danish)" and counts it as on-device. The model has no per-token scores, so lines carry
 no confidence. **Not ported**: the Tauri crate still has its own copy (`hviske_engine`; it does not re-export the core's);
 re-transcribe and "transcribe the rest" use the Whisper registration. **Verified**: unit tests, the FFI harness without weights
 (`scripts/test-swift-hviske.sh`), the Swift app typechecks. **Not verified**: a transcription - no weights were available

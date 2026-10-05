@@ -131,6 +131,21 @@ mod hviske_support {
     }
 }
 
+/// Whether Parakeet or hviske is loaded and registered. `speech_engine_enable` consults it so that enabling Whisper
+/// (which the app does at launch, at every recording and before "transcribe the rest") leaves live and import
+/// transcription with the engine that holds them.
+pub(crate) fn onnx_engine_loaded() -> bool {
+    #[cfg(feature = "parakeet")]
+    if parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return true;
+    }
+    #[cfg(feature = "hviske")]
+    if hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return true;
+    }
+    false
+}
+
 #[uniffi::export]
 impl SkjaldCore {
     /// Which engines this build carries (a build without the ONNX libraries says false).
@@ -272,7 +287,7 @@ impl SkjaldCore {
             PROVIDER_HVISKE => self.engines_use_hviske(model.clone()).await?,
             PROVIDER_PARAKEET => self.engines_use_parakeet(model.clone()).await?,
             PROVIDER_WHISPER => {
-                self.speech_engine_enable(Some(model.clone())).await?;
+                crate::speech::enable_whisper(self, Some(model.clone())).await?;
                 #[cfg(feature = "hviske")]
                 {
                     *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;

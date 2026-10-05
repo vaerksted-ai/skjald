@@ -192,6 +192,7 @@ private struct RecordingFace: View {
                     .padding(.bottom, 6)
                 ForEach(MeetingLanguage.allCases) { option in
                     let on = option == model.language
+                    let offered = option.isAvailable(danishOnly: model.danishOnly)
                     Button {
                         model.setLanguage(option)
                         withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen = false }
@@ -201,7 +202,7 @@ private struct RecordingFace: View {
                                 Text(option.label)
                                     .font(Theme.body(15, weight: .semibold))
                                     .foregroundStyle(Theme.foreground)
-                                Text(option.sub(heard: model.heardLanguages))
+                                Text(option.sub(heard: model.heardLanguages, danishOnly: model.danishOnly))
                                     .font(Theme.body(12.5))
                                     .lineSpacing(12.5 * 0.35 - 3)
                                     .foregroundStyle(Theme.lede)
@@ -218,9 +219,11 @@ private struct RecordingFace: View {
                         .background(RoundedRectangle(cornerRadius: 12).fill(on ? RecordingTokens.segOn : .clear))
                         .contentShape(Rectangle())
                     }
+                    .disabled(!offered)
+                    .opacity(offered ? 1 : 0.45)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Text(MeetingLanguage.footer)
+                Text(model.danishOnly ? MeetingLanguage.danishOnlyFooter : MeetingLanguage.footer)
                     .font(Theme.body(12.5))
                     .lineSpacing(12.5 * 0.4 - 3)
                     .foregroundStyle(Theme.lede)

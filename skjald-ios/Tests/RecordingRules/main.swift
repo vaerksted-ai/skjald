@@ -46,6 +46,14 @@ expect(MeetingLanguage.names(["sv"]), "SV", "unknown")
 expect(MeetingLanguage.auto.sub(heard: []), "Follows whoever speaks.", "auto sub")
 expect(MeetingLanguage.auto.sub(heard: ["da"]), "Follows whoever speaks. Now hearing Danish.", "auto sub heard")
 expect(MeetingLanguage.shown(choice: .auto, heard: ["da"]), ["da"], "shown auto")
+// Danish speech recognition (hviske) reads Danish only: the meeting starts as Danish and the others are not offered
+expect(MeetingLanguage.startsAs(danishOnly: true), .da, "starts as Danish with hviske on")
+expect(MeetingLanguage.startsAs(danishOnly: false), .auto, "starts as auto-detect otherwise")
+expect(MeetingLanguage.allCases.filter { $0.isAvailable(danishOnly: true) }, [.da], "only Danish is offered with hviske on")
+expect(MeetingLanguage.allCases.filter { $0.isAvailable(danishOnly: false) }, MeetingLanguage.allCases, "everything is offered otherwise")
+expect(MeetingLanguage.da.sub(heard: [], danishOnly: true), "Everything is read as Danish.", "Danish sub with hviske on")
+expect(MeetingLanguage.en.sub(heard: [], danishOnly: true), "Not used while Danish speech recognition is on.", "other subs with hviske on")
+expect(MeetingLanguage.auto.sub(heard: ["da"], danishOnly: false), "Follows whoever speaks. Now hearing Danish.", "default argument is unchanged")
 expect(MeetingLanguage.shown(choice: .de, heard: ["da"]), ["de"], "shown chosen")
 
 // Consent
