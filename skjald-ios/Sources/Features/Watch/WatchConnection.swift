@@ -165,7 +165,16 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
     /// A failure leaves the file where it is for the next launch.
     private func ingest(id: String) {
         let record = recording(id: id, meta: readMeta(id))
+        // Woken in the background, the app gets seconds, not minutes: ask for more time so the import and
+        // the acknowledgement can finish. If time runs out the file stays and is offered at the next launch.
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = app.beginBackgroundTask(withName: "watch-ingest") {
+            app.endBackgroundTask(task)
+            task = .invalid
+        }
         Task { [self] in
+            defer { if task != .invalid { app.endBackgroundTask(task) } }
             do {
                 let core = try await core()
                 let meetingId = try await core.watchIngest(recording: record, acknowledger: WatchAcknowledgerBridge(connection: self))
