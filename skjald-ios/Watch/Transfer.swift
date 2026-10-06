@@ -78,7 +78,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
   }
 
   /// A chunk of a recording that is still going, sent the moment it is closed: the phone has the
-  /// first minutes while the later ones are being recorded, and a lost watch loses at most one minute.
+  /// first chunks while the later ones are being recorded.
   /// The file must be in the queue folder (it is not touched until the phone has imported the recording).
   func streamChunk(recordingId: String, name: String, startedAt: Date, consent: [String: Any]) {
     guard WCSession.isSupported(), WCSession.default.activationState == .activated,

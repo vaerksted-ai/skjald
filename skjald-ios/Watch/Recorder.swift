@@ -3,7 +3,7 @@ import Foundation
 import UserNotifications
 import WatchKit
 
-/// Records to AAC in one-minute chunks, so a killed app loses at most the minute in flight.
+/// Records to AAC in two-minute chunks, so a killed app loses at most the minute in flight.
 /// Each chunk is copied into the queue and sent to the phone the moment it closes (`publishClosedChunk`),
 /// so the phone has the recording as it is made; Stop queues what is left and says the recording is finished. A chunk directory with a `session.json` that
 /// is still there at launch is a recording that was cut short: `recoverInterrupted` queues
@@ -18,7 +18,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
   enum Failure: Error { case permissionDenied, couldNotStart, lowStorage, nothingRecorded }
 
-  static let chunkSeconds: TimeInterval = 60
+  /// How long one chunk is. A chunk the app is killed in the middle of cannot be read, so this is also the most that
+  /// a kill can cost; a longer chunk means fewer radio wake-ups. Two minutes pending the battery test.
+  static let chunkSeconds: TimeInterval = 120
   /// Below this much free space recording refuses to start and stops if it is reached.
   static let minimumFreeBytes: Int64 = 100 * 1024 * 1024
   /// Longest recording; the watch stops itself here.
@@ -162,6 +164,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   /// outlives the recording's working folder) and hand it to the phone at once.
   private func publishClosedChunk(_ url: URL?) {
     guard let url, let file = session else { return }
+    // "Send while recording" off (the battery test): the chunk is still copied into the queue, and
+    // `sendPending` at Stop sends them all.
+    let stream = Experiment.streamWhileRecording
     var consent: [String: Any] = [:]
     if let v = file.consentRequestId { consent[Wire.consentRequestId] = v }
     if let v = file.announcedAtMs { consent[Wire.announcedAtMs] = v }
@@ -175,6 +180,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       let destination = target.appendingPathComponent(url.lastPathComponent)
       try? FileManager.default.removeItem(at: destination)
       guard (try? FileManager.default.copyItem(at: url, to: destination)) != nil else { return }
+      guard stream else { return }
       Transfer.shared.streamChunk(recordingId: id, name: url.lastPathComponent, startedAt: startedAt, consent: consent)
     }
   }
