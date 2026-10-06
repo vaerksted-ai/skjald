@@ -169,3 +169,26 @@ export function planCorrection(
   }
   return { renameVoice: null, edit: null };
 }
+
+export interface AssignPlan {
+  /** Merge the voice into the named speaker, in every line it spoke. */
+  renameVoice: { speakerId: string; name: string } | null;
+  /** Give only this line to the speaker. */
+  editLine: { lineId: string; speakerId: string } | null;
+}
+
+/**
+ * Giving a line (or its whole voice) to a speaker already in the meeting, from the transcript's
+ * "Who is this?". Every line merges the voice into the speaker by name; otherwise only the line moves.
+ */
+export function planAssign(
+  voiceId: string,
+  lineId: string,
+  other: { id: string; name: string },
+  everyLine: boolean,
+): AssignPlan {
+  if (other.id === voiceId) return { renameVoice: null, editLine: null };
+  return everyLine
+    ? { renameVoice: { speakerId: voiceId, name: other.name }, editLine: null }
+    : { renameVoice: null, editLine: { lineId, speakerId: other.id } };
+}
