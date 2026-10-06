@@ -22,7 +22,7 @@ func labels(_ items: [TimelineItem]) -> [String] {
     items.map {
         switch $0 {
         case .group(let g): return "G:\(g.label):\(g.count.map(String.init) ?? "-"):\(g.folded ? "folded" : "open")"
-        case .upcoming(_, let e, let t, let soon): return "U:\(e.title):\(t):\(soon)"
+        case .upcoming(_, let e, let t, let soon, let ongoing): return "U:\(e.title):\(t):\(soon):\(ongoing)"
         case .session(_, let e, let w, let u, let watch): return "S:\(e.id):\(w):\(u):\(watch)"
         }
     }
@@ -46,10 +46,19 @@ let events = [
     UpcomingEvent(id: "4", key: "k4", title: "Tomorrow", start: date(2026, 10, 2, 9, 0), source: "apple"),
 ]
 
+// Late to a meeting: it started five minutes ago and is still going on, so it stays in the list, marked ongoing.
+let started = UpcomingEvent(id: "5", key: "k5", title: "Started", start: date(2026, 10, 1, 13, 55), source: "apple", end: date(2026, 10, 1, 14, 30))
+let ended = UpcomingEvent(id: "6", key: "k6", title: "Ended", start: date(2026, 10, 1, 13, 0), source: "apple", end: date(2026, 10, 1, 13, 45))
+let noEndRecent = UpcomingEvent(id: "7", key: "k7", title: "No end", start: date(2026, 10, 1, 13, 40), source: "apple")
+let lateList = labels(TimelineBuilder.build(sessions: [], upcoming: [started, ended, noEndRecent], now: now, unfolded: [], calendar: cal))
+check(lateList.contains("U:Started:13:55:true:true"), "a meeting that started 5 minutes ago and has not ended is listed, ongoing, with Record")
+check(!lateList.contains { $0.contains("Ended") }, "a meeting that has ended is gone")
+check(lateList.contains("U:No end:13:40:true:true"), "no end time: counts as an hour long")
+
 let l = labels(TimelineBuilder.build(sessions: sessions, upcoming: events, now: now, unfolded: [], calendar: cal))
 check(l[0] == "G:Today:-:open", "Today is first, uncounted, open")
-check(l[1] == "U:Standup:14:10:true", "an event within 15 minutes is soon")
-check(l[2] == "U:Kunde:16:30:false", "a later event is not soon")
+check(l[1] == "U:Standup:14:10:true:false", "an event within 15 minutes is soon")
+check(l[2] == "U:Kunde:16:30:false:false", "a later event is not soon")
 check(!l.contains { $0.contains("Earlier today") || $0.contains("Tomorrow:") }, "past and tomorrow's events are left out")
 check(l[3] == "S:a:09:30:false:false", "today's session shows its time")
 check(l[4] == "G:Yesterday:1:open", "Yesterday")
@@ -67,7 +76,7 @@ check(open.contains("S:old:24 Dec 2025:false:false"), "an earlier year shows the
 let none = labels(TimelineBuilder.build(sessions: [], upcoming: [], now: now, unfolded: [], calendar: cal))
 check(none.isEmpty, "nothing at all gives no groups")
 let onlyEvents = labels(TimelineBuilder.build(sessions: [], upcoming: [events[0]], now: now, unfolded: [], calendar: cal))
-check(onlyEvents == ["G:Today:-:open", "U:Standup:14:10:true"], "Today shows when only events exist")
+check(onlyEvents == ["G:Today:-:open", "U:Standup:14:10:true:false"], "Today shows when only events exist")
 
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)
