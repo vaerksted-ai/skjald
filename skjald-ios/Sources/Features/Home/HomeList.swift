@@ -16,8 +16,8 @@ struct HomeList: View {
                 switch item {
                 case .group(let group):
                     GroupHeader(group: group, isFirst: index == 0) { model.toggleGroup(group.key) }
-                case .upcoming(_, let event, let time, let soon):
-                    UpcomingRow(event: event, time: time, soon: soon && model.recording == nil) { onRecordEvent(event) }
+                case .upcoming(_, let event, let time, let soon, let ongoing):
+                    UpcomingRow(event: event, time: time, soon: soon && model.recording == nil, ongoing: ongoing) { onRecordEvent(event) }
                 case .session(_, let entry, let when, let unfinished, let fromWatch):
                     SessionRow(entry: entry, when: when, unfinished: unfinished, fromWatch: fromWatch) { onOpen(entry.id) }
                 }
@@ -74,18 +74,31 @@ private struct UpcomingRow: View {
     let event: UpcomingEvent
     let time: String
     let soon: Bool
+    var ongoing = false
     let record: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(spacing: 14) {
-            Text(time)
-                .font(Theme.mono(12)).foregroundStyle(Theme.muted)
+            // An event that has started says NOW instead of the time it started.
+            Text(ongoing ? "NOW" : time)
+                .font(Theme.mono(12)).foregroundStyle(ongoing ? Theme.pink : Theme.muted)
                 .frame(width: 44, alignment: .leading)
             Text(event.title)
                 .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
                 .foregroundStyle(Theme.foreground)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if soon, let link = event.meetingLink, let url = URL(string: link) {
+                Button { openURL(url) } label: {
+                    Text("Join").font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.cyan)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .overlay { Capsule().strokeBorder(Theme.cyan.opacity(0.55), lineWidth: Theme.halfHairline) }
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .accessibilityLabel("Join \(event.title)")
+            }
             if soon {
                 PinkRecordChip(action: record).fixedSize()
             }

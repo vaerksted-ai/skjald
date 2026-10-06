@@ -45,13 +45,13 @@ struct TimelineGroup: Equatable {
 
 enum TimelineItem: Equatable, Identifiable {
     case group(TimelineGroup)
-    case upcoming(key: String, event: UpcomingEvent, time: String, soon: Bool)
+    case upcoming(key: String, event: UpcomingEvent, time: String, soon: Bool, ongoing: Bool)
     case session(key: String, entry: TimelineEntry, when: String, unfinished: Bool, fromWatch: Bool)
 
     var id: String {
         switch self {
         case .group(let g): return "g-\(g.key)"
-        case .upcoming(let key, _, _, _): return key
+        case .upcoming(let key, _, _, _, _): return key
         case .session(let key, _, _, _, _): return key
         }
     }
@@ -60,6 +60,8 @@ enum TimelineItem: Equatable, Identifiable {
 enum TimelineBuilder {
     /// An upcoming row gets the Record pill when the event starts within this.
     static let soonInterval: TimeInterval = 15 * 60
+    /// How long an event with no end time counts as going on.
+    static let defaultEventLength: TimeInterval = 60 * 60
     /// How many month groups sit below Last week before the rest is "Earlier".
     static let monthGroups = 3
 
@@ -125,8 +127,13 @@ enum TimelineBuilder {
             buckets[key, default: []].append(s)
         }
 
+        // Today's events: the ones still to come, and the ones going on right now (someone who joins a
+        // few minutes late still needs the row, with its Record button).
+        func isOngoing(_ event: UpcomingEvent) -> Bool {
+            event.start <= now && (event.end ?? event.start.addingTimeInterval(defaultEventLength)) > now
+        }
         let upcomingToday = upcoming
-            .filter { $0.start > now && calendar.isDate($0.start, inSameDayAs: now) }
+            .filter { ($0.start > now && calendar.isDate($0.start, inSameDayAs: now)) || isOngoing($0) }
             .sorted { $0.start < $1.start }
 
         var layout: [(key: String, label: String, foldable: Bool)] = [
@@ -147,7 +154,7 @@ enum TimelineBuilder {
                 for event in upcomingToday {
                     items.append(.upcoming(
                         key: "up-\(event.key)", event: event, time: clock(event.start, calendar: calendar),
-                        soon: event.start.timeIntervalSince(now) <= soonInterval))
+                        soon: event.start.timeIntervalSince(now) <= soonInterval, ongoing: isOngoing(event)))
                 }
             }
             if folded { continue }

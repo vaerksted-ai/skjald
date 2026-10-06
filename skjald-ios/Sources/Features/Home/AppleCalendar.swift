@@ -128,7 +128,8 @@ final class AppleCalendarReader {
             start: event.startDate,
             source: "apple",
             attendees: names,
-            meetingLink: meetingLink(in: [event.url?.absoluteString, event.location, event.notes])
+            meetingLink: meetingLink(in: [event.url?.absoluteString, event.location, event.notes]),
+            end: event.endDate
         )
     }
 
