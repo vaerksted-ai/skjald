@@ -8,9 +8,13 @@ import WatchKit
 /// on the `audio` background mode instead.)
 enum Experiment {
   static let singleCAFKey = "experiment.singleCAF"
+  /// On (the default): each chunk goes to the phone as it closes. Off: everything is sent at Stop.
+  /// The battery test compares the two; the result decides what ships.
+  static let streamKey = "experiment.streamWhileRecording"
   static let lastRunKey = "experiment.lastRun"
   static let lastRecoveryKey = "experiment.lastRecovery"
 
+  static var streamWhileRecording: Bool { UserDefaults.standard.object(forKey: streamKey) as? Bool ?? true }
   static var singleCAF: Bool { UserDefaults.standard.bool(forKey: singleCAFKey) }
 
   static var lastRun: String { UserDefaults.standard.string(forKey: lastRunKey) ?? "" }

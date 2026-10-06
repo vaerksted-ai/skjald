@@ -48,6 +48,7 @@ struct IdleView: View {
   @EnvironmentObject private var transfer: Transfer
   @ObservedObject var flow: RecordFlow
   @AppStorage(Experiment.singleCAFKey) private var singleCAF = false
+  @AppStorage(Experiment.streamKey) private var streamWhileRecording = true
 
   var body: some View {
     ScrollView {
@@ -66,6 +67,7 @@ struct IdleView: View {
         #if DEBUG
           // Spike switches, see Experiment.swift: debug builds only, not product UI.
           Toggle("One CAF file", isOn: $singleCAF).font(.footnote)
+          Toggle("Send while recording", isOn: $streamWhileRecording).font(.footnote)
           if !Experiment.lastRun.isEmpty { Text(Experiment.lastRun).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary) }
           if !Experiment.lastRecovery.isEmpty { Text(Experiment.lastRecovery).font(.system(size: 10, design: .monospaced)).foregroundStyle(Palette.amber) }
         #endif

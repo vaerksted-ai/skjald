@@ -3,10 +3,16 @@ import SwiftUI
 @main
 struct SkjaldApp: App {
     @UIApplicationDelegateAdaptor(SkjaldAppDelegate.self) private var appDelegate
-    @StateObject private var store = TimelineStore()
+    @StateObject private var store: TimelineStore
     @StateObject private var router = AppRouter()
 
     init() {
+        let store = TimelineStore()
+        _store = StateObject(wrappedValue: store)
+        // The watch's recordings arrive through WatchConnectivity, which wakes the app in the background
+        // with no window. The receiver must exist by the end of launch, not when the first view appears
+        // (`.watchHost()`), or a recording sent while the app is closed waits until someone opens it.
+        WatchConnection.shared.start { try await store.coreHandle() }
         // Schibsted Grotesk, Source Serif 4 and JetBrains Mono, before the first view draws.
         FontRegistry.ensure()
         // Before the app finishes launching, so a cold launch from a notification button reaches us.

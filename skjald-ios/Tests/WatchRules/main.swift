@@ -15,16 +15,25 @@ check(!WatchRules.isSafeID("a/b"), "slash")
 check(!WatchRules.isSafeID(String(repeating: "a", count: 65)), "too long")
 
 // Chunk metadata.
-check(WatchRules.isValidChunk(index: 0, count: 1), "first of one")
-check(!WatchRules.isValidChunk(index: 1, count: 1), "index past count")
-check(!WatchRules.isValidChunk(index: -1, count: 3), "negative")
-check(!WatchRules.isValidChunk(index: 0, count: 2001), "absurd count")
+check(WatchRules.isValidChunkIndex(0), "first chunk")
+check(!WatchRules.isValidChunkIndex(-1), "negative")
+check(!WatchRules.isValidChunkIndex(2000), "absurd index")
 check(WatchRules.chunkFileName(index: 7, pathExtension: "") == "chunk-00007.m4a", "default extension")
 check(WatchRules.chunkFileName(index: 12, pathExtension: "aac") == "chunk-00012.aac", "extension kept")
-check(WatchRules.joinOrder(["chunk-00010.m4a", "x.txt", "chunk-00002.m4a"]) == ["chunk-00002.m4a", "chunk-00010.m4a"], "join order")
-check(WatchRules.isComplete(chunkNames: ["chunk-00000.m4a", "chunk-00001.m4a"], expected: 2), "complete")
-check(!WatchRules.isComplete(chunkNames: ["chunk-00000.m4a"], expected: 2), "incomplete")
-check(!WatchRules.isComplete(chunkNames: [], expected: 0), "no metadata yet waits")
+check(WatchRules.chunkIndex(ofFileName: "chunk-00012.m4a") == 12, "index parsed")
+check(WatchRules.chunkIndex(ofFileName: "x.txt") == nil, "not a chunk")
+check(WatchRules.expectedIndices(list: [3, 1, 1], count: nil) == [1, 3], "list wins, sorted, unique")
+check(WatchRules.expectedIndices(list: nil, count: 3) == [0, 1, 2], "older watch: count")
+check(WatchRules.expectedIndices(list: nil, count: nil) == nil, "not finished yet")
+check(WatchRules.expectedIndices(list: [], count: 0) == nil, "empty is not finished")
+check(WatchRules.expectedIndices(list: [5000], count: nil) == nil, "absurd index refused")
+let two = ["chunk-00000.m4a", "chunk-00001.m4a"]
+check(WatchRules.isComplete(chunkNames: two, indices: [0, 1]), "complete")
+check(!WatchRules.isComplete(chunkNames: ["chunk-00000.m4a"], indices: [0, 1]), "incomplete")
+check(WatchRules.isComplete(chunkNames: ["chunk-00000.m4a", "chunk-00002.m4a"], indices: [0, 2]), "a gap the watch dropped is fine")
+check(!WatchRules.isComplete(chunkNames: two, indices: nil), "no finish message yet waits")
+check(!WatchRules.isComplete(chunkNames: two, indices: []), "empty list waits")
+check(WatchRules.joinOrder(["chunk-00010.m4a", "x.txt", "chunk-00002.m4a", "chunk-00003.m4a"], indices: [2, 10]) == ["chunk-00002.m4a", "chunk-00010.m4a"], "join order, only wanted")
 
 // What is still waiting in the inbox: whole or in pieces, not acknowledged, safe names only.
 let inbox = ["a.m4a", "a.json", "b.chunks", "c.m4a", "c.done", "../x.m4a", "d.chunks", "d.m4a"]
