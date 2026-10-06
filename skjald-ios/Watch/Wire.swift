@@ -11,6 +11,8 @@ enum Wire {
   /// Position of this chunk (0-based) and how many the recording has.
   static let chunkIndex = "chunkIndex"
   static let chunkCount = "chunkCount"
+  /// The positions of the chunks the recording is made of (one may be missing: it was unreadable).
+  static let chunkIndices = "chunkIndices"
   /// What was agreed before this recording started: the phone turns it into the consent record.
   static let consentRequestId = "consentRequestId"
   static let announcedAtMs = "announcedAtMs"
@@ -39,6 +41,9 @@ enum Wire {
 
   // MARK: Watch -> phone (`sendMessage` with `kind`, and `updateApplicationContext`)
   static let kind = "kind"
+  /// `transferUserInfo`: the recording has stopped. Chunks are sent as each minute closes, so this is what tells
+  /// the phone which ones to wait for, how long it was and where the markers are.
+  static let kindRecordingFinished = "recording_finished"
   static let kindConsentRequest = "consent_request"
   static let kindConsentCancel = "consent_cancel"
   static let kindOpenSession = "open_session"

@@ -3,8 +3,9 @@ import Foundation
 import UserNotifications
 import WatchKit
 
-/// Records to AAC in one-minute chunks, so a killed app loses at most the minute in flight,
-/// and hands the chunks to the queue at Stop. A chunk directory with a `session.json` that
+/// Records to AAC in one-minute chunks, so a killed app loses at most the minute in flight.
+/// Each chunk is copied into the queue and sent to the phone the moment it closes (`publishClosedChunk`),
+/// so the phone has the recording as it is made; Stop queues what is left and says the recording is finished. A chunk directory with a `session.json` that
 /// is still there at launch is a recording that was cut short: `recoverInterrupted` queues
 /// the chunks that can be read.
 final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
@@ -36,6 +37,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   private var recorder: AVAudioRecorder?
   private var session: SessionFile?
   private var chunkIndex = 0
+  /// The chunk being recorded: closed and published when the next one starts, or at Stop.
+  private var currentChunkURL: URL?
   private var chunkTimer: Timer?
   private var tick: Timer?
   private var startedAt = Date()
@@ -135,6 +138,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     let totalSeconds = currentElapsed()
     recorder?.stop()
     recorder = nil
+    publishClosedChunk(currentChunkURL)  // nil when rotate or an interruption already closed it
+    currentChunkURL = nil
     isRecording = false
     try? AVAudioSession.sharedInstance().setActive(false)
     clearWaiting()
@@ -144,10 +149,35 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     guard let file = session else { throw Failure.nothingRecorded }
     session = nil
     Self.activeID = nil
-    return try await Self.finish(file)
+    let item = try await Self.finish(file)
+    // Whatever way the recording ended (Stop, the time limit, low storage, a call that never gave the
+    // microphone back): the rest of the chunks and the "finished" message go to the phone.
+    Transfer.shared.sendPending()
+    return item
   }
 
   // MARK: Chunks
+
+  /// A chunk has just been closed: check it can be read, copy it into the queue folder (so it
+  /// outlives the recording's working folder) and hand it to the phone at once.
+  private func publishClosedChunk(_ url: URL?) {
+    guard let url, let file = session else { return }
+    var consent: [String: Any] = [:]
+    if let v = file.consentRequestId { consent[Wire.consentRequestId] = v }
+    if let v = file.announcedAtMs { consent[Wire.announcedAtMs] = v }
+    if let v = file.announceLine { consent[Wire.announceLine] = v }
+    let id = file.id, startedAt = file.startedAt
+    Task.detached {
+      // A chunk with no audio in it (the app was interrupted before it wrote anything) is not sent.
+      guard let length = try? await AVURLAsset(url: url).load(.duration), length.seconds > 0 else { return }
+      let target = RecordingQueue.directory(for: id)
+      try? FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+      let destination = target.appendingPathComponent(url.lastPathComponent)
+      try? FileManager.default.removeItem(at: destination)
+      guard (try? FileManager.default.copyItem(at: url, to: destination)) != nil else { return }
+      Transfer.shared.streamChunk(recordingId: id, name: url.lastPathComponent, startedAt: startedAt, consent: consent)
+    }
+  }
 
   private static func chunkDirectory(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
   private static func sessionURL(_ id: String) -> URL { chunkDirectory(id).appendingPathComponent("session.json") }
@@ -170,6 +200,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     next.isMeteringEnabled = true
     guard next.record() else { throw Failure.couldNotStart }
     recorder = next
+    currentChunkURL = url
   }
 
   /// A call, Siri or a timer takes the microphone: close the chunk in hand (so what was said is on
@@ -188,6 +219,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         self.carried += self.recorder?.currentTime ?? 0
         self.recorder?.stop()
         self.recorder = nil
+        self.publishClosedChunk(self.currentChunkURL)
+        self.currentChunkURL = nil
         self.interruptionBeganAt = Date()
         // No end heard in the background: say so, instead of recording nothing for an hour.
         self.noticeTimer?.invalidate()
@@ -276,6 +309,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     guard recorder != nil else { return }  // interrupted: the resume starts the next chunk
     carried += recorder?.currentTime ?? 0
     recorder?.stop()
+    publishClosedChunk(currentChunkURL)
+    currentChunkURL = nil
     chunkIndex += 1
     if carried >= Self.maximumSeconds || Self.freeBytes() < Self.minimumFreeBytes {
       Task { _ = try? await stop() }
@@ -314,16 +349,19 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     guard !readable.isEmpty else { throw Failure.nothingRecorded }
 
     // Copy, not move: if anything below throws, the originals are intact for the next attempt.
+    // The queue folder may already hold chunks sent while recording; they are kept (and their
+    // transfers with them), and only what is missing is copied. Names keep the chunk's own position,
+    // which is what the phone joins by: a dropped unreadable chunk leaves a gap, never a renumbering.
     let target = RecordingQueue.directory(for: file.id)
-    try? FileManager.default.removeItem(at: target)
     try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
     var names: [String] = []
     var bytes: Int64 = 0
-    for (index, chunk) in readable.enumerated() {
-      let name = String(format: "chunk-%05d.%@", index, chunk.url.pathExtension)
+    for chunk in readable {
+      let name = chunk.url.lastPathComponent
       let destination = target.appendingPathComponent(name)
-      try? FileManager.default.removeItem(at: destination)
-      try FileManager.default.copyItem(at: chunk.url, to: destination)
+      if !FileManager.default.fileExists(atPath: destination.path) {
+        try FileManager.default.copyItem(at: chunk.url, to: destination)
+      }
       bytes += (try? FileManager.default.attributesOfItem(atPath: destination.path)[.size] as? Int64) ?? 0
       names.append(name)
     }

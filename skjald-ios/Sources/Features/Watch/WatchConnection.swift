@@ -5,10 +5,12 @@ import WatchConnectivity
 
 /// The phone's end of Apple Watch capture (a port of `tauri-plugin-watch-capture`'s Swift).
 ///
-/// The watch sends a recording as AAC chunks, one file each (watchOS cannot join them). Each chunk
+/// The watch sends a recording as AAC chunks, one file each (watchOS cannot join them), each one as soon
+/// as its minute is over, so most of a recording is here before Stop is tapped. Each chunk
 /// is moved out of WatchConnectivity's temporary inbox at once (the system deletes it when the
-/// delegate callback returns) into `Application Support/WatchInbox/<id>.chunks/`; when the last
-/// one has arrived they are joined into `<id>.m4a`, and the core imports that
+/// delegate callback returns) into `Application Support/WatchInbox/<id>.chunks/`. When Stop is tapped
+/// the watch sends a `recording_finished` message naming the chunks; once that and every chunk it names
+/// are here they are joined into `<id>.m4a`, and the core imports that
 /// (`SkjaldCore.watchIngest`: the session, its markers and its consent record are stored, and only
 /// then does the core call `acknowledge` here, which tells the watch it may delete its copy). A
 /// file stays in the inbox until then; if the app dies in between, the next launch offers it again.
@@ -86,6 +88,15 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     }
 
+    /// Chunks arrive one at a time while the watch is still recording, and the "finished" message
+    /// arrives on its own: each adds its keys to what is already known, never replaces it.
+    private func mergeMeta(_ id: String, _ new: [String: Any]) throws {
+        lock.lock(); defer { lock.unlock() }
+        var merged = readMeta(id)
+        for (key, value) in new { merged[key] = value }
+        try JSONSerialization.data(withJSONObject: merged).write(to: Self.metaURL(id), options: .atomic)
+    }
+
     private func recording(id: String, meta: [String: Any]) -> WatchRecordingRecord {
         WatchRecordingRecord(
             id: id,
@@ -123,10 +134,14 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
     private func assembleIfComplete(_ id: String) {
         let fm = FileManager.default
         let meta = readMeta(id)
-        let count = (meta[WatchPhoneWire.chunkCount] as? Int) ?? 0
+        // Known only once the watch has said the recording stopped (its "finished" message, or the
+        // chunk count an older watch build put on every chunk).
+        let indices = WatchRules.expectedIndices(
+            list: (meta[WatchPhoneWire.chunkIndices] as? [NSNumber])?.map(\.intValue),
+            count: meta[WatchPhoneWire.chunkCount] as? Int)
         let names = ((try? fm.contentsOfDirectory(atPath: Self.chunksURL(id).path)) ?? [])
-        guard WatchRules.isComplete(chunkNames: names, expected: count) else { return }
-        let chunks = WatchRules.joinOrder(names).map { Self.chunksURL(id).appendingPathComponent($0) }
+        guard let indices, WatchRules.isComplete(chunkNames: names, indices: indices) else { return }
+        let chunks = WatchRules.joinOrder(names, indices: indices).map { Self.chunksURL(id).appendingPathComponent($0) }
 
         lock.lock()
         let first = assembling.insert(id).inserted
@@ -333,6 +348,22 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
         Task { await refreshStatus() }
     }
 
+    /// The watch stopped recording: which chunks make it up, how long it was and where its markers are.
+    /// Sent by `transferUserInfo`, so it arrives (and wakes the app) even when the phone was out of reach.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard userInfo[WatchPhoneWire.kind] as? String == WatchPhoneWire.kindRecordingFinished,
+              let id = userInfo[WatchPhoneWire.id] as? String, WatchRules.isSafeID(id)
+        else { return }
+        if FileManager.default.fileExists(atPath: Self.doneURL(id).path) {
+            sendAcknowledgement(id)
+            return
+        }
+        if FileManager.default.fileExists(atPath: Self.audioURL(id).path) { return }  // joined, awaiting import
+        try? FileManager.default.createDirectory(at: Self.chunksURL(id), withIntermediateDirectories: true)
+        do { try mergeMeta(id, userInfo) } catch { return }
+        assembleIfComplete(id)
+    }
+
     /// Watch -> phone messages: a consent card request or cancel, and "open this session".
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         switch message[WatchPhoneWire.kind] as? String {
@@ -359,8 +390,7 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         let meta = file.metadata ?? [:]
         guard let id = meta[WatchPhoneWire.id] as? String, WatchRules.isSafeID(id),
-              let index = meta[WatchPhoneWire.chunkIndex] as? Int, let count = meta[WatchPhoneWire.chunkCount] as? Int,
-              WatchRules.isValidChunk(index: index, count: count)
+              let index = meta[WatchPhoneWire.chunkIndex] as? Int, WatchRules.isValidChunkIndex(index)
         else { return }
         let fm = FileManager.default
 
@@ -380,8 +410,8 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
 
         do {
             try fm.createDirectory(at: Self.chunksURL(id), withIntermediateDirectories: true)
-            // The metadata first: without it `assembleIfComplete` reads a count of 0 and waits forever.
-            try JSONSerialization.data(withJSONObject: meta).write(to: Self.metaURL(id))
+            // The metadata first: the recording's start and consent come with its chunks.
+            try mergeMeta(id, meta)
             let destination = Self.chunksURL(id).appendingPathComponent(
                 WatchRules.chunkFileName(index: index, pathExtension: file.fileURL.pathExtension))
             if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }

@@ -32,10 +32,14 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
   private var lastDelivered: QueuedRecording?
   private var readyInfo: ReadyInfo?
 
+  private var activated = false
+
   func activate() {
-    guard WCSession.isSupported() else { return }
+    guard WCSession.isSupported(), !activated else { return }
+    activated = true
     WCSession.default.delegate = self
     WCSession.default.activate()
+    Self.forgetAllSent()
     // The last context the phone sent while this app was not running.
     applyContext(WCSession.default.receivedApplicationContext)
     refresh()
@@ -46,25 +50,93 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
     Routing.decide(phoneNearby: isReachable, processOnCloud: context.processOnCloud, uploadFromWatch: context.uploadFromWatch)
   }
 
-  /// Hands every queued recording to the system. Safe to call repeatedly: one already in
-  /// flight is not queued twice.
+  /// A chunk's position, from `chunk-00007.m4a`.
+  static func chunkIndex(of name: String) -> Int? {
+    guard name.hasPrefix("chunk-") else { return nil }
+    let digits = name.dropFirst("chunk-".count).prefix { $0.isNumber }
+    return digits.isEmpty ? nil : Int(digits)
+  }
+
+  // Chunks the system has finished handing to the phone. Not the same as delivered (that is the phone's
+  // acknowledgement), but enough not to send the same minute twice. Forgotten at launch, so a recording the
+  // phone never acknowledged is offered again in full.
+  private static let sentKey = "skjald.watch.sentChunks"
+  private static let sentLock = NSLock()
+  private static func sentChunks() -> Set<String> { Set(UserDefaults.standard.stringArray(forKey: sentKey) ?? []) }
+  private static func markSent(_ key: String) {
+    sentLock.lock(); defer { sentLock.unlock() }
+    var all = sentChunks(); all.insert(key)
+    UserDefaults.standard.set(Array(all), forKey: sentKey)
+  }
+  private static func forgetSent(recording id: String) {
+    sentLock.lock(); defer { sentLock.unlock() }
+    UserDefaults.standard.set(sentChunks().filter { !$0.hasPrefix("\(id)#") }.sorted(), forKey: sentKey)
+  }
+  private static func forgetAllSent() {
+    sentLock.lock(); defer { sentLock.unlock() }
+    UserDefaults.standard.removeObject(forKey: sentKey)
+  }
+
+  /// A chunk of a recording that is still going, sent the moment it is closed: the phone has the
+  /// first minutes while the later ones are being recorded, and a lost watch loses at most one minute.
+  /// The file must be in the queue folder (it is not touched until the phone has imported the recording).
+  func streamChunk(recordingId: String, name: String, startedAt: Date, consent: [String: Any]) {
+    guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+      let index = Self.chunkIndex(of: name)
+    else { return }  // not active yet: `sendPending` after Stop sends everything that is missing
+    let key = "\(recordingId)#\(index)"
+    if WCSession.default.outstandingFileTransfers.contains(where: { Self.key($0.file.metadata) == key }) { return }
+    let metadata: [String: Any] = [
+      Wire.id: recordingId,
+      Wire.chunkIndex: index,
+      Wire.startedAtMs: startedAt.timeIntervalSince1970 * 1000,
+    ].merging(consent) { $1 }
+    WCSession.default.transferFile(RecordingQueue.chunkURL(recordingId, name), metadata: metadata)
+  }
+
+  private var finishedSent = Set<String>()
+
+  /// Tells the phone the recording has stopped and which chunks it is made of. By `transferUserInfo`, which
+  /// is queued: it arrives (and wakes the phone's app) even if the phone was out of reach when Stop was tapped.
+  private func sendFinished(_ item: QueuedRecording) {
+    guard !finishedSent.contains(item.id) else { return }
+    finishedSent.insert(item.id)
+    var info: [String: Any] = [
+      Wire.kind: Wire.kindRecordingFinished,
+      Wire.id: item.id,
+      Wire.chunkIndices: item.chunks.compactMap(Self.chunkIndex(of:)),
+      Wire.startedAtMs: item.startedAt.timeIntervalSince1970 * 1000,
+      Wire.durationSeconds: item.durationSeconds,
+      Wire.markersSeconds: item.markersSeconds,
+    ]
+    info.merge(Self.consentMetadata(item)) { $1 }
+    WCSession.default.transferUserInfo(info)
+  }
+
+  /// Hands every queued recording to the system: the chunks not already on their way, then the
+  /// message that the recording is finished. Safe to call repeatedly.
   func sendPending() {
     guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
     let inFlight = Set(WCSession.default.outstandingFileTransfers.compactMap { Self.key($0.file.metadata) })
+    let sent = Self.sentChunks()
     for item in RecordingQueue.shared.pending {
-      for (index, name) in item.chunks.enumerated() {
+      let indices = item.chunks.compactMap(Self.chunkIndex(of:))
+      for name in item.chunks {
+        guard let index = Self.chunkIndex(of: name) else { continue }
+        let key = "\(item.id)#\(index)"
+        if inFlight.contains(key) || sent.contains(key) { continue }
         let metadata: [String: Any] = [
           Wire.id: item.id,
           Wire.chunkIndex: index,
-          Wire.chunkCount: item.chunks.count,
+          Wire.chunkIndices: indices,
           Wire.startedAtMs: item.startedAt.timeIntervalSince1970 * 1000,
           Wire.durationSeconds: item.durationSeconds,
           Wire.markersSeconds: item.markersSeconds,
         ]
         .merging(Self.consentMetadata(item)) { $1 }
-        if inFlight.contains(Self.key(metadata) ?? "") { continue }
         WCSession.default.transferFile(RecordingQueue.chunkURL(item.id, name), metadata: metadata)
       }
+      sendFinished(item)
     }
     refresh()
   }
@@ -203,6 +275,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
   func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
     // Completed is not delivered: the recording stays queued until the phone acknowledges.
     // A failed transfer is retried by the next sendPending().
+    if error == nil, let key = Self.key(fileTransfer.file.metadata) { Self.markSent(key) }
     refresh()
     if error != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.sendPending() } }
   }
@@ -212,6 +285,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
       readyInfo = ReadyInfo(
         watchId: id, meetingId: userInfo[Wire.meetingId] as? String ?? "", title: userInfo[Wire.title] as? String ?? "")
       RecordingQueue.shared.markDelivered(id)  // the write-up exists, so the import certainly happened
+      Self.forgetSent(recording: id)
       refresh()
       return
     }
@@ -220,6 +294,7 @@ final class Transfer: NSObject, ObservableObject, WCSessionDelegate {
       lastDelivered = item
     }
     RecordingQueue.shared.markDelivered(id)
+    Self.forgetSent(recording: id)
     refresh()
   }
 }

@@ -14,6 +14,8 @@ enum WatchPhoneWire {
     static let markersSeconds = "markersSeconds"
     static let chunkIndex = "chunkIndex"
     static let chunkCount = "chunkCount"
+    /// The positions of the chunks a recording is made of (a chunk may be missing from the middle: it was unreadable).
+    static let chunkIndices = "chunkIndices"
     static let consentRequestId = "consentRequestId"
     static let announcedAtMs = "announcedAtMs"
     static let announceLine = "announceLine"
@@ -38,6 +40,8 @@ enum WatchPhoneWire {
 
     // Messages, watch -> phone (`kind`), and the progress message back.
     static let kind = "kind"
+    /// Watch -> phone (`transferUserInfo`): the recording has stopped; says which chunks make it up.
+    static let kindRecordingFinished = "recording_finished"
     static let kindConsentRequest = "consent_request"
     static let kindConsentCancel = "consent_cancel"
     static let kindConsentProgress = "consent_progress"
@@ -60,24 +64,43 @@ enum WatchRules {
             && id.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || $0 == "-" }
     }
 
-    /// Whether a chunk's metadata is one this phone will keep: a position inside a plausible count.
-    static func isValidChunk(index: Int, count: Int) -> Bool {
-        index >= 0 && count > 0 && count <= 2000 && index < count
-    }
+    /// A chunk's position is one this phone will keep. Chunks are sent while the recording is still going,
+    /// so how many there will be is not known yet.
+    static func isValidChunkIndex(_ index: Int) -> Bool { index >= 0 && index < 2000 }
 
     /// Chunk file name, sorted lexically when joined: `chunk-00007.m4a`.
     static func chunkFileName(index: Int, pathExtension: String) -> String {
         String(format: "chunk-%05d.%@", index, pathExtension.isEmpty ? "m4a" : pathExtension)
     }
 
-    /// Every chunk the recording has has arrived (and it has at least one).
-    static func isComplete(chunkNames: [String], expected: Int) -> Bool {
-        expected > 0 && chunkNames.filter { $0.hasPrefix("chunk-") }.count == expected
+    /// The position in `chunk-00007.m4a`, or nil for any other name.
+    static func chunkIndex(ofFileName name: String) -> Int? {
+        guard name.hasPrefix("chunk-") else { return nil }
+        let digits = name.dropFirst("chunk-".count).prefix { $0.isNumber }
+        return digits.isEmpty ? nil : Int(digits)
     }
 
-    /// The chunks in the order they are joined.
-    static func joinOrder(_ names: [String]) -> [String] {
-        names.filter { $0.hasPrefix("chunk-") }.sorted()
+    /// The chunks a finished recording is made of: the watch's list, or (older watch builds) 0 up to the count.
+    /// Nil until the watch has said the recording stopped.
+    static func expectedIndices(list: [Int]?, count: Int?) -> [Int]? {
+        if let list, !list.isEmpty, list.allSatisfy(isValidChunkIndex) { return Array(Set(list)).sorted() }
+        if let count, count > 0, count <= 2000 { return Array(0..<count) }
+        return nil
+    }
+
+    /// The recording has stopped and every chunk it is made of has arrived.
+    static func isComplete(chunkNames: [String], indices: [Int]?) -> Bool {
+        guard let indices, !indices.isEmpty else { return false }
+        let have = Set(chunkNames.compactMap(chunkIndex(ofFileName:)))
+        return indices.allSatisfy(have.contains)
+    }
+
+    /// The chunks in the order they are joined (only the ones the recording is made of).
+    static func joinOrder(_ names: [String], indices: [Int]) -> [String] {
+        let wanted = Set(indices)
+        return names
+            .filter { chunkIndex(ofFileName: $0).map(wanted.contains) ?? false }
+            .sorted { (chunkIndex(ofFileName: $0) ?? 0) < (chunkIndex(ofFileName: $1) ?? 0) }
     }
 
     /// The ids found in an inbox listing that are not yet acknowledged (`.done`): whole (`.m4a`) or in pieces.
