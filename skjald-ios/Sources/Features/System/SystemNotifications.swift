@@ -132,6 +132,20 @@ enum SystemNotifications {
                    category: nil, userInfo: ["kind": "recording_paused"])
     }
 
+    static let watchWaitingIdentifier = "watch-recording-waiting"
+
+    /// A recording from the watch is on the phone but cannot be turned into a transcript while the app is
+    /// behind the lock screen (iOS refuses the GPU then). It is finished the moment the app is opened.
+    static func postWatchRecordingWaiting() async {
+        guard !appIsInFront, await allowed() else { return }
+        await post(identifier: watchWaitingIdentifier, title: "Your watch recording is here",
+                   body: "Open Skjald and it is written up for you.", category: nil, userInfo: ["kind": "watch_waiting"])
+    }
+
+    static func clearWatchWaiting() {
+        center.removeDeliveredNotifications(withIdentifiers: [watchWaitingIdentifier])
+    }
+
     static func clearPausedByCall() {
         center.removeDeliveredNotifications(withIdentifiers: [pausedIdentifier])
     }
