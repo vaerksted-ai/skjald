@@ -6,7 +6,7 @@ import WatchConnectivity
 /// The phone's end of Apple Watch capture (a port of `tauri-plugin-watch-capture`'s Swift).
 ///
 /// The watch sends a recording as AAC chunks, one file each (watchOS cannot join them), each one as soon
-/// as its minute is over, so most of a recording is here before Stop is tapped. Each chunk
+/// as its chunk is closed, so most of a recording is here before Stop is tapped. Each chunk
 /// is moved out of WatchConnectivity's temporary inbox at once (the system deletes it when the
 /// delegate callback returns) into `Application Support/WatchInbox/<id>.chunks/`. When Stop is tapped
 /// the watch sends a `recording_finished` message naming the chunks; once that and every chunk it names
@@ -37,6 +37,8 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var started = false
     private var assembling = Set<String>()
+    private var ingesting = Set<String>()
+    private var writingUp = false
     private var context: [String: Any] = [:]
     private var eventTask: Task<Void, Never>?
 
@@ -55,6 +57,7 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
         session.delegate = self
         session.activate()
         offerPendingFiles()
+        Task { await writeUpPending() }
         // Write-up finished -> "Ready on iPhone" on the watch, for watch sessions.
         eventTask = Task { [weak self] in
             for await event in CoreEvents.shared.stream() where event.name == "outcome-written" {
@@ -82,6 +85,8 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
     private static func chunksURL(_ id: String) -> URL { inbox.appendingPathComponent("\(id).chunks", isDirectory: true) }
     private static func metaURL(_ id: String) -> URL { inbox.appendingPathComponent("\(id).json") }
     private static func doneURL(_ id: String) -> URL { inbox.appendingPathComponent("\(id).done") }
+    /// An imported recording whose write-up has not been made yet: the session's id, then the attempts so far.
+    private static func writeupURL(_ id: String) -> URL { inbox.appendingPathComponent("\(id).writeup") }
 
     private func readMeta(_ id: String) -> [String: Any] {
         (try? Data(contentsOf: Self.metaURL(id)))
@@ -176,9 +181,27 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
         }
     }
 
-    /// Hands one joined recording to the core, which imports it once and calls back to acknowledge.
+    /// The app came to the front: finish what had to wait for it (a recording that arrived while the phone was
+    /// locked, and the write-up of any recording already imported).
+    func resumeWhenInFront() {
+        Task { @MainActor in SystemNotifications.clearWatchWaiting() }
+        offerPendingFiles()
+        Task { await writeUpPending() }
+    }
+
+    private static func appIsInFront() async -> Bool {
+        await MainActor.run { UIApplication.shared.applicationState == .active }
+    }
+
+    /// Hands one joined recording to the core, which imports it once and calls back to acknowledge, then
+    /// writes it up. The import transcribes on the GPU, which iOS refuses an app behind the lock screen, so
+    /// with the app out of sight the recording waits (and the person is told) until it is opened.
     /// A failure leaves the file where it is for the next launch.
     private func ingest(id: String) {
+        lock.lock()
+        let first = ingesting.insert(id).inserted
+        lock.unlock()
+        guard first else { return }
         let record = recording(id: id, meta: readMeta(id))
         // Woken in the background, the app gets seconds, not minutes: ask for more time so the import and
         // the acknowledgement can finish. If time runs out the file stays and is offered at the next launch.
@@ -189,15 +212,60 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
             task = .invalid
         }
         Task { [self] in
-            defer { if task != .invalid { app.endBackgroundTask(task) } }
+            defer {
+                lock.lock(); ingesting.remove(id); lock.unlock()
+                if task != .invalid { app.endBackgroundTask(task) }
+            }
+            guard await Self.appIsInFront() else {
+                await SystemNotifications.postWatchRecordingWaiting()
+                return
+            }
             do {
                 let core = try await core()
                 let meetingId = try await core.watchIngest(recording: record, acknowledger: WatchAcknowledgerBridge(connection: self))
                 if let handler = onSessionImported { await handler(meetingId) }
+                // The summary is what the watch is waiting for ("Ready on iPhone"): nothing else writes it
+                // for a recording that did not start on the phone. Remembered on disk until it is done.
+                try? Data(meetingId.utf8).write(to: Self.writeupURL(id), options: .atomic)
                 await refreshStatus()
+                await writeUpPending()
             } catch {
                 // Not acknowledged: the file stays in the inbox and is offered again at the next launch.
                 NSLog("watch: import of \(id) failed: \(error)")
+            }
+        }
+    }
+
+    /// Writes up every imported watch recording that has no write-up yet. The core holds the write-up back
+    /// while the app is out of sight (the on-device model needs the GPU) and does it when the app is in front.
+    /// Three failures in a row and the recording is left alone ("Write it up again" is still on its screen).
+    func writeUpPending() async {
+        lock.lock()
+        if writingUp { lock.unlock(); return }
+        writingUp = true
+        lock.unlock()
+        defer { lock.lock(); writingUp = false; lock.unlock() }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.inbox.path)) ?? []
+        for name in names where name.hasSuffix(".writeup") {
+            let id = String(name.dropLast(".writeup".count))
+            guard WatchRules.isSafeID(id) else { continue }
+            let url = Self.writeupURL(id)
+            let lines = ((try? String(contentsOf: url, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            guard let meetingId = lines.first, !meetingId.isEmpty else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            let attempts = lines.count > 1 ? (Int(lines[1]) ?? 0) : 0
+            do {
+                try await OutcomeActions.current.writeOutcome(meetingId, nil)
+                try? FileManager.default.removeItem(at: url)
+            } catch {
+                NSLog("watch: write-up of \(meetingId) failed: \(error)")
+                if attempts + 1 >= 3 {
+                    try? FileManager.default.removeItem(at: url)
+                } else {
+                    try? Data("\(meetingId)\n\(attempts + 1)".utf8).write(to: url, options: .atomic)
+                }
             }
         }
     }

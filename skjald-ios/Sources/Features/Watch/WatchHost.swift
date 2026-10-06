@@ -56,6 +56,7 @@ private struct WatchHostModifier: ViewModifier {
             }
             .onChange(of: scenePhase) { phase in
                 if phase == .active {
+                    WatchConnection.shared.resumeWhenInFront()
                     Task { await WatchConnection.shared.pushContext() }
                     state.status = WatchConnection.shared.status()
                 }
