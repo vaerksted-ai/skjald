@@ -497,7 +497,7 @@ extending it:
   exactly two speakers (the recording person's `speaker-me` and one unnamed voice) and exactly one other attendee does
   Outcome ask "Is this {Name}?" (Yes / No, never auto-applied, "No" is remembered on the device). Erasure scrubs the
   list (`privacy/erasure.rs`; a scrubbed entry is not offered). Older meetings, with no stored list, still fall back to
-  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field.
+  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field; naming happens in "Who is this?" (`SpeakerDialog.tsx`), opened from the Outcome chips or, with Hear it and chips for the speakers already in the meeting, from the speaker name over a transcript line (`LineSpeakerDialog.tsx`, `planAssign`).
   **Cold launch:** the notification plugin drops an action with no JS listener yet and never sent `extra`, so
   the vendored plugin (`vendor/tauri-plugin-notification-2.3.3`, local patch) now sends `extra` and also stores the last
   Record tap in `UserDefaults` (`skjald.reminders.pendingAction`), which the webview collects on mount through

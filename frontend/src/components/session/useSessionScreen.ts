@@ -11,7 +11,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { confirmAction } from '@/lib/confirmAction';
 import { engineForLanguage } from '@/lib/reprocessEngine';
 import { processingService, watchTranscribeRest } from '@/services/processingService';
-import { Destination, SessionView, sessionService } from '@/services/sessionService';
+import { Destination, SessionLine, SessionView, sessionService } from '@/services/sessionService';
 import type { AskCitationTarget } from './AskBar';
 import { type EditResult, type EditTarget, planCorrection } from './lineCorrection';
 
@@ -61,6 +61,8 @@ export function useSessionScreen({
   const [tagOpen, setTagOpen] = useState(false);
   const [share, setShare] = useState<ShareState>(openSend ? { ...SHARE_CLOSED, open: true } : SHARE_CLOSED);
   const [editing, setEditing] = useState<EditTarget | null>(null);
+  /** The line whose speaker is being named or reassigned from the Transcript. */
+  const [speakerLine, setSpeakerLine] = useState<SessionLine | null>(null);
   const [renaming, setRenaming] = useState(false);
   /** Transcribing the recording again, before the outcome is written again. */
   const [reprocessing, setReprocessing] = useState<string | null>(null);
@@ -324,6 +326,8 @@ export function useSessionScreen({
     onShareOpenChange,
     editing,
     setEditing,
+    speakerLine,
+    setSpeakerLine,
     audio,
     load,
     refreshHome,

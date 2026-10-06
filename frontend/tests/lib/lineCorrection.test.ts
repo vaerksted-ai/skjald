@@ -7,6 +7,7 @@ import {
   lineAction,
   lineLabel,
   lineMarker,
+  planAssign,
   planCorrection,
   uncertainNote,
   type EditResult,
@@ -161,5 +162,24 @@ describe('planCorrection', () => {
     expect(
       planCorrection({ text: 'Hello there', speakerId: null }, result({ speakerId: 'b' }), speakers).edit,
     ).toEqual({ text: null, speakerId: 'b', addToVocabulary: undefined });
+  });
+});
+
+describe('planAssign', () => {
+  const other = { id: 'b', name: 'Jonas' };
+  test('every line merges the voice into the speaker by name', () => {
+    expect(planAssign('a', 'l1', other, true)).toEqual({
+      renameVoice: { speakerId: 'a', name: 'Jonas' },
+      editLine: null,
+    });
+  });
+  test('this line only moves just that line', () => {
+    expect(planAssign('a', 'l1', other, false)).toEqual({
+      renameVoice: null,
+      editLine: { lineId: 'l1', speakerId: 'b' },
+    });
+  });
+  test('giving a voice to itself does nothing', () => {
+    expect(planAssign('b', 'l1', other, true)).toEqual({ renameVoice: null, editLine: null });
   });
 });
