@@ -4,17 +4,17 @@
   "sections": [
     {
       "title": "Summary",
-      "instruction": "Write two or three plain sentences saying what the meeting was about and what came out of it.",
+      "instruction": "Write three or four plain sentences: what the meeting was about, what was concluded, and what happens next. Use the real names and numbers from the transcript.",
       "format": "paragraph"
     },
     {
       "title": "Key Decisions",
-      "instruction": "List each decision on its own line, in a few words. Write only decisions that were actually made. If there were none, write: None.",
+      "instruction": "List each thing the participants agreed on, one per line, as a short sentence (for example: \"Report KPIs quarterly instead of monthly\"). A topic name such as \"Marketing Costs\" is not a decision. Leave out anything that was only discussed. If nothing was agreed, write: None.",
       "format": "list"
     },
     {
       "title": "To do",
-      "instruction": "List each task someone agreed to do, one per line. Name who does it only if the transcript says so. Do not invent tasks, owners or dates. If there were none, write: None.",
+      "instruction": "List each task someone must do, one per line, starting with a verb (for example: \"Send the revised plan to the customer\"). A topic name is not a task. Name who does it only if the transcript says so. Do not invent tasks, owners or dates. If there were none, write: None.",
       "format": "list",
       "item_format": "- [ ] Task — Owner: Name"
     }

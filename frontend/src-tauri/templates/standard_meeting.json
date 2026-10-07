@@ -4,23 +4,23 @@
   "sections": [
     {
       "title": "Summary",
-      "instruction": "Provide a brief, one-paragraph executive summary of the entire meeting.",
+      "instruction": "Write one paragraph of 3-5 sentences: what the meeting was about, the main conclusions reached, and what happens next. Be specific (names, numbers, outcomes), not generic",
       "format": "paragraph"
     },
     {
       "title": "Key Decisions",
-      "instruction": "List the most important decisions made during the meeting.",
+      "instruction": "List only things the participants actually agreed or settled, each as a full sentence stating what was decided and, if said, why (e.g. \"Move the activity plan to quarterly KPIs because monthly reporting was too heavy\"). A topic name or agenda item is NOT a decision: never write a bare heading like \"Marketing Cost Assessment\". If something was only discussed and not settled, leave it out of this section. If nothing was decided, write \"None noted in this section.\"",
       "format": "list"
     },
     {
       "title": "Action Items",
-      "instruction": "List all assigned tasks with their owners and due date. Always add reference transcript segment and timestamp in the table.",
+      "instruction": "List each concrete task someone committed to or was asked to do after the meeting. Start every task with a verb and state exactly what must be done (not a topic name like \"Plan Continuous Monitoring\"). Include the owner and due date only if they were said; otherwise write \"Owner: not stated\" / \"Due: not stated\". Add the quoted transcript segment and timestamp it came from. If there are no tasks, write \"None noted in this section.\"",
       "format": "list",
       "item_format": "- [ ] **Task** — Owner: name, Due: date. Reference: \"quoted transcript segment\" @ timestamp"
     },
     {
       "title": "Discussion Highlights",
-      "instruction": "Summarize the main topics of discussion, key arguments, and important insights.",
+      "instruction": "Summarize the main topics discussed, the positions or arguments people took, open questions and concerns that were left unresolved, and any figures or examples mentioned",
       "format": "paragraph"
     }
   ]

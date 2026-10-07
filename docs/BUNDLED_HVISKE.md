@@ -1,8 +1,9 @@
 # hviske inside the app (design-partner builds)
 
-hviske (syv.ai's Danish speech model, `hviske-v5-tiny`) is CC BY-NC 4.0. syv.ai cleared it for the design partners, and every
-TestFlight tester is treated as one. So a **TestFlight build carries the model inside the app**: Danish speech recognition is there from
-the first launch, with no download and no sign-in. A public App Store build must not.
+hviske (syv.ai's Danish speech model, `hviske-v5-tiny`) is CC BY-NC 4.0. syv.ai cleared it for the design partners only. A TestFlight
+tester is not automatically one. A **partner build carries the model inside the app**: Danish speech recognition is there from the first
+launch, with no download and no sign-in, so nothing checks who has it. The only fence is who gets the build: send a partner build only to a
+TestFlight group made from the same list as `HVISKE_ALLOWED_EMAILS`. A public App Store build, and a build for any other TestFlight group, must not carry it.
 
 ## How
 - `skjald-ios/project.yml`, script phase "Bundle hviske (partner builds only)": with `SKJALD_BUNDLE_HVISKE=YES` it copies the seven

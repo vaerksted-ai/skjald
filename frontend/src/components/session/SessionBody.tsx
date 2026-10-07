@@ -6,6 +6,7 @@ import type { SessionView } from '@/services/sessionService';
 import { ReprocessDialog } from './ReprocessDialog';
 import { EditLineDialog } from './EditLineDialog';
 import { editTargetFor } from './lineCorrection';
+import { LineSpeakerDialog } from './LineSpeakerDialog';
 import { NotesTab } from './NotesTab';
 import { OutcomeTab } from './OutcomeTab';
 import { TranscriptTab } from './TranscriptTab';
@@ -24,6 +25,7 @@ export function SessionPane({ screen, session, desk }: { screen: Screen; session
           desk={desk}
           focusLineId={screen.focusLine}
           onEditLine={(line) => screen.setEditing(editTargetFor(line))}
+          onNameSpeaker={screen.setSpeakerLine}
         />
       );
     case 'notes':
@@ -63,6 +65,13 @@ export function SessionOverlays({ screen, session }: { screen: Screen; session: 
         engineFor={screen.reprocessEngineFor}
         onCancel={() => screen.setReprocessOpen(false)}
         onStart={screen.startReprocess}
+      />
+      <LineSpeakerDialog
+        session={session}
+        line={screen.speakerLine}
+        onHear={screen.audio.playFrom}
+        onClose={() => screen.setSpeakerLine(null)}
+        onChanged={screen.load}
       />
       <EditLineDialog
         meetingId={session.id}

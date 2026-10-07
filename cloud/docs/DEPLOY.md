@@ -34,6 +34,40 @@ instances to run: diarization is CPU-bound and runs in parallel with transcripti
 `/ready` reports `diarization.available`; false means the models are missing (rebuild the image), and jobs then finish
 without speakers. Set `DIARIZE_ENABLED=0` to turn it off.
 
+## Resource budget
+
+Skjald Cloud shares a Coolify host (2 vCPU, 8 GB RAM) with Maskin v2, which normally uses about 0.5 vCPU and peaks near
+1 vCPU. So the whole stack is capped at **1 vCPU and 4 GB RAM**, in `docker-compose.prod.yml`, so that a bad diarization
+job cannot starve Maskin. Coolify's own limit fields do not apply to Docker Compose apps, which is why the cap lives in
+the file (Compose v2 honours `deploy.resources.limits` outside Swarm).
+
+| Service | CPU | Memory | Override in Coolify's Environment tab |
+|---|---|---|---|
+| `skjald-api` | 0.75 | 3584 MB | `API_CPUS`, `API_MEMORY` |
+| `skjald-db` | 0.25 | 512 MB | `DB_CPUS`, `DB_MEMORY` |
+| Total | 1.0 | 4096 MB | |
+
+An override needs a redeploy, and the numbers across both services should still add up to the budget you agreed for the
+host. The swap limit follows the memory limit (`memswap_limit` uses the same variable), so there is no swap: a runaway
+is killed instead of thrashing the shared host.
+
+**Diarization decides the memory size.** About 1 GB per 10 minutes of audio, so `DIARIZE_MAX_SECONDS=1800` (the compose
+default, 30 minutes) needs about 3 GB of the 3.5 GB the API gets. A recording longer than that is not diarized
+(`diarize_skipped`, `reason: too_long`): the job finishes with a transcript and no speaker labels. Raising it takes
+memory from Maskin: 7200 would need about 12 GB. The margin is thin: the other ~0.5 GB is shared by Node, ffmpeg and up
+to `WORKER_CONCURRENCY` jobs. If the host shows OOM kills, lower `DIARIZE_MAX_SECONDS` or `WORKER_CONCURRENCY` before
+raising `API_MEMORY`. Diarization also costs about 0.5 CPU-seconds per audio second, so a 30 minute recording needs at
+least ~20 minutes of wall clock under the 0.75 CPU cap.
+
+**When the memory limit is hit.** The kernel kills one process in the container. The diarization child is normally the
+largest, and its death is a clean failure of that one job: `diarize_failed` in the log, and the job finishes without
+speakers. If the kernel picks the API process instead, the container restarts (`restart: unless-stopped`) and the jobs it
+owned go back in the queue under the same `INSTANCE_ID`. Which one it picks was not tested (see "What I could not verify").
+Check with `docker inspect <skjald-api container> --format '{{.State.OOMKilled}}'` and `docker stats`.
+
+Check the limits are in effect: `docker compose -f docker-compose.prod.yml config` shows `cpus` and `memory` under both
+services, and `docker stats --no-stream` on the host shows the limit in its MEM USAGE / LIMIT column.
+
 ## Host prerequisites
 
 - A Coolify v4 host (the same kind as Maskin's; it can be the same server) with Docker, 2 vCPU, 2 GB RAM and 20 GB free
@@ -114,7 +148,10 @@ A missing required one fails the deploy with a message naming it.
 | `MIN_CLIENT_VERSIONS` | no | no | `{}` | JSON `{"ios":"0.4.2","macos":"0.4.2"}`. A client (header `X-Skjald-Client: ios/0.4.1`) below its platform's minimum gets `426 upgrade_required`. Raise it to retire a release. |
 | `REQUIRE_CLIENT_HEADER` | no | no | `0` | `1`: a request without `X-Skjald-Client` also gets 426. Leave at 0 while old tools exist. `/health`, `/ready`, `/v1/apple/notifications` are always exempt. |
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
-| `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. `*`: any signed-in account (every TestFlight tester is a design partner). |
+| `API_CPUS`, `API_MEMORY` | no | no | `0.75`, `3584M` | CPU and memory limit of `skjald-api` (see "Resource budget"). The swap limit follows `API_MEMORY`. |
+| `DB_CPUS`, `DB_MEMORY` | no | no | `0.25`, `512M` | CPU and memory limit of `skjald-db`. The swap limit follows `DB_MEMORY`. |
+| `DIARIZE_MAX_SECONDS` | no | no | `1800` | Longest recording that is speaker-separated; a longer one is transcribed without speaker labels. Sized to `API_MEMORY` (see "Resource budget"). The code's own default, used outside this compose file, is 14400. |
+| `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. There is no wildcard: only named design partners, and opening it wider is a reviewed code change, not an env edit. |
 | `HVISKE_MODEL_HOST_DIR` | no | no | `/opt/skjald/hviske` | Host folder with the model's files and `manifest.json`, mounted read-only at `/models/hviske`. |
 | `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business"}`: product 3002 is Personal Cloud, 3003 is Business. A product not listed is refused. |
 | `STRIPE_SECRET_KEY` | no | for card payments | unset | Stripe key (restricted: Customers write, Checkout Sessions write, Billing Portal write, Prices read). Unset: `POST /v1/billing/checkout` and `/portal` answer 503. Removing a customer on account deletion needs Customers write. |
@@ -356,6 +393,9 @@ Apple requires that deleting an account also revokes the Sign in with Apple link
   exited 0 within 1 s of SIGTERM. `cloud-ci.yml`'s `docker-build` job is the first real build: expect to fix something there.
 - **Coolify specifics.** Whether Coolify keeps the `127.0.0.1:` port prefix, applies the `:?` required-variable syntax in its UI, honours `stop_grace_period`,
   and names the bind mount as expected. Maskin's compose relies on the same loopback publish (verified there), the rest is unconfirmed.
+- **The resource limits.** Whether Coolify passes `deploy.resources.limits` and `memswap_limit` through to the containers, and which process the kernel
+  kills when the API container hits its memory limit (the diarization child, as expected, or the API). Neither was run: check `docker stats` and
+  `docker inspect` on the first staging deploy.
 - **`pnpm install` as pnpm 11 on Linux** may refuse dependency build scripts. `pnpm-workspace.yaml` now allows the Linux embedded-Postgres builds
   and the Docker build skips scripts, but CI's `pnpm install` is untested.
 - **Alloy and Grafana.** `alloy validate` (v1.19.0) and `promtool` (2.55.1) accept the files, and the alert validator passes. That proves syntax. Nothing was
