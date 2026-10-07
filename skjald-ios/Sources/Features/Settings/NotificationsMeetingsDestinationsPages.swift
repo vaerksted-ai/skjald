@@ -237,7 +237,9 @@ struct DestinationsPage: View {
                 SettingsCard(title: "Apps", description: "An app only receives what you send it.") {
                     ButtonRow(title: "Maskin", description: SettingsCopy.maskinDescription(nil),
                               actionLabel: connectingMaskin ? "Connecting…" : "Connect with Maskin",
-                              disabled: connectingMaskin) { connectMaskin() }
+                              disabled: connectingMaskin) {
+                                  if MaskinConnect.isEnabled { connectMaskin() } else { adding = "Maskin" }
+                              }
                 }
             }
 

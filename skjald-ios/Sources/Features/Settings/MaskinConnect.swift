@@ -12,6 +12,17 @@ enum MaskinConnect {
         var errorDescription: String? { message }
     }
 
+    /// Whether the button runs this flow. Off until Maskin has deployed the two endpoints it needs
+    /// (docs/MASKIN_ONE_CLICK_CONNECT.md): until then the button keeps opening the manual webhook form, because the
+    /// sign-in page would not exist. Turn it on by changing this to `true`; a debug build can try it early with the
+    /// `maskin.oneClick` user default.
+    static var isEnabled: Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "maskin.oneClick") { return true }
+        #endif
+        return false
+    }
+
     /// Maskin's address. A different one (staging, a local server) can be set in the debug settings with the
     /// `maskin.baseURL` default.
     static var base: URL {
