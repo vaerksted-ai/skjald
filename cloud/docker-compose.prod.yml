@@ -65,6 +65,15 @@ services:
     # the job in flight SHUTDOWN_GRACE_SECONDS to finish before putting it back in the queue.
     # This must be longer than SHUTDOWN_GRACE_SECONDS plus a few seconds, or Docker SIGKILLs the drain.
     stop_grace_period: 130s
+    # Host copy of the service log. Docker's default json-file driver never expires a file until the
+    # container is removed; this caps it at 5 x 10 MB and drops the oldest. The cap is by size, not
+    # by time: how many days that covers depends on log volume, so check it against the retention
+    # the privacy policy states before the first deploy.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       # Liveness only: the process answers. /ready (database, ffmpeg, disk) is for the proxy and for you.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
