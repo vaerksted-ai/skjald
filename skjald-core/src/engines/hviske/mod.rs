@@ -9,8 +9,9 @@
 //! [`crate::importing::ImportEngine`] (a whole file, cut into utterances).
 //!
 //! **Licence.** The weights are CC BY-NC 4.0 and the repository is gated on Hugging Face, cleared by syv.ai for
-//! the design partners only. They are never in the repository or on a public address. A design-partner (TestFlight)
-//! build carries them inside the app (`link_bundled`, `docs/BUNDLED_HVISKE.md`); a public release must not.
+//! the design partners only. They are never in the repository or on a public address. A partner build carries them
+//! inside the app (`link_bundled`, `docs/BUNDLED_HVISKE.md`) and goes only to a TestFlight group of design partners; a public
+//! release, or a build for any other group, must not.
 //!
 //! The file layout ([`REQUIRED_FILES`], [`missing_files`], [`status`]) is always built, so a host can
 //! say whether the model is on the device in a build without ONNX Runtime; the engine is behind the
