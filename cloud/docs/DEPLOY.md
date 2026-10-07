@@ -145,7 +145,6 @@ Set by the compose file, not by you: `DATABASE_URL`, `DATA_DIR=/data`, `PORT=878
 - [ ] On the host: `curl -s 127.0.0.1:9464/metrics | head` shows `skjald_*` series.
 - [ ] `docker ps` on the host shows only `127.0.0.1:9464->9464` as a published port of this stack: nothing on 5432 or 8787, and nothing bound to `0.0.0.0`.
 - [ ] `docker exec <skjald-api container> id` says `node`, and `docker exec <id> sh -c 'touch /data/x && rm /data/x'` works.
-- [ ] Host journald keeps 30 days (before the first deploy). Both services log to journald, and the privacy policy says log lines are kept for up to 30 days, so the host sets the age cap. Create `/etc/systemd/journald.conf.d/30-retention.conf` containing `[Journal]`, `Storage=persistent`, `MaxRetentionSec=30day` and `MaxFileSec=1day` (one per line), then `sudo systemctl restart systemd-journald`. `MaxFileSec=1day` matters: journald deletes whole files, and the default is one file a month, which would keep lines for up to about 2 months. The limit is host-wide, so on a host shared with another stack (Maskin's, for example) read its current `journald.conf` first and check that 30 days does not cut that stack's history. Check: `journalctl --disk-usage`, and `docker logs <skjald-api container>` still returns lines. The copy in Grafana Cloud Loki has its own retention, set on the stack: confirm it is 30 days or less.
 - [ ] The smoke test below passes end to end.
 - [ ] Grafana: `up{job="skjald-cloud"}` is 1, `skjald_build_info` has the commit, the LogQL query
   `{service_name="skjald-api"} | json | evt="listening"` returns a row. (Status pages lie: a collector that validates
@@ -153,6 +152,23 @@ Set by the compose file, not by you: `DATABASE_URL`, `DATA_DIR=/data`, `PORT=878
 - [ ] The alert rules are imported and **one fires on purpose** (see "Alerts and what to do"), reaching the contact point.
 - [ ] A backup ran and a restore into a scratch database worked.
 - [ ] `DAILY_COST_LIMIT_USD` is set deliberately, and the OpenRouter key has its own monthly limit.
+- [ ] Host journald keeps 30 days (the privacy policy's log retention line depends on it): the drop-in under "Host log retention" below is in place, `journalctl --disk-usage` answers, and `docker logs <skjald-api container>` still returns lines.
+
+### Host log retention
+
+The compose file sends the `skjald-api` and `skjald-db` logs to the host's journald, not to Docker's json-file, because json-file can only be capped by size and cannot promise "up to 30 days". The time limit is set on the host, once, before the first deploy:
+
+```ini
+# /etc/systemd/journald.conf.d/30-retention.conf
+[Journal]
+Storage=persistent
+MaxRetentionSec=30day
+MaxFileSec=1day
+```
+
+Then `sudo systemctl restart systemd-journald`. Check with `journalctl --disk-usage`, and that `docker logs <skjald-api container>` still returns lines. `MaxFileSec=1day` matters: journald deletes whole files, and the default of one file a month would keep lines for up to about two months.
+
+This limit is **host-wide**. If the host is shared with the Maskin stacks, read the current `/etc/systemd/journald.conf` and its drop-ins first, so 30 days does not cut another stack's history. Alloy reads the containers through the Docker socket (`loki.source.docker`), so switching the driver does not stop shipping to Loki; the Grafana Cloud Loki retention is a separate setting on the stack and is checked separately.
 
 ## Smoke tests
 
