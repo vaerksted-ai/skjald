@@ -18,6 +18,15 @@ services:
   skjald-db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Resource cap, part of the 1 vCPU / 4 GB budget for the whole stack on the shared Coolify host (DEPLOY.md "Resource budget").
+    # Coolify's own limit fields do not apply to Docker Compose apps, so the cap lives here. memswap_limit equal to the
+    # memory limit means no swap: a runaway is killed instead of thrashing the host.
+    deploy:
+      resources:
+        limits:
+          cpus: ${DB_CPUS:-0.25}
+          memory: ${DB_MEMORY:-512M}
+    memswap_limit: ${DB_MEMORY:-512M}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-skjald}
       # REQUIRED. Use hex (`openssl rand -hex 24`): it is placed inside DATABASE_URL, so characters
@@ -39,6 +48,14 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Resource cap: the rest of the 1 vCPU / 4 GB budget (see skjald-db above and DEPLOY.md "Resource budget").
+    # The memory limit covers the API, ffmpeg and the diarization child process together; see DIARIZE_MAX_SECONDS below.
+    deploy:
+      resources:
+        limits:
+          cpus: ${API_CPUS:-0.75}
+          memory: ${API_MEMORY:-3584M}
+    memswap_limit: ${API_MEMORY:-3584M}
     depends_on:
       skjald-db:
         condition: service_healthy
@@ -86,9 +103,11 @@ services:
       TRIAL_WORDS: ${TRIAL_WORDS:-10000}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
+      # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB
+      # and be OOM-killed. A longer recording is not diarized (diarize_skipped, too_long): the job finishes without speaker labels.
       DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
       DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
-      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-7200}
+      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-1800}
       # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
       HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
       HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}
