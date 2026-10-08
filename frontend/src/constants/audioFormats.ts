@@ -1,6 +1,6 @@
 /**
  * Supported audio file extensions for import and retranscription.
- * IMPORTANT: Keep in sync with Rust constant in src-tauri/src/audio/constants.rs
+ * IMPORTANT: Keep in sync with AUDIO_EXTENSIONS in skjald-core/src/audio_files.rs
  *
  * Includes:
  * - Native formats: MP4, M4A, WAV, MP3, FLAC, OGG, AAC
@@ -13,7 +13,7 @@ export const AUDIO_EXTENSIONS = [
 
 /**
  * Text transcripts can be imported too (no audio, nothing is transcribed).
- * IMPORTANT: Keep in sync with TRANSCRIPT_EXTENSIONS in src-tauri/src/audio/transcript_import.rs
+ * IMPORTANT: Keep in sync with TRANSCRIPT_EXTENSIONS in skjald-core/src/importing/transcript.rs
  */
 export const TRANSCRIPT_EXTENSIONS = ['srt', 'vtt', 'txt'] as const;
 

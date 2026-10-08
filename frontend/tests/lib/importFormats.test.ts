@@ -4,19 +4,20 @@ import { join } from 'node:path';
 import { AUDIO_EXTENSIONS, TRANSCRIPT_EXTENSIONS, isImportableExtension, isTranscriptFormat } from '../../src/constants/audioFormats';
 import { importDateForCore, todayLocalISO } from '../../src/lib/importDate';
 
+// The lists live in skjald-core; src-tauri/src/audio only re-exports them.
 const rustList = (file: string, name: string): string[] => {
-  const src = readFileSync(join(__dirname, '../../src-tauri/src/audio', file), 'utf8');
+  const src = readFileSync(join(__dirname, '../../../skjald-core/src', file), 'utf8');
   const body = src.match(new RegExp(`${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`))?.[1] ?? '';
   return [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 };
 
 describe('import formats', () => {
   test('audio extensions match the Rust list', () => {
-    expect([...AUDIO_EXTENSIONS].map(String).sort()).toEqual(rustList('constants.rs', 'AUDIO_EXTENSIONS').sort());
+    expect([...AUDIO_EXTENSIONS].map(String).sort()).toEqual(rustList('audio_files.rs', 'AUDIO_EXTENSIONS').sort());
   });
 
   test('transcript extensions match the Rust list', () => {
-    expect([...TRANSCRIPT_EXTENSIONS].map(String).sort()).toEqual(rustList('transcript_import.rs', 'TRANSCRIPT_EXTENSIONS').sort());
+    expect([...TRANSCRIPT_EXTENSIONS].map(String).sort()).toEqual(rustList('importing/transcript.rs', 'TRANSCRIPT_EXTENSIONS').sort());
   });
 
   test('importable covers audio and transcripts, case-insensitively', () => {
