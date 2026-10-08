@@ -189,6 +189,29 @@ Set by the compose file, not by you: `DATABASE_URL`, `DATA_DIR=/data`, `PORT=878
 - [ ] The alert rules are imported and **one fires on purpose** (see "Alerts and what to do"), reaching the contact point.
 - [ ] A backup ran and a restore into a scratch database worked.
 - [ ] `DAILY_COST_LIMIT_USD` is set deliberately, and the OpenRouter key has its own monthly limit.
+- [ ] Host journald keeps up to 30 days (the privacy policy's log retention line depends on it): the drop-in under "Host log retention" below is in place, `systemd-analyze cat-config systemd/journald.conf` shows it, and `journalctl CONTAINER_NAME=<skjald-api container> --since "30 days ago" | head` returns lines.
+
+### Host log retention
+
+The compose file sends the `skjald-api` and `skjald-db` logs to the host's journald, not to Docker's json-file, because json-file can only be capped by size and cannot promise "up to 30 days". The time limit is set on the host, once, before the first deploy:
+
+```ini
+# /etc/systemd/journald.conf.d/30-retention.conf
+[Journal]
+Storage=persistent
+MaxRetentionSec=29day
+MaxFileSec=1day
+```
+
+Then `sudo systemctl restart systemd-journald`. Why 29 days and 1-day files: journald deletes a whole file only once its newest line is older than `MaxRetentionSec`, so a line can live up to one file (`MaxFileSec`) longer than that. With 1-day files, 29 days keeps every line for at most about 30. The default of one file a month would keep lines for up to about two months.
+
+Checks, in this order:
+
+1. `systemd-analyze cat-config systemd/journald.conf` shows the drop-in is picked up.
+2. `journalctl CONTAINER_NAME=<skjald-api container> --since "30 days ago" | head` shows the Docker journald driver is writing.
+3. `docker logs <skjald-api container>` still returns lines. That is the path Coolify's log view and Alloy use.
+
+This limit is **host-wide**. If the host is shared with the Maskin stacks, read the current `/etc/systemd/journald.conf` and its drop-ins first, so 30 days does not cut another stack's history. Alloy reads the containers through the Docker socket (`loki.source.docker`), so switching the driver does not stop shipping to Loki; the Grafana Cloud Loki retention is a separate setting on the stack and is checked separately.
 
 ## Smoke tests
 

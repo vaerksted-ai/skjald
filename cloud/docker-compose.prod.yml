@@ -42,6 +42,9 @@ services:
       retries: 10
     # No `ports:`. Postgres is reachable only from `skjald-api`, over the compose network.
     stop_grace_period: 30s
+    # Same as skjald-api below: journald, so the host's own limit bounds this log too. On json-file it would grow without limit.
+    logging:
+      driver: journald
 
   skjald-api:
     build:
@@ -82,6 +85,12 @@ services:
     # the job in flight SHUTDOWN_GRACE_SECONDS to finish before putting it back in the queue.
     # This must be longer than SHUTDOWN_GRACE_SECONDS plus a few seconds, or Docker SIGKILLs the drain.
     stop_grace_period: 130s
+    # Host copy of the service log. It goes to the host's journald, not Docker's json-file: json-file can only be
+    # capped by size, so at low volume old lines would outlive 30 days. journald keeps them as long as the host
+    # says (MaxRetentionSec=30day, set in a drop-in at first deploy: DEPLOY.md "First-deploy checklist").
+    # Alloy (loki.source.docker) and `docker logs` read through the Docker socket, so shipping to Loki is unchanged.
+    logging:
+      driver: journald
     healthcheck:
       # Liveness only: the process answers. /ready (database, ffmpeg, disk) is for the proxy and for you.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
