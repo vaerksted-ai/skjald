@@ -317,17 +317,34 @@ export function resetsFromError(message: string | null | undefined): string {
   return match ? formatPeriodDay(match[0]) : '';
 }
 
-export type AuthErrorKind = 'wrong_code' | 'too_many_attempts' | 'rate_limited' | 'offline' | 'bad_email' | 'other';
+export type AuthErrorKind =
+  | 'wrong_code'
+  | 'too_many_attempts'
+  | 'rate_limited'
+  | 'offline'
+  | 'bad_email'
+  | 'no_address'
+  | 'update_needed'
+  | 'service_error'
+  | 'other';
 
-/** Which sign-in failure a message from `api_cloud_email_*` is. The wording of the core is not pinned, so it matches phrases. */
+/**
+ * Which sign-in failure a message from `api_cloud_email_*` is. The wording of the core is not pinned, so it matches phrases.
+ * `no_address` is the core's `NotAvailable` ("Cloud processing is not available yet."): a sign-in route is called
+ * with no service address, which happens in a build made without `SKJALD_CLOUD_URL`. The service's own refusals arrive as
+ * "The cloud service answered with an error: ..."; the specific ones (wrong code, no connection) are matched first.
+ */
 export function classifyAuthError(message: string | null | undefined): AuthErrorKind {
   const text = (message ?? '').toLowerCase();
   if (!text) return 'other';
   if (/too many (wrong )?(attempts|tries)|no attempts left|locked/.test(text)) return 'too_many_attempts';
   if (/rate.?limit|too many (requests|codes|emails)|429|wait a (minute|moment)|asked us to wait/.test(text)) return 'rate_limited';
   if (/invalid email|not a valid email|valid email address|email.*(invalid|malformed)/.test(text)) return 'bad_email';
+  if (/not available yet|no (skjald )?cloud address/.test(text)) return 'no_address';
+  if (/upgrade_required|update skjald|newer version of skjald|app is too old|426/.test(text)) return 'update_needed';
   if (/wrong|incorrect|invalid|expired|not right|401/.test(text)) return 'wrong_code';
   if (/offline|no internet|network|connection|could not reach|unreachable|timed? ?out|dns|failed to connect/.test(text)) return 'offline';
+  if (/answered with an error|\bhttp [45]\d\d\b|server error/.test(text)) return 'service_error';
   return 'other';
 }
 
@@ -337,6 +354,9 @@ export const AUTH_ERROR_COPY: Record<AuthErrorKind, string> = {
   rate_limited: 'Too many tries. Wait a minute, then try again.',
   offline: 'No connection to Skjald Cloud. Try again when you are online.',
   bad_email: 'That does not look like an email address.',
+  no_address: 'This version of Skjald was built without a Skjald Cloud address, so it cannot sign in. Install a newer build.',
+  update_needed: 'This version of Skjald is too old for Skjald Cloud. Update Skjald, then try again.',
+  service_error: 'Skjald Cloud answered with an error. Try again in a few minutes.',
   other: 'Could not sign in. Try again.',
 };
 

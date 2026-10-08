@@ -43,6 +43,17 @@ check(L.classify("invalid email") == .badEmail, "invalid email beats invalid")
 // a locked code mentions "wrong" too: attempts win
 check(L.classify("wrong code, locked") == .tooManyAttempts, "locked wins over wrong")
 
+// Errors that say what failed (the sentences the Rust core really produces)
+check(L.classify("Cloud processing is not available yet.") == .noAddress, "no service address in this build")
+check(L.classify("Update Skjald to keep using Cloud") == .updateNeeded, "the service wants a newer app")
+check(L.classify("The cloud service answered with an error: HTTP 500") == .serviceError, "service error by status")
+check(L.classify("The cloud service answered with an error: Send {email}") == .serviceError, "service error with its own words")
+check(L.classify("The cloud service answered with an error: Could not reach Skjald Cloud: error sending request") == .offline, "no network stays offline")
+check(L.classify("The cloud service answered with an error: That code is not right, or it has expired.") == .wrongCode, "a refused code stays a wrong code")
+check(L.Problem.noAddress.copy != L.Problem.other.copy && L.Problem.noAddress.copy.contains("Skjald Cloud address"), "no address is said in words")
+check(L.Problem.updateNeeded.copy != L.Problem.other.copy, "update needed is said in words")
+check(L.Problem.serviceError.copy != L.Problem.other.copy, "service error is said in words")
+
 // Wording
 check(L.Problem.wrongCode.copy.hasPrefix("That code is not right"), "wrong code copy")
 check(L.Problem.badEmail.copy == "That does not look like an email address.", "bad email copy")

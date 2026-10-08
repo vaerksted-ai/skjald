@@ -9,7 +9,7 @@ enum EmailSignInLogic {
     enum Step: Equatable { case email, code }
 
     enum Problem: Equatable {
-        case wrongCode, tooManyAttempts, rateLimited, offline, badEmail, other
+        case wrongCode, tooManyAttempts, rateLimited, offline, badEmail, noAddress, updateNeeded, serviceError, other
 
         var copy: String {
             switch self {
@@ -18,6 +18,9 @@ enum EmailSignInLogic {
             case .rateLimited: return "Too many tries. Wait a minute, then try again."
             case .offline: return "No connection to Skjald Cloud. Try again when you are online."
             case .badEmail: return "That does not look like an email address."
+            case .noAddress: return "This version of Skjald was built without a Skjald Cloud address, so it cannot sign in. Install a newer build."
+            case .updateNeeded: return "This version of Skjald is too old for Skjald Cloud. Update Skjald, then try again."
+            case .serviceError: return "Skjald Cloud answered with an error. Try again in a few minutes."
             case .other: return "Could not sign in. Try again."
             }
         }
@@ -36,7 +39,10 @@ enum EmailSignInLogic {
     }
 
     /// Which sign-in failure a message from the core is. The core's wording is not pinned, so it matches phrases,
-    /// in this order: the first that fits wins.
+    /// in this order: the first that fits wins. `noAddress` is the core's "Cloud processing is not available yet."
+    /// (a sign-in route called with no service address: a build made without `SKJALD_CLOUD_URL`). The service's own
+    /// refusals arrive as "The cloud service answered with an error: ..."; the specific ones (wrong code, no
+    /// connection) are matched before that.
     static func classify(_ message: String?) -> Problem {
         let text = (message ?? "").lowercased()
         if text.isEmpty { return .other }
@@ -44,8 +50,11 @@ enum EmailSignInLogic {
         if matches(#"too many (wrong )?(attempts|tries)|no attempts left|locked"#) { return .tooManyAttempts }
         if matches(#"rate.?limit|too many (requests|codes|emails)|429|wait a (minute|moment)|asked us to wait"#) { return .rateLimited }
         if matches(#"invalid email|not a valid email|valid email address|email.*(invalid|malformed)"#) { return .badEmail }
+        if matches(#"not available yet|no (skjald )?cloud address"#) { return .noAddress }
+        if matches(#"upgrade_required|update skjald|newer version of skjald|app is too old|426"#) { return .updateNeeded }
         if matches(#"wrong|incorrect|invalid|expired|not right|401"#) { return .wrongCode }
         if matches(#"offline|no internet|network|connection|could not reach|unreachable|timed? ?out|dns|failed to connect"#) { return .offline }
+        if matches(#"answered with an error|\bhttp [45]\d\d\b|server error"#) { return .serviceError }
         return .other
     }
 
