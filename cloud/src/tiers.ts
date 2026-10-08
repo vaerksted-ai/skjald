@@ -133,6 +133,8 @@ export function decide(st: Pick<Standing, "mode" | "tier" | "limitWords" | "used
   const left = st.limitWords - st.usedWords - st.reservedWords;
   if (wantWords <= left) return { ok: true };
   if (st.mode === "trial") {
+    // No free allowance at all (TRIAL_WORDS=0): Cloud is for paid plans only, so there was never a trial to use up.
+    if (st.limitWords <= 0) return { ok: false, status: 402, code: "no_plan", error: "Skjald Cloud needs a paid plan. Subscribe to continue." };
     // Nothing left of the trial and nothing running: there is no plan to continue on.
     if (st.limitWords - st.usedWords <= 0) return { ok: false, status: 402, code: "no_plan", error: "The free trial is used up. Subscribe to Skjald Cloud to continue." };
     return { ok: false, status: 402, code: "quota_exceeded", error: "This recording is longer than the words you have left in the trial" };
