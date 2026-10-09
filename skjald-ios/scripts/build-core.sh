@@ -23,6 +23,12 @@ SLICE="${2:-device}"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 export PATH="$HOME/.cargo/bin:$PATH"
+# The Skjald Cloud address is compiled into the core (skjald-core `DEFAULT_SERVICE_URL`, read with
+# option_env!). A build without it has no address: "Email me a code" then fails before any request leaves
+# the phone, and the Service field on the Cloud page only exists in Debug builds. So default it here, where
+# the core is compiled. SKJALD_CLOUD_URL=<https address> in the environment points a build elsewhere, and
+# SKJALD_CLOUD_URL= (empty) builds with none. The address typed in a Debug build still overrides it.
+export SKJALD_CLOUD_URL="${SKJALD_CLOUD_URL-https://cloud.skjald.app}"
 # Xcode runs this phase with SDKROOT pointing at the iPhone SDK. Cargo also compiles build scripts and their
 # dependencies for the Mac, and the C code in those (`ring`, a build dependency of sherpa-onnx-sys) then fails
 # against the iPhone SDK with "architecture not supported". Unsetting it is no better: the compiler Xcode puts

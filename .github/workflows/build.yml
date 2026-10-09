@@ -43,6 +43,11 @@ on:
         required: false
         type: boolean
         default: false
+      cloud-url:
+        description: 'Skjald Cloud address compiled into the app (SKJALD_CLOUD_URL). Empty: https://cloud.skjald.app'
+        required: false
+        type: string
+        default: ""
 
 jobs:
   build:
@@ -620,6 +625,14 @@ jobs:
         run: |
           ./frontend/scripts/stage-desktop-onnx.sh | tail -2 | sed -e 's/^export //' -e 's/"//g' >> "$GITHUB_ENV"
 
+      - name: Show Skjald Cloud address
+        shell: bash
+        env:
+          SKJALD_CLOUD_URL: ${{ inputs.cloud-url || 'https://cloud.skjald.app' }}
+        run: |
+          # Not a secret. Printed so a build without an address is visible in the log.
+          echo "SKJALD_CLOUD_URL=${SKJALD_CLOUD_URL:-<not set: Email me a code will fail>}"
+
       - name: Build with Tauri
         id: tauri-build
         uses: tauri-apps/tauri-action@v0
@@ -640,6 +653,8 @@ jobs:
           # Supabase configuration (for online license verification)
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Skjald Cloud address, compiled into the core (skjald-core DEFAULT_SERVICE_URL)
+          SKJALD_CLOUD_URL: ${{ inputs.cloud-url || 'https://cloud.skjald.app' }}
         with:
           projectPath: frontend
           tagName: ${{ inputs.release-id && format('v{0}', steps.get-version.outputs.version) || '' }}
