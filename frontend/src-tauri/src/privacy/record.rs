@@ -58,7 +58,6 @@ pub async fn api_get_processing_record(
             disk_encrypted_by,
             passcode_set,
             data_protection_verified,
-            process_on: crate::cloud_processing::effective(pool).await.as_str().to_string(),
         },
     )
     .await

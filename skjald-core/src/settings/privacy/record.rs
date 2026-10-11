@@ -136,10 +136,6 @@ pub struct HostFacts {
     /// iOS: whether every file under the app's data directories was read back with Data
     /// Protection class `completeUntilFirstUserAuthentication`; `None` where not checked.
     pub data_protection_verified: Option<bool>,
-    /// Where the audio is processed. Not read any more: the record asks the core's own
-    /// `cloud::processing::effective` (the choice, and a stored service address and token), so every
-    /// host says the same thing. Hosts still fill it for source compatibility.
-    pub process_on: String,
 }
 
 /// What may honestly be said about encryption at rest, and what it rests on. The claim is made
@@ -329,7 +325,6 @@ mod tests {
             disk_encrypted_by: Some("fileVault".into()),
             passcode_set: None,
             data_protection_verified: None,
-            process_on: "device".into(),
         }
     }
 
@@ -341,7 +336,6 @@ mod tests {
             disk_encrypted_by: None,
             passcode_set,
             data_protection_verified: verified,
-            process_on: "device".into(),
         }
     }
 

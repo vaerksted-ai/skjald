@@ -7,9 +7,8 @@
 //! foreground and the once-a-day timer only apply the retention schedule (and only when it has
 //! not just run), because the others assume that nothing is running yet and would break live work.
 //!
-//! "Where does the outcome run" (`effective_process_on`) lives here too: it is the stored choice
-//! resolved against whether a Cloud backend exists, the same rule as the Tauri app's
-//! `cloud_processing::effective`.
+//! Where the outcome runs (device or Skjald Cloud) is `cloud::processing::effective`, which the
+//! processing record reads itself.
 
 use std::path::{Path, PathBuf};
 
@@ -30,11 +29,6 @@ pub const TRANSIENT_SUBDIR: &str = "tmp_diarization";
 /// When the retention schedule last ran (RFC3339), in `app_settings`.
 pub const LAST_SWEEP_KEY: &str = "lifecycle_last_retention_sweep";
 
-/// Whether a Skjald Cloud backend exists. False until one does (see `cloud/docs`); while it is
-/// false a stored "cloud" choice resolves to "device", so nothing claims audio leaves the phone
-/// when it does not. The cloud workstream flips this.
-pub const CLOUD_BACKEND_AVAILABLE: bool = false;
-pub const PROCESS_ON_KEY: &str = "process_on";
 
 /// What kind of moment the host is calling at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -173,19 +167,6 @@ impl OutcomeHooks for RetentionHooks {
             tokio::spawn(async move { retention::after_outcome_written(&pool, &id, &roots).await });
         })
     }
-}
-
-/// Where the outcome is processed: the stored choice ("device" or "cloud") resolved against
-/// whether a backend exists. This is what the processing record may claim.
-pub fn resolve_process_on(stored: Option<&str>, backend_available: bool) -> &'static str {
-    match stored.map(str::trim) {
-        Some("cloud") if backend_available => "cloud",
-        _ => "device",
-    }
-}
-
-pub async fn effective_process_on(pool: &SqlitePool) -> String {
-    resolve_process_on(get_setting(pool, PROCESS_ON_KEY).await.as_deref(), CLOUD_BACKEND_AVAILABLE).to_string()
 }
 
 #[cfg(test)]
@@ -394,21 +375,5 @@ mod tests {
         assert!(!a.join("audio.m4a").exists());
         assert!(a.join("transcripts.json").exists());
         assert!(held.join("audio.m4a").exists());
-    }
-
-    #[test]
-    fn process_on_resolves_against_the_backend() {
-        assert_eq!(resolve_process_on(None, true), "device");
-        assert_eq!(resolve_process_on(Some("device"), true), "device");
-        assert_eq!(resolve_process_on(Some("cloud"), false), "device");
-        assert_eq!(resolve_process_on(Some(" cloud "), true), "cloud");
-    }
-
-    #[tokio::test]
-    async fn the_stored_cloud_choice_never_reaches_the_record_without_a_backend() {
-        let pool = test_pool().await;
-        set_setting(&pool, PROCESS_ON_KEY, "cloud").await.unwrap();
-        let expected = if CLOUD_BACKEND_AVAILABLE { "cloud" } else { "device" };
-        assert_eq!(effective_process_on(&pool).await, expected);
     }
 }

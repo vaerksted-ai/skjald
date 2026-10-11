@@ -780,8 +780,6 @@ impl SkjaldCore {
                 disk_encrypted_by: None,
                 passcode_set: facts.passcode_set,
                 data_protection_verified: facts.data_protection_verified,
-                // The stored choice resolved against whether a Cloud backend exists (lifecycle).
-                process_on: crate::lifecycle::effective_process_on(self).await,
             },
         )
         .await

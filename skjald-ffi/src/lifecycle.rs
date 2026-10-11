@@ -3,7 +3,7 @@
 //! when the core opens (`Cold`), when the app returns to the foreground and from a once-a-day timer.
 //! "Delete audio after the outcome" needs no call: the outcome pipeline runs it (`outcome_env`).
 
-use crate::{SkjaldCore, SkjaldError};
+use crate::SkjaldCore;
 use skjald_core::lifecycle::{self, LaunchKind};
 use skjald_core::outcome::OutcomeHooks;
 use std::sync::Arc;
@@ -62,11 +62,6 @@ pub(crate) fn with_retention(core: &SkjaldCore, inner: Option<Arc<dyn OutcomeHoo
     Arc::new(lifecycle::RetentionHooks { inner, roots: core.recordings_roots() })
 }
 
-/// Where outcomes are processed, as the processing record may claim it ("device" or "cloud").
-pub(crate) async fn effective_process_on(core: &SkjaldCore) -> String {
-    lifecycle::effective_process_on(&core.pool).await
-}
-
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
     /// Runs the launch duties for `moment` and returns what they did. Idempotent and safe to call
@@ -78,8 +73,4 @@ impl SkjaldCore {
             .into()
     }
 
-    /// Where outcomes are processed now: "device", or "cloud" once a backend exists and is chosen.
-    pub async fn process_on(&self) -> Result<String, SkjaldError> {
-        Ok(effective_process_on(self).await)
-    }
 }
