@@ -70,6 +70,13 @@ whatlang = "0.16.4"
 # Whisper inference (feature "whisper") and the 16 kHz conversion it needs (always: pure Rust).
 whisper-rs = { version = "0.13.2", features = ["raw-api"], optional = true }
 rubato = "0.15.0"
+# Sync end-to-end encryption (sync/crypto.rs). RustCrypto, audited, pure Rust, no C build: XChaCha20-Poly1305
+# for records and the key wrap, Argon2id for the recovery code, zeroize for key memory, subtle for
+# constant-time comparison. `rand` (above) supplies the OS CSPRNG.
+chacha20poly1305 = "0.10.1"
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+zeroize = "1.8"
+subtle = "2.6"
 
 [dev-dependencies]
 # Multipart extractor for the Skjald Cloud client tests (cloud/client.rs): a mock service.
