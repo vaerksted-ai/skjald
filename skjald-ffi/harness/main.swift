@@ -38,10 +38,10 @@ do {
         print("unknown id -> \(error)")
     }
     // home: word search over transcript lines
-    let hits = try await core.searchMoments(query: "BUDGET")
+    let hits = try await core.searchMoments(query: "BUDGET", tag: nil, from: nil, to: nil)
     print("search: \(hits.count)")
     for h in hits { print("hit \(h.meetingId) \(h.lineId) \(h.text)") }
-    print("search empty: \(try await core.searchMoments(query: "  ").count)")
+    print("search empty: \(try await core.searchMoments(query: "  ", tag: nil, from: nil, to: nil).count)")
 } catch {
     print("failed: \(error)")
     exit(1)
