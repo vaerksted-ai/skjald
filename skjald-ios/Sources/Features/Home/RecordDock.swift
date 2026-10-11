@@ -39,8 +39,13 @@ struct RecordDock: View {
             Button {
                 router.presentedSheet = .importAudio
             } label: {
-                Icon(UploadGlyph(), size: 20, strokeWidth: 2).foregroundStyle(Theme.cyan)
-                    .frame(width: 60, height: 60).glass()
+                HStack(spacing: 8) {
+                    Icon(UploadGlyph(), size: 20, strokeWidth: 2)
+                    Text("Import").font(Theme.body(17, weight: .semibold))
+                }
+                .foregroundStyle(Theme.cyan)
+                .padding(.horizontal, 22)
+                .frame(height: 60).glass()
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel("Bring a recording")

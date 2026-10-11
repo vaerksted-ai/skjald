@@ -55,6 +55,15 @@ enum SessionLogic {
         return day
     }
 
+    /// The cyan tag after the date line: "ON DEVICE" / "CLOUD", or nil when the core has no record.
+    static func processedOnTag(_ processedOn: String?) -> String? {
+        switch processedOn {
+        case "device": return "ON DEVICE"
+        case "cloud": return "CLOUD"
+        default: return nil
+        }
+    }
+
     struct Doubt: Equatable {
         let lineId: String
         let t: Double?

@@ -17,7 +17,14 @@ struct OutcomeTab: View {
         let writing = outcome.status == "pending"
 
         VStack(alignment: .leading, spacing: 0) {
-            SessionEyebrow(text: SessionLogic.outcomeWhen(startedAt: session.startedAt, duration: session.duration))
+            // The date line, then where the write-up was made (nothing when the core does not know).
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SessionEyebrow(text: SessionLogic.outcomeWhen(startedAt: session.startedAt, duration: session.duration))
+                if let place = SessionLogic.processedOnTag(session.processedOn) {
+                    SessionEyebrow(text: place, color: Theme.cyan)
+                        .accessibilityLabel(place == "CLOUD" ? "Written in Skjald Cloud" : "Written on this device")
+                }
+            }
 
             EditableTitle(
                 title: session.title,

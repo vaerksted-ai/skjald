@@ -38,7 +38,7 @@ private struct GroupHeader: View {
                 .font(Theme.mono(12)).tracking(0.14 * 12)
                 .foregroundStyle(Theme.dim)
             if let count = group.count {
-                Text("\(count)").font(Theme.mono(12)).foregroundStyle(Theme.dimmer)
+                Text("\(count)").font(Theme.mono(12)).foregroundStyle(Theme.dim)
             }
             if group.foldable {
                 Spacer(minLength: 0)
@@ -70,45 +70,139 @@ private struct GroupHeader: View {
     }
 }
 
+/// The colour a meta-line segment is drawn in.
+private extension MetaTone {
+    var color: Color {
+        switch self {
+        case .dim: return Theme.dim
+        case .cyan: return Theme.cyan
+        case .pink: return Theme.pink
+        }
+    }
+}
+
+/// One upcoming event. Under 15 minutes away (or going on) the time says NOW / turns pink and the meta line
+/// "IN 12 MIN · JOIN ZOOM" is the Join link; later today the row has a chevron and opens the prepare sheet.
 private struct UpcomingRow: View {
+    @EnvironmentObject private var model: HomeModel
     let event: UpcomingEvent
     let time: String
     let soon: Bool
     var ongoing = false
     let record: () -> Void
     @Environment(\.openURL) private var openURL
+    @State private var preparing = false
+
+    private var joinURL: URL? { event.meetingLink.flatMap(URL.init(string:)) }
+    private var provider: String? { event.meetingLink.map(SystemReminderPlanner.platformLabel) }
 
     var body: some View {
-        HStack(spacing: 14) {
+        if soon {
+            soonRow
+        } else {
+            laterRow
+        }
+    }
+
+    private var titleText: some View {
+        Text(event.title)
+            .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
+            .foregroundStyle(Theme.foreground)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metaText(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(Theme.mono(12)).tracking(0.08 * 12)
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Starts within 15 minutes, or already going on.
+    private var soonRow: some View {
+        HStack(alignment: .center, spacing: 14) {
             // An event that has started says NOW instead of the time it started.
             Text(ongoing ? "NOW" : time)
-                .font(Theme.mono(12)).foregroundStyle(ongoing ? Theme.pink : Theme.muted)
+                .font(Theme.mono(12)).foregroundStyle(Theme.pink)
                 .frame(width: 44, alignment: .leading)
-            Text(event.title)
-                .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
-                .foregroundStyle(Theme.foreground)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if soon, let link = event.meetingLink, let url = URL(string: link) {
-                Button { openURL(url) } label: {
-                    Text("Join").font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.cyan)
-                        .padding(.horizontal, 12).frame(height: 32)
-                        .overlay { Capsule().strokeBorder(Theme.cyan.opacity(0.55), lineWidth: Theme.halfHairline) }
+            VStack(alignment: .leading, spacing: 4) {
+                titleText
+                let meta = UpcomingMeta.text(start: event.start, now: model.now, ongoing: ongoing, provider: provider)
+                if let url = joinURL, let provider {
+                    // The whole meta line is the Join link; the hit area is lifted to 44.
+                    Button { openURL(url) } label: {
+                        metaText(meta, color: Theme.cyan).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowPressStyle())
+                    .padding(.vertical, -10)
+                    .accessibilityLabel(UpcomingMeta.spokenJoin(provider: provider, start: event.start, now: model.now, ongoing: ongoing))
+                    .accessibilityHint("Opens the call")
+                } else if !meta.isEmpty {
+                    metaText(meta, color: Theme.dim)
                 }
-                .buttonStyle(.plain)
-                .fixedSize()
-                .accessibilityLabel("Join \(event.title)")
             }
-            if soon {
+            // Record is offered only while nothing is being recorded.
+            if model.recording == nil {
                 PinkRecordChip(action: record).fixedSize()
             }
         }
         .padding(.vertical, 14)
         .overlay(alignment: .top) { Rule() }
-        .accessibilityElement(children: soon ? .contain : .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Later today: tap for the prepare sheet.
+    private var laterRow: some View {
+        Button { preparing = true } label: {
+            HStack(spacing: 14) {
+                Text(time).font(Theme.mono(12)).foregroundStyle(Theme.muted)
+                    .frame(width: 44, alignment: .leading)
+                titleText
+                Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2.2).foregroundStyle(Theme.dim)
+                    .rotationEffect(.degrees(180))
+            }
+            .padding(.vertical, 14)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowPressStyle())
+        .overlay(alignment: .top) { Rule() }
+        .accessibilityLabel("\(event.title), \(time)")
+        .accessibilityHint("Opens what to set up before it starts")
+        .sheet(isPresented: $preparing) { PrepareEventSheet(event: event) }
     }
 }
 
+/// The sheet a later event opens (P1, not built): says what it will hold so the row is not a dead end.
+private struct PrepareEventSheet: View {
+    let event: UpcomingEvent
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("BEFORE IT STARTS").font(Theme.mono(12)).tracking(0.14 * 12).foregroundStyle(Theme.pink)
+            Text(event.title).font(Theme.body(22, weight: .semibold)).foregroundStyle(Theme.foreground)
+            Text("This will hold the language to listen for and the consent rules for your region, so Record is ready when the meeting starts. Not built yet.")
+                .font(Theme.serif(17)).foregroundStyle(Theme.lede)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button { dismiss() } label: {
+                Text("Close").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.foreground)
+                    .frame(maxWidth: .infinity, minHeight: 54).glass()
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Theme.background.ignoresSafeArea())
+        .presentationDetents([.medium])
+    }
+}
+
+/// A past session: the title (up to two lines) and when, over one mono meta line that never wraps.
 private struct SessionRow: View {
     let entry: TimelineEntry
     let when: String
@@ -116,35 +210,23 @@ private struct SessionRow: View {
     let fromWatch: Bool
     let open: () -> Void
 
-    private var title: Text {
-        Text(entry.title).font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
-    }
-
-    private var unfinishedMark: Text {
-        Text(" · UNFINISHED").font(Theme.mono(12)).tracking(0.08 * 12).foregroundColor(Theme.pink)
-    }
-
     var body: some View {
+        let meta = SessionRowMeta(entry)
         Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Group {
-                    if fromWatch {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            title.foregroundColor(Theme.foreground)
-                            StatusPill(text: "Watch")
-                            if unfinished { unfinishedMark }
-                        }
-                    } else if unfinished {
-                        (title.foregroundColor(Theme.foreground) + unfinishedMark)
-                    } else {
-                        title.foregroundColor(Theme.foreground)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(entry.title)
+                        .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
+                        .foregroundStyle(Theme.foreground)
+                        .lineLimit(2)
+                        .lineSpacing(1.6)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(when).font(Theme.mono(12)).foregroundStyle(Theme.dim).fixedSize()
                 }
-                .lineSpacing(1.6)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(when).font(Theme.mono(12)).foregroundStyle(Theme.dim).fixedSize()
+                if !meta.parts.isEmpty {
+                    metaLine(meta)
+                }
             }
             .padding(.vertical, 14)
             .contentShape(Rectangle())
@@ -152,7 +234,21 @@ private struct SessionRow: View {
         .buttonStyle(RowPressStyle())
         .overlay(alignment: .top) { Rule() }
         .fadeInOnAppear()
-        .accessibilityLabel("\(entry.title), \(when)\(unfinished ? ", unfinished" : "")\(fromWatch ? ", from Watch" : "")")
+        .accessibilityLabel(meta.spoken(title: entry.title, when: when))
+    }
+
+    /// Segments joined by " · ", each in its own colour, on one line.
+    private func metaLine(_ meta: SessionRowMeta) -> some View {
+        let dot = Text(" · ").foregroundColor(Theme.dim)
+        var text = Text("")
+        for (i, part) in meta.parts.enumerated() {
+            if i > 0 { text = text + dot }
+            text = text + Text(part.text).foregroundColor(part.tone.color)
+        }
+        return text
+            .font(Theme.mono(12)).tracking(0.08 * 12)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
