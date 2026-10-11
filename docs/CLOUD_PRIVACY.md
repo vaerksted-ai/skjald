@@ -92,9 +92,10 @@ All answers below are **pending legal sign-off**; none is decided here.
 
 ## Known gaps between the facts and the copy
 
-- Marketing says Cloud "adds sync between devices and a larger model" (site/index.html, site/da).
-  Cloud processing (this document) is what is being built; sync and the larger model are **not built**
-  (CLAUDE.md). That copy is not changed here: it is a product decision.
+- Sync between devices is **not built**, and the site no longer claims it. It would store meeting content
+  on the server for as long as sync is on, which this document's retention rules (24 h results, audio
+  deleted after transcription) do not allow today. It needs its own privacy decisions first (what syncs,
+  encryption, retention, conflicts, consent wording, the App Store label) before any code.
 - Deleting an account revokes the Sign in with Apple grant only when the four env vars are set and the account signed in with a build that sends the authorization code; otherwise the link stays (the person can remove it in Apple ID settings). Built but unverified against real Apple.
-- Account deletion deletes the word count too, so a person who deletes and re-creates an account gets a new free trial; the per-account trial and the Apple ID / email verification are the abuse limit.
+- Account deletion deletes the word count too. Skjald Cloud has no free trial (`TRIAL_WORDS` is 0 in production), so re-creating an account gives no free words; a plan is needed to use Cloud.
 - The Danish site pages (`site/da/`) were not updated with the account text.
