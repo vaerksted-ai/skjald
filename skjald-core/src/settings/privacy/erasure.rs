@@ -342,6 +342,18 @@ async fn scrub_sources(
         dry_run,
     )
     .await?;
+    // A correction a re-transcription could not move is still a copy of what was said.
+    n += scrub_table(
+        conn,
+        "transcript_edits_detached",
+        &[text("original_text"), text("text")],
+        "meeting_id = ?",
+        &id,
+        None,
+        needle,
+        dry_run,
+    )
+    .await?;
     // A quote is a copy of what was said, so it carries the name like the line it came from.
     n += scrub_table(
         conn,
@@ -681,15 +693,22 @@ async fn reassign_to_placeholders(
 ) -> Result<(), sqlx::Error> {
     let present: Vec<(String,)> = sqlx::query_as(
         "SELECT speaker_id FROM transcripts WHERE meeting_id = ?1 AND speaker_id IS NOT NULL
-         UNION SELECT speaker_id FROM transcript_edits WHERE meeting_id = ?1 AND speaker_id IS NOT NULL",
+         UNION SELECT speaker_id FROM transcript_edits WHERE meeting_id = ?1 AND speaker_id IS NOT NULL
+         UNION SELECT speaker_id FROM transcript_edits_detached WHERE meeting_id = ?1 AND speaker_id IS NOT NULL
+         UNION SELECT line_speaker_id FROM transcript_edits_detached WHERE meeting_id = ?1 AND line_speaker_id IS NOT NULL",
     )
     .bind(meeting_id)
     .fetch_all(&mut *conn)
     .await?;
     for (speaker,) in present.into_iter().filter(|(s,)| speakers.contains(s)) {
         let placeholder = fresh_placeholder(conn, meeting_id).await?;
-        for table in ["transcripts", "transcript_edits"] {
-            sqlx::query(&format!("UPDATE {table} SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?"))
+        for (table, column) in [
+            ("transcripts", "speaker_id"),
+            ("transcript_edits", "speaker_id"),
+            ("transcript_edits_detached", "speaker_id"),
+            ("transcript_edits_detached", "line_speaker_id"),
+        ] {
+            sqlx::query(&format!("UPDATE {table} SET {column} = ? WHERE meeting_id = ? AND {column} = ?"))
                 .bind(&placeholder)
                 .bind(meeting_id)
                 .bind(&speaker)
@@ -737,6 +756,16 @@ async fn apply_session(
             sqlx::query("DELETE FROM transcripts WHERE id = ?").bind(&line.id).execute(&mut *tx).await?;
             change.lines_removed += 1;
             change.removed.push(RemovedLine { text: line.text.clone(), start: line.start });
+        }
+        // Corrections a re-transcription parked are copies of lines too: those of an erased voice go.
+        for speaker in speakers {
+            sqlx::query(
+                "DELETE FROM transcript_edits_detached WHERE meeting_id = ?1 AND (line_speaker_id = ?2 OR speaker_id = ?2)",
+            )
+            .bind(&m.id)
+            .bind(speaker)
+            .execute(&mut *tx)
+            .await?;
         }
         if change.lines_removed > 0 {
             // The old outcome and the input it was written from still say what
@@ -797,6 +826,7 @@ pub async fn delete_session_rows(conn: &mut SqliteConnection, meeting_id: &str) 
         "outcome_ticks",
         "quotes",
         "transcript_edits",
+        "transcript_edits_detached",
         "transcript_chunks",
         "summary_processes",
         "transcripts",
