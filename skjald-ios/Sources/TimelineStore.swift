@@ -71,9 +71,11 @@ final class TimelineStore: ObservableObject {
     /// The core handle, for the other screens' stores (opened on first use).
     func sharedCore() async throws -> SkjaldCore { try await openCoreIfNeeded() }
 
-    /// Word search over every transcript line (`api_search_moments`), newest session first.
-    func searchMoments(_ query: String) async throws -> [Moment] {
-        try await openCoreIfNeeded().searchMoments(query: query)
+    /// Word search over every transcript line (`api_search_moments`), newest session first, narrowed by
+    /// the filter chips: the core applies the tag and the start bound.
+    func searchMoments(_ query: String, filters: SearchFilters = SearchFilters(), now: Date = Date()) async throws -> [Moment] {
+        try await openCoreIfNeeded().searchMoments(
+            query: query, tag: filters.tag, from: SearchRules.fromBound(filters, now: now), to: nil)
     }
 
     func processingInfo(for id: String) async throws -> ProcessingInfo {
