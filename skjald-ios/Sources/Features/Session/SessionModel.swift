@@ -119,6 +119,7 @@ final class SessionModel: ObservableObject {
     /// First load: the session, tags, the tag rules, the voices; marks it opened; follows the core's events.
     func start() async {
         _ = await load()
+        await migrateLegacyTicks()
         await loadTags()
         if let core = try? await coreProvider?() {
             try? await core.markMeetingOpened(meetingId: sessionId)
@@ -334,6 +335,53 @@ final class SessionModel: ObservableObject {
     func startRename() {
         changeTab(.outcome)
         renaming = true
+    }
+
+    // MARK: To-do ticks
+
+    /// Ticks an action off, or clears it. The tick is stored in the core (it survives "Write it up
+    /// again" and reaches Copy and the exports); the session on screen is patched in place so the
+    /// row answers at once, and the next load agrees with it.
+    func setTick(_ item: SessionOutcomeItem, done: Bool) async {
+        guard let core = try? await coreProvider?() else { return }
+        patchTick(item.id, done: done)
+        do {
+            try await core.outcomeSetTick(meetingId: sessionId, itemKey: item.id, done: done)
+        } catch {
+            patchTick(item.id, done: !done)
+            showToast("The tick could not be saved", detail: message(error))
+        }
+    }
+
+    private func patchTick(_ key: String, done: Bool) {
+        guard var current = session else { return }
+        current.outcome.actions = current.outcome.actions.map { item in
+            var next = item
+            if item.id == key { next.done = done }
+            return next
+        }
+        session = current
+    }
+
+    /// Where the earlier builds kept the ticks: per device, a JSON array of indices into the actions.
+    static func legacyTicksKey(_ sessionId: String) -> String { "skjald.actions-done.\(sessionId)" }
+
+    /// Moves the ticks an earlier build kept in UserDefaults into the core, once: each index is
+    /// mapped onto the action now at that position, written, and the key deleted. Left alone while
+    /// the session has no actions yet (an outcome may still be on its way), so nothing is lost.
+    func migrateLegacyTicks() async {
+        let key = Self.legacyTicksKey(sessionId)
+        let defaults = UserDefaults.standard
+        guard let session, !session.outcome.actions.isEmpty, defaults.object(forKey: key) != nil else { return }
+        let raw = defaults.data(forKey: key) ?? defaults.string(forKey: key)?.data(using: .utf8) ?? Data()
+        let indices = (try? JSONDecoder().decode([Int].self, from: raw)) ?? []
+        let keys = SessionLogic.legacyTickKeys(indices: indices, actions: session.outcome.actions)
+        guard let core = try? await coreProvider?() else { return }
+        for itemKey in keys {
+            guard (try? await core.outcomeSetTick(meetingId: sessionId, itemKey: itemKey, done: true)) != nil else { return }
+        }
+        defaults.removeObject(forKey: key)
+        if !keys.isEmpty { await load() }
     }
 
     func pickTag(_ tag: String?) async {

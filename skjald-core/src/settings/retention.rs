@@ -432,7 +432,7 @@ async fn delete_meeting_rows(pool: &SqlitePool, meeting_id: &str) -> Result<bool
     if exists.is_none() {
         return Ok(false);
     }
-    for table in ["transcript_chunks", "summary_processes", "transcripts", "webhook_deliveries"] {
+    for table in ["outcome_ticks", "transcript_chunks", "summary_processes", "transcripts", "webhook_deliveries"] {
         sqlx::query(&format!("DELETE FROM {table} WHERE meeting_id = ?"))
             .bind(meeting_id)
             .execute(&mut *tx)

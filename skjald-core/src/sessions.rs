@@ -5,10 +5,12 @@
 //! * `outcome` - the stored summary markdown split into summary / decisions / actions.
 //! * `view` - `get_session`: everything the Session screen shows.
 //! * `actions` - what the screen can do: correct a line, name voices, add a note, retitle, delete.
+//! * `ticks` - the to-do ticks, keyed by a hash of the item's text and stored in the database.
 
 pub mod actions;
 pub mod confidence;
 pub mod outcome;
+pub mod ticks;
 pub mod view;
 
 pub use actions::*;

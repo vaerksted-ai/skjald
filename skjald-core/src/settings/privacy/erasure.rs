@@ -760,6 +760,9 @@ async fn apply_session(
 
     reassign_to_placeholders(&mut tx, &m.id, speakers).await?;
     change.mentions_replaced = scrub_sources(&mut tx, &m.id, needle, false, &HashSet::new()).await?;
+    // A to-do tick is keyed by a hash of its item's text. The item's text was just rewritten (or
+    // the outcome blanked), so ticks that no longer match an action are dropped with it.
+    crate::sessions::ticks::prune_stale(&mut tx, &m.id).await?;
 
     sqlx::query(
         "INSERT OR REPLACE INTO meeting_erasures (meeting_id, receipt_id, applied_at, mode, lines_removed, mentions_replaced, held)
@@ -791,6 +794,7 @@ pub async fn delete_session_rows(conn: &mut SqliteConnection, meeting_id: &str) 
         .execute(&mut *tx)
         .await?;
     for table in [
+        "outcome_ticks",
         "quotes",
         "transcript_edits",
         "transcript_chunks",

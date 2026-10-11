@@ -10,16 +10,21 @@ use skjald_core::sessions as core;
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SessionOutcomeItem {
+    /// A stable key derived from the item's text (the same item in a rewritten outcome keeps
+    /// it). `outcome_set_tick` takes it.
+    pub id: String,
     /// Seconds into the recording the item refers to, when the write-up gave one.
     pub t: Option<f64>,
     pub text: String,
     /// Who the task is for (actions only).
     pub owner: Option<String>,
+    /// Ticked off (actions only).
+    pub done: bool,
 }
 
 impl From<core::OutcomeItem> for SessionOutcomeItem {
     fn from(i: core::OutcomeItem) -> Self {
-        SessionOutcomeItem { t: i.t, text: i.text, owner: i.owner }
+        SessionOutcomeItem { id: i.id, t: i.t, text: i.text, owner: i.owner, done: i.done }
     }
 }
 
@@ -283,6 +288,12 @@ impl SkjaldCore {
 
     pub async fn save_meeting_title(&self, meeting_id: String, title: String) -> Result<(), SkjaldError> {
         core::save_meeting_title(&self.pool, &meeting_id, &title).await.map_err(SkjaldError::from_display)
+    }
+
+    /// Ticks a to-do off (or clears it). `item_key` is the action's `SessionOutcomeItem.id`; the
+    /// tick is stored in the core and shows up in `session`, Copy and the exports.
+    pub async fn outcome_set_tick(&self, meeting_id: String, item_key: String, done: bool) -> Result<(), SkjaldError> {
+        core::ticks::set_tick(&self.pool, &meeting_id, &item_key, done).await.map_err(SkjaldError::from_display)
     }
 
     /// Deletes the session, its recording and its files.
