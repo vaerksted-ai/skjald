@@ -30,8 +30,18 @@ pub struct OnboardingStatus {
     pub completed: bool,
     pub current_step: u8,
     pub model_status: ModelStatus,
+    /// Where the person chose, on the first-run "Where should Skjald do the work?" screen, to have
+    /// the work done: `FIRST_RUN_PHONE` or `FIRST_RUN_CLOUD_ONLY`. `None` until Continue was pressed
+    /// there, so a relaunch on that screen shows it again with nothing selected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_run_choice: Option<String>,
     pub last_updated: String,
 }
+
+/// The first-run choice: models on this device, downloaded in the background.
+pub const FIRST_RUN_PHONE: &str = "phone";
+/// The first-run choice: no download; write-ups happen in Skjald Cloud once there is a plan.
+pub const FIRST_RUN_CLOUD_ONLY: &str = "cloud_only";
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 pub struct ModelStatus {
@@ -61,6 +71,7 @@ impl Default for OnboardingStatus {
                 selected_transcript_provider: None,
                 selected_transcript_model: None,
             },
+            first_run_choice: None,
             last_updated: chrono::Utc::now().to_rfc3339(),
         }
     }
@@ -104,6 +115,28 @@ pub fn reset_status(data_dir: &Path) -> Result<()> {
     };
     root.remove("status");
     write_atomically(&path, &serde_json::to_vec_pretty(&root)?)
+}
+
+/// Records the first-run choice (`FIRST_RUN_PHONE` or `FIRST_RUN_CLOUD_ONLY`) in the status, keeping
+/// the rest of it; the status is created if it was never saved. Anything else is refused.
+///
+/// The choice is its own setting on purpose: the process-on preference only knows Device and Cloud
+/// and refuses Cloud until a service is connected, which a person who just chose "Cloud only" does
+/// not have yet.
+// TODO(cloud): map `FIRST_RUN_CLOUD_ONLY` to the write-ups mode ("Cloud only") once that mode exists,
+// so a first Done opens the plan sheet and a subscriber starts on it.
+pub fn set_first_run_choice(data_dir: &Path, choice: &str) -> Result<()> {
+    if choice != FIRST_RUN_PHONE && choice != FIRST_RUN_CLOUD_ONLY {
+        return Err(anyhow!("Unknown first-run choice: {choice}"));
+    }
+    let mut status = load_status(data_dir).unwrap_or_default();
+    status.first_run_choice = Some(choice.to_string());
+    save_status(data_dir, &status)
+}
+
+/// The saved first-run choice, or `None` while it has not been made.
+pub fn first_run_choice(data_dir: &Path) -> Option<String> {
+    load_status(data_dir).and_then(|s| s.first_run_choice)
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -219,6 +252,38 @@ pub async fn complete_onboarding(
     save_status(data_dir, &status)
 }
 
+// --- Takes recorded before a model was on the device ---------------------------------------
+
+/// Whether a take's stored failure means it only waits for a speech model: no engine was
+/// registered when it was recorded (`recording::session::NO_ENGINE_DETAIL`), or Whisper found no
+/// model file (`MODEL_NOT_ON_DEVICE`, `NO_MODEL_ON_DEVICE`). Any other failure
+/// is a fault the Processing screen reports instead.
+pub fn is_waiting_for_model(reason: &str) -> bool {
+    reason.contains(crate::recording::session::NO_ENGINE_DETAIL)
+        || reason.contains(MODEL_NOT_ON_DEVICE)
+        || reason.contains(NO_MODEL_ON_DEVICE)
+}
+
+/// How Whisper says the named model is missing ("The speech model \"x\" is not on this device. ..."), and that
+/// none is ("No speech model is on this device. ..."). `whisper::service::resolve_model` builds its errors from these.
+pub const MODEL_NOT_ON_DEVICE: &str = "is not on this device. Download it in Settings.";
+pub const NO_MODEL_ON_DEVICE: &str = "No speech model is on this device. Download one in Settings.";
+
+/// The sessions whose transcript waits for a speech model, oldest first: recorded while no model
+/// was on the device, with their audio still in place. The app transcribes them ("transcribe the
+/// rest" from the start) and writes their outcome once the model arrives.
+pub async fn sessions_waiting_for_model(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, transcription_error FROM meetings
+         WHERE transcription_error IS NOT NULL AND transcription_error != ''
+           AND folder_path IS NOT NULL AND folder_path != ''
+         ORDER BY created_at ASC",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().filter(|(_, reason)| is_waiting_for_model(reason)).map(|(id, _)| id).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +348,70 @@ mod tests {
         let raw: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.path().join(STATUS_FILE)).unwrap()).unwrap();
         assert_eq!(raw["other"], 1);
+    }
+
+    #[test]
+    fn the_first_run_choice_is_kept_with_the_status_and_absent_until_made() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(first_run_choice(dir.path()), None);
+        // Nothing saved yet: the choice creates the status, still incomplete.
+        set_first_run_choice(dir.path(), FIRST_RUN_CLOUD_ONLY).unwrap();
+        let status = load_status(dir.path()).unwrap();
+        assert_eq!(status.first_run_choice.as_deref(), Some("cloud_only"));
+        assert!(!status.completed);
+        assert!(needs_onboarding(dir.path()));
+        // Saving the status again (the step changed) keeps it.
+        let mut status = status;
+        status.current_step = 3;
+        save_status(dir.path(), &status).unwrap();
+        assert_eq!(first_run_choice(dir.path()).as_deref(), Some("cloud_only"));
+        // It can be changed, not invented.
+        set_first_run_choice(dir.path(), FIRST_RUN_PHONE).unwrap();
+        assert_eq!(first_run_choice(dir.path()).as_deref(), Some("phone"));
+        assert!(set_first_run_choice(dir.path(), "laptop").is_err());
+        assert_eq!(first_run_choice(dir.path()).as_deref(), Some("phone"));
+        // Not written to disk while unset: a file from before this field reads back as None.
+        reset_status(dir.path()).unwrap();
+        save_status(dir.path(), &OnboardingStatus::default()).unwrap();
+        let raw = std::fs::read_to_string(dir.path().join(STATUS_FILE)).unwrap();
+        assert!(!raw.contains("first_run_choice"));
+        assert_eq!(first_run_choice(dir.path()), None);
+    }
+
+    #[test]
+    fn a_take_waits_for_a_model_only_for_the_missing_model_failures() {
+        assert!(is_waiting_for_model("The transcriber could not be started: There is no speech recognition engine in this build"));
+        assert!(is_waiting_for_model(
+            "The transcriber stopped with an error: The speech model \"small-q5_1\" is not on this device. Download it in Settings."
+        ));
+        assert!(is_waiting_for_model("The transcriber stopped with an error: No speech model is on this device. Download one in Settings."));
+        assert!(!is_waiting_for_model("The transcriber stopped with an error: out of memory"));
+        assert!(!is_waiting_for_model(crate::partial::DEFERRED_REASON));
+        assert!(!is_waiting_for_model(""));
+    }
+
+    #[tokio::test]
+    async fn sessions_waiting_for_a_model_are_the_ones_with_audio_and_a_missing_model_failure() {
+        let pool = crate::test_support::test_pool().await;
+        let rows = [
+            ("waits", "/takes/a", Some("The transcriber could not be started: There is no speech recognition engine in this build"), "2026-10-02T10:00:00Z"),
+            ("waits-too", "/takes/b", Some("The transcriber stopped with an error: The speech model \"x\" is not on this device. Download it in Settings."), "2026-10-01T10:00:00Z"),
+            ("other-fault", "/takes/c", Some("The transcriber stopped with an error: out of memory"), "2026-10-01T11:00:00Z"),
+            ("fine", "/takes/d", None, "2026-10-01T12:00:00Z"),
+            ("no-audio", "", Some("There is no speech recognition engine in this build"), "2026-10-01T13:00:00Z"),
+        ];
+        for (id, folder, reason, created) in rows {
+            sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, folder_path, transcription_error) VALUES (?, 'T', ?, ?, ?, ?)")
+                .bind(id)
+                .bind(created)
+                .bind(created)
+                .bind(if folder.is_empty() { None } else { Some(folder) })
+                .bind(reason)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(sessions_waiting_for_model(&pool).await.unwrap(), vec!["waits-too".to_string(), "waits".to_string()]);
     }
 
     #[test]

@@ -41,6 +41,10 @@ use super::segmenter::{Segmenter, Utterance, SAMPLE_RATE};
 use super::transcribe::{TranscribedLine, Transcriber};
 use super::wav::{WavWriter, AUDIO_FILE};
 
+/// What a take's failure says when no speech engine is registered at all (the message is also what
+/// `onboarding::is_waiting_for_model` recognises, so such a take is transcribed once a model arrives).
+pub const NO_ENGINE_DETAIL: &str = "There is no speech recognition engine in this build";
+
 /// Languages the in-meeting menu offers. Anything else is refused.
 pub const MEETING_LANGUAGES: &[&str] = &["auto", "da", "en", "de"];
 /// Folder (inside the app data directory) the takes are kept in.
@@ -345,7 +349,7 @@ impl RecordingEngine {
             _ if cloud => None,
             Some(t) => Some(spawn_worker(t, shared.clone(), self.host.clone())),
             None => {
-                let detail = "There is no speech recognition engine in this build";
+                let detail = NO_ENGINE_DETAIL;
                 *lock(&shared.failure) = Some(format!("The transcriber could not be started: {detail}"));
                 self.host.emit(
                     "transcription-error",
