@@ -164,6 +164,11 @@ jobs:
       - name: Email sign-in logic
         run: ./skjald-ios/scripts/test-email-sign-in.sh
 
+      # The recording flow's pure rules: clock, notices, consent, and what to do when the audio
+      # session will not activate (a call, the app not on screen yet).
+      - name: Recording rules
+        run: ./skjald-ios/scripts/test-recording-rules.sh
+
   ios-compile:
     name: iOS (compile)
     runs-on: macos-latest

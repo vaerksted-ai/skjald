@@ -458,3 +458,67 @@ enum ProcessingRules {
         wholeMinutes(transcribedUntil).map { "Read \($0) min" } ?? "Read what I have"
     }
 }
+
+// MARK: - Audio session activation
+
+/// What to do when `AVAudioSession.setActive(true)` fails with "Session activation failed". Two codes
+/// come back for causes that look the same to the caller:
+/// - `insufficientPriority` ('!pri', 561017449): another app with priority controls the audio. In
+///   practice a call (phone, FaceTime, a VoIP app), which a recording session may not take over.
+/// - `cannotInterruptOthers` ('!int', 560557684): a non-mixable session tried to go active while the
+///   app was not in the foreground, which happens when a Shortcut, the Action button or a reminder's
+///   Record starts a take while iOS is still bringing the app forward; or a call again.
+/// A call is told in words. The foreground case clears itself within a moment, so activation is
+/// tried again briefly before giving up.
+enum AudioSessionActivation {
+    /// `AVAudioSession.ErrorCode.insufficientPriority`.
+    static let insufficientPriority = 0x2170_7269
+    /// `AVAudioSession.ErrorCode.cannotInterruptOthers`.
+    static let cannotInterruptOthers = 0x2169_6E74
+    static let retryDelay: TimeInterval = 0.25
+    /// While the app is still coming to the foreground: 2 s in all.
+    static let backgroundRetries = 8
+    /// In the foreground the state can lag a system prompt (the microphone permission) by a frame or two.
+    static let foregroundRetries = 2
+
+    enum Decision: Equatable {
+        /// Wait `retryDelay` and try again.
+        case retry
+        /// A call has the microphone.
+        case inCall
+        /// Nothing explains it but a call the system did not report, or another app holding the microphone.
+        case microphoneBusy
+        /// The app never made it to the foreground.
+        case notOnScreen
+        /// Not one of these errors: pass it on.
+        case other
+    }
+
+    static func decide(code: Int, inCall: Bool, foreground: Bool, attempt: Int) -> Decision {
+        switch code {
+        case insufficientPriority:
+            if inCall { return .inCall }
+            return attempt < foregroundRetries ? .retry : .microphoneBusy
+        case cannotInterruptOthers:
+            if inCall { return .inCall }
+            if attempt < (foreground ? foregroundRetries : backgroundRetries) { return .retry }
+            return foreground ? .microphoneBusy : .notOnScreen
+        default:
+            return .other
+        }
+    }
+
+    /// The sentence shown under "Couldn't start recording".
+    static func message(_ decision: Decision, device: String) -> String? {
+        switch decision {
+        case .inCall:
+            return "A call is in progress on this \(device). Skjald can't record while the call has the microphone. End the call, then try again."
+        case .microphoneBusy:
+            return "A call or another app is using the microphone. End it, then try again."
+        case .notOnScreen:
+            return "Skjald has to be on screen to start recording. Open it, then tap Record."
+        case .retry, .other:
+            return nil
+        }
+    }
+}

@@ -242,7 +242,7 @@ final class RecordingModel: ObservableObject {
             capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handle(event) } }
             capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshPlaybackNotice() } }
             do {
-                try capture.start()
+                try await capture.start()
             } catch {
                 core.recordingDiscard()
                 _ = try? await core.recordingStop()
@@ -258,6 +258,8 @@ final class RecordingModel: ObservableObject {
             held = core.recordingPersistenceState().held
             startObserving(core)
         } catch {
+            // The raw error (an AVAudioSession code, a core message) goes to the diagnostics; the person sees the sentence.
+            diagNote(category: "recording", message: "could not start: \(error)")
             errorMessage = error.skjaldText
             teardown()
             phase = .idle
@@ -399,7 +401,7 @@ final class RecordingModel: ObservableObject {
         guard phase == .live, let core, interruptedAt == nil else { return }
         do {
             if isPaused {
-                try capture.resume()
+                try await capture.resume()
                 try core.recordingResume()
             } else {
                 capture.pause()
@@ -514,11 +516,11 @@ final class RecordingModel: ObservableObject {
         let lost = interruptionWallStart.map { Date().timeIntervalSince($0) } ?? 0
         interruptedAt = nil
         interruptionWallStart = nil
-        capture.reactivate()
         do {
-            try capture.resume()
+            try await capture.resume()
             try core.recordingResume()
         } catch {
+            diagNote(category: "recording", message: "could not resume after the interruption: \(error)")
             errorMessage = error.skjaldText
         }
         core.recordingAddGap(t: at, duration: max(0, lost))
