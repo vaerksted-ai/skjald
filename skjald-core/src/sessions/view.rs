@@ -81,6 +81,9 @@ pub struct SessionView {
     pub duration: Option<f64>,
     pub languages: Vec<String>,
     pub tag: Option<String>,
+    /// Where the outcome was written: "device" | "cloud", or None when unknown (older meetings,
+    /// no outcome yet). The header's ON DEVICE / CLOUD tag; nothing is shown for None.
+    pub processed_on: Option<String>,
     /// The destination the tag sends to on its own, if any.
     pub rule_destination: Option<String>,
     /// What "Send to <destination>" targets: the tag's rule, else the first destination.
@@ -226,6 +229,7 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         duration: timeline.duration,
         languages: timeline.languages,
         tag: timeline.tag,
+        processed_on: timeline.processed_on,
         rule_destination: rule.map(|w| w.name.clone().unwrap_or_else(|| w.url.clone())),
         send_target: target,
         outcome,

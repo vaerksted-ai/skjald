@@ -56,8 +56,17 @@ pub struct TimelineSession {
     pub duration: Option<f64>,
     pub languages: Vec<String>,
     pub tag: Option<String>,
-    /// "sent" | "watch" | "imported" | "partial" | "writing" | "new", or none.
+    /// "sent" | "watch" | "imported" | "partial" | "writing" | "new", or none. The old one-word
+    /// summary; Swift reads the four fields below instead.
     pub status: Option<String>,
+    /// "recording" | "import" | "watch".
+    pub source: String,
+    /// "writing" | "partial" | "sent" | "imported" | "ready", or none (no outcome yet).
+    pub state: Option<String>,
+    /// "device" | "cloud", or none when not known (older meetings, no outcome yet).
+    pub processed_on: Option<String>,
+    /// The name of the destination that last received the outcome, for "SENT TO {name}".
+    pub last_sent_to: Option<String>,
 }
 
 impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
@@ -71,6 +80,10 @@ impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
             languages: s.languages,
             tag: s.tag,
             status: s.status.map(str::to_string),
+            source: s.source,
+            state: s.state.map(str::to_string),
+            processed_on: s.processed_on,
+            last_sent_to: s.last_sent_to,
         }
     }
 }
