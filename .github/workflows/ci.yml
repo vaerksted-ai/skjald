@@ -52,8 +52,9 @@ jobs:
             exit 0
           fi
           # Rust, the Xcode project and its Swift, the sidecar, vendored crates, the build
-          # scripts, and this workflow itself.
-          if git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(frontend/src-tauri/|frontend/scripts/|llama-helper/|vendor/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$)'; then
+          # scripts, the native iOS app and the Rust core and FFI crates it builds on, and
+          # this workflow itself.
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -qE '^(frontend/src-tauri/|frontend/scripts/|llama-helper/|vendor/|skjald-ios/|skjald-core/|skjald-ffi/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$)'; then
             echo "native=true" >> "$GITHUB_OUTPUT"
           else
             echo "native=false" >> "$GITHUB_OUTPUT"
@@ -157,6 +158,16 @@ jobs:
 
       - name: Watch logic
         run: ./frontend/scripts/test-watch-logic.sh
+
+      # The native iOS app's email sign-in rules (address check, code field, how a failure is
+      # worded) are plain Swift too.
+      - name: Email sign-in logic
+        run: ./skjald-ios/scripts/test-email-sign-in.sh
+
+      # The recording flow's pure rules: clock, notices, consent, and what to do when the audio
+      # session will not activate (a call, the app not on screen yet).
+      - name: Recording rules
+        run: ./skjald-ios/scripts/test-recording-rules.sh
 
   ios-compile:
     name: iOS (compile)

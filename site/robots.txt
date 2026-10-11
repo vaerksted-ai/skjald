@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://skjald.vaerksted.ai/sitemap.xml
+Sitemap: https://skjald.app/sitemap.xml

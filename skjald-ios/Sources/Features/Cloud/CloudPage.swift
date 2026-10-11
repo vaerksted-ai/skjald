@@ -9,6 +9,8 @@ import SwiftUI
 /// stored Cloud back to Device while there is no connection, and this page says so.
 struct CloudPage: View {
     @EnvironmentObject private var store: TimelineStore
+    @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var plans = PlanModel.shared
 
     @State private var status: CloudAccountStatus?
     @State private var processOn: CloudProcessOn?
@@ -166,8 +168,8 @@ struct CloudPage: View {
             var parts: [String] = []
             if status.usageLimitWords > 0 {
                 parts.append("\(Int(status.usageWords)) of \(Int(status.usageLimitWords)) words used")
-            } else if let left = status.trialWordsLeft {
-                parts.append("\(Int(left)) trial words left")
+            } else if let left = status.trialWordsLeft, left > 0 {
+                parts.append("\(Int(left)) free words left")
             }
             if status.stale { parts.append("status may be out of date") }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -243,7 +245,19 @@ struct CloudPage: View {
         }
     }
 
+    /// Cloud is for paid plans. A person signed in with an account (an email) and no plan, neither on the
+    /// service nor in StoreKit, gets the paywall instead of Cloud. A beta-key connection has no account and is
+    /// left alone: the service decides for it.
+    private var needsPlan: Bool {
+        guard let status, status.signedIn, status.email != nil else { return false }
+        return status.tierName == nil && !plans.plan.isPaid
+    }
+
     private func setProcessOn(_ mode: String) async {
+        if mode == "cloud", needsPlan {
+            router.presentedSheet = .paywall
+            return
+        }
         busy = true; message = nil
         defer { busy = false }
         do {

@@ -63,6 +63,8 @@ cd frontend && npx tauri ios build --debug -t aarch64 --export-method debugging
 - [ ] Record, tap the wave: marker with ripple; notes sheet works; counter reads out once a minute in VoiceOver ("Recording, 2 minutes").
 - [ ] Status label top right opens "Language of this meeting"; switching to Dansk/English changes later chunks only; a new recording resets to Auto-detect.
 - [ ] Take a phone call during recording: interruption card, Resume works, nothing lost.
+- [ ] Tap Record during a phone or FaceTime call: "A call is in progress on this phone…", not the raw "Session activation failed" (561017449). End the call, Record works.
+- [ ] Start a take from a Shortcut, the Action button or a reminder's Record with the app closed: it starts (the audio session is retried for 2 s while the app comes forward).
 - [ ] Low storage (< 500 MB) shows the notice; the two-hours-in notice is covered by unit tests only; a real two-hour recording is optional.
 - [ ] Kill the app mid-recording, reopen: the "Your recording was recovered" card, Write it up / Discard.
 

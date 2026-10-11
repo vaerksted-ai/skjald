@@ -204,6 +204,7 @@ struct DestinationsPage: View {
     @ObservedObject private var model = SettingsModel.shared
     @State private var destinations: [SettingsDestination]?
     @State private var adding: String?
+    @State private var connectingMaskin = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -235,7 +236,10 @@ struct DestinationsPage: View {
             if let destinations, SettingsCopy.maskinDestination(destinations) == nil {
                 SettingsCard(title: "Apps", description: "An app only receives what you send it.") {
                     ButtonRow(title: "Maskin", description: SettingsCopy.maskinDescription(nil),
-                              actionLabel: "Connect with Maskin") { adding = "Maskin" }
+                              actionLabel: connectingMaskin ? "Connecting…" : "Connect with Maskin",
+                              disabled: connectingMaskin) {
+                                  if MaskinConnect.isEnabled { connectMaskin() } else { adding = "Maskin" }
+                              }
                 }
             }
 
@@ -256,6 +260,24 @@ struct DestinationsPage: View {
 
     private func load() async {
         destinations = try? await model.core().sendToDestinations()
+    }
+
+    /// One tap: Maskin's sign-in, then the destination is saved with the URL and secret Maskin made.
+    private func connectMaskin() {
+        guard !connectingMaskin else { return }
+        connectingMaskin = true
+        Task {
+            defer { connectingMaskin = false }
+            do {
+                let core = try await model.core()
+                if try await MaskinConnect.connect(core: core) != nil {
+                    await load()
+                    model.show("Connected to Maskin")
+                }
+            } catch {
+                model.show(error.localizedDescription)
+            }
+        }
     }
 
     private func toggle(_ destination: SettingsDestination, _ enabled: Bool) {

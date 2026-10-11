@@ -66,3 +66,11 @@ export function outcomeLanguageOptions(
     return { ...option };
   });
 }
+
+/**
+ * The grey value of General's "Spoken in" row: "Auto" while transcription follows whoever
+ * speaks (the config's `auto`), else the language's name ("Danish").
+ */
+export function spokenLanguageValue(selected: string): string {
+  return selected === 'auto' ? 'Auto' : labelForCode(selected);
+}

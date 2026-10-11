@@ -1,4 +1,5 @@
 import AVFoundation
+import CallKit
 import UIKit
 
 /// The microphone: configures `AVAudioSession`, taps `AVAudioEngine`, converts to 16 kHz mono
@@ -12,12 +13,17 @@ final class MicrophoneCapture {
         case permissionDenied
         case noInput
         case converter
+        /// The audio session would not activate (`AudioSessionActivation`): a call, another app, or
+        /// the app not being on screen. `code` is what iOS said, for the diagnostics.
+        case sessionUnavailable(AudioSessionActivation.Decision, code: Int)
 
         var errorDescription: String? {
             switch self {
             case .permissionDenied: return "Microphone access is off. Turn it on for Skjald in Settings."
             case .noInput: return "There is no microphone to record from."
             case .converter: return "The microphone's format could not be read."
+            case .sessionUnavailable(let decision, _):
+                return AudioSessionActivation.message(decision, device: deviceWordNow())
             }
         }
     }
@@ -59,21 +65,62 @@ final class MicrophoneCapture {
     /// Play-and-record so a call or a notification sound does not fight the session, Bluetooth
     /// headsets can be the microphone, and the speaker (not the earpiece) is the default output.
     /// The `audio` background mode (Info.plist) keeps the capture alive with the screen locked.
-    private func configureSession() throws {
+    @MainActor
+    private func configureSession() async throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetooth, .defaultToSpeaker])
-        try session.setActive(true)
+        try await Self.activate(session)
     }
 
     /// Reactivates the session iOS left inactive after an interruption.
-    func reactivate() {
-        try? AVAudioSession.sharedInstance().setActive(true)
+    @MainActor
+    func reactivate() async throws {
+        try await Self.activate(AVAudioSession.sharedInstance())
+    }
+
+    /// `setActive(true)`, with "Session activation failed" turned into what a person can act on.
+    /// A call (phone, FaceTime, VoIP) keeps the audio for itself and the error is reported in words
+    /// (Magnus's report: `'!pri'` 561017449). The app not being in the foreground yet, when a
+    /// Shortcut or a reminder's Record starts the take, clears itself and is waited out
+    /// (`AudioSessionActivation`).
+    private static func activate(_ session: AVAudioSession) async throws {
+        var attempt = 0
+        while true {
+            do {
+                try session.setActive(true)
+                return
+            } catch let error as NSError {
+                let decision = AudioSessionActivation.decide(
+                    code: error.code, inCall: inCall, foreground: await isForeground, attempt: attempt)
+                switch decision {
+                case .retry:
+                    attempt += 1
+                    // A cancelled wait (the screen went away) is not an error of its own: the next try reports.
+                    try? await Task.sleep(nanoseconds: UInt64(AudioSessionActivation.retryDelay * 1_000_000_000))
+                case .other:
+                    throw error
+                case .inCall, .microphoneBusy, .notOnScreen:
+                    throw CaptureError.sessionUnavailable(decision, code: error.code)
+                }
+            }
+        }
+    }
+
+    /// A phone, FaceTime or CallKit (VoIP) call is under way on this device.
+    private static var inCall: Bool {
+        CXCallObserver().calls.contains { !$0.hasEnded }
+    }
+
+    @MainActor
+    private static var isForeground: Bool {
+        UIApplication.shared.applicationState == .active
     }
 
     // MARK: Start / pause / stop
 
-    func start() throws {
-        try configureSession()
+    @MainActor
+    func start() async throws {
+        try await configureSession()
         try startEngine()
         running = true
         observe()
@@ -86,9 +133,10 @@ final class MicrophoneCapture {
         engine.stop()
     }
 
-    func resume() throws {
+    @MainActor
+    func resume() async throws {
         paused = false
-        reactivate()
+        try await reactivate()
         try startEngine()
     }
 
@@ -167,8 +215,11 @@ final class MicrophoneCapture {
         // The audio daemon restarted (rare): everything built on the session has to be built again.
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self, self.running, !self.paused else { return }
-            try? self.configureSession()
-            try? self.startEngine()
+            Task { @MainActor [weak self] in
+                guard let self, self.running, !self.paused else { return }
+                try? await self.configureSession()
+                try? self.startEngine()
+            }
         })
         // A headset connected or dropped: the input format changed under the tap.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in

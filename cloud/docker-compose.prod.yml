@@ -18,6 +18,15 @@ services:
   skjald-db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Resource cap, part of the 1 vCPU / 4 GB budget for the whole stack on the shared Coolify host (DEPLOY.md "Resource budget").
+    # Coolify's own limit fields do not apply to Docker Compose apps, so the cap lives here. memswap_limit equal to the
+    # memory limit means no swap: a runaway is killed instead of thrashing the host.
+    deploy:
+      resources:
+        limits:
+          cpus: ${DB_CPUS:-0.25}
+          memory: ${DB_MEMORY:-512M}
+    memswap_limit: ${DB_MEMORY:-512M}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-skjald}
       # REQUIRED. Use hex (`openssl rand -hex 24`): it is placed inside DATABASE_URL, so characters
@@ -33,12 +42,23 @@ services:
       retries: 10
     # No `ports:`. Postgres is reachable only from `skjald-api`, over the compose network.
     stop_grace_period: 30s
+    # Same as skjald-api below: journald, so the host's own limit bounds this log too. On json-file it would grow without limit.
+    logging:
+      driver: journald
 
   skjald-api:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Resource cap: the rest of the 1 vCPU / 4 GB budget (see skjald-db above and DEPLOY.md "Resource budget").
+    # The memory limit covers the API, ffmpeg and the diarization child process together; see DIARIZE_MAX_SECONDS below.
+    deploy:
+      resources:
+        limits:
+          cpus: ${API_CPUS:-0.75}
+          memory: ${API_MEMORY:-3584M}
+    memswap_limit: ${API_MEMORY:-3584M}
     depends_on:
       skjald-db:
         condition: service_healthy
@@ -65,6 +85,12 @@ services:
     # the job in flight SHUTDOWN_GRACE_SECONDS to finish before putting it back in the queue.
     # This must be longer than SHUTDOWN_GRACE_SECONDS plus a few seconds, or Docker SIGKILLs the drain.
     stop_grace_period: 130s
+    # Host copy of the service log. It goes to the host's journald, not Docker's json-file: json-file can only be
+    # capped by size, so at low volume old lines would outlive 30 days. journald keeps them as long as the host
+    # says (MaxRetentionSec=30day, set in a drop-in at first deploy: DEPLOY.md "First-deploy checklist").
+    # Alloy (loki.source.docker) and `docker logs` read through the Docker socket, so shipping to Loki is unchanged.
+    logging:
+      driver: journald
     healthcheck:
       # Liveness only: the process answers. /ready (database, ffmpeg, disk) is for the proxy and for you.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -82,13 +108,15 @@ services:
       DEV_LOGIN_EMAILS: ${DEV_LOGIN_EMAILS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Skjald <skjald@vaerksted.ai>}
-      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once (the tiers table holds the plan sizes).
-      TRIAL_WORDS: ${TRIAL_WORDS:-10000}
+      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
+      TRIAL_WORDS: ${TRIAL_WORDS:-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
+      # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB
+      # and be OOM-killed. A longer recording is not diarized (diarize_skipped, too_long): the job finishes without speaker labels.
       DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
       DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
-      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-7200}
+      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-1800}
       # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
       HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
       HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}
