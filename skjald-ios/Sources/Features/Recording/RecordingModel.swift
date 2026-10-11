@@ -565,11 +565,11 @@ final class RecordingModel: ObservableObject {
         held = false
     }
 
-    /// "Rules for Germany. Tap to change.": DK, DE, FR. Who has agreed is asked again for the new rule.
-    func cycleRegion() async {
-        guard let core, let region = consentSettings?.region else { return }
+    /// The region chip: DK, DE, FR. Who has agreed is asked again for the new rule.
+    func setRegion(_ region: String) async {
+        guard let core, region != consentSettings?.region else { return }
         do {
-            consentSettings = try await core.setConsentRegion(region: RecordingConsentRules.nextRegion(region))
+            consentSettings = try await core.setConsentRegion(region: region)
             participants = participants.map { ConsentParticipantState(name: $0.name, agreed: false) }
         } catch {}
     }

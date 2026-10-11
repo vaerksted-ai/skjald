@@ -1,13 +1,19 @@
 import SwiftUI
 
-/// The announcement (design handoff v5, "Consent / announce"): a full screen, not a modal. The serif
-/// announcement in the meeting's language, one line of the rule, and Not now / Record. Where
-/// everyone must agree (`strict`) it also asks who is in the room and keeps Record disabled
-/// ("2 of 4 agreed") until each of them has agreed. The jurisdiction line at the bottom cycles
-/// Denmark, Germany, France. Ported from `IosConsentView` (components/ios/recording/IosRecordingOverlays.tsx).
+/// The announcement (design handoff v5, "Consent / announce"; iOS review T-02, 1b): a full screen,
+/// not a modal. The serif announcement in the meeting's language, one line of the rule, and
+/// Cancel / "Announced, record". Where everyone must agree (`strict`) it also asks who is in the
+/// room and keeps Record disabled ("2 of 4 agreed") until each of them has agreed. The region is a
+/// glass chip at the top right (Danmark, Deutschland, France) that opens a picker. The line under
+/// the buttons says what Cancel costs: nothing while the take is held in memory (strict), else the
+/// seconds already on disk, and then Cancel asks first. Ported from `IosConsentView`
+/// (components/ios/recording/IosRecordingOverlays.tsx).
 struct ConsentView: View {
     @ObservedObject var model: RecordingModel
     @State private var draft = ""
+    @State private var confirmCancel = false
+    /// How much was on disk when Cancel was tapped: what the confirmation names.
+    @State private var cancelSeconds = 0.0
 
     var body: some View {
         if let wording = model.consentWording, let settings = model.consentSettings {
@@ -19,11 +25,19 @@ struct ConsentView: View {
 
     private func content(wording: RecordingConsentWording, region: String, strict: Bool) -> some View {
         let confirm = RecordingConsentRules.confirm(strict: strict, participants: model.participants)
-        let warning = RecordingConsentRules.holdWarning(strict: strict, held: model.held ?? false)
+        // Whether the audio is held in memory is known once the take is live; until then, what the rule implies.
+        let held = model.held ?? strict
+        let warning = RecordingConsentRules.holdWarning(strict: strict, held: held)
         let ready = model.consentReady
+        let cancel = RecordingConsentRules.cancelConfirmation(seconds: cancelSeconds)
         return VStack(alignment: .leading, spacing: 20) {
-                EyebrowText(text: "Say it out loud, then press Record")
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .center, spacing: 12) {
+                    EyebrowText(text: "Say it out loud")
+                        .accessibilityAddTraits(.isHeader)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    regionChip(label: wording.label, region: region)
+                }
                 Text(wording.text)
                     .font(Theme.serif(28))
                     // leading-[1.3]; Source Serif 4's own line is ~1.38 em.
@@ -43,6 +57,13 @@ struct ConsentView: View {
                         .foregroundStyle(Theme.pink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                // T-02's "Don't ask again for {series title}" check row would sit here, between the rule
+                // and the buttons. Not built: the calendar data carries no series id (a recurring event's
+                // occurrences share one eventIdentifier and are told apart only by their start), and skipping
+                // this screen while still writing a consent record that says the announcement was made
+                // (announcedAt, the wording) would make the record claim something that did not happen.
+                // Strict regions could never offer it either way.
 
                 if strict {
                     if !model.participants.isEmpty {
@@ -73,25 +94,30 @@ struct ConsentView: View {
                 }
 
                 HStack(spacing: 10) {
-                    GlassTextButton(label: "Not now", dimmed: !ready) {
+                    GlassTextButton(label: "Cancel", dimmed: !ready) {
                         guard ready else { return }
-                        Task { await model.discard() }
+                        if RecordingConsentRules.cancelNeedsConfirmation(held: held) {
+                            cancelSeconds = model.seconds(at: Date())
+                            confirmCancel = true
+                        } else {
+                            Task { await model.discard() }
+                        }
                     }
+                    .accessibilityHint(RecordingConsentRules.cancelLine(held: held, seconds: model.seconds(at: Date())))
                     SunsetTextButton(label: ready ? confirm.label : "Starting…", enabled: ready && confirm.enabled) {
                         Task { await model.confirmConsent() }
                     }
                 }
                 .padding(.top, 8)
 
-                Button {
-                    Task { await model.cycleRegion() }
-                } label: {
-                    Text(RecordingConsentRules.jurisdictionLine(region))
+                // The count ticks with the take while the screen is up (static while held).
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(RecordingConsentRules.cancelLine(held: held, seconds: model.seconds(at: context.date)))
                         .font(Theme.body(13))
+                        .lineSpacing(13 * 0.25)
                         .foregroundStyle(Theme.dim)
-                        .frame(minHeight: 44, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.vertical, -6)
             }
             .padding(.horizontal, 32)
             .padding(.top, 60)
@@ -102,6 +128,46 @@ struct ConsentView: View {
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(Theme.foreground)
         .transition(.opacity)
+        .alert(cancel.title, isPresented: $confirmCancel) {
+            Button(cancel.delete, role: .destructive) { Task { await model.discard() } }
+            Button(cancel.keep, role: .cancel) {}
+        } message: {
+            Text(cancel.message)
+        }
+    }
+
+    /// The region as the Recording screen's language chip (mono, chevron, 44 pt hit area), on the
+    /// night ground's glass. It opens the picker: the three regions by their own name, the current
+    /// one marked.
+    private func regionChip(label: String, region: String) -> some View {
+        Menu {
+            Picker("Rules for", selection: Binding(get: { region }, set: { pick($0) })) {
+                ForEach(RecordingConsentRules.regionOptions(current: region), id: \.self) { code in
+                    Text(RecordingConsentWording.for(region: code).label).tag(code)
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(label.uppercased())
+                    .font(Theme.mono(12))
+                    .tracking(12 * 0.08)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .heavy))
+            }
+            .foregroundStyle(Theme.foreground)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .recordingGlass(Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Rules for \(label)")
+    }
+
+    private func pick(_ region: String) {
+        Haptics.select()
+        Task { await model.setRegion(region) }
     }
 
     private func add() {
@@ -205,7 +271,9 @@ private struct CenteredInScroll: ViewModifier {
 }
 
 /// The sheet the router can present (`AppRouter.Sheet.consent`): the announcement over the take in
-/// progress. The recording screen shows the same card itself at the start of a take.
+/// progress. The recording screen shows the same card itself at the start of a take (on iPad, in
+/// the detail pane); the content is one left-aligned column, so it lays out the same at a sheet's
+/// or a dialog's width.
 struct ConsentScreen: View {
     @ObservedObject private var model = RecordingModel.shared
     @Environment(\.dismiss) private var dismiss
