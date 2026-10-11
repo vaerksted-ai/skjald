@@ -9,6 +9,7 @@ use crate::{SkjaldCore, SkjaldError};
 use skjald_core::database::repositories::recording_extras::ConsentParticipant;
 use skjald_core::host::Host;
 use skjald_core::importing::{self, ImportContext};
+use skjald_core::cloud::processing;
 use skjald_core::watch::{self, NextMeeting, WatchRecording, WatchSettings};
 use std::sync::Arc;
 
@@ -153,10 +154,12 @@ impl SkjaldCore {
     }
 
     /// What to put in the watch's application context. `processOn` is what actually happens ("cloud" only
-    /// while Cloud is chosen and the phone is connected), so the watch's wording and routing match.
+    /// while Cloud is chosen and the phone is connected), so the watch's wording and routing match. It is
+    /// "ask" while write-ups are on Ask each time and Cloud is connected: the answer is per meeting, so the
+    /// watch words it neutrally and routes as for the phone.
     pub async fn watch_context(&self) -> WatchContextRecord {
-        let current = skjald_core::cloud::processing::current(&self.pool).await;
-        watch::build_context(&self.pool, current.effective.as_str()).await.into()
+        let current = processing::current(&self.pool).await;
+        watch::build_context(&self.pool, processing::watch_process_on(&current)).await.into()
     }
 
     /// Remembers what only the UI knows (the announcement wording for the region, the next

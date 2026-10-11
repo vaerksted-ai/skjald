@@ -8,5 +8,5 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-swiftc -swift-version 5 "$HERE/Sources/Features/Plans/PlanLogic.swift" "$HERE/Tests/Plans/main.swift" -o "$OUT/plans-tests"
+swiftc -swift-version 5 "$HERE/Sources/Features/Plans/PlanLogic.swift" "$HERE/Sources/Features/Plans/PlanConfig.swift" "$HERE/Tests/Plans/main.swift" -o "$OUT/plans-tests"
 "$OUT/plans-tests"

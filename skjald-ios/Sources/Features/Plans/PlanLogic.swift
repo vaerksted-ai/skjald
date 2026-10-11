@@ -158,20 +158,157 @@ enum PlanLogic {
                 "already registered", "other account"].contains { text.contains($0) }
     }
 
-    // MARK: The paywall's buttons
+    // MARK: The sheet's plan cards
 
-    struct TierButton: Equatable {
-        var title: String
-        var enabled: Bool
+    /// "10 H / MONTH": the card's allowance, in hours (the service counts words; see `PlanConfig`).
+    static func hoursLabel(_ tier: SkjaldTier) -> String { "\(PlanConfig.hours(for: tier)) H / MONTH" }
+
+    /// What a card reads aloud: "Personal Cloud, 49 kr, 10 hours a month".
+    static func cardSpoken(_ tier: SkjaldTier, price: String?) -> String {
+        "\(tier.name), \(price ?? "not for sale yet"), \(PlanConfig.hours(for: tier)) hours a month"
     }
 
-    /// The Subscribe button of a tier's card. Only a tier the store knows (it has a price) can be bought; the plan
-    /// you have, or one your plan already includes, cannot be bought again; a purchase in progress blocks the rest.
-    static func button(for tier: SkjaldTier, plan: PlanState, price: String?, busy: Bool) -> TierButton {
-        if plan.tier == tier { return TierButton(title: "Your plan", enabled: false) }
-        if let held = plan.tier, held.rank > tier.rank { return TierButton(title: "Included in \(held.name)", enabled: false) }
-        guard let price else { return TierButton(title: "Not available yet", enabled: false) }
-        return TierButton(title: "Subscribe \u{B7} \(price) a month", enabled: !busy)
+    /// The Continue button's wording: signed out it signs in first, signed in it only subscribes; after a
+    /// failed purchase it says so. `price` nil (the store does not know the tier) disables it.
+    static func continueTitle(signedIn: Bool, failed: Bool) -> String {
+        if failed { return "Try again" }
+        return signedIn ? "Subscribe" : "Continue with Apple"
+    }
+
+    /// The line under the button.
+    static func continueLine(price: String?, signedIn: Bool) -> String {
+        guard let price else { return "This plan is not for sale yet." }
+        let what = signedIn ? "Subscribes" : "Signs you in and subscribes"
+        return "\(what): \(price) a month, cancel any time in the App Store."
+    }
+
+    /// The three ruled points on the sheet.
+    static var sheetPoints: [String] {
+        [
+            "Write-ups in about a minute, on any phone",
+            "Audio deleted after transcription, results expire in \(PlanConfig.retentionLabel)",
+            "Every other meeting stays on the phone",
+        ]
+    }
+
+    static let sheetTitle = "Faster write-ups, only for the meetings you choose."
+    static let restoreNothingNotice = nothingToRestoreNotice
+
+    // MARK: Allowance (the Cloud page)
+
+    struct Allowance: Equatable {
+        /// Whole minutes of audio left this period.
+        var minutesLeft: Int
+        /// 0...1, how much of the period's words are used.
+        var usedFraction: Double
+
+        /// "6 H 48 MIN LEFT", "48 MIN LEFT", "0 MIN LEFT".
+        var label: String {
+            let h = minutesLeft / 60, m = minutesLeft % 60
+            return h > 0 ? "\(h) H \(m) MIN LEFT" : "\(m) MIN LEFT"
+        }
+
+        /// "6 hours 48 minutes left", for VoiceOver.
+        var spoken: String {
+            let h = minutesLeft / 60, m = minutesLeft % 60
+            let parts = [h > 0 ? "\(h) \(h == 1 ? "hour" : "hours")" : nil, "\(m) \(m == 1 ? "minute" : "minutes")"]
+            return parts.compactMap { $0 }.joined(separator: " ") + " left this month"
+        }
+    }
+
+    /// The hours left from the service's words: left / words per minute, rounded down. Nil without a limit (a beta
+    /// key has no plan and no allowance).
+    static func allowance(usedWords: Double, limitWords: Double) -> Allowance? {
+        guard limitWords > 0 else { return nil }
+        let left = max(0, limitWords - usedWords)
+        return Allowance(minutesLeft: Int(left / Double(PlanConfig.wordsPerAudioMinute)),
+                         usedFraction: min(1, max(0, usedWords / limitWords)))
+    }
+
+    /// "8 Nov" from a local day `YYYY-MM-DD`; nil for anything else.
+    static func shortDay(_ day: String?) -> String? {
+        guard let day else { return nil }
+        let p = day.split(separator: "-")
+        guard p.count == 3, let m = Int(p[1]), let d = Int(p[2]), (1...12).contains(m) else { return nil }
+        let names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        return "\(d) \(names[m - 1])"
+    }
+
+    /// "Signed in with Apple · renews 8 Nov". Apple's private relay address is how an Apple sign-in shows; any other
+    /// address is named, none says "Signed in". A subscription that will not renew says when it ends.
+    static func accountLine(email: String?, renewsOn: String?, willRenew: Bool) -> String {
+        var parts: [String] = []
+        if let email, !email.isEmpty {
+            parts.append(email.lowercased().hasSuffix("privaterelay.appleid.com") ? "Signed in with Apple" : "Signed in as \(email)")
+        } else {
+            parts.append("Signed in")
+        }
+        if let day = shortDay(renewsOn) { parts.append("\(willRenew ? "renews" : "ends") \(day)") }
+        return parts.joined(separator: " \u{B7} ")
+    }
+
+    // MARK: Write-ups
+
+    /// Where write-ups happen, in the order of the control.
+    enum WriteMode: String, CaseIterable, Equatable {
+        case device, ask, cloud, cloudOnly = "cloud_only"
+
+        var label: String {
+            switch self {
+            case .device: return "On phone"
+            case .ask: return "Ask each time"
+            case .cloud: return "Cloud"
+            case .cloudOnly: return "Cloud only"
+            }
+        }
+
+        /// The one line under the control.
+        func explanation(device: String) -> String {
+            switch self {
+            case .device: return "Every meeting is written up on this \(device). Nothing leaves it."
+            case .ask: return "After Done, Skjald asks once per meeting. Long meetings suggest Cloud; short ones stay on the \(device)."
+            case .cloud: return "New meetings are written up in Skjald Cloud. The models on this \(device) stay as a back-up."
+            case .cloudOnly: return "New meetings are written up in Skjald Cloud and no model is kept on this \(device). Without a plan they wait here."
+            }
+        }
+
+        var needsConnection: Bool { self == .ask || self == .cloud }
+    }
+
+    /// Whether a segment can be picked. Cloud and Ask each time need a connection (signed in); Cloud only does
+    /// not, because onboarding sets it before anyone has signed in. Nothing is selectable while the plan is missing
+    /// for the modes that send audio.
+    static func selectable(_ mode: WriteMode, signedIn: Bool) -> Bool { !mode.needsConnection || signedIn }
+
+    /// Picking Cloud only offers to free the models' space.
+    static func offersModelRemoval(_ mode: WriteMode, removableMb: Int) -> Bool { mode == .cloudOnly && removableMb > 0 }
+
+    /// "Remove downloaded models (1.7 GB)".
+    static func removeModelsTitle(removableMb: Int) -> String {
+        let size = removableMb >= 1000 ? String(format: "%.1f GB", Double(removableMb) / 1000) : "\(removableMb) MB"
+        return "Remove downloaded models (\(size))"
+    }
+
+    /// Whether the plan sheet should open by itself for someone who chose Cloud only: their take is done and they
+    /// have no connected plan yet, so it waits on the phone (DECISIONS 2).
+    static func cloudOnlyNeedsPlan(chosen: String, signedIn: Bool, hasPlan: Bool) -> Bool {
+        chosen == WriteMode.cloudOnly.rawValue && !(signedIn && hasPlan)
+    }
+
+    /// Whether the processing screen offers Cloud for this meeting: write-ups are on Ask each time, the meeting was
+    /// not answered yet, and it is long or this phone is short of memory.
+    static func offersCloud(mode: String, answered: Bool, minutes: Double, ramMib: UInt64) -> Bool {
+        guard mode == WriteMode.ask.rawValue, !answered else { return false }
+        return minutes > Double(PlanConfig.suggestMinMinutes) || ramMib < PlanConfig.suggestBelowRamMib
+    }
+
+    /// What the offer card says about what leaves. A meeting with a transcript sends the text (`POST /v1/outcomes`)
+    /// and keeps the audio; one without a transcript uploads the audio.
+    static func offerBody(hasTranscript: Bool, device: String) -> String {
+        if hasTranscript {
+            return "This meeting's transcript is sent to Skjald Cloud and the write-up comes back. The audio stays on this \(device). Your other meetings stay here."
+        }
+        return "This meeting's audio is uploaded, transcribed and written up. Skjald deletes the result from the server once it has it, and the server expires anything left after \(PlanConfig.retentionWords). Your other meetings stay here."
     }
 
     // MARK: Copy

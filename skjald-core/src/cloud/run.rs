@@ -40,12 +40,25 @@ pub async fn is_configured(pool: &SqlitePool) -> bool {
     connection(pool).await.is_some()
 }
 
-/// The processor to use for this audio, or `None` when it stays on the device: Cloud was not
-/// chosen, or there is no connection to send it to.
+/// The processor to use for audio with no meeting yet (an import), or `None` when it stays on the
+/// device: Cloud was not chosen, or there is no connection to send it to. Ask each time is the
+/// device here; a meeting that exists asks [`processor_for_meeting`].
 pub async fn processor_if_cloud(pool: &SqlitePool) -> Option<HttpCloudProcessor> {
     if super::processing::effective(pool).await != super::processing::ProcessOn::Cloud {
         return None;
     }
+    build_processor(pool).await
+}
+
+/// [`processor_if_cloud`] for one meeting: with Ask each time the meeting's own answer decides.
+pub async fn processor_for_meeting(pool: &SqlitePool, meeting_id: &str) -> Option<HttpCloudProcessor> {
+    if super::processing::effective_for_meeting(pool, meeting_id).await != super::processing::ProcessOn::Cloud {
+        return None;
+    }
+    build_processor(pool).await
+}
+
+async fn build_processor(pool: &SqlitePool) -> Option<HttpCloudProcessor> {
     let (url, token) = connection(pool).await?;
     // On iOS the upload goes through a background URLSession so it survives the app being
     // suspended: the host registers it (`seams::set_upload_transport`).
@@ -215,6 +228,7 @@ pub async fn store_outcome(env: &OutcomeEnv, pool: &SqlitePool, meeting_id: &str
                 log::warn!("Could not record where the outcome for {} was written: {}", meeting_id, e);
             }
             crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
+            super::processing::mark_cloud_processed(pool, meeting_id).await;
             // Host work (tag rule, "outcome ready" notification), then prompt the open screens.
             env.hooks.outcome_written(pool, meeting_id).await;
             env.emit_outcome_written(meeting_id);

@@ -56,6 +56,11 @@ do {
     var on = await core.cloudProcessOn()
     check("process on is device and cloud is not available", on.chosen == "device" && on.effective == "device" && !on.available)
     do { _ = try await core.cloudSetProcessOn(mode: "cloud"); check("cloud is refused without a connection", false) } catch { check("cloud is refused without a connection", true) }
+    do { _ = try await core.cloudSetProcessOn(mode: "ask"); check("ask each time is refused without a connection", false) } catch { check("ask each time is refused without a connection", true) }
+    do { _ = try await core.cloudSetProcessOn(mode: "nonsense"); check("an unknown mode is refused", false) } catch { check("an unknown mode is refused", true) }
+    on = try await core.cloudSetProcessOn(mode: "cloud_only")
+    check("cloud only can be chosen before signing in, and waits on the device", on.chosen == "cloud_only" && on.effective == "device" && !on.available)
+    _ = try await core.cloudSetProcessOn(mode: "device")
     do { _ = try await core.cloudConnect(url: "http://example.com", token: "k"); check("a plain http address is refused", false) } catch { check("a plain http address is refused", true) }
     check("no cloud take is armed while not connected", await core.cloudArmRecording() == false)
 
@@ -77,6 +82,14 @@ do {
     check("the actions keep their owner", session.outcome.actions.first?.owner == "Anna")
     check("the title came from the outcome or the import", !session.title.isEmpty)
     check("outcome-written was emitted", recorder.seen.contains("outcome-written"))
+    check("a meeting the cloud wrote is counted this month", await core.cloudMeetingsThisMonth() == 1)
+    check("a meeting has no answer until asked", await core.cloudMeetingChoice(meetingId: first.meetingId) == nil)
+    try await core.cloudSetMeetingChoice(meetingId: first.meetingId, cloud: true)
+    check("the answer is stored on the meeting", await core.cloudMeetingChoice(meetingId: first.meetingId) == true)
+    on = try await core.cloudSetProcessOn(mode: "ask")
+    check("ask each time can be chosen once connected and is the phone for an unanswered meeting", on.chosen == "ask" && on.effective == "device" && on.available)
+    check("ask each time arms no cloud take", await core.cloudArmRecording() == false)
+    on = try await core.cloudSetProcessOn(mode: "cloud")
 
     // The request carried the app version, the token and the metadata part.
     var log = try seen()
