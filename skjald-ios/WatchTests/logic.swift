@@ -18,7 +18,7 @@ struct Main {
     check(Routing.decide(phoneNearby: false, processOnCloud: true, uploadFromWatch: true) == .directToCloud, "cloud + toggle goes direct")
     check(Routing.decide(phoneNearby: false, processOnCloud: true, uploadFromWatch: false) == .queue, "cloud without toggle queues")
     check(Routing.decide(phoneNearby: false, processOnCloud: false, uploadFromWatch: true) == .queue, "device mode queues, toggle or not")
-    check(Routing.effective(.directToCloud) == .queue, "no cloud client yet: direct upload falls back to the queue")
+    check(Routing.effective(.directToCloud) == .queue, "the watch cannot upload by itself yet: direct upload falls back to the queue")
     check(Routing.effective(.viaPhone) == .viaPhone, "via phone stays")
     check(Routing.sendingTitle(processOnCloud: true) == "Uploading", "cloud title")
     check(Routing.sendingTitle(processOnCloud: false) == "Sending to iPhone", "device title")
