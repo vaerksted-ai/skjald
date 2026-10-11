@@ -6,6 +6,7 @@ import {
   outcomeChipCode,
   outcomeChips,
   outcomeLanguageOptions,
+  spokenLanguageValue,
 } from '../../src/components/settings/languages';
 
 describe('outcome language', () => {
@@ -45,5 +46,17 @@ describe('the radio list', () => {
     const french = outcomeLanguageOptions(outcomeChips('fr').options)[4];
     expect(french.label).toBe('French');
     expect(french.description).toBeUndefined();
+  });
+});
+
+describe('the spoken language value', () => {
+  test('Auto while transcription follows whoever speaks', () => {
+    expect(spokenLanguageValue('auto')).toBe('Auto');
+  });
+
+  test('a pinned language shows its name, so Danish is not read as Auto', () => {
+    expect(spokenLanguageValue('da')).toBe('Danish');
+    expect(spokenLanguageValue('en')).toBe('English');
+    expect(spokenLanguageValue('de')).toBe('German');
   });
 });
