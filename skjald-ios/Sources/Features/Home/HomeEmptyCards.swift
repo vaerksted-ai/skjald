@@ -8,6 +8,8 @@ struct HomeEmptyCards: View {
     var body: some View {
         VStack(spacing: 0) {
             MicrophoneOffCard()
+            WaitingForModelCard()
+            WatchOfferCard()
             CalendarOffCard()
         }
     }
@@ -42,6 +44,7 @@ private struct CardSecondary: View {
 
 private struct CalendarOffCard: View {
     @EnvironmentObject private var model: HomeModel
+    @State private var connecting = false
 
     var body: some View {
         // Nothing flashes while the answer is unknown (connected == nil).
@@ -55,7 +58,7 @@ private struct CalendarOffCard: View {
                     .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
                     .padding(.top, 6)
                 HStack(spacing: 10) {
-                    CardPrimary(title: "Turn on Calendar") { model.turnOnCalendar() }
+                    CardPrimary(title: "Connect calendar") { connecting = true }
                     CardSecondary(title: "Not now") { model.dismissCalendarCard() }
                 }
                 .padding(.top, 14)
@@ -65,6 +68,64 @@ private struct CalendarOffCard: View {
             .glass(radius: 18)
             .padding(.top, 16)
             .fadeInOnAppear()
+            .sheet(isPresented: $connecting) { ConnectCalendarSheet().environmentObject(model) }
+        }
+    }
+}
+
+/// "{n} meetings waiting for the model": takes recorded before the speech model was in place. They are
+/// written up by themselves when it arrives.
+private struct WaitingForModelCard: View {
+    @EnvironmentObject private var model: HomeModel
+
+    var body: some View {
+        if let line = FirstRun.waitingForModel(model.waitingForModel) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(line).font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                Text("They are written up as soon as the speech model is in place. Nothing is lost.")
+                    .font(Theme.body(13.5)).lineSpacing(13.5 * 0.25).foregroundStyle(Theme.lede)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+            .padding(.top, 16)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// After the first recording, with a watch paired: offer recording from the wrist. Dismissible, remembered.
+private struct WatchOfferCard: View {
+    @EnvironmentObject private var store: TimelineStore
+    @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var watch = WatchState.shared
+    @State private var dismissed = UserDefaults.standard.bool(forKey: WatchOfferCard.dismissedKey)
+    private static let dismissedKey = "skjald.home.watchOfferDismissed"
+
+    var body: some View {
+        if watch.status.visible && !dismissed && !store.sessions.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Record from your wrist.")
+                    .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
+                Text("Your Apple Watch can start a recording and send it to this \(deviceWordNow()).")
+                    .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
+                    .padding(.top, 6)
+                HStack(spacing: 10) {
+                    CardPrimary(title: "Set up the watch") { router.push(.settingsPage("appleWatch")) }
+                    CardSecondary(title: "Not now") {
+                        dismissed = true
+                        UserDefaults.standard.set(true, forKey: WatchOfferCard.dismissedKey)
+                    }
+                }
+                .padding(.top, 14)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 16)
+            .glass(radius: 18)
+            .padding(.top, 16)
+            .fadeInOnAppear()
+            .accessibilityElement(children: .contain)
         }
     }
 }
@@ -121,7 +182,7 @@ struct EmptyHome: View {
                     .font(Theme.serif(19)).lineSpacing(19 * 0.3).foregroundStyle(Theme.muted)
                     .padding(.top, 12)
             }
-            if let download { DownloadCard(percent: download.percent, onOpen: onOpenDownload) }
+            if let download { DownloadCard(download: download, onOpen: onOpenDownload) }
             #if DEBUG
             if let onLoadSamples {
                 Button("Load sample sessions", action: onLoadSamples)
@@ -135,43 +196,57 @@ struct EmptyHome: View {
     }
 }
 
-/// "Speech model downloading" card (design handoff section 1). Recording never waits for it.
-/// (components/ios/home/IosDownloadCard.tsx)
+/// The model download (design handoff section 1, 2c): read-only, so recording never waits for it. Shows
+/// progress and goes away when the model is in. A download that stopped says "Paused, will retry on Wi-Fi"
+/// and offers Retry; it never blocks. (components/ios/home/IosDownloadCard.tsx)
 struct DownloadCard: View {
-    let percent: Int
+    let download: HomeModelDownload
     let onOpen: () -> Void
+    @EnvironmentObject private var model: HomeModel
 
     var body: some View {
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    Text("Speech model downloading")
-                        .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
-                    Spacer(minLength: 0)
-                    Text("\(percent)%").font(Theme.mono(12)).monospacedDigit().foregroundStyle(Theme.muted)
-                }
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.hairlineFill)
-                        Capsule().fill(Theme.foreground).frame(width: proxy.size.width * CGFloat(percent) / 100)
-                            .animation(.easeOut(duration: 0.4), value: percent)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 10) {
+                        Text(download.title)
+                            .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                        Spacer(minLength: 0)
+                        Text("\(download.percent)%").font(Theme.mono(12)).monospacedDigit().foregroundStyle(Theme.muted)
                     }
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.hairlineFill)
+                            Capsule().fill(Theme.foreground).frame(width: proxy.size.width * CGFloat(download.percent) / 100)
+                                .animation(.easeOut(duration: 0.4), value: download.percent)
+                        }
+                    }
+                    .frame(height: 5)
+                    .padding(.top, 9)
+                    .accessibilityElement()
+                    .accessibilityLabel(download.title)
+                    .accessibilityValue("\(download.percent) percent")
+                    if !download.meta.isEmpty {
+                        Text(download.meta).font(Theme.mono(12)).tracking(12 * 0.04).textCase(.uppercase)
+                            .foregroundStyle(Theme.dim).padding(.top, 9)
+                    }
+                    Text(download.paused ? FirstRun.downloadPaused : FirstRun.downloadBody)
+                        .font(Theme.body(13.5, weight: download.paused ? .semibold : .regular)).lineSpacing(13.5 * 0.25)
+                        .foregroundStyle(download.paused ? Theme.pink : Theme.lede)
+                        .multilineTextAlignment(.leading)
+                        .padding(.top, 10)
                 }
-                .frame(height: 5)
-                .padding(.top, 9)
-                .accessibilityElement()
-                .accessibilityLabel("Speech model download")
-                .accessibilityValue("\(percent) percent")
-                Text("You can record now. Transcripts are written the moment the model is in place.")
-                    .font(Theme.body(13.5)).lineSpacing(13.5 * 0.25).foregroundStyle(Theme.lede)
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+            .buttonStyle(PressStyle())
+            if download.paused {
+                CardSecondary(title: FirstRun.downloadRetry) { model.retryDownload() }
+                    .padding(.top, 12)
+            }
         }
-        .buttonStyle(PressStyle())
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
     }
 }
