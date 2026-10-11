@@ -152,6 +152,17 @@ enum WatchRules {
         return parts.joined(separator: " ")
     }
 
+    /// The note under "Upload from the watch". The switch only matters once write-ups are in Skjald Cloud
+    /// (`processOn` is the core's *effective* mode: "device" or "cloud"), so while they are on the phone the note
+    /// says where recordings go instead; with the switch off, or with Cloud, there is nothing to add.
+    static func uploadNote(uploadFromWatch: Bool, processOn: String?) -> String? {
+        guard uploadFromWatch, processOn != "cloud" else { return nil }
+        return "Recordings go to this phone. Upload from the watch applies when write-ups are in Skjald Cloud."
+    }
+
+    /// The page's closing note: the watch only records.
+    static let footer = "The watch only records. Transcription and the write-up happen on this phone, or in Skjald Cloud when you choose it. For the Action button, choose Skjald under Action Button in the Watch app on this phone (Apple Watch Ultra)."
+
     // MARK: The participant card the watch asks for
 
     struct Person: Equatable { var name: String; var agreed: Bool }

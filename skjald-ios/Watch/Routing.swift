@@ -13,9 +13,9 @@ enum Route: Equatable {
 }
 
 enum Routing {
-  /// There is no cloud client yet (Rust `cloud_processing::BACKEND_AVAILABLE` is false), so a
-  /// direct upload cannot happen; `.directToCloud` is decided but the sender treats it as a
-  /// queue. Flip this when the watch has its own upload path and token.
+  /// The phone uploads to Skjald Cloud; the watch has no upload path and no token of its own yet, so a
+  /// direct upload cannot happen: `.directToCloud` is decided but the sender treats it as a queue.
+  /// Flip this when the watch can upload by itself.
   static let directUploadImplemented = false
 
   static func decide(phoneNearby: Bool, processOnCloud: Bool, uploadFromWatch: Bool) -> Route {

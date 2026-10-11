@@ -8,9 +8,9 @@ func check(_ ok: Bool, _ what: String, line: Int = #line) {
 let utc = TimeZone(identifier: "UTC")!
 let copenhagen = TimeZone(identifier: "Europe/Copenhagen")!
 let cloud = StoreEntitlement(productId: SkjaldTier.personal.productID, expiresAt: "2026-11-04T10:00:00Z", willRenew: true,
-                             isInTrial: false, signedTransaction: "jws")
+                             signedTransaction: "jws")
 let business = StoreEntitlement(productId: SkjaldTier.business.productID, expiresAt: "2026-12-01T10:00:00Z", willRenew: true,
-                                isInTrial: false, signedTransaction: "jws-business")
+                                signedTransaction: "jws-business")
 let other = StoreEntitlement(productId: "something.else", expiresAt: "2027-01-01T00:00:00Z", willRenew: true)
 
 // Plan from entitlements

@@ -98,7 +98,6 @@ enum StoreKitService {
                 productId: transaction.productID,
                 expiresAt: transaction.expirationDate.map(format.string(from:)),
                 willRenew: await willRenew(transaction.productID),
-                isInTrial: transaction.offerType == .introductory,
                 signedTransaction: signed[transaction.productID]))
         }
         return active.sorted { $0.productId < $1.productId }
