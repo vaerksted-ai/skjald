@@ -36,12 +36,29 @@ pub fn recommend_summary_model(_is_macos: bool, system_ram_gb: u64) -> &'static 
 /// in MiB because devices report less than their marketed size: a "6 GB"
 /// iPhone has about 5.6 GiB.
 pub fn recommend_ios_summary_model(ram_mib: u64) -> &'static str {
-    if ram_mib >= 7 * 1024 {
+    if ram_mib >= IOS_RAM_8GB_MIB {
         "qwen3.5:4b" // 8 GB devices
-    } else if ram_mib >= 5 * 1024 {
+    } else if ram_mib >= IOS_RAM_6GB_MIB {
         "qwen3.5:2b" // 6 GB devices
     } else {
         "gemma3:1b" // 3-4 GB devices
+    }
+}
+
+/// What an "8 GB" device reports, at least (the 4B tier of `recommend_ios_summary_model`).
+pub const IOS_RAM_8GB_MIB: u64 = 7 * 1024;
+/// What a "6 GB" device reports, at least (the 2B tier).
+pub const IOS_RAM_6GB_MIB: u64 = 5 * 1024;
+
+/// The least RAM (MiB, as the device reports it) an outcome model is offered on, or `None` for one
+/// that runs on any supported device. These are the tiers `recommend_ios_summary_model` recommends
+/// at, not measured limits: a 4B model (2.4 to 2.6 GB on disk) is the 8 GB tier, the 2B the 6 GB
+/// tier. The Models page dims a model below its tier and says why.
+pub fn ios_min_ram_mib(model_name: &str) -> Option<u64> {
+    match model_name {
+        "qwen3.5:4b" | "gemma3:4b" => Some(IOS_RAM_8GB_MIB),
+        "qwen3.5:2b" => Some(IOS_RAM_6GB_MIB),
+        _ => None,
     }
 }
 
@@ -150,6 +167,21 @@ pub async fn best_available_model(manager: &ModelManager) -> anyhow::Result<Opti
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ios_minimums_follow_the_recommendation_tiers() {
+        use super::*;
+        // Whatever is recommended at a RAM size is also offered there.
+        for ram in [3800u64, 5700, 7800] {
+            let recommended = recommend_ios_summary_model(ram);
+            assert!(ios_min_ram_mib(recommended).map_or(true, |min| ram >= min), "{recommended} at {ram} MiB");
+        }
+        assert_eq!(ios_min_ram_mib("qwen3.5:4b"), Some(IOS_RAM_8GB_MIB));
+        assert_eq!(ios_min_ram_mib("gemma3:4b"), Some(IOS_RAM_8GB_MIB));
+        assert_eq!(ios_min_ram_mib("qwen3.5:2b"), Some(IOS_RAM_6GB_MIB));
+        assert_eq!(ios_min_ram_mib("gemma3:1b"), None);
+        assert_eq!(ios_min_ram_mib("unknown"), None);
+    }
+
     use super::*;
 
     #[test]
