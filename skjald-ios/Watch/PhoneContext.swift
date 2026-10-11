@@ -8,7 +8,10 @@ struct PhoneContext: Equatable {
   var announceLine = "I am recording this meeting with Skjald."
   var showReminders = true
   var uploadFromWatch = false
-  var processOnCloud = false
+  /// Where the phone writes meetings up; `.device` until the phone says otherwise.
+  var processOn: ProcessOn = .device
+
+  var processOnCloud: Bool { processOn == .cloud }
 
   var rules: ConsentRules { ConsentRules(announce: announce, strict: strict) }
 
@@ -24,7 +27,7 @@ struct PhoneContext: Equatable {
     if let v = raw[Wire.ctxAnnounceLine] as? String, !v.isEmpty { announceLine = v }
     if let v = raw[Wire.ctxShowReminders] as? Bool { showReminders = v }
     if let v = raw[Wire.ctxUploadFromWatch] as? Bool { uploadFromWatch = v }
-    if let v = raw[Wire.ctxProcessOn] as? String { processOnCloud = v == "cloud" }
+    if let v = raw[Wire.ctxProcessOn] as? String { processOn = ProcessOn(context: v) }
   }
 
   func save(_ raw: [String: Any]) {
