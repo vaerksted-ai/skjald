@@ -65,6 +65,7 @@ private struct RecordingFace: View {
     @ObservedObject var model: RecordingModel
     @Binding var notesOpen: Bool
     @EnvironmentObject private var router: AppRouter
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var poweredOn = false
     @State private var scanned = false
     @State private var languageMenuOpen = false
@@ -94,6 +95,7 @@ private struct RecordingFace: View {
                         notice(seconds: seconds)
                         transport(seconds: seconds)
                     }
+                    .denseTypeSize()
                 }
 
                 if notesOpen {
@@ -146,7 +148,10 @@ private struct RecordingFace: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: 12) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
             HStack(spacing: 8) {
                 BlipDot(color: RecordingTokens.onSunset, pulsing: model.isLive && !model.isPaused)
                 Text(RecordingFaceRules.statusLabel(paused: model.isPaused, interrupted: model.interruptedAt != nil).uppercased())
@@ -154,7 +159,7 @@ private struct RecordingFace: View {
                     .tracking(RecordingTokens.eyebrowTracking)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen.toggle() }
             } label: {
@@ -237,6 +242,7 @@ private struct RecordingFace: View {
                     .padding(.bottom, 8)
             }
             .padding(10)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 280)
             .foregroundStyle(Theme.foreground)
             .recordingGlassSheet(RoundedRectangle(cornerRadius: 20))
@@ -256,7 +262,7 @@ private struct RecordingFace: View {
         return VStack(spacing: 34) {
             Text(clock)
                 .shadow(color: .white.opacity(0.45), radius: 11)
-            .font(Theme.mono(88))
+            .font(Theme.mono(88, scales: false))   // the timer is a graphic: fixed
             .monospacedDigit()
             .tracking(-0.05 * 88)
             .lineLimit(1)
@@ -314,7 +320,10 @@ private struct RecordingFace: View {
                 batteryLevel: model.lowBattery,
                 clock: RecordingClock.format(seconds)
             )
-            HStack(spacing: 12) {
+            let noticeLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(spacing: 12))
+            noticeLayout {
                 Text(text.text)
                     .font(Theme.body(14))
                     .lineSpacing(14 * 0.45 - 3)
@@ -370,7 +379,7 @@ private struct RecordingFace: View {
                     .font(Theme.body(17, weight: .semibold))
                     .foregroundStyle(Theme.pink)
                     .padding(.horizontal, 36)
-                    .frame(height: 64)
+                    .frame(minHeight: 64)
                     .background(Capsule().fill(RecordingTokens.onSunset))
                     .shadow(color: .black.opacity(0.25), radius: 20, y: 16)
             }
@@ -633,7 +642,7 @@ private struct RecordingNotes: View {
                             .onSubmit { commit(seconds) }
                             .accessibilityLabel("Note")
                             .padding(.horizontal, 16)
-                            .frame(height: 50)
+                            .frame(minHeight: 50)
                             .recordingGlass(RoundedRectangle(cornerRadius: 14))
                         Button { commit(seconds) } label: {
                             Image(systemName: "arrow.right")

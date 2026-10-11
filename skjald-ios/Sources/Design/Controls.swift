@@ -189,7 +189,7 @@ struct GlassTabs<Key: Hashable>: View {
                         .foregroundStyle(on ? Theme.foreground : Theme.muted)
                         .frame(maxWidth: fillsWidth ? .infinity : nil)
                         .padding(.horizontal, fillsWidth ? 0 : 18)
-                        .frame(height: 34)
+                        .frame(minHeight: 34)
                         .background {
                             if on { Capsule().fill(Theme.segOn).matchedGeometryEffect(id: "thumb", in: thumb) }
                         }

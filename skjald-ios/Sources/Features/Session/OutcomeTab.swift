@@ -14,13 +14,12 @@ struct OutcomeTab: View {
 
         VStack(alignment: .leading, spacing: 0) {
             // The date line, then where the write-up was made (nothing when the core does not know).
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                SessionEyebrow(text: SessionLogic.outcomeWhen(startedAt: session.startedAt, duration: session.duration))
-                if let place = SessionLogic.processedOnTag(session.processedOn) {
-                    SessionEyebrow(text: place, color: Theme.cyan)
-                        .accessibilityLabel(place == "CLOUD" ? "Written in Skjald Cloud" : "Written on this device")
-                }
+            // Side by side while they fit, stacked at large sizes (T-04).
+            ViewThatFits(in: .horizontal) {
+                dateLine(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                dateLine(VStackLayout(alignment: .leading, spacing: 4))
             }
+            .denseTypeSize()
 
             EditableTitle(
                 title: session.title,
@@ -28,6 +27,7 @@ struct OutcomeTab: View {
                 onEditingChange: { model.renaming = $0 },
                 onSave: { next in Task { await model.rename(to: next) } }
             )
+            .denseTypeSize()
             .padding(.top, 12)
 
             if !hasContent {
@@ -118,14 +118,31 @@ struct OutcomeTab: View {
         }
     }
 
+    private func dateLine<L: Layout>(_ layout: L) -> some View {
+        layout {
+            SessionEyebrow(text: SessionLogic.outcomeWhen(startedAt: session.startedAt, duration: session.duration))
+            if let place = SessionLogic.processedOnTag(session.processedOn) {
+                SessionEyebrow(text: place, color: Theme.cyan)
+                    .accessibilityLabel(place == "CLOUD" ? "Written in Skjald Cloud" : "Written on this device")
+            }
+        }
+    }
+
     private func todo(_ items: [SessionOutcomeItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                SessionSectionLabel(text: "To do")
-                Spacer(minLength: 12)
-                // "1 OF 2": the ticks are stored in the core, so every device shows the same count.
-                SessionEyebrow(text: SessionLogic.todoProgress(items), color: Theme.dim)
-                    .accessibilityLabel("\(SessionLogic.todoProgress(items)) done")
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    SessionSectionLabel(text: "To do")
+                    Spacer(minLength: 12)
+                    // "1 OF 2": the ticks are stored in the core, so every device shows the same count.
+                    SessionEyebrow(text: SessionLogic.todoProgress(items), color: Theme.dim)
+                        .accessibilityLabel("\(SessionLogic.todoProgress(items)) done")
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    SessionSectionLabel(text: "To do")
+                    SessionEyebrow(text: SessionLogic.todoProgress(items), color: Theme.dim)
+                        .accessibilityLabel("\(SessionLogic.todoProgress(items)) done")
+                }
             }
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let isDone = item.done
@@ -230,7 +247,7 @@ private struct EditableTitle: View {
             } else {
                 Button { onEditingChange(true) } label: {
                     // The pencil trails the last word (inline, so a two-line title keeps it at the end).
-                    (Text(title) + Text(" ") + Text(Image(systemName: "pencil")).font(.system(size: 17, weight: .medium)).foregroundColor(Theme.dim))
+                    (Text(title) + Text(" ") + Text(Image(systemName: "pencil")).font(.system(.body, weight: .medium)).foregroundColor(Theme.dim))
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

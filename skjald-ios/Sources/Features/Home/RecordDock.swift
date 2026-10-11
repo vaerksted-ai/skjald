@@ -12,6 +12,7 @@ struct RecordDock: View {
     let onRecord: () -> Void
     @Environment(\.deskLayout) private var deskLayout
     @ObservedObject private var keyboard = HardwareKeyboard.shared
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let recording = model.recording {
@@ -23,7 +24,10 @@ struct RecordDock: View {
     }
 
     private var idle: some View {
-        HStack(spacing: 10) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             Button(action: onRecord) {
                 HStack(spacing: 10) {
                     Circle().fill(Theme.onSunset).frame(width: 10, height: 10)
@@ -35,7 +39,7 @@ struct RecordDock: View {
                 }
                 .foregroundStyle(Theme.onSunset)
                 .padding(.horizontal, 36)
-                .frame(height: 60)
+                .frame(minHeight: 60)
                 .background(Theme.sunset, in: Capsule())
                 .glowing()
             }
@@ -52,7 +56,7 @@ struct RecordDock: View {
                 }
                 .foregroundStyle(Theme.cyan)
                 .padding(.horizontal, 22)
-                .frame(height: 60).glass()
+                .frame(minHeight: 60).glass()
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel("Bring a recording")
@@ -64,6 +68,7 @@ struct RecordDock: View {
         .padding(.bottom, max(24, bottomInset + 6))
         // The fade is the dock's own background: the list scrolls under it.
         .background(ScrollEdgeFade(edge: .bottom).ignoresSafeArea(edges: .bottom))
+        .denseTypeSize()
     }
 }
 

@@ -42,7 +42,7 @@ extension View {
     /// Line height as a multiple of the font size (`leading-[1.45]`). SwiftUI adds spacing to the
     /// font's natural line height, which is about 1.2 x the size for these faces.
     func leading(_ size: CGFloat, _ lineHeight: CGFloat) -> some View {
-        lineSpacing(max(0, size * (lineHeight - 1.2)))
+        modifier(ScaledLeading(size: size, lineHeight: lineHeight))
     }
 
     /// `.glass`: the Liquid Glass recipe (fill + blur + 0.5 pt edge + a top highlight).
@@ -213,5 +213,21 @@ struct SessionFlexPair: Layout {
                           proposal: .init(width: first, height: bounds.height))
         subviews[1].place(at: CGPoint(x: bounds.minX + first + spacing, y: bounds.minY), anchor: .topLeading,
                           proposal: .init(width: second, height: bounds.height))
+    }
+}
+
+
+/// `leading(_:_:)` with the extra line spacing scaled by Dynamic Type, like the font it goes with.
+private struct ScaledLeading: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let lineHeight: CGFloat
+
+    init(size: CGFloat, lineHeight: CGFloat) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: TypeScale.style(forSize: size))
+        self.lineHeight = lineHeight
+    }
+
+    func body(content: Content) -> some View {
+        content.lineSpacing(max(0, size * (lineHeight - 1.2)))
     }
 }

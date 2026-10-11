@@ -245,7 +245,7 @@ struct DestinationsPage: View {
 
             Button { adding = "" } label: {
                 Text("Add a webhook").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
-                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .frame(maxWidth: .infinity).frame(minHeight: 50)
                     .settingsGlass(Capsule())
             }
             .settingsPress()
@@ -394,7 +394,7 @@ struct NewWebhookDialog: View {
             HStack(spacing: 10) {
                 Button(action: onClose) {
                     Text("Cancel").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.foreground)
-                        .padding(.horizontal, 20).frame(height: 48)
+                        .padding(.horizontal, 20).frame(minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.surface.opacity(0.7)))
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                             .strokeBorder(Theme.foreground.opacity(0.2), lineWidth: 0.5))
@@ -402,7 +402,7 @@ struct NewWebhookDialog: View {
                 .buttonStyle(.plain)
                 Button { Task { await save() } } label: {
                     Text("Save destination").font(Theme.body(15.5, weight: .semibold)).foregroundStyle(Theme.background)
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.foreground))
                 }
                 .buttonStyle(.plain)
