@@ -91,11 +91,14 @@ impl From<CloudStatus> for CloudAccountStatus {
 /// Settings > Process on.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct CloudProcessOn {
-    /// "device" | "cloud": what the person chose.
+    /// "device" | "ask" | "cloud" | "cloud_only": what the person chose (or, with nothing chosen, the
+    /// default for them). "cloud_only" is reported faithfully even while `available` is false: the
+    /// person wants Cloud, and their takes wait on the device until they sign in and subscribe.
     pub chosen: String,
-    /// What actually happens to the audio: "device" whenever `available` is false.
+    /// What happens to a meeting nobody answered for: "device" whenever `available` is false and
+    /// with "ask"; "cloud" for "cloud" and "cloud_only" once connected.
     pub effective: String,
-    /// Whether Cloud can be chosen at all (a service address and a token are stored).
+    /// Whether Cloud can happen at all (a service address and a token are stored).
     pub available: bool,
 }
 
@@ -429,10 +432,27 @@ impl SkjaldCore {
         processing::current(&self.pool).await.into()
     }
 
-    /// `mode` is "device" or "cloud". Cloud is refused until a service address and a token are stored.
+    /// `mode` is "device", "ask", "cloud" or "cloud_only". "ask" and "cloud" are refused until a service
+    /// address and a token are stored (signed in); "cloud_only" is accepted before, for onboarding.
     pub async fn cloud_set_process_on(&self, mode: String) -> Result<CloudProcessOn, SkjaldError> {
-        let mode = ProcessOn::parse(Some(&mode));
+        let mode = ProcessOn::from_word(&mode).ok_or_else(|| failed(format!("Unknown write-up mode: {mode}")))?;
         processing::set(&self.pool, mode).await.map(Into::into).map_err(failed)
+    }
+
+    /// Stores the answer for one meeting under "Ask each time": `true` is "Use Cloud for this one",
+    /// `false` "Keep on phone". Call it before `write_outcome`.
+    pub async fn cloud_set_meeting_choice(&self, meeting_id: String, cloud: bool) -> Result<(), SkjaldError> {
+        processing::set_meeting_choice(&self.pool, &meeting_id, cloud).await.map_err(failed)
+    }
+
+    /// The answer stored on a meeting, `None` when it was not asked.
+    pub async fn cloud_meeting_choice(&self, meeting_id: String) -> Option<bool> {
+        processing::meeting_choice(&self.pool, &meeting_id).await
+    }
+
+    /// How many meetings Skjald Cloud processed since the first of this month (UTC).
+    pub async fn cloud_meetings_this_month(&self) -> u64 {
+        processing::cloud_meetings_this_month(&self.pool).await
     }
 
     /// Call before `recording_start`: when Skjald Cloud is chosen and connected the take is only

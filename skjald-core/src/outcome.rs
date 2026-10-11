@@ -1031,7 +1031,7 @@ pub async fn write_outcome(
     // Skjald Cloud: a take that was only recorded has no transcript yet; the cloud job writes
     // both. A meeting that has a transcript is written again from its text by the service
     // (`POST /v1/outcomes`), or with the model on this device when Cloud is not connected.
-    let cloud = crate::cloud::run::processor_if_cloud(&pool).await.is_some();
+    let cloud = crate::cloud::run::processor_for_meeting(&pool, &meeting_id).await.is_some();
     let route = {
         use crate::cloud::jobs as cj;
         let in_flight = cj::is_in_flight(&meeting_id);
