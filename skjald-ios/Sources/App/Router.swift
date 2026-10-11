@@ -59,7 +59,7 @@ struct SheetContent: View {
         case .importAudio: ImportScreen()
         case .onboarding: OnboardingScreen()
         case .consent: ConsentScreen()
-        case .paywall: PaywallScreen()
+        case .paywall: PlanSheet()
         }
     }
 }

@@ -1,0 +1,47 @@
+import Foundation
+
+/// The product values the Skjald Cloud screens depend on, in one place so they are easy to change
+/// (design handoff DECISIONS.md, "Product to confirm"). Every number here is a placeholder from the mocks
+/// until product confirms it. No StoreKit and no UIKit: `scripts/test-plans.sh` compiles this file.
+///
+/// Prices are not here: they come from StoreKit (`displayPrice`), so the sheet never shows a price the store
+/// would not charge.
+enum PlanConfig {
+    /// Hours of audio each tier includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
+    /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`].
+    // TODO(product): `plans.personal.hours` is 10 h / month in the mocks, not confirmed.
+    static let personalHours = 10
+    // TODO(product): `plans.business.hours` is 40 h / month in the mocks, not confirmed.
+    static let businessHours = 40
+
+    /// How many words one minute of audio counts as, the same number the service uses for its tiers
+    /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
+    // TODO(product): confirm 150 with the service owner; if the service changes it, change it here too.
+    static let wordsPerAudioMinute = 150
+
+    /// How long the server keeps a Cloud result, as the sheet and the offer card say it. The app deletes the
+    /// result as soon as it has stored it; this is the server's own expiry (`RESULT_TTL_HOURS` in cloud/).
+    // TODO(product): 24 h in the mocks (3a, 3b).
+    static let retentionHours = 24
+
+    /// "Ask each time" offers Cloud for a meeting longer than this many minutes (`cloud.suggest.minMinutes`).
+    // TODO(product): 45 min in the mocks (3a).
+    static let suggestMinMinutes = 45
+
+    /// "Ask each time" also offers Cloud on a phone with less memory than this, in MiB: the 4B Writer is what
+    /// `recommend_ios_summary_model` picks from 7 GiB up, so below it the Writer is a smaller, slower one.
+    // TODO(product): "4B Writer needs 8 GB" per the mock; the core's own threshold is 7 GiB reported.
+    static let suggestBelowRamMib: UInt64 = 7 * 1024
+
+    static func hours(for tier: SkjaldTier) -> Int {
+        switch tier {
+        case .personal: return personalHours
+        case .business: return businessHours
+        }
+    }
+
+    /// "24 h".
+    static var retentionLabel: String { "\(retentionHours) h" }
+    /// "24 hours".
+    static var retentionWords: String { "\(retentionHours) hours" }
+}

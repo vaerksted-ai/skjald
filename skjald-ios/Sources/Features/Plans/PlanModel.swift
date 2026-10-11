@@ -38,6 +38,41 @@ final class PlanModel: ObservableObject {
 
     func clearNotice() { notice = nil }
 
+    // MARK: Sign in and subscribe
+
+    /// "Continue with Apple" on the plan sheet: signs in with the credential Apple's sheet gave (when there is one;
+    /// someone already signed in only subscribes), then buys `tier`. A failed sign-in stops here with its sentence.
+    /// A failed purchase leaves the person signed in: the notice says what happened and the sheet offers a retry.
+    /// Returns whether the person now has the plan registered with their account.
+    @discardableResult
+    func signInAndSubscribe(_ tier: SkjaldTier, credential: AppleCredential?, core: SkjaldCore) async -> Bool {
+        guard !busy else { return false }
+        if let credential {
+            busy = true
+            notice = nil
+            do {
+                _ = try await core.cloudSignInApple(
+                    identityToken: credential.identityToken,
+                    rawNonce: credential.rawNonce,
+                    authorizationCode: credential.authorizationCode
+                )
+            } catch {
+                diagNote(category: "cloud", message: "Sign in with Apple was refused by the service: \(Self.plain(error))")
+                notice = Self.plain(error)
+                busy = false
+                return false
+            }
+            busy = false
+        }
+        await subscribe(tier, core: core)
+        return plan.isPaid && notice == nil
+    }
+
+    private static func plain(_ error: Error) -> String {
+        if case SkjaldError.Failed(let message) = error { return message }
+        return String(describing: error)
+    }
+
     // MARK: Subscribe
 
     func subscribe(_ tier: SkjaldTier, core: SkjaldCore) async {
