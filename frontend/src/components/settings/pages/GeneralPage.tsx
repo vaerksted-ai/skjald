@@ -16,6 +16,7 @@ import type { ThemePreference } from '@/lib/theme';
 import { SegmentedControl, SettingsCard, SettingsNote, SwitchRow, ValueRow } from '../rows';
 import { useSettingsSummary } from '../useSettingsSummary';
 import { settingsDeviceName, settingsFeature } from '../model';
+import { spokenLanguageValue } from '../languages';
 import { useSettingsNav } from '../nav';
 import { useAnnounce } from '../useAnnounce';
 import { scheduleCalendarReminders } from '@/lib/calendarReminders';
@@ -220,7 +221,8 @@ export function NotificationCards() {
 }
 
 /**
- * Settings > General: Theme, Language (opens its page: spoken and outcome), the Announce switch, and on desktop what starts and shows Skjald.
+ * Settings > General: Theme, the two language rows (Spoken in and Outcome written in, both open the
+ * Language page), the Announce switch, and on desktop what starts and shows Skjald.
  *
  * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
  * - "On this <device>", desktop only: "Show in Dock" / "Show in taskbar".
@@ -228,6 +230,7 @@ export function NotificationCards() {
 export function GeneralPage() {
   const { device, open } = useSettingsNav();
   const summary = useSettingsSummary('general');
+  const { selectedLanguage } = useConfig();
   const platform = usePlatform();
   const [appPreferences, setAppPreferences] = useState<AppPreferences | null>(null);
   const [launchAtStartup, setLaunchAtStartup] = useState<boolean | null>(null);
@@ -319,7 +322,8 @@ export function GeneralPage() {
       <ThemeCard />
 
       <SettingsCard>
-        <ValueRow title="Language" value={summary.language} onPress={() => open('language')} />
+        <ValueRow title="Spoken in" value={spokenLanguageValue(selectedLanguage)} onPress={() => open('language')} />
+        <ValueRow title="Outcome written in" value={summary.language} onPress={() => open('language')} />
         <AnnounceRow />
       </SettingsCard>
       <SettingsNote className="-mt-3 mb-6">Off, Record starts at once and no announcement is shown.</SettingsNote>
