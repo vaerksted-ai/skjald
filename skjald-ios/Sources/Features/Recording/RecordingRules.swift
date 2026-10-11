@@ -35,11 +35,6 @@ enum RecordingClock {
         let minutes = Int(max(0, totalSeconds) / 60)
         return minutes < 1 ? "" : "Recording, \(spoken(Double(minutes * 60)))"
     }
-
-    /// The LCD ghost behind the counter: every digit lit, so "12:41" sits on "88:88".
-    static func ghost(_ clock: String) -> String {
-        String(clock.map { $0.isNumber ? "8" : $0 })
-    }
 }
 
 // MARK: - The recording face
@@ -55,6 +50,21 @@ enum RecordingFaceRules {
     static func markHint(_ count: Int) -> String {
         if count <= 0 { return "Tap the wave to mark a moment" }
         return "\(count) \(count == 1 ? "moment" : "moments") marked"
+    }
+
+    /// The line under the wave: the count once a moment is marked; before that the coach mark, which
+    /// is shown on the first recording ever only (`coach`); otherwise nothing.
+    static func hintLine(count: Int, coach: Bool) -> String? {
+        if count > 0 { return markHint(count) }
+        return coach ? markHint(0) : nil
+    }
+
+    /// The two live lines: the new line moves the one on show up to "previous". An empty or repeated
+    /// line changes nothing, so a quiet moment keeps both on screen.
+    static func advanceLines(previous: String, current: String, incoming: String) -> (previous: String, current: String) {
+        let next = incoming.trimmingCharacters(in: .whitespacesAndNewlines)
+        if next.isEmpty || next == current { return (previous, current) }
+        return (current, next)
     }
 
     /// Where marker number `index`, dropped `t` seconds in, is pinned along the wave, in percent
