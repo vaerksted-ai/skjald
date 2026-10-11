@@ -3,9 +3,8 @@ import Foundation
 /// The namespace for the first-run rules and copy (keeps these generic names out of the app module).
 enum FirstRun {
 
-    // Everything that decides what the first-run screens say. A literal port of
-    // frontend/src/lib/firstRun.ts (copy and rules), so the native screens read the same as the web
-    // ones. Foundation only, so it can be compiled and tested without UIKit
+    // Everything that decides what the first-run screens say (design handoff, iOS review v2, screens
+    // 2a, 2d and 2b). Foundation only, so it can be compiled and tested without UIKit
     // (scripts/test-onboarding-logic.sh).
 
     /// iPhone or iPad: the two devices this app runs on. (The web also has "mac" and "other"; they
@@ -20,71 +19,47 @@ enum FirstRun {
         var word: String { self == .iphone ? "phone" : "iPad" }
     }
 
-    // MARK: - Welcome (step 1)
+    // MARK: - Screens
 
-    /// The screens of the first step: what Skjald is, the microphone, the calendar, the reminders, and, only while
-    /// an Apple Watch is paired, the watch (firstRun.ts `WelcomeStage`).
-    enum WelcomeStage: Int, CaseIterable {
-        case intro, microphone, calendar, notifications, watch
+    /// The three screens, in order: what Skjald is (2a), where the work happens (2d), the microphone
+    /// (2b). The raw value is the step saved in the status file, so a relaunch returns to the screen
+    /// the person was on. Nothing else is asked: the calendar, reminders and the watch are offered
+    /// from Home, and the model download runs in the background.
+    enum Screen: Int, CaseIterable, Equatable {
+        case intro = 1, choose = 2, microphone = 3
     }
 
-    /// The screens in order. The watch screen is there only while a watch is paired ("the watch step is skipped if
-    /// no watch is paired"), so there are five with a watch and four without.
-    static func welcomeStages(watchPaired: Bool) -> [WelcomeStage] {
-        let base: [WelcomeStage] = [.intro, .microphone, .calendar, .notifications]
-        return watchPaired ? base + [.watch] : base
+    /// Where a relaunch lands, from the saved step: an unknown or unsaved step is the start.
+    static func screen(savedStep: Int?) -> Screen {
+        guard let step = savedStep else { return .intro }
+        if step >= Screen.microphone.rawValue { return .microphone }
+        return Screen(rawValue: step) ?? .intro
     }
 
-    /// What follows the reminders: the watch screen while a watch is paired, else nothing (on to the model download).
-    static func stageAfterReminders(watchPaired: Bool) -> WelcomeStage? {
-        watchPaired ? .watch : nil
-    }
-
-    struct OnboardingProgressLabel: Equatable {
-        let step: Int
-        let of: Int
-        let label: String
-    }
-
-    /// The progress bar on top: Intro, Microphone, Calendar, Notifications, and Apple Watch while one is paired.
-    static func welcomeProgress(_ stage: WelcomeStage, watchPaired: Bool = false) -> OnboardingProgressLabel {
-        let stages = welcomeStages(watchPaired: watchPaired)
-        let of = stages.count
-        // A watch screen still showing after the watch went away counts as the last step.
-        let step = min((stages.firstIndex(of: stage) ?? of - 1) + 1, of)
-        return OnboardingProgressLabel(step: step, of: of, label: "Step \(step) of \(of)")
-    }
+    // MARK: - Welcome (2a) and the microphone (2b)
 
     struct WelcomePoint: Equatable {
         let n: String
         let text: String
     }
 
-    struct WelcomeCopy {
-        struct Screen {
+    struct WelcomeCopy: Equatable {
+        struct Screen: Equatable {
             let title: String
             let body: String
-            let points: [WelcomePoint]
         }
 
         let title: String
         let body: String
         let points: [WelcomePoint]
-        let next: String
+        /// The one button. There is nothing to decline yet, so there is no "Not now".
+        let getStarted: String
+        /// The mono line under it; drawn uppercase.
+        let promise: String
         let microphone: Screen
         let allowMicrophone: String
-        let calendar: Screen
-        let google: String
-        let outlook: String
-        let apple: String
-        let notificationsTitle: String
-        let notificationsBody: String
-        let turnOnReminders: String
-        /// Only while a watch is paired; Skjald is installed on it by the Watch app, so there is nothing to allow.
-        let watch: Screen
-        let installOnWatch: String
-        let noWatch: String
-        let notNow: String
+        /// Goes to Home like "Allow microphone" does; Home's microphone card asks again on Record.
+        let later: String
     }
 
     /// iPhone and iPad record the room only, so their first point says "the room" and nothing about calls.
@@ -92,50 +67,20 @@ enum FirstRun {
         let word = device.word
         return WelcomeCopy(
             title: "Meetings, remembered. On your \(word) only.",
-            body: "Press Record in the room. Skjald listens in any language and writes what was decided, who does what, and what was left open. Nothing is uploaded unless you turn on Skjald Cloud.",
+            body: "Press Record in the room. Skjald listens in any language and writes what was decided, who does what, and what was left open.",
             points: [
                 WelcomePoint(n: "01", text: "Record the room"),
                 WelcomePoint(n: "02", text: "Read the outcome, ask it anything"),
                 WelcomePoint(n: "03", text: "Send it where your work lives"),
             ],
-            next: "Continue",
+            getStarted: "Get started",
+            promise: "No account \u{00B7} Nothing uploaded",
             microphone: WelcomeCopy.Screen(
-                title: "Skjald needs the microphone.",
-                body: "That is the one permission Skjald needs to record. Audio is transcribed on this \(word) and never leaves it unless you turn on Skjald Cloud.",
-                points: [
-                    WelcomePoint(n: "01", text: "Microphone, only while recording"),
-                    WelcomePoint(n: "02", text: "No account, no upload"),
-                    WelcomePoint(n: "03", text: "You can revoke it in Settings"),
-                ]
+                title: "One permission: the microphone.",
+                body: "Only while you record. Audio is transcribed on this \(word) and never leaves it unless you choose Skjald Cloud."
             ),
             allowMicrophone: "Allow microphone",
-            calendar: WelcomeCopy.Screen(
-                title: "See today\u{2019}s meetings.",
-                body: "Skjald reads your calendar to show what is next. The events stay on this \(word).",
-                points: [
-                    WelcomePoint(n: "01", text: "Works with Apple Calendar, Google and Outlook"),
-                    WelcomePoint(n: "02", text: "Uses title, time, place and attendees"),
-                    WelcomePoint(n: "03", text: "Disconnect any time in Settings"),
-                ]
-            ),
-            google: "Connect Google Calendar",
-            outlook: "Connect Outlook Calendar",
-            apple: "Use the calendars on this " + word,
-            notificationsTitle: "A reminder before each meeting",
-            notificationsBody: "Skjald tells you 5 minutes ahead, so you remember to record. It also tells you when a write-up is ready. Nothing is sent anywhere.",
-            turnOnReminders: "Turn on reminders",
-            watch: WelcomeCopy.Screen(
-                title: "Record from your wrist.",
-                body: "If you wear an Apple Watch, Skjald installs on it. Recordings are saved on the watch and sent to the phone.",
-                points: [
-                    WelcomePoint(n: "01", text: "Start from the meeting reminder"),
-                    WelcomePoint(n: "02", text: "Sent when the phone is near"),
-                    WelcomePoint(n: "03", text: "Skip this if you have no watch"),
-                ]
-            ),
-            installOnWatch: "Install on Apple Watch",
-            noWatch: "No watch",
-            notNow: "Not now"
+            later: "Later"
         )
     }
 
@@ -146,7 +91,7 @@ enum FirstRun {
         case denied
     }
 
-    /// Which first screen shows: the ask, or the plain explanation after a refusal.
+    /// Which microphone screen shows: the ask, or the plain explanation after a refusal.
     enum WelcomeView: Equatable {
         case ask
         case denied
@@ -159,6 +104,13 @@ enum FirstRun {
     /// The system answers the microphone request with a boolean; anything else is a refusal.
     static func microphoneAnswer(_ granted: Bool?) -> MicrophoneStatus {
         granted == true ? .authorized : .denied
+    }
+
+    /// After the system has answered, both answers go to Home (Home's microphone card asks again
+    /// when the person presses Record). Only "Check again" on the denied view, when iOS still says
+    /// no, stays where it is: there is nothing new to show.
+    static func staysOnDeniedView(before: MicrophoneStatus, after: MicrophoneStatus) -> Bool {
+        before == .denied && after == .denied
     }
 
     struct DeniedCopy: Equatable {
@@ -187,6 +139,73 @@ enum FirstRun {
         )
     }
 
+    // MARK: - Where the work happens (2d)
+
+    /// The first-run choice, as the core stores it (`OnboardingStatus.firstRunChoice`).
+    enum Choice: String, Equatable, CaseIterable {
+        /// Models on this device, downloaded in the background. Free.
+        case phone
+        /// No download; write-ups in Skjald Cloud once there is a plan. Recordings wait on the device until then.
+        case cloudOnly = "cloud_only"
+    }
+
+    struct ChoiceOption: Equatable {
+        let choice: Choice
+        let title: String
+        /// The cyan mono tag at the right: "FREE", "FROM 49 KR/MO"; nothing while the store has not answered.
+        let tag: String?
+        let body: String
+    }
+
+    struct ChoiceCopy: Equatable {
+        let title: String
+        let lede: String
+        let options: [ChoiceOption]
+        /// The dim line under the cards.
+        let hint: String
+        let continueLabel: String
+    }
+
+    /// `downloadMb` is the recommended speech model plus the Writer, from the core's model records (0 when
+    /// unknown). `cloudPrice` is the store's localized price of the Personal plan, or nil until it has answered.
+    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?) -> ChoiceCopy {
+        let word = device.word
+        let size = formatMb(downloadMb)
+        let download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
+        return ChoiceCopy(
+            title: "Where should Skjald do the work?",
+            lede: "You can change this any time in Settings, or per meeting.",
+            options: [
+                ChoiceOption(
+                    choice: .phone,
+                    title: "On this \(word)",
+                    tag: "Free",
+                    body: "Nothing leaves the \(word). Works offline. \(download)"
+                ),
+                ChoiceOption(
+                    choice: .cloudOnly,
+                    title: "Skjald Cloud only",
+                    tag: priceTag(cloudPrice),
+                    body: "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
+                ),
+            ],
+            hint: "Nothing is chosen for you. Pick one to continue.",
+            continueLabel: "Continue"
+        )
+    }
+
+    /// "FROM 49,00 KR./MO" from StoreKit's `displayPrice`; nothing while there is no price (drawn uppercase).
+    static func priceTag(_ displayPrice: String?) -> String? {
+        guard let price = displayPrice?.trimmingCharacters(in: .whitespacesAndNewlines), !price.isEmpty else { return nil }
+        return "From \(price)/mo"
+    }
+
+    /// Continue stays disabled until a card is picked. Nothing is chosen for the person.
+    static func canContinue(_ choice: Choice?) -> Bool { choice != nil }
+
+    /// Only "On this phone" downloads anything; Cloud only downloads nothing (Settings > Models offers it later).
+    static func downloadsModels(_ choice: Choice) -> Bool { choice == .phone }
+
     // MARK: - Models
 
     enum TranscriptProvider: String, Equatable {
@@ -205,7 +224,8 @@ enum FirstRun {
     static let defaultWhisperModel = "large-v3-turbo"
     static let defaultParakeetModel = "parakeet-tdt-0.6b-v3-int8"
 
-    /// The speech models onboarding offers; the system's recommendation is one of them.
+    /// The speech models the core may recommend, with their sizes as a fallback when the core's
+    /// records are not at hand.
     static let engineOptions: [EngineOption] = [
         EngineOption(provider: .localWhisper, model: defaultWhisperModel, name: "Whisper large-v3-turbo",
                      description: "The most accurate transcription available, running fully on this device.", sizeMb: 1600),
@@ -239,7 +259,7 @@ enum FirstRun {
 
     static func summaryModelSizeMb(_ model: String) -> Int { summarySizesMb[model] ?? 0 }
 
-    /// The language models onboarding offers for outcomes.
+    /// The language models for outcomes (the Writer).
     static let summaryOptions: [SummaryOption] = [
         ("qwen3.5:4b", "Qwen 3.5 4B", "High quality. The best local option in the current lineup."),
         ("qwen3.5:2b", "Qwen 3.5 2B", "Balanced. Higher quality with modest requirements."),
@@ -260,6 +280,19 @@ enum FirstRun {
             ?? SummaryOption(model: model, name: model, description: "", sizeMb: summaryModelSizeMb(model))
     }
 
+    /// The speech model's short name on the download card ("WHISPER LARGE · 66 OF 547 MB"): the family
+    /// and the size class, never the file name.
+    static func speechModelLabel(provider: TranscriptProvider, model: String) -> String {
+        if provider == .parakeet { return "Parakeet" }
+        let lower = model.lowercased()
+        if lower.hasPrefix("large") { return "Whisper large" }
+        if lower.hasPrefix("medium") { return "Whisper medium" }
+        if lower.hasPrefix("small") { return "Whisper small" }
+        if lower.hasPrefix("base") { return "Whisper base" }
+        if lower.hasPrefix("tiny") { return "Whisper tiny" }
+        return "Whisper"
+    }
+
     /// "670 MB" under a gigabyte, else "2.3 GB". Zero (unknown) is an empty string.
     static func formatMb(_ mb: Double) -> String {
         if mb <= 0 { return "" }
@@ -267,65 +300,11 @@ enum FirstRun {
         return String(format: "%.1f GB", mb / 1000)
     }
 
-    // MARK: - Install
+    // MARK: - The download, in the background
 
-    /// Where one model stands. `skipped` is an outcome model the person chose to set up later.
+    /// Where one model stands. `skipped` is an outcome model that is not being fetched (Cloud only).
     enum PartStatus: Equatable {
         case idle, downloading, ready, failed, skipped
-    }
-
-    enum InstallPhase: Equatable {
-        case idle, downloading, speechReady, ready, failed
-    }
-
-    /// The screen's phase. Skjald opens once the speech model is in; the language model may still be
-    /// arriving then (`speechReady`). A failed outcome model never blocks: it is retried from its own
-    /// row or set up later in Settings.
-    static func installPhase(started: Bool, speech: PartStatus, outcome: PartStatus) -> InstallPhase {
-        if speech == .failed { return .failed }
-        if speech == .ready { return outcome == .ready || outcome == .skipped ? .ready : .speechReady }
-        return started ? .downloading : .idle
-    }
-
-    static func installTitle(_ phase: InstallPhase, _ device: OnboardingDevice) -> String {
-        switch phase {
-        case .idle, .downloading, .speechReady: return "Getting the model onto your \(device.word)."
-        case .failed: return "The download stopped."
-        case .ready: return "Ready. Everything runs here."
-        }
-    }
-
-    static func installBody(_ phase: InstallPhase, _ device: OnboardingDevice, outcome: PartStatus) -> String {
-        let name = device.name
-        let withOutcome = outcome != .skipped
-        switch phase {
-        case .idle:
-            return "One download. After this, every meeting is transcribed on this \(device.word), offline, for free."
-        case .downloading:
-            return withOutcome
-                ? "You can open Skjald now and look around. The models keep downloading, with their progress on the home screen, even if you lock the phone or leave the app."
-                : "You can open Skjald now and look around. The speech model keeps downloading, with its progress on the home screen, even if you lock the phone or leave the app."
-        case .speechReady:
-            return outcome == .failed
-                ? "The speech model is in place, so you can open Skjald now. The language model did not finish; try it again below or set it up later in Settings."
-                : "The speech model is in place, so you can open Skjald now. The language model keeps downloading in the background."
-        case .failed:
-            return "The speech model did not finish downloading. Check the connection and try again."
-        case .ready:
-            return withOutcome
-                ? "Both models live on this \(name) now. Turn the network off for good if you like; transcription and outcomes do not need it."
-                : "The speech model lives on this \(name) now. Turn the network off for good if you like; transcription does not need it."
-        }
-    }
-
-    static func installStage(_ phase: InstallPhase) -> String {
-        switch phase {
-        case .idle: return "Not started"
-        case .downloading: return "Downloading"
-        case .speechReady: return "Speech model ready"
-        case .failed: return "Stopped"
-        case .ready: return "On this device"
-        }
     }
 
     struct InstallPart: Equatable {
@@ -358,53 +337,45 @@ enum FirstRun {
         return Int((downloadedMb(parts) / total * 100).rounded())
     }
 
-    static func installSize(_ phase: InstallPhase, _ parts: [InstallPart]) -> String {
-        let total = formatMb(totalMb(parts))
-        switch phase {
-        case .idle: return total
-        case .ready: return total.isEmpty ? "" : "\(total) on disk"
-        default:
-            if total.isEmpty { return "" }
-            let done = formatMb(downloadedMb(parts))
-            return "\(done.isEmpty ? "0 MB" : done) of \(total)"
-        }
+    /// The read-only download card (2b on the microphone screen, and Home's card): it informs, and
+    /// no button ever waits on it.
+    enum DownloadState: Equatable {
+        /// Nothing to fetch: Cloud only.
+        case notNeeded
+        case downloading(percent: Int, doneMb: Double, totalMb: Double)
+        /// The download stopped (no connection, a server error). It never blocks: Retry, or the next
+        /// time the app is in front on Wi-Fi.
+        case paused
+        case ready
     }
 
-    struct InstallButton: Equatable {
-        enum Action: Equatable { case start, wait, open, retry }
-        let label: String
-        let action: Action
+    static let downloadTitle = "Getting the speech model"
+    static let downloadBody = "Downloading in the background. Carry on: you can record before it finishes."
+    static let downloadPaused = "Paused \u{00B7} will retry on Wi-Fi"
+    static let downloadRetry = "Retry"
+    static let downloadNotNeeded = "No download needed \u{00B7} written up in Skjald Cloud"
+    static let downloadReady = "Speech model ready"
+
+    /// The mono line under the bar: "WHISPER LARGE · 66 OF 547 MB · WI-FI" (drawn uppercase). Without a
+    /// known total only the model is named.
+    static func downloadMeta(model: String, doneMb: Double, totalMb: Double) -> String {
+        guard totalMb > 0 else { return "\(model) \u{00B7} Wi-Fi" }
+        let done = Int(max(0, min(doneMb, totalMb)).rounded())
+        return "\(model) \u{00B7} \(done) of \(Int(totalMb.rounded())) MB \u{00B7} Wi-Fi"
     }
 
-    static func installButton(_ phase: InstallPhase, percent: Int) -> InstallButton {
-        switch phase {
-        case .idle: return InstallButton(label: "Download and continue", action: .start)
-        case .downloading:
-            return InstallButton(label: "Continue \u{00B7} downloading \(Int(clampPercent(Double(percent))))%", action: .open)
-        case .failed: return InstallButton(label: "Try again", action: .retry)
-        case .speechReady, .ready: return InstallButton(label: "Open Skjald", action: .open)
-        }
+    /// "3 meetings waiting for the model" on Home; nothing while none waits.
+    static func waitingForModel(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 meeting waiting for the model" : "\(count) meetings waiting for the model"
     }
 
-    /// The two rows' names on the download screen (prototype: Transcriber, Writer).
-    enum PartKind {
-        case speech, outcome
-        var name: String { self == .speech ? "Transcriber" : "Writer" }
+    /// Whether the takes that waited for a speech model are finished now. True once some wait, the model is
+    /// in place and no run is already going. Checked when the model arrives and again at launch and on
+    /// coming to the front, so a model that finished while the app was closed still releases them.
+    static func shouldFinishWaitingTakes(waiting: Int, modelReady: Bool, running: Bool) -> Bool {
+        waiting > 0 && modelReady && !running
     }
-
-    /// The right-hand label of a model's row: "Installed", "62%", "Waiting".
-    static func partLabel(_ part: InstallPart) -> String {
-        switch part.status {
-        case .ready: return "Installed"
-        case .failed: return "Failed"
-        case .skipped: return "Set up later"
-        case .downloading: return "\(Int(clampPercent(part.percent).rounded()))%"
-        case .idle: return "Waiting"
-        }
-    }
-
-    /// The line under the rows.
-    static let recordMeanwhile = "You can record meanwhile. They queue and get written up when the model lands."
 
     /// Why a download stopped, in words (frontend/src/components/shared/DownloadProgressToast.tsx).
     static func categorizeDownloadError(_ error: String) -> String {

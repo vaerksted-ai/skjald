@@ -59,6 +59,25 @@ do {
     let done = core.onboardingStatus()
     check(done?.completed == true && done?.summary == "downloaded" && done?.selectedSummaryModel == "qwen3.5:2b", "completed status")
 
+    // The first-run choice ("Where should Skjald do the work?") is its own field: absent until Continue, kept
+    // by later saves of the status, refused when it is neither value.
+    try core.resetOnboarding()
+    check(core.onboardingStatus()?.firstRunChoice == nil, "no first-run choice before Continue")
+    try core.onboardingSetFirstRunChoice(choice: "cloud_only")
+    check(core.onboardingStatus()?.firstRunChoice == "cloud_only", "cloud only is recorded")
+    check(core.onboardingNeeded(), "the choice alone does not complete onboarding")
+    try core.saveOnboardingStatus(status: OnboardingStatus(
+        version: "1.0", completed: false, currentStep: 3, parakeet: "not_downloaded", summary: "not_downloaded",
+        selectedSummaryModel: nil, selectedTranscriptProvider: "localWhisper", selectedTranscriptModel: "small-q5_1",
+        firstRunChoice: core.onboardingStatus()?.firstRunChoice))
+    check(core.onboardingStatus()?.firstRunChoice == "cloud_only" && core.onboardingStatus()?.currentStep == 3, "a later save keeps it")
+    do { try core.onboardingSetFirstRunChoice(choice: "laptop"); check(false, "an unknown choice throws") } catch { check(true, "an unknown choice throws") }
+    try core.onboardingSetFirstRunChoice(choice: "phone")
+    check(core.onboardingStatus()?.firstRunChoice == "phone", "phone replaces it")
+    // Nothing is recorded, so nothing waits for a model.
+    let waiting = try await core.onboardingSessionsWaitingForModel()
+    check(waiting.isEmpty, "no session waits for a model")
+
     // Skipping the outcome model is recorded.
     try await core.completeOnboarding(summaryModel: nil, transcriptProvider: nil, transcriptModel: nil, deviceRamMib: 2_900)
     let skipped = core.onboardingStatus()

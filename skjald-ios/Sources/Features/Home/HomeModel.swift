@@ -9,9 +9,16 @@ struct HomeImportJob: Equatable {
     var percent: Int
 }
 
-/// The speech-model download progress card (events `parakeet-model-download-*`).
+/// The model download as Home's card shows it (events `model-download-*`, `parakeet-model-download-*`,
+/// `builtin-ai-download-progress`). Read-only; a stopped download is `paused` and never blocks anything.
 struct HomeModelDownload: Equatable {
     var percent: Int
+    /// "Getting the speech model" or "Getting the writing model".
+    var title: String = FirstRun.downloadTitle
+    /// "WHISPER LARGE · 66 OF 547 MB · WI-FI"; empty when nothing is known.
+    var meta: String = ""
+    /// Stopped (no connection, a server error): "Paused · will retry on Wi-Fi" and Retry.
+    var paused = false
 }
 
 /// A recording in progress, for the dock's timer + pause + stop variant. The recording workstream
@@ -52,8 +59,13 @@ final class HomeModel: ObservableObject {
     // MARK: Calendar, clock, download, import
     @Published private(set) var upcoming: [UpcomingEvent] = []
     @Published private(set) var now = Date()
-    /// Keeps the phone awake while a model downloads: a sleeping phone stops the download.
-    @Published private(set) var download: HomeModelDownload? { didSet { UIApplication.shared.isIdleTimerDisabled = download != nil } }
+    /// The model download. The phone may lock meanwhile: the download is the system's background transfer.
+    @Published private(set) var download: HomeModelDownload?
+    /// Takes recorded before the speech model was in place, still waiting for it ("3 meetings waiting for the model").
+    @Published private(set) var waitingForModel = 0
+    /// Opens the core; set by Home. Used to find and finish the waiting takes.
+    var coreProvider: (() async throws -> SkjaldCore)?
+    private var rerunning = false
     @Published var importJob: HomeImportJob?
     @Published var importDoneLine: String?
     var cancelImport: () -> Void = {}
@@ -87,6 +99,7 @@ final class HomeModel: ObservableObject {
         self.searchHandler = searchHandler
         refreshCalendar()
         refreshMicrophone()
+        refreshWaiting()
         guard clockTask == nil else { return }
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -104,11 +117,22 @@ final class HomeModel: ObservableObject {
         now = Date()
         refreshCalendar()
         refreshMicrophone()
+        refreshWaiting()
     }
 
     // MARK: Events from the core
 
-    private struct DownloadPayload: Decodable { var progress: Double?; var status: String? }
+    private struct DownloadPayload: Decodable {
+        var progress: Double?
+        var status: String?
+        var modelName: String?
+        var model: String?
+        var totalMb: Double?
+        enum CodingKeys: String, CodingKey {
+            case progress, status, modelName, model
+            case totalMb = "total_mb"
+        }
+    }
 
     private func handle(_ event: CoreEvent) {
         switch event.name {
@@ -117,16 +141,96 @@ final class HomeModel: ObservableObject {
         case "model-download-progress", "parakeet-model-download-progress", "builtin-ai-download-progress":
             guard let p = event.decode(DownloadPayload.self) else { return }
             let progress = p.progress ?? 0
-            if p.status == "completed" || p.status == "cancelled" || p.status == "error" || progress >= 100 { download = nil }
-            else { download = HomeModelDownload(percent: Int(max(0, min(99, progress.rounded())))) }
-        case "model-download-complete", "model-download-error",
-             "parakeet-model-download-complete", "parakeet-model-download-error":
+            if p.status == "error" || p.status == "cancelled" {
+                download?.paused = true
+            } else if p.status == "completed" || progress >= 100 {
+                download = nil
+            } else {
+                download = Self.card(event: event.name, payload: p, percent: Int(max(0, min(99, progress.rounded()))))
+            }
+        case "model-download-error", "parakeet-model-download-error":
+            // Stopped, not gone: the card stays with Retry.
+            download?.paused = true
+        case "model-download-complete", "parakeet-model-download-complete":
             download = nil
+            modelArrived()
         case "calendar-changed":
             // Google or Outlook was connected or disconnected.
             refreshCalendar()
         default:
             break
+        }
+    }
+
+    private static func card(event: String, payload p: DownloadPayload, percent: Int) -> HomeModelDownload {
+        if event == "builtin-ai-download-progress" {
+            let option = FirstRun.summaryOption(p.model ?? "")
+            let total = p.totalMb ?? Double(option.sizeMb)
+            return HomeModelDownload(
+                percent: percent, title: "Getting the writing model",
+                meta: FirstRun.downloadMeta(model: option.name, doneMb: total * Double(percent) / 100, totalMb: total))
+        }
+        let name = p.modelName ?? ""
+        let provider: FirstRun.TranscriptProvider = event.hasPrefix("parakeet") ? .parakeet : .localWhisper
+        let option = FirstRun.engineOption(provider: provider, model: name)
+        let total = p.totalMb ?? Double(option.sizeMb)
+        return HomeModelDownload(
+            percent: percent,
+            meta: FirstRun.downloadMeta(model: FirstRun.speechModelLabel(provider: provider, model: name),
+                                        doneMb: total * Double(percent) / 100, totalMb: total))
+    }
+
+    /// "Retry" on a paused download.
+    func retryDownload() {
+        download?.paused = false
+        Task { await OnboardingGate.shared.model.retryDownload() }
+    }
+
+    // MARK: Takes waiting for the model
+
+    /// Counts the takes that were recorded before a speech model was on the device and, when the model is
+    /// already here (it finished while the app was closed), finishes them. Runs at launch and on coming to the front.
+    func refreshWaiting() {
+        guard let coreProvider else { return }
+        Task { [weak self] in
+            guard let core = try? await coreProvider() else { return }
+            let ids = (try? await core.onboardingSessionsWaitingForModel()) ?? []
+            self?.waitingForModel = ids.count
+            guard let self, !ids.isEmpty else { return }
+            let ready = await SpeechEngine.attach(to: core)?.modelPresent == true
+            if FirstRun.shouldFinishWaitingTakes(waiting: ids.count, modelReady: ready, running: self.rerunning) {
+                self.finishWaitingTakes()
+            }
+        }
+    }
+
+    /// The speech model is in place: tells a person who left the app that Skjald is ready, and finishes the waiting takes.
+    private func modelArrived() {
+        Task { await ModelReadyNotice.postIfInBackground() }
+        finishWaitingTakes()
+    }
+
+    /// The waiting takes are transcribed from their first second and their outcome written, one after the other. A
+    /// failure leaves that take as it was (Processing offers "Try again"); nothing is deleted.
+    private func finishWaitingTakes() {
+        guard let coreProvider, !rerunning else { return }
+        rerunning = true
+        Task { [weak self] in
+            defer { self?.rerunning = false }
+            guard let core = try? await coreProvider() else { return }
+            // The engine was registered before the file existed; register it again so it sees the model.
+            await SpeechEngine.attach(to: core)
+            let ids = (try? await core.onboardingSessionsWaitingForModel()) ?? []
+            for id in ids {
+                do {
+                    try await OutcomeActions.current.transcribeRest(id)
+                    try await OutcomeActions.current.writeOutcome(id, nil)
+                } catch {
+                    diagNote(category: "models", message: "could not finish \(id) after the model arrived: \(error.skjaldText)")
+                }
+                self?.waitingForModel = max(0, (self?.waitingForModel ?? 1) - 1)
+                NotificationCenter.default.post(name: .skjaldLifecycleChangedData, object: nil)
+            }
         }
     }
 
@@ -173,16 +277,17 @@ final class HomeModel: ObservableObject {
         }
     }
 
-    /// "Turn on Calendar": asks iOS for access; if iOS already said no, opens the app's Settings.
-    func turnOnCalendar() {
-        Task {
-            switch calendar.state {
-            case .denied, .restricted, .writeOnly:
-                if let url = URL(string: UIApplication.openSettingsURLString) { await UIApplication.shared.open(url) }
-            default:
-                _ = await calendar.requestAccess()
-                refreshCalendar()
-            }
+    /// "Apple Calendar" in the Connect calendar sheet: asks iOS for access; if iOS already said no, opens the
+    /// app's Settings. Returns whether Skjald can now read the calendars.
+    func turnOnAppleCalendar() async -> Bool {
+        switch calendar.state {
+        case .denied, .restricted, .writeOnly:
+            if let url = URL(string: UIApplication.openSettingsURLString) { await UIApplication.shared.open(url) }
+            return false
+        default:
+            let granted = await calendar.requestAccess()
+            refreshCalendar()
+            return granted
         }
     }
 
