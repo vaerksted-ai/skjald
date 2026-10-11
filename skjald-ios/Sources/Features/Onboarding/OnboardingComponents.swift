@@ -98,20 +98,6 @@ struct OnboardingSecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// The glass pill with cyan text for a row's action (RowButton in components/settings/rows.tsx).
-struct OnboardingRowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.body(13, weight: .semibold))
-            .foregroundStyle(Theme.cyan)
-            .padding(.horizontal, 15)
-            .padding(.vertical, 8)
-            .onboardingGlass()
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
 /// The 14 px ring that spins inside a busy primary button (`animate-spinner`, border 2.4, right edge clear).
 struct OnboardingSpinner: View {
     @State private var spinning = false
@@ -182,32 +168,6 @@ struct OnboardingPoints: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - Progress bar on top
-
-/// OnboardingProgress: `step` of `of`, a 4 pt track with the sunset fill and a mono count.
-struct OnboardingProgressBar: View {
-    let progress: FirstRun.OnboardingProgressLabel
-
-    var body: some View {
-        HStack(spacing: 12) {
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.onboardingTrack)
-                    Capsule().fill(Theme.sunset)
-                        .frame(width: geo.size.width * CGFloat(progress.step) / CGFloat(progress.of))
-                }
-            }
-            .frame(height: 4)
-            Text(progress.label).eyebrow()
-        }
-        .frame(maxWidth: 520)
-        .animation(.easeInOut(duration: 0.3), value: progress.step)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Setup progress")
-        .accessibilityValue(progress.label)
     }
 }
 

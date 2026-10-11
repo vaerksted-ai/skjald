@@ -1,8 +1,8 @@
 import Foundation
 
-// Run with skjald-ios/scripts/test-onboarding-logic.sh. These pin the first-run copy and rules to
-// frontend/src/lib/firstRun.ts: when the web copy changes, this should fail until the Swift port
-// follows.
+// Run with skjald-ios/scripts/test-onboarding-logic.sh. These pin the first-run copy and rules (design handoff
+// iOS review v2, screens 2a, 2d, 2b): one button, a choice with nothing selected, the microphone as the only
+// permission, and a download that never blocks.
 
 var failures = 0
 func check(_ condition: Bool, _ message: String, line: Int = #line) {
@@ -21,62 +21,89 @@ func equal<T: Equatable>(_ a: T, _ b: T, _ message: String, line: Int = #line) {
 let phone = FirstRun.OnboardingDevice.iphone
 let pad = FirstRun.OnboardingDevice.ipad
 
-// Copy that names the device
-equal(FirstRun.welcomeCopy(phone).title, "Meetings, remembered. On your phone only.", "iPhone title")
+// 2a: one button, the promise under it, no "Not now", no step counters
+let welcome = FirstRun.welcomeCopy(phone)
+equal(welcome.title, "Meetings, remembered. On your phone only.", "iPhone title")
 equal(FirstRun.welcomeCopy(pad).title, "Meetings, remembered. On your iPad only.", "iPad title")
-equal(FirstRun.welcomeCopy(phone).calendar.body, "Skjald reads your calendar to show what is next. The events stay on this phone.", "calendar body")
-equal(FirstRun.welcomeCopy(pad).apple, "Use the calendars on this iPad", "apple calendar button")
-equal(FirstRun.welcomeCopy(phone).points.map(\.text),
-      ["Record the room", "Read the outcome, ask it anything", "Send it where your work lives"], "intro points")
+equal(welcome.getStarted, "Get started", "the one button")
+equal(welcome.promise, "No account \u{00B7} Nothing uploaded", "the promise line (drawn uppercase)")
+equal(welcome.points.map(\.text), ["Record the room", "Read the outcome, ask it anything", "Send it where your work lives"], "intro points")
+check(!welcome.body.contains("Nothing is uploaded"), "the promise is the mono line, not part of the body")
+let allCopy = [welcome.title, welcome.body, welcome.getStarted, welcome.promise, welcome.microphone.title, welcome.microphone.body,
+               welcome.allowMicrophone, welcome.later]
+check(allCopy.allSatisfy { !$0.contains("Step ") && !$0.contains("Not now") && !$0.contains("!") }, "no step counter, no Not now, no exclamation mark")
 
-// Progress bar: four steps without a watch
-equal(FirstRun.welcomeProgress(.intro), FirstRun.OnboardingProgressLabel(step: 1, of: 4, label: "Step 1 of 4"), "intro progress")
-equal(FirstRun.welcomeProgress(.notifications).label, "Step 4 of 4", "last progress")
+// The screens: three, in order; a relaunch returns to the saved one
+equal(FirstRun.Screen.allCases, [.intro, .choose, .microphone], "three screens")
+equal(FirstRun.screen(savedStep: nil), .intro, "nothing saved starts at the beginning")
+equal(FirstRun.screen(savedStep: 1), .intro, "saved on the first screen")
+equal(FirstRun.screen(savedStep: 2), .choose, "saved on the choose screen: back there")
+equal(FirstRun.screen(savedStep: 3), .microphone, "saved on the microphone screen")
+equal(FirstRun.screen(savedStep: 6), .microphone, "a step from the old flow lands on the last screen")
+equal(FirstRun.screen(savedStep: 0), .intro, "step zero is the start")
 
-// The watch screen is there only while a watch is paired: five steps with one, four without
-equal(FirstRun.welcomeStages(watchPaired: false), [.intro, .microphone, .calendar, .notifications], "stages without a watch")
-equal(FirstRun.welcomeStages(watchPaired: true), [.intro, .microphone, .calendar, .notifications, .watch], "stages with a watch")
-equal(FirstRun.welcomeProgress(.intro, watchPaired: true).label, "Step 1 of 5", "intro with a watch")
-equal(FirstRun.welcomeProgress(.notifications, watchPaired: true).label, "Step 4 of 5", "reminders with a watch")
-equal(FirstRun.welcomeProgress(.watch, watchPaired: true).label, "Step 5 of 5", "the watch screen")
-equal(FirstRun.welcomeProgress(.watch).label, "Step 4 of 4", "the watch went away while its screen was up: still the last step")
-equal(FirstRun.stageAfterReminders(watchPaired: true), .watch, "reminders lead to the watch screen when a watch is paired")
-equal(FirstRun.stageAfterReminders(watchPaired: false), nil, "and straight on to the download when none is")
+// 2d: where the work happens
+let choose = FirstRun.chooseCopy(phone, downloadMb: 547 + 1221, cloudPrice: "49,00 kr.")
+equal(choose.title, "Where should Skjald do the work?", "choose title")
+equal(choose.lede, "You can change this any time in Settings, or per meeting.", "choose lede")
+equal(choose.options.map(\.choice), [.phone, .cloudOnly], "two cards, phone first")
+equal(choose.options[0].title, "On this phone", "phone card")
+equal(choose.options[0].tag, "Free", "phone is free")
+equal(choose.options[0].body, "Nothing leaves the phone. Works offline. Downloads about 1.8 GB of models in the background.", "phone card body")
+equal(choose.options[1].title, "Skjald Cloud only", "cloud card")
+equal(choose.options[1].tag, "From 49,00 kr./mo", "the store's own price")
+equal(choose.options[1].body, "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan.", "cloud card body")
+equal(FirstRun.chooseCopy(pad, downloadMb: 181 + 1019, cloudPrice: nil).options[0].body,
+      "Nothing leaves the iPad. Works offline. Downloads about 1.2 GB of models in the background.", "iPad names itself")
+equal(FirstRun.chooseCopy(phone, downloadMb: 600, cloudPrice: nil).options[0].body.contains("about 600 MB"), true, "under a gigabyte in MB")
+equal(FirstRun.chooseCopy(phone, downloadMb: 0, cloudPrice: nil).options[0].body,
+      "Nothing leaves the phone. Works offline. Downloads the models in the background.", "no size claimed before the core answered")
+equal(FirstRun.chooseCopy(phone, downloadMb: 1, cloudPrice: nil).options[1].tag, nil, "no price line until the store has answered")
+equal(FirstRun.chooseCopy(phone, downloadMb: 1, cloudPrice: "  ").options[1].tag, nil, "a blank price is no price")
+equal(FirstRun.priceTag("49,00 kr."), "From 49,00 kr./mo", "price tag")
+equal(FirstRun.priceTag(nil), nil, "no price")
+equal(FirstRun.canContinue(nil), false, "Continue is disabled until a card is picked")
+equal(FirstRun.canContinue(.phone), true, "phone enables Continue")
+equal(FirstRun.canContinue(.cloudOnly), true, "cloud only enables Continue")
+equal(FirstRun.downloadsModels(.phone), true, "on this phone downloads")
+equal(FirstRun.downloadsModels(.cloudOnly), false, "cloud only downloads nothing")
+equal(FirstRun.Choice.phone.rawValue, "phone", "the core's value for phone")
+equal(FirstRun.Choice.cloudOnly.rawValue, "cloud_only", "the core's value for cloud only")
+equal(FirstRun.Choice(rawValue: "cloud_only"), .cloudOnly, "read back from the core")
 
-// Watch copy (firstRun.ts `watch`)
-let watch = FirstRun.welcomeCopy(phone)
-equal(watch.watch.title, "Record from your wrist.", "watch title")
-equal(watch.watch.body, "If you wear an Apple Watch, Skjald installs on it. Recordings are saved on the watch and sent to the phone.", "watch body")
-equal(watch.watch.points.map(\.text), ["Start from the meeting reminder", "Sent when the phone is near", "Skip this if you have no watch"], "watch points")
-equal(watch.watch.points.map(\.n), ["01", "02", "03"], "watch point numbers")
-equal(watch.installOnWatch, "Install on Apple Watch", "install button")
-equal(watch.noWatch, "No watch", "no watch button")
-
-// Microphone
+// 2b: the microphone is the only permission; both answers go on
 equal(FirstRun.microphoneAnswer(true), .authorized, "granted")
 equal(FirstRun.microphoneAnswer(false), .denied, "refused")
 equal(FirstRun.microphoneAnswer(nil), .denied, "no answer is a refusal")
 equal(FirstRun.welcomeView(microphone: .denied), .denied, "denied view")
 equal(FirstRun.welcomeView(microphone: .notDetermined), .ask, "ask view")
+equal(FirstRun.staysOnDeniedView(before: .notDetermined, after: .denied), false, "a refusal at the first ask still goes to Home")
+equal(FirstRun.staysOnDeniedView(before: .notDetermined, after: .authorized), false, "allowed goes to Home")
+equal(FirstRun.staysOnDeniedView(before: .denied, after: .authorized), false, "allowed after Check again goes to Home")
+equal(FirstRun.staysOnDeniedView(before: .denied, after: .denied), true, "Check again with iOS still saying no stays")
+equal(welcome.microphone.title, "One permission: the microphone.", "microphone title")
+equal(welcome.allowMicrophone, "Allow microphone", "allow")
+equal(welcome.later, "Later", "later")
 equal(FirstRun.deniedCopy(phone, asked: true).actionLabel, "Check again", "asked then denied")
 equal(FirstRun.deniedCopy(phone, asked: false).actionLabel, "Allow microphone", "never asked")
 equal(FirstRun.deniedCopy(phone, asked: true).path, "Settings \u{2192} Skjald \u{2192} Microphone", "settings path")
+equal(FirstRun.deniedCopy(phone, asked: true).skip, "Continue without recording", "the way on without recording")
 
-// Phase
-equal(FirstRun.installPhase(started: false, speech: .idle, outcome: .idle), .idle, "idle")
-equal(FirstRun.installPhase(started: true, speech: .downloading, outcome: .downloading), .downloading, "downloading")
-equal(FirstRun.installPhase(started: true, speech: .ready, outcome: .downloading), .speechReady, "speech ready, outcome still coming")
-equal(FirstRun.installPhase(started: true, speech: .ready, outcome: .failed), .speechReady, "failed outcome never blocks")
-equal(FirstRun.installPhase(started: true, speech: .ready, outcome: .ready), .ready, "ready")
-equal(FirstRun.installPhase(started: true, speech: .ready, outcome: .skipped), .ready, "ready with outcome skipped")
-equal(FirstRun.installPhase(started: true, speech: .failed, outcome: .ready), .failed, "failed")
-
-// Strings
-equal(FirstRun.installTitle(.idle, phone), "Getting the model onto your phone.", "install title")
-equal(FirstRun.installTitle(.ready, phone), "Ready. Everything runs here.", "ready title")
-equal(FirstRun.installBody(.ready, phone, outcome: .ready),
-      "Both models live on this iPhone now. Turn the network off for good if you like; transcription and outcomes do not need it.", "ready body")
-equal(FirstRun.installStage(.speechReady), "Speech model ready", "stage")
+// The download card
+equal(FirstRun.downloadTitle, "Getting the speech model", "card title")
+equal(FirstRun.downloadBody, "Downloading in the background. Carry on: you can record before it finishes.", "card body")
+equal(FirstRun.downloadNotNeeded, "No download needed \u{00B7} written up in Skjald Cloud", "cloud only card")
+equal(FirstRun.downloadPaused, "Paused \u{00B7} will retry on Wi-Fi", "paused")
+equal(FirstRun.downloadRetry, "Retry", "retry")
+equal(FirstRun.downloadMeta(model: "Whisper large", doneMb: 65.6, totalMb: 547), "Whisper large \u{00B7} 66 of 547 MB \u{00B7} Wi-Fi", "meta line")
+equal(FirstRun.downloadMeta(model: "Whisper large", doneMb: 900, totalMb: 547), "Whisper large \u{00B7} 547 of 547 MB \u{00B7} Wi-Fi", "done never passes the total")
+equal(FirstRun.downloadMeta(model: "Parakeet", doneMb: 0, totalMb: 0), "Parakeet \u{00B7} Wi-Fi", "no total known")
+equal(FirstRun.speechModelLabel(provider: .localWhisper, model: "large-v3-turbo-q5_0"), "Whisper large", "large label")
+equal(FirstRun.speechModelLabel(provider: .localWhisper, model: "small-q5_1"), "Whisper small", "small label")
+equal(FirstRun.speechModelLabel(provider: .parakeet, model: "parakeet-tdt-0.6b-v3-int8"), "Parakeet", "parakeet label")
+equal(FirstRun.waitingForModel(0), nil, "nothing waiting, nothing said")
+equal(FirstRun.waitingForModel(1), "1 meeting waiting for the model", "one waiting")
+equal(FirstRun.waitingForModel(3), "3 meetings waiting for the model", "several waiting")
 
 // Parts
 let parts = [
@@ -84,19 +111,10 @@ let parts = [
     FirstRun.InstallPart(mb: 1221, percent: 0, status: .idle),
 ]
 equal(FirstRun.overallPercent(parts), 15, "weighted by size") // 273.5 of 1768
-equal(FirstRun.installSize(.downloading, parts), "274 MB of 1.8 GB", "size while downloading")
-equal(FirstRun.installSize(.idle, parts), "1.8 GB", "size idle")
 let done = [FirstRun.InstallPart(mb: 547, percent: 100, status: .ready), FirstRun.InstallPart(mb: 1221, percent: 0, status: .skipped)]
 equal(FirstRun.overallPercent(done), 100, "ready counts in full, skipped not at all")
-equal(FirstRun.installSize(.ready, done), "547 MB on disk", "ready size")
-equal(FirstRun.partLabel(parts[0]), "50%", "label downloading")
-equal(FirstRun.partLabel(parts[1]), "Waiting", "label idle")
-equal(FirstRun.partLabel(done[1]), "Set up later", "label skipped")
-equal(FirstRun.installButton(.idle, percent: 0), FirstRun.InstallButton(label: "Download and continue", action: .start), "start button")
-equal(FirstRun.installButton(.downloading, percent: 37).label, "Continue \u{00B7} downloading 37%", "continue button")
-equal(FirstRun.installButton(.downloading, percent: 37).action, .open, "the person is not held on the screen while it downloads")
-equal(FirstRun.installButton(.speechReady, percent: 90).action, .open, "open button")
-equal(FirstRun.installButton(.failed, percent: 0).label, "Try again", "retry button")
+equal(FirstRun.overallPercent([FirstRun.InstallPart(mb: 0, percent: 40, status: .downloading)]), 0, "unknown size is zero")
+equal(FirstRun.downloadedMb([FirstRun.InstallPart(mb: 547, percent: 12, status: .downloading)]).rounded(), 66, "mb done")
 
 // Options and sizes
 equal(FirstRun.formatMb(670), "670 MB", "mb")
@@ -105,6 +123,8 @@ equal(FirstRun.formatMb(0), "", "unknown")
 equal(FirstRun.summaryOption("qwen3.5:2b").sizeMb, 1221, "summary size")
 equal(FirstRun.engineOption(provider: .localWhisper, model: "small-q5_1").name, "Whisper small (compact)", "engine name")
 equal(FirstRun.engineOption(provider: .localWhisper, model: "unknown").name, "unknown", "unknown engine keeps its name")
+// The size shown on the choose screen is the RAM-recommended speech model plus the Writer (core records: 6 GB phone).
+equal(FirstRun.engineOption(provider: .localWhisper, model: "large-v3-turbo-q5_0").sizeMb + FirstRun.summaryOption("qwen3.5:2b").sizeMb, 1768, "fallback size, 6 GB phone")
 
 // Errors
 equal(FirstRun.categorizeDownloadError("Failed to start download: dns"), "Network error. Check your internet connection.", "network")

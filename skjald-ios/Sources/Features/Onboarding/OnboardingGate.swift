@@ -42,12 +42,6 @@ final class OnboardingGate: ObservableObject {
         set { model.coreProvider = newValue }
     }
 
-    /// Where Google and Outlook Calendar sign-in is wired (settings workstream); see `OnboardingModel.connectCalendar`.
-    var connectCalendar: (OnboardingCalendarProvider) async throws -> Void {
-        get { model.connectCalendar }
-        set { model.connectCalendar = newValue }
-    }
-
     private init() {
         model.onFinished = { [weak self] in self?.finished() }
     }
