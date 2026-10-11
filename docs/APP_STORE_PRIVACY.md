@@ -87,7 +87,7 @@ Not "collection" by us, but a reviewer may ask:
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is `false` (only HTTPS and OS-provided
   encryption).
 - **Privacy policy URL:** `site/privacy.html` once the site is deployed. App Store Connect needs a live URL.
-- **Account deletion:** not required: there are no accounts.
+- **Account deletion:** required once Sign in with Apple creates accounts. The native app has it (Settings > Skjald Cloud > Delete account), so this no longer reads "not required". (The Tauri-era text above assumed no accounts.)
 
 ## Privacy manifests (`PrivacyInfo.xcprivacy`)
 
@@ -95,7 +95,8 @@ Required since 2024 for apps that use certain system APIs. Added, one per bundle
 
 | Bundle | File | Declares |
 |---|---|---|
-| App | `gen/apple/Sources/PrivacyInfo.xcprivacy` | No tracking. The three collected types above (analytics). Required-reason APIs: UserDefaults `CA92.1`, file timestamps `C617.1`, disk space `E174.1` and `85F4.1` (the low-storage notice), system boot time `35F9.1` (measuring elapsed time; declared because Rust's monotonic clock on Apple platforms is the kind of call Apple's scanner reports under this category, which the privacy report will confirm or not) |
+| App (native, `skjald.vaerksted.ai`) | `skjald-ios/Resources/PrivacyInfo.xcprivacy` | No tracking. No analytics client in this app. Collected only when Skjald Cloud is used, all linked to the person, none for tracking, purpose App Functionality: Email Address and User ID (sign-in), Purchase History (the signed transaction registered with the account), Audio Data and Other User Content (the audio or transcript sent for a Cloud write-up). Required-reason APIs as in the next row. **The App Store Connect label has to say the same; it still says Label A (analytics).** |
+| App (retired Tauri iOS app) | `gen/apple/Sources/PrivacyInfo.xcprivacy` | No tracking. The three collected types above (analytics). Required-reason APIs: UserDefaults `CA92.1`, file timestamps `C617.1`, disk space `E174.1` and `85F4.1` (the low-storage notice), system boot time `35F9.1` (measuring elapsed time; declared because Rust's monotonic clock on Apple platforms is the kind of call Apple's scanner reports under this category, which the privacy report will confirm or not) |
 | Watch app | `gen/apple/SkjaldWatch/PrivacyInfo.xcprivacy` | UserDefaults `CA92.1`, `1C8F.1` (shared App Group) |
 | Complication | `gen/apple/SkjaldWatchComplication/PrivacyInfo.xcprivacy` | UserDefaults `1C8F.1` |
 | Live Activity | `gen/apple/SkjaldLiveActivity/PrivacyInfo.xcprivacy` | UserDefaults `CA92.1` |
