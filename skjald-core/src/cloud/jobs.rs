@@ -636,7 +636,7 @@ async fn is_watch(pool: &SqlitePool, meeting_id: &str) -> bool {
 /// Whether a freshly saved meeting should go to the cloud: Cloud is chosen and connected, there
 /// is audio, the transcript does not cover it, and no job is running.
 pub async fn should_start_after_save(pool: &SqlitePool, meeting_id: &str) -> bool {
-    if is_in_flight(meeting_id) || super::run::processor_if_cloud(pool).await.is_none() {
+    if is_in_flight(meeting_id) || super::run::processor_for_meeting(pool, meeting_id).await.is_none() {
         return false;
     }
     partial::load_coverage(pool, meeting_id).await.map_or(false, |c| c.partial && c.folder.is_some())
@@ -655,7 +655,7 @@ pub async fn start_job(
     language: Option<String>,
 ) -> Result<bool, String> {
     let pool = pool.clone();
-    let processor = super::run::processor_if_cloud(&pool)
+    let processor = super::run::processor_for_meeting(&pool, meeting_id)
         .await
         .ok_or_else(|| "Skjald Cloud is not connected.".to_string())?;
     let coverage = partial::load_coverage(&pool, meeting_id).await?;
@@ -869,7 +869,7 @@ async fn attach_loop(env: &JobEnv, pool: &SqlitePool, meeting_id: &str, job_id: 
     let mut failing_since: Option<std::time::Instant> = None;
     loop {
         if cancel.load(Ordering::SeqCst) {
-            if let Some(p) = super::run::processor_if_cloud(pool).await {
+            if let Some(p) = super::run::processor_for_meeting(pool, meeting_id).await {
                 cancel_cleanup(pool, &p, meeting_id).await;
             } else {
                 pending::clear(pool, meeting_id).await;
@@ -877,7 +877,7 @@ async fn attach_loop(env: &JobEnv, pool: &SqlitePool, meeting_id: &str, job_id: 
             fail_meeting(env, pool, meeting_id, CANCELLED_REASON).await;
             return;
         }
-        let Some(processor) = super::run::processor_if_cloud(pool).await else { return };
+        let Some(processor) = super::run::processor_for_meeting(pool, meeting_id).await else { return };
         match settle_job(env, pool, &processor, meeting_id, &job_id).await {
             Settled::Running(status) => {
                 failing_since = None;
@@ -936,7 +936,7 @@ pub async fn resume_pending(env: &JobEnv, pool: &SqlitePool) -> ResumeReport {
             report.failed += 1;
             continue;
         }
-        let Some(processor) = super::run::processor_if_cloud(&pool).await else {
+        let Some(processor) = super::run::processor_for_meeting(&pool, &row.meeting_id).await else {
             log::info!("Cloud jobs are waiting, but Skjald Cloud is not connected");
             break;
         };
@@ -1045,7 +1045,7 @@ pub async fn cancel_job(env: &JobEnv, pool: &SqlitePool, meeting_id: &str) -> Re
     if pending::get(pool, meeting_id).await.is_none() {
         return Ok(());
     }
-    match super::run::processor_if_cloud(pool).await {
+    match super::run::processor_for_meeting(pool, meeting_id).await {
         Some(processor) => cancel_cleanup(pool, &processor, meeting_id).await,
         None => {
             pending::clear(pool, meeting_id).await;
@@ -1078,7 +1078,7 @@ pub async fn poll_job(pool: &SqlitePool, meeting_id: &str) -> JobProgress {
     let row = pending::get(pool, meeting_id).await;
     let sent = row.as_ref().map_or(false, |j| j.job_id.is_some());
     let (mut transcribed_until, mut status) = (None, None);
-    if let (Some(job_id), Some(processor)) = (row.and_then(|j| j.job_id), super::run::processor_if_cloud(pool).await) {
+    if let (Some(job_id), Some(processor)) = (row.and_then(|j| j.job_id), super::run::processor_for_meeting(pool, meeting_id).await) {
         if let Ok(s) = processor.status(&JobHandle { job_id }).await {
             transcribed_until = Some(s.transcribed_until);
             status = serde_json::to_value(s.status).ok().and_then(|v| v.as_str().map(str::to_string));
@@ -1138,6 +1138,27 @@ mod tests {
         assert_eq!(route_write(false, false, true, 12, true), WriteRoute::CloudRewrite, "a transcript is never re-uploaded: its text is rewritten");
         assert_eq!(route_write(false, false, false, 12, true), WriteRoute::Local, "no cloud connection: the model on this device");
         assert_eq!(route_write(false, false, false, 0, true), WriteRoute::Local, "device mode never uploads");
+    }
+
+    #[tokio::test]
+    async fn ask_each_time_writes_in_the_cloud_only_for_a_meeting_answered_yes() {
+        use crate::cloud::processing::{set_meeting_choice, PROCESS_ON_KEY};
+        use crate::settings::kv::set_setting;
+        let pool = crate::test_support::test_pool().await;
+        seed_meeting(&pool, "m1").await;
+        seed_meeting(&pool, "m2").await;
+        set_setting(&pool, PROCESS_ON_KEY, "ask").await.unwrap();
+        set_setting(&pool, crate::cloud::run::URL_KEY, "https://cloud.example.com").await.unwrap();
+        set_setting(&pool, crate::cloud::run::TOKEN_KEY, "t").await.unwrap();
+        assert!(crate::cloud::run::processor_for_meeting(&pool, "m1").await.is_none(), "not asked: the device");
+        set_meeting_choice(&pool, "m1", true).await.unwrap();
+        set_meeting_choice(&pool, "m2", false).await.unwrap();
+        assert!(crate::cloud::run::processor_for_meeting(&pool, "m1").await.is_some(), "yes: the cloud");
+        assert!(crate::cloud::run::processor_for_meeting(&pool, "m2").await.is_none(), "keep on phone: the device");
+        // A transcript is rewritten from its text in the cloud for the meeting that said yes.
+        let cloud = crate::cloud::run::processor_for_meeting(&pool, "m1").await.is_some();
+        assert_eq!(route_write(false, false, cloud, 12, true), WriteRoute::CloudRewrite);
+        assert_eq!(route_write(false, false, false, 12, true), WriteRoute::Local);
     }
 
     #[test]

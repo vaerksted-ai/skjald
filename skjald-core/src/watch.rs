@@ -243,7 +243,7 @@ pub struct WatchContext {
 }
 
 /// Builds the watch's context from the stored settings. `process_on` is "device" or "cloud" as the
-/// host resolved it (the native app has no cloud client, so it passes "device").
+/// host resolved it, or "ask" while write-ups are on Ask each time and Cloud is connected.
 pub async fn build_context(pool: &sqlx::SqlitePool, process_on: &str) -> WatchContext {
     let settings = load_settings(pool).await;
     let consent = crate::settings::consent::load_settings(pool).await;

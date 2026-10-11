@@ -96,6 +96,13 @@ final class RecordingModel: ObservableObject {
 
     // What the screen collects beside the audio.
     @Published private(set) var markers: [Double] = []
+    /// The live line before the one on show (shown smaller and dimmer).
+    @Published private(set) var previousLine = ""
+    private var shownLine = ""
+    /// This is the first recording ever: show the "Tap the wave" coach mark (the core remembers).
+    @Published private(set) var showMarkHint = false
+    /// This is the first take of the day: play the CRT power-on.
+    @Published private(set) var playPowerOn = true
     @Published private(set) var notes: [RecordingNote] = []
     @Published private(set) var interruptedAt: Double?
     @Published private(set) var lowBattery: Double?
@@ -202,6 +209,9 @@ final class RecordingModel: ObservableObject {
         do {
             let core = try await RecordingCore.shared.core()
             self.core = core
+            let intro = core.recordingIntro()
+            showMarkHint = intro.showMarkHint
+            playPowerOn = intro.playPowerOn
             // Live transcription: the engine chosen in Settings. Whisper (the default) is registered here and its model
             // loaded while consent is sorted out; Parakeet and hviske are already loaded and keep the take (the core does
             // not hand it back to Whisper), and loading Whisper's model as well would only cost memory.
@@ -276,6 +286,8 @@ final class RecordingModel: ObservableObject {
 
     private func reset() {
         state = nil
+        previousLine = ""
+        shownLine = ""
         errorMessage = nil
         finished = nil
         markers = []
@@ -366,6 +378,9 @@ final class RecordingModel: ObservableObject {
             clockAt = Date()
         }
         state = next
+        let lines = RecordingFaceRules.advanceLines(previous: previousLine, current: shownLine, incoming: next.latestLine)
+        previousLine = lines.previous
+        shownLine = lines.current
         if phase == .live { held = next.hold.held }
     }
 
@@ -464,6 +479,12 @@ final class RecordingModel: ObservableObject {
     func acknowledgeFinished() { finished = nil }
 
     // MARK: Marks, notes, language
+
+    /// The face has appeared with its first-time cues: the coach mark is done for good and the
+    /// power-on for today. The values for this take were read at its start, so they stay put.
+    func noteIntroShown() {
+        try? core?.noteRecordingIntroShown()
+    }
 
     func mark(at seconds: Double) {
         guard phase == .live, let core else { return }
@@ -565,11 +586,11 @@ final class RecordingModel: ObservableObject {
         held = false
     }
 
-    /// "Rules for Germany. Tap to change.": DK, DE, FR. Who has agreed is asked again for the new rule.
-    func cycleRegion() async {
-        guard let core, let region = consentSettings?.region else { return }
+    /// The region chip: DK, DE, FR. Who has agreed is asked again for the new rule.
+    func setRegion(_ region: String) async {
+        guard let core, region != consentSettings?.region else { return }
         do {
-            consentSettings = try await core.setConsentRegion(region: RecordingConsentRules.nextRegion(region))
+            consentSettings = try await core.setConsentRegion(region: region)
             participants = participants.map { ConsentParticipantState(name: $0.name, agreed: false) }
         } catch {}
     }

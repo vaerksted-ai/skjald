@@ -55,6 +55,15 @@ enum SessionLogic {
         return day
     }
 
+    /// The cyan tag after the date line: "ON DEVICE" / "CLOUD", or nil when the core has no record.
+    static func processedOnTag(_ processedOn: String?) -> String? {
+        switch processedOn {
+        case "device": return "ON DEVICE"
+        case "cloud": return "CLOUD"
+        default: return nil
+        }
+    }
+
     struct Doubt: Equatable {
         let lineId: String
         let t: Double?
@@ -363,5 +372,19 @@ enum SessionLogic {
     /// The Notes tab's heading and empty line are plain strings in the views.
     static func hasContent(_ outcome: SessionOutcome) -> Bool {
         !outcome.summary.isEmpty || !outcome.decisions.isEmpty || !outcome.actions.isEmpty
+    }
+
+    // MARK: To do
+
+    /// "1 of 2", beside the To do heading (drawn uppercase as an eyebrow).
+    static func todoProgress(_ actions: [SessionOutcomeItem]) -> String {
+        "\(actions.filter(\.done).count) of \(actions.count)"
+    }
+
+    /// The keys of the actions an earlier build's per-device ticks (indices) point at; an index past
+    /// the end is dropped, a repeated one counts once.
+    static func legacyTickKeys(indices: [Int], actions: [SessionOutcomeItem]) -> [String] {
+        var seen = Set<String>()
+        return indices.compactMap { actions.indices.contains($0) ? actions[$0].id : nil }.filter { seen.insert($0).inserted }
     }
 }

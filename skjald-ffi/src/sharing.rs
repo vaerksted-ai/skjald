@@ -186,10 +186,10 @@ impl SkjaldCore {
         Ok(ShareEmailDraft { subject, body, mailto })
     }
 
-    /// The outcome as plain text for Copy: title, date line, lede, Decided, To do.
-    /// `done` holds the indices of the ticked actions.
-    pub async fn share_copy_text(&self, meeting_id: String, done: Vec<u32>) -> Result<String, SkjaldError> {
-        core_destinations::outcome_copy_text(&self.pool, &meeting_id, &done)
+    /// The outcome as plain text for Copy: title, date line, lede, Decided, To do. Ticked
+    /// actions (stored in the core) are "- [x]".
+    pub async fn share_copy_text(&self, meeting_id: String) -> Result<String, SkjaldError> {
+        core_destinations::outcome_copy_text(&self.pool, &meeting_id)
             .await
             .map_err(SkjaldError::from_display)
     }

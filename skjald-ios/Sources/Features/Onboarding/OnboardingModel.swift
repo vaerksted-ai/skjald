@@ -10,40 +10,30 @@ struct OnboardingToast: Equatable, Identifiable {
     let description: String?
 }
 
-/// Which calendar a sign-in button is for.
-enum OnboardingCalendarProvider {
-    case google, outlook
-
-    var displayName: String { self == .google ? "Google" : "Outlook" }
-}
-
 /// Everything the first-run screens do. One instance lives for the app's lifetime (it belongs to
-/// `OnboardingGate`) because the downloads it starts must carry on after the person taps
-/// "Open Skjald": the language model may still be arriving then, in the background.
+/// `OnboardingGate`) because the downloads it starts must carry on after the person has reached Home.
 ///
-/// It is the native counterpart of `contexts/OnboardingContext.tsx` plus the two step components'
-/// local state.
+/// Three screens: what Skjald is, where the work happens, the microphone. The choice starts the
+/// download in the background (the system's, see `BackgroundModelDownloader`); no screen or button waits
+/// for it. The calendar, reminders and the watch are asked from Home.
 @MainActor
 final class OnboardingModel: ObservableObject {
-    enum Step: Equatable { case welcome, install }
-
     // MARK: Navigation and permissions
-    @Published var step: Step = .welcome
-    @Published var stage: FirstRun.WelcomeStage = .intro
+    @Published var screen: FirstRun.Screen = .intro
+    /// The card the person has tapped on the choose screen; only Continue makes it the `choice`.
+    @Published var selection: FirstRun.Choice?
+    /// The saved first-run choice (nil until Continue). Cloud only downloads nothing.
+    @Published private(set) var choice: FirstRun.Choice?
     @Published private(set) var microphone: FirstRun.MicrophoneStatus = .notDetermined
     @Published private(set) var busy = false
     @Published var toast: OnboardingToast?
+    /// The speech model plus the Writer, in MB, for "Downloads about {size}" (0 until the core answered).
+    @Published private(set) var downloadMb: Double = 0
 
     // MARK: Models
     @Published private(set) var speechProvider: FirstRun.TranscriptProvider?
     @Published private(set) var speechModel = ""
     @Published private(set) var outcomeModel = ""
-    @Published private(set) var recommendedSpeechProvider: FirstRun.TranscriptProvider?
-    @Published private(set) var recommendedSpeechModel = ""
-    @Published private(set) var recommendedOutcomeModel = ""
-    /// The web has a switch for "Write outcomes on this device" on desktops only; a phone always
-    /// takes the recommendation, so this stays false here. Kept because the status file records it.
-    @Published private(set) var outcomeSkipped = false
 
     @Published private(set) var speechDownloaded = false
     @Published private(set) var outcomeDownloaded = false
@@ -62,12 +52,6 @@ final class OnboardingModel: ObservableObject {
     /// Opens (or returns) the core. The shell replaces this with its own handle; the default opens
     /// the same database file the Home list uses.
     var coreProvider: () async throws -> SkjaldCore = { try await OnboardingModel.defaultCore() }
-
-    /// Signs in to Google or Outlook Calendar. The OAuth flow belongs to the settings workstream
-    /// (calendar connections); until the shell wires it, the buttons say so.
-    var connectCalendar: (OnboardingCalendarProvider) async throws -> Void = { _ in
-        throw OnboardingError.message("Calendar sign-in is not available in this build yet.")
-    }
 
     /// Called once onboarding is saved as complete.
     var onFinished: () -> Void = {}
@@ -93,7 +77,7 @@ final class OnboardingModel: ObservableObject {
         }
     }
 
-    // MARK: Derived state (the web's InstallStep body)
+    // MARK: Derived state
 
     var started: Bool { isBackgroundDownloading || startedHere }
 
@@ -104,7 +88,7 @@ final class OnboardingModel: ObservableObject {
     }
 
     var outcomeStatus: FirstRun.PartStatus {
-        if outcomeSkipped { return .skipped }
+        if choice == .cloudOnly { return .skipped }
         if outcomeDownloaded { return .ready }
         if outcomeFailure != nil { return .failed }
         return started ? .downloading : .idle
@@ -115,24 +99,26 @@ final class OnboardingModel: ObservableObject {
         return FirstRun.engineOption(provider: provider, model: speechModel)
     }
 
-    var parts: [FirstRun.InstallPart] {
-        let outcome = outcomeModel.isEmpty ? nil : FirstRun.summaryOption(outcomeModel)
-        return [
-            FirstRun.InstallPart(mb: speechTotalMb > 0 ? speechTotalMb : Double(speechChoice?.sizeMb ?? 0),
-                                 percent: speechPercent, status: speechStatus),
-            FirstRun.InstallPart(mb: outcomeTotalMb > 0 ? outcomeTotalMb : Double(outcome?.sizeMb ?? 0),
-                                 percent: outcomePercent, status: outcomeStatus),
-        ]
+    /// The speech model's part of the download: its size, from the core's record once it is known.
+    var speechPart: FirstRun.InstallPart {
+        FirstRun.InstallPart(mb: speechTotalMb > 0 ? speechTotalMb : Double(speechChoice?.sizeMb ?? 0),
+                             percent: speechPercent, status: speechStatus)
     }
 
-    var phase: FirstRun.InstallPhase {
-        FirstRun.installPhase(started: started, speech: speechStatus, outcome: outcomeStatus)
+    /// What the read-only card on the microphone screen shows. Nothing waits for it.
+    var downloadState: FirstRun.DownloadState {
+        if choice == .cloudOnly { return .notNeeded }
+        if speechDownloaded { return .ready }
+        if speechFailure != nil { return .paused }
+        let part = speechPart
+        return .downloading(percent: FirstRun.overallPercent([part]), doneMb: FirstRun.downloadedMb([part]), totalMb: part.mb)
     }
 
-    var percent: Int { phase == .ready ? 100 : FirstRun.overallPercent(parts) }
-
-    var canStart: Bool {
-        speechChoice != nil && (outcomeSkipped || !outcomeModel.isEmpty)
+    /// "WHISPER LARGE · 66 OF 547 MB · WI-FI".
+    var downloadMeta: String {
+        let part = speechPart
+        let name = speechProvider.map { FirstRun.speechModelLabel(provider: $0, model: speechModel) } ?? "Speech model"
+        return FirstRun.downloadMeta(model: name, doneMb: FirstRun.downloadedMb([part]), totalMb: part.mb)
     }
 
     // MARK: Loading
@@ -169,37 +155,59 @@ final class OnboardingModel: ObservableObject {
 
             let recommendation = recommendedModelsForLanguage(ramMib: Self.deviceRamMib, language: Self.phoneLanguage)
             let recommendedProvider = FirstRun.TranscriptProvider(rawValue: recommendation.transcriptProvider) ?? .localWhisper
-            recommendedSpeechProvider = recommendedProvider
-            recommendedSpeechModel = recommendation.transcriptModel
-            recommendedOutcomeModel = recommendation.summaryModel
 
-            // Resume: an earlier run that was not finished carries its step and choices over.
+            // Resume: an earlier run that was not finished returns to the screen it was on. The choice is
+            // there only if Continue was pressed, so a relaunch on the choose screen shows nothing selected.
             let saved = core.onboardingStatus()
-            if let saved, !saved.completed {
-                step = saved.currentStep > 1 ? .install : .welcome
-                outcomeSkipped = saved.summary == "skipped"
+            let resuming = saved.map { !$0.completed } ?? false
+            if let saved, resuming {
+                screen = FirstRun.screen(savedStep: Int(saved.currentStep))
+                choice = saved.firstRunChoice.flatMap(FirstRun.Choice.init(rawValue:))
             }
-            if let provider = saved.flatMap({ $0.selectedTranscriptProvider }).flatMap(FirstRun.TranscriptProvider.init(rawValue:)),
-               let model = saved?.selectedTranscriptModel, !model.isEmpty, saved?.completed == false {
+            microphone = OnboardingPermissions.microphoneStatus()
+
+            if resuming,
+               let provider = saved?.selectedTranscriptProvider.flatMap(FirstRun.TranscriptProvider.init(rawValue:)),
+               let model = saved?.selectedTranscriptModel, !model.isEmpty {
                 speechProvider = provider
                 speechModel = model
             } else {
                 speechProvider = recommendedProvider
                 speechModel = recommendation.transcriptModel
             }
-            if outcomeSkipped {
-                outcomeModel = ""
-            } else if let model = saved?.selectedSummaryModel, !model.isEmpty, saved?.completed == false {
+            if resuming, let model = saved?.selectedSummaryModel, !model.isEmpty {
                 outcomeModel = model
             } else {
                 outcomeModel = recommendation.summaryModel
             }
 
             await verifyOnDisk(core: core)
+            await measureDownload(core: core)
             loaded = true
+            // A download that was running when the app was left carries on in the system's session.
+            if choice == .phone, resuming { startDownloads() }
         } catch {
             loadError = Self.describe(error)
         }
+    }
+
+    /// "Downloads about {size}": the recommended speech model plus the Writer, from the core's records.
+    private func measureDownload(core: SkjaldCore) async {
+        var total = 0.0
+        if let provider = speechProvider,
+           let record = (try? core.speechModels(provider: provider.rawValue))?.first(where: { $0.name == speechModel }) {
+            speechTotalMb = max(speechTotalMb, Double(record.sizeMb))
+            total += Double(record.sizeMb)
+        } else {
+            total += Double(speechChoice?.sizeMb ?? 0)
+        }
+        if let record = (try? await core.builtinModels())?.first(where: { $0.name == outcomeModel }) {
+            outcomeTotalMb = max(outcomeTotalMb, Double(record.sizeMb))
+            total += Double(record.sizeMb)
+        } else {
+            total += Double(FirstRun.summaryOption(outcomeModel).sizeMb)
+        }
+        downloadMb = total
     }
 
     /// The models are checked on disk, not trusted from the saved file; a download that was still
@@ -316,97 +324,65 @@ final class OnboardingModel: ObservableObject {
         if speechDownloaded || outcomeDownloaded { scheduleSave() }
     }
 
-    // MARK: Step 1: what Skjald is, microphone, calendar, reminders
+    // MARK: Screens
 
-    func goToMicrophone() { stage = .microphone }
-
-    /// "Not now" on the first two screens, or "Continue without recording": straight to the
-    /// download, without recording.
-    func skipToInstall() {
-        goToInstall()
+    /// "Get started".
+    func getStarted() {
+        screen = .choose
+        saveProgressNow()
     }
 
-    private func goToInstall() {
-        step = .install
-        scheduleSave()
+    /// Continue on the choose screen. Only now is the choice written (a relaunch before this shows the
+    /// screen again with nothing selected). On this phone starts the background download; Cloud only
+    /// downloads nothing and the plan sheet opens later, at the first Done.
+    func confirmChoice() {
+        guard let picked = selection, FirstRun.canContinue(picked), let core else { return }
+        do {
+            try core.onboardingSetFirstRunChoice(choice: picked.rawValue)
+        } catch {
+            showToast("Could not save your choice", "Please try again.")
+            return
+        }
+        choice = picked
+        // TODO(cloud): map `.cloudOnly` to the write-ups mode ("Cloud only") when the cloud workstream adds it, so a
+        // first Done opens the plan sheet and recordings wait on the device until there is a plan.
+        screen = .microphone
+        saveProgressNow()
+        if FirstRun.downloadsModels(picked) { startDownloads() }
     }
 
-    /// "Allow microphone" / "Check again": asks the system. Also what runs when the person comes
-    /// back from Settings after a refusal.
+    /// "Allow microphone" / "Check again": asks the system. Both answers go on to Home (its microphone
+    /// card asks again on Record); only "Check again" on the denied view, with iOS still saying no, stays.
     func allowMicrophone() async {
         guard !asking else { return }
         asking = true
         busy = true
         defer { asking = false; busy = false }
+        let before = microphone
         let granted = await OnboardingPermissions.requestMicrophone()
         microphone = FirstRun.microphoneAnswer(granted)
-        if microphone == .authorized { stage = .calendar }
+        if !FirstRun.staysOnDeniedView(before: before, after: microphone) { await finish() }
     }
 
     /// Back from System Settings: look again, but only after a real refusal (before Skjald has
     /// asked, a look would raise the system prompt out of nowhere).
     func recheckMicrophoneAfterSettings() async {
-        guard microphone == .denied else { return }
+        guard microphone == .denied, screen == .microphone else { return }
         await allowMicrophone()
     }
 
-    func connectAppleCalendar() async {
-        busy = true
-        defer { busy = false }
-        let state = await OnboardingPermissions.requestCalendar()
-        if state == .authorized {
-            stage = .notifications
-        } else {
-            showToast("Skjald cannot read your calendars",
-                      OnboardingPermissions.calendarProblem(state, device: device) ?? "Access was not given.")
-        }
-    }
+    /// "Later" and "Continue without recording".
+    func later() { Task { await finish() } }
 
-    func connect(_ provider: OnboardingCalendarProvider) async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await connectCalendar(provider)
-            stage = .notifications
-        } catch {
-            showToast("Could not connect \(provider.displayName) Calendar", Self.describe(error))
-        }
-    }
+    // MARK: Models
 
-    func skipCalendar() { stage = .notifications }
-
-    /// Explain first, then let the system ask.
-    func turnOnReminders() async {
-        busy = true
-        _ = await OnboardingPermissions.requestNotifications()
-        busy = false
-        afterReminders()
-    }
-
-    func skipReminders() { afterReminders() }
-
-    /// The watch screen while an Apple Watch is paired, else on to the model download.
-    private func afterReminders() {
-        if let next = FirstRun.stageAfterReminders(watchPaired: WatchState.shared.status.visible) {
-            stage = next
-        } else {
-            goToInstall()
-        }
-    }
-
-    /// Either button on the watch screen: Skjald is installed on the watch by the Watch app, so both go on.
-    func finishWatch() { goToInstall() }
-
-    // MARK: Step 2: models
-
-    /// "Download and continue".
-    func start() {
+    /// Starts the speech model; the Writer follows once it is in place. Both are the system's background
+    /// transfers, so they go on with the phone locked and after Home is reached.
+    func startDownloads() {
         guard speechChoice != nil else { return }
         startedHere = true
         isBackgroundDownloading = true
-        launchSpeechDownload()
-        if !outcomeSkipped { launchOutcomeDownload() }
-        scheduleSave()
+        if speechDownloaded { launchOutcomeDownload() } else { launchSpeechDownload() }
     }
 
     private func launchSpeechDownload(retry: Bool = false) {
@@ -446,11 +422,12 @@ final class OnboardingModel: ObservableObject {
             speechPercent = 100
             speechFailure = nil
             scheduleSave()
+            if choice != .cloudOnly { launchOutcomeDownload() }
         }
     }
 
     private func launchOutcomeDownload() {
-        guard !outcomeDownloaded, outcomeTask == nil, !outcomeModel.isEmpty, let core else { return }
+        guard !outcomeDownloaded, outcomeTask == nil, !outcomeModel.isEmpty, choice != .cloudOnly, let core else { return }
         let model = outcomeModel
         outcomeFailure = nil
         outcomeTask = Task { [weak self] in
@@ -478,29 +455,27 @@ final class OnboardingModel: ObservableObject {
         }
     }
 
-    /// "Try again" on a failed speech model.
-    func retrySpeech() {
+    /// Home's "Retry" on a paused download: loads the model if only Home is up, then tries the stopped part again.
+    func retryDownload() async {
+        await load()
         startedHere = true
         isBackgroundDownloading = true
-        launchSpeechDownload(retry: true)
+        if speechDownloaded {
+            launchOutcomeDownload()
+        } else {
+            launchSpeechDownload(retry: speechFailure != nil)
+        }
     }
 
-    /// "Try again" on the Writer row.
-    func retryOutcome() {
-        launchOutcomeDownload()
-    }
-
-    /// "Open Skjald": saves the choices and finishes. The downloads carry on in the core.
-    func open() async {
+    /// Reaches Home: saves the choices and finishes. The downloads carry on in the system's session.
+    func finish() async {
         guard let core, !opening else { return }
         opening = true
         completing = true
         saveTask?.cancel()
         do {
-            let summary: String? = outcomeSkipped || outcomeModel.isEmpty ? nil : outcomeModel
-            // An outcome model that is not in yet is requested now, so it keeps downloading after
-            // the screen is gone.
-            if summary != nil, !outcomeDownloaded { launchOutcomeDownload() }
+            let summary: String? = choice == .cloudOnly || outcomeModel.isEmpty ? nil : outcomeModel
+            if summary != nil, !outcomeDownloaded, speechDownloaded { launchOutcomeDownload() }
             // A Danish phone: meetings start as Danish (Settings > Language can change it).
             if Self.phoneIsDanish, core.spokenLanguage() == "auto" { try? core.setSpokenLanguage(language: "da") }
             try await core.completeOnboarding(
@@ -529,7 +504,7 @@ final class OnboardingModel: ObservableObject {
 
     private var saveTask: Task<Void, Never>?
 
-    /// The web saves the step and the choices a second after they change.
+    /// The model files change often while downloading; a second's delay is enough.
     private func scheduleSave() {
         guard !completing else { return }
         saveTask?.cancel()
@@ -540,17 +515,24 @@ final class OnboardingModel: ObservableObject {
         }
     }
 
+    /// A screen change is saved at once, so killing the app straight after lands on the same screen.
+    private func saveProgressNow() {
+        saveTask?.cancel()
+        saveProgress()
+    }
+
     private func saveProgress() {
         guard !completing, let core else { return }
         let status = OnboardingStatus(
             version: "1.0",
             completed: false,
-            currentStep: step == .welcome ? 1 : 2,
+            currentStep: UInt8(screen.rawValue),
             parakeet: speechDownloaded ? "downloaded" : "not_downloaded",
-            summary: outcomeSkipped ? "skipped" : (outcomeDownloaded ? "downloaded" : "not_downloaded"),
+            summary: choice == .cloudOnly ? "skipped" : (outcomeDownloaded ? "downloaded" : "not_downloaded"),
             selectedSummaryModel: outcomeModel.isEmpty ? nil : outcomeModel,
             selectedTranscriptProvider: speechProvider?.rawValue,
-            selectedTranscriptModel: speechModel.isEmpty ? nil : speechModel
+            selectedTranscriptModel: speechModel.isEmpty ? nil : speechModel,
+            firstRunChoice: choice?.rawValue ?? core.onboardingStatus()?.firstRunChoice
         )
         try? core.saveOnboardingStatus(status: status)
     }
@@ -580,28 +562,21 @@ final class OnboardingModel: ObservableObject {
     #if DEBUG
     /// Screenshot tooling only (see `debugPreview`).
     func debugApply(_ state: String) {
-        outcomeSkipped = false
+        speechDownloaded = false
+        speechFailure = nil
         switch state {
-        case "microphone": step = .welcome; stage = .microphone
-        case "calendar": step = .welcome; stage = .calendar
-        case "notifications": step = .welcome; stage = .notifications
-        case "watch": step = .welcome; stage = .watch
-        case "denied": step = .welcome; stage = .microphone; microphone = .denied
-        case "install": step = .install
-        case "downloading":
-            step = .install; startedHere = true
-            speechPercent = 42; speechTotalMb = 574; outcomePercent = 8; outcomeTotalMb = 1100
-        case "speech-ready":
-            step = .install; startedHere = true; speechDownloaded = true
-            speechPercent = 100; speechTotalMb = 574; outcomePercent = 35; outcomeTotalMb = 1100
-        case "failed":
-            step = .install; startedHere = true
-            speechPercent = 31; speechTotalMb = 574
+        case "choose": screen = .choose; selection = nil
+        case "choose-phone": screen = .choose; selection = .phone
+        case "microphone", "downloading":
+            screen = .microphone; choice = .phone; startedHere = true
+            speechPercent = 12; speechTotalMb = 547
+        case "paused":
+            screen = .microphone; choice = .phone; startedHere = true
+            speechPercent = 31; speechTotalMb = 547
             speechFailure = "No connection. Check your network and try again."
-        case "ready":
-            step = .install; startedHere = true; speechDownloaded = true; outcomeDownloaded = true
-            speechPercent = 100; outcomePercent = 100; speechTotalMb = 574; outcomeTotalMb = 1100
-        default: step = .welcome; stage = .intro
+        case "cloud": screen = .microphone; choice = .cloudOnly
+        case "denied": screen = .microphone; choice = .phone; microphone = .denied
+        default: screen = .intro
         }
     }
     #endif

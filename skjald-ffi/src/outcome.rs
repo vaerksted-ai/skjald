@@ -111,7 +111,7 @@ impl SkjaldCore {
     pub async fn transcribe_rest(&self, meeting_id: String) -> Result<(), SkjaldError> {
         // Skjald Cloud (chosen and connected): the job runs again from the start of the recording
         // (the service has no partial resume); lines the transcript already has are not duplicated.
-        if skjald_core::cloud::run::processor_if_cloud(&self.pool).await.is_some() {
+        if skjald_core::cloud::run::processor_for_meeting(&self.pool, &meeting_id).await.is_some() {
             let coverage = skjald_core::partial::load_coverage(&self.pool, &meeting_id)
                 .await
                 .map_err(|message| SkjaldError::Failed { message })?;

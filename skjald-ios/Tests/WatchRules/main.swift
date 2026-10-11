@@ -64,4 +64,11 @@ check(WatchRules.tally([P(name: "a", agreed: true), P(name: "b", agreed: false)]
 check(!WatchRules.everyoneAgreed([P(name: "a", agreed: true), P(name: "b", agreed: false)]), "one missing")
 check(WatchRules.everyoneAgreed([P(name: "a", agreed: true), P(name: "b", agreed: true)]), "all agreed")
 
+// The note under "Upload from the watch" (Settings > Apple Watch) follows where write-ups happen.
+check(WatchRules.uploadNote(uploadFromWatch: false, processOn: "device") == nil, "switch off: nothing to add")
+check(WatchRules.uploadNote(uploadFromWatch: true, processOn: "cloud") == nil, "Cloud: the switch applies, no note")
+check(WatchRules.uploadNote(uploadFromWatch: true, processOn: "device") == "Recordings go to this phone. Upload from the watch applies when write-ups are in Skjald Cloud.", "Device: says where recordings go")
+check(WatchRules.uploadNote(uploadFromWatch: true, processOn: nil) != nil, "not read yet counts as the phone")
+check(!WatchRules.footer.contains("Process on") && WatchRules.footer.contains("in Skjald Cloud when you choose it"), "footer names Skjald Cloud, not the old setting")
+
 if failures == 0 { print("watch phone rules: all passed") } else { print("\(failures) failed"); exit(1) }

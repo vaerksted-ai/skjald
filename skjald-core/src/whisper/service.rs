@@ -104,8 +104,8 @@ impl WhisperService {
             }
         }
         Err(anyhow!(match named {
-            Some(name) => format!("The speech model \"{name}\" is not on this device. Download it in Settings."),
-            None => "No speech model is on this device. Download one in Settings.".to_string(),
+            Some(name) => format!("The speech model \"{name}\" {}", crate::onboarding::MODEL_NOT_ON_DEVICE),
+            None => crate::onboarding::NO_MODEL_ON_DEVICE.to_string(),
         }))
     }
 

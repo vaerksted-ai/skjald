@@ -95,7 +95,8 @@ final class ShareActions {
                 await ShareFiles.present(files.map { URL(fileURLWithPath: $0) })
                 toast.show(ShareRows.sharedToast)
             case .copy:
-                let text = try await handle.shareCopyText(meetingId: meetingId, done: Self.tickedActions(meetingId))
+                // The ticks come from the core, so Copy says what the Outcome tab shows.
+                let text = try await handle.shareCopyText(meetingId: meetingId)
                 UIPasteboard.general.string = text
                 toast.show(ShareRows.copyToast)
             case .destination:
@@ -120,17 +121,6 @@ final class ShareActions {
 
     private static var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    }
-
-    /// The actions the person ticked on the Outcome tab. The web keeps them per device in
-    /// localStorage (`skjald.actions-done.<id>`, a JSON array of indices); the native session screen
-    /// is expected to use the same UserDefaults key. Copy works without them.
-    private static func tickedActions(_ meetingId: String) -> [UInt32] {
-        guard let raw = UserDefaults.standard.string(forKey: "skjald.actions-done.\(meetingId)"),
-              let data = raw.data(using: .utf8),
-              let indices = try? JSONDecoder().decode([UInt32].self, from: data)
-        else { return [] }
-        return indices
     }
 }
 

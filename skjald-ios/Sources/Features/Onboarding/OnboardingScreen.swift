@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// First launch: say what Skjald is and ask for the microphone, the calendar and reminders, then
-/// fetch the models. Translated from frontend/src/components/onboarding (OnboardingFlow,
-/// OnboardingContainer, steps/WelcomeStep, steps/InstallStep). Owned by the onboarding workstream.
+/// First launch, three screens (design handoff iOS review v2, 2a, 2d, 2b): what Skjald is, where the work
+/// happens (on this phone or in Skjald Cloud, nothing chosen for the person), and the microphone. The model
+/// download runs in the background from the choice on; no button waits for it. Owned by the onboarding workstream.
 ///
 /// Reached through `AppRouter.Sheet.onboarding` (or `.onboardingFullScreen()`); all state lives in
 /// `OnboardingGate.shared.model`.
@@ -18,9 +18,8 @@ struct OnboardingScreen: View {
 }
 
 private struct OnboardingScreenBody: View {
-    /// The watch screen, and the count of steps, depend on whether an Apple Watch is paired.
-    @ObservedObject private var watch = WatchState.shared
     @ObservedObject var model: OnboardingModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let dismiss: () -> Void
 
     var body: some View {
@@ -44,15 +43,6 @@ private struct OnboardingScreenBody: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
 
-                // The progress bar sits on top of the first step's screens.
-                if model.step == .welcome {
-                    OnboardingProgressBar(progress: FirstRun.welcomeProgress(progressStage, watchPaired: watch.status.visible))
-                        .padding(.horizontal, sideInset)
-                        .padding(.top, max(18, safe.top + 8))
-                        .frame(maxWidth: .infinity)
-                        .allowsHitTesting(false)
-                }
-
                 if let toast = model.toast {
                     OnboardingToastView(toast: toast)
                         .padding(.horizontal, 16)
@@ -75,23 +65,17 @@ private struct OnboardingScreenBody: View {
         }
     }
 
-    /// The denied view is a state of the microphone screen, so the bar shows step 2 there.
-    private var progressStage: FirstRun.WelcomeStage {
-        FirstRun.welcomeView(microphone: model.microphone) == .denied ? .microphone : model.stage
-    }
-
     @ViewBuilder
     private func content(wide: Bool) -> some View {
         Group {
-            switch model.step {
-            case .welcome:
-                WelcomeStepView(model: model, wide: wide)
-            case .install:
-                InstallStepView(model: model)
+            switch model.screen {
+            case .intro: IntroView(model: model, wide: wide)
+            case .choose: ChooseView(model: model, wide: wide)
+            case .microphone: MicrophoneStepView(model: model, wide: wide)
             }
         }
         .transition(.opacity)
-        .animation(.easeInOut(duration: 0.25), value: model.step)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.screen)
     }
 }
 
@@ -136,13 +120,164 @@ private struct OnboardingGlow: View {
     }
 }
 
-// MARK: - Step 1
+// MARK: - Shared pieces
 
-/// The first step, in four screens (README v5.1): what Skjald is (Continue), the microphone (Allow
-/// microphone), the calendar, then a reminder before each meeting (Turn on reminders). "Not now" on
-/// the first two goes on to the model download without recording. A refusal shows the plain
-/// explanation instead, with a way on without recording.
-private struct WelcomeStepView: View {
+private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: 22) { content() }
+        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: .infinity)
+}
+
+private func screenTitle(_ text: String, size: CGFloat) -> some View {
+    Text(text)
+        .font(Theme.body(size, weight: .bold))
+        .tracking(size * -0.04)
+        .lineHeight(1.02, size: size)
+        .foregroundStyle(Theme.foreground)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
+}
+
+private func serifLine(_ text: String, size: CGFloat) -> some View {
+    Text(text)
+        .font(Theme.serif(size))
+        .lineHeight(1.5, size: size)
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+}
+
+// MARK: - 2a Welcome
+
+/// Logo, title, body, three points and one button. There is nothing to decline yet, so there is no
+/// "Not now"; the promise is the mono line under the button.
+private struct IntroView: View {
+    @ObservedObject var model: OnboardingModel
+    let wide: Bool
+
+    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
+
+    var body: some View {
+        column {
+            OnboardingLogo(size: 56)
+            screenTitle(copy.title, size: wide ? 52 : 36)
+            serifLine(copy.body, size: wide ? 21 : 19)
+            OnboardingPoints(points: copy.points).padding(.top, 6)
+            Button { model.getStarted() } label: {
+                Text(copy.getStarted).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(OnboardingPrimaryButtonStyle())
+            .padding(.top, 6)
+            Text(copy.promise)
+                .eyebrow()
+                .frame(maxWidth: .infinity, alignment: .center)
+                .multilineTextAlignment(.center)
+        }
+    }
+}
+
+// MARK: - 2d Where should Skjald do the work?
+
+/// Two radio cards with nothing selected. Continue is glass and dim until one is picked, then the sunset
+/// button; it writes the choice (and starts the download for "On this phone").
+private struct ChooseView: View {
+    @ObservedObject var model: OnboardingModel
+    @ObservedObject private var plans = PlanModel.shared
+    let wide: Bool
+
+    var body: some View {
+        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.personal])
+        column {
+            screenTitle(copy.title, size: wide ? 44 : 32)
+            serifLine(copy.lede, size: 17)
+            VStack(spacing: 14) {
+                ForEach(copy.options, id: \.choice) { option in
+                    ChoiceCard(option: option, selected: model.selection == option.choice) {
+                        model.selection = option.choice
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Where Skjald does the work")
+            Text(copy.hint)
+                .font(Theme.body(13)).lineHeight(1.45, size: 13)
+                .foregroundStyle(Theme.dim)
+            let ready = FirstRun.canContinue(model.selection)
+            Button { model.confirmChoice() } label: {
+                Text(copy.continueLabel).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ChooseContinueStyle(ready: ready))
+            .disabled(!ready)
+            .padding(.top, 6)
+        }
+        .task { await plans.refresh() }
+    }
+}
+
+/// One radio card: a 1 pt pink border, pink at 10 % and a pink dot when selected.
+private struct ChoiceCard: View {
+    let option: FirstRun.ChoiceOption
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().strokeBorder(selected ? Theme.pink : Theme.border, lineWidth: 1.5)
+                        if selected { Circle().fill(Theme.pink).padding(4.5) }
+                    }
+                    .frame(width: 20, height: 20)
+                    .accessibilityHidden(true)
+                    Text(option.title)
+                        .font(Theme.body(17, weight: .bold)).foregroundStyle(Theme.foreground)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let tag = option.tag { Text(tag).eyebrow(Theme.cyan) }
+                }
+                Text(option.body)
+                    .font(Theme.body(14)).lineHeight(1.5, size: 14)
+                    .foregroundStyle(Theme.lede)
+                    .padding(.leading, 32)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(18)
+            .frame(minHeight: 44)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(selected ? Theme.pinkFill : Theme.foreground.opacity(0.04)))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Theme.pink : Theme.border, lineWidth: selected ? 1 : Theme.halfHairline))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(option.title)\(option.tag.map { ", \($0)" } ?? "")")
+        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityHint(option.body)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// Continue: glass with dim text until a card is picked, then the sunset pill.
+private struct ChooseContinueStyle: ButtonStyle {
+    let ready: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if ready {
+            OnboardingPrimaryButtonStyle().makeBody(configuration: configuration)
+        } else {
+            configuration.label
+                .font(Theme.body(16, weight: .semibold))
+                .foregroundStyle(Theme.dim)
+                .padding(.horizontal, 24)
+                .frame(height: 56)
+                .onboardingGlass()
+        }
+    }
+}
+
+// MARK: - 2b The microphone
+
+/// The only permission. "Allow microphone" and "Later" both go to Home, with the download already running.
+/// A refusal shows the plain explanation instead.
+private struct MicrophoneStepView: View {
     @ObservedObject var model: OnboardingModel
     let wide: Bool
 
@@ -151,146 +286,104 @@ private struct WelcomeStepView: View {
             if FirstRun.welcomeView(microphone: model.microphone) == .denied {
                 DeniedView(model: model)
             } else {
-                screen
+                ask
             }
         }
-        .id(viewKey)
-        .transition(.opacity)
-        .animation(.easeInOut(duration: 0.25), value: viewKey)
         // Coming back from System Settings: look again. Only after a real refusal.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await model.recheckMicrophoneAfterSettings() }
         }
     }
 
-    private var viewKey: String {
-        FirstRun.welcomeView(microphone: model.microphone) == .denied ? "denied" : "stage-\(model.stage.rawValue)"
-    }
-
     private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
 
-    @ViewBuilder
-    private var screen: some View {
-        switch model.stage {
-        case .intro:
-            standard(title: copy.title, body: copy.body, points: copy.points) {
-                Button { model.goToMicrophone() } label: {
-                    Text(copy.next).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OnboardingPrimaryButtonStyle())
-                Button(copy.notNow) { model.skipToInstall() }
-                    .buttonStyle(OnboardingSecondaryButtonStyle())
-            }
-        case .microphone:
-            standard(title: copy.microphone.title, body: copy.microphone.body, points: copy.microphone.points) {
+    private var ask: some View {
+        column {
+            Image(systemName: "mic")
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(Theme.pink)
+                .frame(width: 56, height: 56)
+                .onboardingGlass()
+                .accessibilityHidden(true)
+            screenTitle(copy.microphone.title, size: wide ? 52 : 36)
+            serifLine(copy.microphone.body, size: wide ? 21 : 19)
+            OnboardingDownloadCard(model: model)
+            HStack(spacing: 10) {
                 Button { Task { await model.allowMicrophone() } } label: {
                     Text(copy.allowMicrophone).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(OnboardingPrimaryButtonStyle())
-                .disabled(model.busy)
+                .disabled(model.busy || model.opening)
                 .accessibilityAddTraits(model.busy ? .updatesFrequently : [])
-                Button(copy.notNow) { model.skipToInstall() }
+                Button(copy.later) { model.later() }
                     .buttonStyle(OnboardingSecondaryButtonStyle())
-            }
-        case .calendar:
-            calendar
-        case .notifications:
-            column {
-                OnboardingLogo(size: 56)
-                title(copy.notificationsTitle)
-                bodyText(copy.notificationsBody)
-                HStack(spacing: 10) {
-                    Button { Task { await model.turnOnReminders() } } label: {
-                        Text(copy.turnOnReminders).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OnboardingPrimaryButtonStyle())
-                    .disabled(model.busy)
-                    Button(copy.notNow) { model.skipReminders() }
-                        .buttonStyle(OnboardingSecondaryButtonStyle())
-                }
-                .padding(.top, 6)
-            }
-        case .watch:
-            standard(title: copy.watch.title, body: copy.watch.body, points: copy.watch.points) {
-                Button { model.finishWatch() } label: {
-                    Text(copy.installOnWatch).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OnboardingPrimaryButtonStyle())
-                Button(copy.noWatch) { model.finishWatch() }
-                    .buttonStyle(OnboardingSecondaryButtonStyle())
-            }
-        }
-    }
-
-    /// Logo, title, body, three points, two buttons in a row.
-    private func standard<Buttons: View>(
-        title text: String, body: String, points: [FirstRun.WelcomePoint], @ViewBuilder buttons: () -> Buttons
-    ) -> some View {
-        column {
-            OnboardingLogo(size: 56)
-            title(text)
-            bodyText(body)
-            OnboardingPoints(points: points).padding(.top, 6)
-            HStack(spacing: 10) { buttons() }.padding(.top, 6)
-        }
-    }
-
-    /// The calendar screen: Apple Calendar first (primary), then Google, then Outlook and Not now.
-    private var calendar: some View {
-        column {
-            OnboardingLogo(size: 56)
-            title(copy.calendar.title)
-            bodyText(copy.calendar.body)
-            OnboardingPoints(points: copy.calendar.points).padding(.top, 6)
-            VStack(spacing: 10) {
-                Button { Task { await model.connectAppleCalendar() } } label: {
-                    Text(copy.apple).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OnboardingPrimaryButtonStyle())
-                .disabled(model.busy)
-                Button { Task { await model.connect(.google) } } label: {
-                    Text(copy.google).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OnboardingSecondaryButtonStyle())
-                .disabled(model.busy)
-                HStack(spacing: 10) {
-                    Button { Task { await model.connect(.outlook) } } label: {
-                        Text(copy.outlook).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(OnboardingSecondaryButtonStyle())
-                    .disabled(model.busy)
-                    Button(copy.notNow) { model.skipCalendar() }
-                        .buttonStyle(OnboardingSecondaryButtonStyle())
-                        .disabled(model.busy)
-                }
+                    .disabled(model.opening)
             }
             .padding(.top, 6)
         }
     }
+}
 
-    private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 22) { content() }
-            .frame(maxWidth: 520, alignment: .leading)
-            .frame(maxWidth: .infinity)
+/// The download as the microphone screen shows it: read-only, so nothing can wait for it.
+private struct OnboardingDownloadCard: View {
+    @ObservedObject var model: OnboardingModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            switch model.downloadState {
+            case .notNeeded:
+                Text(FirstRun.downloadNotNeeded)
+                    .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+            case .downloading(let percent, _, _):
+                header(percent: "\(percent)%")
+                bar(percent: percent)
+                meta
+                note(FirstRun.downloadBody)
+            case .paused:
+                header(percent: nil)
+                bar(percent: FirstRun.overallPercent([model.speechPart]))
+                meta
+                Text(FirstRun.downloadPaused).font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.pink)
+                note(FirstRun.downloadBody)
+            case .ready:
+                Text(FirstRun.downloadReady)
+                    .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.surface.opacity(0.66)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline))
+        .accessibilityElement(children: .combine)
     }
 
-    private func title(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.body(wide ? 52 : 36, weight: .bold))
-            .tracking((wide ? 52 : 36) * -0.04)
-            .lineHeight(1.02, size: wide ? 52 : 36)
-            .foregroundStyle(Theme.foreground)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+    private func header(percent: String?) -> some View {
+        HStack {
+            Text(FirstRun.downloadTitle).font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+            Spacer(minLength: 0)
+            if let percent { Text(percent).font(Theme.mono(12)).monospacedDigit().foregroundStyle(Theme.muted) }
+        }
     }
 
-    private func bodyText(_ text: String) -> some View {
-        let size: CGFloat = wide ? 21 : 19
-        return Text(text)
-            .font(Theme.serif(size))
-            .lineHeight(1.5, size: size)
-            .foregroundStyle(Theme.muted)
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private func bar(percent: Int) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.onboardingTrack)
+                Capsule().fill(Theme.foreground).frame(width: geo.size.width * CGFloat(percent) / 100)
+            }
+        }
+        .frame(height: 5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(FirstRun.downloadTitle)
+        .accessibilityValue("\(percent) percent")
+    }
+
+    private var meta: some View {
+        Text(model.downloadMeta).font(Theme.mono(12)).tracking(12 * 0.04).textCase(.uppercase).foregroundStyle(Theme.dim)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Theme.body(13.5)).lineHeight(1.4, size: 13.5).foregroundStyle(Theme.lede)
     }
 }
 
@@ -342,6 +435,8 @@ private struct DeniedView: View {
             .padding(.top, 26)
             .accessibilityElement(children: .combine)
 
+            OnboardingDownloadCard(model: model).padding(.top, 16)
+
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { buttons }
                 VStack(spacing: 10) { buttons }
@@ -354,167 +449,12 @@ private struct DeniedView: View {
 
     @ViewBuilder
     private var buttons: some View {
-        Button(copy.skip) { model.skipToInstall() }
+        Button(copy.skip) { model.later() }
             .buttonStyle(OnboardingSecondaryButtonStyle())
         Button { Task { await model.allowMicrophone() } } label: {
             Text(copy.actionLabel)
         }
         .buttonStyle(OnboardingPrimaryButtonStyle())
         .disabled(model.busy)
-    }
-}
-
-// MARK: - Step 2
-
-/// Step 2 of 2: fetch the speech model and the language model that writes outcomes. The
-/// recommendation (by the device's RAM) is already chosen and a phone takes it as it is. Skjald
-/// opens once the speech model is in place; the language model may still be arriving, and carries
-/// on in the background.
-private struct InstallStepView: View {
-    @ObservedObject var model: OnboardingModel
-
-    var body: some View {
-        let phase = model.phase
-        let parts = model.parts
-        let percent = model.percent
-        let button = FirstRun.installButton(phase, percent: percent)
-        let busy = button.action == .wait || model.opening
-        let failure = model.speechFailure ?? model.outcomeFailure
-
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Step 2 of 2").eyebrow()
-
-            Text(FirstRun.installTitle(phase, model.device))
-                .font(Theme.body(32, weight: .bold))
-                .tracking(32 * -0.035)
-                .lineHeight(1.05, size: 32)
-                .foregroundStyle(Theme.foreground)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 18)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(FirstRun.installBody(phase, model.device, outcome: model.outcomeStatus))
-                .font(Theme.serif(18))
-                .lineHeight(1.5, size: 18)
-                .foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 18)
-
-            // The bar and the two numbers under it.
-            VStack(spacing: 10) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.onboardingTrack)
-                        Capsule()
-                            .fill(phase == .failed ? AnyShapeStyle(Theme.pink) : AnyShapeStyle(Theme.sunset))
-                            .frame(width: geo.size.width * CGFloat(percent) / 100)
-                            .animation(.easeOut(duration: 0.6), value: percent)
-                    }
-                }
-                .frame(height: 3)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Model download")
-                .accessibilityValue("\(percent) percent")
-
-                HStack(spacing: 16) {
-                    Text(FirstRun.installStage(phase)).eyebrow().monospacedDigit()
-                    Spacer(minLength: 0)
-                    Text(FirstRun.installSize(phase, parts)).eyebrow().monospacedDigit()
-                }
-            }
-            .padding(.top, 26)
-
-            VStack(spacing: 0) {
-                PartRow(kind: .speech, part: parts[0], action: nil)
-                PartRow(
-                    kind: .outcome, part: parts[1],
-                    action: model.outcomeStatus == .failed
-                        ? AnyView(Button("Try again") { model.retryOutcome() }.buttonStyle(OnboardingRowButtonStyle()))
-                        : nil
-                )
-            }
-            .padding(.top, 10)
-
-            if let failure {
-                Text(failure)
-                    .font(Theme.body(14))
-                    .lineHeight(1.45, size: 14)
-                    .foregroundStyle(Theme.pink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 16)
-                    .accessibilityAddTraits(.isStaticText)
-            }
-
-            Text(FirstRun.recordMeanwhile)
-                .font(Theme.body(13))
-                .lineHeight(1.5, size: 13)
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 16)
-
-            Button {
-                switch button.action {
-                case .start: model.start()
-                case .retry: model.retrySpeech()
-                case .open: Task { await model.open() }
-                case .wait: break
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    if busy { OnboardingSpinner() }
-                    Text(model.opening ? "Opening\u{2026}" : button.label)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(OnboardingPrimaryButtonStyle())
-            .disabled(busy || (button.action == .start && !model.canStart))
-            .padding(.top, 24)
-        }
-        .frame(maxWidth: 520, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        // The phone going to sleep stops the download (the screen locks, the network is cut), so keep it awake while it runs.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.started }
-        .onChange(of: model.started) { UIApplication.shared.isIdleTimerDisabled = $0 }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
-        .overlay(alignment: .center) {
-            if let error = model.loadError {
-                Text(error).font(Theme.body(13)).foregroundStyle(Theme.pink).padding()
-            }
-        }
-    }
-}
-
-/// One model's row: a dot (cyan once installed, pink while it comes), its name, its state.
-private struct PartRow: View {
-    let kind: FirstRun.PartKind
-    let part: FirstRun.InstallPart
-    let action: AnyView?
-
-    private var ready: Bool { part.status == .ready || part.status == .skipped }
-    private var coming: Bool { part.status == .failed || part.status == .downloading }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Theme.rule).frame(height: 1)
-            HStack(spacing: 12) {
-                Circle()
-                    .fill(ready ? Theme.cyan : (coming ? Theme.pink : Theme.dimmer))
-                    .frame(width: 8, height: 8)
-                    .shadow(color: ready ? Theme.cyan : (coming ? Theme.pink : .clear), radius: 4)
-                    .accessibilityHidden(true)
-                Text(kind.name)
-                    .font(Theme.body(16, weight: .semibold))
-                    .tracking(16 * -0.01)
-                    .foregroundStyle(Theme.foreground)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(FirstRun.partLabel(part))
-                    .eyebrow(part.status == .failed ? Theme.pink : Theme.dim)
-                    .monospacedDigit()
-                if let action { action }
-            }
-            .frame(minHeight: 44)
-            .padding(.vertical, 14)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

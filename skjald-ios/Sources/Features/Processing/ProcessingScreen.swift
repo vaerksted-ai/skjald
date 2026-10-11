@@ -20,8 +20,12 @@ enum SessionTabRequest {
 struct ProcessingScreen: View {
     let sessionId: String
     @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var plans = PlanModel.shared
     @State private var info: ProcessingInfo?
     @State private var failedToLoad = false
+
+    /// The meetings whose first Done already opened the plan sheet, so it opens once per meeting.
+    private static var planSheetShown = Set<String>()
 
     var body: some View {
         ZStack {
@@ -40,6 +44,7 @@ struct ProcessingScreen: View {
             do {
                 let core = try await RecordingCore.shared.core()
                 info = try await core.processingInfo(meetingId: sessionId)
+                await offerPlanToCloudOnly(core)
             } catch {
                 // The session itself is always safe to open.
                 openSession(replacing: true)
@@ -93,6 +98,19 @@ struct ProcessingScreen: View {
         }
     }
 
+    /// Someone who chose Cloud only in onboarding is asked to sign in and subscribe at their first Done (DECISIONS):
+    /// until they do, the take stays on the device. Once per meeting; "Not now" on the sheet is respected.
+    private func offerPlanToCloudOnly(_ core: SkjaldCore) async {
+        guard !Self.planSheetShown.contains(sessionId), router.presentedSheet == nil else { return }
+        let chosen = await core.cloudProcessOn().chosen
+        let status = await core.cloudStatus()
+        let hasPlan = status.tierName != nil || plans.plan.isPaid || status.tokenKind == "static"
+        if PlanLogic.cloudOnlyNeedsPlan(chosen: chosen, signedIn: status.signedIn, hasPlan: hasPlan) {
+            Self.planSheetShown.insert(sessionId)
+            router.presentedSheet = .paywall
+        }
+    }
+
     private func openSession(replacing: Bool) {
         router.path = router.path.filter { $0 != .processing(id: sessionId) } + [.session(id: sessionId)]
     }
@@ -138,6 +156,9 @@ private struct OutcomeProgress: View {
                     )
                 }
             }
+        }
+        .overlay(alignment: .bottom) {
+            if outcome == .writing { CloudOfferCard(meetingId: meetingId, info: info) }
         }
         .task {
             if !OutcomeActions.current.isWired {

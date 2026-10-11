@@ -59,6 +59,13 @@ final class SettingsModel: ObservableObject {
     @Published var privacyValue = ""
     @Published var record: ProcessingRecord?
     @Published var meetingCount: UInt64?
+    // The values of the rows the list gained in the T-16 pass (`SettingsValues`).
+    @Published var modelsValue = ""
+    @Published var writeUpValue = ""
+    @Published var storageValue = ""
+    @Published var remindersValue = ""
+    @Published var speakersValue = ""
+    @Published var diagnosticsValue = ""
 
     /// Read again whenever the list is back in front, so a switch turned on in "Send to" shows in the list.
     func loadSummary() async {
@@ -77,6 +84,27 @@ final class SettingsModel: ObservableObject {
         let appleOn = apple == .authorized && handle.appleCalendarEnabled()
         await CalendarAccounts.shared.reload()
         calendarValue = SettingsCopy.calendarValue((appleOn ? ["Apple"] : []) + CalendarAccounts.shared.connectedShortNames)
+        await loadPhoneValues(handle)
+    }
+
+    /// THIS PHONE (models in use, where write-ups happen, the models' size) and the values of Reminders, Speakers and
+    /// Diagnostics. Each is read on its own, so one that fails leaves the others.
+    private func loadPhoneValues(_ handle: SkjaldCore) async {
+        let processOn = await handle.cloudProcessOn()
+        let saved = await handle.enginesSavedChoice()
+        let chosenWriter = await handle.builtinChosenModel()
+        let writers = (try? await handle.builtinModels()) ?? []
+        let writer = SettingsValues.writerName(displayName: writers.first { $0.name == chosenWriter }?.displayName)
+        let speech = SettingsValues.speechName(provider: saved?.provider, model: saved?.model)
+        modelsValue = SettingsValues.modelsValue(speech: speech, writer: writer, cloudOnly: processOn.chosen == "cloud_only")
+        writeUpValue = SettingsValues.writeUpValue(chosen: processOn.chosen, deviceWord: SettingsCopy.deviceWord)
+        let root = URL(fileURLWithPath: handle.modelsDirectory())
+        let bytes = await Task.detached { ModelsDisk.bytes(in: root) }.value
+        storageValue = SettingsValues.storageValue(bytes: bytes)
+        remindersValue = SettingsValues.remindersValue(handle.notificationPrefs().reminder)
+        let voices = (try? await handle.settingsVoices()) ?? []
+        speakersValue = SettingsValues.speakersValue(named: voices.filter { $0.named && $0.id != "speaker-me" }.count)
+        diagnosticsValue = SettingsValues.diagnosticsValue(entries: Int(diagLineCount()))
     }
 }
 
@@ -182,5 +210,61 @@ enum SettingsNotificationPermission {
     static func denied() async -> Bool {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         return settings.authorizationStatus == .denied
+    }
+}
+
+// MARK: Models on disk
+/// How much room the downloaded models take, for the Settings list and the Models page's storage bar.
+enum ModelsDisk {
+    /// Bytes under `directory`, all files.
+    static func bytes(in directory: URL) -> UInt64 {
+        guard let walker = FileManager.default.enumerator(
+            at: directory, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey]) else { return 0 }
+        var total: UInt64 = 0
+        for case let url as URL in walker {
+            let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey])
+            if values?.isRegularFile == true { total += UInt64(values?.totalFileAllocatedSize ?? 0) }
+        }
+        return total
+    }
+
+    /// The speech models (everything but `summary`) and the Writer (`summary`), in bytes.
+    static func split(modelsDirectory: URL) -> (transcriber: UInt64, writer: UInt64) {
+        let writer = bytes(in: modelsDirectory.appendingPathComponent("summary", isDirectory: true))
+        let all = bytes(in: modelsDirectory)
+        return (all >= writer ? all - writer : 0, writer)
+    }
+
+    /// Free bytes the system would give an app for something important.
+    static func freeBytes(near url: URL) -> UInt64 {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return UInt64(max(0, values?.volumeAvailableCapacityForImportantUsage ?? 0))
+    }
+}
+
+extension SettingsModel {
+    /// "Free · 12 meetings" without the meeting count until it is known (the header's mono line).
+    func planLine(plan: String) -> String {
+        guard let n = meetingCount else { return plan }
+        return "\(plan) \u{00B7} \(n) \(n == 1 ? "meeting" : "meetings")"
+    }
+
+    /// The grey value of a list row, the same on the phone's sheet and the iPad's pane.
+    func value(for key: SettingsPageKey, plan: PlanState, watch: WatchRules.Status) -> String {
+        switch key {
+        case .models: return modelsValue
+        case .processOn: return writeUpValue
+        case .storage: return storageValue
+        case .general: return SettingsCopy.themeValue(themePreference)
+        case .calendar: return calendarValue
+        case .notifications: return remindersValue
+        case .destinations: return destinationsValue
+        case .cloud: return plan.name
+        case .privacy: return privacyValue
+        case .speakers: return speakersValue
+        case .diagnostics: return diagnosticsValue
+        case .appleWatch: return WatchRules.statusValue(watch)
+        default: return ""
+        }
     }
 }

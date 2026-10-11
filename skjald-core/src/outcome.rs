@@ -777,6 +777,12 @@ impl SummaryService {
                             }
                         }
                         info!("Summary saved successfully for meeting_id: {}", meeting_id);
+                        // The Home row and the Session tag say "ON DEVICE" from this.
+                        if let Err(error) =
+                            crate::timeline::record_processed_on(&pool, &meeting_id, crate::timeline::ProcessedOn::Device).await
+                        {
+                            warn!("Could not record where the outcome for {} was written: {}", meeting_id, error);
+                        }
                         // Host work that belongs to a written outcome (markdown export, tag-rule
                         // auto-send, the "outcome ready" notification), then prompt the open
                         // screens; they also poll, this just makes it immediate.
@@ -1031,7 +1037,7 @@ pub async fn write_outcome(
     // Skjald Cloud: a take that was only recorded has no transcript yet; the cloud job writes
     // both. A meeting that has a transcript is written again from its text by the service
     // (`POST /v1/outcomes`), or with the model on this device when Cloud is not connected.
-    let cloud = crate::cloud::run::processor_if_cloud(&pool).await.is_some();
+    let cloud = crate::cloud::run::processor_for_meeting(&pool, &meeting_id).await.is_some();
     let route = {
         use crate::cloud::jobs as cj;
         let in_flight = cj::is_in_flight(&meeting_id);

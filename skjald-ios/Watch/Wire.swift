@@ -31,7 +31,8 @@ enum Wire {
   static let ctxAnnounceLine = "announceLine"
   static let ctxShowReminders = "showReminders"
   static let ctxUploadFromWatch = "uploadFromWatch"
-  /// "device" | "cloud": what really happens to the audio (Rust `effective`).
+  /// "device" | "cloud" | "ask": what really happens to the audio (Rust `effective`), or that the
+  /// phone decides per meeting.
   static let ctxProcessOn = "processOn"
   static let ctxNextTitle = "nextTitle"
   static let ctxNextStartMs = "nextStartMs"

@@ -12,6 +12,8 @@ pub const PREFERENCES_FILE: &str = "app_preferences.json";
 
 pub const THEME_KEY: &str = "theme";
 pub const REMEMBER_VOICES_KEY: &str = "remember_voices";
+/// Whether model downloads wait for Wi-Fi (the Models page's switch; the native downloader reads it).
+pub const MODELS_WIFI_ONLY_KEY: &str = "models_wifi_only";
 pub const APPLE_CALENDAR_ENABLED_KEY: &str = "apple_calendar_enabled";
 /// The person's explicit calendar choices, `{ [calendarIdentifier]: true | false }`.
 pub const APPLE_CALENDAR_OVERRIDES_KEY: &str = "apple_calendar_overrides";
@@ -80,6 +82,17 @@ pub fn set_remember_voices(dir: &Path, on: bool) -> Result<(), String> {
     set(dir, REMEMBER_VOICES_KEY, Value::Bool(on))
 }
 
+// --- Model downloads -------------------------------------------------------------------------
+
+/// Whether model downloads wait for Wi-Fi. On by default: a model is hundreds of megabytes to gigabytes.
+pub fn models_wifi_only(dir: &Path) -> bool {
+    get(dir, MODELS_WIFI_ONLY_KEY).and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
+pub fn set_models_wifi_only(dir: &Path, on: bool) -> Result<(), String> {
+    set(dir, MODELS_WIFI_ONLY_KEY, Value::Bool(on))
+}
+
 // --- Languages -------------------------------------------------------------------------------
 // The web keeps these in localStorage (`summaryLanguageDefault`, `summaryLanguageRecents`,
 // `primaryLanguage`); a native host has no webview, so they live in the preferences file.
@@ -126,6 +139,40 @@ pub fn set_auto_add_to_dictionary(dir: &Path, on: bool) -> Result<(), String> {
     let mut prefs = get(dir, "preferences").and_then(|v| v.as_object().cloned()).unwrap_or_default();
     prefs.insert("auto_add_to_dictionary".to_string(), Value::Bool(on));
     set(dir, "preferences", Value::Object(prefs))
+}
+
+// --- Recording screen: first-time cues -------------------------------------------------------
+
+/// "Tap the wave to mark a moment" has been shown once; after that the hint stays away.
+pub const RECORDING_MARK_HINT_SHOWN_KEY: &str = "recording_mark_hint_shown";
+/// The day (`YYYY-MM-DD`, local) the recording screen last powered on with its CRT animation.
+pub const RECORDING_POWER_ON_DAY_KEY: &str = "recording_power_on_day";
+
+/// What the recording screen plays when it appears: the one-time coach mark over the wave, and
+/// the CRT power-on, which plays on the first take of a day only (a fourth take in an afternoon
+/// does not need the ceremony). Kept here, not in UserDefaults, so every device applies one rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordingIntro {
+    pub show_mark_hint: bool,
+    pub play_power_on: bool,
+}
+
+/// Today's key for `RECORDING_POWER_ON_DAY_KEY`, in the device's time zone.
+pub fn local_day() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+pub fn recording_intro(dir: &Path, today: &str) -> RecordingIntro {
+    let hint_shown = get(dir, RECORDING_MARK_HINT_SHOWN_KEY).and_then(|v| v.as_bool()).unwrap_or(false);
+    let last_day = get(dir, RECORDING_POWER_ON_DAY_KEY).and_then(|v| v.as_str().map(str::to_string));
+    RecordingIntro { show_mark_hint: !hint_shown, play_power_on: last_day.as_deref() != Some(today) }
+}
+
+/// The recording screen has appeared with its cues: the coach mark is done for good and the
+/// power-on for today.
+pub fn note_recording_intro_shown(dir: &Path, today: &str) -> Result<(), String> {
+    set(dir, RECORDING_MARK_HINT_SHOWN_KEY, Value::Bool(true))?;
+    set(dir, RECORDING_POWER_ON_DAY_KEY, Value::String(today.to_string()))
 }
 
 // --- Apple Calendar --------------------------------------------------------------------------
@@ -192,6 +239,16 @@ mod tests {
     }
 
     #[test]
+    fn model_downloads_wait_for_wifi_unless_told_otherwise() {
+        let d = dir();
+        assert!(models_wifi_only(&d));
+        set_models_wifi_only(&d, false).unwrap();
+        assert!(!models_wifi_only(&d));
+        set_models_wifi_only(&d, true).unwrap();
+        assert!(models_wifi_only(&d));
+    }
+
+    #[test]
     fn a_file_written_by_the_plugin_store_is_read() {
         let d = dir();
         std::fs::write(d.join(PREFERENCES_FILE), r#"{"preferences":{"launch_at_startup":false},"theme":"light"}"#).unwrap();
@@ -200,6 +257,16 @@ mod tests {
         // The other keys survive a write.
         let raw = std::fs::read_to_string(d.join(PREFERENCES_FILE)).unwrap();
         assert!(raw.contains("launch_at_startup"));
+    }
+
+    #[test]
+    fn the_coach_mark_shows_once_and_the_power_on_once_a_day() {
+        let d = dir();
+        assert_eq!(recording_intro(&d, "2026-10-11"), RecordingIntro { show_mark_hint: true, play_power_on: true });
+        note_recording_intro_shown(&d, "2026-10-11").unwrap();
+        assert_eq!(recording_intro(&d, "2026-10-11"), RecordingIntro { show_mark_hint: false, play_power_on: false });
+        assert_eq!(recording_intro(&d, "2026-10-12"), RecordingIntro { show_mark_hint: false, play_power_on: true });
+        assert_eq!(local_day().len(), 10);
     }
 
     #[test]

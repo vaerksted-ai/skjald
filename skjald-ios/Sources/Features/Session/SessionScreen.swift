@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// The iPhone Session (IosSessionScreen.tsx, design handoff v5): over a scroll-edge fade, a glass
-/// back button, the segmented control (Outcome, Transcript, Notes), Send and the overflow menu; the
-/// tab's pane under it; and the Ask bar at the foot.
+/// back button, the segmented control (Outcome, Transcript, Notes) and the overflow menu; the
+/// tab's pane under it; and at the foot Send beside the Ask field.
 ///
-/// Ask and Send are other workstreams' screens: the Ask bar pushes `Route.ask`, Send presents
+/// Ask and Send are other workstreams' screens: the Ask field pushes `Route.ask`, Send presents
 /// `Sheet.share`.
 struct SessionScreen: View {
     @EnvironmentObject private var store: TimelineStore
@@ -198,20 +198,6 @@ struct SessionScreen: View {
 
             SessionGlassTabs(items: SessionTab.allCases, value: model.tab) { model.changeTab($0) }
 
-            Button {
-                model.audio.pause()
-                router.presentedSheet = .share(sessionId: sessionId)
-            } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Theme.cyan)
-                    .frame(width: 44, height: 44)
-                    .sessionGlass(Circle())
-                    .contentShape(Circle())
-            }
-            .sessionPress()
-            .accessibilityLabel("Send")
-
             overflowMenu(session, busy: busy)
         }
         .padding(.horizontal, 12)
@@ -263,8 +249,40 @@ struct SessionScreen: View {
 
     // MARK: Ask
 
-    /// The Ask bar. The question is typed on the Ask screen; tapping the bar opens it.
+    /// The bottom bar: Send (a 54 pt glass circle, moved here from the header so the tabs get the
+    /// width) and the Ask field. The question is typed on the Ask screen; tapping the field opens it.
     private var askBar: some View {
+        HStack(spacing: 8) {
+            sendButton
+            askField
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 40)
+        .padding(.bottom, 14)
+        .background(
+            LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .bottom, endPoint: .top)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    /// Opens the Send sheet (hosted by the share workstream; only the trigger lives here).
+    private var sendButton: some View {
+        Button {
+            model.audio.pause()
+            router.presentedSheet = .share(sessionId: sessionId)
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Theme.cyan)
+                .frame(width: 54, height: 54)
+                .sessionGlass(Circle())
+                .contentShape(Circle())
+        }
+        .sessionPress()
+        .accessibilityLabel("Send")
+    }
+
+    private var askField: some View {
         Button {
             model.audio.pause()
             router.push(.ask(sessionId: sessionId))
@@ -279,7 +297,6 @@ struct SessionScreen: View {
                     .foregroundStyle(SessionStyle.onSunset)
                     .frame(width: 40, height: 40)
                     .background(Theme.sunset, in: Circle())
-                    .opacity(0.4)
             }
             .padding(.leading, 18).padding(.trailing, 8)
             .frame(height: 54)
@@ -288,13 +305,6 @@ struct SessionScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Ask this meeting")
-        .padding(.horizontal, 20)
-        .padding(.top, 40)
-        .padding(.bottom, 14)
-        .background(
-            LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .bottom, endPoint: .top)
-                .ignoresSafeArea(edges: .bottom)
-        )
     }
 }
 

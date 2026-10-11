@@ -12,6 +12,9 @@ enum Palette {
   static let track = Color(red: 0.145, green: 0.137, blue: 0.235)  // #25233C
   static let key = Color(red: 0.090, green: 0.086, blue: 0.165)  // #17162A (secondary button)
   static let ink = Color(red: 0.055, green: 0.051, blue: 0.11)  // #0E0D1C
+  /// Glass fill and its hairline, for the secondary controls (Pause, the Stop pill at rest).
+  static let glass = Color(red: 0.953, green: 0.933, blue: 0.965).opacity(0.10)  // #F3EEF6 at 10%
+  static let hairline = Color(red: 0.953, green: 0.933, blue: 0.965).opacity(0.20)  // #F3EEF6 at 20%
   static let sunset = LinearGradient(colors: [amber, pink, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
   static let sunsetAcross = LinearGradient(colors: [amber, pink, violet], startPoint: .leading, endPoint: .trailing)
 }

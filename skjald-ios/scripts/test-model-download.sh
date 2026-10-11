@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# BackgroundModelDownloader against a local server: whole file, 404, cancel. Needs python3 and the Swift toolchain.
+# The download rules, then BackgroundModelDownloader against a local server: whole file, 404, cancel, no space, waiting for
+# Wi-Fi, stop and continue. Needs python3 and the Swift toolchain.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -10,8 +11,11 @@ PORT=$((20000 + RANDOM % 20000))
 (cd "$WORK/www" && exec python3 -m http.server "$PORT" >/dev/null 2>&1) &
 SERVER=$!
 sleep 1
-swiftc -swift-version 5 "$HERE/Tests/BackgroundModelDownload/stubs.swift" "$HERE/Sources/Features/ModelDownload/BackgroundModelDownloader.swift" \
+swiftc -swift-version 5 "$HERE/Sources/Features/ModelDownload/ModelDownloadRules.swift" \
+  "$HERE/Tests/ModelDownloadRules/main.swift" -o "$WORK/build/rules"
+"$WORK/build/rules"
+swiftc -swift-version 5 "$HERE/Sources/Features/ModelDownload/ModelDownloadRules.swift" "$HERE/Tests/BackgroundModelDownload/stubs.swift" "$HERE/Sources/Features/ModelDownload/BackgroundModelDownloader.swift" \
   "$HERE/Tests/BackgroundModelDownload/main.swift" -o "$WORK/build/test"
-for mode in ok 404 cancel; do
+for mode in ok 404 cancel nospace wifi resume; do
   perl -e 'alarm 60; exec @ARGV' "$WORK/build/test" "$PORT" "$WORK/out" "$mode"
 done

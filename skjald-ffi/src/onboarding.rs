@@ -36,6 +36,10 @@ pub struct OnboardingStatus {
     pub selected_summary_model: Option<String>,
     pub selected_transcript_provider: Option<String>,
     pub selected_transcript_model: Option<String>,
+    /// "phone" or "cloud_only": the first-run "Where should Skjald do the work?" choice. Nothing
+    /// until Continue was pressed there (`onboarding_set_first_run_choice`).
+    #[uniffi(default = None)]
+    pub first_run_choice: Option<String>,
 }
 
 impl From<ob::OnboardingStatus> for OnboardingStatus {
@@ -49,6 +53,7 @@ impl From<ob::OnboardingStatus> for OnboardingStatus {
             selected_summary_model: s.model_status.selected_summary_model,
             selected_transcript_provider: s.model_status.selected_transcript_provider,
             selected_transcript_model: s.model_status.selected_transcript_model,
+            first_run_choice: s.first_run_choice,
         }
     }
 }
@@ -66,6 +71,7 @@ impl From<OnboardingStatus> for ob::OnboardingStatus {
                 selected_transcript_provider: s.selected_transcript_provider,
                 selected_transcript_model: s.selected_transcript_model,
             },
+            first_run_choice: s.first_run_choice,
             last_updated: String::new(), // stamped by the core on save
         }
     }
@@ -103,6 +109,18 @@ pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelR
         transcript_provider: provider.to_string(),
         transcript_model: model.to_string(),
         summary_model: ob::builtin_ai::recommend_ios_summary_model(ram_mib).to_string(),
+    }
+}
+
+/// The least RAM (MiB, as the device reports it) a model is offered on, or nothing for one that runs on any
+/// supported device. `provider` is "builtin-ai", "localWhisper" or "parakeet". The numbers are the tiers the
+/// recommendation uses (`ios_min_ram_mib`, `ios_min_ram_mib_for_transcript`), not measured limits.
+#[uniffi::export]
+pub fn model_min_ram_mib(provider: String, name: String) -> Option<u64> {
+    match provider.as_str() {
+        "builtin-ai" => ob::builtin_ai::ios_min_ram_mib(&name),
+        "localWhisper" => ob::config::ios_min_ram_mib_for_transcript(&name),
+        _ => None,
     }
 }
 
@@ -184,6 +202,21 @@ impl SkjaldCore {
     pub fn reset_onboarding(&self) -> Result<(), SkjaldError> {
         use skjald_core::host::Host;
         ob::reset_status(&self.host.app_data_dir()).map_err(SkjaldError::from_display)
+    }
+
+    /// Records the first-run choice, `"phone"` or `"cloud_only"`, written when Continue is pressed on
+    /// the "Where should Skjald do the work?" screen (and nowhere earlier, so a relaunch on that screen
+    /// shows it again with nothing selected). Read back as `OnboardingStatus.first_run_choice`.
+    pub fn onboarding_set_first_run_choice(&self, choice: String) -> Result<(), SkjaldError> {
+        use skjald_core::host::Host;
+        ob::set_first_run_choice(&self.host.app_data_dir(), &choice).map_err(SkjaldError::from_display)
+    }
+
+    /// The sessions recorded before a speech model was on the device, oldest first: their
+    /// transcript failed for want of a model and their audio is still here. Once the model has
+    /// arrived, `transcribe_rest` then `write_outcome` finishes each of them.
+    pub async fn onboarding_sessions_waiting_for_model(&self) -> Result<Vec<String>, SkjaldError> {
+        ob::sessions_waiting_for_model(&self.pool).await.map_err(SkjaldError::from_display)
     }
 
     /// Saves the model choices and marks onboarding complete. `summary_model` of `None` means the

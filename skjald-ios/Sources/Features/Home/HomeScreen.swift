@@ -20,6 +20,7 @@ struct HomeScreen: View {
         .background(deskShortcuts)
         .environmentObject(model)
         .task {
+            model.coreProvider = { try await store.coreHandle() }
             model.start { query, filters in try await store.searchMoments(query, filters: filters) }
             #if DEBUG
             try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -131,7 +132,7 @@ struct HomeScreen: View {
         } else {
             VStack(spacing: 0) {
                 if let download = model.download {
-                    DownloadCard(percent: download.percent, onOpen: openModels).padding(.top, 16)
+                    DownloadCard(download: download, onOpen: openModels).padding(.top, 16)
                 }
                 HomeList(items: model.items(for: store.sessions), onOpen: openSession, onRecordEvent: recordEvent)
             }

@@ -1,6 +1,7 @@
 //! Everything the Session screen shows (design handoff section 7).
 
 use super::outcome::{load_outcome, split_owner, split_timestamp};
+use super::ticks::{item_key, load_ticks};
 use crate::database::repositories::meeting::MeetingsRepository;
 use crate::database::repositories::recording_extras::{CalendarEventLink, RecordingExtras, RecordingExtrasRepository};
 use crate::database::repositories::speaker::SpeakersRepository;
@@ -16,10 +17,15 @@ use std::collections::HashMap;
 /// An outcome item with the moment it refers to, when the model gave one.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct OutcomeItem {
+    /// A stable key derived from `text` (`ticks::item_key`): the same item in a rewritten
+    /// outcome has the same id, so a tick follows it; an item whose text changed is new.
+    pub id: String,
     pub t: Option<f64>,
     pub text: String,
     /// Who the task is for, when the write-up named one (actions only).
     pub owner: Option<String>,
+    /// Ticked off (actions only; always false on a decision).
+    pub done: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -81,6 +87,9 @@ pub struct SessionView {
     pub duration: Option<f64>,
     pub languages: Vec<String>,
     pub tag: Option<String>,
+    /// Where the outcome was written: "device" | "cloud", or None when unknown (older meetings,
+    /// no outcome yet). The header's ON DEVICE / CLOUD tag; nothing is shown for None.
+    pub processed_on: Option<String>,
     /// The destination the tag sends to on its own, if any.
     pub rule_destination: Option<String>,
     /// What "Send to <destination>" targets: the tag's rule, else the first destination.
@@ -119,19 +128,25 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         .map_err(|e| format!("Failed to load the outcome: {}", e))?;
     let status = process.as_ref().map(|p| p.status.to_lowercase()).unwrap_or_else(|| "none".into());
     let content = load_outcome(pool, meeting_id).await?.unwrap_or_default();
+    let ticks = load_ticks(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load the to-do ticks: {}", e))?;
     let items = |list: Vec<String>| {
         list.into_iter()
             .map(|item| {
                 let (t, text) = split_timestamp(&item);
-                OutcomeItem { t, text, owner: None }
+                OutcomeItem { id: item_key(&text), t, text, owner: None, done: false }
             })
             .collect::<Vec<_>>()
     };
+    // An action's key is the task's text alone (owner split off), as `ticks::action_key` does.
     let with_owners = |list: Vec<OutcomeItem>| {
         list.into_iter()
             .map(|item| {
                 let (text, owner) = split_owner(&item.text);
-                OutcomeItem { t: item.t, text, owner }
+                let id = item_key(&text);
+                let done = ticks.contains(&id);
+                OutcomeItem { id, t: item.t, text, owner, done }
             })
             .collect::<Vec<_>>()
     };
@@ -226,6 +241,7 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         duration: timeline.duration,
         languages: timeline.languages,
         tag: timeline.tag,
+        processed_on: timeline.processed_on,
         rule_destination: rule.map(|w| w.name.clone().unwrap_or_else(|| w.url.clone())),
         send_target: target,
         outcome,

@@ -70,9 +70,31 @@ pub fn recommend_ios_transcript_engine_for(ram_mib: u64, language: &str) -> (&'s
     }
 }
 
+/// The least RAM (MiB, as the device reports it) a speech model is offered on, or `None` for one that
+/// runs on any supported device. Derived from the recommendation above, not measured: the large turbo
+/// model is recommended from 3 GiB on a Danish phone, so that is its floor; the small one has none.
+pub fn ios_min_ram_mib_for_transcript(name: &str) -> Option<u64> {
+    match name {
+        "large-v3-turbo-q5_0" => Some(3 * 1024),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_minimums_never_exclude_what_is_recommended() {
+        for ram in [3800u64, 5700, 7800] {
+            for language in ["en-US", "da-DK"] {
+                let (_, model) = recommend_ios_transcript_engine_for(ram, language);
+                assert!(ios_min_ram_mib_for_transcript(model).map_or(true, |min| ram >= min), "{model} at {ram}");
+            }
+        }
+        assert_eq!(ios_min_ram_mib_for_transcript("small-q5_1"), None);
+        assert_eq!(ios_min_ram_mib_for_transcript("large-v3-turbo-q5_0"), Some(3 * 1024));
+    }
 
     #[test]
     fn recommends_whisper_when_gpu_accelerated() {

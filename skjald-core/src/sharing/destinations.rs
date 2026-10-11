@@ -59,9 +59,9 @@ pub fn outcome_when(started_at: &str, duration: Option<f64>) -> String {
     }
 }
 
-/// The outcome as plain text, for Copy: title, date line, lede, Decided, To do. `done` holds
-/// the indices of the ticked actions (a per-device convenience the screen keeps).
-pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str, done: &[u32]) -> Result<String, String> {
+/// The outcome as plain text, for Copy: title, date line, lede, Decided, To do. A ticked action
+/// (`sessions::ticks`, stored in the core) is "- [x]".
+pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str) -> Result<String, String> {
     let session = crate::timeline::load_timeline_for(pool, Some(meeting_id))
         .await
         .map_err(|e| format!("Failed to load the session: {}", e))?
@@ -69,6 +69,9 @@ pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str, done: &[u32]
         .next()
         .ok_or_else(|| "Session not found".to_string())?;
     let content = outcome::load_outcome(pool, meeting_id).await?.unwrap_or_default();
+    let done = crate::sessions::ticks::load_ticks(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load the to-do ticks: {}", e))?;
 
     let mut parts: Vec<String> = vec![session.title.clone(), outcome_when(&session.started_at, session.duration)];
     if !content.summary.trim().is_empty() {
@@ -85,9 +88,9 @@ pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str, done: &[u32]
     if !content.actions.is_empty() {
         parts.push(String::new());
         parts.push("To do".to_string());
-        for (i, a) in content.actions.iter().enumerate() {
+        for a in &content.actions {
             let (text, owner) = outcome::split_owner(&outcome::split_timestamp(a).1);
-            let tick = if done.contains(&(i as u32)) { 'x' } else { ' ' };
+            let tick = if done.contains(&crate::sessions::ticks::item_key(&text)) { 'x' } else { ' ' };
             let owner = owner.map(|o| format!(" · {}", o)).unwrap_or_default();
             parts.push(format!("- [{}] {}{}", tick, text, owner));
         }
@@ -136,14 +139,17 @@ mod tests {
     async fn copy_text_has_the_outcome_sections_and_ticks() {
         let pool = test_pool().await;
         seed(&pool).await;
-        let text = outcome_copy_text(&pool, "m1", &[1]).await.unwrap();
+        crate::sessions::ticks::set_tick(&pool, "m1", &crate::sessions::ticks::item_key("Ask Bergman for the price band"), true)
+            .await
+            .unwrap();
+        let text = outcome_copy_text(&pool, "m1").await.unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "Roadmap review");
         assert!(lines[1].ends_with("48 min"), "{}", lines[1]);
         assert!(text.contains("\n\nScope for Q3 was cut to two things.\n\nDecided\n- Launch date moves to 12 September.\n\nTo do\n"), "{text}");
         assert!(text.contains("- [ ] Re-cut the QA plan · Mette"), "{text}");
         assert!(text.ends_with("- [x] Ask Bergman for the price band"), "{text}");
-        assert!(outcome_copy_text(&pool, "nope", &[]).await.is_err());
+        assert!(outcome_copy_text(&pool, "nope").await.is_err());
     }
 
     #[tokio::test]

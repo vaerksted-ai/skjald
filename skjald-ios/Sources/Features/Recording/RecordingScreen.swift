@@ -115,8 +115,11 @@ private struct RecordingFace: View {
         .onAppear { powerOn() }
     }
 
+    /// The CRT power-on plays on the first take of the day only (and never with Reduce Motion).
     private func powerOn() {
-        guard !reduceMotion else { poweredOn = true; scanned = true; return }
+        let play = model.playPowerOn
+        model.noteIntroShown()
+        guard !reduceMotion, play else { poweredOn = true; scanned = true; return }
         withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.55)) { poweredOn = true }
         withAnimation(.easeOut(duration: 0.8).delay(0.25)) { scanned = true }
     }
@@ -251,12 +254,8 @@ private struct RecordingFace: View {
         let clock = RecordingClock.format(seconds)
         let line = model.isPaused ? "" : model.latestLine
         return VStack(spacing: 34) {
-            ZStack {
-                Text(RecordingClock.ghost(clock))
-                    .opacity(0.10)
-                Text(clock)
-                    .shadow(color: .white.opacity(0.45), radius: 11)
-            }
+            Text(clock)
+                .shadow(color: .white.opacity(0.45), radius: 11)
             .font(Theme.mono(88))
             .monospacedDigit()
             .tracking(-0.05 * 88)
@@ -272,17 +271,28 @@ private struct RecordingFace: View {
                 onMark: { model.mark(at: seconds) }
             )
 
-            Text(line)
-                .font(Theme.serif(21))
-                // leading-[1.45]: 30.45 pt a line; Source Serif 4's own line is ~28.75 pt.
-                .lineSpacing(21 * 1.45 - 28.75)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320, minHeight: 62, alignment: .top)
-                .id(line)
-                .transition(.opacity)
-                .animation(.easeOut(duration: 0.5), value: line)
+            VStack(spacing: 6) {
+                // The line before, smaller and dimmer, so overlapping talk does not flicker.
+                Text(model.isPaused ? "" : model.previousLine)
+                    .font(Theme.serif(17))
+                    .lineSpacing(17 * 1.4 - 21.5)
+                    .opacity(0.55)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 320, minHeight: 24, alignment: .bottom)
+                    .accessibilityHidden(true)
+                Text(line)
+                    .font(Theme.serif(21))
+                    // leading-[1.45]: 30.45 pt a line; Source Serif 4's own line is ~28.75 pt.
+                    .lineSpacing(21 * 1.45 - 28.75)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320, minHeight: 62, alignment: .top)
+                    .id(line)
+                    .transition(.opacity)
+                    .animation(.easeOut(duration: 0.5), value: line)
+            }
 
-            Text(RecordingFaceRules.markHint(model.markers.count).uppercased())
+            Text((RecordingFaceRules.hintLine(count: model.markers.count, coach: model.showMarkHint) ?? " ").uppercased())
                 .font(Theme.mono(12))
                 .tracking(12 * 0.1)
                 .foregroundStyle(RecordingTokens.onSunset.opacity(0.85))

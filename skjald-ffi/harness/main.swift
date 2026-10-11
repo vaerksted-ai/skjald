@@ -17,7 +17,7 @@ do {
     // Sharing: destinations, copy text, files, email draft.
     print("share destinations: \(try await core.shareListDestinations().count)")
     if let first = sessions.first {
-        let copy = try await core.shareCopyText(meetingId: first.id, done: [])
+        let copy = try await core.shareCopyText(meetingId: first.id)
         print("share copy: \(copy.components(separatedBy: "\n").first ?? "")")
         let files = try await core.shareExportFiles(
             meetingId: first.id, format: "md",
