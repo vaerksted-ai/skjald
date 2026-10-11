@@ -7,16 +7,77 @@ typealias ShareCoreProvider = () async throws -> SkjaldCore
 
 /// What each row does (frontend/src/components/session/useShare.ts `sendRow`). Every path ends in a
 /// toast: the sheet has closed by the time a webhook answers, so this is not tied to any view.
+///
+/// A send to a destination is held back for `ShareRows.undoSeconds` with an Undo on the toast. The held
+/// send lives here, not in the sheet, so closing the sheet does not drop it. It goes out when the time
+/// is up, at once if the app leaves the foreground, and at once if another send is started.
 @MainActor
 final class ShareActions {
     static let shared = ShareActions()
+
+    /// A destination send waiting for its Undo window to pass.
+    private struct Held {
+        let row: SendRow
+        let meetingId: String
+        let core: ShareCoreProvider
+    }
+
+    private var held: Held?
+    private var backgroundObserver: NSObjectProtocol?
+
+    init() {
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.releaseHeld() }
+        }
+    }
 
     /// Everything but the recording travels in a file export (the web's `saveFile`).
     private let includeAll = ShareExportOptions(outcome: true, transcript: true, speakers: true, recording: false)
 
     /// Starts sending `row` and returns at once; the answer arrives as a toast.
     func press(_ row: SendRow, meetingId: String, core: @escaping ShareCoreProvider) {
-        Task { await send(row, meetingId: meetingId, core: core) }
+        if ShareRows.defersSend(row.kind), row.destinationId != nil {
+            hold(Held(row: row, meetingId: meetingId, core: core))
+        } else {
+            Task { await send(row, meetingId: meetingId, core: core) }
+        }
+    }
+
+    /// Shows the Undo toast and sends when it runs out.
+    private func hold(_ send: Held) {
+        // One held send at a time: starting another sends the first now.
+        releaseHeld(announce: false)
+        ShareToastCenter.shared.showUndo(
+            ShareRows.holdingMessage(send.row),
+            onUndo: { [weak self] in
+                self?.held = nil
+                ShareToastCenter.shared.show(ShareRows.undoneToast)
+            },
+            onExpire: { [weak self] replaced in self?.releaseHeld(announce: !replaced) }
+        )
+        // After the toast: it settles an earlier Undo toast on the way, which must not find this send.
+        held = send
+    }
+
+    /// Sends the held send now, if there is one. With `announce` the toast says it is sending; without,
+    /// the toast on screen is left alone (another one has just taken its place).
+    func releaseHeld(announce: Bool = true) {
+        guard let pending = held else { return }
+        held = nil
+        if announce { ShareToastCenter.shared.show(ShareRows.sendingMessage(pending.row), .pending) }
+        // The request may need a moment after the app has left the foreground.
+        let app = UIApplication.shared
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = app.beginBackgroundTask(withName: "skjald.share.send") {
+            app.endBackgroundTask(background)
+            background = .invalid
+        }
+        Task {
+            await send(pending.row, meetingId: pending.meetingId, core: pending.core)
+            if background != .invalid { app.endBackgroundTask(background) }
+        }
     }
 
     func send(_ row: SendRow, meetingId: String, core: ShareCoreProvider) async {

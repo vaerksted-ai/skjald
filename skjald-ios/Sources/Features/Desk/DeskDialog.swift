@@ -114,11 +114,11 @@ private struct DeskSendCard: View {
     let sessionId: String
     let sendTo: String?
     var body: some View {
-        ShareSheetScreen(sessionId: sessionId, sendTo: sendTo, popover: true)
+        ShareSheetScreen(sessionId: sessionId, sendTo: sendTo, card: true)
     }
 }
 
-/// Home's own sheets and Send popover: iPhone only. On iPad `DeskShell` presents them over the pane.
+/// Home's own sheets, Send among them (a bottom sheet): iPhone only. On iPad `DeskShell` presents them over the pane.
 struct HomeSheetHost: ViewModifier {
     @Environment(\.deskLayout) private var deskLayout
     @EnvironmentObject private var router: AppRouter
@@ -128,8 +128,7 @@ struct HomeSheetHost: ViewModifier {
             content
         } else {
             content
-                .sheetsExceptShare($router.presentedSheet)
-                .sharePopoverHost()
+                .sheet(item: $router.presentedSheet) { SheetContent(sheet: $0) }
         }
     }
 }
