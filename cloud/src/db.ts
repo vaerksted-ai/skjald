@@ -6,6 +6,7 @@ import { BILLING_MIGRATIONS } from "./migrations/billing.js";
 import { RUNTIME_MIGRATIONS } from "./migrations/runtime.js";
 import { PUSH_MIGRATIONS } from "./migrations/push.js";
 import { DIARIZE_MIGRATIONS } from "./migrations/diarize.js";
+import { SYNC_MIGRATIONS } from "./migrations/sync.js";
 
 export type Pool = pg.Pool;
 
@@ -100,7 +101,7 @@ CREATE INDEX jobs_install ON jobs (install_id) WHERE install_id IS NOT NULL;`,
 
 /**
  * Every migration in version order. Four agents add steps in parallel, each in its own file with a
- * reserved range (accounts 100-199, billing 200-299, runtime 300-349, push 350-399, diarize 400-499), so no two
+ * reserved range (accounts 100-199, billing 200-299, runtime 300-349, push 350-399, diarize 400-499, sync 500-549), so no two
  * ever collide. Duplicate versions are a startup error.
  */
 export const MIGRATIONS: ReadonlyArray<Migration> = [
@@ -110,6 +111,7 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
   ...RUNTIME_MIGRATIONS,
   ...PUSH_MIGRATIONS,
   ...DIARIZE_MIGRATIONS,
+  ...SYNC_MIGRATIONS,
 ].sort((a, b) => a.version - b.version);
 
 {

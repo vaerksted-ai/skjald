@@ -141,6 +141,8 @@ services:
       OPENROUTER_CONCURRENCY: ${OPENROUTER_CONCURRENCY:-6}
       MIN_CLIENT_VERSIONS: ${MIN_CLIENT_VERSIONS:-}
       REQUIRE_CLIENT_HEADER: ${REQUIRE_CLIENT_HEADER:-0}
+      # Sync (contract-v4-sync.md). OFF: the /v1/sync routes and the new /v1/devices routes are not mounted. Do not set to 1 before the owner decides hosting (EU, TODO(owner)).
+      SYNC_ENABLED: ${SYNC_ENABLED:-0}
       # Coolify sets SOURCE_COMMIT for the deployment it is building; it labels skjald_build_info.
       SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
 
