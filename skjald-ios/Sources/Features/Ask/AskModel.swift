@@ -93,25 +93,10 @@ enum AskCopy {
     static let typeChars = 2
     static let typeInterval: UInt64 = 18_000_000  // ns
 
-    /// The field's placeholder: it changes once there is an answer on screen.
-    static func placeholder(hasAnswer: Bool) -> String {
-        hasAnswer ? "Ask something else" : "Ask this meeting anything"
-    }
-
-    private static let cloudProviders: [String: String] = [
-        "claude": "Claude",
-        "groq": "Groq",
-        "openrouter": "OpenRouter",
-        "openai": "OpenAI",
-        "custom-openai": "your OpenAI-compatible server",
-    ]
-
-    /// What to tell the person when the question goes to a cloud provider: Ask answers with the
-    /// model configured for outcomes, and the question and the lines it reads are sent to it.
-    /// Nil for the on-device models (Built-in AI, Ollama) and when the provider is not known.
-    static func disclosure(provider: String?, device: String) -> String? {
-        guard let provider, let name = cloudProviders[provider] else { return nil }
-        return "\(name) answers this. Your question and the lines it reads leave this \(device)."
+    /// The field's placeholder: it changes once there is an answer on screen, and names the scope.
+    static func placeholder(hasAnswer: Bool, allMeetings: Bool = false) -> String {
+        if hasAnswer { return "Ask something else" }
+        return allMeetings ? "Ask all meetings anything" : "Ask this meeting anything"
     }
 
     /// "phone" / "iPad" (the web's `deviceWordNow`).
@@ -138,6 +123,20 @@ enum AskCopy {
 
     static func typewriterSteps(_ text: String) -> Int {
         (text.count + typeChars - 1) / typeChars
+    }
+}
+
+/// A question handed to the next Ask screen (Home search's "Ask all meetings about ..."), once.
+@MainActor
+final class AskPrefill {
+    static let shared = AskPrefill()
+    private var text: String?
+
+    func set(_ text: String?) { self.text = text }
+    /// The pending question, once; nil after that.
+    func take() -> String? {
+        defer { text = nil }
+        return text
     }
 }
 
@@ -179,8 +178,22 @@ final class AskViewModel: ObservableObject {
         return answer.citations
     }
 
-    var disclosure: String? {
-        AskCopy.disclosure(provider: provider, device: AskCopy.deviceWord)
+    /// Where the question went: the pink cloud warning, or once answered the dim on-device line.
+    var disclosure: AskDisclosure? {
+        AskRules.disclosure(provider: provider, device: AskCopy.deviceWord, answered: status == .answered)
+    }
+
+    /// Suggested questions while the bar is idle and the field empty.
+    var showsSuggestions: Bool {
+        AskRules.showsSuggestions(isIdle: status == .idle, draft: draft)
+    }
+
+    /// Puts a question in the field without asking it (the Search row's "Ask all meetings about ..."):
+    /// with a cloud provider asking sends the lines off the device, so the person sends it. Only into an
+    /// idle bar with an empty field.
+    func prefill(_ text: String) {
+        guard status == .idle, draft.isEmpty else { return }
+        draft = text
     }
 
     func close() {
