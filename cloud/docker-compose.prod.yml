@@ -108,8 +108,8 @@ services:
       DEV_LOGIN_EMAILS: ${DEV_LOGIN_EMAILS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-Skjald <skjald@vaerksted.ai>}
-      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once (the tiers table holds the plan sizes).
-      TRIAL_WORDS: ${TRIAL_WORDS:-10000}
+      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
+      TRIAL_WORDS: ${TRIAL_WORDS:-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
       # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB

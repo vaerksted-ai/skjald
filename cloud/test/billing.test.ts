@@ -188,6 +188,8 @@ describe("words", () => {
     const trial = { ...base, mode: "trial" as const, tier: null };
     expect(decide({ ...trial, usedWords: 100 }, 1)).toMatchObject({ ok: false, code: "no_plan" });
     expect(decide({ ...trial, usedWords: 60 }, 50)).toMatchObject({ ok: false, code: "quota_exceeded" });
+    // TRIAL_WORDS=0: no free allowance, so Cloud is for paid plans only, and the refusal says that.
+    expect(decide({ ...trial, limitWords: 0, usedWords: 0 }, 1)).toMatchObject({ ok: false, code: "no_plan", error: expect.stringContaining("paid plan") });
   });
 });
 
