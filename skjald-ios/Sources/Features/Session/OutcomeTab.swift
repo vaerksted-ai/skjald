@@ -7,10 +7,6 @@ struct OutcomeTab: View {
     @ObservedObject var model: SessionModel
     let session: SessionView
 
-    @State private var done: [Int] = []
-
-    private var doneKey: String { "skjald.actions-done.\(session.id)" }
-
     var body: some View {
         let outcome = session.outcome
         let hasContent = SessionLogic.hasContent(outcome)
@@ -100,8 +96,6 @@ struct OutcomeTab: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .transition(.opacity)
-        .onAppear { loadDone() }
-        .onChange(of: session.id) { _ in loadDone() }
     }
 
     // MARK: Sections
@@ -126,12 +120,18 @@ struct OutcomeTab: View {
 
     private func todo(_ items: [SessionOutcomeItem]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SessionSectionLabel(text: "To do")
-            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                let isDone = done.contains(i)
+            HStack(alignment: .firstTextBaseline) {
+                SessionSectionLabel(text: "To do")
+                Spacer(minLength: 12)
+                // "1 OF 2": the ticks are stored in the core, so every device shows the same count.
+                SessionEyebrow(text: SessionLogic.todoProgress(items), color: Theme.dim)
+                    .accessibilityLabel("\(SessionLogic.todoProgress(items)) done")
+            }
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let isDone = item.done
                 VStack(spacing: 0) {
                     SessionRule()
-                    Button { toggle(i) } label: {
+                    Button { toggle(item) } label: {
                         HStack(alignment: .top, spacing: 12) {
                             ZStack {
                                 Circle()
@@ -172,21 +172,11 @@ struct OutcomeTab: View {
         }
     }
 
-    // MARK: Per-device convenience (localStorage in the web app)
+    // MARK: Ticks (stored in the core, keyed by the item's text; see SessionModel.setTick)
 
-    private func loadDone() {
-        if let data = UserDefaults.standard.data(forKey: doneKey),
-           let list = try? JSONDecoder().decode([Int].self, from: data) {
-            done = list
-        } else {
-            done = []
-        }
-    }
-
-    private func toggle(_ i: Int) {
+    private func toggle(_ item: SessionOutcomeItem) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        done = done.contains(i) ? done.filter { $0 != i } : done + [i]
-        if let data = try? JSONEncoder().encode(done) { UserDefaults.standard.set(data, forKey: doneKey) }
+        Task { await model.setTick(item, done: !item.done) }
     }
 
     /// `consentWordingFor(region).label`: the prototype's names for the three regions, else the
@@ -205,8 +195,8 @@ struct OutcomeTab: View {
 
 // MARK: - Title
 
-/// The meeting's title: tap to rename. Return or leaving the field saves; an empty or unchanged
-/// title keeps the old one.
+/// The meeting's title with a pencil after it: tap to rename. Return or leaving the field saves;
+/// an empty or unchanged title keeps the old one.
 private struct EditableTitle: View {
     let title: String
     let editing: Bool
@@ -239,7 +229,9 @@ private struct EditableTitle: View {
                     .accessibilityLabel("Meeting title")
             } else {
                 Button { onEditingChange(true) } label: {
-                    Text(title).multilineTextAlignment(.leading)
+                    // The pencil trails the last word (inline, so a two-line title keeps it at the end).
+                    (Text(title) + Text(" ") + Text(Image(systemName: "pencil")).font(.system(size: 17, weight: .medium)).foregroundColor(Theme.dim))
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.plain)

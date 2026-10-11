@@ -29,6 +29,8 @@ pub struct Include {
 pub struct Item {
     pub t: Option<f64>,
     pub text: String,
+    /// Ticked off on the session screen (actions only; `sessions::ticks`).
+    pub done: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -129,11 +131,13 @@ pub async fn load_doc(pool: &SqlitePool, meeting_id: &str, include: Include) -> 
         meta.push(tag);
     }
 
-    let items = |list: Vec<String>| {
+    let ticks = crate::sessions::ticks::load_ticks(pool, meeting_id).await.map_err(|e| e.to_string())?;
+    let items = |list: Vec<String>, ticked: bool| {
         list.into_iter()
             .map(|i| {
+                let done = ticked && ticks.contains(&crate::sessions::ticks::action_key(&i));
                 let (t, text) = split_timestamp(&i);
-                Item { t, text }
+                Item { t, text, done }
             })
             .collect::<Vec<_>>()
     };
@@ -141,9 +145,9 @@ pub async fn load_doc(pool: &SqlitePool, meeting_id: &str, include: Include) -> 
         title: meeting.title,
         meta: meta.join(" · "),
         summary: outcome.summary,
-        decisions: items(outcome.decisions),
-        actions: items(outcome.actions),
-        notes: extras.notes.iter().map(|n| Item { t: Some(n.t).filter(|t| *t >= 0.0), text: n.text.clone() }).collect(),
+        decisions: items(outcome.decisions, false),
+        actions: items(outcome.actions, true),
+        notes: extras.notes.iter().map(|n| Item { t: Some(n.t).filter(|t| *t >= 0.0), text: n.text.clone(), done: false }).collect(),
         lines,
         consent: extras.consent.as_ref().map(consent_text),
     })
@@ -181,7 +185,7 @@ pub fn markdown(doc: &Doc, include: Include) -> String {
         if !doc.actions.is_empty() {
             out += "\n## Actions\n\n";
             for a in &doc.actions {
-                out += &format!("- [ ] {}{}\n", stamp(a.t), a.text);
+                out += &format!("- [{}] {}{}\n", if a.done { 'x' } else { ' ' }, stamp(a.t), a.text);
             }
         }
         if !doc.notes.is_empty() {
@@ -728,9 +732,12 @@ mod tests {
             title: "Roadmap review — Q3 scope".into(),
             meta: "Tue 28 July 2026 · 14:02 · 48 min · Roadmap".into(),
             summary: "Scope for Q3 was cut to two things.".into(),
-            decisions: vec![Item { t: Some(1274.0), text: "Launch moves to 12 September.".into() }],
-            actions: vec![Item { t: None, text: "Re-cut the QA plan".into() }],
-            notes: vec![Item { t: Some(252.0), text: "Bergman price".into() }],
+            decisions: vec![Item { t: Some(1274.0), text: "Launch moves to 12 September.".into(), done: false }],
+            actions: vec![
+                Item { t: None, text: "Re-cut the QA plan".into(), done: false },
+                Item { t: None, text: "Ask Bergman for the price band".into(), done: true },
+            ],
+            notes: vec![Item { t: Some(252.0), text: "Bergman price".into(), done: false }],
             lines: vec![Line { t: Some(1241.0), speaker: Some("Mette".into()), text: "Vi skærer (ned).".into(), edited: true }],
             consent: Some("Announced 28 July 2026 14:02 · DK · “Jeg optager …”".into()),
         }
@@ -766,6 +773,7 @@ mod tests {
             "## Summary",
             "1. [21:14] Launch moves",
             "- [ ] Re-cut the QA plan",
+            "- [x] Ask Bergman for the price band",
             "- [04:12] Bergman price",
             "**[20:41] Mette:** Vi skærer (ned). _(edited)_",
             "## Consent",

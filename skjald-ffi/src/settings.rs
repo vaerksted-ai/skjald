@@ -477,8 +477,29 @@ pub struct WipeReport {
     pub voices_deleted: u64,
 }
 
+/// What the recording screen plays when it appears (see `store::RecordingIntro`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RecordingIntro {
+    /// The one-time "Tap the wave to mark a moment" cue has not been shown yet.
+    pub show_mark_hint: bool,
+    /// This is the first take of the day: play the CRT power-on.
+    pub play_power_on: bool,
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
+    /// The recording screen's first-time cues, for today.
+    pub fn recording_intro(&self) -> RecordingIntro {
+        let intro = store::recording_intro(&self.data_dir(), &store::local_day());
+        RecordingIntro { show_mark_hint: intro.show_mark_hint, play_power_on: intro.play_power_on }
+    }
+
+    /// The recording screen has appeared with its cues: the coach mark is done for good and the
+    /// power-on for today.
+    pub fn note_recording_intro_shown(&self) -> Result<(), SkjaldError> {
+        store::note_recording_intro_shown(&self.data_dir(), &store::local_day()).map_err(failed)
+    }
+
     /// Whether Skjald remembers voices (naming a voice keeps a voice print on the device). On by default.
     pub fn remember_voices(&self) -> bool {
         store::remember_voices(&self.data_dir())

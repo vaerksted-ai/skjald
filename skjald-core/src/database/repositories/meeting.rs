@@ -413,7 +413,11 @@ async fn delete_meeting_with_transaction(
         .execute(&mut *transaction)
         .await?;
 
-    // 2. Delete from summary_processes
+    // 2. Delete from summary_processes, and the to-do ticks on its outcome
+    sqlx::query("DELETE FROM outcome_ticks WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut *transaction)
+        .await?;
     sqlx::query("DELETE FROM summary_processes WHERE meeting_id = ?")
         .bind(meeting_id)
         .execute(&mut *transaction)
