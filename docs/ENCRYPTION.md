@@ -121,7 +121,7 @@ What it costs:
 3. Do not implement SQLCipher or per-file encryption now. The gain is real on a Mac without FileVault
    and for plaintext backups, but the cost is permanent data loss on key loss and a migration we
    cannot test on a device. Revisit if (a) a customer or regulator requires app-level encryption, or
-   (b) there is a Cloud/sync design that needs per-meeting keys anyway. If it is built: one data key
+   (b) there is a Cloud/sync design that needs per-meeting keys anyway [sync design pending: `docs/SYNC_DESIGN.md` section 8, `cloud/docs/contract-v4-sync.md`; note that design uses its own end-to-end keys for the synced copy and does not encrypt the local database]. If it is built [sync design pending]: one data key
    generated on first launch, wrapped in the Keychain (`AfterFirstUnlock`, not synced) *and* offered as
    a recovery code; per-meeting audio only; DB migration through a copy with a verified row count before
    the swap; behind a flag, off by default.
