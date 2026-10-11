@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Whether the Skjald Cloud row, page and paywall exist. Off, as in the web app (`ENABLE_SKJALD_CLOUD`): there is
-/// no backend (accounts, metering, sync, cloud model) behind them. Compile-time, so nothing of it ships while off.
+/// Whether the Skjald Cloud row, page and paywall exist (the web app's `ENABLE_SKJALD_CLOUD`). Compile-time, so
+/// nothing of it ships while off.
 enum SettingsFlags {
-    /// ON for internal testing: the Skjald Cloud row opens a page to point the app at a service with a beta key
-    /// and choose Device or Cloud (Features/Cloud/CloudPage.swift). The paywall buys through StoreKit 2
-    /// (Features/Plans); Sign in with Apple is not built, so this is not a release switch.
+    /// On: the Skjald Cloud row opens the page to sign in with Apple (or, in Debug builds, point the app at a
+    /// service with a beta key) and choose Device or Cloud (Features/Cloud/CloudPage.swift). The paywall buys a
+    /// paid plan through StoreKit 2 (Features/Plans); there is no trial.
     static let skjaldCloud = true
     /// The erasure request and the processing record (`ENABLE_PRIVACY_TOOLS`).
     static let privacyTools = true

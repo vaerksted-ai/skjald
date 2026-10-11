@@ -56,7 +56,6 @@ struct StoreEntitlement: Equatable {
     /// ISO 8601.
     var expiresAt: String?
     var willRenew: Bool
-    var isInTrial: Bool = false
     /// StoreKit's signed transaction (JWS), which the service verifies against Apple's roots.
     var signedTransaction: String?
 }

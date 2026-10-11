@@ -166,10 +166,9 @@ struct CloudPage: View {
         guard let status else { return nil }
         if status.signedIn {
             var parts: [String] = []
+            // Cloud is for paid plans only: there is no trial allowance to show.
             if status.usageLimitWords > 0 {
                 parts.append("\(Int(status.usageWords)) of \(Int(status.usageLimitWords)) words used")
-            } else if let left = status.trialWordsLeft, left > 0 {
-                parts.append("\(Int(left)) free words left")
             }
             if status.stale { parts.append("status may be out of date") }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")

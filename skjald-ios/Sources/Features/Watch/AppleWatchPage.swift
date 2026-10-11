@@ -7,13 +7,15 @@ import SwiftUI
 /// - Status: paired / installed / in range, and how many recordings wait (the watch records and
 ///   queues; it never transcribes).
 /// - Meeting reminders: "Show on Apple Watch". The phone still decides whether a reminder exists.
-/// - Upload from the watch: with Process on Cloud, a watch with Wi-Fi or cellular uploads without the
-///   phone. Saved now, takes effect once cloud processing exists (it does not here).
+/// - Upload from the watch: with write-ups in Skjald Cloud, a watch with Wi-Fi or cellular uploads without
+///   the phone. While write-ups are on this phone, a note says the switch waits for that.
 /// - Action button: Apple Watch Ultra. Assigned on the watch, so this row only says what to pick.
 struct AppleWatchPage: View {
     @ObservedObject private var model = SettingsModel.shared
     @ObservedObject private var watch = WatchState.shared
     @State private var settings: WatchSettingsRecord?
+    /// Where write-ups happen (Settings > Skjald Cloud); the note under "Upload from the watch" follows it.
+    @State private var processOn: CloudProcessOn?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -25,23 +27,27 @@ struct AppleWatchPage: View {
                     isOn: binding(\.showReminders, fallback: true), disabled: settings == nil)
                 SwitchRow(
                     title: "Upload from the watch",
-                    description: "With cloud processing on, Wi-Fi or cellular uploads without the phone.",
+                    description: "With write-ups in Skjald Cloud, Wi-Fi or cellular uploads without the phone.",
                     isOn: binding(\.uploadFromWatch, fallback: false), disabled: settings == nil)
                 ValueRow(title: "Action button", description: "Starts recording from any screen.", value: "Skjald")
             }
-            if settings?.uploadFromWatch == true {
-                // The native app has no cloud client: processing is always on this phone.
-                SettingsNote(text: "Process on is Device, so recordings go to this phone. Upload from the watch applies once Process on is Cloud.")
+            if let note = WatchRules.uploadNote(uploadFromWatch: settings?.uploadFromWatch == true, processOn: processOn?.effective) {
+                SettingsNote(text: note)
             }
-            SettingsNote(text: "The watch only records. Transcription and the write-up happen on this phone, or in the cloud when Process on is Cloud. For the Action button, choose Skjald under Action Button in the Watch app on this phone (Apple Watch Ultra).")
+            SettingsNote(text: WatchRules.footer)
         }
         .task {
             watch.status = WatchConnection.shared.status()
-            if let core = try? await model.core() { settings = await core.watchSettings() }
-            // In range and the queue change while the page is open.
+            if let core = try? await model.core() {
+                settings = await core.watchSettings()
+                processOn = await core.cloudProcessOn()
+            }
+            // In range, the queue and the Cloud setting (changed on another page, or on the iPad beside this one)
+            // change while the page is open.
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 watch.status = WatchConnection.shared.status()
+                if let core = try? await model.core() { processOn = await core.cloudProcessOn() }
             }
         }
     }
