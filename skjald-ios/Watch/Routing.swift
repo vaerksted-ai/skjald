@@ -31,4 +31,30 @@ enum Routing {
 
   /// "Sending to iPhone", or "Uploading" in cloud mode.
   static func sendingTitle(processOnCloud: Bool) -> String { processOnCloud ? "Uploading" : "Sending to iPhone" }
+
+  /// The "sent" screen, following where the meeting is written up (handoff T-27). When the phone
+  /// decides per meeting, the watch cannot know yet, so the copy names only the phone.
+  struct DeliveredCopy: Equatable {
+    var title: String
+    var body: String
+  }
+
+  static func deliveredCopy(processOn: ProcessOn) -> DeliveredCopy {
+    switch processOn {
+    case .device: return DeliveredCopy(title: "Sent to iPhone", body: "It is being written up on your phone.")
+    case .cloud: return DeliveredCopy(title: "Sent", body: "Being written up in Skjald Cloud.")
+    case .ask: return DeliveredCopy(title: "Sent to iPhone", body: "Your phone writes it up.")
+    }
+  }
+}
+
+/// Where the phone writes meetings up, from the context value `processOn` (`Wire.ctxProcessOn`):
+/// on the phone, in Skjald Cloud, or decided per meeting on the phone ("ask"). Anything the watch
+/// does not know reads as the phone, so the wrist never claims Cloud when the audio stays there.
+enum ProcessOn: String, Equatable {
+  case device, cloud, ask
+
+  init(context value: String?) {
+    self = value.flatMap(ProcessOn.init(rawValue:)) ?? .device
+  }
 }

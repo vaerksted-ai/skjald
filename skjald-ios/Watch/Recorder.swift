@@ -23,8 +23,8 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   static let chunkSeconds: TimeInterval = 120
   /// Below this much free space recording refuses to start and stops if it is reached.
   static let minimumFreeBytes: Int64 = 100 * 1024 * 1024
-  /// Longest recording; the watch stops itself here.
-  static let maximumSeconds: TimeInterval = 3 * 60 * 60
+  /// Longest recording; the watch stops itself here. Recorded time, not wall time (`RecordingLimit`).
+  static let maximumSeconds: TimeInterval = RecordingLimit.recordedSeconds
 
   @Published private(set) var isRecording = false
   @Published private(set) var elapsed: TimeInterval = 0
@@ -33,6 +33,9 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   /// Something took the microphone and it could not be had back while the app was in the background:
   /// the recording is still open, the person has been told, and it continues when they return.
   @Published private(set) var waitingToResume = false
+  /// The person pressed Pause: the recording is open but nothing is written until Resume (`PauseRules`).
+  /// Never the same as `waitingToResume`, which is the watch waiting for the microphone after a call.
+  @Published private(set) var paused = false
 
   /// The recording in progress, so launch recovery never mistakes it for an interrupted one.
   nonisolated(unsafe) private static var activeID: String?
@@ -108,6 +111,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       startedAt = file.startedAt
       markCount = 0
       elapsed = 0
+      paused = false
     }
     try startChunk()
     // Asked once, after audio is running, so the prompt never delays the first recording: it is what
@@ -115,20 +119,53 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
     await MainActor.run {
       isRecording = true
-      if !singleCAF {
-        chunkTimer = Timer.scheduledTimer(withTimeInterval: Self.chunkSeconds, repeats: true) { [weak self] _ in self?.rotate() }
-      }
+      startChunkTimer()
       tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.update() }
     }
   }
 
-  /// Tap on the waveform: a moment to come back to.
-  func mark() {
-    guard var file = session, isRecording else { return }
+  private func startChunkTimer() {
+    chunkTimer?.invalidate()
+    guard !singleCAF else { return }
+    chunkTimer = Timer.scheduledTimer(withTimeInterval: Self.chunkSeconds, repeats: true) { [weak self] _ in self?.rotate() }
+  }
+
+  /// Tap on the waveform: a moment to come back to. False while paused: there is nothing to mark.
+  @discardableResult
+  func mark() -> Bool {
+    guard var file = session, PauseRules.canMark(isRecording: isRecording, paused: paused) else { return false }
     file.markersSeconds.append(currentElapsed())
     session = file
     markCount = file.markersSeconds.count
     try? persist(file)
+    return true
+  }
+
+  // MARK: Pause and resume (the person's, not an interruption's)
+
+  /// Pause closes the chunk in hand (so it is on disk and on its way to the phone, like an interruption
+  /// does) and gives the microphone up: the orange dot goes, and nothing is written. The recording stays
+  /// open; the timer shows recorded time and stands still. The chunk timer stops too, so the chunk
+  /// after Resume is a full one. With the wrist down the app may be suspended, or killed, while paused:
+  /// a killed app's recording is queued at the next launch (`recoverInterrupted`), saved as it was.
+  func pause() {
+    guard PauseRules.canPause(isRecording: isRecording, paused: paused, waitingToResume: waitingToResume), recorder != nil else { return }
+    chunkTimer?.invalidate(); chunkTimer = nil
+    closeCurrentChunk()
+    paused = true
+    try? AVAudioSession.sharedInstance().setActive(false)
+    update()
+  }
+
+  /// Takes the microphone back and opens the next chunk. False if the system refuses it right now; the
+  /// recording then stays paused and the person can try again or stop.
+  @discardableResult
+  func resume() -> Bool {
+    guard PauseRules.canResume(isRecording: isRecording, paused: paused), recorder == nil else { return false }
+    guard resumeCapture() else { return false }
+    paused = false
+    startChunkTimer()
+    return true
   }
 
   /// Stops and queues. Returns the queued recording.
@@ -143,6 +180,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     publishClosedChunk(currentChunkURL)  // nil when rotate or an interruption already closed it
     currentChunkURL = nil
     isRecording = false
+    paused = false
     try? AVAudioSession.sharedInstance().setActive(false)
     clearWaiting()
     NotificationCenter.default.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
@@ -185,6 +223,16 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     }
   }
 
+  /// Stops the chunk being recorded, counts its length and sends it on. The next `startChunk` (after
+  /// `chunkIndex += 1`) continues the recording; the gap in between is not in the audio.
+  private func closeCurrentChunk() {
+    carried += recorder?.currentTime ?? 0
+    recorder?.stop()
+    recorder = nil
+    publishClosedChunk(currentChunkURL)
+    currentChunkURL = nil
+  }
+
   private static func chunkDirectory(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
   private static func sessionURL(_ id: String) -> URL { chunkDirectory(id).appendingPathComponent("session.json") }
 
@@ -221,22 +269,19 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
       guard let self, self.isRecording else { return }
       switch type {
       case .began:
-        guard self.recorder != nil else { return }
-        self.carried += self.recorder?.currentTime ?? 0
-        self.recorder?.stop()
-        self.recorder = nil
-        self.publishClosedChunk(self.currentChunkURL)
-        self.currentChunkURL = nil
+        guard self.recorder != nil else { return }  // paused, or already closed: nothing to take
+        self.closeCurrentChunk()
         self.interruptionBeganAt = Date()
         // No end heard in the background: say so, instead of recording nothing for an hour.
         self.noticeTimer?.invalidate()
         self.noticeTimer = Timer.scheduledTimer(withTimeInterval: InterruptionPolicy.silenceBeforeNotice, repeats: false) { [weak self] _ in
-          guard let self, self.isRecording, self.recorder == nil, !self.waitingToResume else { return }
+          guard let self, self.isRecording, self.recorder == nil, !self.waitingToResume, !self.paused else { return }
           let since = Date().timeIntervalSince(self.interruptionBeganAt ?? Date())
           if InterruptionPolicy.shouldNotifyForSilence(secondsSinceBegan: since, appIsActive: Self.appIsActive) { self.beginWaiting() }
         }
       case .ended:
-        guard self.recorder == nil else { return }
+        // A deliberate pause is left alone: only Resume takes the microphone back.
+        guard self.recorder == nil, PauseRules.resumesOnInterruptionEnd(paused: self.paused) else { return }
         self.noticeTimer?.invalidate()
         self.noticeTimer = nil
         switch InterruptionPolicy.afterEnd(resumed: self.resumeCapture(), appIsActive: Self.appIsActive) {
@@ -268,7 +313,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   /// The recording stays open, the person is told on the wrist, and it is saved as it is if they do
   /// not come back within `InterruptionPolicy.maximumWait`.
   private func beginWaiting() {
-    guard isRecording, !waitingToResume else { return }
+    guard isRecording, !waitingToResume, !paused else { return }
     waitingToResume = true
     waitingSince = Date()
     postPausedNotice()
@@ -282,9 +327,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     }
   }
 
-  /// The wrist is back (the app came to the front) or the person tapped continue.
+  /// The wrist is back (the app came to the front) or the person tapped continue. Never resumes a
+  /// deliberate pause (`PauseRules.resumesOnActivate`).
   func resumeIfWaiting() {
-    guard isRecording, waitingToResume, recorder == nil else { return }
+    guard isRecording, recorder == nil, PauseRules.resumesOnActivate(paused: paused, waitingToResume: waitingToResume) else { return }
     if resumeCapture() {
       interruptionBeganAt = nil
       clearWaiting()
@@ -312,13 +358,11 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
   }
 
   private func rotate() {
-    guard recorder != nil else { return }  // interrupted: the resume starts the next chunk
-    carried += recorder?.currentTime ?? 0
-    recorder?.stop()
-    publishClosedChunk(currentChunkURL)
-    currentChunkURL = nil
+    guard recorder != nil else { return }  // interrupted or paused: the resume starts the next chunk
+    closeCurrentChunk()
     chunkIndex += 1
-    if carried >= Self.maximumSeconds || Self.freeBytes() < Self.minimumFreeBytes {
+    // `carried` is recorded seconds, so the limit is on what was recorded, not on how long ago it started.
+    if RecordingLimit.reached(recordedSeconds: carried) || Self.freeBytes() < Self.minimumFreeBytes {
       Task { _ = try? await stop() }
       return
     }
