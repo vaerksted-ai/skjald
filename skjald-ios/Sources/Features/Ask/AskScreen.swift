@@ -9,16 +9,19 @@ import SwiftUI
 struct AskScreen: View {
     @EnvironmentObject private var router: AppRouter
     let sessionId: String?
+    /// A question handed over by Home search; in the field, not asked.
+    @State private var prefill: String?
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Theme.background.ignoresSafeArea()
-            AskBar(meetingId: sessionId) { citation in
+            AskBar(meetingId: sessionId, prefill: prefill) { citation in
                 // A citation opens the transcript at that line. `Route` is fixed, so this opens the
                 // cited session; landing on the line itself is the session screen's to add.
                 router.push(.session(id: citation.meetingId))
             }
         }
+        .onAppear { if let handed = AskPrefill.shared.take() { prefill = handed } }
         .navigationTitle(sessionId == nil ? "Ask" : "Ask this meeting")
         .navigationBarTitleDisplayMode(.inline)
     }

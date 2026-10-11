@@ -45,11 +45,15 @@ struct Tests {
             .filter { $0.kind == .destination }.map(\.label)
         check(ordered == ["notion pages", "Team Slack", "CRM webhook", "Zapier"], "known first \(ordered)")
 
-        // "Add a destination" is offered until a Notion or Slack webhook exists.
-        check(ShareRows.offersAddDestination([Dest]()), "offer with none")
-        check(ShareRows.offersAddDestination([crm]), "offer with only custom")
-        check(!ShareRows.offersAddDestination([crm, slack]), "no offer with slack")
-        check(ShareRows.offersAddDestination([Dest(id: "s", name: "Slack", url: "https://s.test", enabled: false)]), "disabled slack does not count")
+        // The add row is always there and says what it adds; it no longer depends on the destinations.
+        check(ShareRows.addDestinationLabel == "Add Notion, Slack or a webhook", "add row label")
+
+        // Only a webhook destination waits for Undo; Mail, PDF, Word and Copy are immediate.
+        check(ShareRows.defersSend(.destination), "destination defers")
+        check(![SendKind.mail, .pdf, .docx, .copy].contains(where: ShareRows.defersSend), "others are immediate")
+        check(rows.filter { ShareRows.defersSend($0.kind) }.map(\.key) == ["destination:1"], "one deferred row")
+        check(ShareRows.holdingMessage(rows[1]) == "Sending to Maskin", "holding message")
+        check(ShareRows.undoneToast == "Not sent", "undone toast")
 
         // Host: port only when it is not the default; unparsable input comes back as it was.
         check(ShareRows.hostOf("https://hooks.pipedrive.com/v1/a/b") == "hooks.pipedrive.com", "host")
@@ -66,6 +70,8 @@ struct Tests {
         check(ShareRows.deliveryMessage(status: "failed", name: "A").ok == false, "failed is a problem")
         check(ShareRows.mailToast == "Opened in Mail" && ShareRows.copyToast == "Copied" && ShareRows.sharedToast == "Shared", "toasts")
         check(ShareRows.toastSeconds == 2.2, "toast duration")
+        check(ShareRows.undoSeconds == 5, "undo window")
+        check(ShareRows.undoSeconds > ShareRows.toastSeconds, "undo outlasts the plain toast")
 
         if failures > 0 {
             print("\(failures) failure(s)")

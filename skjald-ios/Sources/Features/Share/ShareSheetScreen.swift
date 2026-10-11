@@ -9,16 +9,19 @@ extension ShareDestination: DestinationInfo {}
 /// built in: they show up here only as webhook destinations the person named so, and otherwise the
 /// last row leads to where destinations are added.
 ///
-/// Presented by `AppRouter.Sheet.share(sessionId:)`. The web draws this as a 240 pt glass popover at
-/// the top right of the phone; here it is a native sheet sized to its rows (Router presents sheets,
-/// not popovers), with the same rows, copy and type.
+/// Presented by `AppRouter.Sheet.share(sessionId:)`. On iPhone it is a bottom sheet sized to its rows,
+/// within reach of the thumb (the web's top-right popover was the farthest point from it). On iPad it
+/// is the centred 300 pt card (`card: true`, drawn by `DeskRouterSheets`).
+///
+/// A row for a destination does not send at once: the toast offers Undo for five seconds first
+/// (`ShareActions`). Mail, PDF, Word and Copy are immediate.
 struct ShareSheetScreen: View {
     let sessionId: String
     /// Sends straight to this destination once the rows have loaded (the desktop's ⌘↩ "send to default").
     var sendTo: String? = nil
-    /// True when `SharePopoverHost` draws it: a 240 pt glass card at the top right with no scrim, as
-    /// the web's ShareSheet does on iPhone. False keeps the bottom sheet (`SheetContent`).
-    var popover = false
+    /// True when the iPad desk draws it as a centred 300 pt glass card. False is the bottom sheet
+    /// (`SheetContent`).
+    var card = false
 
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var store: TimelineStore
@@ -39,9 +42,8 @@ struct ShareSheetScreen: View {
                 ForEach(rows) { row in
                     SendRowButton(label: row.label, sub: row.sub, subMaxWidth: measured.width * 0.45) { press(row) }
                 }
-                if let destinations, ShareRows.offersAddDestination(destinations) {
-                    SendRowButton(label: "Add a destination", sub: "", subMaxWidth: 0, tint: Theme.cyan) { addDestination() }
-                }
+                // Always offered: it says what can be added, since Notion and Slack are not built in.
+                SendRowButton(label: ShareRows.addDestinationLabel, sub: "", subMaxWidth: 0, tint: Theme.cyan) { addDestination() }
             } else {
                 Text("One moment…")
                     .font(Theme.body(13))
@@ -62,7 +64,7 @@ struct ShareSheetScreen: View {
         .onPreferenceChange(MeasuredKey.self) { measured = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send to")
-        .modifier(ShareSurface(popover: popover, detent: max(measured.height + 20 + 12, 120)))
+        .modifier(ShareSurface(card: card, detent: max(measured.height + 20 + 12, 120)))
         .task { await load() }
     }
 
@@ -91,7 +93,7 @@ struct ShareSheetScreen: View {
         }
     }
 
-    /// Closes the sheet and sends; the toast carries the answer.
+    /// Closes the sheet and sends (a destination after its Undo window); the toast carries the answer.
     private func press(_ row: SendRow) {
         UISelectionFeedbackGenerator().selectionChanged()
         router.presentedSheet = nil
@@ -175,17 +177,15 @@ private struct SendRowStyle: ButtonStyle {
     }
 }
 
-/// The sheet's presentation (grabber, detent, glass) or, as a popover, the card itself.
+/// The sheet's presentation (grabber, detent, glass) or, on iPad, the card itself.
 private struct ShareSurface: ViewModifier {
-    /// iPad draws Send as a centred 300 pt card (ShareSheet.tsx `card`), iPhone as the 240 pt popover.
-    @Environment(\.deskPresentation) private var presentation
-    let popover: Bool
+    let card: Bool
     let detent: CGFloat
 
     func body(content: Content) -> some View {
-        if popover {
+        if card {
             content
-                .frame(width: presentation == .dialog ? 300 : 240) // `w-[240px]`, card `w-[300px]`
+                .frame(width: 300) // ShareSheet.tsx `card`
                 .glassSheet(radius: 22)
                 .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
         } else {
@@ -202,52 +202,5 @@ private struct ShareSurface: ViewModifier {
                     }
                 }
         }
-    }
-}
-
-/// Send on iPhone as the web draws it (ShareSheet.tsx): a glass popover at the top right (top
-/// `max(108, safe top + 52)`, right 16) with no scrim; a tap anywhere else closes it. Mounted once
-/// over the navigation stack in Home; `AppRouter.Sheet.share` drives it.
-struct SharePopoverHost: ViewModifier {
-    @EnvironmentObject private var router: AppRouter
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var sessionId: String? {
-        if case .share(let id) = router.presentedSheet { return id }
-        return nil
-    }
-
-    func body(content: Content) -> some View {
-        content.overlay {
-            GeometryReader { geo in
-                if let id = sessionId {
-                    ZStack(alignment: .topTrailing) {
-                        Color.black.opacity(0.001)
-                            .ignoresSafeArea()
-                            .onTapGesture { router.presentedSheet = nil }
-                        ShareSheetScreen(sessionId: id, popover: true)
-                            .padding(.trailing, 16)
-                            .padding(.top, max(108, geo.safeAreaInsets.top + 52))
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .ignoresSafeArea()
-                    .accessibilityAddTraits(.isModal)
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: sessionId)
-        }
-    }
-}
-
-extension View {
-    func sharePopoverHost() -> some View { modifier(SharePopoverHost()) }
-
-    /// A sheet binding that leaves out Send, which `sharePopoverHost` draws.
-    func sheetsExceptShare(_ item: Binding<AppRouter.Sheet?>) -> some View {
-        sheet(item: Binding(
-            get: { if case .share = item.wrappedValue { return nil } else { return item.wrappedValue } },
-            set: { item.wrappedValue = $0 }
-        )) { SheetContent(sheet: $0) }
     }
 }

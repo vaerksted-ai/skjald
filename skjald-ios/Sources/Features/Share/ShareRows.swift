@@ -33,6 +33,13 @@ struct SendRow: Identifiable, Equatable {
 enum ShareRows {
     /// How long the toast stays (README: 2.2 s).
     static let toastSeconds: Double = 2.2
+    /// How long a send to a destination waits, with an Undo on the toast, before the request goes out.
+    static let undoSeconds: Double = 5
+    /// The toast after Undo: nothing was sent.
+    static let undoneToast = "Not sent"
+    /// The add row's label. Notion and Slack are not integrations of ours; they are webhooks the person
+    /// names, so the row says what it adds.
+    static let addDestinationLabel = "Add Notion, Slack or a webhook"
     /// The toast after Mail: a draft was opened, nothing was sent.
     static let mailToast = "Opened in Mail"
     /// The toast after Copy.
@@ -84,9 +91,15 @@ enum ShareRows {
             ]
     }
 
-    /// True when there is no Notion or Slack webhook, so the sheet offers to add a destination.
-    static func offersAddDestination(_ destinations: [some DestinationInfo]) -> Bool {
-        !destinations.contains { $0.enabled && knownRank($0) < knownDestinations.count }
+    /// Whether a send of this kind waits `undoSeconds` for an Undo first. Only the webhook destinations do:
+    /// they leave the device. Mail, PDF, Word and Copy open something the person then confirms themselves.
+    static func defersSend(_ kind: SendKind) -> Bool {
+        kind == .destination
+    }
+
+    /// The Undo toast while a destination's send is held back.
+    static func holdingMessage(_ row: SendRow) -> String {
+        "Sending to \(row.label)"
     }
 
     /// The line while a destination's first attempt is running.

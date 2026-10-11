@@ -51,7 +51,14 @@ final class HomeModel: ObservableObject {
     // MARK: Search
     /// nil while closed, else the field's text (the phone's inline search).
     @Published var search: String? {
-        didSet { if search != oldValue { scheduleSearch() } }
+        didSet {
+            if search == nil { filters = SearchFilters() }
+            if search != oldValue { scheduleSearch() }
+        }
+    }
+    /// The chips under the field. Closing the search clears them.
+    @Published var filters = SearchFilters() {
+        didSet { if filters != oldValue { scheduleSearch() } }
     }
     @Published private(set) var moments: [Moment] = []
     @Published private(set) var searched = false
@@ -82,7 +89,7 @@ final class HomeModel: ObservableObject {
     private var searchTask: Task<Void, Never>?
     private var clockTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
-    private var searchHandler: ((String) async throws -> [Moment])?
+    private var searchHandler: ((String, SearchFilters) async throws -> [Moment])?
     /// The clock ticks at this rate (the now line and the soon-pill).
     private static let clockSeconds: UInt64 = 30
 
@@ -95,7 +102,7 @@ final class HomeModel: ObservableObject {
 
     private struct UIState: Codable { var unfolded: [String] }
 
-    func start(searchHandler: @escaping (String) async throws -> [Moment]) {
+    func start(searchHandler: @escaping (String, SearchFilters) async throws -> [Moment]) {
         self.searchHandler = searchHandler
         refreshCalendar()
         refreshMicrophone()
@@ -329,15 +336,26 @@ final class HomeModel: ObservableObject {
             searched = false
             return
         }
+        let filters = filters
         searchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.debounceNanos)
             if Task.isCancelled { return }
-            let found = (try? await handler(q)) ?? []
+            let found = (try? await handler(q, filters)) ?? []
             // A slower, older query must not overwrite a newer one's results.
             if Task.isCancelled { return }
             self?.moments = found
             self?.searched = true
         }
+    }
+
+    /// Whether the filter chips admit this session.
+    func admits(_ session: TimelineSession) -> Bool {
+        SearchRules.admits(tag: session.tag, start: Formatting.date(session.startedAt), filters: filters, now: Date())
+    }
+
+    /// The tag chips: the tags the kept sessions carry.
+    func tagChips(for sessions: [TimelineSession]) -> [String] {
+        SearchRules.tags(sessions.map(\.tag))
     }
 
     /// One row per matching line, plus sessions whose title matches although no line does.
@@ -350,7 +368,8 @@ final class HomeModel: ObservableObject {
                              startedAt: Formatting.date(m.startedAt) ?? Date(), hit: m.text, lineId: m.lineId)
         }
         let seen = Set(found.map(\.meetingId))
-        for s in sessions where !seen.contains(s.id) && s.title.lowercased().contains(needle) {
+        // Lines come back already narrowed by the core; a title match has to pass the chips here.
+        for s in sessions where !seen.contains(s.id) && s.title.lowercased().contains(needle) && admits(s) {
             found.append(HomeSearchResult(id: "title-\(s.id)", meetingId: s.id, title: s.title,
                                           startedAt: Formatting.date(s.startedAt) ?? Date(), hit: nil, lineId: nil))
         }

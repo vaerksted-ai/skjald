@@ -15,7 +15,11 @@ struct AskBar: View {
     let meetingId: String?
     /// Overrides the language the answer is written in; left out, the core chooses it.
     var language: String? = nil
+    /// A question to put in the field, not to ask (see `AskViewModel.prefill`).
+    var prefill: String? = nil
     let onOpenCitation: (AskCitationTarget) -> Void
+
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,11 +28,17 @@ struct AskBar: View {
                     .padding(.bottom, 10)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14)))
             }
+            if model.showsSuggestions {
+                suggestions
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            }
             if let disclosure = model.disclosure {
-                Text(disclosure)
+                // Pink only when something leaves the device; the on-device line is dim.
+                Text(disclosure.text)
                     .font(Theme.body(12.5))
                     .lineSpacing(12.5 * 1.4 - 12.5 * 1.2)
-                    .foregroundStyle(Theme.pink)
+                    .foregroundStyle(disclosure.leavesDevice ? Theme.pink : Theme.dim)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
@@ -42,10 +52,33 @@ struct AskBar: View {
         .background(alignment: .bottom) { AskScrollEdge().allowsHitTesting(false) }
         .task(id: meetingId) {
             model.configure(service: service, meetingId: meetingId, language: language)
+            applyPrefill()
             await model.loadProvider()
         }
+        .onChange(of: prefill) { _ in applyPrefill() }
         .onChange(of: language) { newValue in
             model.configure(service: service, meetingId: meetingId, language: newValue)
+        }
+    }
+
+    private func applyPrefill() {
+        guard let prefill, !prefill.isEmpty else { return }
+        model.prefill(prefill)
+        fieldFocused = true
+    }
+
+    // MARK: Suggestions
+
+    /// The starting questions: one tap asks it. Scrolls sideways when they do not fit.
+    private var suggestions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(AskRules.suggestions, id: \.self) { question in
+                    AskChip(label: question, font: Theme.body(13, weight: .semibold)) { model.submit(question) }
+                        .accessibilityLabel("Ask: \(question)")
+                }
+            }
+            .padding(.horizontal, 1)
         }
     }
 
@@ -86,23 +119,28 @@ struct AskBar: View {
                 EmptyView()
             }
 
-            AskFlowLayout(spacing: 6, rowSpacing: 6) {
-                ForEach(model.citations, id: \.lineId) { c in
-                    AskChip(label: AskCopy.moment(c.t)) {
-                        onOpenCitation(AskCitationTarget(meetingId: c.meetingId, lineId: c.lineId, t: c.t))
+            if !model.citations.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(model.citations, id: \.lineId) { c in
+                        AskCitationChip(moment: AskCopy.moment(c.t), quote: AskRules.quote(c.text)) {
+                            onOpenCitation(AskCitationTarget(meetingId: c.meetingId, lineId: c.lineId, t: c.t))
+                        }
                     }
-                    .accessibilityLabel("Open the transcript at \(AskCopy.moment(c.t))")
                 }
+                .padding(.top, 12)
+            }
+            HStack {
+                Spacer(minLength: 0)
                 Button(action: model.close) {
                     Text("Close")
                         .font(Theme.body(13))
                         .foregroundStyle(Theme.dim)
                         .padding(.horizontal, 4)
-                        .frame(minHeight: 28)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.top, 12)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 18)
@@ -113,12 +151,13 @@ struct AskBar: View {
 
     private var inputBar: some View {
         HStack(spacing: 10) {
-            TextField("", text: $model.draft, prompt: Text(AskCopy.placeholder(hasAnswer: model.status == .answered)).foregroundColor(Theme.dim))
+            TextField("", text: $model.draft, prompt: Text(AskCopy.placeholder(hasAnswer: model.status == .answered, allMeetings: meetingId == nil)).foregroundColor(Theme.dim))
                 .font(Theme.body(15.5))
                 .foregroundStyle(Theme.foreground)
                 .submitLabel(.send)
+                .focused($fieldFocused)
                 .onSubmit { model.submit(model.draft) }
-                .accessibilityLabel("Ask this meeting")
+                .accessibilityLabel(meetingId == nil ? "Ask all meetings" : "Ask this meeting")
             Button {
                 model.submit(model.draft)
             } label: {
@@ -185,9 +224,44 @@ private struct AskChip: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .overlay(Capsule().strokeBorder(Theme.foreground.opacity(0.2), lineWidth: 0.5))
-                .contentShape(Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(AskPressStyle())
+    }
+}
+
+/// A citation: the moment in mono, then the cited line in serif italic cut to one line. Opens the
+/// transcript at that line.
+private struct AskCitationChip: View {
+    let moment: String
+    let quote: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(moment)
+                    .font(Theme.mono(12))
+                    .foregroundStyle(Theme.foreground)
+                if !quote.isEmpty {
+                    Text(quote)
+                        .font(Theme.serifItalic(14))
+                        .foregroundStyle(Theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .overlay(Capsule().strokeBorder(Theme.foreground.opacity(0.2), lineWidth: 0.5))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(AskPressStyle())
+        .accessibilityLabel("Open the transcript at \(moment)")
+        .accessibilityValue(quote)
     }
 }
 
@@ -246,53 +320,5 @@ private struct AskGlassSheet: ViewModifier {
                     .overlay(shape.fill(Theme.surface.opacity(reduceTransparency ? 0 : 0.8)))
             }
             .overlay(shape.strokeBorder(Theme.border, lineWidth: 0.5))
-    }
-}
-
-/// A left-aligned, wrapping row: `flex flex-wrap items-center gap-1.5`.
-private struct AskFlowLayout: Layout {
-    var spacing: CGFloat
-    var rowSpacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let result = arrange(width: bounds.width, subviews: subviews)
-        for (index, frame) in result.frames.enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .unspecified)
-        }
-    }
-
-    /// The last subview (Close) goes to the end of the last line, like `ml-auto`.
-    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
-        var frames: [CGRect] = []
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
-        var lastRowStart = 0
-        for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = 0; y += rowHeight + rowSpacing; rowHeight = 0; lastRowStart = index
-            }
-            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-            maxX = max(maxX, x - spacing)
-        }
-        // Centre each row vertically (items-center) and push the final item to the trailing edge.
-        var rowStart = 0
-        while rowStart < frames.count {
-            let rowY = frames[rowStart].minY
-            var end = rowStart
-            while end < frames.count, frames[end].minY == rowY { end += 1 }
-            let height = frames[rowStart..<end].map(\.height).max() ?? 0
-            for i in rowStart..<end { frames[i].origin.y = rowY + (height - frames[i].height) / 2 }
-            rowStart = end
-        }
-        if let last = frames.indices.last, width.isFinite, last >= lastRowStart {
-            frames[last].origin.x = max(frames[last].minX, width - frames[last].width)
-        }
-        return (frames, CGSize(width: width.isFinite ? width : maxX, height: y + rowHeight))
     }
 }

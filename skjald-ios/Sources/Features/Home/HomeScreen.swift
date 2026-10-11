@@ -21,7 +21,7 @@ struct HomeScreen: View {
         .environmentObject(model)
         .task {
             model.coreProvider = { try await store.coreHandle() }
-            model.start { query in try await store.searchMoments(query) }
+            model.start { query, filters in try await store.searchMoments(query, filters: filters) }
             #if DEBUG
             try? await Task.sleep(nanoseconds: 1_200_000_000)
             model.applyDebugLaunchOptions()
@@ -122,7 +122,7 @@ struct HomeScreen: View {
         } else if search != nil {
             // Typing in Home's search field replaces the list with matching moments; an empty open
             // field shows the idle line, as drawn.
-            HomeSearchResults(sessions: store.sessions, onOpen: openResult)
+            HomeSearchResults(sessions: store.sessions, onOpen: openResult, onAskAll: askAll)
         } else if store.loaded && store.sessions.isEmpty {
             #if DEBUG
             EmptyHome(download: model.download, onOpenDownload: openModels, onLoadSamples: { Task { await store.loadSampleSessions() } })
@@ -148,6 +148,12 @@ struct HomeScreen: View {
             NextSessionFocus.shared.set(SessionFocus(sessionId: result.meetingId, tab: "transcript", lineId: line))
         }
         router.push(.session(id: result.meetingId))
+    }
+
+    /// "Ask all meetings about ...": the query waits in Ask's field for the person to send.
+    private func askAll(_ query: String) {
+        AskPrefill.shared.set(query)
+        router.push(.ask(sessionId: nil))
     }
 
     /// "Where the download card leads": the model settings.

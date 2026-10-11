@@ -35,9 +35,17 @@ impl From<skjald_core::home::Moment> for Moment {
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
     /// Word search over every session's transcript, newest session first, at most 100 lines.
-    /// Case-insensitive, on the corrected text. An empty query returns nothing.
-    pub async fn search_moments(&self, query: String) -> Result<Vec<Moment>, SkjaldError> {
-        skjald_core::home::search_moments(&self.pool, &query, None, None, None, None, 100)
+    /// Case-insensitive, on the corrected text. An empty query returns nothing. `tag` keeps the
+    /// sessions with that tag (any casing); `from` / `to` (RFC3339) bound the session's start,
+    /// `from` inclusive and `to` exclusive. The speaker filter stays out until a screen needs it.
+    pub async fn search_moments(
+        &self,
+        query: String,
+        tag: Option<String>,
+        from: Option<String>,
+        to: Option<String>,
+    ) -> Result<Vec<Moment>, SkjaldError> {
+        skjald_core::home::search_moments(&self.pool, &query, None, tag.as_deref(), from.as_deref(), to.as_deref(), 100)
             .await
             .map(|rows| rows.into_iter().map(Into::into).collect())
             .map_err(SkjaldError::from_display)
