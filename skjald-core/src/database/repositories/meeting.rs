@@ -1,6 +1,7 @@
 use crate::sessions::{MeetingDetails, MeetingTranscript};
 use crate::database::models::{MeetingModel, Transcript};
 use crate::database::repositories::speaker::SpeakersRepository;
+use crate::sync::journal::{self, ObjectKind};
 use chrono::Utc;
 use sqlx::{Connection, Error as SqlxError, SqliteConnection, SqlitePool};
 use tracing::{error, info};
@@ -353,6 +354,8 @@ impl MeetingsRepository {
             transaction.rollback().await?;
             return Ok(false);
         }
+        // Dormant: records nothing unless sync is on.
+        journal::record_upsert(&mut transaction, ObjectKind::Meeting, &journal::ids::meeting(meeting_id)).await?;
         transaction.commit().await?;
         Ok(true)
     }
@@ -386,6 +389,7 @@ impl MeetingsRepository {
             .execute(&mut *transaction)
             .await?;
 
+        journal::record_upsert(&mut transaction, ObjectKind::Meeting, &journal::ids::meeting(meeting_id)).await?;
         transaction.commit().await?;
         Ok(true)
     }
@@ -405,6 +409,10 @@ async fn delete_meeting_with_transaction(
         error!("Meeting {} not found for deletion", meeting_id);
         return Ok(false);
     }
+
+    // A person's delete is a tombstone for the meeting and everything under it. Read before the
+    // rows go; records nothing unless sync is on.
+    journal::record_meeting_deleted(&mut *transaction, meeting_id).await?;
 
     // Delete from related tables in proper order
     // 1. Delete from transcript_chunks

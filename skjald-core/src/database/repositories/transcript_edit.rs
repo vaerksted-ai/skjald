@@ -1,4 +1,5 @@
 use crate::database::models::{Transcript, TranscriptEdit};
+use crate::sync::journal::{self, ObjectKind};
 use chrono::Utc;
 use sqlx::{Error as SqlxError, SqlitePool};
 use std::collections::HashMap;
@@ -34,12 +35,13 @@ impl TranscriptEditsRepository {
         text: Option<&str>,
         speaker_id: Option<&str>,
     ) -> Result<Option<TranscriptEdit>, SqlxError> {
+        let mut tx = pool.begin().await?;
         let original = sqlx::query_as::<_, Transcript>(
             "SELECT * FROM transcripts WHERE id = ? AND meeting_id = ?",
         )
         .bind(line_id)
         .bind(meeting_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(SqlxError::RowNotFound)?;
 
@@ -48,7 +50,7 @@ impl TranscriptEditsRepository {
         )
         .bind(meeting_id)
         .bind(line_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *tx)
         .await?;
 
         let next_text: Option<String> = match text.map(str::trim) {
@@ -66,8 +68,13 @@ impl TranscriptEditsRepository {
             sqlx::query("DELETE FROM transcript_edits WHERE meeting_id = ? AND line_id = ?")
                 .bind(meeting_id)
                 .bind(line_id)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await?;
+            // A reverted correction is removed (a tombstone once sync is on; nothing otherwise).
+            if existing.is_some() {
+                journal::record_delete(&mut tx, ObjectKind::Edits, &journal::ids::edits(meeting_id, line_id)).await?;
+            }
+            tx.commit().await?;
             return Ok(None);
         }
 
@@ -82,16 +89,19 @@ impl TranscriptEditsRepository {
         .bind(&next_text)
         .bind(&next_speaker)
         .bind(Utc::now())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        journal::record_upsert(&mut tx, ObjectKind::Edits, &journal::ids::edits(meeting_id, line_id)).await?;
 
-        sqlx::query_as::<_, TranscriptEdit>(
+        let stored = sqlx::query_as::<_, TranscriptEdit>(
             "SELECT * FROM transcript_edits WHERE meeting_id = ? AND line_id = ?",
         )
         .bind(meeting_id)
         .bind(line_id)
-        .fetch_optional(pool)
-        .await
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(stored)
     }
 }
 

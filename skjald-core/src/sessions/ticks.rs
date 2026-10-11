@@ -11,6 +11,7 @@
 
 use super::outcome::{parse_outcome_markdown, split_owner, split_timestamp};
 use sha2::{Digest, Sha256};
+use crate::sync::journal::{self, ObjectKind};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::collections::HashSet;
 
@@ -43,7 +44,17 @@ pub async fn load_ticks(pool: &SqlitePool, meeting_id: &str) -> Result<HashSet<S
 
 /// Ticks an item off, or clears it. Ticking an item twice keeps the first time.
 pub async fn set_tick(pool: &SqlitePool, meeting_id: &str, item_key: &str, done: bool) -> Result<(), String> {
-    let result = if done {
+    let result = set_tick_in_tx(pool, meeting_id, item_key, done).await;
+    result.map_err(|e| match e {
+        sqlx::Error::Database(ref db) if db.is_foreign_key_violation() => "Session not found".to_string(),
+        other => format!("Failed to save the tick: {}", other),
+    })
+}
+
+/// The tick and its journal record (nothing is recorded unless sync is on) in one transaction.
+async fn set_tick_in_tx(pool: &SqlitePool, meeting_id: &str, item_key: &str, done: bool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    if done {
         sqlx::query(
             "INSERT INTO outcome_ticks (meeting_id, item_key, done_at) VALUES (?, ?, ?)
              ON CONFLICT(meeting_id, item_key) DO NOTHING",
@@ -51,19 +62,18 @@ pub async fn set_tick(pool: &SqlitePool, meeting_id: &str, item_key: &str, done:
         .bind(meeting_id)
         .bind(item_key)
         .bind(chrono::Utc::now().to_rfc3339())
-        .execute(pool)
-        .await
+        .execute(&mut *tx)
+        .await?;
     } else {
         sqlx::query("DELETE FROM outcome_ticks WHERE meeting_id = ? AND item_key = ?")
             .bind(meeting_id)
             .bind(item_key)
-            .execute(pool)
-            .await
-    };
-    result.map(|_| ()).map_err(|e| match e {
-        sqlx::Error::Database(ref db) if db.is_foreign_key_violation() => "Session not found".to_string(),
-        other => format!("Failed to save the tick: {}", other),
-    })
+            .execute(&mut *tx)
+            .await?;
+    }
+    // The whole tick set is one object (an add-wins set), so ticking and unticking both change it.
+    journal::record_upsert(&mut tx, ObjectKind::Ticks, &journal::ids::ticks(meeting_id)).await?;
+    tx.commit().await
 }
 
 /// Drops the ticks that no longer match an action of the stored outcome. Run after the
@@ -95,6 +105,9 @@ pub async fn prune_stale(conn: &mut SqliteConnection, meeting_id: &str) -> Resul
                 .await?;
             dropped += 1;
         }
+    }
+    if dropped > 0 {
+        journal::record_upsert(&mut *conn, ObjectKind::Ticks, &journal::ids::ticks(meeting_id)).await?;
     }
     Ok(dropped)
 }

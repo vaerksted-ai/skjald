@@ -14,6 +14,7 @@
 
 use super::files::{self, RemovedLine};
 use super::matching::{self, Needle};
+use crate::sync::journal;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
@@ -719,10 +720,14 @@ async fn apply_session(
 ) -> Result<SessionChange, sqlx::Error> {
     let mut tx = conn.begin().await?;
     let mut change = SessionChange { lines_removed: 0, mentions_replaced: 0, removed: vec![], outcome_blanked: false };
+    // Dormant: both are no-ops unless sync is on.
+    let lines_at_start = journal::lines_before(&mut tx, &m.id).await;
 
     if mode == ErasureMode::RemoveLines {
         let lines = load_lines(&mut tx, &m.id).await?;
         for line in lines.iter().filter(|l| l.speaker().is_some_and(|s| speakers.contains(s))) {
+            // Tombstones for the correction and saved quotes this line carried (read before they go).
+            journal::record_line_removed(&mut tx, &m.id, &line.id).await?;
             sqlx::query("DELETE FROM transcript_edits WHERE meeting_id = ? AND line_id = ?")
                 .bind(&m.id)
                 .bind(&line.id)
@@ -763,6 +768,10 @@ async fn apply_session(
     // A to-do tick is keyed by a hash of its item's text. The item's text was just rewritten (or
     // the outcome blanked), so ticks that no longer match an action are dropped with it.
     crate::sessions::ticks::prune_stale(&mut tx, &m.id).await?;
+    // The text of this session was rewritten: the synced copy has to be rewritten with it.
+    if change.lines_removed > 0 || change.mentions_replaced > 0 || change.outcome_blanked {
+        journal::record_session_text_rewritten(&mut tx, &m.id, lines_at_start).await?;
+    }
 
     sqlx::query(
         "INSERT OR REPLACE INTO meeting_erasures (meeting_id, receipt_id, applied_at, mode, lines_removed, mentions_replaced, held)
@@ -789,6 +798,9 @@ async fn delete_session(conn: &mut SqliteConnection, m: &MeetingRow) -> Result<(
 /// The rows of one session, by id. Shared with "Delete everything" (privacy::wipe).
 pub async fn delete_session_rows(conn: &mut SqliteConnection, meeting_id: &str) -> Result<(), sqlx::Error> {
     let mut tx = conn.begin().await?;
+    // A person's delete (also "Delete everything" and erasing a whole session): tombstones for the
+    // meeting and what hangs off it, read before the rows go. A no-op unless sync is on.
+    journal::record_meeting_deleted(&mut tx, meeting_id).await?;
     sqlx::query(&format!("DELETE FROM webhook_deliveries WHERE {DELIVERY_WHERE}"))
         .bind(meeting_id)
         .execute(&mut *tx)

@@ -1,4 +1,5 @@
 use crate::database::models::Quote;
+use crate::sync::journal::{self, ObjectKind};
 use chrono::Utc;
 use sqlx::{Error as SqlxError, SqlitePool};
 
@@ -38,6 +39,7 @@ impl QuotesRepository {
             return Err(QuoteError::BadRange);
         }
         let id = format!("quote-{}", uuid::Uuid::new_v4());
+        let mut tx = pool.begin().await?;
         sqlx::query(
             "INSERT INTO quotes (id, meeting_id, line_id, start_seconds, end_seconds, \
              speaker_name, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -50,8 +52,11 @@ impl QuotesRepository {
         .bind(&new.speaker_name)
         .bind(&text)
         .bind(Utc::now())
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        // Dormant: records nothing unless sync is on.
+        journal::record_upsert(&mut tx, ObjectKind::Quotes, &journal::ids::quote(&new.meeting_id, &id)).await?;
+        tx.commit().await?;
         Ok(sqlx::query_as::<_, Quote>("SELECT * FROM quotes WHERE id = ?")
             .bind(&id)
             .fetch_one(pool)
@@ -72,10 +77,19 @@ impl QuotesRepository {
     }
 
     pub async fn delete(pool: &SqlitePool, id: &str) -> Result<bool, SqlxError> {
+        let mut tx = pool.begin().await?;
+        let meeting_id: Option<String> = sqlx::query_scalar("SELECT meeting_id FROM quotes WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
         let result = sqlx::query("DELETE FROM quotes WHERE id = ?")
             .bind(id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        if let Some(meeting_id) = meeting_id.filter(|_| result.rows_affected() > 0) {
+            journal::record_delete(&mut tx, ObjectKind::Quotes, &journal::ids::quote(&meeting_id, id)).await?;
+        }
+        tx.commit().await?;
         Ok(result.rows_affected() > 0)
     }
 }
