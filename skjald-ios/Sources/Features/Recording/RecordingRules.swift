@@ -210,10 +210,11 @@ enum RecordingConsentRules {
         let enabled: Bool
     }
 
-    /// The Record button. Elsewhere it just says Record. Where everyone must agree (`strict`) it
-    /// waits on the people ticked off ("2 of 4 agreed"), and on someone being there at all.
+    /// The Record button. In the announce-only flow it confirms the act, not just the action:
+    /// "Announced, record". Where everyone must agree (`strict`) it waits on the people ticked off
+    /// ("2 of 4 agreed"), and on someone being there at all, and then just says Record.
     static func confirm(strict: Bool, participants: [ConsentParticipantState]) -> Confirm {
-        if !strict { return Confirm(label: "Record", enabled: true) }
+        if !strict { return Confirm(label: "Announced, record", enabled: true) }
         if participants.isEmpty { return Confirm(label: "Add who is in the room", enabled: false) }
         let agreed = participants.filter(\.agreed).count
         if agreed < participants.count { return Confirm(label: "\(agreed) of \(participants.count) agreed", enabled: false) }
@@ -230,18 +231,58 @@ enum RecordingConsentRules {
     /// A line to add under the rule when the take is not really held; nil when nothing needs saying.
     static func holdWarning(strict: Bool, held: Bool) -> String? { strict && !held ? holdWarningText : nil }
 
-    private static let cycle = ["DK", "DE", "FR"]
-    private static let regionNames = ["DK": "Denmark", "DE": "Germany", "FR": "France"]
+    // MARK: Cancel
 
-    /// The next region in the cycle Denmark, Germany, France; anything else starts at Denmark.
-    static func nextRegion(_ region: String) -> String {
-        let at = cycle.firstIndex(of: region) ?? -1
-        return cycle[(at + 1) % cycle.count]
+    private static let cancelDeletesNothing = "Cancel deletes nothing. No audio is kept until you press Record."
+
+    private static func wholeSeconds(_ seconds: Double) -> Int { max(0, Int(seconds.rounded(.down))) }
+
+    /// "12 seconds", "1 second"; before the first full second, "audio".
+    private static func recordedSoFar(_ seconds: Double) -> String {
+        let n = wholeSeconds(seconds)
+        if n == 0 { return "audio" }
+        return "\(n) \(n == 1 ? "second" : "seconds")"
     }
 
-    /// "Rules for Germany. Tap to change."
-    static func jurisdictionLine(_ region: String) -> String {
-        "Rules for \(regionNames[region] ?? region). Tap to change."
+    /// The line under Cancel. While the take is held in memory (everyone must agree, and nothing has
+    /// reached the disk yet) Cancel loses nothing. Otherwise the take has been live and checkpointed
+    /// since the start, so the line counts what goes: "Cancel deletes the 12 seconds recorded so far."
+    static func cancelLine(held: Bool, seconds: Double) -> String {
+        if held { return cancelDeletesNothing }
+        return "Cancel deletes the \(recordedSoFar(seconds)) recorded so far."
+    }
+
+    /// Cancel asks first only when there is something on disk to lose.
+    static func cancelNeedsConfirmation(held: Bool) -> Bool { !held }
+
+    struct CancelConfirmation: Equatable {
+        let title: String
+        let message: String
+        /// The destructive button.
+        let delete: String
+        /// The way back to the announcement.
+        let keep: String
+    }
+
+    /// What the confirmation asks when Cancel would delete audio.
+    static func cancelConfirmation(seconds: Double) -> CancelConfirmation {
+        CancelConfirmation(
+            title: "Delete the recording so far?",
+            message: cancelLine(held: false, seconds: seconds),
+            delete: "Delete",
+            keep: "Keep recording"
+        )
+    }
+
+    // MARK: Region
+
+    /// The regions the chip offers: Denmark, Germany, France.
+    static let regions = ["DK", "DE", "FR"]
+
+    /// The picker's rows: the three regions, plus the current one when the core knows a region the
+    /// chip does not offer (it then still has a row to be marked on).
+    static func regionOptions(current: String) -> [String] {
+        regions.contains(current) ? regions : regions + [current]
     }
 
     // PENDING LEGAL SIGN-OFF, like the announcements: the prototype's one-line rules, quoted exactly.
