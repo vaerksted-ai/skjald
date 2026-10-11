@@ -210,6 +210,10 @@ pub async fn store_outcome(env: &OutcomeEnv, pool: &SqlitePool, meeting_id: &str
             if let Some(name) = crate::llm::processor::extract_meeting_name_from_markdown(&markdown).filter(|n| !n.is_empty()) {
                 let _ = MeetingsRepository::update_meeting_name(pool, meeting_id, &name).await;
             }
+            // The Home row and the Session tag say "CLOUD" from this.
+            if let Err(e) = crate::timeline::record_processed_on(pool, meeting_id, crate::timeline::ProcessedOn::Cloud).await {
+                log::warn!("Could not record where the outcome for {} was written: {}", meeting_id, e);
+            }
             crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
             // Host work (tag rule, "outcome ready" notification), then prompt the open screens.
             env.hooks.outcome_written(pool, meeting_id).await;

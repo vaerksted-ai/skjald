@@ -116,6 +116,8 @@ pub struct SessionView {
     pub duration: Option<f64>,
     pub languages: Vec<String>,
     pub tag: Option<String>,
+    /// "device" | "cloud", or nil when it is not known (older meetings, no outcome yet).
+    pub processed_on: Option<String>,
     pub rule_destination: Option<String>,
     pub send_target: Option<SessionTarget>,
     pub outcome: SessionOutcome,
@@ -143,6 +145,7 @@ impl From<core::SessionView> for SessionView {
             duration: v.duration,
             languages: v.languages,
             tag: v.tag,
+            processed_on: v.processed_on,
             rule_destination: v.rule_destination,
             send_target: v.send_target.map(|t| SessionTarget { id: t.id, name: t.name }),
             outcome: SessionOutcome {

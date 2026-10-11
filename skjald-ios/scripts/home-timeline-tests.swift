@@ -78,5 +78,32 @@ check(none.isEmpty, "nothing at all gives no groups")
 let onlyEvents = labels(TimelineBuilder.build(sessions: [], upcoming: [events[0]], now: now, unfolded: [], calendar: cal))
 check(onlyEvents == ["G:Today:-:open", "U:Standup:14:10:true:false"], "Today shows when only events exist")
 
+// MARK: The row's meta line
+
+func meta(_ e: TimelineEntry) -> String { SessionRowMeta(e).parts.map { "\($0.text)|\($0.tone)" }.joined(separator: " / ") }
+func e(duration: Double? = 31 * 60, source: String = "recording", state: String? = nil, on: String? = nil, sentTo: String? = nil) -> TimelineEntry {
+    TimelineEntry(id: "x", title: "Q3 planning", startedAt: now, status: nil, duration: duration, source: source, state: state, processedOn: on, lastSentTo: sentTo)
+}
+check(meta(e(state: "ready", on: "device")) == "31 MIN|dim / ON DEVICE|dim / WRITE-UP READY|cyan", "ready: length, on device, cyan state")
+check(meta(e(state: "writing", on: "cloud")) == "31 MIN|dim / CLOUD|dim / WRITING|pink", "writing is pink, cloud says CLOUD")
+check(meta(e(state: "partial", on: "device")).hasSuffix("UNFINISHED|pink"), "unfinished is pink")
+check(meta(e(state: "sent", on: "device", sentTo: "Notion")).hasSuffix("SENT TO NOTION|dim"), "sent names the destination, dim")
+check(meta(e(state: "sent", on: "device")).hasSuffix("/ SENT|dim"), "sent with no known name says SENT")
+check(meta(e(source: "import", state: "imported", on: "device")).hasSuffix("IMPORTED|dim"), "imported")
+check(meta(e(source: "watch", state: "ready", on: "device")) == "31 MIN|dim / WATCH|dim / WRITE-UP READY|cyan", "a watch take shows WATCH in the origin slot")
+check(meta(e(state: "ready")) == "31 MIN|dim / WRITE-UP READY|cyan", "no processedOn: nothing is guessed")
+check(meta(e(state: nil, on: nil)) == "31 MIN|dim", "no outcome yet: no state, no origin")
+check(meta(e(duration: nil, state: nil)) == "", "nothing known: empty meta line")
+check(meta(e(duration: 20)) == "1 MIN|dim", "a short take reads 1 MIN, not 0")
+check(SessionRowMeta(e(state: "ready", on: "device")).spoken(title: "Q3 planning", when: "09:30") == "Q3 planning, 31 minutes, on device, write-up ready, 09:30", "VoiceOver label")
+check(SessionRowMeta(e(duration: 60, state: "sent", on: "cloud", sentTo: "Notion")).spoken(title: "T", when: "Fri") == "T, 1 minute, in Skjald Cloud, sent to Notion, Fri", "VoiceOver: singular minute, cloud, destination")
+
+let t0 = date(2026, 10, 1, 14, 0)
+check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: "Zoom") == "IN 12 MIN · JOIN ZOOM", "soon with a link: IN n MIN · JOIN provider")
+check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: nil) == "IN 12 MIN", "soon without a link")
+check(UpcomingMeta.text(start: date(2026, 10, 1, 13, 55), now: t0, ongoing: true, provider: "Google Meet") == "JOIN GOOGLE MEET", "already started: just Join")
+check(UpcomingMeta.minutesUntil(t0.addingTimeInterval(30), now: t0) == 1, "under a minute reads 1")
+check(UpcomingMeta.spokenJoin(provider: "Zoom", start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false) == "Join Zoom, starts in 12 minutes", "VoiceOver for Join")
+
 print(failures == 0 ? "all passed" : "\(failures) failed")
 exit(failures == 0 ? 0 : 1)

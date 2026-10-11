@@ -8,8 +8,97 @@ struct TimelineEntry: Equatable {
     var id: String
     var title: String
     var startedAt: Date
-    /// "sent" | "watch" | "imported" | "partial" | "writing" | "new", or nil.
+    /// "sent" | "watch" | "imported" | "partial" | "writing" | "new", or nil. The core's old one-word
+    /// summary; the row's meta line reads `source`, `state`, `processedOn` and `lastSentTo` instead.
     var status: String?
+    /// Seconds, when the core knows the length.
+    var duration: Double? = nil
+    /// "recording" | "import" | "watch".
+    var source: String = "recording"
+    /// "writing" | "partial" | "sent" | "imported" | "ready", or nil while there is no outcome.
+    var state: String? = nil
+    /// "device" | "cloud", or nil when not known (older meetings): the row then says nothing about it.
+    var processedOn: String? = nil
+    /// The destination that last received the outcome, for "SENT TO {name}".
+    var lastSentTo: String? = nil
+}
+
+/// The colour a meta-line segment is drawn in; the view maps it to a `Theme` colour.
+enum MetaTone: Equatable { case dim, cyan, pink }
+
+/// A session row's second line, `{length} · {ON DEVICE | CLOUD | WATCH} · {STATE}`, as plain data so the
+/// rules (what shows, in which colour, what VoiceOver reads) are checked on the Mac. A part with nothing
+/// to say is left out rather than guessed.
+struct SessionRowMeta: Equatable {
+    struct Part: Equatable {
+        var text: String
+        var tone: MetaTone
+        /// How VoiceOver says it ("31 minutes", "on device", "sent to Notion").
+        var spoken: String
+    }
+    var parts: [Part]
+
+    init(_ entry: TimelineEntry) {
+        var parts: [Part] = []
+        if let seconds = entry.duration, seconds > 0 {
+            let minutes = max(1, Int((seconds / 60).rounded()))
+            parts.append(Part(text: "\(minutes) MIN", tone: .dim, spoken: "\(minutes) \(minutes == 1 ? "minute" : "minutes")"))
+        }
+        if entry.source == "watch" {
+            parts.append(Part(text: "WATCH", tone: .dim, spoken: "from Watch"))
+        } else if entry.processedOn == "device" {
+            parts.append(Part(text: "ON DEVICE", tone: .dim, spoken: "on device"))
+        } else if entry.processedOn == "cloud" {
+            parts.append(Part(text: "CLOUD", tone: .dim, spoken: "in Skjald Cloud"))
+        }
+        if let state = Self.state(entry) { parts.append(state) }
+        self.parts = parts
+    }
+
+    /// WRITE-UP READY cyan, WRITING and UNFINISHED pink, SENT TO {name} and IMPORTED dim; nil for no state.
+    static func state(_ entry: TimelineEntry) -> Part? {
+        switch entry.state {
+        case "ready": return Part(text: "WRITE-UP READY", tone: .cyan, spoken: "write-up ready")
+        case "writing": return Part(text: "WRITING", tone: .pink, spoken: "writing")
+        case "partial": return Part(text: "UNFINISHED", tone: .pink, spoken: "unfinished")
+        case "imported": return Part(text: "IMPORTED", tone: .dim, spoken: "imported")
+        case "sent":
+            let name = entry.lastSentTo?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return name.isEmpty
+                ? Part(text: "SENT", tone: .dim, spoken: "sent")
+                : Part(text: "SENT TO \(name.uppercased())", tone: .dim, spoken: "sent to \(name)")
+        default: return nil
+        }
+    }
+
+    /// "Q3 planning, 31 minutes, on device, write-up ready, 09:30": the title first, then the meta line, then when.
+    func spoken(title: String, when: String) -> String {
+        ([title] + parts.map(\.spoken) + [when]).joined(separator: ", ")
+    }
+}
+
+/// An upcoming event's second line.
+enum UpcomingMeta {
+    /// Whole minutes until `start`, rounded up and never below 1 ("IN 1 MIN" until it starts).
+    static func minutesUntil(_ start: Date, now: Date) -> Int {
+        max(1, Int((start.timeIntervalSince(now) / 60).rounded(.up)))
+    }
+
+    /// "IN 12 MIN · JOIN ZOOM" (the whole line is the Join link); "JOIN ZOOM" once it has started;
+    /// "IN 12 MIN" with no link. `provider` is the call's name ("Zoom", "Google Meet", "Video call").
+    static func text(start: Date, now: Date, ongoing: Bool, provider: String?) -> String {
+        var parts: [String] = []
+        if !ongoing { parts.append("IN \(minutesUntil(start, now: now)) MIN") }
+        if let provider { parts.append("JOIN \(provider.uppercased())") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// VoiceOver for the Join link: "Join Zoom, starts in 12 minutes".
+    static func spokenJoin(provider: String, start: Date, now: Date, ongoing: Bool) -> String {
+        if ongoing { return "Join \(provider)" }
+        let m = minutesUntil(start, now: now)
+        return "Join \(provider), starts in \(m) \(m == 1 ? "minute" : "minutes")"
+    }
 }
 
 /// A calendar event later today.

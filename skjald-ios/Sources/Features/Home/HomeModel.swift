@@ -135,7 +135,8 @@ final class HomeModel: ObservableObject {
     func items(for sessions: [TimelineSession]) -> [TimelineItem] {
         let entries = sessions.compactMap { s -> TimelineEntry? in
             guard let start = Formatting.date(s.startedAt) else { return nil }
-            return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status)
+            return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status, duration: s.duration,
+                                 source: s.source, state: s.state, processedOn: s.processedOn, lastSentTo: s.lastSentTo)
         }
         return TimelineBuilder.build(sessions: entries, upcoming: upcoming, now: now, unfolded: unfolded)
     }

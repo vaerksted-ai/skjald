@@ -777,6 +777,12 @@ impl SummaryService {
                             }
                         }
                         info!("Summary saved successfully for meeting_id: {}", meeting_id);
+                        // The Home row and the Session tag say "ON DEVICE" from this.
+                        if let Err(error) =
+                            crate::timeline::record_processed_on(&pool, &meeting_id, crate::timeline::ProcessedOn::Device).await
+                        {
+                            warn!("Could not record where the outcome for {} was written: {}", meeting_id, error);
+                        }
                         // Host work that belongs to a written outcome (markdown export, tag-rule
                         // auto-send, the "outcome ready" notification), then prompt the open
                         // screens; they also poll, this just makes it immediate.
