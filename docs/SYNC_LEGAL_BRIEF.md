@@ -87,8 +87,8 @@ Questions:
 9. Is the controller/processor relationship for **third parties' speech** correct? (Section 4.)
 10. The marketing says Cloud "adds sync between devices" (`site/index.html`, `site/da`). It is not built.
     Intended answer: remove until it ships (a product decision pending, noted in CLOUD_PRIVACY known gaps).
-11. The policy must name the storage region and host (R1 in the contract). Not known from the repo: the owner must
-    state where the service runs. Counsel to say what the policy must say.
+11. The policy must name the storage region and host. Decided: the service is hosted in the EU. The host name is still
+    to be filled in by the owner (TODO(owner)). Counsel to say what the policy must say about it, and about backups.
 12. Notice of change: existing users will not have agreed to sync. Is a notice or consent at the moment of enabling
     enough?
 
@@ -201,21 +201,23 @@ Questions:
 33. If a person asks "which device made this edit" or "who deleted this meeting" (a team or shared case in future): out
     of scope now, noted so it is not forgotten.
 
-## 8. Cross-border storage
+## 8. Storage region and cross-border
 
-Region is not decided. Today the cloud service's processing path goes through OpenRouter, which cannot pin a region
-(policy line 66, CLOUD_PRIVACY Q3). Synced data is stored on the owner's own service, whose host and region the
-repo does not state.
+Decided by the owner: **sync storage is in the EU** (service, database and backups). The host and region name are
+still to be written down. This does **not** cover Cloud processing: that goes through OpenRouter, which cannot pin a
+region (policy line 66, CLOUD_PRIVACY Q3), so audio and transcript text sent for processing may be handled outside the
+EU. The two flows must be described separately. The owner's options for processing are in contract-v4 section 16 (R2).
 
 Questions:
 
-34. Where may the ciphertext be stored? Intended answer: the owner will choose a single EU region and say so; if not
-    possible, counsel advises. **The owner must state the actual host and region** before the policy is written.
-35. Is storing end-to-end encrypted data (no key on the service) outside the EU a "transfer" at all? Which mechanism,
-    if any, is needed?
-36. Do the host's sub-processors, and the services used for silent push (Apple APNs) and email, need listing for
-    sync specifically? A sync push contains no content (contract section 5.4).
-37. Does storing the metadata (account, device names, timestamps) outside the EU change the answer from 35?
+34. May the policy say "your synced meetings are stored in the EU" while Cloud processing is not EU-limited? What
+    wording keeps the two statements from reading as one? Intended answer: separate sentences and separate headings.
+35. Is storing end-to-end encrypted data in the EU, with no key on the service, a transfer anywhere? Do the
+    metadata (account, device names, timestamps) and silent-push services (Apple APNs, which are outside the EU) change
+    that? A sync push contains no content (contract section 5.4).
+36. Does the host (and any sub-processor of the host) need to be named for sync, and in which document?
+37. Is Cloud processing outside the EU acceptable when a person has chosen EU-hosted sync, or does choosing one imply
+    the other in the person's expectation? Options A to D in contract R2; the owner's recommendation is A (state it) now.
 
 ## 9. Things already open that sync makes larger
 

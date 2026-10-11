@@ -64,7 +64,7 @@ The server sees `kind` and `object_id` (contract section 4). Content is encrypte
 
 | kind | `object_id` | contents (encrypted) | source tables |
 |---|---|---|---|
-| `meeting` | `meeting-<uuid>` | title, `created_at`, `started_at`, tag id, `platform`, `source`, `watch_id`, `origin_device_id`, `calendar_event_id`, `calendar_source`, `calendar_attendees`, `held_at`, language fields, `title` hlc | `meetings` |
+| `meeting` | `meeting-<uuid>` | title, `durationSeconds` (for the hour cap),  `created_at`, `started_at`, tag id, `platform`, `source`, `watch_id`, `origin_device_id`, `calendar_event_id`, `calendar_source`, `calendar_attendees`, `held_at`, language fields, `title` hlc | `meetings` |
 | `outcome` | `<meetingId>/outcome` | the outcome markdown (`summary_processes.result` blob) and `status` | `summary_processes` |
 | `notes` | `<meetingId>/notes` | `notes_markdown`, `notes_json`, plus an array of "other versions" | `meeting_notes` |
 | `typed` | `<meetingId>/typed/<id>` | one typed note with its `t` | `meeting_typed_notes` |
@@ -248,12 +248,12 @@ key.
 1. Settings > Cloud > sync switch. Explainer: what syncs, what does not (audio, voice prints), that it is encrypted
    so Skjald cannot read it or help if the code is lost, what the other people in recordings means (links to the
    consent wording once counsel signs off).
-2. Require an account and an active sync plan. Register the device (`POST /v1/devices`).
+2. Require an account and an active Cloud plan (Personal or Business; all plans sync, there is no trial). Hosting is in the EU (contract-v4 decision 7). Show the storage allowance ("86 of 200 hours stored") next to the processing allowance, and in the history question show how many hours the choice adds. Register the device (`POST /v1/devices`).
 3. Generate ADK, store in Keychain, show recovery code, confirm.
 4. **History question, once:** "Sync past meetings?" Options: New meetings only / New plus last 30 days (default) /
    Everything. Show count and size estimate ("84 meetings, about 12 MB"). The choice is stored
    (`sync_state.history_choice`) and can be extended later from Settings, never silently.
-5. Backfill: for each chosen meeting, journal all its objects in dependency order (`meeting`, `lines`, `edits`, `outcome`,
+5. Backfill: stop adding meetings when the plan's hour cap (contract-v4 section 7.1) would be exceeded; the rest stay `local`, with the count of hours over. For each chosen meeting, journal all its objects in dependency order (`meeting`, `lines`, `edits`, `outcome`,
    `ticks`, `notes`, `typed`, `quotes`, `markers`, `gaps`); push in batches of 50; resumable; shows progress and is paused
    on cellular if the setting says so (**OPEN N1**: Wi-Fi only default?).
 6. Pull everything the server has, merge.
@@ -328,6 +328,8 @@ Release order: Phase 1 data (meeting, outcome, ticks, tag) first, text only; the
 - Cloud service: contract tests for each status in the push response, idempotence by `(object_id, hlc)`, compaction
   and `snapshot_required`, freeze and export, deletion, quotas, rate limits. A real Postgres, as the existing tests do.
 - Backfill: resumable after a kill at a random point; no duplicate objects.
+- Hour cap: at the cap new meetings stay `local`, nothing is deleted, hours-over is right to the minute, edits to synced meetings still sync, dropping under the cap resumes oldest first.
+- Size measurement: record real ciphertext bytes per hour for a set of real meetings (Danish, English, long, short) and replace the computed table in contract section 7.3.
 
 **Cannot be verified without real devices (be honest in the release notes):**
 
@@ -371,4 +373,5 @@ Add a sync section to `docs/DEVICE_TESTING.md` when the first phase is built.
 | K3 | per-meeting subkeys in v1 | skip unless needed |
 | K4 | rotation | on demand only |
 | N1 | backfill on cellular | Wi-Fi only default |
-| H1, T1, T2, Q1, P1, L1, E1, M1, M2, K1, R1 | see contract section 16 | |
+| Q-hours | **hours cap counted on the device** from `durationSeconds`; at the cap new meetings pause, nothing is deleted, the app says hours over (contract section 7) | decided in form |
+| H1, T1, T2, Q1 to Q5, L1, E1, M1, M2, K1, R2 | see contract section 16 (P1 and R1 resolved: all plans sync, EU hosting) | |

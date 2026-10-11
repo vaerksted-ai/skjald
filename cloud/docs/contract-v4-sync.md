@@ -18,6 +18,9 @@ Decisions the owner has accepted (T-28), which this contract implements:
 5. History: asked once on enabling; default is new meetings plus the last 30 days. Per-device retention removes only
    the local copy and never writes a tombstone.
 6. Clients: iPhone and iPad first. Mac and Windows later.
+7. Hosting is in the EU (owner, resolves R1). All sync storage, backups and the database run in the EU. The host and
+   region name are TODO(owner) and must be written into the policy.
+8. All Cloud plans sync (Personal and Business); there is no trial. Quotas are in hours (section 7).
 
 Facts about the current service this proposal builds on (verified at main a815d68):
 
@@ -168,8 +171,8 @@ Response `200`:
 
 ### 5.3 Status
 
-`GET /v1/sync/status` -> `{ objectCount, bytesStored, quotaBytes, oldestTombstoneAt, cursor, frozenUntil|null, deviceCount }`.
-Used for the Settings row and for quota messages. It reveals only what the server already knows.
+`GET /v1/sync/status` -> `{ objectCount, bytesStored, byteCeiling, oldestTombstoneAt, cursor, frozenUntil|null, deviceCount }`.
+Used for the Settings row. It reveals only what the server already knows. `byteCeiling` is the safety net of section 7.3; the app never shows it. **Hours stored cannot come from the server** (it cannot read durations): the app sums them from its own synced meetings.
 
 ### 5.4 Silent push
 
@@ -197,7 +200,105 @@ A delete is a record with `deleted = true`, empty ciphertext, and an `hlc`. It i
 
 ## 7. Quotas and size limits
 
-Placeholders; the owner sets the numbers. Defaults chosen so a normal user never meets them.
+Owner decision: the person-facing quota is in **hours of meetings stored in sync**, shown in the app the same way the
+Cloud processing allowance is. Bytes are never shown. A hard byte ceiling per account exists only as a safety net.
+
+### 7.1 Storage cap (hours)
+
+| tier | stored in sync | |
+|---|---|---|
+| `personal` (Personal Cloud) | 200 h | TODO(product): placeholder |
+| `business` (Business) | 1,000 h | TODO(product): placeholder |
+
+"Hours stored" means the summed duration of the meetings whose synced text the account holds (tombstoned meetings do
+not count). It is **not** hours of audio kept: audio never syncs. It is the hours of meeting the synced text
+represents.
+
+Who counts: **the device**, not the server. The server cannot read durations. Each `meeting` object carries
+`durationSeconds` inside its ciphertext. The app sums the live (not deleted, synced) meetings it can see and compares
+with the tier's cap, which it learns from `GET /v1/me` (`tier.syncHours`, new field, null for no sync). Consequence: a
+modified client could exceed the cap in hours; the byte ceiling (7.3) bounds the damage. **OPEN Q2: is client-side
+counting acceptable?** Recommended: yes, with the ceiling as the backstop. The alternative is a server-visible plaintext
+`hours` field per meeting, which adds one more metadata item for the server to see (section 12). Do not do that.
+
+At the cap:
+
+- sync of **new** meetings pauses: they stay on the device as "On this device only", marked `local`;
+- **nothing is deleted**, locally or on the service; edits to meetings already synced keep syncing;
+- the app says how many hours are over, for example "12 hours over your 200. New meetings are not syncing." with the
+  ways out: delete or let go of older synced meetings (Delete is a real delete everywhere, so offer "Remove from sync
+  on this device"? **OPEN Q3**), or change plan;
+- when hours drop under the cap the paused meetings sync, oldest unsynced first.
+
+A meeting is counted in whole: it is either synced or paused. The one that crosses the cap is allowed.
+
+It is shown like the processing allowance: a bar and "86 of 200 hours stored" in Settings > Cloud, next to the
+processing line. Reuse the same component.
+
+### 7.2 Separate from the Cloud processing allowance
+
+These are two different allowances and must not share a number, a bar or a code:
+
+| | what it limits | unit | resets | owner placeholder |
+|---|---|---|---|---|
+| Processing (contract-v3) | audio the service transcribes and writes up | hours per month shown, words counted by the service | each billing period | Personal 10 h, Business 40 h per month TODO(product) |
+| Storage (this section) | meetings kept in sync | hours stored | never; goes down when meetings are deleted | Personal 200 h, Business 1,000 h TODO(product) |
+
+Note: contract-v3 counts processing in **words** (`personal` 100,000 and `business` 300,000 per month, placeholders).
+At 150 words per minute, 10 h is 90,000 words and 40 h is 360,000. The owner's hour figures and the v3 word figures
+do not match; v3's `tiers.wordsPerPeriod` must be set to hours x 9,000 (90,000 and 360,000), or the display must convert
+words to hours. **OPEN Q4: confirm the processing numbers in hours and update v3's seeded tiers when this ships.**
+
+Using processing does not use storage, and the reverse. A meeting processed in the cloud and synced counts in both.
+
+### 7.3 Byte budget and ceiling
+
+Basis: 150 words per minute is 9,000 words per hour (the same constant as `WORDS_PER_AUDIO_MINUTE`, contract-v3).
+Sizes below are **computed from the design (SYNC_DESIGN section 3), not measured**; measuring real meetings is a task in
+phase 3 and the table is to be replaced by the result.
+
+Per hour of meeting, plaintext before encryption:
+
+| part | arithmetic | bytes |
+|---|---|---|
+| transcript text | 9,000 words x 6 bytes (5 letters plus a space, UTF-8 mostly 1 byte; Danish and German a little more) | 54,000 |
+| line metadata (`lines`) | about 300 lines (one every 12 s) x 80 bytes (id, start, end, speaker name, confidence, JSON keys) | 24,000 |
+| corrections (`edits`) | 5 percent of lines, 15 x 300 bytes | 4,500 |
+| outcome | a few KB (summary, decisions, actions) | 4,000 |
+| notes and typed notes | | 2,000 |
+| ticks, tag, markers, gaps | | 1,000 |
+| `meeting` object (title, times, attendees up to 8, consent record) | | 2,000 |
+| **plaintext total** | | **about 91,500** |
+
+Encryption and storage overhead per record: version 1 + key id 4 + nonce 12 + tag 16 = 33 bytes, times about 22 records
+per hour (1 meeting, 1 outcome, 1 notes, 1 ticks, 2 line chunks, about 15 edits, 1 more) = about 700 bytes. Bucket
+padding to 1 KiB (OPEN M1) adds on average 512 bytes per record, about 11,000 bytes. Database row and index overhead on
+the server is not counted as stored ciphertext but is real: assume the same again.
+
+| | bytes per hour |
+|---|---|
+| plaintext | 91,500 |
+| encryption overhead | 700 |
+| padding, if adopted | 11,000 |
+| **ciphertext, worst case** | **about 103,000** |
+| design budget (round up 1.5x for longer words, other languages, heavier notes) | **150,000 (about 150 KB per hour)** |
+
+Compression of the plaintext before encryption would cut this by about half; it is not assumed here. (Compression of
+secret data before encryption can leak through size; with size already visible and a single author, the risk is small,
+but decide before using it. **OPEN Q5.**)
+
+| tier | cap | byte budget at 150 KB per hour | **hard ceiling** (10x budget, rounded) |
+|---|---|---|---|
+| `personal` | 200 h | 30 MB | **300 MB** |
+| `business` | 1,000 h | 150 MB | **1.5 GB** |
+
+The ceiling is enforced by the server on push (`quota_bytes`, per-record result). **The app never shows it.** It exists so
+that a bug or a modified client cannot fill the disk. A normal account is at about a tenth of it when at its hour cap.
+If an account reaches the ceiling the client treats it like the cap: new meetings pause, nothing is deleted, and the app
+says "Storage is full on the service. Contact support." because the hours figure cannot explain it. That should never
+happen; log it.
+
+### 7.4 Other limits
 
 | limit | default | code |
 |---|---|---|
@@ -205,25 +306,28 @@ Placeholders; the owner sets the numbers. Defaults chosen so a normal user never
 | records per push | 100 | `400` |
 | bytes per push | 8 MiB | `413` |
 | objects per account | 100,000 | `quota_objects` |
-| bytes stored per account | 1 GiB | `quota_bytes` |
+| bytes stored per account | the tier's ceiling in 7.3 | `quota_bytes` |
 | push requests per account | 120 per minute | `429` |
 | pull requests per account | 240 per minute | `429` |
 | devices per account | 10 active | `device_limit` |
 
-Size basis: a 1 hour meeting is about 9,000 words of transcript, 60 KB of text, a few KB of outcome. 1 GiB holds tens
-of thousands of meetings of text. Lines are chunked (SYNC_DESIGN section 3) so no record nears 2 MiB.
-**OPEN Q1: are these numbers right?** Recommended: ship the defaults, watch `bytesStored` p99, revisit before general
-availability. When a limit is hit the client stops pushing the affected records, keeps them local, and shows one quiet
-line; nothing is dropped.
+Objects: 22 per hour, so 100,000 objects is about 4,500 hours, above the 1,000 h Business cap with room to spare.
+Lines are chunked (SYNC_DESIGN section 3) so no record nears 2 MiB. When a limit is hit the client stops pushing the
+affected records, keeps them local, and shows one quiet line; nothing is dropped.
+
+**OPEN Q1 (resolved in form, numbers open):** quotas are in hours; the hour caps and ceilings above are placeholders
+(TODO(product)). Revisit with measured sizes.
 
 Rate limits use the existing `rate_events` limiter with per-account keys `sync_push` and `sync_pull`. Responses are
 `429 {code: "rate_limited", retryAfterSeconds}` with `Retry-After`.
 
 ## 8. What counts against the plan
 
-Sync does **not** consume words. Words (contract-v3) stay a measure of processing. The sync quota is storage only.
-**OPEN P1: is sync part of every paid tier, or one tier?** Recommended: every paid tier (`personal` and above) syncs;
-the trial does not. Add `tiers.sync boolean`. The owner sets this.
+Sync does **not** consume processing words (contract-v3). The sync allowance is the storage cap in section 7.1.
+**P1 (resolved by the owner): all Cloud plans sync, Personal and Business.** The trial no longer exists, so there is
+no trial case. Add `tiers.sync_hours` (null means no sync); `personal` 200, `business` 1,000 (placeholders). Free users
+without a plan have no sync (`no_plan`). The `trial` tier row of contract-v3 is not used by sync and should be removed
+when the trial is removed.
 
 ## 9. Plan lapse, freeze, export
 
@@ -386,14 +490,18 @@ The iCloud Keychain path (wrapping key shared between a person's Apple devices) 
 | H1 | clock skew bound | reject over 24 h ahead |
 | T1 | push back "ambiguous" objects after a snapshot | no |
 | T2 | wait for slow devices before compacting | no; age only |
-| Q1 | quota numbers | defaults in section 7 |
-| P1 | which tiers sync | every paid tier, not the trial |
+| Q1 | quota numbers | form decided (hours); numbers are TODO(product) placeholders |
+| Q2 | hours counted on the device, server has only a byte ceiling | yes |
+| Q3 | what the person can do at the cap besides change plan | delete older meetings; per-device removal from sync not offered in v1 |
+| Q4 | processing numbers in hours vs v3 words | set `wordsPerPeriod` to hours x 9,000 |
+| Q5 | compress before encrypting | no in v1 |
 | L1 | length of export window after the 90-day freeze | 30 days, with emails |
 | E1 | host backup retention of erased ciphertext | state it; aim for 35 days or less |
 | M1 | padding to blunt size and timing | bucket padding, no delay |
 | M2 | keep `origin_device_id` on the server | no; move inside the ciphertext |
 | K1 | store a recovery-code-wrapped data key on the server | yes, with 128-bit code |
-| R1 | region of storage (EU only?) | the owner states one; not known from the repo. See the legal brief. |
+| R1 | region of sync storage | **resolved: EU.** Host and region name still to be written down (TODO(owner)) |
+| R2 | **Cloud processing region.** Processing goes through OpenRouter, which cannot pin a region (contract-v3, policy line 66, CLOUD_PRIVACY Q3). EU sync storage does not make Cloud processing EU. | see below |
 
 ## 17. Not covered here
 
@@ -402,3 +510,19 @@ The iCloud Keychain path (wrapping key shared between a person's Apple devices) 
 - Sharing a meeting with another account. Not in scope.
 - Multi-user team accounts. Not in scope.
 - The Mac/Windows client work, beyond noting they share `skjald-core`.
+
+### R2: options for the Cloud processing region (OPEN, separate from sync)
+
+EU storage of synced data is decided. Processing is a different data flow: audio and transcript text leave the
+service for OpenRouter and an upstream provider it picks, region not pinned. The copy must not say "EU" for processing
+unless one of these is true:
+
+| option | what it means | cost / risk |
+|---|---|---|
+| A. Say so | keep OpenRouter, state plainly that processing is not limited to the EU (as the policy does now) | honest, cheapest; weakest for EU customers; counsel to confirm the wording |
+| B. EU-only providers | route to providers with an EU region or EU-only endpoint, directly rather than via OpenRouter; or use OpenRouter provider routing if it can restrict to EU providers (not verified) | integration and cost work per provider; model choice narrows |
+| C. Self-host or host the models in the EU | run speech and the outcome model on EU infrastructure (the service already runs sherpa-onnx for diarization) | highest cost and ops; best claim; see docs/MODEL_HOSTING.md |
+| D. Device only for EU-sensitive users | offer on-device processing as the EU-clean path and label Cloud processing honestly | already exists; no change to Cloud |
+
+Recommended: A now (accurate), decide B or C before marketing Cloud as EU. Owner to choose. Not verified: whether
+OpenRouter can pin providers by region.
