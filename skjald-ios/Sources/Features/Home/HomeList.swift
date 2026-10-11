@@ -172,33 +172,7 @@ private struct UpcomingRow: View {
         .overlay(alignment: .top) { Rule() }
         .accessibilityLabel("\(event.title), \(time)")
         .accessibilityHint("Opens what to set up before it starts")
-        .sheet(isPresented: $preparing) { PrepareEventSheet(event: event) }
-    }
-}
-
-/// The sheet a later event opens (P1, not built): says what it will hold so the row is not a dead end.
-private struct PrepareEventSheet: View {
-    let event: UpcomingEvent
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("BEFORE IT STARTS").font(Theme.mono(12)).tracking(0.14 * 12).foregroundStyle(Theme.pink)
-            Text(event.title).font(Theme.body(22, weight: .semibold)).foregroundStyle(Theme.foreground)
-            Text("This will hold the language to listen for and the consent rules for your region, so Record is ready when the meeting starts. Not built yet.")
-                .font(Theme.serif(17)).foregroundStyle(Theme.lede)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button { dismiss() } label: {
-                Text("Close").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.foreground)
-                    .frame(maxWidth: .infinity, minHeight: 54).glass()
-            }
-            .buttonStyle(PressStyle())
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .sheet(isPresented: $preparing) { PrepareEventSheet(event: event, time: time, onRecord: record) }
     }
 }
 

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
 /// What the import workstream shows at the top of the Home list while an import runs
@@ -21,8 +22,9 @@ struct HomeModelDownload: Equatable {
     var paused = false
 }
 
-/// A recording in progress, for the dock's timer + pause + stop variant. The recording workstream
-/// sets `HomeModel.recording` (nil = idle) and the three closures; Home only draws it.
+/// A recording in progress, for the dock's timer + pause + stop variant. `HomeModel.followRecording`
+/// sets `HomeModel.recording` (nil = idle) from `RecordingModel`; `seconds` is the value when the
+/// state last changed, and the dock reads the live clock itself.
 struct HomeRecordingStatus: Equatable {
     var isPaused: Bool
     var seconds: Int
@@ -76,10 +78,14 @@ final class HomeModel: ObservableObject {
     @Published var importJob: HomeImportJob?
     @Published var importDoneLine: String?
     var cancelImport: () -> Void = {}
-    /// nil while idle (the Record pill); set while recording (timer, pause, stop).
-    @Published var recording: HomeRecordingStatus?
-    var onPauseResume: () -> Void = {}
+    /// nil while idle (the Record pill); set while a take is live (timer, pause, stop), also while Home
+    /// is in front of the recording screen after a swipe back.
+    @Published private(set) var recording: HomeRecordingStatus?
+    /// Pause or resume the take in progress.
+    var onPauseResume: () -> Void = { Task { await RecordingModel.shared.togglePause() } }
+    /// Stop the take in progress and go to Processing; set by Home, which owns the router.
     var onStop: () -> Void = {}
+    private var recordingObserver: AnyCancellable?
     /// The Apple Calendar state, for the "Your calendar is off." card.
     @Published private(set) var calendarConnected: Bool?
     @Published var calendarOffDismissed: Bool
@@ -107,6 +113,7 @@ final class HomeModel: ObservableObject {
         refreshCalendar()
         refreshMicrophone()
         refreshWaiting()
+        followRecording()
         guard clockTask == nil else { return }
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -117,6 +124,18 @@ final class HomeModel: ObservableObject {
         Task { [weak self] in
             for await event in CoreEvents.shared.stream() { self?.handle(event) }
         }
+    }
+
+    /// Mirrors the take in progress into `recording`: set while it is live, cleared when it is saved,
+    /// discarded or never started.
+    func followRecording(_ source: RecordingModel = .shared) {
+        recordingObserver = source.$phase.combineLatest(source.$state)
+            .map { phase, state -> HomeRecordingStatus? in
+                phase == .live ? HomeRecordingStatus(isPaused: state?.isPaused ?? false, seconds: 0) : nil
+            }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.recording = $0 }
     }
 
     /// Back in front: tick, and look at the calendar and the microphone again.

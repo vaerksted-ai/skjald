@@ -127,6 +127,8 @@ private struct OutcomeProgress: View {
     @State private var outcome: OutcomeState = .writing
     @State private var error: String?
     @State private var startedAt = Date()
+    @State private var place: WritePlace = .device
+    @EnvironmentObject private var store: TimelineStore
 
     /// The outcome is written once per visit; a reload must not start it twice.
     private static var started = Set<String>()
@@ -152,9 +154,17 @@ private struct OutcomeProgress: View {
                             estimateSeconds: info.estimateSeconds
                         ),
                         length: RecordingClock.format(info.duration),
-                        large: UIDevice.current.userInterfaceIdiom == .pad
+                        large: UIDevice.current.userInterfaceIdiom == .pad,
+                        place: place
                     )
                 }
+            }
+        }
+        .task {
+            // The offer card's answer changes the place while this stays up.
+            while !Task.isCancelled {
+                await readPlace()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
         }
         .overlay(alignment: .bottom) {
@@ -192,6 +202,14 @@ private struct OutcomeProgress: View {
     private struct OutcomePayload: Decodable {
         let meetingId: String
         let error: String?
+    }
+
+    /// Where the write-up is made, as the core says now.
+    private func readPlace() async {
+        guard let core = try? await store.coreHandle() else { return }
+        let on = await core.cloudProcessOn()
+        let choice = await core.cloudMeetingChoice(meetingId: meetingId)
+        place = WritePlace.resolve(chosen: on.chosen, effective: on.effective, available: on.available, meetingChoice: choice)
     }
 
     private func write() async {
