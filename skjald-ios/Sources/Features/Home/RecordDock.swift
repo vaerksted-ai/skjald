@@ -10,6 +10,8 @@ struct RecordDock: View {
     @EnvironmentObject private var router: AppRouter
     let bottomInset: CGFloat
     let onRecord: () -> Void
+    @Environment(\.deskLayout) private var deskLayout
+    @ObservedObject private var keyboard = HardwareKeyboard.shared
 
     var body: some View {
         if let recording = model.recording {
@@ -26,6 +28,10 @@ struct RecordDock: View {
                 HStack(spacing: 10) {
                     Circle().fill(Theme.onSunset).frame(width: 10, height: 10)
                     Text("Record").font(Theme.body(17, weight: .semibold))
+                    // On the iPad shell with a keyboard attached: the shortcut (DeskShortcuts).
+                    if deskLayout && keyboard.attached {
+                        Text("\u{2318}R").font(Theme.mono(12)).opacity(0.75).accessibilityHidden(true)
+                    }
                 }
                 .foregroundStyle(Theme.onSunset)
                 .padding(.horizontal, 36)
@@ -35,6 +41,7 @@ struct RecordDock: View {
             }
             .buttonStyle(PressStyle(scale: 0.96))
             .accessibilityLabel("Record")
+            .accessibilityHint(deskLayout && keyboard.attached ? "Command R" : "")
 
             Button {
                 router.presentedSheet = .importAudio

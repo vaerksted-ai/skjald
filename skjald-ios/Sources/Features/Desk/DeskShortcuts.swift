@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 /// Keyboard shortcuts for iPad with a keyboard (useDeskShortcuts in DeskShell.tsx): Cmd+R record or stop,
@@ -44,5 +45,23 @@ struct DeskShortcuts: View {
 
     private func key(_ title: String, _ key: KeyEquivalent, _ mods: EventModifiers, _ action: @escaping () -> Void) -> some View {
         Button(title, action: action).keyboardShortcut(key, modifiers: mods)
+    }
+}
+
+/// Whether a hardware keyboard is attached, so the Record pill can show "⌘R". `GCKeyboard.coalesced` is nil without one;
+/// the notifications fire on connect and disconnect.
+@MainActor
+final class HardwareKeyboard: ObservableObject {
+    static let shared = HardwareKeyboard()
+    @Published private(set) var attached = GCKeyboard.coalesced != nil
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.attached = GCKeyboard.coalesced != nil }
+            })
+        }
     }
 }
