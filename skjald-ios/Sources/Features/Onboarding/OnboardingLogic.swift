@@ -370,6 +370,13 @@ enum FirstRun {
         return count == 1 ? "1 meeting waiting for the model" : "\(count) meetings waiting for the model"
     }
 
+    /// Whether the takes that waited for a speech model are finished now. True once some wait, the model is
+    /// in place and no run is already going. Checked when the model arrives and again at launch and on
+    /// coming to the front, so a model that finished while the app was closed still releases them.
+    static func shouldFinishWaitingTakes(waiting: Int, modelReady: Bool, running: Bool) -> Bool {
+        waiting > 0 && modelReady && !running
+    }
+
     /// Why a download stopped, in words (frontend/src/components/shared/DownloadProgressToast.tsx).
     static func categorizeDownloadError(_ error: String) -> String {
         let lower = error.lowercased()

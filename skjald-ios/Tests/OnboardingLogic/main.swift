@@ -105,6 +105,12 @@ equal(FirstRun.waitingForModel(0), nil, "nothing waiting, nothing said")
 equal(FirstRun.waitingForModel(1), "1 meeting waiting for the model", "one waiting")
 equal(FirstRun.waitingForModel(3), "3 meetings waiting for the model", "several waiting")
 
+// Takes that waited for the model are finished as soon as it is in place, including at launch
+equal(FirstRun.shouldFinishWaitingTakes(waiting: 2, modelReady: true, running: false), true, "waiting takes and a model: finish them")
+equal(FirstRun.shouldFinishWaitingTakes(waiting: 0, modelReady: true, running: false), false, "nothing waits")
+equal(FirstRun.shouldFinishWaitingTakes(waiting: 2, modelReady: false, running: false), false, "no model yet: they keep waiting")
+equal(FirstRun.shouldFinishWaitingTakes(waiting: 2, modelReady: true, running: true), false, "one run at a time")
+
 // Parts
 let parts = [
     FirstRun.InstallPart(mb: 547, percent: 50, status: .downloading),

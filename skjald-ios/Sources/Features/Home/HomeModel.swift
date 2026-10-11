@@ -188,21 +188,31 @@ final class HomeModel: ObservableObject {
 
     // MARK: Takes waiting for the model
 
-    /// Counts the takes that were recorded before a speech model was on the device.
+    /// Counts the takes that were recorded before a speech model was on the device and, when the model is
+    /// already here (it finished while the app was closed), finishes them. Runs at launch and on coming to the front.
     func refreshWaiting() {
         guard let coreProvider else { return }
         Task { [weak self] in
             guard let core = try? await coreProvider() else { return }
             let ids = (try? await core.onboardingSessionsWaitingForModel()) ?? []
             self?.waitingForModel = ids.count
+            guard let self, !ids.isEmpty else { return }
+            let ready = await SpeechEngine.attach(to: core)?.modelPresent == true
+            if FirstRun.shouldFinishWaitingTakes(waiting: ids.count, modelReady: ready, running: self.rerunning) {
+                self.finishWaitingTakes()
+            }
         }
     }
 
-    /// The speech model is in place: the takes that waited for it are transcribed from their first second and
-    /// their outcome written, one after the other. A failure leaves that take as it was (Processing offers
-    /// "Try again"); nothing is deleted. Also tells a person who left the app that Skjald is ready.
+    /// The speech model is in place: tells a person who left the app that Skjald is ready, and finishes the waiting takes.
     private func modelArrived() {
         Task { await ModelReadyNotice.postIfInBackground() }
+        finishWaitingTakes()
+    }
+
+    /// The waiting takes are transcribed from their first second and their outcome written, one after the other. A
+    /// failure leaves that take as it was (Processing offers "Try again"); nothing is deleted.
+    private func finishWaitingTakes() {
         guard let coreProvider, !rerunning else { return }
         rerunning = true
         Task { [weak self] in
@@ -218,10 +228,9 @@ final class HomeModel: ObservableObject {
                 } catch {
                     diagNote(category: "models", message: "could not finish \(id) after the model arrived: \(error.skjaldText)")
                 }
-                self?.refreshWaiting()
+                self?.waitingForModel = max(0, (self?.waitingForModel ?? 1) - 1)
                 NotificationCenter.default.post(name: .skjaldLifecycleChangedData, object: nil)
             }
-            self?.refreshWaiting()
         }
     }
 
