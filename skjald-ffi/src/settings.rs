@@ -488,6 +488,16 @@ impl SkjaldCore {
         store::set_remember_voices(&self.data_dir(), on).map_err(failed)
     }
 
+    /// Whether model downloads wait for Wi-Fi (Settings > Models, "Download on Wi-Fi only"). On by default.
+    /// The app's background downloader reads it before every transfer.
+    pub fn models_wifi_only(&self) -> bool {
+        store::models_wifi_only(&self.data_dir())
+    }
+
+    pub fn set_models_wifi_only(&self, on: bool) -> Result<(), SkjaldError> {
+        store::set_models_wifi_only(&self.data_dir(), on).map_err(failed)
+    }
+
     /// Deletes every voice print; names and lines stay. Returns how many voices had one.
     pub async fn forget_voice_prints(&self) -> Result<u64, SkjaldError> {
         voices::forget_all_voice_prints(&self.pool)

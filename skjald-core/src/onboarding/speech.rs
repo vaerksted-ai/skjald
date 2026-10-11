@@ -391,11 +391,13 @@ fn http_client() -> Result<reqwest::Client> {
 
 /// Downloads `url` to `dest` through `dest.part`, resuming a partial file when the server allows,
 /// and renames it into place when complete. `on_bytes` gets each chunk's length. A cancelled
-/// download keeps its `.part` file.
+/// download keeps its `.part` file. `expected_bytes` is the catalogue size (0 when unknown): the
+/// host's downloader uses it to decide whether the transfer may start on cellular and fits on disk.
 async fn download_file(
     client: &reqwest::Client,
     url: &str,
     dest: &Path,
+    expected_bytes: u64,
     cancel: &CancellationToken,
     mut on_bytes: impl FnMut(u64),
 ) -> Result<()> {
@@ -409,7 +411,7 @@ async fn download_file(
     if let Some(native) = crate::native_download::downloader() {
         let _ = fs::remove_file(part_path(dest)).await;
         let _ = fs::remove_file(dest).await;
-        return match crate::native_download::run(&native, &url, dest, 0, || cancel.is_cancelled(), &mut on_bytes).await {
+        return match crate::native_download::run(&native, &url, dest, expected_bytes, || cancel.is_cancelled(), &mut on_bytes).await {
             Ok(()) => Ok(()),
             Err(crate::native_download::NativeError::Cancelled) => Err(Cancelled.into()),
             Err(crate::native_download::NativeError::Failed(e)) => Err(anyhow!("{e}")),
@@ -512,7 +514,7 @@ async fn download_whisper_from(host: &dyn Host, name: &str, url: &str) -> Result
         let mut meter = Meter::new(size_mb as u64 * 1024 * 1024, 0);
         let mut last_sent: Option<u8> = None;
         host.emit("model-download-progress", json!({ "modelName": name, "progress": 0 }));
-        download_file(&client, url, &dest, &token, |n| {
+        download_file(&client, url, &dest, size_mb as u64 * 1024 * 1024, &token, |n| {
             meter.done += n;
             if meter.due() {
                 let p = meter.percent().min(99);
@@ -635,7 +637,7 @@ async fn download_parakeet_from(
             }
             let _ = fs::remove_file(&dest).await;
             let url = format!("{base_url}/{}", artifact.filename);
-            download_file(&client, &url, &dest, &token, |n| {
+            download_file(&client, &url, &dest, artifact.exact_bytes, &token, |n| {
                 meter.done += n;
                 if meter.due() {
                     emit(&meter, true);

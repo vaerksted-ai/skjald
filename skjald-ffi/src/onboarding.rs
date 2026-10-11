@@ -106,6 +106,18 @@ pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelR
     }
 }
 
+/// The least RAM (MiB, as the device reports it) a model is offered on, or nothing for one that runs on any
+/// supported device. `provider` is "builtin-ai", "localWhisper" or "parakeet". The numbers are the tiers the
+/// recommendation uses (`ios_min_ram_mib`, `ios_min_ram_mib_for_transcript`), not measured limits.
+#[uniffi::export]
+pub fn model_min_ram_mib(provider: String, name: String) -> Option<u64> {
+    match provider.as_str() {
+        "builtin-ai" => ob::builtin_ai::ios_min_ram_mib(&name),
+        "localWhisper" => ob::config::ios_min_ram_mib_for_transcript(&name),
+        _ => None,
+    }
+}
+
 // --- Speech models --------------------------------------------------------------------------
 
 #[derive(Debug, Clone, uniffi::Enum)]

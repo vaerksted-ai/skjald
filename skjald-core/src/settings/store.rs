@@ -12,6 +12,8 @@ pub const PREFERENCES_FILE: &str = "app_preferences.json";
 
 pub const THEME_KEY: &str = "theme";
 pub const REMEMBER_VOICES_KEY: &str = "remember_voices";
+/// Whether model downloads wait for Wi-Fi (the Models page's switch; the native downloader reads it).
+pub const MODELS_WIFI_ONLY_KEY: &str = "models_wifi_only";
 pub const APPLE_CALENDAR_ENABLED_KEY: &str = "apple_calendar_enabled";
 /// The person's explicit calendar choices, `{ [calendarIdentifier]: true | false }`.
 pub const APPLE_CALENDAR_OVERRIDES_KEY: &str = "apple_calendar_overrides";
@@ -78,6 +80,17 @@ pub fn remember_voices(dir: &Path) -> bool {
 
 pub fn set_remember_voices(dir: &Path, on: bool) -> Result<(), String> {
     set(dir, REMEMBER_VOICES_KEY, Value::Bool(on))
+}
+
+// --- Model downloads -------------------------------------------------------------------------
+
+/// Whether model downloads wait for Wi-Fi. On by default: a model is hundreds of megabytes to gigabytes.
+pub fn models_wifi_only(dir: &Path) -> bool {
+    get(dir, MODELS_WIFI_ONLY_KEY).and_then(|v| v.as_bool()).unwrap_or(true)
+}
+
+pub fn set_models_wifi_only(dir: &Path, on: bool) -> Result<(), String> {
+    set(dir, MODELS_WIFI_ONLY_KEY, Value::Bool(on))
 }
 
 // --- Languages -------------------------------------------------------------------------------
@@ -189,6 +202,16 @@ mod tests {
         assert_eq!(theme(&d), "dark");
         assert!(!remember_voices(&d));
         assert_eq!(set_theme(&d, "nonsense").unwrap(), "system");
+    }
+
+    #[test]
+    fn model_downloads_wait_for_wifi_unless_told_otherwise() {
+        let d = dir();
+        assert!(models_wifi_only(&d));
+        set_models_wifi_only(&d, false).unwrap();
+        assert!(!models_wifi_only(&d));
+        set_models_wifi_only(&d, true).unwrap();
+        assert!(models_wifi_only(&d));
     }
 
     #[test]

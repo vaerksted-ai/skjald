@@ -74,7 +74,7 @@ private struct MicrophoneOffCard: View {
     @EnvironmentObject private var router: AppRouter
 
     var body: some View {
-        if model.microphoneDenied && UIDevice.current.userInterfaceIdiom == .phone {
+        if model.microphoneDenied {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Skjald cannot hear the room.")
                     .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
