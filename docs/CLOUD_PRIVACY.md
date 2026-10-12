@@ -99,3 +99,8 @@ All answers below are **pending legal sign-off**; none is decided here.
 - Deleting an account revokes the Sign in with Apple grant only when the four env vars are set and the account signed in with a build that sends the authorization code; otherwise the link stays (the person can remove it in Apple ID settings). Built but unverified against real Apple.
 - Account deletion deletes the word count too. Skjald Cloud has no free trial (`TRIAL_WORDS` is 0 in production), so re-creating an account gives no free words; a plan is needed to use Cloud.
 - The Danish site pages (`site/da/`) were not updated with the account text.
+- **Sync is designed, not built, and not approved.** The proposed service contract is
+  `cloud/docs/contract-v4-sync.md`, the client design is `docs/SYNC_DESIGN.md`, and the questions for counsel
+  (consent wording, policy, App Store label, retention, E2EE and data requests, cross-border storage) are in
+  `docs/SYNC_LEGAL_BRIEF.md`. Until those are decided, none of the copy in this document describes sync, and the
+  "stays on my machine" wording (Q5) and the "no server" label answer (Q8) have not been checked against it.
