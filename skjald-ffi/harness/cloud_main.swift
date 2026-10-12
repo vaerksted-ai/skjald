@@ -125,7 +125,8 @@ do {
     on = await core.cloudProcessOn()
     check("disconnecting signs out", !status.signedIn)
     check("cloud resolves to device again", on.effective == "device" && !on.available)
-    check("a cloud take is no longer armed", await core.cloudArmRecording() == false)
+    // Cloud stays chosen and this harness has no speech engine: the take is recorded only and waits (cloud::waiting).
+    check("with no engine a cloud choice still records only", await core.cloudArmRecording() == true)
     let resume = await core.cloudResumePending()
     check("nothing is pending", resume.pending == 0)
     print("DONE")
