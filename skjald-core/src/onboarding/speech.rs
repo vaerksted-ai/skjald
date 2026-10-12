@@ -762,6 +762,14 @@ mod tests {
         format!("http://{addr}")
     }
 
+    /// A download registers its model in the process-wide `registry()`, and `whisper_status` reports a
+    /// registered model as downloading whatever is on disk. Tests that touch `tiny-q5_1` (some download it,
+    /// some only look at files) hold this so they never see each other's registration.
+    fn tiny_model_lock() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: Mutex<()> = Mutex::new(());
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// A file just over the completeness threshold of a catalogue model of `size_mb`.
     fn whole_whisper_body(size_mb: u32) -> Vec<u8> {
         let mut body = b"ggml".to_vec();
@@ -782,6 +790,7 @@ mod tests {
 
     #[test]
     fn a_short_whisper_file_is_corrupted_and_a_whole_one_available() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(whisper_file(dir.path(), "tiny-q5_1"), b"ggml").unwrap();
         assert_eq!(
@@ -814,6 +823,7 @@ mod tests {
 
     #[tokio::test]
     async fn whisper_download_writes_file_and_emits_events() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         let host = TestHost::new(dir.path());
         let base = serve(whole_whisper_body(31)).await;
@@ -918,6 +928,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_removes_files_and_tolerates_missing() {
+        let _lock = tiny_model_lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(whisper_file(dir.path(), "tiny-q5_1"), b"ggml").unwrap();
         delete_model(dir.path(), PROVIDER_WHISPER, "tiny-q5_1").await.unwrap();

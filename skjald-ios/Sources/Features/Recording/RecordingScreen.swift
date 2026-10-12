@@ -18,7 +18,7 @@ struct RecordingScreen: View {
             switch model.phase {
             case .saving:
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ProcessingReels(line: model.stopLine, length: RecordingClock.format(model.seconds(at: context.date)))
+                    ProcessingReels(line: model.stopLine, length: RecordingClock.format(model.seconds(at: context.date)), place: model.writePlace)
                 }
             case .live where model.consentPending:
                 // The announcement takes the whole screen.
@@ -166,7 +166,7 @@ private struct RecordingFace: View {
                 HStack(spacing: 6) {
                     Text(RecordingFaceRules.hearingLabel(
                         MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
-                        where: "on device"
+                        where: model.writePlace.chipPlace
                     ).uppercased())
                         .font(Theme.mono(12))
                         .tracking(12 * 0.08)

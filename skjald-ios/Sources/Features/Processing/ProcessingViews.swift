@@ -38,6 +38,8 @@ struct ProcessingReels<Actions: View>: View {
     let line: Int
     /// The meeting's length as a clock ("48:12").
     let length: String
+    /// Where the write-up is made; shapes the caption.
+    var place: WritePlace = .device
     /// iPad: the line is 30 px instead of 26.
     var large = false
     /// Under the caption: a way out (skip, write it again).
@@ -62,7 +64,7 @@ struct ProcessingReels<Actions: View>: View {
                     .frame(minHeight: 76)
                     .accessibilityAddTraits(.updatesFrequently)
                 EyebrowText(
-                    text: ProcessingRules.caption(clock: length, device: RecordingDevice.now),
+                    text: ProcessingRules.caption(clock: length, device: RecordingDevice.now, place: place),
                     color: Theme.dim,
                     tracking: 12 * 0.1
                 )
@@ -76,8 +78,8 @@ struct ProcessingReels<Actions: View>: View {
 }
 
 extension ProcessingReels where Actions == EmptyView {
-    init(line: Int, length: String, large: Bool = false) {
-        self.init(line: line, length: length, large: large) { EmptyView() }
+    init(line: Int, length: String, large: Bool = false, place: WritePlace = .device) {
+        self.init(line: line, length: length, place: place, large: large) { EmptyView() }
     }
 }
 

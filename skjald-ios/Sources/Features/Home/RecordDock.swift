@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// Idle: the sunset Record pill and the glass import button, over a fade the list scrolls under.
 /// While recording, on the screens that are not the recording screen: a glass timer with pause and
-/// stop, so a recording can always be ended (`HomeModel.recording` is set by the recording workstream).
+/// stop, so a recording can always be ended (`HomeModel.recording` follows `RecordingModel`). Tapping the
+/// timer goes back to the recording screen.
 struct RecordDock: View {
     @EnvironmentObject private var model: HomeModel
     @EnvironmentObject private var router: AppRouter
@@ -16,8 +17,15 @@ struct RecordDock: View {
 
     var body: some View {
         if let recording = model.recording {
-            ActiveRecordingDock(status: recording, bottomInset: bottomInset,
-                                onPauseResume: model.onPauseResume, onStop: model.onStop)
+            // The recording screen is its own control; on the iPad it sits beside this list.
+            if router.path.last != .recording {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    var live = recording
+                    live.seconds = Int(RecordingModel.shared.seconds(at: context.date))
+                    return ActiveRecordingDock(status: live, bottomInset: bottomInset, onReturn: { router.push(.recording) },
+                                               onPauseResume: model.onPauseResume, onStop: model.onStop)
+                }
+            }
         } else {
             idle
         }
@@ -76,6 +84,7 @@ struct RecordDock: View {
 struct ActiveRecordingDock: View {
     let status: HomeRecordingStatus
     let bottomInset: CGFloat
+    var onReturn: () -> Void = {}
     let onPauseResume: () -> Void
     let onStop: () -> Void
 
@@ -86,11 +95,19 @@ struct ActiveRecordingDock: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Group {
-                if status.isPaused { Circle().fill(Theme.warning) } else { Circle().fill(Theme.pink).blipping() }
+            Button(action: onReturn) {
+                HStack(spacing: 12) {
+                    Group {
+                        if status.isPaused { Circle().fill(Theme.warning) } else { Circle().fill(Theme.pink).blipping() }
+                    }
+                    .frame(width: 8, height: 8)
+                    Text(clock).font(Theme.mono(15)).monospacedDigit().foregroundStyle(Theme.foreground)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .frame(width: 8, height: 8)
-            Text(clock).font(Theme.mono(15)).monospacedDigit().foregroundStyle(Theme.foreground)
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("Recording, \(clock)")
+            .accessibilityHint("Goes back to the recording")
             Button(action: onPauseResume) {
                 Group {
                     if status.isPaused { Icon(PlayGlyph(), size: 16, filled: true) } else { Icon(PauseGlyph(), size: 16, filled: true) }
