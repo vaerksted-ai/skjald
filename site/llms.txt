@@ -7,7 +7,6 @@
 - Privacy: recording, transcription and write-up run locally; cloud processing uploads audio only when switched on
 - Output: decisions, to dos and who spoke; send by mail, PDF, Word or a webhook
 - Pricing: free on device; Personal Cloud 49 kr a month (100 000 cloud words, coming soon); Business 119 kr a month (coming soon); Enterprise on request
-- Languages: many, including Danish and English
 
 ## Pages
 - https://skjald.app/ (English)
