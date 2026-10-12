@@ -68,7 +68,6 @@ export function UsageDataRow() {
         const id = await Analytics.getPersistentUserId();
         await Analytics.init();
         await Analytics.identify(id, {
-          app_version: '0.4.1',
           platform: 'tauri',
           first_seen: new Date().toISOString(),
           os: navigator.platform,

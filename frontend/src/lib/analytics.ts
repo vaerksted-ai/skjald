@@ -257,10 +257,8 @@ export class Analytics {
 
   static async getOSVersion(): Promise<string> {
     try {
-      const platform = await this.getPlatform();
-      // Use navigator.userAgent for version info
-      const userAgent = navigator.userAgent;
-      return `${platform} (${userAgent})`;
+      // Platform name only. The raw user-agent string is never sent.
+      return await this.getPlatform();
     } catch (error) {
       console.error('Failed to get OS version:', error);
       return 'unknown';
@@ -605,10 +603,9 @@ export class Analytics {
     await this.track(`button_click_${buttonName}`, properties);
   }
 
-  static async trackError(errorType: string, errorMessage: string): Promise<void> {
+  static async trackError(errorType: string): Promise<void> {
     await this.track('error', { 
-      error_type: errorType, 
-      error_message: errorMessage 
+      error_type: errorType
     });
   }
 
@@ -646,7 +643,7 @@ export class Analytics {
   }
 
   // Track backend connection success/failure
-  static async trackBackendConnection(success: boolean, error?: string) {
+  static async trackBackendConnection(success: boolean) {
     // Wait for analytics to be initialized
     const isInitialized = await this.waitForInitialization();
     if (!isInitialized) {
@@ -655,12 +652,11 @@ export class Analytics {
     }
 
     try {
-      console.log('Tracking backend connection event:', { success, error });
+      console.log('Tracking backend connection event:', { success });
       await invoke('track_event', {
         eventName: 'backend_connection',
         properties: {
           success: success.toString(),
-          error: error || '',
           timestamp: new Date().toISOString()
         }
       });
@@ -775,8 +771,7 @@ export class Analytics {
     modelProvider: string, 
     modelName: string, 
     success: boolean, 
-    durationSeconds?: number, 
-    errorMessage?: string
+    durationSeconds?: number
   ) {
     if (!this.initialized) {
       console.warn('Analytics not initialized, skipping summary generation completed tracking');
@@ -784,13 +779,12 @@ export class Analytics {
     }
 
     try {
-      console.log('Tracking summary generation completed event:', { modelProvider, modelName, success, durationSeconds, errorMessage });
+      console.log('Tracking summary generation completed event:', { modelProvider, modelName, success, durationSeconds });
       await invoke('track_summary_generation_completed', {
         modelProvider,
         modelName,
         success,
-        durationSeconds: durationSeconds === undefined ? undefined : Math.floor(durationSeconds),
-        errorMessage
+        durationSeconds: durationSeconds === undefined ? undefined : Math.floor(durationSeconds)
       });
       console.log('Summary generation completed event tracked successfully');
     } catch (error) {
