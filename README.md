@@ -11,14 +11,14 @@
     <br>
     <h3>
     <br>
-    Open Source • Privacy-First
+    Privacy-First
     </h3>
     <p align="center">
     <a href="https://skjald.app"><b>Website</b></a>
 </p>
     <p align="center">
 
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional paid cloud mode. Built by engineers who care about data sovereignty and open source. For professionals who need meeting notes without giving up privacy or control.
+A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional paid cloud mode. Built by engineers who care about data sovereignty. For professionals who need meeting notes without giving up privacy or control.
 
 </p>
 
@@ -73,7 +73,6 @@ While there are many meeting transcription tools available, this solution stands
 - **Real-time Transcription:** Get a live transcript of your meeting as it happens.
 - **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
 - **Platforms:** A Mac app and a native iPhone and iPad app today. Windows and Linux are planned, with no release yet.
-- **Open Source:** Skjald is open source, and using it on your own device is free.
 - **Flexible AI Provider Support:** Choose from Ollama (local), Claude, Groq, OpenRouter, or use your own OpenAI-compatible endpoint.
 
 ## Plans
