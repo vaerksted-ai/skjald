@@ -185,7 +185,7 @@ mod tests {
     async fn the_engine_record_is_added_to_a_database_that_already_holds_meetings() {
         use sqlx::migrate::Migrator;
         use sqlx::sqlite::SqlitePoolOptions;
-        const VERSION: i64 = 20261012000000;
+        const VERSION: i64 = 20261012000500;
         let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
         // The schema as it was before this migration, with a meeting, its lines and a transcript setting already in it.
         let before = Migrator {
