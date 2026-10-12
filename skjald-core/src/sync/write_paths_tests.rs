@@ -686,6 +686,64 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
     assert_eq!(end["app_settings"], old["app_settings"]);
 }
 
+/// The database a 20261019 TestFlight tester has: every migration EXCEPT `add_cloud_waiting`, which sorts before
+/// `sync_foundation` (already applied there) and arrived later. The app opens the database with
+/// `MIGRATOR.run` (`database::open`), `ignore_missing: false`: the out-of-order migration must apply without a
+/// VersionMissing / VersionMismatch error, keep every row, and a second run must change nothing.
+#[tokio::test]
+async fn an_older_numbered_migration_arriving_after_a_newer_one_applies_cleanly() {
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::borrow::Cow;
+
+    const LATE: i64 = 20261012000000;
+    assert!(crate::MIGRATOR.iter().any(|m| m.version == LATE), "add_cloud_waiting exists");
+    assert!(!crate::MIGRATOR.ignore_missing, "production opens with ignore_missing = false");
+    let tester: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version != LATE).cloned().collect();
+    assert!(tester.iter().any(|m| m.version > LATE), "a newer migration is already applied there");
+    let tester_schema = Migrator { migrations: Cow::Owned(tester), ignore_missing: false, locking: true, no_tx: false };
+
+    let dir = tempfile::tempdir().unwrap();
+    let options = SqliteConnectOptions::new().filename(dir.path().join("db.sqlite")).create_if_missing(true);
+    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    tester_schema.run(&pool).await.unwrap();
+    seed(&pool).await;
+    x(&pool, "UPDATE meetings SET held_at = '2026-10-02T00:00:00+00:00', folder_path = '/x/y', source = 'watch' WHERE id = 'm2'").await;
+    // A sync journal row, written the way the app writes one.
+    enable_for_test(&pool).await;
+    {
+        let mut tx = pool.begin().await.unwrap();
+        crate::sync::journal::record_upsert(&mut tx, crate::sync::journal::ObjectKind::Meeting, "m1").await.unwrap();
+        tx.commit().await.unwrap();
+    }
+    let old = snapshot(&pool).await;
+    assert!(!old["sync_journal"].is_empty(), "a journal row is seeded");
+    let cols_before: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('meetings')").fetch_all(&pool).await.unwrap();
+    assert!(!cols_before.iter().any(|c| c == "cloud_wait_reason"));
+
+    crate::MIGRATOR.run(&pool).await.expect("the full migrator runs on a 20261019 database");
+
+    let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('meetings')").fetch_all(&pool).await.unwrap();
+    for c in ["cloud_wait_reason", "cloud_wait_since", "cloud_wait_attempts", "cloud_wait_next_at", "write_on_phone"] {
+        assert!(cols.iter().any(|x| x == c), "meetings.{c} exists");
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1").fetch_all(&pool).await.unwrap();
+    assert!(applied.contains(&LATE));
+    assert_eq!(applied.len(), crate::MIGRATOR.iter().count());
+
+    let new = snapshot(&pool).await;
+    for (table, rows) in &old {
+        let suffix = if table == "meetings" { "|NULL|NULL|0|NULL|NULL" } else { "" };
+        let expected: Vec<String> = rows.iter().map(|r| format!("{r}{suffix}")).collect();
+        assert_eq!(new[table], expected, "{table}: every row survives, new columns at their defaults");
+    }
+
+    crate::MIGRATOR.run(&pool).await.expect("a second run");
+    assert_eq!(snapshot(&pool).await, new, "a second run is a no-op");
+    let violations: Vec<String> = sqlx::query_scalar("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&pool).await.unwrap();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
 /// OPEN J1 spike (run by hand: `cargo test -p skjald-core --lib j1_spike -- --ignored --nocapture`).
 /// Times 5000 title updates on a file database: bare, with the dormant explicit call, with the
 /// explicit call enabled, and with a SQL trigger that appends the journal row.

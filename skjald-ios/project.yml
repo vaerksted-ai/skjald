@@ -76,7 +76,7 @@ targets:
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
         INFOPLIST_KEY_NSCalendarsUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
         MARKETING_VERSION: "0.5.1"
-        CURRENT_PROJECT_VERSION: "20261019"
+        CURRENT_PROJECT_VERSION: "20261020"
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
         "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
@@ -186,7 +186,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Skjald
         # Must equal the app's, or the App Store rejects the upload (ITMS-90473).
         MARKETING_VERSION: "0.5.1"
-        CURRENT_PROJECT_VERSION: "20261019"
+        CURRENT_PROJECT_VERSION: "20261020"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
         "EXCLUDED_ARCHS[sdk=iphoneos*]": x86_64
