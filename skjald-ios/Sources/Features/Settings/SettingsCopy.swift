@@ -392,6 +392,12 @@ enum SettingsCopy {
 
     // MARK: Processing record
     static func transcriptionLabel(_ t: RecordTranscription) -> String {
+        // One session: the engine(s) that read it, with the language(s), e.g. "Whisper + hviske (Danish), read in Danish and English".
+        if !t.engines.isEmpty {
+            let codes = (t.language ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty }
+            let language = codes.isEmpty ? "" : ", read in \(MeetingLanguage.names(codes))"
+            return "\(sentenceCase(t.engine))\(language)"
+        }
         if t.model.isEmpty { return sentenceCase(t.engine) }
         if t.engine.isEmpty || t.model.lowercased().contains(t.engine.lowercased()) { return t.model }
         return "\(sentenceCase(t.engine)) \(t.model)"

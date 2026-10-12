@@ -76,11 +76,19 @@ do {
     check(try await core.enginesApplySavedChoice() == nil, "a failed choice saves nothing")
     check(await core.enginesSavedChoice() == nil, "the saved choice is still empty")
     check(core.enginesStatus().hviskeLoaded == nil, "and loads nothing")
-    // Switching hviske off with nothing to go back to means Parakeet's default, whose model is not here either.
-    if let message = await refused("leave without a model", { try await core.enginesLeaveHviske() }) {
-        check(message.contains("not downloaded"), "leaving says the fallback model is not on the device: \(message)")
-    }
+    // "Use hviske for Danish" is on until switched off, and switching it off needs no other model any more: it is a switch
+    // on top of the chosen engine, not the engine.
+    check(await core.enginesHviskeForDanish(), "Use hviske for Danish is on by default")
+    try await core.enginesLeaveHviske()
+    check(!(await core.enginesHviskeForDanish()), "switching it off works with nothing else installed")
     check(await core.enginesSavedChoice() == nil, "and still saves nothing")
+    if let message = await refused("switch on without weights", { try await core.enginesSetHviskeForDanish(on: true) }) {
+        check(message.contains("not on this device"), "switching it on without the weights says so: \(message)")
+    }
+    check(!(await core.enginesHviskeForDanish()), "and the switch stays off")
+    // No engine at all: the preview names Whisper and says nothing about hviske (nothing was ever installed).
+    let none = core.enginesRoutePreview(language: "da")
+    check(none.label == "DA \u{00B7} Whisper", "with only Whisper's slot, Danish is read by Whisper: \(none.label)")
 
     // Files that are there but are not a model: installed by name, refused at load, still nothing saved.
     let models = URL(fileURLWithPath: core.modelsDirectory()).appendingPathComponent("hviske").appendingPathComponent(name)
@@ -88,7 +96,7 @@ do {
     for file in required { try Data("x".utf8).write(to: models.appendingPathComponent(file)) }
     status = core.enginesHviskeStatus()
     check(status.installed && status.missing.isEmpty, "a complete folder reads as installed")
-    if let message = await refused("load garbage", { try await core.enginesChoose(provider: "hviske", model: name) }) {
+    if let message = await refused("load garbage", { try await core.enginesUseHviske(modelName: name) }) {
         check(message.contains("Failed to load hviske model"), "a folder that is not a model is refused at load: \(message)")
     }
     check(try await core.enginesApplySavedChoice() == nil, "a refused load still saves nothing")
@@ -103,11 +111,16 @@ do {
         check(core.enginesHviskeStatus().installed, "the real model is installed")
         let before = footprintMB()
         let started = Date()
-        try await core.enginesChoose(provider: "hviske", model: name)
+        try await core.enginesUseHviske(modelName: name)
+        try await core.enginesSetHviskeForDanish(on: true)
         let loaded = footprintMB()
         print("     load + register + save: \(String(format: "%.1f", Date().timeIntervalSince(started))) s; footprint \(before) -> \(loaded) MB")
         check(core.enginesStatus().hviskeLoaded == name, "hviske is loaded and registered")
-        check(try await core.enginesApplySavedChoice() == "hviske", "the choice is saved")
+        check(core.enginesHviskeStatus().installed && (await core.enginesHviskeForDanish()), "the switch is on")
+        let danish = core.enginesRoutePreview(language: "da")
+        check(danish.engine == "hviske" && danish.label == "DA \u{00B7} hviske", "a Danish meeting is read by hviske: \(danish.label)")
+        let english = core.enginesRoutePreview(language: "en")
+        check(english.engine != "hviske", "an English one is not: \(english.label)")
 
         // The app asks for the saved engine from several places at once (every core it opens, the start of a recording). One copy
         // of the model is ~700 MB on a phone and an iPhone is killed at 2 GB, so concurrent callers must share one load. Counted
@@ -123,13 +136,17 @@ do {
         check(core.enginesStatus().hviskeLoaded == name, "registering lazily registers the engine")
         check(loads() == loadsBefore, "and does not load the model")
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<4 { group.addTask { _ = try? await core.enginesApplySavedChoice() } }
+            for _ in 0..<4 { group.addTask { _ = await core.enginesPrepareTake(language: "da") } }
         }
         check(loads() - loadsBefore == 1, "four concurrent callers load the model once, not four times (\(loads() - loadsBefore) loads)")
         let loadsNow = loads()
-        _ = try await core.enginesApplySavedChoice()
+        _ = await core.enginesPrepareTake(language: "da")
         check(loads() == loadsNow, "a caller that finds it loaded does not load it again")
+        // A phone of 4 GB: reading Danish, the idle engine is not kept.
+        core.enginesSetDeviceRamMib(mib: 3800)
 
+        // An import with no language of its own reads in the language set in Settings: Danish, so hviske.
+        try core.setSpokenLanguage(language: "da")
         let begun = Date()
         let done = try await core.importStart(request: ImportStart(
             sourcePath: audio, title: "Dansk", language: nil, model: nil, provider: nil, tag: nil, date: nil))
@@ -138,6 +155,10 @@ do {
         let view = try await core.session(meetingId: done.meetingId)
         for line in view.lines.prefix(6) { print("     > \(line.text)") }
         check(view.lines.allSatisfy { !$0.text.isEmpty }, "every line carries text")
+        let facts = SettingsHostFacts(device: "Mac", deviceKind: "Mac", passcodeSet: nil, dataProtectionVerified: nil)
+        let record = try await core.processingRecordForSession(meetingId: done.meetingId, facts: facts)
+        check(record.transcription.engines == ["hviske"] && record.transcription.language == "da",
+              "the meeting's record names hviske and Danish: \(record.transcription.engines) \(record.transcription.language ?? "-")")
         await settle(probe, after: 1)
 
         // Freed the way a write-up frees it, then used again.

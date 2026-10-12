@@ -19,7 +19,6 @@
 //! * Renaming a speaker enrols the voice ([`SkjaldCore::engines_spawn_enroll`], called by
 //!   `rename_speaker`), so the name is remembered across meetings.
 
-use crate::recording::{TranscribedLineRecord, TranscriptionEngine};
 use crate::{SkjaldCore, SkjaldError};
 use skjald_core::host::Host;
 use std::sync::{Arc, Mutex};
@@ -79,91 +78,67 @@ pub struct EnginesStatus {
 mod parakeet_support {
     use super::*;
     use skjald_core::engines::parakeet::ParakeetEngine;
-    use skjald_core::recording::Transcriber;
 
     /// The loaded model, kept so a second call for the same model does not reload 670 MB.
     pub static LOADED: Mutex<Option<Arc<ParakeetEngine>>> = Mutex::new(None);
-
-    /// The live seam: the recording engine calls this on its transcription thread, one utterance
-    /// at a time.
-    pub struct ParakeetLive(pub Arc<ParakeetEngine>);
-
-    impl TranscriptionEngine for ParakeetLive {
-        fn transcribe(&self, samples: Vec<f32>, language: Option<String>) -> Result<Vec<TranscribedLineRecord>, SkjaldError> {
-            Transcriber::transcribe(self.0.as_ref(), &samples, language.as_deref())
-                .map(|lines| {
-                    lines
-                        .into_iter()
-                        .map(|l| TranscribedLineRecord {
-                            text: l.text,
-                            confidence: l.confidence,
-                            uncertain_word: l.uncertain_word,
-                            uncertain_start: l.uncertain_start,
-                            uncertain_end: l.uncertain_end,
-                            language: l.language,
-                        })
-                        .collect()
-                })
-                .map_err(SkjaldError::from_display)
-        }
-    }
 }
 
 #[cfg(feature = "hviske")]
 mod hviske_support {
     use super::*;
     use skjald_core::engines::hviske::HviskeEngine;
-    use skjald_core::recording::Transcriber;
 
-    /// The loaded model, kept so a second call for the same model does not reload it.
+    /// The registered model (loaded or not), kept so a second call for the same model does not load it again.
     pub static LOADED: Mutex<Option<Arc<HviskeEngine>>> = Mutex::new(None);
-
-    /// The live seam: the recording engine calls this on its transcription thread, one utterance at a time.
-    pub struct HviskeLive(pub Arc<HviskeEngine>);
-
-    impl TranscriptionEngine for HviskeLive {
-        fn transcribe(&self, samples: Vec<f32>, language: Option<String>) -> Result<Vec<TranscribedLineRecord>, SkjaldError> {
-            Transcriber::transcribe(self.0.as_ref(), &samples, language.as_deref())
-                .map(|lines| {
-                    lines
-                        .into_iter()
-                        .map(|l| TranscribedLineRecord {
-                            text: l.text,
-                            confidence: l.confidence,
-                            uncertain_word: l.uncertain_word,
-                            uncertain_start: l.uncertain_start,
-                            uncertain_end: l.uncertain_end,
-                            language: l.language,
-                        })
-                        .collect()
-                })
-                .map_err(SkjaldError::from_display)
-        }
-    }
 }
 
-/// Registers the loaded Parakeet or hviske model as `core`'s live transcriber, and says whether there was one. The
-/// recording engine belongs to a core, and the app has several (Settings, the recording screen, ...): choosing an engine
-/// through one must not leave the one that records without a transcriber.
-pub(crate) fn register_loaded_onnx_engine(core: &SkjaldCore) -> bool {
-    #[cfg(feature = "parakeet")]
-    {
-        let loaded = parakeet_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(engine) = loaded {
-            core.recording_set_transcription_engine(Some(Arc::new(parakeet_support::ParakeetLive(engine))));
-            return true;
-        }
+/// The one live transcriber and importer. Whisper, hviske and Parakeet are slots behind it; the meeting's language
+/// picks the slot per utterance (`skjald_core::engines::routing`). Process-wide like the engines' own statics.
+pub(crate) static ROUTER: std::sync::LazyLock<Arc<skjald_core::engines::routing::Router>> =
+    std::sync::LazyLock::new(skjald_core::engines::routing::Router::new);
+static ROUTED_IMPORT: std::sync::LazyLock<Arc<skjald_core::engines::routing::RoutedImport>> =
+    std::sync::LazyLock::new(|| skjald_core::engines::routing::RoutedImport::new(ROUTER.clone()));
+
+/// Puts the router on `core`'s recording engine and on the importer, when any engine is registered. The recording engine
+/// belongs to a core and the app has several (Settings, the recording screen, ...): whichever core registered an engine,
+/// the one that records must have the router. With nothing registered it leaves the slots alone, so a build or a moment
+/// with no speech model still says so the way it always did.
+pub(crate) fn attach_router(core: &SkjaldCore) -> bool {
+    let a = ROUTER.available();
+    if !(a.whisper || a.hviske || a.parakeet) {
+        return false;
     }
+    core.recording().set_transcriber(Some(ROUTER.clone() as Arc<dyn skjald_core::recording::Transcriber>));
+    skjald_core::importing::set_engine(Some(ROUTED_IMPORT.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
+    true
+}
+
+/// Reads the routing settings (the engine chosen, "Use hviske for Danish", the spoken language) into the router.
+pub(crate) async fn sync_routing(core: &SkjaldCore) {
+    ROUTER.set_preferences(skjald_core::engines::routing_preferences(&core.pool).await);
+    ROUTER.set_spoken_language(Some(skjald_core::settings::store::spoken_language(&core.host.app_data_dir())));
+}
+
+/// The router and, for a job that reads segments, the hviske engine if one is registered: what "transcribe again" and
+/// "transcribe the rest" pick their engine from.
+#[allow(dead_code)] // used by the Whisper build only
+pub(crate) fn batch_routing() -> skjald_core::engines::routing::BatchRouting {
     #[cfg(feature = "hviske")]
-    {
-        let loaded = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(engine) = loaded {
-            core.recording_set_transcription_engine(Some(Arc::new(hviske_support::HviskeLive(engine))));
-            return true;
-        }
-    }
-    let _ = core;
-    false
+    let hviske = hviske_support::LOADED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .map(|e| e as Arc<dyn skjald_core::engines::routing::SegmentEngine>);
+    #[cfg(not(feature = "hviske"))]
+    let hviske = None;
+    skjald_core::engines::routing::BatchRouting { router: ROUTER.clone(), hviske }
+}
+
+/// Whether an ONNX engine is registered (and so the router, not Whisper alone, holds the live transcript).
+pub(crate) fn register_loaded_onnx_engine(core: &SkjaldCore) -> bool {
+    attach_router(core);
+    let a = ROUTER.available();
+    a.parakeet || a.hviske
 }
 
 /// Held while an ONNX engine registers or loads its model, and while one is freed. Loading is one at a time: the app
@@ -300,60 +275,113 @@ impl SkjaldCore {
         self.use_parakeet(model_name, true).await
     }
 
-    /// Loads the hviske model `model_name` (copied to the device; there is no download) and registers it
-    /// for live transcription and for import, replacing whatever engine was registered for either. Danish
-    /// only: a meeting language is ignored.
+    /// Loads the hviske model `model_name` (copied to the device; there is no download) and registers it next to
+    /// Whisper: Danish meetings are read by it, other languages by Whisper (`engines_route_preview`). It is not the
+    /// engine for everything any more, and a meeting language is no longer ignored.
     #[allow(unused_variables)]
     pub async fn engines_use_hviske(&self, model_name: String) -> Result<(), SkjaldError> {
-        self.use_hviske(model_name, true).await
+        self.use_hviske(model_name, true).await?;
+        sync_routing(self).await;
+        Ok(())
     }
 
-    /// Applies and saves the person's speech-to-text choice: `provider` is `"localWhisper"`, `"parakeet"` or
-    /// `"hviske"`. The engine is switched first, so a model that cannot be loaded saves nothing and the
-    /// previous engine keeps running. Takes a few seconds the first time.
+    /// Applies and saves the person's speech-to-text choice: `provider` is `"localWhisper"` or `"parakeet"`. The engine is
+    /// switched first, so a model that cannot be loaded saves nothing and the previous engine keeps running. Takes a few
+    /// seconds the first time. `"hviske"` is the old way to switch Danish recognition on: it now means "Use hviske for
+    /// Danish" (`engines_set_hviske_for_danish`) and leaves the chosen engine as it is.
     pub async fn engines_choose(&self, provider: String, model: String) -> Result<(), SkjaldError> {
         use skjald_core::engines::hviske::PROVIDER_HVISKE;
         use skjald_core::onboarding::speech::{PROVIDER_PARAKEET, PROVIDER_WHISPER};
         match provider.as_str() {
-            PROVIDER_HVISKE => self.engines_use_hviske(model.clone()).await?,
+            PROVIDER_HVISKE => return self.engines_set_hviske_for_danish(true).await,
             PROVIDER_PARAKEET => self.engines_use_parakeet(model.clone()).await?,
             PROVIDER_WHISPER => {
                 crate::speech::enable_whisper(self, Some(model.clone())).await?;
-                #[cfg(feature = "hviske")]
-                {
-                    *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
-                }
                 #[cfg(feature = "parakeet")]
                 {
-                    *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                    // Parakeet is no longer chosen: its weights should not stay in memory, nor its slot answer.
+                    let old = parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()).take();
+                    if let Some(old) = old {
+                        old.unload();
+                    }
+                    ROUTER.set_engine(skjald_core::engines::routing::Engine::Parakeet, None);
+                    ROUTER.set_importer(skjald_core::engines::routing::Engine::Parakeet, None);
                 }
             }
             other => return Err(SkjaldError::Failed { message: format!("Unknown speech engine: {other}") }),
         }
-        if provider == PROVIDER_HVISKE {
-            // So that switching hviske off returns to the engine the person had.
-            skjald_core::engines::remember_choice_before_hviske(&self.pool).await;
+        skjald_core::engines::save_transcript_choice(&self.pool, &provider, &model).await.map_err(SkjaldError::from_display)?;
+        sync_routing(self).await;
+        Ok(())
+    }
+
+    /// "Use hviske for Danish". On: the model is registered (it loads when a Danish meeting needs it); off: it is freed.
+    /// Fails when it is turned on and the model is not on this device, so the switch can go back.
+    pub async fn engines_set_hviske_for_danish(&self, on: bool) -> Result<(), SkjaldError> {
+        if on {
+            self.use_hviske(skjald_core::engines::hviske::DEFAULT_HVISKE_MODEL.to_string(), false).await?;
         }
-        skjald_core::engines::save_transcript_choice(&self.pool, &provider, &model).await.map_err(SkjaldError::from_display)
+        skjald_core::engines::set_hviske_for_danish(&self.pool, on).await.map_err(SkjaldError::from_display)?;
+        if !on {
+            #[cfg(feature = "hviske")]
+            {
+                let loaded = hviske_support::LOADED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some(engine) = loaded {
+                    engine.unload();
+                }
+            }
+        }
+        sync_routing(self).await;
+        Ok(())
     }
 
-    /// Switches hviske off: back to the engine chosen before it, or Parakeet's default when none was.
+    pub async fn engines_hviske_for_danish(&self) -> bool {
+        skjald_core::engines::hviske_for_danish(&self.pool).await
+    }
+
+    /// Switches "Use hviske for Danish" off (the old name for it).
     pub async fn engines_leave_hviske(&self) -> Result<(), SkjaldError> {
-        let (provider, model) = skjald_core::engines::choice_before_hviske(&self.pool).await;
-        self.engines_choose(provider, model).await
+        self.engines_set_hviske_for_danish(false).await
     }
 
-    /// Reads the saved speech-to-text choice and, when it is Parakeet and the model is on the
-    /// device, loads and registers it (`engines_use_parakeet`); the same for hviske
-    /// (`engines_use_hviske`). Returns the saved provider (`"parakeet"`, `"hviske"`, `"localWhisper"`)
-    /// or none when nothing was saved; for Whisper it changes nothing, so the Whisper registration stays
-    /// as it is. A saved Parakeet or hviske whose model is not on the device is an error the caller can show.
+    /// Which engine would read a meeting in `language` (a code, or none for auto-detect), and the label for it ("DA ·
+    /// hviske"). Loads nothing. While a take runs, auto-detect follows what Whisper has heard.
+    pub fn engines_route_preview(&self, language: Option<String>) -> RoutePreview {
+        RoutePreview::from_route(language.as_deref(), &ROUTER.preview(language.as_deref()))
+    }
+
+    /// The same, loading the engine that will read (and freeing the idle one on a small phone) so the first words of the
+    /// take are not late. Blocking work runs off the async thread.
+    pub async fn engines_prepare_take(&self, language: Option<String>) -> RoutePreview {
+        sync_routing(self).await;
+        attach_router(self);
+        let lang = language.clone();
+        let route = tokio::task::spawn_blocking(move || {
+            let _loading = ONNX_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+            ROUTER.prepare(lang.as_deref())
+        })
+        .await
+        .unwrap_or_else(|_| ROUTER.preview(language.as_deref()));
+        RoutePreview::from_route(language.as_deref(), &route)
+    }
+
+    /// The device's RAM in MiB, as it reports it. Decides whether Whisper and hviske may both stay in memory (only on an
+    /// 8 GB class phone); on anything smaller, or unknown, the one that is not reading is freed.
+    pub fn engines_set_device_ram_mib(&self, mib: u64) {
+        ROUTER.set_device_ram_mib(Some(mib));
+    }
+
+    /// Registers the engines the settings call for: Parakeet when it is the saved choice (and loads it), hviske when
+    /// "Use hviske for Danish" is on and its model is on the device (registered, never loaded here: it loads when a
+    /// Danish meeting needs it). A device that still says "hviske" is moved to Whisper plus that switch. Returns the saved
+    /// provider (`"parakeet"`, `"localWhisper"`) or none when nothing was saved. A saved Parakeet whose model is not on the
+    /// device is an error the caller can show.
     pub async fn engines_apply_saved_choice(&self) -> Result<Option<String>, SkjaldError> {
         self.apply_saved_choice(true).await
     }
 
-    /// The same, for launch: registers the saved Parakeet or hviske without loading its model (it loads on first use, or
-    /// by `engines_apply_saved_choice` when a recording starts), so an app that is only opened does not hold the model.
+    /// The same, for launch: registers the saved Parakeet without loading its model (it loads on first use, or when a
+    /// recording starts), so an app that is only opened does not hold the model.
     pub async fn engines_apply_saved_choice_lazy(&self) -> Result<Option<String>, SkjaldError> {
         self.apply_saved_choice(false).await
     }
@@ -440,14 +468,26 @@ impl SkjaldCore {
 
 impl SkjaldCore {
     async fn apply_saved_choice(&self, eager: bool) -> Result<Option<String>, SkjaldError> {
-        let Some((provider, model)) = skjald_core::engines::saved_transcript_choice(&self.pool).await else {
+        // A device that still says "hviske" (the engine for everything) becomes Whisper plus the Danish switch.
+        if skjald_core::engines::migrate_legacy_hviske_choice(&self.pool).await {
+            skjald_core::diag::note("engine", "launch: the old hviske-for-everything choice is now Whisper plus \"Use hviske for Danish\"");
+        }
+        let saved = skjald_core::engines::saved_transcript_choice(&self.pool).await;
+        // hviske is registered (never loaded here) when its switch is on and its model is on the device. A missing model is
+        // not an error to show: Danish is then read by Whisper, with a note on the recording screen.
+        if skjald_core::engines::hviske_for_danish(&self.pool).await {
+            let _ = self.use_hviske(skjald_core::engines::hviske::DEFAULT_HVISKE_MODEL.to_string(), false).await;
+        }
+        let Some((provider, model)) = saved else {
+            sync_routing(self).await;
+            attach_router(self);
             return Ok(None);
         };
         if provider == skjald_core::onboarding::speech::PROVIDER_PARAKEET {
             self.use_parakeet(model, eager).await?;
-        } else if provider == skjald_core::engines::hviske::PROVIDER_HVISKE {
-            self.use_hviske(model, eager).await?;
         }
+        sync_routing(self).await;
+        attach_router(self);
         Ok(Some(provider))
     }
 
@@ -462,6 +502,7 @@ impl SkjaldCore {
         #[cfg(feature = "parakeet")]
         {
             use skjald_core::engines::parakeet::ParakeetEngine;
+            use skjald_core::engines::routing::{Engine, SpeechEngine};
             let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
             let name = model_name.clone();
             let engine = tokio::task::spawn_blocking(move || -> anyhow::Result<Arc<ParakeetEngine>> {
@@ -483,18 +524,22 @@ impl SkjaldCore {
             .await
             .map_err(SkjaldError::from_display)?
             .map_err(SkjaldError::from_display)?;
-            self.recording_set_transcription_engine(Some(Arc::new(parakeet_support::ParakeetLive(engine.clone()))));
-            skjald_core::importing::set_engine(Some(engine));
+            ROUTER.set_engine(Engine::Parakeet, Some(engine.clone() as Arc<dyn SpeechEngine>));
+            ROUTER.set_importer(Engine::Parakeet, Some(engine));
+            attach_router(self);
             #[cfg(feature = "hviske")]
             {
-                // The other ONNX model is no longer used; its weights should not stay in memory.
-                *hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                // Parakeet reads everything now: hviske's weights should not stay in memory.
+                let loaded = hviske_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                if let Some(h) = loaded {
+                    h.unload();
+                }
             }
             Ok(())
         }
     }
 
-    /// The same for hviske (Danish only: a meeting language is ignored).
+    /// Registers hviske next to Whisper. It loads on first use (`eager` loads it now). Same one-at-a-time rule as Parakeet.
     #[allow(unused_variables)]
     async fn use_hviske(&self, model_name: String, eager: bool) -> Result<(), SkjaldError> {
         #[cfg(not(feature = "hviske"))]
@@ -504,6 +549,7 @@ impl SkjaldCore {
         #[cfg(feature = "hviske")]
         {
             use skjald_core::engines::hviske::HviskeEngine;
+            use skjald_core::engines::routing::{Engine, SpeechEngine};
             let models_dir = skjald_core::onboarding::speech::models_dir(self.host.as_ref());
             let name = model_name.clone();
             let engine = tokio::task::spawn_blocking(move || -> anyhow::Result<Arc<HviskeEngine>> {
@@ -525,13 +571,37 @@ impl SkjaldCore {
             .await
             .map_err(SkjaldError::from_display)?
             .map_err(SkjaldError::from_display)?;
-            self.recording_set_transcription_engine(Some(Arc::new(hviske_support::HviskeLive(engine.clone()))));
-            skjald_core::importing::set_engine(Some(engine));
-            #[cfg(feature = "parakeet")]
-            {
-                *parakeet_support::LOADED.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            }
+            ROUTER.set_engine(Engine::Hviske, Some(engine.clone() as Arc<dyn SpeechEngine>));
+            ROUTER.set_importer(Engine::Hviske, Some(engine));
+            attach_router(self);
             Ok(())
+        }
+    }
+}
+
+/// Who would read a meeting, as the recording screen shows it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RoutePreview {
+    /// "localWhisper", "hviske" or "parakeet".
+    pub engine: String,
+    /// "Whisper", "hviske" or "Parakeet".
+    pub engine_name: String,
+    /// The small label: "DA · hviske", "AUTO · Whisper". Parakeet always says AUTO.
+    pub label: String,
+    /// Why the engine is not the one that was wanted (a sentence), if it is not.
+    pub note: Option<String>,
+}
+
+impl RoutePreview {
+    fn from_route(requested: Option<&str>, route: &skjald_core::engines::routing::Route) -> Self {
+        // In auto-detect the label follows what Whisper has heard: the router's preview already routed on it, and
+        // a Danish route says Danish.
+        let detected = if skjald_core::engines::routing::normalize_language(requested).is_none() { route.language.as_deref() } else { None };
+        RoutePreview {
+            engine: route.engine.provider().to_string(),
+            engine_name: route.engine.label().to_string(),
+            label: skjald_core::engines::routing::route_label(requested, detected, route),
+            note: route.note.map(|n| n.text().to_string()),
         }
     }
 }

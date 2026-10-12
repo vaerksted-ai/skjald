@@ -158,6 +158,12 @@ pub trait ImportEngine: Send + Sync {
         progress: ProgressFn<'_>,
     ) -> Result<TranscribeOutput>;
 
+    /// Which engine(s) and language read the file just transcribed (`meetings.transcription_engines`). Asked right after
+    /// [`ImportEngine::transcribe`] returns; an engine that does not say leaves the meeting without a record.
+    fn speech_record(&self) -> crate::recording::save::SpeechRecord {
+        Default::default()
+    }
+
     /// After the meeting and its files are saved (the Tauri app regenerates its Markdown copy).
     fn after_saved<'a>(&'a self, _meeting_id: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async {})
@@ -435,6 +441,7 @@ async fn import_audio_into(
         request.created_at,
     );
     if let Some(engine) = engine {
+        crate::recording::save::store_speech_record(&ctx.pool, &meeting_id, &engine.speech_record()).await;
         engine.after_saved(&meeting_id).await;
     }
     match &cloud_extra {

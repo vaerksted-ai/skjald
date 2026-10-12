@@ -27,6 +27,37 @@ pub struct SavedLine {
     pub uncertain_end: Option<u32>,
 }
 
+/// Which speech engine(s) and language read a take (`meetings.transcription_engines`, `transcription_language`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SpeechRecord {
+    /// Provider keys in order of first use ("localWhisper", "hviske"); empty when the take did not say.
+    pub engines: Vec<String>,
+    /// The language it was read in: the codes heard, comma separated ("da,en"), else the chosen one.
+    pub language: Option<String>,
+}
+
+impl SpeechRecord {
+    pub fn engines_column(&self) -> Option<String> {
+        (!self.engines.is_empty()).then(|| self.engines.join(","))
+    }
+}
+
+/// Writes the record onto a meeting. Failure is logged, never fatal: the words are already saved.
+pub async fn store_speech_record(pool: &SqlitePool, meeting_id: &str, record: &SpeechRecord) {
+    if record.engines.is_empty() && record.language.is_none() {
+        return;
+    }
+    if let Err(e) = sqlx::query("UPDATE meetings SET transcription_engines = ?, transcription_language = ? WHERE id = ?")
+        .bind(record.engines_column())
+        .bind(&record.language)
+        .bind(meeting_id)
+        .execute(pool)
+        .await
+    {
+        log::warn!("Could not record the speech engine for {meeting_id}: {e}");
+    }
+}
+
 pub struct SavedTake {
     pub title: String,
     pub folder_path: Option<String>,
@@ -39,6 +70,8 @@ pub struct SavedTake {
     pub calendar_event: Option<CalendarEventLink>,
     /// Why live transcription stopped early, if it did (`meetings.transcription_error`).
     pub transcription_error: Option<String>,
+    /// Which engine and language read it.
+    pub speech: SpeechRecord,
 }
 
 /// Creates the meeting and returns its id.
@@ -94,6 +127,7 @@ pub async fn save_take(pool: &SqlitePool, take: SavedTake) -> Result<String, Str
             .map_err(|e| e.to_string())?;
     }
     tx.commit().await.map_err(|e| e.to_string())?;
+    store_speech_record(pool, &meeting_id, &take.speech).await;
 
     // Beside the audio and the words: best effort, never lose the take over them.
     if let Err(e) = RecordingExtrasRepository::save(pool, &meeting_id, &take.extras).await {
@@ -143,6 +177,66 @@ mod tests {
             },
             calendar_event: CalendarEventLink::parse("evt-1", "apple"),
             transcription_error: None,
+            speech: SpeechRecord::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_engine_record_is_added_to_a_database_that_already_holds_meetings() {
+        use sqlx::migrate::Migrator;
+        use sqlx::sqlite::SqlitePoolOptions;
+        const VERSION: i64 = 20261012000000;
+        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        // The schema as it was before this migration, with a meeting, its lines and a transcript setting already in it.
+        let before = Migrator {
+            migrations: std::borrow::Cow::Owned(crate::MIGRATOR.migrations.iter().filter(|m| m.version < VERSION).cloned().collect()),
+            ..Migrator::DEFAULT
+        };
+        before.run(&pool).await.unwrap();
+        assert!(sqlx::query("SELECT transcription_engines FROM meetings").fetch_all(&pool).await.is_err(), "not there yet");
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES ('old', 'Before', '2026-09-01T10:00:00Z', '2026-09-01T10:00:00Z', '/x')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration) VALUES ('t', 'old', 'hej', 'x', 0.0, 1.0, 1.0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO transcript_settings (id, provider, model) VALUES ('1', 'hviske', 'hviske-v5-tiny')").execute(&pool).await.unwrap();
+
+        // The app updates: every migration runs, this one among them.
+        crate::MIGRATOR.run(&pool).await.unwrap();
+        let (title, engines, language): (String, Option<String>, Option<String>) =
+            sqlx::query_as("SELECT title, transcription_engines, transcription_language FROM meetings WHERE id = 'old'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((title.as_str(), engines, language), ("Before", None, None), "an old meeting keeps everything and has no record");
+        let (lines,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = 'old'").fetch_one(&pool).await.unwrap();
+        assert_eq!(lines, 1);
+
+        // The processing record falls back to the device setting for it, and names the engines for a new one.
+        let old = crate::settings::privacy::record::build_record_for_meeting(&pool, record_host(), "old").await.unwrap();
+        assert_eq!(old.transcription.engine, "hviske (Danish)");
+        assert!(old.transcription.engines.is_empty());
+        let id = save_take(&pool, SavedTake { speech: SpeechRecord { engines: vec!["localWhisper".into(), "hviske".into()], language: Some("en,da".into()) }, ..take() })
+            .await
+            .unwrap();
+        let new = crate::settings::privacy::record::build_record_for_meeting(&pool, record_host(), &id).await.unwrap();
+        assert_eq!(new.transcription.engine, "Whisper + hviske (Danish)");
+        assert_eq!(new.transcription.language.as_deref(), Some("en,da"));
+        // Running everything again changes nothing.
+        crate::MIGRATOR.run(&pool).await.unwrap();
+    }
+
+    fn record_host() -> crate::settings::privacy::record::HostFacts {
+        crate::settings::privacy::record::HostFacts {
+            device: "iPhone15,2".into(),
+            device_kind: "iPhone".into(),
+            disk_encrypted: None,
+            disk_encrypted_by: None,
+            passcode_set: None,
+            data_protection_verified: None,
         }
     }
 

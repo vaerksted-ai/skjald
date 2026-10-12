@@ -184,6 +184,7 @@ impl Transcriber for EngineAdapter {
                         uncertain_start: l.uncertain_start,
                         uncertain_end: l.uncertain_end,
                         language: l.language,
+                        engine: None,
                     })
                     .collect()
             })

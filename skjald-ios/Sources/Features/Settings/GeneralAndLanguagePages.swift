@@ -115,8 +115,8 @@ struct LanguagePage: View {
     @State private var autoAdd: Bool?
     @State private var dialog: WordDialog?
     @State private var draft = ""
-    /// Danish speech recognition (hviske): the switch appears once its model is on this device; before that, a
-    /// design partner can download it (the engine must be in this build).
+    /// "Use hviske for Danish": the switch appears once its model is on this device; before that, a design partner can
+    /// download it (the engine must be in this build). On by default once installed.
     @State private var hviskeModel: String?
     @State private var hviskeOn = false
     @State private var hviskeBusy = false
@@ -169,8 +169,8 @@ struct LanguagePage: View {
     private var hviskeCard: some View {
         SettingsCard(title: "Danish") {
             SwitchRow(
-                title: "Danish speech recognition",
-                description: "Hviske, a model made for Danish, is on this device. It reads Danish only, so the language above is ignored. Its licence covers design partners only.",
+                title: "Use hviske for Danish",
+                description: "Danish meetings use hviske; other languages use Whisper. Hviske, a model made for Danish, is on this device. Its licence covers design partners only.",
                 isOn: Binding(get: { hviskeOn }, set: { changeHviske($0) }),
                 disabled: hviskeBusy
             )
@@ -216,15 +216,15 @@ struct LanguagePage: View {
     }
 
     private func changeHviske(_ on: Bool) {
-        guard let name = hviskeModel, !hviskeBusy else { return }
+        guard hviskeModel != nil, !hviskeBusy else { return }
         let previous = hviskeOn
         hviskeOn = on
         hviskeBusy = true
         Task {
             do {
                 let core = try await model.core()
-                if on { try await core.enginesChoose(provider: "hviske", model: name) }
-                else { try await core.enginesLeaveHviske() }
+                // Only the Danish meetings change engine; the language above and the chosen Whisper model are untouched.
+                try await core.enginesSetHviskeForDanish(on: on)
             } catch {
                 hviskeOn = previous
                 model.show("The speech engine could not be changed: \(model.message(error))")
@@ -338,7 +338,7 @@ struct LanguagePage: View {
         let hviske = core.enginesHviskeStatus()
         hviskeEngine = core.enginesCapabilities().hviske
         hviskeModel = hviskeEngine && hviske.installed ? hviske.model : nil
-        hviskeOn = await core.enginesSavedChoice()?.provider == "hviske"
+        hviskeOn = await core.enginesHviskeForDanish()
         do { terms = SettingsCopy.sortTerms(try await core.vocabulary()) } catch { loadFailed = true }
     }
 

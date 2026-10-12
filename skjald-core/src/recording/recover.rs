@@ -219,6 +219,7 @@ pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, St
             extras,
             calendar_event: info.calendar_event,
             transcription_error: Some(RECOVERED_REASON.to_string()),
+            speech: Default::default(),
         },
     )
     .await?;

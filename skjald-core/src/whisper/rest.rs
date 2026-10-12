@@ -12,6 +12,7 @@
 use super::audio;
 use super::carry_over;
 use super::service::{TranscribedSegment, WhisperService};
+use crate::engines::routing::{BatchRouting, Engine, Segment, SegmentEngine};
 use crate::host::Host;
 use crate::outcome::{RestTranscriber, RETRANSCRIPTION_ERROR};
 use crate::partial::{self, dedupe_appended, Line};
@@ -311,8 +312,52 @@ fn load_16k(emit: Emit<'_>, audio_path: &Path) -> Result<(Vec<f32>, f64), String
     Ok((samples, duration))
 }
 
+/// The engine a batch job reads with, and what to tell Whisper when it is Whisper. hviske only when the router picks it
+/// for this meeting's language (the one asked for, else the one stored on the meeting, else Settings'); otherwise
+/// Whisper, handed exactly the language that was asked for, as before routing.
+struct Pick {
+    engine: Engine,
+    hviske: Option<Arc<dyn SegmentEngine>>,
+}
+
+async fn pick_engine(routing: Option<&BatchRouting>, pool: &SqlitePool, meeting_id: &str, language: Option<&str>) -> Pick {
+    let Some(routing) = routing else { return Pick { engine: Engine::Whisper, hviske: None } };
+    let stored: Option<String> = sqlx::query_scalar("SELECT transcription_language FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten();
+    let route = routing.decide_for(language, stored.as_deref());
+    match (route.engine, &routing.hviske) {
+        (Engine::Hviske, Some(h)) => Pick { engine: Engine::Hviske, hviske: Some(h.clone()) },
+        _ => Pick { engine: Engine::Whisper, hviske: None },
+    }
+}
+
+/// Records which engine read a batch job: replaced by "transcribe again", added to by "transcribe the rest".
+async fn record_batch(pool: &SqlitePool, meeting_id: &str, engine: Engine, language: Option<&str>, replace: bool) {
+    let language = crate::engines::routing::normalize_language(language);
+    let language = if engine == Engine::Hviske { Some("da".to_string()) } else { language };
+    let (engines, language) = if replace {
+        (vec![engine.provider().to_string()], language)
+    } else {
+        let row: Option<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT transcription_engines, transcription_language FROM meetings WHERE id = ?").bind(meeting_id).fetch_optional(pool).await.ok().flatten();
+        let (old_engines, old_language) = row.unwrap_or((None, None));
+        let mut engines: Vec<String> = old_engines.unwrap_or_default().split(',').filter(|e| !e.is_empty()).map(str::to_string).collect();
+        if !engines.iter().any(|e| e == engine.provider()) {
+            engines.push(engine.provider().to_string());
+        }
+        (engines, old_language.or(language))
+    };
+    crate::recording::save::store_speech_record(pool, meeting_id, &crate::recording::save::SpeechRecord { engines, language }).await;
+}
+
 fn transcribe_samples(
     service: &WhisperService,
+    hviske: Option<&Arc<dyn SegmentEngine>>,
     emit: Emit<'_>,
     samples: &[f32],
     language: Option<&str>,
@@ -328,18 +373,41 @@ fn transcribe_samples(
         return Ok(Vec::new());
     }
     emit("transcribing", 25, "Loading transcription engine...");
-    service.ensure_loaded(None).map_err(|e| e.to_string())?;
-    let mut lines = service
-        .transcribe_segments(&segments, language, |i, total, secs| {
-            let pct = 25 + (i as f32 / total.max(1) as f32 * 55.0) as u32;
-            emit(
-                "transcribing",
-                pct,
-                &format!("Transcribing segment {} of {} ({:.1}s)...", i + 1, total, secs),
-            );
-            true
-        })
-        .map_err(|e| e.to_string())?;
+    let mut lines = if let Some(hviske) = hviske {
+        // The Danish engine: a phone cannot hold it next to Whisper, so Whisper is not loaded at all for this job.
+        let cut: Vec<Segment> =
+            segments.iter().map(|s| Segment { samples: s.samples.clone(), start_ms: s.start_ms, end_ms: s.end_ms }).collect();
+        let read = hviske
+            .read_segments(&cut, Some("da"), &mut |i, total, secs| {
+                let pct = 25 + (i as f32 / total.max(1) as f32 * 55.0) as u32;
+                emit("transcribing", pct, &format!("Transcribing segment {} of {} ({:.1}s)...", i + 1, total, secs));
+                !service.is_cancelled()
+            })?;
+        read.into_iter()
+            .map(|l| TranscribedSegment {
+                text: l.text,
+                start_ms: l.start_ms,
+                end_ms: l.end_ms,
+                confidence: l.confidence,
+                uncertain_word: l.uncertain_word,
+                uncertain_start: l.uncertain_start,
+                uncertain_end: l.uncertain_end,
+            })
+            .collect()
+    } else {
+        service.ensure_loaded(None).map_err(|e| e.to_string())?;
+        service
+            .transcribe_segments(&segments, language, |i, total, secs| {
+                let pct = 25 + (i as f32 / total.max(1) as f32 * 55.0) as u32;
+                emit(
+                    "transcribing",
+                    pct,
+                    &format!("Transcribing segment {} of {} ({:.1}s)...", i + 1, total, secs),
+                );
+                true
+            })
+            .map_err(|e| e.to_string())?
+    };
     for l in &mut lines {
         l.start_ms += offset_ms;
         l.end_ms += offset_ms;
@@ -374,6 +442,19 @@ pub async fn run_transcribe_rest(
     meeting_id: &str,
     language: Option<String>,
 ) -> Result<(), String> {
+    run_transcribe_rest_routed(service, None, pool, host, meeting_id, language).await
+}
+
+/// The same, with the engine picked by the meeting's language when `routing` is given (hviske for Danish).
+pub async fn run_transcribe_rest_routed(
+    service: &Arc<WhisperService>,
+    routing: Option<&BatchRouting>,
+    pool: &SqlitePool,
+    host: &dyn Host,
+    meeting_id: &str,
+    language: Option<String>,
+) -> Result<(), String> {
+    let pick = pick_engine(routing, pool, meeting_id, language.as_deref()).await;
     let result = async {
         let coverage = partial::load_coverage(pool, meeting_id).await?;
         let folder = coverage.folder.clone().ok_or("This session has no saved audio.")?;
@@ -389,6 +470,7 @@ pub async fn run_transcribe_rest(
 
         let svc = service.clone();
         let language_for_work = language.clone();
+        let hviske = pick.hviske.clone();
         let lines = run_blocking(host, meeting_id, move |emit| {
             let (samples, _) = load_16k(emit, &audio_path)?;
             let skip = ((resume_seconds * audio::SAMPLE_RATE as f64) as usize).min(samples.len());
@@ -396,7 +478,7 @@ pub async fn run_transcribe_rest(
             if slice.len() < 1_600 {
                 return Ok(Vec::new());
             }
-            transcribe_samples(&svc, emit, slice, language_for_work.as_deref(), resume_seconds * 1000.0)
+            transcribe_samples(&svc, hviske.as_ref(), emit, slice, language_for_work.as_deref(), resume_seconds * 1000.0)
         })
         .await?;
 
@@ -405,6 +487,9 @@ pub async fn run_transcribe_rest(
         }
         progress(host, meeting_id, "saving", 80, "Saving transcripts...");
         let added = append_lines(pool, meeting_id, covered_until, audio_duration, lines).await?;
+        if added > 0 {
+            record_batch(pool, meeting_id, pick.engine, language.as_deref(), false).await;
+        }
         log::info!("whisper rest: appended {added} line(s) to {meeting_id}");
         progress(host, meeting_id, "saving", 90, "Writing transcript files...");
         rewrite_files(pool, meeting_id, &folder, audio_duration, false).await;
@@ -415,6 +500,9 @@ pub async fn run_transcribe_rest(
     }
     .await;
     service.release_after_batch();
+    if let Some(h) = &pick.hviske {
+        h.unload();
+    }
     if let Err(e) = &result {
         failed(host, meeting_id, e);
     }
@@ -429,6 +517,19 @@ pub async fn run_retranscribe(
     meeting_id: &str,
     language: Option<String>,
 ) -> Result<(), String> {
+    run_retranscribe_routed(service, None, pool, host, meeting_id, language).await
+}
+
+/// The same, with the engine picked by the meeting's language when `routing` is given (hviske for Danish).
+pub async fn run_retranscribe_routed(
+    service: &Arc<WhisperService>,
+    routing: Option<&BatchRouting>,
+    pool: &SqlitePool,
+    host: &dyn Host,
+    meeting_id: &str,
+    language: Option<String>,
+) -> Result<(), String> {
+    let pick = pick_engine(routing, pool, meeting_id, language.as_deref()).await;
     let result = async {
         let coverage = partial::load_coverage(pool, meeting_id).await?;
         let folder = coverage.folder.clone().ok_or("This session has no saved audio.")?;
@@ -438,9 +539,10 @@ pub async fn run_retranscribe(
 
         let svc = service.clone();
         let language_for_work = language.clone();
+        let hviske = pick.hviske.clone();
         let (lines, duration) = run_blocking(host, meeting_id, move |emit| {
             let (samples, duration) = load_16k(emit, &audio_path)?;
-            let lines = transcribe_samples(&svc, emit, &samples, language_for_work.as_deref(), 0.0)?;
+            let lines = transcribe_samples(&svc, hviske.as_ref(), emit, &samples, language_for_work.as_deref(), 0.0)?;
             Ok((lines, duration))
         })
         .await?;
@@ -454,6 +556,7 @@ pub async fn run_retranscribe(
         }
         progress(host, meeting_id, "saving", 80, "Saving transcripts...");
         let count = replace_lines(pool, meeting_id, duration, &lines).await?;
+        record_batch(pool, meeting_id, pick.engine, language.as_deref(), true).await;
         progress(host, meeting_id, "saving", 90, "Writing transcript files...");
         rewrite_files(pool, meeting_id, &folder, duration, true).await;
         crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
@@ -463,6 +566,9 @@ pub async fn run_retranscribe(
     }
     .await;
     service.release_after_batch();
+    if let Some(h) = &pick.hviske {
+        h.unload();
+    }
     if let Err(e) = &result {
         failed(host, meeting_id, e);
     }
@@ -470,7 +576,7 @@ pub async fn run_retranscribe(
 }
 
 /// The host's "transcribe the rest" seam, over Whisper.
-pub struct WhisperRest(pub Arc<WhisperService>);
+pub struct WhisperRest(pub Arc<WhisperService>, pub Option<BatchRouting>);
 
 impl RestTranscriber for WhisperRest {
     fn transcribe_rest<'a>(
@@ -479,7 +585,7 @@ impl RestTranscriber for WhisperRest {
         host: &'a dyn Host,
         meeting_id: &'a str,
     ) -> crate::importing::BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { run_transcribe_rest(&self.0, pool, host, meeting_id, None).await })
+        Box::pin(async move { run_transcribe_rest_routed(&self.0, self.1.as_ref(), pool, host, meeting_id, None).await })
     }
 }
 
