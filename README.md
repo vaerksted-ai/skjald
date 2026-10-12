@@ -65,7 +65,6 @@ While there are many meeting transcription tools available, this solution stands
 - **Privacy First:** Processing happens locally on your device by default. Cloud processing is optional, paid, and off until you choose it.
 - **Cost-Effective:** Uses open-source AI models instead of expensive APIs.
 - **Flexible:** Works offline and supports multiple meeting platforms.
-- **Customizable:** Self-host and modify for your specific needs.
 
 ## Features
 
