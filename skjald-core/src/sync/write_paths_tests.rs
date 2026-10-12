@@ -897,6 +897,75 @@ async fn an_older_numbered_migration_arriving_after_a_newer_one_applies_cleanly(
     assert!(violations.is_empty(), "{violations:?}");
 }
 
+/// The database a 20261020 TestFlight tester has: every migration except the two that arrived after it,
+/// `add_transcription_engine_record` (20261012000500, sorts BEFORE `sync_foundation`) and `sync_engine`
+/// (20261013000000). The app opens the database with `MIGRATOR.run` (`ignore_missing: false`).
+#[tokio::test]
+async fn the_migrations_added_after_20261020_apply_cleanly_to_that_database() {
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::borrow::Cow;
+
+    const NEW: [i64; 2] = [20261012000500, 20261013000000];
+    assert!(!crate::MIGRATOR.ignore_missing);
+    for v in NEW {
+        assert!(crate::MIGRATOR.iter().any(|m| m.version == v), "{v} exists");
+    }
+    let tester: Vec<_> = crate::MIGRATOR.iter().filter(|m| !NEW.contains(&m.version)).cloned().collect();
+    assert!(tester.iter().any(|m| m.version == 20261012010000), "sync_foundation is already applied there");
+    let tester_schema = Migrator { migrations: Cow::Owned(tester), ignore_missing: false, locking: true, no_tx: false };
+
+    let dir = tempfile::tempdir().unwrap();
+    let options = SqliteConnectOptions::new().filename(dir.path().join("db.sqlite")).create_if_missing(true);
+    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    tester_schema.run(&pool).await.unwrap();
+    seed(&pool).await;
+    x(&pool, "UPDATE meetings SET held_at = '2026-10-02T00:00:00+00:00', folder_path = '/x/y', source = 'watch', cloud_wait_reason = 'offline', cloud_wait_attempts = 2 WHERE id = 'm2'").await;
+    // A journal row as the foundation schema holds it (the new code's writer needs the newer tables).
+    x(&pool, "INSERT INTO sync_journal (kind, object_id, hlc, op, created_at, updated_at) VALUES ('meeting', 'm1', '0000000000001-0000-dev', 'upsert', '2026-10-02T00:00:00+00:00', '2026-10-02T00:00:00+00:00')").await;
+    let old = snapshot(&pool).await;
+    assert!(!old["sync_journal"].is_empty());
+    assert!(!old.contains_key("sync_remote"));
+
+    crate::MIGRATOR.run(&pool).await.expect("the full migrator runs on a 20261020 database");
+
+    let col = |t: &'static str, c: &'static str| {
+        let pool = pool.clone();
+        async move {
+            let cols: Vec<String> = sqlx::query_scalar(&format!("SELECT name FROM pragma_table_info('{t}')")).fetch_all(&pool).await.unwrap();
+            cols.iter().any(|x| x == c)
+        }
+    };
+    for (t, c) in [("meetings", "transcription_engines"), ("meetings", "transcription_language"), ("tags", "id"), ("sync_journal", "backfill")] {
+        assert!(col(t, c).await, "{t}.{c} exists");
+    }
+    let applied: Vec<i64> = sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1").fetch_all(&pool).await.unwrap();
+    for v in NEW {
+        assert!(applied.contains(&v));
+    }
+    assert_eq!(applied.len(), crate::MIGRATOR.iter().count());
+
+    let new = snapshot(&pool).await;
+    for (table, rows) in &old {
+        let suffix = match table.as_str() {
+            "meetings" => "|NULL|NULL",
+            "tags" => "|NULL",
+            "sync_journal" => "|0",
+            _ => "",
+        };
+        let expected: Vec<String> = rows.iter().map(|r| format!("{r}{suffix}")).collect();
+        assert_eq!(new[table], expected, "{table}: every row survives, new columns at their defaults");
+    }
+    for t in ["sync_remote"] {
+        assert!(new.get(t).is_some_and(|r| r.is_empty()), "{t} is new and empty");
+    }
+
+    crate::MIGRATOR.run(&pool).await.expect("a second run");
+    assert_eq!(snapshot(&pool).await, new, "a second run is a no-op");
+    let violations: Vec<String> = sqlx::query_scalar("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&pool).await.unwrap();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
 /// OPEN J1 spike (run by hand: `cargo test -p skjald-core --lib j1_spike -- --ignored --nocapture`).
 /// Times 5000 title updates on a file database: bare, with the dormant explicit call, with the
 /// explicit call enabled, and with a SQL trigger that appends the journal row.
