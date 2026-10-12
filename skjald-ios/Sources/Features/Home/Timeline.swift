@@ -21,6 +21,9 @@ struct TimelineEntry: Equatable {
     var processedOn: String? = nil
     /// The destination that last received the outcome, for "SENT TO {name}".
     var lastSentTo: String? = nil
+    /// Why the take waits for Skjald Cloud (`CloudWaitReason.rawValue`), or nil. Shown in place of the state
+    /// while nothing is being written.
+    var waitingReason: String? = nil
 }
 
 /// The colour a meta-line segment is drawn in; the view maps it to a `Theme` colour.
@@ -51,8 +54,25 @@ struct SessionRowMeta: Equatable {
         } else if entry.processedOn == "cloud" {
             parts.append(Part(text: "CLOUD", tone: .dim, spoken: "in Skjald Cloud"))
         }
-        if let state = Self.state(entry) { parts.append(state) }
+        if let waiting = Self.waiting(entry) {
+            parts.append(waiting)
+        } else if let state = Self.state(entry) {
+            parts.append(state)
+        }
         self.parts = parts
+        self.waits = Self.waiting(entry) != nil
+    }
+
+    /// True when the state part is "waiting for Skjald Cloud": a longer sentence that may wrap.
+    private(set) var waits = false
+
+    /// A take waiting for Cloud says why, unless it is being written right now (then WRITING is the truth).
+    static func waiting(_ entry: TimelineEntry) -> Part? {
+        guard let word = entry.waitingReason, entry.state != "writing", entry.state != "ready", entry.state != "sent" else { return nil }
+        let reason = CloudWaitReason(word: word)
+        return Part(text: CloudWaitCopy.rowState(reason).uppercased(),
+                    tone: CloudWaitCopy.needsAttention(reason) ? .pink : .dim,
+                    spoken: CloudWaitCopy.spoken(reason))
     }
 
     /// WRITE-UP READY cyan, WRITING and UNFINISHED pink, SENT TO {name} and IMPORTED dim; nil for no state.

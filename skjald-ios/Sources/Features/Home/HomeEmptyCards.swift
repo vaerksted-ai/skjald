@@ -8,6 +8,7 @@ struct HomeEmptyCards: View {
     var body: some View {
         VStack(spacing: 0) {
             MicrophoneOffCard()
+            CloudWaitingCard()
             WaitingForModelCard()
             WatchOfferCard()
             CalendarOffCard()
@@ -69,6 +70,44 @@ private struct CalendarOffCard: View {
             .padding(.top, 16)
             .fadeInOnAppear()
             .sheet(isPresented: $connecting) { ConnectCalendarSheet().environmentObject(model) }
+        }
+    }
+}
+
+/// Takes that Skjald Cloud could not write up yet (decided 11 Oct 2026, T-12 and T-14): they stay on the phone and are
+/// retried by themselves; each row says why, and this card offers to write them up on the phone instead.
+private struct CloudWaitingCard: View {
+    @EnvironmentObject private var model: HomeModel
+    @ObservedObject private var controller = CloudWaitingController.shared
+    @State private var problem: String?
+
+    var body: some View {
+        let waiting = model.cloudWaiting
+        if !waiting.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(waiting.count == 1 ? "1 meeting waiting for Skjald Cloud" : "\(waiting.count) meetings waiting for Skjald Cloud")
+                    .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
+                Text("\(CloudWaitCopy.safe) Skjald tries again by itself. Nothing is deleted.")
+                    .font(Theme.body(13.5)).lineSpacing(13.5 * 0.25).foregroundStyle(Theme.lede)
+                if let problem {
+                    Text(problem).font(Theme.body(13.5)).foregroundStyle(Theme.pink)
+                }
+                CardSecondary(title: CloudWaitCopy.downloadAction(size: controller.downloadSize)) {
+                    Task {
+                        for id in waiting.keys.sorted() {
+                            if let message = await controller.writeUpOnPhone(id) { problem = message }
+                        }
+                    }
+                }
+                .disabled(!controller.movingToPhone.isEmpty)
+                .padding(.top, 6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+            .padding(.top, 16)
+            .accessibilityElement(children: .contain)
         }
     }
 }

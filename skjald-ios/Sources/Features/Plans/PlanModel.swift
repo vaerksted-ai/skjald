@@ -47,6 +47,8 @@ final class PlanModel: ObservableObject {
     @discardableResult
     func signInAndSubscribe(_ tier: SkjaldTier, credential: AppleCredential?, core: SkjaldCore) async -> Bool {
         guard !busy else { return false }
+        // Signed in or subscribed (or neither): takes waiting for Skjald Cloud are tried again either way.
+        defer { NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil) }
         if let credential {
             busy = true
             notice = nil
@@ -113,7 +115,10 @@ final class PlanModel: ObservableObject {
         guard !busy else { return }
         busy = true
         notice = nil
-        defer { busy = false }
+        defer {
+            busy = false
+            NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
+        }
         do {
             let entitlements = try await StoreKitService.restore()
             plan = PlanLogic.plan(from: entitlements)
