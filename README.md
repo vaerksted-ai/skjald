@@ -7,9 +7,7 @@
         <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
     <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/vaerksted-ai/skjald?style=flat">
-</a>
-    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Available_on-macOS,_iPhone,_iPad-white" alt="Available on macOS, iPhone and iPad"></a>
+    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Available_on-macOS-white" alt="Available on macOS"></a>
     <br>
     <h3>
     <br>
@@ -84,7 +82,7 @@ While there are many meeting transcription tools available, this solution stands
 - **Personal Cloud:** Optional cloud processing for the meetings you choose to send. Needs a Skjald Cloud account.
 - **Business:** The same cloud processing with a larger allowance. Needs a Skjald Cloud account.
 
-You can subscribe through the App Store, or by card on a Mac. What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
+What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
 
 ## Installation
 
@@ -197,7 +195,3 @@ MIT License - Feel free to use this project for your own purposes. Skjald is der
 - We borrowed some code from [transcribe-rs](https://crates.io/crates/transcribe-rs).
 - Thanks to **NVIDIA** for developing the **Parakeet** model.
 - Thanks to [istupakov](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) for providing the **ONNX conversion** of the Parakeet model.
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/chart?repos=vaerksted-ai/skjald&type=date&legend=top-left)](https://www.star-history.com/?repos=vaerksted-ai%2Fskjald&type=date&legend=bottom-right)
