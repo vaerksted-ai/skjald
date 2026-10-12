@@ -9,12 +9,14 @@ import { startMetricsServer } from "./metrics.js";
 import { setDraining } from "./ready.js";
 import { log } from "./log.js";
 import { instanceIdOf } from "./instance.js";
+import { startSyncMaintenance } from "./sync/maintenance.js";
 
 const cfg = loadConfig();
 await mkdir(cfg.DATA_DIR, { recursive: true });
 const pool = createPool(cfg.DATABASE_URL);
 await migrate(pool);
 const stopWorker = startWorker(pool, new OpenRouter(cfg), cfg);
+const stopSyncMaintenance = cfg.SYNC_ENABLED === "1" ? startSyncMaintenance(pool, cfg) : () => {}; // compaction, freeze evaluation, erase
 const server = serve({ fetch: createApp(pool, cfg).fetch, port: cfg.PORT });
 log("info", "listening", { port: cfg.PORT, instance: instanceIdOf(cfg) });
 if (!cfg.INSTANCE_ID) log("warn", "instance_id_random", { note: "INSTANCE_ID is unset: after a restart this process cannot requeue the jobs the previous one left running (they fail as instance_lost after ORPHAN_FAIL_AFTER_MINUTES). Set a stable INSTANCE_ID per replica." });
@@ -41,6 +43,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     setTimeout(() => process.exit(1), graceMs + 15_000).unref();
     server.close();
     if ("closeIdleConnections" in server) server.closeIdleConnections(); // keep-alive sockets would hold close() open
+    stopSyncMaintenance();
     await stopWorker(graceMs);
     metricsServer?.close();
     await pool.end().catch(() => {});

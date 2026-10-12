@@ -120,10 +120,29 @@ const RuntimeEnv = z.object({
   REQUIRE_CLIENT_HEADER: z.enum(["0", "1"]).default("0"),
 });
 
-export type Config = z.infer<typeof Env> & z.infer<typeof RuntimeEnv>;
+// Sync (contract-v4-sync.md). Everything is OFF unless SYNC_ENABLED=1: the routes are not even mounted (404). Defaults are the contract's.
+const SyncEnv = z.object({
+  SYNC_ENABLED: z.enum(["0", "1"]).default("0"),
+  SYNC_CLOCK_SKEW_HOURS: z.coerce.number().positive().default(24),
+  SYNC_TOMBSTONE_DAYS: z.coerce.number().positive().default(90),
+  SYNC_FREEZE_DAYS: z.coerce.number().positive().default(90),
+  SYNC_EXPORT_DAYS: z.coerce.number().positive().default(30),
+  SYNC_PUSH_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  SYNC_PULL_PER_MINUTE: z.coerce.number().int().positive().default(240),
+  SYNC_MAX_RECORD_BYTES: z.coerce.number().int().positive().default(2 * 1024 * 1024),
+  SYNC_MAX_PUSH_RECORDS: z.coerce.number().int().positive().default(100),
+  SYNC_MAX_PUSH_BYTES: z.coerce.number().int().positive().default(8 * 1024 * 1024),
+  SYNC_MAX_OBJECTS: z.coerce.number().int().positive().default(100_000),
+  SYNC_MAX_DEVICES: z.coerce.number().int().positive().default(10),
+  // Rejects ciphertext whose version byte is below this (never one above it).
+  SYNC_MIN_CIPHERTEXT_VERSION: z.coerce.number().int().min(0).max(255).default(1),
+  SYNC_MAINTENANCE_INTERVAL_SECONDS: z.coerce.number().positive().default(3600),
+});
+
+export type Config = z.infer<typeof Env> & z.infer<typeof RuntimeEnv> & z.infer<typeof SyncEnv>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  return { ...Env.parse(env), ...RuntimeEnv.parse(env) };
+  return { ...Env.parse(env), ...RuntimeEnv.parse(env), ...SyncEnv.parse(env) };
 }
 
 export function parseApiKeys(raw: string): Map<string, string> {
