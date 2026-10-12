@@ -119,7 +119,10 @@ impl SkjaldCore {
     }
 
     pub fn set_spoken_language(&self, language: String) -> Result<(), SkjaldError> {
-        store::set_spoken_language(&self.data_dir(), &language).map_err(failed)
+        store::set_spoken_language(&self.data_dir(), &language).map_err(failed)?;
+        // Import and "transcribe again" read in it when nothing else says, and it decides which engine reads.
+        crate::engines::ROUTER.set_spoken_language(Some(language));
+        Ok(())
     }
 
     // --- Notifications ---------------------------------------------------------------------
@@ -742,6 +745,11 @@ pub struct RecordTranscription {
     pub provider: String,
     pub model: String,
     pub on_device: bool,
+    /// For one meeting: the engines that read it, as provider keys in order of first use ("localWhisper", "hviske").
+    /// Empty for the device-wide record.
+    pub engines: Vec<String>,
+    /// For one meeting: the language it was read in ("da", or "da,en" when auto-detect heard both).
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -802,51 +810,16 @@ pub struct AuditEvent {
 #[uniffi::export(async_runtime = "tokio")]
 impl SkjaldCore {
     pub async fn processing_record(&self, facts: SettingsHostFacts) -> Result<ProcessingRecord, SkjaldError> {
-        let r = privacy::record::build_record(
-            &self.pool,
-            privacy::record::HostFacts {
-                device: facts.device,
-                device_kind: facts.device_kind,
-                disk_encrypted: None,
-                disk_encrypted_by: None,
-                passcode_set: facts.passcode_set,
-                data_protection_verified: facts.data_protection_verified,
-            },
-        )
-        .await
-        .map_err(failed)?;
-        Ok(ProcessingRecord {
-            device: r.device,
-            device_kind: r.device_kind,
-            transcription: RecordTranscription {
-                engine: r.transcription.engine,
-                provider: r.transcription.provider,
-                model: r.transcription.model,
-                on_device: r.transcription.on_device,
-            },
-            outcome: RecordOutcome {
-                provider: r.outcome.provider,
-                model: r.outcome.model,
-                on_device: r.outcome.on_device,
-                sends_transcript_off_device: r.outcome.sends_transcript_off_device,
-            },
-            retention: RecordRetention {
-                audio: period_key(r.retention.audio),
-                text: period_key(r.retention.text),
-                delete_audio_after_outcome: r.retention.delete_audio_after_outcome,
-            },
-            destinations: r
-                .destinations
-                .into_iter()
-                .map(|d| RecordDestination { name: d.name, host: d.host, sends_transcript: d.sends_transcript })
-                .collect(),
-            encrypted_at_rest: r.encrypted_at_rest,
-            encrypted_at_rest_by: r.encrypted_at_rest_by,
-            passcode_set: r.passcode_set,
-            app_level_encryption: r.app_level_encryption,
-            consent_regions_used: r.consent_regions_used,
-            process_on: r.process_on,
-        })
+        let r = privacy::record::build_record(&self.pool, host_facts(facts)).await.map_err(failed)?;
+        Ok(ffi_record(r))
+    }
+
+    /// The same for one session: the transcription names the engine(s) and language that actually read it (a Danish
+    /// meeting read by hviske, an English one by Whisper), not the device-wide setting. A session from before this was
+    /// stored gets the device-wide record.
+    pub async fn processing_record_for_session(&self, meeting_id: String, facts: SettingsHostFacts) -> Result<ProcessingRecord, SkjaldError> {
+        let r = privacy::record::build_record_for_meeting(&self.pool, host_facts(facts), &meeting_id).await.map_err(failed)?;
+        Ok(ffi_record(r))
     }
 
     /// What happened to a session, when, oldest first.
@@ -909,5 +882,53 @@ impl SkjaldCore {
     /// Names a voice in every session it appears in; an empty name clears it. Returns the stored name.
     pub async fn settings_name_voice(&self, speaker_id: String, name: String) -> Result<String, SkjaldError> {
         skjald_core::settings::people::name_voice(&self.pool, &speaker_id, &name).await.map_err(failed)
+    }
+}
+
+fn host_facts(facts: SettingsHostFacts) -> privacy::record::HostFacts {
+    privacy::record::HostFacts {
+        device: facts.device,
+        device_kind: facts.device_kind,
+        disk_encrypted: None,
+        disk_encrypted_by: None,
+        passcode_set: facts.passcode_set,
+        data_protection_verified: facts.data_protection_verified,
+    }
+}
+
+fn ffi_record(r: privacy::record::ProcessingRecord) -> ProcessingRecord {
+    ProcessingRecord {
+            device: r.device,
+            device_kind: r.device_kind,
+            transcription: RecordTranscription {
+                engines: r.transcription.engines,
+                language: r.transcription.language,
+                engine: r.transcription.engine,
+                provider: r.transcription.provider,
+                model: r.transcription.model,
+                on_device: r.transcription.on_device,
+            },
+            outcome: RecordOutcome {
+                provider: r.outcome.provider,
+                model: r.outcome.model,
+                on_device: r.outcome.on_device,
+                sends_transcript_off_device: r.outcome.sends_transcript_off_device,
+            },
+            retention: RecordRetention {
+                audio: period_key(r.retention.audio),
+                text: period_key(r.retention.text),
+                delete_audio_after_outcome: r.retention.delete_audio_after_outcome,
+            },
+            destinations: r
+                .destinations
+                .into_iter()
+                .map(|d| RecordDestination { name: d.name, host: d.host, sends_transcript: d.sends_transcript })
+                .collect(),
+            encrypted_at_rest: r.encrypted_at_rest,
+            encrypted_at_rest_by: r.encrypted_at_rest_by,
+            passcode_set: r.passcode_set,
+            app_level_encryption: r.app_level_encryption,
+            consent_regions_used: r.consent_regions_used,
+            process_on: r.process_on,
     }
 }

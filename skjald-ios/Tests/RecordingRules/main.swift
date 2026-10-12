@@ -59,21 +59,37 @@ expect(MeetingLanguage.names(["sv"]), "SV", "unknown")
 expect(MeetingLanguage.auto.sub(heard: []), "Follows whoever speaks.", "auto sub")
 expect(MeetingLanguage.auto.sub(heard: ["da"]), "Follows whoever speaks. Now hearing Danish.", "auto sub heard")
 expect(MeetingLanguage.shown(choice: .auto, heard: ["da"]), ["da"], "shown auto")
-// Danish speech recognition (hviske) reads Danish only: the meeting starts as Danish and the others are not offered
-expect(MeetingLanguage.startsAs(danishOnly: true), .da, "starts as Danish with hviske on")
-expect(MeetingLanguage.startsAs(danishOnly: false), .auto, "starts as auto-detect otherwise")
-expect(MeetingLanguage.allCases.filter { $0.isAvailable(danishOnly: true) }, [.da], "only Danish is offered with hviske on")
-expect(MeetingLanguage.allCases.filter { $0.isAvailable(danishOnly: false) }, MeetingLanguage.allCases, "everything is offered otherwise")
-expect(MeetingLanguage.da.sub(heard: [], danishOnly: true), "Everything is read as Danish.", "Danish sub with hviske on")
-expect(MeetingLanguage.en.sub(heard: [], danishOnly: true), "Not used while Danish speech recognition is on.", "other subs with hviske on")
-expect(MeetingLanguage.auto.sub(heard: ["da"], danishOnly: false), "Follows whoever speaks. Now hearing Danish.", "default argument is unchanged")
+// hviske no longer forces the meeting to Danish: every language is offered and the meeting starts as the Settings language
+expect(MeetingLanguage.startsAs(), .auto, "starts as auto-detect by default")
+expect(MeetingLanguage.da.sub(heard: []), "Everything is read as Danish.", "Danish sub")
+expect(MeetingLanguage.en.sub(heard: []), "Everything is read as English.", "English sub")
+expect(MeetingLanguage.de.sub(heard: []), "Everything is read as German.", "German sub")
 expect(MeetingLanguage.shown(choice: .de, heard: ["da"]), ["de"], "shown chosen")
 
-// The meeting starts as the language chosen in Settings > Language; Danish speech recognition always starts it as Danish
-expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "da"), .da, "spoken Danish starts Danish")
-expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "auto"), .auto, "auto stays auto")
-expect(MeetingLanguage.startsAs(danishOnly: false, spoken: "xx"), .auto, "an unknown value is auto")
-expect(MeetingLanguage.startsAs(danishOnly: true, spoken: "en"), .da, "hviske overrides")
+// The meeting starts as the language chosen in Settings > Language
+expect(MeetingLanguage.startsAs(spoken: "da"), .da, "spoken Danish starts Danish")
+expect(MeetingLanguage.startsAs(spoken: "en"), .en, "spoken English starts English even with hviske installed")
+expect(MeetingLanguage.startsAs(spoken: "auto"), .auto, "auto stays auto")
+expect(MeetingLanguage.startsAs(spoken: "xx"), .auto, "an unknown value is auto")
+
+// Who reads the meeting: the small mono label, every language x every engine
+expect(SpeechRoute.label(language: .da, engine: "hviske"), "DA \u{00B7} hviske", "Danish by hviske")
+expect(SpeechRoute.label(language: .auto, engine: "hviske"), "DA \u{00B7} hviske", "hviske reads Danish whatever the menu says")
+expect(SpeechRoute.label(language: .en, engine: "localWhisper"), "EN \u{00B7} Whisper", "English by Whisper")
+expect(SpeechRoute.label(language: .de, engine: "Whisper"), "DE \u{00B7} Whisper", "German by Whisper")
+expect(SpeechRoute.label(language: .da, engine: "localWhisper"), "DA \u{00B7} Whisper", "Danish by Whisper when hviske is off or missing")
+expect(SpeechRoute.label(language: .auto, engine: "localWhisper"), "AUTO \u{00B7} Whisper", "auto by Whisper")
+for language in MeetingLanguage.allCases {
+    expect(SpeechRoute.label(language: language, engine: "parakeet"), "AUTO \u{00B7} Parakeet", "Parakeet always says AUTO (\(language))")
+    expect(SpeechRoute.ignoresLanguage(engine: "parakeet"), true, "Parakeet ignores the language")
+    expect(SpeechRoute.ignoresLanguage(engine: "localWhisper"), false, "Whisper takes it")
+}
+expect(SpeechRoute.spoken(language: .da, engine: "hviske"), "Read in Danish by hviske", "VoiceOver Danish")
+expect(SpeechRoute.spoken(language: .en, engine: "localWhisper"), "Read in English by Whisper", "VoiceOver English")
+expect(SpeechRoute.spoken(language: .auto, engine: "localWhisper"), "Language detected automatically, read by Whisper", "VoiceOver auto")
+expect(SpeechRoute.spoken(language: .de, engine: "parakeet"), "Language detected automatically, read by Parakeet", "VoiceOver Parakeet")
+expect(MeetingLanguage.parakeetFooter, "Parakeet always detects the language by itself, so this choice does not change how it is read.", "Parakeet note")
+expect(MeetingLanguage.allCases.count, 4, "all four languages are still offered")
 
 // Getting ready: the screen says what it is waiting for, and that nothing is being recorded
 expect(RecordingStartCopy.lines(engine: "hviske").title, "Loading Danish speech recognition", "hviske is named")

@@ -16,6 +16,13 @@ pub struct TranscriptionInfo {
     pub model: String,
     /// False when audio is sent to a cloud transcription service.
     pub on_device: bool,
+    /// For one meeting: the engines that read it, as provider keys in order of first use. Empty for the device-wide
+    /// record and for a meeting from before this was stored.
+    #[serde(default)]
+    pub engines: Vec<String>,
+    /// For one meeting: the language it was read in ("da", or "da,en" for auto-detect that heard both).
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -199,6 +206,8 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         on_device: matches!(t_provider.as_str(), "localWhisper" | "parakeet" | "hviske"),
         provider: t_provider,
         model: t_model,
+        engines: Vec::new(),
+        language: None,
     };
 
     let setting = model_config(pool).await.map_err(db("the outcome model setting"))?;
@@ -275,6 +284,43 @@ pub async fn build_record(pool: &SqlitePool, host: HostFacts) -> Result<Processi
         consent_regions_used: regions.into_iter().map(|(r,)| r).collect(),
         process_on: process_on.as_str().to_string(),
     })
+}
+
+/// The record for one meeting: the device-wide facts, with the transcription naming the engine(s) and language that
+/// actually read this meeting (`meetings.transcription_engines`, `transcription_language`). A meeting from before they
+/// were stored, or one that is not found, gets the device-wide record unchanged.
+pub async fn build_record_for_meeting(pool: &SqlitePool, host: HostFacts, meeting_id: &str) -> Result<ProcessingRecord, String> {
+    let mut record = build_record(pool, host).await?;
+    let row: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT transcription_engines, transcription_language FROM meetings WHERE id = ?")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await
+            .map_err(|e| format!("Failed to load the meeting's engine: {e}"))?;
+    if let Some((Some(engines), language)) = row {
+        apply_meeting_engines(&mut record.transcription, &engines, language);
+    }
+    Ok(record)
+}
+
+/// Names the engines that read a meeting. Cloud transcription (not on the device) is left as the device-wide record says.
+pub fn apply_meeting_engines(transcription: &mut TranscriptionInfo, engines: &str, language: Option<String>) {
+    let keys: Vec<String> = engines.split(',').map(str::trim).filter(|e| !e.is_empty()).map(str::to_string).collect();
+    if keys.is_empty() || !transcription.on_device {
+        return;
+    }
+    let previous_provider = transcription.provider.clone();
+    let previous_model = std::mem::take(&mut transcription.model);
+    transcription.engine = keys.iter().map(|k| engine_label(k)).collect::<Vec<_>>().join(" + ");
+    // One engine: its model, when we know it. Several: the model is per engine, so none is named.
+    transcription.model = match keys.as_slice() {
+        [only] if *only == previous_provider => previous_model,
+        [only] if only == crate::engines::hviske::PROVIDER_HVISKE => crate::engines::hviske::DEFAULT_HVISKE_MODEL.to_string(),
+        _ => String::new(),
+    };
+    transcription.provider = keys.join(",");
+    transcription.engines = keys;
+    transcription.language = language;
 }
 
 /// FileVault on a Mac: `Some(true)` / `Some(false)` when `fdesetup` answers,
@@ -437,6 +483,65 @@ mod tests {
         assert!(r.transcription.on_device, "hviske runs on the device: the record must not say audio leaves it");
     }
 
+    async fn seed_meeting(pool: &SqlitePool, id: &str, engines: Option<&str>, language: Option<&str>) {
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, transcription_engines, transcription_language) VALUES (?, 'M', 'now', 'now', ?, ?)")
+            .bind(id)
+            .bind(engines)
+            .bind(language)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_meeting_names_the_engines_and_language_that_read_it() {
+        let pool = test_pool().await;
+        save_transcript(&pool, "localWhisper", "large-v3-turbo-q5_0").await;
+        seed_meeting(&pool, "both", Some("localWhisper,hviske"), Some("en,da")).await;
+        seed_meeting(&pool, "danish", Some("hviske"), Some("da")).await;
+        seed_meeting(&pool, "english", Some("localWhisper"), Some("en")).await;
+        seed_meeting(&pool, "before", None, None).await;
+
+        // The device-wide record is the one setting; it carries no per-meeting fields.
+        let device = build_record(&pool, host()).await.unwrap();
+        assert_eq!((device.transcription.engine.as_str(), device.transcription.model.as_str()), ("Whisper", "large-v3-turbo-q5_0"));
+        assert!(device.transcription.engines.is_empty() && device.transcription.language.is_none());
+
+        let both = build_record_for_meeting(&pool, host(), "both").await.unwrap().transcription;
+        assert_eq!(both.engine, "Whisper + hviske (Danish)");
+        assert_eq!((both.provider.as_str(), both.model.as_str()), ("localWhisper,hviske", ""), "several engines: no single model");
+        assert_eq!(both.engines, vec!["localWhisper".to_string(), "hviske".to_string()]);
+        assert_eq!(both.language.as_deref(), Some("en,da"));
+        assert!(both.on_device);
+
+        let danish = build_record_for_meeting(&pool, host(), "danish").await.unwrap().transcription;
+        assert_eq!((danish.engine.as_str(), danish.model.as_str(), danish.provider.as_str()), ("hviske (Danish)", "hviske-v5-tiny", "hviske"));
+        assert_eq!(danish.language.as_deref(), Some("da"));
+
+        let english = build_record_for_meeting(&pool, host(), "english").await.unwrap().transcription;
+        assert_eq!((english.engine.as_str(), english.model.as_str()), ("Whisper", "large-v3-turbo-q5_0"), "the model of the engine that is chosen");
+
+        // A meeting from before the column, and one that does not exist, get the device-wide record.
+        for id in ["before", "nothing"] {
+            let t = build_record_for_meeting(&pool, host(), id).await.unwrap().transcription;
+            assert_eq!(t, device.transcription, "{id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cloud_processed_meeting_is_not_described_as_read_on_the_device() {
+        let pool = test_pool().await;
+        save_transcript(&pool, "localWhisper", "small").await;
+        seed_meeting(&pool, "m", Some("hviske"), Some("da")).await;
+        crate::settings::kv::set_setting(&pool, crate::cloud::processing::PROCESS_ON_KEY, "cloud").await.unwrap();
+        crate::settings::kv::set_setting(&pool, crate::cloud::run::URL_KEY, "https://cloud.example").await.unwrap();
+        crate::settings::kv::set_setting(&pool, crate::cloud::run::TOKEN_KEY, "tok").await.unwrap();
+        let r = build_record_for_meeting(&pool, host(), "m").await.unwrap();
+        assert_eq!(r.process_on, "cloud");
+        assert!(!r.transcription.on_device);
+        assert!(r.transcription.engines.is_empty(), "the audio went to the service, whatever the device engine was");
+    }
+
     async fn set_model(pool: &SqlitePool, provider: &str, model: &str, endpoint: Option<&str>) {
         sqlx::query(
             "INSERT INTO settings (id, provider, model, whisperModel, ollamaEndpoint) VALUES ('1', ?, ?, 'large-v3', ?)
@@ -535,7 +640,7 @@ mod tests {
         let r = ProcessingRecord {
             device: "iPad13,4".into(),
             device_kind: "iPad".into(),
-            transcription: TranscriptionInfo { engine: "Parakeet".into(), provider: "parakeet".into(), model: "m".into(), on_device: true },
+            transcription: TranscriptionInfo { engine: "Parakeet".into(), provider: "parakeet".into(), model: "m".into(), on_device: true, engines: vec![], language: None },
             outcome: OutcomeInfo { provider: "builtin-ai".into(), model: "gemma".into(), on_device: true, sends_transcript_off_device: false },
             retention: RetentionInfo { audio: Period::Days30, text: Period::Keep, delete_audio_after_outcome: false },
             destinations: vec![],

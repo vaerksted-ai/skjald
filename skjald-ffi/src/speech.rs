@@ -46,11 +46,29 @@ pub struct SpeechFileResult {
 mod enabled {
     use super::*;
     use skjald_core::onboarding::speech::models_dir;
-    use skjald_core::recording::transcribe::Transcriber;
+    use crate::engines::{batch_routing, ROUTER};
+    use skjald_core::engines::routing::{Engine, SpeechEngine};
     use skjald_core::whisper::engine::Backend;
-    use skjald_core::whisper::rest::{self, WhisperRest};
+    use skjald_core::whisper::rest::{self, run_transcribe_rest_routed};
     use skjald_core::whisper::service::WhisperService;
     use std::sync::{Arc, Mutex};
+
+    /// "Transcribe the rest": Whisper, or hviske when the meeting is Danish.
+    struct RoutedRest(Arc<WhisperService>);
+
+    impl skjald_core::outcome::RestTranscriber for RoutedRest {
+        fn transcribe_rest<'a>(
+            &'a self,
+            pool: &'a sqlx::SqlitePool,
+            host: &'a dyn skjald_core::host::Host,
+            meeting_id: &'a str,
+        ) -> skjald_core::importing::BoxFuture<'a, Result<(), String>> {
+            Box::pin(async move {
+                let routing = batch_routing();
+                run_transcribe_rest_routed(&self.0, Some(&routing), pool, host, meeting_id, None).await
+            })
+        }
+    }
 
     static SERVICE: Mutex<Option<Arc<WhisperService>>> = Mutex::new(None);
 
@@ -105,18 +123,25 @@ mod enabled {
                 }
             }
         };
-        if take_over {
-            core.recording().set_transcriber(Some(service.clone() as Arc<dyn Transcriber>));
-            skjald_core::importing::set_engine(Some(service.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
-        }
-        // "Transcribe the rest" and "transcribe again" are Whisper's whichever engine does the live transcript.
-        crate::outcome::set_rest_transcriber(Some(Arc::new(WhisperRest(service))));
+        // Whisper is one slot behind the router, which holds the live transcript and the importer and sends each
+        // meeting to the engine for its language. `take_over` no longer matters: the router decides.
+        let _ = take_over;
+        ROUTER.set_engine(Engine::Whisper, Some(service.clone() as Arc<dyn SpeechEngine>));
+        ROUTER.set_importer(Engine::Whisper, Some(service.clone() as Arc<dyn skjald_core::importing::ImportEngine>));
+        crate::engines::attach_router(core);
+        // "Transcribe the rest" and "transcribe again" pick their engine by the meeting's language too.
+        crate::outcome::set_rest_transcriber(Some(Arc::new(RoutedRest(service))));
         Ok(status(core))
     }
 
     pub fn disable(core: &SkjaldCore) {
-        core.recording().set_transcriber(None);
-        skjald_core::importing::set_engine(None);
+        ROUTER.set_engine(Engine::Whisper, None);
+        ROUTER.set_importer(Engine::Whisper, None);
+        let a = ROUTER.available();
+        if !(a.hviske || a.parakeet) {
+            core.recording().set_transcriber(None);
+            skjald_core::importing::set_engine(None);
+        }
         crate::outcome::set_rest_transcriber(None);
         if let Some(service) = SERVICE.lock().unwrap_or_else(|e| e.into_inner()).take() {
             service.engine().unload();
@@ -139,6 +164,7 @@ mod enabled {
             None => {
                 // Loading Whisper's model is not a switch of engine: leave the live transcript to Parakeet or hviske.
                 enable(core, None, !crate::engines::register_loaded_onnx_engine(core)).await?;
+                crate::engines::sync_routing(core).await;
                 current().ok_or_else(|| SkjaldError::from_display("The speech engine is not enabled"))?
             }
         };
@@ -163,12 +189,24 @@ mod enabled {
         if rest::is_job_running() {
             return Err(SkjaldError::from_display("Another transcription is already running"));
         }
-        service.resolve_model(None).map_err(SkjaldError::from_display)?;
+        // A Danish meeting is read by hviske, which needs no Whisper model; anything else needs one now.
+        let routing = batch_routing();
+        let stored: Option<String> = sqlx::query_scalar("SELECT transcription_language FROM meetings WHERE id = ?")
+            .bind(&meeting_id)
+            .fetch_optional(&core.pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten();
+        let by_hviske = routing.hviske.is_some() && routing.decide_for(language.as_deref(), stored.as_deref()).engine == Engine::Hviske;
+        if !by_hviske {
+            service.resolve_model(None).map_err(SkjaldError::from_display)?;
+        }
         let pool = core.pool.clone();
         let host = core.host.clone();
         tokio::spawn(async move {
-            // Errors reach the screen as `retranscription-error`; `run_retranscribe` emits it.
-            let _ = rest::run_retranscribe(&service, &pool, host.as_ref(), &meeting_id, language).await;
+            // Errors reach the screen as `retranscription-error`; `run_retranscribe_routed` emits it.
+            let _ = rest::run_retranscribe_routed(&service, Some(&routing), &pool, host.as_ref(), &meeting_id, language).await;
         });
         Ok(())
     }
@@ -271,10 +309,12 @@ impl SkjaldCore {
     /// at launch, at every recording and before "transcribe the rest") must not hand them back to Whisper. Whisper
     /// still gets its "transcribe the rest" seam. `engines_choose("localWhisper", ...)` is what switches back.
     pub async fn speech_engine_enable(&self, model: Option<String>) -> Result<SpeechEngineStatus, SkjaldError> {
-        // The recording engine is per core: put the loaded Parakeet or hviske on this one too, so the core that
-        // records has it whichever core the engine was chosen through.
+        // The recording engine is per core: the router goes on this one too, so the core that records has the engines
+        // whichever core they were registered through.
         let take_over = !crate::engines::register_loaded_onnx_engine(self);
-        enabled::enable(self, model, take_over).await
+        let status = enabled::enable(self, model, take_over).await?;
+        crate::engines::sync_routing(self).await;
+        Ok(status)
     }
 
     /// Unregisters it and frees the model.

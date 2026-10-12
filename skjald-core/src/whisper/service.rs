@@ -249,7 +249,23 @@ impl Transcriber for WhisperService {
             uncertain_end: word.as_ref().map(|w| w.end as u32),
             uncertain_word: word.map(|w| w.text),
             language: scored.language,
+            engine: None,
         }])
+    }
+}
+
+impl crate::engines::routing::SpeechEngine for WhisperService {
+    fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<TranscribedLine>, String> {
+        Transcriber::transcribe(self, samples, language)
+    }
+    fn unload(&self) -> bool {
+        self.engine.unload()
+    }
+    fn is_loaded(&self) -> bool {
+        self.engine.is_loaded()
+    }
+    fn load(&self) -> Result<(), String> {
+        self.ensure_loaded(None).map_err(|e| e.to_string())
     }
 }
 

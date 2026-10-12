@@ -5,8 +5,9 @@ import Foundation
 ///
 /// * Speaker recognition needs nothing from Swift: the core starts it by itself after a take is
 ///   saved and after an audio import is saved, and `rename_speaker` enrols the voice.
-/// * Parakeet (or hviske, Danish) is registered when the saved speech-to-text choice is that engine and its
-///   model is on the device. Call `apply` again right after a speech model finishes downloading or the choice
+/// * Parakeet is registered when it is the saved speech-to-text choice and its model is on the device. hviske (Danish) is
+///   registered when "Use hviske for Danish" is on and its model is on the device; it does not replace Whisper, the
+///   meeting's language picks the engine (see `skjald-core/src/engines/routing.rs`). Call `apply` again right after a speech model finishes downloading or the choice
 ///   changes (onboarding, Settings), since the model is not there at launch on a first run.
 enum EnginesBootstrap {
     /// Loads and registers Parakeet or hviske when it is the saved choice. Does nothing for Whisper, so it can
@@ -14,6 +15,8 @@ enum EnginesBootstrap {
     static func apply(core: SkjaldCore) {
         Task.detached(priority: .utility) {
             BundledHviske.link(core: core)
+            // Decides whether Whisper and hviske may both stay in memory (only on an 8 GB class phone).
+            core.enginesSetDeviceRamMib(mib: ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
             let saved = await core.enginesSavedChoice()
             diagNote(category: "engine", message: "launch: saved speech engine \(saved?.provider ?? "none") \(saved?.model ?? "")")
             do {

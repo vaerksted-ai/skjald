@@ -18,6 +18,7 @@ pub mod audio16k;
 pub mod confidence;
 pub mod diarization;
 pub mod hviske;
+pub mod routing;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 pub mod voiceprint;
@@ -82,6 +83,54 @@ pub async fn choice_before_hviske(pool: &SqlitePool) -> (String, String) {
         .unwrap_or_else(|| (crate::onboarding::speech::PROVIDER_PARAKEET.to_string(), crate::onboarding::config::DEFAULT_PARAKEET_MODEL.to_string()))
 }
 
+/// "Use hviske for Danish" (Settings > Language). On unless the person switched it off: installing the Danish model is the
+/// request. It does not choose the engine for everything any more: Danish meetings use hviske, the others Whisper
+/// (see [`routing`]).
+pub async fn hviske_for_danish(pool: &SqlitePool) -> bool {
+    crate::settings::kv::get_setting(pool, routing::HVISKE_FOR_DANISH_KEY).await.map(|v| v != "0").unwrap_or(true)
+}
+
+pub async fn set_hviske_for_danish(pool: &SqlitePool, on: bool) -> Result<(), sqlx::Error> {
+    crate::settings::kv::set_setting(pool, routing::HVISKE_FOR_DANISH_KEY, if on { "1" } else { "0" }).await
+}
+
+/// The routing preferences as stored: Parakeet when it is the chosen engine, the hviske switch, and whether the person
+/// has ever used hviske (the setting was written: by the switch, or by [`migrate_legacy_hviske_choice`]).
+pub async fn routing_preferences(pool: &SqlitePool) -> routing::Preferences {
+    let saved = saved_transcript_choice(pool).await;
+    routing::Preferences {
+        parakeet_chosen: saved.as_ref().is_some_and(|(p, _)| p == crate::onboarding::speech::PROVIDER_PARAKEET),
+        hviske_for_danish: hviske_for_danish(pool).await,
+        hviske_expected: crate::settings::kv::get_setting(pool, routing::HVISKE_FOR_DANISH_KEY).await.is_some(),
+    }
+}
+
+/// The Whisper model a phone that had chosen hviske falls back to for the other languages: what onboarding recommends
+/// for a Danish phone.
+const FALLBACK_WHISPER_MODEL: &str = "large-v3-turbo-q5_0";
+
+/// Before routing, hviske was *the* engine (`transcript_settings.provider == "hviske"`) and read Danish only. Now the
+/// engine is Whisper (or Parakeet) and hviske is a switch on top of it. A device that still says hviske is moved over once:
+/// the engine it had before hviske comes back when that was Whisper, else Whisper with the recommended model, and the
+/// switch is written on. Returns whether anything changed. Idempotent.
+pub async fn migrate_legacy_hviske_choice(pool: &SqlitePool) -> bool {
+    let Some((provider, _)) = saved_transcript_choice(pool).await else { return false };
+    if provider != hviske::PROVIDER_HVISKE {
+        return false;
+    }
+    let (before_provider, before_model) = choice_before_hviske(pool).await;
+    let (provider, model) = if before_provider == crate::onboarding::speech::PROVIDER_WHISPER {
+        (before_provider, before_model)
+    } else {
+        (crate::onboarding::speech::PROVIDER_WHISPER.to_string(), FALLBACK_WHISPER_MODEL.to_string())
+    };
+    if save_transcript_choice(pool, &provider, &model).await.is_err() {
+        return false;
+    }
+    let _ = set_hviske_for_danish(pool, true).await;
+    true
+}
+
 /// Called by the recording engine after Stop has saved a take, and by the importer after an audio
 /// import has saved its session: starts the post-processing the ONNX engines do (speaker
 /// diarization) in the background and returns at once. A no-op in a build without them.
@@ -131,6 +180,41 @@ mod tests {
         // Choosing hviske again while it is already chosen must not remember hviske as the way back.
         remember_choice_before_hviske(&pool).await;
         assert_eq!(choice_before_hviske(&pool).await, ("localWhisper".to_string(), "small".to_string()));
+    }
+
+    #[tokio::test]
+    async fn hviske_for_danish_is_on_until_switched_off() {
+        let pool = test_pool().await;
+        assert!(hviske_for_danish(&pool).await);
+        assert!(!routing_preferences(&pool).await.hviske_expected, "never used: no note about a model that was never there");
+        set_hviske_for_danish(&pool, false).await.unwrap();
+        assert!(!hviske_for_danish(&pool).await);
+        set_hviske_for_danish(&pool, true).await.unwrap();
+        let prefs = routing_preferences(&pool).await;
+        assert!(prefs.hviske_for_danish && prefs.hviske_expected && !prefs.parakeet_chosen);
+        save_transcript_choice(&pool, "parakeet", "m").await.unwrap();
+        assert!(routing_preferences(&pool).await.parakeet_chosen);
+    }
+
+    #[tokio::test]
+    async fn a_device_that_chose_hviske_before_routing_is_moved_to_whisper_plus_the_switch() {
+        let pool = test_pool().await;
+        assert!(!migrate_legacy_hviske_choice(&pool).await, "nothing saved");
+        // Had Whisper small before hviske: that comes back.
+        save_transcript_choice(&pool, "localWhisper", "small-q5_1").await.unwrap();
+        remember_choice_before_hviske(&pool).await;
+        save_transcript_choice(&pool, "hviske", "hviske-v5-tiny").await.unwrap();
+        assert!(migrate_legacy_hviske_choice(&pool).await);
+        assert_eq!(saved_transcript_choice(&pool).await, Some(("localWhisper".into(), "small-q5_1".into())));
+        assert!(routing_preferences(&pool).await.hviske_expected);
+        assert!(!migrate_legacy_hviske_choice(&pool).await, "once");
+        // Had Parakeet (or nothing) before: Parakeet would override the routing, so Whisper with the Danish-phone model.
+        let pool = test_pool().await;
+        save_transcript_choice(&pool, "hviske", "hviske-v5-tiny").await.unwrap();
+        assert!(migrate_legacy_hviske_choice(&pool).await);
+        assert_eq!(saved_transcript_choice(&pool).await, Some(("localWhisper".into(), "large-v3-turbo-q5_0".into())));
+        assert!(!routing_preferences(&pool).await.parakeet_chosen);
+        assert!(hviske_for_danish(&pool).await);
     }
 
     #[test]

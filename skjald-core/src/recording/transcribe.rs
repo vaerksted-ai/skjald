@@ -18,9 +18,16 @@ pub struct TranscribedLine {
     pub uncertain_end: Option<u32>,
     /// ISO 639-1 code the engine detected for this line ("da", "en"), if it says.
     pub language: Option<String>,
+    /// The provider key of the engine that read this line ("localWhisper", "hviske", "parakeet"); only the routing
+    /// transcriber sets it. It becomes `meetings.transcription_engines`.
+    pub engine: Option<String>,
 }
 
 pub trait Transcriber: Send + Sync {
+    /// A new take is starting: forget whatever the last one learned (the routing transcriber's detected language).
+    /// Called by the recording engine at Start; most engines have nothing to forget.
+    fn begin_take(&self) {}
+
     /// Transcribes one utterance of 16 kHz mono samples. `language` is the meeting's chosen
     /// language ("da", "en", "de"); `None` is auto-detect. An empty result is silence or noise.
     fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<TranscribedLine>, String>;

@@ -719,7 +719,10 @@ struct ProcessingRecordPage: View {
             }
         }
         .task { await load() }
-        .task(id: sessionId) { await loadTrail() }
+        .task(id: sessionId) {
+            await loadTrail()
+            await loadSessionRecord()
+        }
         .settingsDialog(isPresented: picking) {
             SettingsOptionDialog(
                 title: "Audit trail for",
@@ -741,6 +744,16 @@ struct ProcessingRecordPage: View {
         }
         sessions = list
         sessionId = list.first?.id
+    }
+
+    /// The record for the session picked: its transcription names the engine(s) and language that actually read it (a Danish
+    /// meeting by hviske, an English one by Whisper), not only the device-wide setting. A session from before this was stored
+    /// shows the device-wide record.
+    private func loadSessionRecord() async {
+        guard let sessionId, let core = try? await model.core() else { return }
+        if let next = try? await core.processingRecordForSession(meetingId: sessionId, facts: SettingsDevice.facts()), sessionId == self.sessionId {
+            record = next
+        }
     }
 
     private func loadTrail() async {

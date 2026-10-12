@@ -12,7 +12,7 @@ TestFlight group made from the same list as `HVISKE_ALLOWED_EMAILS`. A public Ap
 - At every launch `BundledHviske.link` asks the core (`engines_use_bundled_hviske`) to make `<app data>/models/hviske/hviske-v5-tiny`
   a symbolic link to the bundle folder. Nothing is copied (a copy would cost the phone another 740 MB). The bundle's path changes with each
   install, so the link is made again when it points elsewhere. A real folder already there is left alone.
-- A Danish phone finishing onboarding uses hviske from the first recording (`enginesChoose`). Anyone else can pick it under Settings > Models.
+- A Danish phone finishing onboarding uses hviske for its Danish meetings from the first recording (`enginesChoose("hviske")` switches "Use hviske for Danish" on). Anyone else can switch it on under Settings > Language or Settings > Models.
 
 ## Building a partner build
 ```
@@ -23,3 +23,22 @@ The IPA grows by about 740 MB. The weights are never committed (`~/hviske-weight
 
 ## Before a public release
 Build without `SKJALD_BUNDLE_HVISKE` (the default). Check the archive: `Skjald Native.app/hviske-v5-tiny` must not exist.
+
+## Which engine reads which meeting
+hviske is no longer *the* engine. The meeting's language picks one (`skjald-core/src/engines/routing.rs`):
+
+- Danish (chosen in the recording's language menu, else Settings > Language > Spoken in), "Use hviske for Danish" on (the default once
+  it is installed) and the model on the device: **hviske**. Nothing about the licence fence changed: no model on the device, no hviske.
+- Any other chosen language: **Whisper**, handed that language. Auto-detect: Whisper with detection; the moment it hears Danish the
+  later utterances go to hviske (hviske reports Danish whatever it hears, so the language menu is the way back).
+- Parakeet, if chosen in Settings, reads everything and always auto-detects.
+- Preferred engine missing or would not load: Whisper reads it, with a note on the recording screen. With only Whisper installed the
+  app behaves as it did before, and there is never a note.
+
+Re-transcribing and importing use the same rule (the language asked for, else the one stored on the meeting, else Settings), and
+each meeting remembers the engine(s) and language that read it (`meetings.transcription_engines`, `transcription_language`); the
+processing record for a session names them.
+
+Memory: hviske (~740 MB on disk, more loaded) and Whisper are not kept resident together below an 8 GB class phone
+(`KEEP_BOTH_SPEECH_ENGINES_MIN_RAM_MIB`, 7 GiB as reported). Both load lazily; when the language changes, the engine that goes idle is
+freed between two utterances. The swap happens only between utterances, so no audio is lost or read twice.

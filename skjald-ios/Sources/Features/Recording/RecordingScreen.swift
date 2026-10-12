@@ -164,13 +164,23 @@ private struct RecordingFace: View {
                 withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Text(RecordingFaceRules.hearingLabel(
-                        MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
-                        where: model.writePlace.chipPlace
-                    ).uppercased())
-                        .font(Theme.mono(12))
-                        .tracking(12 * 0.08)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(RecordingFaceRules.hearingLabel(
+                            MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
+                            where: model.writePlace.chipPlace
+                        ).uppercased())
+                            .font(Theme.mono(12))
+                            .tracking(12 * 0.08)
+                            .lineLimit(1)
+                        // Who reads the meeting, e.g. "DA · hviske"; it changes with the language menu.
+                        if !model.readerLabel.isEmpty {
+                            Text(model.readerLabel)
+                                .font(Theme.mono(11))
+                                .tracking(11 * 0.08)
+                                .lineLimit(1)
+                                .opacity(0.8)
+                        }
+                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .heavy))
                 }
@@ -182,6 +192,7 @@ private struct RecordingFace: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Meeting language")
+            .accessibilityValue(model.readerLabel.isEmpty ? "" : model.readerSpoken)
         }
         .padding(.horizontal, 28)
         .padding(.top, 16)
@@ -202,7 +213,6 @@ private struct RecordingFace: View {
                     .padding(.bottom, 6)
                 ForEach(MeetingLanguage.allCases) { option in
                     let on = option == model.language
-                    let offered = option.isAvailable(danishOnly: model.danishOnly)
                     Button {
                         model.setLanguage(option)
                         withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen = false }
@@ -212,7 +222,7 @@ private struct RecordingFace: View {
                                 Text(option.label)
                                     .font(Theme.body(15, weight: .semibold))
                                     .foregroundStyle(Theme.foreground)
-                                Text(option.sub(heard: model.heardLanguages, danishOnly: model.danishOnly))
+                                Text(option.sub(heard: model.heardLanguages))
                                     .font(Theme.body(12.5))
                                     .lineSpacing(12.5 * 0.35 - 3)
                                     .foregroundStyle(Theme.lede)
@@ -229,11 +239,18 @@ private struct RecordingFace: View {
                         .background(RoundedRectangle(cornerRadius: 12).fill(on ? RecordingTokens.segOn : .clear))
                         .contentShape(Rectangle())
                     }
-                    .disabled(!offered)
-                    .opacity(offered ? 1 : 0.45)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                Text(model.danishOnly ? MeetingLanguage.danishOnlyFooter : MeetingLanguage.footer)
+                if let note = model.readerNote {
+                    // The preferred engine is not available (hviske missing or would not load): say so.
+                    Text(note)
+                        .font(Theme.body(12.5))
+                        .lineSpacing(12.5 * 0.4 - 3)
+                        .foregroundStyle(Theme.pink)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 8)
+                }
+                Text(SpeechRoute.ignoresLanguage(engine: model.readerEngine) ? MeetingLanguage.parakeetFooter : MeetingLanguage.footer)
                     .font(Theme.body(12.5))
                     .lineSpacing(12.5 * 0.4 - 3)
                     .foregroundStyle(Theme.lede)

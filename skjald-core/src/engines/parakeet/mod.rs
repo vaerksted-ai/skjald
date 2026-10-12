@@ -149,6 +149,7 @@ impl Transcriber for ParakeetEngine {
                 uncertain_start: l.uncertain_start,
                 uncertain_end: l.uncertain_end,
                 language: None,
+                engine: None,
             }]),
         }
     }
@@ -156,6 +157,21 @@ impl Transcriber for ParakeetEngine {
 
 /// How much of an imported file is handed to the segmenter at a time.
 const FEED_SECONDS: usize = 30;
+
+impl crate::engines::routing::SpeechEngine for ParakeetEngine {
+    fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<LiveLine>, String> {
+        Transcriber::transcribe(self, samples, language)
+    }
+    fn unload(&self) -> bool {
+        ParakeetEngine::unload(self)
+    }
+    fn is_loaded(&self) -> bool {
+        ParakeetEngine::is_loaded(self)
+    }
+    fn load(&self) -> Result<(), String> {
+        self.ensure_loaded().map_err(|e| e.to_string())
+    }
+}
 
 impl ImportEngine for ParakeetEngine {
     fn transcribe(&self, audio: &Path, _request: &TranscribeRequest, progress: ProgressFn<'_>) -> Result<TranscribeOutput> {

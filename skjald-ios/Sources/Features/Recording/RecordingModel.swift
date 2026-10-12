@@ -109,9 +109,12 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var meetingLanguage: MeetingLanguage = .auto
     /// Where this take's write-up will be made, read from the core when the take starts.
     @Published private(set) var writePlace: WritePlace = .device
-    /// Danish speech recognition (hviske) is the engine: it reads Danish only, so the meeting is Danish and the language
-    /// menu offers nothing else.
-    @Published private(set) var danishOnly = false
+    /// Who reads this meeting now: the core's route for the meeting language ("localWhisper", "hviske", "parakeet"), its
+    /// small label ("DA · hviske") and, when the preferred engine is not available, why. Follows the language menu and, in
+    /// auto-detect, what Whisper has heard.
+    @Published private(set) var readerEngine = "localWhisper"
+    @Published private(set) var readerLabel = ""
+    @Published private(set) var readerNote: String?
     /// The speech engine being loaded before the take can start ("hviske", "parakeet"), shown on the "Getting ready" screen.
     @Published private(set) var startingEngine: String?
     @Published private(set) var playbackNotice: String?
@@ -214,33 +217,33 @@ final class RecordingModel: ObservableObject {
             let intro = core.recordingIntro()
             showMarkHint = intro.showMarkHint
             playPowerOn = intro.playPowerOn
-            // Live transcription: the engine chosen in Settings. Whisper (the default) is registered here and its model
-            // loaded while consent is sorted out; Parakeet and hviske are already loaded and keep the take (the core does
-            // not hand it back to Whisper), and loading Whisper's model as well would only cost memory.
-            // A chosen Parakeet or hviske may still be loading from launch (it takes several seconds on a phone): load it
-            // here if it is not, which also puts it on this core's recording engine, so that this take is read with it
-            // and the meeting starts as Danish. Without this a recording started soon after launch fell back to Whisper
-            // and "auto-detect".
-            if let choice = await core.enginesSavedChoice(), choice.provider == "hviske" || choice.provider == "parakeet" {
-                startingEngine = choice.provider
-                do { _ = try await core.enginesApplySavedChoice() }
-                catch { diagNote(category: "recording", message: "the chosen speech engine \(choice.provider) could not be loaded: \(error)") }
+            // Live transcription: the meeting's language picks the engine (Danish: hviske when it is installed, everything
+            // else: Whisper; Parakeet, when chosen, reads everything). Whisper is registered here; hviske and Parakeet are
+            // registered lazily at launch. Only the engine that will read the starting language is loaded now: a phone cannot
+            // hold hviske and Whisper together, and the other one loads when the language changes.
+            let attached = await SpeechEngine.attach(to: core)
+            _ = try? await core.enginesApplySavedChoiceLazy()
+            core.enginesSetDeviceRamMib(mib: ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
+            meetingLanguage = MeetingLanguage.startsAs(spoken: core.spokenLanguage())
+            let wanted = core.enginesRoutePreview(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue)
+            if wanted.engine == "whisper" || wanted.engine == "localWhisper" {
+                // Whisper loads in the background while consent is sorted out, as it always did.
+                if attached?.modelPresent == true { SpeechEngine.preload(core: core) }
+                setReader(wanted)
+            } else {
+                startingEngine = wanted.engine
+                setReader(await core.enginesPrepareTake(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue))
                 startingEngine = nil
             }
-            let attached = await SpeechEngine.attach(to: core)
-            let engines = core.enginesStatus()
-            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
-            if !onnxEngine, attached?.modelPresent == true { SpeechEngine.preload(core: core) }
-            // hviske reads Danish only: the meeting is Danish, not "auto-detect".
-            danishOnly = engines.hviskeLoaded != nil
-            let engineName = engines.hviskeLoaded != nil ? "hviske" : engines.parakeetLoaded != nil ? "parakeet" : "whisper"
-            diagNote(category: "recording", message: "started, speech engine \(engineName), \(ProcessMemory.footprintMB() ?? -1) MB in use")
-            meetingLanguage = MeetingLanguage.startsAs(danishOnly: danishOnly, spoken: core.spokenLanguage())
+            diagNote(category: "recording", message: "started, speech engine \(readerEngine) (\(readerLabel)), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
             let processOn = await core.cloudProcessOn()
             writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
             // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
             // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
+            // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
+            let engines = core.enginesStatus()
+            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
             let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
             let settings = await core.consentSettings()
             consentSettings = settings
@@ -304,7 +307,9 @@ final class RecordingModel: ObservableObject {
         interruptedAt = nil
         lowBattery = nil
         meetingLanguage = .auto
-        danishOnly = false
+        readerEngine = "localWhisper"
+        readerLabel = ""
+        readerNote = nil
         startingEngine = nil
         playbackNotice = nil
         freeBytes = nil
@@ -387,6 +392,8 @@ final class RecordingModel: ObservableObject {
             clockAt = Date()
         }
         state = next
+        // In auto-detect the engine follows what Whisper has heard (Danish: hviske takes the later utterances).
+        if phase == .live { setReader(core.enginesRoutePreview(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue)) }
         let lines = RecordingFaceRules.advanceLines(previous: previousLine, current: shownLine, incoming: next.latestLine)
         previousLine = lines.previous
         shownLine = lines.current
@@ -515,9 +522,29 @@ final class RecordingModel: ObservableObject {
         meetingLanguage = next
         do {
             try core.recordingSetLanguage(language: next == .auto ? nil : next.rawValue)
+            // Later utterances go to the engine for the new language (the core swaps between two utterances, so nothing
+            // already said is read again). Free the one that goes idle and load the other now, off the main thread, so the
+            // next words are not late; the label follows at once.
+            let language = next == .auto ? nil : next.rawValue
+            setReader(core.enginesRoutePreview(language: language))
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let preview = await core.enginesPrepareTake(language: language)
+                await MainActor.run { self?.setReader(preview) }
+            }
         } catch {
             meetingLanguage = previous
         }
+    }
+
+    private func setReader(_ preview: RoutePreview) {
+        readerEngine = preview.engine
+        readerLabel = preview.label
+        readerNote = preview.note
+    }
+
+    /// The label under the status chip, e.g. "DA · hviske".
+    var readerSpoken: String {
+        SpeechRoute.spoken(language: meetingLanguage, engine: readerEngine)
     }
 
     func dismissNotice(_ kind: RecordingNoticeKind) { dismissedNotices.insert(kind) }
