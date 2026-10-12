@@ -92,8 +92,8 @@ export default function AnalyticsProvider({ children }: AnalyticsProviderProps) 
       await store.save();
 
       // Identify user with enhanced properties immediately after init
+      // (app_version is added on the Rust side from the package version)
       await Analytics.identify(userId, {
-        app_version: '0.4.1',
         platform: deviceInfo.platform,
         os_version: deviceInfo.os_version,
         architecture: deviceInfo.architecture,

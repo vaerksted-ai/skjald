@@ -107,7 +107,10 @@ impl AnalyticsClient {
         // Store user ID for future events
         *self.user_id.lock().await = Some(user_id.clone());
 
-        let properties = sanitize_analytics_properties(properties.unwrap_or_default());
+        let mut properties = sanitize_analytics_properties(properties.unwrap_or_default());
+
+        // Same source as track_event: the real app version, not a value the caller typed
+        properties.insert("app_version".to_string(), env!("CARGO_PKG_VERSION").to_string());
         
         let mut event = Event::new("$identify", &user_id);
         
@@ -306,7 +309,7 @@ impl AnalyticsClient {
         self.track_event("summary_generation_started", Some(properties)).await
     }
 
-    pub async fn track_summary_generation_completed(&self, model_provider: &str, model_name: &str, success: bool, duration_seconds: Option<u64>, error_message: Option<&str>) -> Result<(), String> {
+    pub async fn track_summary_generation_completed(&self, model_provider: &str, model_name: &str, success: bool, duration_seconds: Option<u64>) -> Result<(), String> {
         let mut properties = HashMap::new();
         properties.insert("model_provider".to_string(), model_provider.to_string());
         properties.insert("model_name".to_string(), model_name.to_string());
@@ -315,10 +318,6 @@ impl AnalyticsClient {
         
         if let Some(duration) = duration_seconds {
             properties.insert("duration_seconds".to_string(), duration.to_string());
-        }
-        
-        if let Some(error) = error_message {
-            properties.insert("error_message".to_string(), error.to_string());
         }
         
         self.track_event("summary_generation_completed", Some(properties)).await
