@@ -241,6 +241,9 @@ final class RecordingModel: ObservableObject {
             writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
             // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
             // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
+            // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
+            let engines = core.enginesStatus()
+            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
             let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
             let settings = await core.consentSettings()
             consentSettings = settings
