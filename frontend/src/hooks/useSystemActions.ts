@@ -6,18 +6,18 @@ import { recordingSessionService, type RecordingSessionEventKind } from '@/servi
 
 export interface SystemActionHandlers {
   isRecording: boolean;
-  /** Live Activity Mark, Add a mark Shortcut: add a marker at the current recording time. */
-  onMark: () => void;
   /** Lock Screen / Control Center Record button, Action button, Start recording Shortcut. */
   onStart: () => void;
   /** Send the last outcome Shortcut. */
   onSendLast: () => void;
+  /** Ask Shortcut: open Ask across every session. */
+  onAsk: () => void;
 }
 
 /**
- * Acts on what the outside world asked for (see `lib/systemActions.ts`): mark, start, send the
- * last outcome. Stop is NOT handled here: it arrives as `stop_requested`, which the recording
- * session bridge already turns into the in-app Stop. Mount once, where the recording state lives.
+ * Acts on what the outside world asked for (see `lib/systemActions.ts`): start, send the
+ * last outcome, ask. Stop is NOT handled here: it arrives as `stop_requested`, which the core turns into a
+ * Stop itself (`recording_session.rs`). Mount once, where the recording state lives.
  *
  * A cold launch from a Shortcut raises its event before any listener exists; the core keeps
  * `start_requested` and `send_last_requested` for a minute and this hook collects them on mount.
@@ -30,9 +30,9 @@ export function useSystemActions(handlers: SystemActionHandlers) {
     const run = (kind: RecordingSessionEventKind) => {
       const now = live.current;
       const action: SystemAction = systemActionFor(kind, now.isRecording);
-      if (action === 'mark') now.onMark();
-      else if (action === 'start') now.onStart();
+      if (action === 'start') now.onStart();
       else if (action === 'send-last') now.onSendLast();
+      else if (action === 'ask') now.onAsk();
     };
 
     let cancelled = false;
@@ -42,7 +42,7 @@ export function useSystemActions(handlers: SystemActionHandlers) {
       if (!cancelled) kinds.forEach(run);
     });
     const unlisten = recordingSessionService.onEvent((event) => {
-      if (event.kind === 'start_requested' || event.kind === 'send_last_requested') {
+      if (event.kind === 'start_requested' || event.kind === 'send_last_requested' || event.kind === 'ask_requested') {
         // Heard live: take it off the core's list so a remount does not run it again.
         void recordingSessionService.takePendingActions();
       }

@@ -1,4 +1,6 @@
 import type { CloudFeature, PlanService, PlanState, StartOutcome } from './planService';
+import { entitlementErrorCopy, isEntitlementConflict, purchaseTokenFor } from '@/lib/cloudState';
+import { cloudService, errorMessage } from './cloudService';
 import { FREE_PLAN } from './planState';
 import { storeKitService, type PurchaseState, type StoreEntitlement } from './storeKitService';
 
@@ -17,12 +19,12 @@ import { storeKitService, type PurchaseState, type StoreEntitlement } from './st
  */
 
 /**
- * The App Store product id of the monthly Skjald Cloud subscription. A
- * PLACEHOLDER: the owner replaces it with the id created in App Store Connect,
- * and it must match `Skjald.storekit` (frontend/src-tauri/gen/apple) for local
+ * The App Store product id of the monthly Skjald Cloud subscription, as created in
+ * App Store Connect ("Skjald Monthly Subscription"). It is a string, not a number, and it
+ * must match `Skjald.storekit` (frontend/src-tauri/gen/apple) for local
  * testing. It is the only place the id appears in the app.
  */
-export const SKJALD_CLOUD_PRODUCT_ID = 'skjald.cloud.monthly';
+export const SKJALD_CLOUD_PRODUCT_ID = '3002';
 
 const PREFS_KEY = 'skjald.cloud.prefs';
 
@@ -93,7 +95,7 @@ function isPrefs(value: unknown): value is CloudPrefs {
   );
 }
 
-function readPrefs(): CloudPrefs {
+export function readPrefs(): CloudPrefs {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
@@ -103,11 +105,42 @@ function readPrefs(): CloudPrefs {
   }
 }
 
-function writePrefs(prefs: CloudPrefs): void {
+export function writePrefs(prefs: CloudPrefs): void {
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Storage can be blocked; the switches then last until the page reloads.
+  }
+}
+
+type RegisterResult = 'ok' | 'conflict' | 'skipped' | 'failed';
+
+/**
+ * Gives the signed transaction (JWS) to the cloud core, which binds it to the signed-in account.
+ * Best effort: no JWS or a failure here never breaks the purchase, the status simply says no
+ * plan until it works (Restore purchases retries). A 409 (another account owns the transaction)
+ * is reported as `conflict` so it can be said plainly. Skjald Cloud only.
+ */
+async function registerCloudEntitlement(signedTransaction: string | undefined): Promise<RegisterResult> {
+  if (!signedTransaction) {
+    console.warn('[plan] StoreKit gave no signed transaction; the cloud service cannot be told about the plan');
+    return 'skipped';
+  }
+  try {
+    await cloudService.registerEntitlement(signedTransaction);
+    return 'ok';
+  } catch (error) {
+    console.warn('[plan] could not register the entitlement with the cloud service', error);
+    return isEntitlementConflict(errorMessage(error)) ? 'conflict' : 'failed';
+  }
+}
+
+/** The signed-in account's StoreKit token, or null (sign in first). */
+async function accountToken(): Promise<string | null> {
+  try {
+    return purchaseTokenFor(await cloudService.status());
+  } catch {
+    return null;
   }
 }
 
@@ -138,9 +171,17 @@ export const storeKitPlanService: PlanService = {
   },
 
   startCloud: async () => {
-    const purchase = await storeKitService.purchase(SKJALD_CLOUD_PRODUCT_ID);
+    // A purchase is tied to the account (appAccountToken): nobody signed in, nothing is bought.
+    const token = await accountToken();
+    if (!token) return { outcome: 'sign_in_required', plan: await currentPlan() };
+    const purchase = await storeKitService.purchase(SKJALD_CLOUD_PRODUCT_ID, token);
     if (!purchase) throw unavailable();
-    return { outcome: startOutcomeFor(purchase.state), plan: await currentPlan() };
+    let outcome = startOutcomeFor(purchase.state);
+    if (purchase.state === 'success') {
+      if ((await registerCloudEntitlement(purchase.signedTransaction)) === 'conflict') outcome = 'account_conflict';
+      await cloudService.status().catch(() => null);
+    }
+    return { outcome, plan: await currentPlan() };
   },
 
   // In-App Purchase cannot be cancelled from inside the app: the system's
@@ -153,6 +194,10 @@ export const storeKitPlanService: PlanService = {
   restorePurchases: async () => {
     const entitlements = await storeKitService.restore();
     if (!entitlements) throw unavailable();
+    const active = entitlements.active.find((e) => e.productId === SKJALD_CLOUD_PRODUCT_ID);
+    if (active && (await registerCloudEntitlement(active.signedTransaction)) === 'conflict') {
+      throw new Error(entitlementErrorCopy('409'));
+    }
     return planFromEntitlements(entitlements.active, SKJALD_CLOUD_PRODUCT_ID, readPrefs());
   },
 

@@ -11,80 +11,14 @@
 // held for consent nothing is written to disk (see `persistence_gate`); the
 // journal waits in memory and is flushed on release, or dropped on discard.
 
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::database::repositories::recording_extras::{CalendarEventLink, Marker, RecordingExtras, TypedNote};
+use crate::database::repositories::recording_extras::{CalendarEventLink, RecordingExtras};
 
-pub const JOURNAL_FILE: &str = "extras-journal.json";
-
-/// Two markers closer than this are the same tap.
-const SAME_MOMENT: f64 = 0.001;
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct ExtrasJournal {
-    #[serde(default)]
-    pub markers: Vec<f64>,
-    #[serde(default)]
-    pub notes: Vec<TypedNote>,
-}
-
-impl ExtrasJournal {
-    pub fn is_empty(&self) -> bool {
-        self.markers.is_empty() && self.notes.is_empty()
-    }
-
-    /// Returns false when this marker is already journaled.
-    pub fn add_marker(&mut self, t: f64) -> bool {
-        if !t.is_finite() || self.markers.iter().any(|m| (m - t).abs() < SAME_MOMENT) {
-            return false;
-        }
-        self.markers.push(t);
-        true
-    }
-
-    /// Returns false for a blank note or one already journaled.
-    pub fn add_note(&mut self, t: f64, text: &str) -> bool {
-        let text = text.trim();
-        if text.is_empty() || !t.is_finite() || self.notes.iter().any(|n| same_note(n, t, text)) {
-            return false;
-        }
-        self.notes.push(TypedNote { t, text: text.to_string() });
-        true
-    }
-
-    /// The webview's extras plus whatever only the journal has, without duplicates.
-    /// Markers and notes come out in time order.
-    pub fn merge_into(&self, mut extras: RecordingExtras) -> RecordingExtras {
-        let mut merged = ExtrasJournal::default();
-        for m in extras.markers.iter().map(|m| m.t).chain(self.markers.iter().copied()) {
-            merged.add_marker(m);
-        }
-        for n in extras.notes.iter().chain(self.notes.iter()) {
-            merged.add_note(n.t, &n.text);
-        }
-        merged.markers.sort_by(|a, b| a.total_cmp(b));
-        merged.notes.sort_by(|a, b| a.t.total_cmp(&b.t));
-        extras.markers = merged.markers.into_iter().map(|t| Marker { t }).collect();
-        extras.notes = merged.notes;
-        extras
-    }
-
-    pub fn write_to(&self, folder: &Path) -> std::io::Result<()> {
-        let tmp = folder.join(format!("{JOURNAL_FILE}.tmp"));
-        std::fs::write(&tmp, serde_json::to_vec(self).map_err(std::io::Error::other)?)?;
-        std::fs::rename(tmp, folder.join(JOURNAL_FILE))
-    }
-
-    pub fn read_from(folder: &Path) -> Option<Self> {
-        serde_json::from_slice(&std::fs::read(folder.join(JOURNAL_FILE)).ok()?).ok()
-    }
-}
-
-fn same_note(n: &TypedNote, t: f64, text: &str) -> bool {
-    (n.t - t).abs() < SAME_MOMENT && n.text.trim() == text
-}
+// The pure journal moved to `skjald-core` (shared with the native app); this file keeps the
+// process-wide slot the Tauri recording commands use.
+pub use skjald_core::recording::journal::{ExtrasJournal, JOURNAL_FILE};
 
 struct Live {
     journal: ExtrasJournal,
@@ -172,7 +106,7 @@ pub fn take_merged(extras: RecordingExtras) -> RecordingExtras {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::database::repositories::recording_extras::Gap;
+    use crate::database::repositories::recording_extras::{Gap, Marker, TypedNote};
 
     fn extras(markers: &[f64], notes: &[(f64, &str)]) -> RecordingExtras {
         RecordingExtras {
@@ -190,19 +124,6 @@ mod tests {
         set_calendar_event(CalendarEventLink::parse("evt-10", "google"));
         reset();
         assert!(take_calendar_event().is_none());
-    }
-
-    #[test]
-    fn the_same_marker_or_note_is_journaled_once() {
-        let mut j = ExtrasJournal::default();
-        assert!(j.add_marker(12.5));
-        assert!(!j.add_marker(12.5));
-        assert!(j.add_note(30.0, "  price  "));
-        assert!(!j.add_note(30.0, "price"));
-        assert!(j.add_note(31.0, "price"));
-        assert!(!j.add_note(40.0, "   "));
-        assert!(!j.add_marker(f64::NAN));
-        assert_eq!((j.markers.len(), j.notes.len()), (1, 2));
     }
 
     #[test]

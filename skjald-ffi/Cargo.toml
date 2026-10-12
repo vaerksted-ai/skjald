@@ -1,0 +1,48 @@
+[package]
+name = "skjald-ffi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "UniFFI bindings over skjald-core, for the native SwiftUI app."
+
+[lib]
+name = "skjald_ffi"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[features]
+# The ONNX engines (Parakeet, diarization, voice prints) are on by default: they are what the app ships.
+# `--no-default-features` builds the core without ONNX Runtime and sherpa-onnx (a faster build for work
+# that does not touch them; the engines then say so plainly). Whisper is opt-in (the iOS build asks for it).
+default = ["parakeet", "hviske", "diarization", "vad"]
+# Silero voice detection for the recording and import segmenter (the energy gate when off or unavailable).
+vad = ["skjald-core/vad"]
+parakeet = ["skjald-core/parakeet"]
+diarization = ["skjald-core/diarization"]
+# Danish speech-to-text (hviske). The weights are licence-gated (CC BY-NC, cleared for design partners): they are
+# never bundled or on a public mirror, and are downloaded only from the Skjald Cloud service for an allow-listed
+# account (`engines_hviske_download`).
+hviske = ["skjald-core/hviske"]
+# Whisper speech-to-text inside the library (see src/speech.rs). Off: the calls exist and say it is
+# not in this build, so Swift compiles either way. The iOS build (skjald-ios/scripts/build-core.sh)
+# turns on `whisper` with `metal` and `coreml`.
+whisper = ["skjald-core/whisper"]
+metal = ["skjald-core/metal"]
+coreml = ["skjald-core/coreml"]
+
+[dependencies]
+skjald-core = { path = "../skjald-core" }
+uniffi = { version = "0.32", features = ["tokio", "cli"] }
+tokio = { workspace = true }
+tokio-util = "0.7"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+thiserror = "2.0.16"
+anyhow = { workspace = true }
+async-trait = "0.1"
+futures-util = "0.3"
+log = "0.4"

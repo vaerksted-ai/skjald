@@ -21,13 +21,10 @@
 //!   shows "Ready on iPhone".
 //! * **Status** for Settings > Apple Watch (`watch_status`, `get/set_watch_settings`).
 
-use std::collections::HashMap;
-use std::sync::Mutex;
-
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State};
 
-use crate::database::repositories::recording_extras::{ConsentParticipant, ConsentRecord, Marker, RecordingExtras};
+use crate::database::repositories::recording_extras::{ConsentParticipant, ConsentRecord};
 use crate::retention::{get_setting, set_setting};
 use crate::state::AppState;
 
@@ -39,181 +36,9 @@ pub const CONSENT_CANCELLED_EVENT: &str = "watch-consent-cancelled";
 /// "Open on iPhone" was tapped on the watch while the app is running.
 pub const OPEN_SESSION_EVENT: &str = "watch-open-session";
 
-/// The value of `meetings.source` for a session that came from the watch.
-pub const SOURCE_WATCH: &str = "watch";
-
-/// Settings > Apple Watch > "Upload from the watch": with Process on Cloud, a watch with Wi-Fi
-/// or cellular uploads without the phone. Off by default.
-pub const UPLOAD_KEY: &str = "watch.upload_from_watch";
-/// Settings > Apple Watch > "Meeting reminders" (Show on Apple Watch). On by default.
-pub const REMINDERS_KEY: &str = "watch.show_reminders";
-/// The announcement line the watch shows ("Tell the room"), as the webview last wrote it.
-pub const ANNOUNCE_LINE_KEY: &str = "watch.announce_line";
-/// Said when the webview has not supplied the region's line yet.
-pub const DEFAULT_ANNOUNCE_LINE: &str = "I am recording this meeting with Skjald.";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchImported {
-    pub meeting_id: String,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchSettings {
-    pub upload_from_watch: bool,
-    pub show_reminders: bool,
-}
-
-impl Default for WatchSettings {
-    fn default() -> Self {
-        Self { upload_from_watch: false, show_reminders: true }
-    }
-}
-
-/// `true`/`false` as stored; anything else (or nothing) is `default`.
-pub fn parse_flag(stored: Option<&str>, default: bool) -> bool {
-    match stored.map(str::trim) {
-        Some("true") | Some("1") | Some("on") => true,
-        Some("false") | Some("0") | Some("off") => false,
-        _ => default,
-    }
-}
-
-pub async fn load_settings(pool: &sqlx::SqlitePool) -> WatchSettings {
-    let d = WatchSettings::default();
-    WatchSettings {
-        upload_from_watch: parse_flag(get_setting(pool, UPLOAD_KEY).await.as_deref(), d.upload_from_watch),
-        show_reminders: parse_flag(get_setting(pool, REMINDERS_KEY).await.as_deref(), d.show_reminders),
-    }
-}
-
-/// What Settings > Apple Watch > Status shows.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct WatchStatusReport {
-    /// False off iOS, or where WatchConnectivity is unavailable: the section stays hidden.
-    pub supported: bool,
-    pub paired: bool,
-    /// The Skjald watch app is installed on the paired watch.
-    pub installed: bool,
-    /// The watch app is running and in range right now.
-    pub reachable: bool,
-    /// Recordings waiting to be sent: on the watch (as it last said) plus received here and
-    /// not yet imported.
-    pub queue_count: u32,
-    /// Bytes of the recordings still on the watch.
-    pub queue_bytes: u64,
-}
-
-impl WatchStatusReport {
-    /// The section is worth showing: a watch is paired (design: "shown only when paired").
-    pub fn visible(&self) -> bool {
-        self.supported && self.paired
-    }
-}
-
-/// The consent record of a watch recording: what the wearer said or confirmed on the wrist,
-/// and (strict jurisdictions) who agreed on the phone. `None` when the watch did not announce
-/// (Announce off and a standard region), which reads like an import.
-pub fn build_consent(
-    announced_at_ms: f64,
-    region: &str,
-    language: &str,
-    strict: bool,
-    wording: &str,
-    participants: Vec<ConsentParticipant>,
-) -> Option<ConsentRecord> {
-    use chrono::{TimeZone, Utc};
-    if !(announced_at_ms.is_finite() && announced_at_ms > 0.0) {
-        return None;
-    }
-    let at = Utc.timestamp_millis_opt(announced_at_ms as i64).single()?;
-    Some(ConsentRecord {
-        announced_at: at.to_rfc3339(),
-        region: region.to_string(),
-        language: language.to_string(),
-        wording: wording.to_string(),
-        strict,
-        participants,
-    })
-}
-
-/// The extras a watch recording carries: its markers (the consent record is added by the
-/// importer, which knows what was agreed).
-pub fn extras_for_markers(markers_seconds: &[f64], duration_seconds: f64) -> RecordingExtras {
-    let mut markers: Vec<Marker> = markers_seconds
-        .iter()
-        .copied()
-        .filter(|t| t.is_finite() && *t >= 0.0 && (duration_seconds <= 0.0 || *t <= duration_seconds))
-        .map(|t| Marker { t })
-        .collect();
-    markers.sort_by(|a, b| a.t.total_cmp(&b.t));
-    RecordingExtras { markers, ..Default::default() }
-}
-
-/// "Watch recording, 30 Sep 14:05": what the session is called until it has a better name.
-pub fn default_title(started_at_ms: f64) -> String {
-    use chrono::{Local, TimeZone};
-    let when = if started_at_ms > 0.0 {
-        Local.timestamp_millis_opt(started_at_ms as i64).single()
-    } else {
-        None
-    }
-    .unwrap_or_else(Local::now);
-    format!("Watch recording, {}", when.format("%-d %b %H:%M"))
-}
-
-/// "2 of 3 agreed" as numbers. Nobody on the card is "0 of 0", which the watch never starts on.
-pub fn consent_tally(people: &[ConsentParticipant]) -> (u32, u32) {
-    (people.iter().filter(|p| p.agreed).count() as u32, people.len() as u32)
-}
-
-// --- Participant cards and the next meeting (process-wide, in memory) -----------------------
-
-/// A participant card the webview has shown for the watch, by the watch's request id: kept so
-/// the consent record of the recording that follows can name who agreed.
-struct Card {
-    participants: Vec<ConsentParticipant>,
-    wording: String,
-}
-
-static CARDS: Mutex<Option<HashMap<String, Card>>> = Mutex::new(None);
-
-fn remember_card(request_id: &str, card: Card) {
-    let mut guard = CARDS.lock().unwrap_or_else(|p| p.into_inner());
-    let map = guard.get_or_insert_with(HashMap::new);
-    if map.len() > 32 {
-        map.clear(); // cards that never led to a recording; bounded, not precious
-    }
-    map.insert(request_id.to_string(), card);
-}
-
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-fn card_for(request_id: &str) -> Option<(Vec<ConsentParticipant>, String)> {
-    let guard = CARDS.lock().unwrap_or_else(|p| p.into_inner());
-    guard.as_ref()?.get(request_id).map(|c| (c.participants.clone(), c.wording.clone()))
-}
-
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-fn forget_card(request_id: &str) {
-    if let Some(map) = CARDS.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
-        map.remove(request_id);
-    }
-}
-
-/// The next meeting, as the webview (which reads the calendars) last reported it.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct NextMeeting {
-    pub title: String,
-    pub start_ms: f64,
-    #[serde(default)]
-    pub place: String,
-}
-
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-static NEXT_MEETING: Mutex<Option<NextMeeting>> = Mutex::new(None);
+// The Tauri-free half (settings, status, consent record, markers, cards, the next meeting, and
+// the import-then-acknowledge ordering) lives in `skjald_core::watch`, shared with the SwiftUI app.
+pub use skjald_core::watch::*;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -292,16 +117,6 @@ pub fn start_event_relay<R: Runtime>(app: &AppHandle<R>) {
 
 #[cfg(not(target_os = "ios"))]
 pub fn start_event_relay<R: Runtime>(_app: &AppHandle<R>) {}
-
-/// The session already made from this watch recording, if any.
-pub async fn meeting_for_watch_id(pool: &sqlx::SqlitePool, watch_id: &str) -> Option<String> {
-    sqlx::query_scalar::<_, String>("SELECT id FROM meetings WHERE watch_id = ?")
-        .bind(watch_id)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-}
 
 /// Imports one received recording, at most once, and acknowledges it only when everything
 /// that belongs to it is stored.
@@ -430,7 +245,7 @@ pub async fn push_context<R: Runtime>(app: &AppHandle<R>) {
     let pool = state.db_manager.pool();
     let settings = load_settings(pool).await;
     let consent = crate::consent::load_settings(pool).await;
-    let next = NEXT_MEETING.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    let next = next_meeting();
     let line = get_setting(pool, ANNOUNCE_LINE_KEY)
         .await
         .filter(|l| !l.trim().is_empty())
@@ -525,13 +340,10 @@ pub async fn watch_sync_state<R: Runtime>(
     if let Some(line) = announce_line.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
         set_setting(state.db_manager.pool(), ANNOUNCE_LINE_KEY, line).await.map_err(|e| e.to_string())?;
     }
-    {
-        let mut next = NEXT_MEETING.lock().unwrap_or_else(|p| p.into_inner());
-        if next_meeting.is_some() {
-            *next = next_meeting;
-        } else if clear_next_meeting == Some(true) {
-            *next = None;
-        }
+    if next_meeting.is_some() {
+        skjald_core::watch::set_next_meeting(next_meeting);
+    } else if clear_next_meeting == Some(true) {
+        skjald_core::watch::set_next_meeting(None);
     }
     push_context(&app).await;
     Ok(())
@@ -569,122 +381,4 @@ pub async fn watch_consent_progress<R: Runtime>(
     #[cfg(not(target_os = "ios"))]
     let _ = (app, agreed, total);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn markers_are_sorted_and_clamped_to_the_recording() {
-        let extras = extras_for_markers(&[30.0, -1.0, f64::NAN, 5.0, 999.0], 60.0);
-        let times: Vec<f64> = extras.markers.iter().map(|m| m.t).collect();
-        assert_eq!(times, vec![5.0, 30.0]);
-        assert!(extras.consent.is_none());
-    }
-
-    #[test]
-    fn an_unknown_duration_keeps_every_valid_marker() {
-        let extras = extras_for_markers(&[400.0, 1.0], 0.0);
-        assert_eq!(extras.markers.len(), 2);
-    }
-
-    #[tokio::test]
-    async fn the_same_watch_recording_cannot_become_two_sessions() {
-        let pool = crate::test_support::test_pool().await;
-        let insert = |id: &'static str| {
-            let pool = pool.clone();
-            async move {
-                sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, source, watch_id) VALUES (?, 't', datetime('now'), datetime('now'), 'watch', 'abc')")
-                    .bind(id)
-                    .execute(&pool)
-                    .await
-            }
-        };
-        assert!(insert("m1").await.is_ok());
-        assert!(insert("m2").await.is_err(), "a second session for the same watch id is refused");
-        assert_eq!(meeting_for_watch_id(&pool, "abc").await.as_deref(), Some("m1"));
-        assert_eq!(meeting_for_watch_id(&pool, "other").await, None);
-    }
-
-    #[test]
-    fn title_uses_the_start_time() {
-        assert!(default_title(1_759_000_000_000.0).starts_with("Watch recording, "));
-    }
-
-    #[test]
-    fn flags_default_when_unset_or_unreadable() {
-        assert!(parse_flag(None, true));
-        assert!(!parse_flag(None, false));
-        assert!(!parse_flag(Some("false"), true));
-        assert!(parse_flag(Some(" true "), false));
-        assert!(parse_flag(Some("garbage"), true));
-    }
-
-    #[tokio::test]
-    async fn watch_settings_default_to_reminders_on_and_upload_off() {
-        let pool = crate::test_support::test_pool().await;
-        assert_eq!(load_settings(&pool).await, WatchSettings { upload_from_watch: false, show_reminders: true });
-        set_setting(&pool, UPLOAD_KEY, "true").await.unwrap();
-        set_setting(&pool, REMINDERS_KEY, "false").await.unwrap();
-        assert_eq!(load_settings(&pool).await, WatchSettings { upload_from_watch: true, show_reminders: false });
-    }
-
-    #[test]
-    fn the_watch_section_shows_only_for_a_paired_watch() {
-        assert!(!WatchStatusReport::default().visible());
-        assert!(!WatchStatusReport { supported: true, paired: false, ..Default::default() }.visible());
-        assert!(WatchStatusReport { supported: true, paired: true, ..Default::default() }.visible());
-        assert!(!WatchStatusReport { supported: false, paired: true, ..Default::default() }.visible());
-    }
-
-    #[test]
-    fn the_status_serialises_camel_case_for_the_webview() {
-        let json = serde_json::to_value(WatchStatusReport {
-            supported: true,
-            paired: true,
-            installed: true,
-            reachable: false,
-            queue_count: 2,
-            queue_bytes: 10,
-        })
-        .unwrap();
-        assert_eq!(json["queueCount"], 2);
-        assert_eq!(json["queueBytes"], 10);
-        assert_eq!(json["installed"], true);
-    }
-
-    #[test]
-    fn a_consent_record_needs_an_announcement_time() {
-        assert!(build_consent(0.0, "DK", "da", false, "x", vec![]).is_none());
-        assert!(build_consent(f64::NAN, "DK", "da", false, "x", vec![]).is_none());
-        let record = build_consent(
-            1_759_000_000_000.0,
-            "DE",
-            "de",
-            true,
-            "Ich nehme auf.",
-            vec![ConsentParticipant { name: "Mette".into(), agreed: true }],
-        )
-        .unwrap();
-        assert!(record.strict);
-        assert_eq!(record.region, "DE");
-        assert_eq!(record.participants.len(), 1);
-        assert!(record.announced_at.starts_with("2025-"));
-    }
-
-    #[test]
-    fn the_card_tally_counts_who_agreed() {
-        let p = |n: &str, a: bool| ConsentParticipant { name: n.into(), agreed: a };
-        assert_eq!(consent_tally(&[]), (0, 0));
-        assert_eq!(consent_tally(&[p("a", true), p("b", false), p("c", true)]), (2, 3));
-    }
-
-    #[test]
-    fn a_remembered_card_is_found_until_forgotten() {
-        remember_card("req-1", Card { participants: vec![ConsentParticipant { name: "A".into(), agreed: true }], wording: "w".into() });
-        assert_eq!(card_for("req-1").map(|c| c.1).as_deref(), Some("w"));
-        forget_card("req-1");
-        assert!(card_for("req-1").is_none());
-    }
 }

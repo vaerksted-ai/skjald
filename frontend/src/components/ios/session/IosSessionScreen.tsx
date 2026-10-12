@@ -35,7 +35,12 @@ export function IosSessionScreen({
   focusLineId?: string | null;
 }) {
   const router = useRouter();
-  const screen = useSessionScreen({ meetingId, initialTab, openSend, focusLineId });
+  const screen = useSessionScreen({
+    meetingId,
+    initialTab,
+    openSend,
+    focusLineId,
+  });
   const { session } = screen;
 
   const goBack = () => {
@@ -43,15 +48,8 @@ export function IosSessionScreen({
     else router.push('/');
   };
 
-  if (!session) {
-    return (
-      <div className="flex h-full w-full flex-1 items-center justify-center px-8 text-center text-[15px] text-ink-muted">
-        {screen.error ?? ''}
-      </div>
-    );
-  }
-
-  const writing = session.outcome.status === 'pending';
+  // The header paints at once; the body follows when the session arrives.
+  const writing = session?.outcome.status === 'pending';
 
   return (
     <div className="relative flex h-full w-full flex-1 flex-col bg-page">
@@ -59,53 +57,68 @@ export function IosSessionScreen({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 130px)' }}
       >
-        <header
-          className="scroll-edge-top sticky top-0 z-20 px-3 pb-5"
-          style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
-        >
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={goBack}
-              aria-label="Back"
-              className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-cyan"
-            >
-              <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={2.2} />
-            </button>
-            <GlassTabs variant="phone" label="Session" items={TABS} value={screen.tab} onValueChange={screen.changeTab} />
-            <button
-              type="button"
-              onClick={() => screen.openShare()}
-              aria-label="Send"
-              aria-expanded={screen.share.open}
-              className={`press flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${screen.share.open ? 'bg-fg text-ground' : 'glass text-cyan'}`}
-            >
-              <Share aria-hidden className="h-4 w-4" strokeWidth={2} />
-            </button>
-            <SessionMenu
-              meetingId={meetingId}
-              folderPath={session.folderPath}
-              busy={writing}
-              tag={session.tag}
-              hasRecording={!!session.audioPath}
-              onAddRecording={screen.attachRecording}
-              onWriteAgain={screen.writeOutcome}
-              onRename={screen.startRename}
-              onTag={() => screen.setTagOpen(true)}
-              onDelete={screen.deleteMeeting}
-            />
-          </div>
-        </header>
+        {(
+          <header
+            className="scroll-edge-top sticky top-0 z-20 px-3 pb-5"
+            style={{ paddingTop: 'calc(env(safe-area-inset-top) + 8px)' }}
+          >
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={goBack}
+                aria-label="Back"
+                className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-cyan"
+              >
+                <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={2.2} />
+              </button>
+              <GlassTabs
+                variant="phone"
+                label="Session"
+                items={TABS}
+                value={screen.tab}
+                onValueChange={screen.changeTab}
+              />
+              <button
+                type="button"
+                onClick={() => screen.openShare()}
+                aria-label="Send"
+                aria-expanded={screen.share.open}
+                className={`press flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${screen.share.open ? 'bg-fg text-ground' : 'glass text-cyan'}`}
+              >
+                <Share aria-hidden className="h-4 w-4" strokeWidth={2} />
+              </button>
+              {session && (
+                <SessionMenu
+                  meetingId={meetingId}
+                  folderPath={session.folderPath}
+                  busy={writing || !!screen.reprocessing}
+                  tag={session.tag}
+                  hasRecording={!!session.audioPath}
+                  onAddRecording={screen.attachRecording}
+                  onWriteAgain={screen.writeOutcome}
+                  onReprocess={screen.reprocess}
+                  onRename={screen.startRename}
+                  onTag={() => screen.setTagOpen(true)}
+                  onDelete={screen.deleteMeeting}
+                />
+              )}
+            </div>
+          </header>
+        )}
 
         <div className="px-7 pt-1">
-          <SessionPane screen={screen} session={session} desk={false} />
+          {session ? (
+            <SessionPane screen={screen} session={session} desk={false} />
+          ) : screen.error ? (
+            <p className="pt-16 text-center text-[15px] text-ink-muted">{screen.error}</p>
+          ) : null}
         </div>
       </div>
 
-      <AskBar meetingId={meetingId} desk={false} onOpenCitation={screen.openCitation} />
+      {<AskBar meetingId={meetingId} desk={false} onOpenCitation={screen.openCitation} />}
 
       <ShareSheet open={screen.share.open} meetingId={meetingId} onClose={() => screen.onShareOpenChange(false)} />
-      <SessionOverlays screen={screen} session={session} />
+      {session && <SessionOverlays screen={screen} session={session} />}
     </div>
   );
 }

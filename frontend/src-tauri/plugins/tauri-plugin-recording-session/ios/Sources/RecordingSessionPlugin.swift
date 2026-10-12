@@ -2,6 +2,8 @@ import AVFoundation
 import LocalAuthentication
 import Tauri
 import UIKit
+import WebKit
+import ObjectiveC
 
 struct StartActivityArgs: Decodable {
   let startedAtMs: Double
@@ -45,8 +47,8 @@ struct UpdateActivityArgs: Decodable {
 enum SkjaldLiveActivityNotification {
   static let command = Notification.Name("skjald.liveActivity.command")
   static let stopRequested = Notification.Name("skjald.liveActivity.stopRequested")
-  /// Mark, Start, Stop and Send-the-last-outcome from outside the app (the Live Activity's Mark,
-  /// Shortcuts, the Control Center button, the Action button). The kinds wait in
+  /// Start, Stop and Send-the-last-outcome from outside the app (Shortcuts,
+  /// the Control Center button, the Action button). The kinds wait in
   /// `UserDefaults` under `pendingKey` (`SkjaldSystemAction`, gen/apple/Shared), because an
   /// intent that launches the app cold runs before this plugin exists.
   static let systemAction = Notification.Name("skjald.systemAction")
@@ -72,8 +74,55 @@ class RecordingSessionPlugin: Plugin {
   /// True once `low_battery` has been sent for this dip. Re-armed when the
   /// level climbs back above `batteryRearmLevel`, so one dip is one event.
   private var lowBatteryReported = false
+  /// The background task that keeps the app running after Stop, while the take is saved
+  /// and diarized. Touched on the main thread only.
+  private var finishTask: UIBackgroundTaskIdentifier = .invalid
   private static let lowBatteryLevel: Float = 0.10
   private static let batteryRearmLevel: Float = 0.15
+
+  /// The webview is the whole UI, so it should not look like one: the page colour behind it
+  /// (no white or black flash before the first paint or while rubber-banding), and no
+  /// previous/next/Done accessory bar above the keyboard.
+  @objc public override func load(webview: WKWebView) {
+    let page = UIColor { traits in
+      traits.userInterfaceStyle == .light
+        ? UIColor(red: 236 / 255, green: 233 / 255, blue: 243 / 255, alpha: 1)
+        : UIColor(red: 14 / 255, green: 13 / 255, blue: 28 / 255, alpha: 1)
+    }
+    DispatchQueue.main.async {
+      webview.isOpaque = false
+      webview.backgroundColor = page
+      webview.scrollView.backgroundColor = page
+      webview.superview?.backgroundColor = page
+      // The bounce above and below the page is the native scroll view's; the shell scrolls
+      // inside its own layers, so there is nothing for the document to scroll.
+      webview.scrollView.bounces = false
+      Self.hideInputAccessoryBar(of: webview)
+    }
+  }
+
+  /// Gives WKWebView's content view a subclass whose `inputAccessoryView` is nil.
+  private static func hideInputAccessoryBar(of webview: WKWebView) {
+    guard let content = webview.scrollView.subviews.first(where: {
+      String(describing: type(of: $0)).hasPrefix("WKContent")
+    }) else { return }
+    let original: AnyClass = type(of: content)
+    let name = "\(original)_NoAccessory"
+    var subclass: AnyClass? = NSClassFromString(name)
+    if subclass == nil {
+      subclass = objc_allocateClassPair(original, name, 0)
+      guard let subclass else { return }
+      let block: @convention(block) (AnyObject) -> AnyObject? = { _ in nil }
+      class_addMethod(
+        subclass,
+        NSSelectorFromString("inputAccessoryView"),
+        imp_implementationWithBlock(block),
+        "@@:"
+      )
+      objc_registerClassPair(subclass)
+    }
+    if let subclass { object_setClass(content, subclass) }
+  }
 
   override init() {
     super.init()
@@ -101,7 +150,14 @@ class RecordingSessionPlugin: Plugin {
       name: UIDevice.batteryLevelDidChangeNotification,
       object: nil
     )
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleCloudPush(_:)),
+      name: SkjaldCloudPush.pushReceived,
+      object: nil
+    )
     drainSystemActions()  // whatever launched the app
+    drainCloudPushes()  // a silent push that launched the app (CloudPush.swift)
     if let controllerClass = NSClassFromString("SkjaldLiveActivityController") as? NSObject.Type {
       liveActivityController = controllerClass.init()
     }
@@ -109,6 +165,16 @@ class RecordingSessionPlugin: Plugin {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+  }
+
+  // MARK: Skjald Cloud push
+
+  @objc private func handleCloudPush(_ notification: Notification) { drainCloudPushes() }
+
+  /// A push for a finished cloud job becomes a `cloud_push_received` event (with `jobId`) for the
+  /// core, which fetches the result. Ids wait in defaults until this plugin exists.
+  private func drainCloudPushes() {
+    for id in SkjaldCloudPush.drainPending() { push(["kind": "cloud_push_received", "jobId": id]) }
   }
 
   // MARK: System actions
@@ -121,7 +187,7 @@ class RecordingSessionPlugin: Plugin {
     let pending = defaults.stringArray(forKey: SkjaldLiveActivityNotification.pendingKey) ?? []
     guard !pending.isEmpty else { return }
     defaults.removeObject(forKey: SkjaldLiveActivityNotification.pendingKey)
-    let known: Set<String> = ["mark_requested", "start_requested", "stop_requested", "send_last_requested"]
+    let known: Set<String> = ["start_requested", "stop_requested", "send_last_requested", "ask_requested"]
     for kind in pending where known.contains(kind) { push(["kind": kind]) }
   }
 
@@ -239,6 +305,66 @@ class RecordingSessionPlugin: Plugin {
     invoke.resolve([:])
   }
 
+  // MARK: Finishing a recording in the background
+
+  /// Stop ends the microphone session, and with it the audio background mode: iOS suspends
+  /// the app within seconds. This asks for the extra time (about 30 s) iOS gives to finish
+  /// saving the take, so a Stop with the phone locked does not lose it. Ended by
+  /// `endBackgroundWork`, or by iOS when the time is up.
+  @objc public func beginBackgroundWork(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.postStopHold = true
+      self.applyIdleTimer()
+      if self.finishTask == .invalid {
+        self.finishTask = UIApplication.shared.beginBackgroundTask(withName: "skjald-finish-recording") { [weak self] in
+          self?.finishBackgroundWork()
+        }
+      }
+      invoke.resolve([:])
+    }
+  }
+
+  @objc public func endBackgroundWork(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.finishBackgroundWork()
+      invoke.resolve([:])
+    }
+  }
+
+  private func finishBackgroundWork() {
+    postStopHold = false
+    applyIdleTimer()
+    guard finishTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(finishTask)
+    finishTask = .invalid
+  }
+
+  // MARK: Keep the screen on
+
+  /// How many pieces of local processing (a generation, an import, a retranscription) want the
+  /// screen to stay on. Main thread only.
+  private var keepAwakeCount = 0
+  /// Stop's save and diarization, which `beginBackgroundWork` / `endBackgroundWork` bracket.
+  private var postStopHold = false
+
+  private struct KeepAwakeArgs: Decodable { let enabled: Bool }
+
+  /// Processing on the device takes minutes and cannot run in the background (no GPU work, and
+  /// iOS suspends the app), so the screen must not auto-lock while it runs. iOS clears the flag
+  /// by itself when the app leaves the foreground.
+  @objc public func keepAwake(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(KeepAwakeArgs.self)
+    DispatchQueue.main.async {
+      self.keepAwakeCount = max(0, self.keepAwakeCount + (args.enabled ? 1 : -1))
+      self.applyIdleTimer()
+      invoke.resolve([:])
+    }
+  }
+
+  private func applyIdleTimer() {
+    UIApplication.shared.isIdleTimerDisabled = keepAwakeCount > 0 || postStopHold
+  }
+
   // MARK: Share sheet
 
   /// Exported files (Settings › Export / Share as a file): the system share
@@ -279,7 +405,8 @@ class RecordingSessionPlugin: Plugin {
       invoke.reject("This build has no on-device model")
       return
     }
-    DispatchQueue.global(qos: .userInitiated).async {
+    // .utility: a write-up that takes minutes must not outrank the UI thread.
+    DispatchQueue.global(qos: .utility).async {
       let reply = generator.perform(NSSelectorFromString("generate:id:"), with: args.request, with: args.id)?
         .takeUnretainedValue() as? String
       if let reply = reply {
@@ -357,6 +484,28 @@ class RecordingSessionPlugin: Plugin {
     } else {
       invoke.resolve([:])
     }
+  }
+
+  // MARK: Haptics
+
+  private struct HapticArgs: Decodable { let kind: String }
+
+  /// A system haptic. The generators are created per call: they are cheap, and holding
+  /// one across calls would keep the Taptic Engine spun up.
+  @objc public func haptic(_ invoke: Invoke) {
+    let kind = (try? invoke.parseArgs(HapticArgs.self))?.kind ?? "light"
+    DispatchQueue.main.async {
+      switch kind {
+      case "medium": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+      case "soft": UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+      case "selection": UISelectionFeedbackGenerator().selectionChanged()
+      case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+      case "warning": UINotificationFeedbackGenerator().notificationOccurred(.warning)
+      case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
+      default: UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      }
+    }
+    invoke.resolve()
   }
 
   // MARK: Audio session

@@ -15,6 +15,13 @@ struct SkjaldRecordingAttributes: ActivityAttributes {
     /// Recording start less paused time, so a system timer from here shows active time.
     var timerStart: Date
     var elapsedSeconds: Double
+    /// Ticks once a second while recording; the widget scrolls the waveform by it, since a
+    /// Live Activity cannot run its own animation.
+    var phase: Int = 0
+    /// Stop was pressed and the take is being saved. The activity stays up saying so until the
+    /// core ends it: dismissing it at once left a recording with no sign on screen when the
+    /// stop was slow or failed.
+    var stopping: Bool = false
   }
 
   /// The session title, for the expanded Dynamic Island.
@@ -31,17 +38,25 @@ struct StopRecordingIntent: LiveActivityIntent {
   static var openAppWhenRun: Bool = false
 
   func perform() async throws -> some IntentResult {
+    // Ask for the stop first, then show "Stopping" on the activity right away: the real stop
+    // (flushing and encoding the take) takes a moment, and until something changed the button
+    // looked like it had done nothing. The core ends the activity once the take is stopped.
     NotificationCenter.default.post(name: Notification.Name("skjald.liveActivity.stopRequested"), object: nil)
+    for activity in Activity<SkjaldRecordingAttributes>.activities {
+      var state = activity.content.state
+      state.stopping = true
+      await activity.update(ActivityContent(state: state, staleDate: nil))
+    }
     return .result()
   }
 }
 
 // MARK: System actions (v5.1 "System integration")
 //
-// Mark on the Live Activity, and Start / Stop / Mark / Send the last outcome from Shortcuts, the
+// Start / Stop / Send the last outcome from Shortcuts, the
 // Lock Screen and Control Center button, and the Action button. All of them run in the app's
 // process and do the same thing: say what was asked. `tauri-plugin-recording-session` turns it
-// into a `recording-session-event` (`mark_requested`, `start_requested`, `stop_requested`,
+// into a `recording-session-event` (`start_requested`, `stop_requested`,
 // `send_last_requested`) that the webview acts on, because the recording state lives there.
 
 enum SkjaldSystemAction {
@@ -62,18 +77,6 @@ enum SkjaldSystemAction {
     let pending = UserDefaults.standard.stringArray(forKey: pendingKey) ?? []
     UserDefaults.standard.removeObject(forKey: pendingKey)
     return pending
-  }
-}
-
-/// Mark on the Lock Screen and Dynamic Island: a moment to come back to, at the current time.
-@available(iOS 17.0, *)
-struct MarkRecordingIntent: LiveActivityIntent {
-  static var title: LocalizedStringResource = "Add a mark"
-  static var openAppWhenRun: Bool = false
-
-  func perform() async throws -> some IntentResult {
-    SkjaldSystemAction.request("mark_requested")
-    return .result()
   }
 }
 

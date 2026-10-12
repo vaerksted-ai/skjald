@@ -8,6 +8,8 @@
 //!   The app polls it from a dedicated thread and re-emits each event.
 //! - `start_activity` / `update_activity` / `end_activity`: the recording Live
 //!   Activity (timer + Stop on the lock screen and in the Dynamic Island).
+//! - `begin_background_work` / `end_background_work`: a UIKit background task that
+//!   keeps the app alive after Stop while the take is saved and diarized.
 //! - `reactivate_audio_session`: `AVAudioSession.setActive(true)` before
 //!   resuming after an interruption.
 //! - `share_files`: the system share sheet for exported files.
@@ -25,9 +27,20 @@ tauri::ios_plugin_binding!(init_plugin_recording_session);
 
 pub struct RecordingSession<R: Runtime>(PluginHandle<R>);
 
+#[cfg(target_os = "ios")]
+extern "C" {
+    /// `CloudUploader.swift`: recreates the background upload session and adds the
+    /// `handleEventsForBackgroundURLSession` method to tao's `AppDelegate` class.
+    fn skjald_cloud_upload_install();
+    /// `CloudPush.swift`: adds the remote-notification methods to tao's `AppDelegate` class and
+    /// registers the cloud-poll `BGAppRefreshTask` (both must happen before `UIApplicationMain`).
+    fn skjald_cloud_push_install();
+}
+
 /// A native event. `kind` is `interruption_began`, `interruption_ended`
-/// (with `should_resume`), `stop_requested`, or `low_battery` (with `level`,
-/// 0..1, sent once when the battery falls to 10% during a recording).
+/// (with `should_resume`), `stop_requested`, `low_battery` (with `level`,
+/// 0..1, sent once when the battery falls to 10% during a recording), or
+/// `cloud_push_received` (with `job_id`: a push says a cloud job finished).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEvent {
@@ -37,6 +50,9 @@ pub struct SessionEvent {
     /// Battery level 0..1, on `low_battery` only.
     #[serde(default)]
     pub level: Option<f64>,
+    /// The cloud job a `cloud_push_received` event is about, when the push said.
+    #[serde(default)]
+    pub job_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -54,6 +70,16 @@ struct UpdateActivityArgs {
     paused: bool,
     started_at_ms: f64,
     elapsed_seconds: f64,
+}
+
+#[derive(Serialize)]
+struct KeepAwakeArgs {
+    enabled: bool,
+}
+
+#[derive(Serialize)]
+struct HapticArgs {
+    kind: String,
 }
 
 #[derive(Serialize)]
@@ -104,6 +130,40 @@ struct PasscodeReply {
 #[derive(Deserialize)]
 struct Empty {}
 
+/// What the native Sign in with Apple sheet returned: Apple's identity token (a JWT) and the raw
+/// nonce whose SHA-256 hex Apple put in the token's `nonce` claim.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleSignInReply {
+    pub identity_token: String,
+    pub raw_nonce: String,
+    /// Apple's single-use authorization code; absent when Apple sent none. The service exchanges it for the refresh token it revokes on account deletion.
+    #[serde(default)]
+    pub authorization_code: Option<String>,
+}
+
+/// APNs state: `available` is false in a build without the Push Notifications capability (a free
+/// Personal Team); `token` is empty until iOS has answered the first registration.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PushStatus {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub environment: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PollConfigureArgs {
+    base_url: String,
+    token: String,
+    job_ids: Vec<String>,
+    client_header: String,
+}
+
 impl<R: Runtime> RecordingSession<R> {
     /// Blocks the calling thread until the next native event.
     pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
@@ -111,6 +171,69 @@ impl<R: Runtime> RecordingSession<R> {
     }
 
     pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudStartArgs {
+    key: String,
+    base_url: String,
+    token: String,
+    audio_path: String,
+    /// The `metadata` multipart field, already JSON.
+    metadata: String,
+    /// `X-Skjald-Client: ios/<version>`.
+    client_header: String,
+}
+
+#[derive(Serialize)]
+struct CloudKeyArgs {
+    key: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CloudWaitArgs {
+    key: String,
+    after_seq: i64,
+    timeout_ms: i64,
+}
+
+/// What the native uploader knows about one upload. `kind` is `uploading`, `finished`, `failed`,
+/// `idle` (a `cloud_upload_wait` timed out with nothing new), `gone` or `cancelled`. On `finished`,
+/// `http_status` and `response_body` are the service's answer; on `failed`, `error` and `retryable`
+/// (iOS cancelled the transfer, e.g. a force quit: starting again is safe).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudUploadState {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub found: Option<bool>,
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub audio_path: String,
+    #[serde(default)]
+    pub sent: u64,
+    #[serde(default)]
+    pub total: u64,
+    #[serde(default)]
+    pub seq: i64,
+    #[serde(default)]
+    pub http_status: Option<u16>,
+    #[serde(default)]
+    pub response_body: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub retryable: bool,
+}
+
+#[derive(Deserialize)]
+struct CloudListReply {
+    #[serde(default)]
+    entries: Vec<CloudUploadState>,
+}
+
         self.0
             .run_mobile_plugin::<Empty>("startActivity", StartActivityArgs { started_at_ms, title })
             .map(|_| ())
@@ -132,6 +255,21 @@ impl<R: Runtime> RecordingSession<R> {
 
     pub fn end_activity(&self) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("endActivity", ()).map(|_| ())
+    }
+
+    /// Asks iOS for background time to finish a recording after Stop (saving, diarization).
+    pub fn begin_background_work(&self) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("beginBackgroundWork", ()).map(|_| ())
+    }
+
+    /// Holds the screen's auto-lock off (`true`) or lets it go (`false`). Counted: every `true`
+    /// needs its own `false`, and the lock only returns when none are outstanding.
+    pub fn keep_awake(&self, enabled: bool) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("keepAwake", KeepAwakeArgs { enabled }).map(|_| ())
+    }
+
+    pub fn end_background_work(&self) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("endBackgroundWork", ()).map(|_| ())
     }
 
     pub fn reactivate_audio_session(&self) -> Result<(), PluginInvokeError> {
@@ -162,6 +300,72 @@ impl<R: Runtime> RecordingSession<R> {
         self.0.run_mobile_plugin::<PasscodeReply>("passcodeStatus", ()).map(|r| r.passcode_set)
     }
 
+    /// Starts (or attaches to) a background `URLSession` upload of `audio_path` for `key`. Returns
+    /// once the system has the task; the transfer then continues with the app suspended.
+    pub fn cloud_upload_start(
+        &self,
+        key: String,
+        base_url: String,
+        token: String,
+        audio_path: String,
+        metadata: String,
+        client_header: String,
+    ) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>(
+            "cloudUploadStart",
+            CloudStartArgs { key, base_url, token, audio_path, metadata, client_header },
+        )
+    }
+
+    /// Blocks until the upload's `seq` passes `after_seq` or `timeout_ms` elapses (`kind: "idle"`).
+    pub fn cloud_upload_wait(&self, key: String, after_seq: i64, timeout_ms: i64) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>("cloudUploadWait", CloudWaitArgs { key, after_seq, timeout_ms })
+    }
+
+    pub fn cloud_upload_cancel(&self, key: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("cloudUploadCancel", CloudKeyArgs { key }).map(|_| ())
+    }
+
+    /// `found: Some(false)` when nothing is held for `key`. A finished or failed upload is
+    /// returned once and forgotten.
+    pub fn cloud_upload_take(&self, key: String) -> Result<CloudUploadState, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudUploadState>("cloudUploadTake", CloudKeyArgs { key })
+    }
+
+    pub fn cloud_upload_list(&self) -> Result<Vec<CloudUploadState>, PluginInvokeError> {
+        self.0.run_mobile_plugin::<CloudListReply>("cloudUploadList", ()).map(|r| r.entries)
+    }
+
+    /// The native Sign in with Apple sheet. Blocks until the person finishes it. A rejection
+    /// carries code `cancelled`, `not_available` (no entitlement in this build) or `failed`.
+    pub fn cloud_apple_sign_in(&self) -> Result<AppleSignInReply, PluginInvokeError> {
+        self.0.run_mobile_plugin::<AppleSignInReply>("cloudAppleSignIn", ())
+    }
+
+    /// Registers for remote notifications (if this build can) and answers the stored token.
+    pub fn cloud_push_status(&self) -> Result<PushStatus, PluginInvokeError> {
+        self.0.run_mobile_plugin::<PushStatus>("cloudPushStatus", ())
+    }
+
+    /// Hands the background poll what it needs (token into the Keychain). An empty `token`
+    /// switches it off and forgets the secrets.
+    pub fn cloud_poll_configure(
+        &self,
+        base_url: String,
+        token: String,
+        job_ids: Vec<String>,
+        client_header: String,
+    ) -> Result<(), PluginInvokeError> {
+        self.0
+            .run_mobile_plugin::<Empty>("cloudPollConfigure", PollConfigureArgs { base_url, token, job_ids, client_header })
+            .map(|_| ())
+    }
+
+    /// Plays a haptic: `light`, `medium`, `soft`, `selection`, `success`, `warning` or `error`.
+    pub fn haptic(&self, kind: String) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("haptic", HapticArgs { kind }).map(|_| ())
+    }
+
     /// Presents the share sheet for exported files (Save to Files, Mail, AirDrop…).
     pub fn share_files(&self, paths: Vec<String>) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("shareFiles", ShareFilesArgs { paths }).map(|_| ())
@@ -187,3 +391,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
         })
         .build()
 }
+            #[cfg(target_os = "ios")]
+            unsafe {
+                skjald_cloud_upload_install();
+                skjald_cloud_push_install();
+            }

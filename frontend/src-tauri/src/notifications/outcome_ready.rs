@@ -26,7 +26,6 @@ use crate::notifications::types::{Notification, NotificationPriority, Notificati
 use crate::webhooks::outcome::{self, DeviceInfo};
 use log::{error, info, warn};
 use sqlx::SqlitePool;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -44,21 +43,19 @@ pub const ACTION_SEND: &str = "send";
 /// the notification's wording. The webhook HTTP client times out at 12 s.
 const AUTO_SEND_WAIT: Duration = Duration::from_secs(15);
 
-/// Whether the app is in front. Desktop: main-window focus (lib.rs). iOS: the
-/// frontend reports page visibility through `set_app_foreground`.
-static APP_FOREGROUND: AtomicBool = AtomicBool::new(true);
-
-pub fn set_foreground(foreground: bool) {
-    APP_FOREGROUND.store(foreground, Ordering::SeqCst);
-}
-
-pub fn is_foreground() -> bool {
-    APP_FOREGROUND.load(Ordering::SeqCst)
-}
+// Whether the app is in front. Desktop: main-window focus (lib.rs). iOS: the frontend reports page
+// visibility through `set_app_foreground`. The flag lives in `skjald_core::foreground`.
+pub use skjald_core::foreground::{foreground_epoch, is_foreground, set_foreground};
 
 #[tauri::command]
-pub fn set_app_foreground(foreground: bool) {
+pub fn set_app_foreground<R: tauri::Runtime>(app: tauri::AppHandle<R>, foreground: bool) {
     set_foreground(foreground);
+    if foreground {
+        // Back in front: settle the Skjald Cloud jobs that finished while the app was away.
+        tauri::async_runtime::spawn(async move {
+            crate::record_flow::cloud_process::resume_pending(&app).await;
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -74,21 +74,20 @@ Not "collection" by us, but a reviewer may ask:
 
 ## Likely review questions, with answers
 
-- **Why HealthKit on the watch?** The watch app holds an `HKWorkoutSession` only to keep recording alive
-  while the wrist is down (`SkjaldWatch/Experiment.swift`). It reads and writes no health data
-  (`NSHealthShareUsageDescription` / `NSHealthUpdateUsageDescription` say so). **This is the most likely
-  rejection risk.** Apple's guideline is that HealthKit be used for health and fitness. If review pushes
-  back, the fallback is the `workout-processing` background mode without HealthKit, or dropping the
-  keep-alive; say which you prefer before you submit.
-- **Why do you need background modes?** `audio`: keeps recording while the phone is locked. `fetch`
-  (BGAppRefreshTask): refreshes meeting reminders from the calendar so a new event is not missed.
-  `workout-processing` (watch): see above.
+- **Does the watch app use HealthKit?** No. It used to (a workout session to stay alive with the wrist
+  down); that was removed because HealthKit is for health and fitness, so there is no HealthKit
+  entitlement, framework or usage string. The watch records through the `audio` background mode instead.
+  That has not been tested on a watch for a long recording yet (`docs/DEVICE_TESTING.md` section 7), which
+  is why the watch app is still not in the first build.
+- **Why do you need background modes?** `audio` (iPhone and watch): keeps recording while the device is
+  locked or the wrist is down. `fetch` (BGAppRefreshTask, iPhone): refreshes meeting reminders from the
+  calendar so a new event is not missed.
 - **Why do you read the calendar?** To remind the person before a meeting, to name the recording and to
   pre-fill who is in the room. Read-only, on the device. The usage string says the same.
 - **Export compliance:** `ITSAppUsesNonExemptEncryption` is `false` (only HTTPS and OS-provided
   encryption).
 - **Privacy policy URL:** `site/privacy.html` once the site is deployed. App Store Connect needs a live URL.
-- **Account deletion:** not required: there are no accounts.
+- **Account deletion:** required once Sign in with Apple creates accounts. The native app has it (Settings > Skjald Cloud > Delete account), so this no longer reads "not required". (The Tauri-era text above assumed no accounts.)
 
 ## Privacy manifests (`PrivacyInfo.xcprivacy`)
 
@@ -96,7 +95,8 @@ Required since 2024 for apps that use certain system APIs. Added, one per bundle
 
 | Bundle | File | Declares |
 |---|---|---|
-| App | `gen/apple/Sources/PrivacyInfo.xcprivacy` | No tracking. The three collected types above (analytics). Required-reason APIs: UserDefaults `CA92.1`, file timestamps `C617.1`, disk space `E174.1` and `85F4.1` (the low-storage notice), system boot time `35F9.1` (measuring elapsed time; declared because Rust's monotonic clock on Apple platforms is the kind of call Apple's scanner reports under this category, which the privacy report will confirm or not) |
+| App (native, `skjald.vaerksted.ai`) | `skjald-ios/Resources/PrivacyInfo.xcprivacy` | No tracking. No analytics client in this app. Collected only when Skjald Cloud is used, all linked to the person, none for tracking, purpose App Functionality: Email Address and User ID (sign-in), Purchase History (the signed transaction registered with the account), Audio Data and Other User Content (the audio or transcript sent for a Cloud write-up). Required-reason APIs as in the next row. **The App Store Connect label has to say the same; it still says Label A (analytics).** |
+| App (retired Tauri iOS app) | `gen/apple/Sources/PrivacyInfo.xcprivacy` | No tracking. The three collected types above (analytics). Required-reason APIs: UserDefaults `CA92.1`, file timestamps `C617.1`, disk space `E174.1` and `85F4.1` (the low-storage notice), system boot time `35F9.1` (measuring elapsed time; declared because Rust's monotonic clock on Apple platforms is the kind of call Apple's scanner reports under this category, which the privacy report will confirm or not) |
 | Watch app | `gen/apple/SkjaldWatch/PrivacyInfo.xcprivacy` | UserDefaults `CA92.1`, `1C8F.1` (shared App Group) |
 | Complication | `gen/apple/SkjaldWatchComplication/PrivacyInfo.xcprivacy` | UserDefaults `1C8F.1` |
 | Live Activity | `gen/apple/SkjaldLiveActivity/PrivacyInfo.xcprivacy` | UserDefaults `CA92.1` |
@@ -117,17 +117,17 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 ## Decisions for the first submission
 
 - **Label A** (analytics kept, opt-in, off by default): submit "Data Linked to You" as in the tables above.
-- **No Apple Watch app in v1.** `SKJALD_EMBED_WATCH` in `gen/apple/project.yml` is `NO`, so the watch
-  app, its complication and the HealthKit entitlement are not in the iOS archive. The HealthKit answers
-  above apply again when it is switched back on (`YES`, then `xcodegen generate`). The watch targets
-  and their manifests stay in the repo.
+- **The Apple Watch app is in the TestFlight builds** (`SKJALD_EMBED_WATCH` is `YES` in `skjald-ios/watch.yml`). It has
+  no HealthKit, and uses the microphone with the `audio` background mode. It records on the wrist and sends the
+  audio to the iPhone, which processes it. Wrist-down recording is still to be proven on a real watch: if it
+  fails, set the switch back to `NO` before a public App Store submission and run `xcodegen generate`.
 
 ## Before you press Submit
 
 - [ ] The label (A), the manifest and `PRIVACY_POLICY.md` all say the same thing: optional analytics, a random id, no tracking.
 - [ ] Policy URL is live and matches `PRIVACY_POLICY.md` (voice prints and calendars are in it).
 - [ ] Generated the privacy report from a real archive and reconciled it with the manifests.
-- [ ] Decided what to do if HealthKit is questioned (above).
+- [ ] Nothing in the archive mentions HealthKit (no entitlement, framework or usage string): check the built app.
 - [ ] Reviewer notes written: how to record (grant the microphone), where the calendar prompt appears, that
       iPhone records the room only, and a test calendar event for them to see a reminder.
 - [ ] Re-read this file after any change that adds a network call, an SDK, or a new kind of stored data.

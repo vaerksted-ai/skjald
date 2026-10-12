@@ -1,18 +1,20 @@
 # Skjald
 
-> Skjald records, transcribes and writes up meetings on your own device. Nothing is uploaded unless you opt in to Skjald Cloud. No bot joins calls and no account is needed.
+> Skjald records, transcribes and writes up meetings on your own device. Nothing is uploaded unless you opt in to Skjald Cloud. No bot joins calls and no account is needed. Skjald is pre-release and not ready for production use yet.
 
 ## Key facts
-- Platforms: iPhone, iPad, Mac, Windows, Apple Watch (records and stores audio; iPhone or cloud writes it up)
+- Platforms: iPhone, iPad, Mac, Apple Watch (records and stores audio; iPhone or cloud writes it up). Windows and Linux are planned and not available yet.
 - Privacy: recording, transcription and write-up run locally; cloud processing uploads audio only when switched on
-- Output: decisions, to dos and who spoke; send to Mail, Notion, Slack, Maskin, PDF, Word or a webhook
-- Pricing: free on device; Skjald Cloud 39 kr a month (100 000 cloud words); Team 119 kr per user a month; Enterprise on request
+- Output: decisions, to dos and who spoke; send by mail, PDF, Word or a webhook
+- Pricing: free on device; Personal Cloud 49 kr a month (100 000 cloud words, coming soon); Business 119 kr a month (coming soon); Enterprise on request
 - Languages: many, including Danish and English
 
 ## Pages
-- https://skjald.vaerksted.ai/ (English)
-- https://skjald.vaerksted.ai/da/ (Dansk)
-- https://skjald.vaerksted.ai/compare/ (Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow)
+- https://skjald.app/ (English)
+- https://skjald.app/da/ (Dansk)
+- https://skjald.app/compare/ (Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow)
+- https://skjald.app/privacy.html (Privacy policy)
+- https://skjald.app/support.html (Support)
 
 ## Contact
 skjald@vaerksted.ai

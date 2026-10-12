@@ -1,0 +1,18 @@
+{
+  "identifier" : "1A2B3C4D",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : false,
+      "internalID" : "6740000100",
+      "localizations" : [ { "description" : "d", "displayName" : "n", "locale" : "en_US" } ],
+      "productID" : "test.consumable",
+      "referenceName" : "c",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {},
+  "subscriptionGroups" : [],
+  "version" : { "major" : 3, "minor" : 0 }
+}

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
@@ -18,6 +17,7 @@ import {
   voiceTone,
 } from './outcomeView';
 import { speakerInitial } from './sessionFormat';
+import { RenameVoiceDialog } from './SpeakerDialog';
 import { ME_SPEAKER_ID, nameSuggestions, type SpeakerGuess, singleGuest, speakerGuessPrompt } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
@@ -68,108 +68,6 @@ function useVoices(meetingId: string) {
 // ---------------------------------------------------------------------------
 // Who spoke
 // ---------------------------------------------------------------------------
-
-/** Names one voice (or clears its name). A name applies in every meeting the voice is in. */
-function RenameVoiceDialog({
-  voice,
-  guesses,
-  onClose,
-  onSave,
-}: {
-  voice: SessionVoice | null;
-  guesses: string[];
-  onClose: () => void;
-  onSave: (voice: SessionVoice, name: string) => Promise<void>;
-}) {
-  const [draft, setDraft] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    setDraft(voice?.named ? voice.name : '');
-    setBusy(false);
-  }, [voice]);
-
-  const save = async (name: string) => {
-    if (!voice || busy) return;
-    setBusy(true);
-    await onSave(voice, name.trim());
-  };
-
-  return (
-    <DialogPrimitive.Root open={voice !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] animate-fade bg-scrim" />
-        <DialogPrimitive.Content
-          aria-describedby={undefined}
-          className="glass-sheet fixed inset-0 z-[60] m-auto h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise rounded-[22px] p-6 text-fg outline-none"
-        >
-          <DialogPrimitive.Title className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em]">
-            Who is this?
-          </DialogPrimitive.Title>
-          <p className="mt-2 text-[14px] leading-[1.5] text-ink-muted">
-            Name a voice once and it is named in every meeting it is in.
-          </p>
-          {guesses.length > 0 && (
-            <div className="mt-4">
-              <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">From the invite</div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {guesses.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void save(g)}
-                    className="press relative min-h-9 rounded-full before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg hover:border-cyan hover:text-cyan disabled:opacity-50"
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <input
-            type="text"
-            value={draft}
-            autoFocus
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing && draft.trim()) void save(draft);
-            }}
-            placeholder="A name"
-            aria-label="Name"
-            className="mt-4 h-11 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[16px] text-fg outline-none placeholder:text-dim focus:border-cyan"
-          />
-          <div className="mt-5 flex items-center gap-2.5">
-            {voice?.named && (
-              <button
-                type="button"
-                onClick={() => void save('')}
-                className="min-h-11 px-1 text-[14px] font-semibold text-dim hover:text-fg"
-              >
-                Clear the name
-              </button>
-            )}
-            <span className="flex-1" />
-            <button
-              type="button"
-              onClick={onClose}
-              className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] text-[14px] font-semibold text-fg"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={!draft.trim() || busy}
-              onClick={() => void save(draft)}
-              className="press min-h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset disabled:opacity-40"
-            >
-              Save
-            </button>
-          </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
-  );
-}
 
 /** The name "No" was answered for, kept on this device so the question is not asked again. */
 function useDeclinedGuess(meetingId: string) {

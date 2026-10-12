@@ -43,6 +43,24 @@ static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
 static CHUNKS_QUEUED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
 static CHUNKS_COMPLETED: Lazy<Arc<AtomicU64>> = Lazy::new(|| Arc::new(AtomicU64::new(0)));
 static CHUNKS_SKIPPED: AtomicU64 = AtomicU64::new(0);
+
+/// iOS only: how many chunks may wait for transcription at once. While the app is in the background
+/// Whisper cannot run (no GPU there), so a long recording on a locked screen would otherwise
+/// pile every chunk up in memory until the system kills the app and the audio with it. Chunks
+/// beyond this are not queued: the audio is still recorded, the session shows as partly
+/// transcribed, and "Transcribe the rest" fills the gap.
+#[cfg(target_os = "ios")]
+const MAX_PENDING_CHUNKS: u64 = 30;
+
+/// Whether the backlog is full: `queued` chunks handed to the worker, `completed` done.
+#[cfg(any(target_os = "ios", test))]
+fn backlog_is_full(queued: u64, completed: u64, max_pending: u64) -> bool {
+    queued.saturating_sub(completed) >= max_pending
+}
+
+/// Chunks left out of the queue because the backlog was full (see `MAX_PENDING_CHUNKS`).
+#[cfg(target_os = "ios")]
+static CHUNKS_DEFERRED: AtomicU64 = AtomicU64::new(0);
 /// `transcription-falling-behind` is sent once per recording.
 static FALLING_BEHIND_WARNED: AtomicBool = AtomicBool::new(false);
 /// Queued speech that would take longer than this to transcribe means live transcription
@@ -218,6 +236,8 @@ pub fn start_transcription_task<R: Runtime>(
         confidence::live_reset();
         DRAIN_STARTED.store(false, Ordering::SeqCst);
         CHUNKS_SKIPPED.store(0, Ordering::SeqCst);
+        #[cfg(target_os = "ios")]
+        CHUNKS_DEFERRED.store(0, Ordering::SeqCst);
         FALLING_BEHIND_WARNED.store(false, Ordering::SeqCst);
         CHUNKS_QUEUED.store(0, Ordering::SeqCst);
         CHUNKS_COMPLETED.store(0, Ordering::SeqCst);
@@ -394,15 +414,57 @@ pub fn start_transcription_task<R: Runtime>(
 
                             // Transcribe with provider-agnostic approach
                             let prompt_snapshot = initial_prompt_clone.read().await.clone();
-                            let started = Instant::now();
-                            let outcome = transcribe_chunk_with_provider(
-                                &engine_clone,
-                                chunk,
-                                &app_clone,
-                                prompt_snapshot,
-                                abort_flag.clone(),
-                            )
-                            .await;
+                            let mut started: Instant;
+                            let defer = defers_in_background(&engine_clone);
+                            let mut deferred_once = false;
+                            let mut chunk_slot = Some(chunk);
+                            let outcome = loop {
+                                if defer {
+                                    wait_for_foreground(&abort_flag, None).await;
+                                }
+                                let this_chunk = if defer {
+                                    chunk_slot.clone().expect("chunk is kept while deferring")
+                                } else {
+                                    chunk_slot.take().expect("chunk is taken once")
+                                };
+                                let epoch = crate::notifications::outcome_ready::foreground_epoch();
+                                // Time spent waiting for the app is not time spent transcribing
+                                started = Instant::now();
+                                let outcome = transcribe_chunk_with_provider(
+                                    &engine_clone,
+                                    this_chunk,
+                                    &app_clone,
+                                    prompt_snapshot.clone(),
+                                    abort_flag.clone(),
+                                    defer && !deferred_once,
+                                )
+                                .await;
+                                // The flag comes from the webview and can lag behind the real
+                                // state. A refusal means we were in the background: wait for the
+                                // next time the app comes to the front, once. A second refusal is
+                                // a real failure and is reported by the call itself.
+                                if defer
+                                    && !deferred_once
+                                    && !abort_flag.load(Ordering::SeqCst)
+                                    && matches!(&outcome, Err(TranscriptionError::EngineFailed(m)) if is_gpu_refusal(m))
+                                {
+                                    deferred_once = true;
+                                    // The app may already be back in front: the refusal can come from the
+                                    // stretch in the background that ended while the chunk was running.
+                                    // Then retry now. Otherwise wait for the next return to the front,
+                                    // but not forever: a stale flag must not stall every chunk behind it.
+                                    if crate::notifications::outcome_ready::foreground_epoch() <= epoch {
+                                        crate::notifications::outcome_ready::set_foreground(false);
+                                        let _ = tokio::time::timeout(
+                                            std::time::Duration::from_secs(120),
+                                            wait_for_foreground(&abort_flag, Some(epoch)),
+                                        )
+                                        .await;
+                                    }
+                                    continue;
+                                }
+                                break outcome;
+                            };
                             let took_ms = started.elapsed().as_millis() as u64;
 
                             if abort_flag.load(Ordering::SeqCst) {
@@ -627,6 +689,21 @@ pub fn start_transcription_task<R: Runtime>(
         // Main dispatcher: receive chunks and distribute to workers
         let mut receiver = transcription_receiver;
         while let Some(chunk) = receiver.recv().await {
+            #[cfg(target_os = "ios")]
+            if backlog_is_full(
+                chunks_queued.load(Ordering::SeqCst),
+                chunks_completed.load(Ordering::SeqCst),
+                MAX_PENDING_CHUNKS,
+            ) {
+                let left_out = CHUNKS_DEFERRED.fetch_add(1, Ordering::SeqCst) + 1;
+                if left_out == 1 || left_out % 20 == 0 {
+                    warn!(
+                        "⏸️ {} chunk(s) not queued: {} are already waiting (the app is in the background). The audio is kept; \"Transcribe the rest\" will fill the gap.",
+                        left_out, MAX_PENDING_CHUNKS
+                    );
+                }
+                continue;
+            }
             let queued = chunks_queued.fetch_add(1, Ordering::SeqCst) + 1;
             info!(
                 "📥 Dispatching chunk {} to workers (total queued: {})",
@@ -710,6 +787,22 @@ pub fn start_transcription_task<R: Runtime>(
     })
 }
 
+// ---- Backgrounded on iOS: wait for the app to come back instead of failing ----
+//
+// iOS refuses GPU work from a backgrounded app. ggml's Metal command buffer fails with
+// `BackgroundExecutionNotPermitted` and whisper reports error -6 (failed to encode). Recording
+// goes on in the background (audio background mode) and its audio is saved, so a Whisper chunk
+// that meets this waits in the queue and is transcribed once the app is in front again.
+
+/// Whisper on the GPU is the only engine that stops in the background.
+use crate::foreground::{is_gpu_refusal, wait_for_foreground};
+
+fn defers_in_background(engine: &TranscriptionEngine) -> bool {
+    cfg!(target_os = "ios")
+        && matches!(engine, TranscriptionEngine::Whisper(_))
+        && crate::whisper_engine::whisper_gpu_usable()
+}
+
 /// Transcribe audio chunk using the appropriate provider (Whisper, Parakeet, or trait-based)
 /// Returns: (text, line confidence Option, is_partial)
 async fn transcribe_chunk_with_provider<R: Runtime>(
@@ -718,6 +811,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     app: &AppHandle<R>,
     initial_prompt: Option<String>,
     abort: Arc<AtomicBool>,
+    quiet_on_gpu_refusal: bool,
 ) -> std::result::Result<(String, Option<LineConfidence>, bool), TranscriptionError> {
     // Convert to 16kHz mono for transcription
     let transcription_data = if chunk.sample_rate != 16000 {
@@ -789,6 +883,11 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     );
 
                     let transcription_error = TranscriptionError::EngineFailed(e.to_string());
+                    if quiet_on_gpu_refusal && is_gpu_refusal(&e.to_string()) {
+                        // The caller waits for the app to come back and tries again.
+                        warn!("Chunk {} waits: the GPU is not available in the background", chunk.chunk_id);
+                        return Err(transcription_error);
+                    }
                     crate::record_flow::failure::record_engine_failed(&e.to_string());
                     let _ = app.emit(
                         "transcription-error",
@@ -929,6 +1028,15 @@ fn format_recording_time(seconds: f64) -> String {
 
     #[cfg(test)]
     mod tests {
+    #[test]
+    fn a_backlog_at_the_limit_is_full() {
+        use super::backlog_is_full as full;
+        assert!(!full(0, 0, 30));
+        assert!(!full(35, 6, 30)); // 29 waiting
+        assert!(full(36, 6, 30)); // 30 waiting
+        assert!(full(10, 11, 1) == false, "completed past queued saturates to zero");
+    }
+
         use super::*;
 
         #[test]

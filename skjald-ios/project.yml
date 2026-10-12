@@ -1,0 +1,221 @@
+name: SkjaldNative
+
+# The Apple Watch companion (watch workstream): its targets and the embed phase are in watch.yml.
+include:
+  - watch.yml
+
+# The native SwiftUI app. It shares the Rust core (skjald-core) through skjald-ffi; the Tauri app in
+# frontend/ is separate and unchanged.
+#
+# Generate the project with:   xcodegen generate     (the .xcodeproj is not tracked)
+# The signing team is deliberately NOT here. Pass it per build, as the Tauri iOS build does:
+#   xcodebuild ... DEVELOPMENT_TEAM=$APPLE_DEVELOPMENT_TEAM -allowProvisioningUpdates
+
+options:
+  bundleIdPrefix: skjald.vaerksted.ai
+  deploymentTarget:
+    iOS: "16.4"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # The "Build Rust core" phase writes into the source tree.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  SkjaldNative:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      # Fonts converted from the web app's woff2 (scripts/convert-fonts.py); registered at launch.
+      - path: Resources
+      # The recording Live Activity's attributes, its Stop intent and the system-action hand-off:
+      # compiled into the app and into the SkjaldLiveActivity extension (system workstream).
+      - path: Shared
+    # Sign in with Apple (Settings > Skjald Cloud) and push ("Your meeting is ready"). Both need the
+    # capability on the App ID and a paid team: a free Personal Team cannot provision them, so build with
+    # CODE_SIGN_ENTITLEMENTS= (empty) there; the Apple button reports it is unavailable and the
+    # background poll announces finished jobs instead of a push. `aps-environment` is `development` for
+    # Xcode and devicectl builds; Xcode swaps in `production` when exporting for TestFlight or the App Store.
+    entitlements:
+      path: Resources/Skjald.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+        aps-environment: development
+    settings:
+      base:
+        # The id of the existing App Store Connect record (and its subscriptions, Live Activity and Watch App IDs).
+        # It replaces the retired Tauri iOS app; the two cannot be installed side by side.
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai
+        PRODUCT_NAME: Skjald Native
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        # Without this actool compiles the catalog to nothing and iOS shows a blank icon (see CLAUDE.md,
+        # "App icons"). The catalog is Resources/Assets.xcassets, copied from the Tauri iOS project.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+        # Hand-written keys merged into the generated plist: open-in document types (import) and
+        # UIBackgroundModes: audio, which keeps a take alive with the screen locked (recording).
+        INFOPLIST_FILE: Resources/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        # Only standard encryption (HTTPS, the OS's own): the same answer as the Tauri app's Info.plist, so a
+        # TestFlight upload does not stop on the export-compliance question.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        # Recording (recording workstream). Same wording as the Tauri app's Info.plist; the `audio`
+        # background mode keeps a take alive with the screen locked.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "This application needs access to your microphone to record meeting audio."
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        # All four on iPad: App Store Connect rejects an iPad app with fewer ("you need to include all of the ... orientations
+        # to support iPad multitasking") unless it opts out of multitasking with UIRequiresFullScreen.
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        # Settings > Meetings reads the device's calendars (EventKit). Same wording as the Tauri app's Info.plist.
+        # Permission strings first run asks with (onboarding): same wording as frontend/src-tauri/Info.plist.
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
+        INFOPLIST_KEY_NSCalendarsUsageDescription: "Skjald reads your calendar on this device to remind you before a meeting and to name the people in it. It never changes an event and nothing leaves this device."
+        MARKETING_VERSION: "0.5.1"
+        CURRENT_PROJECT_VERSION: "20261020"
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(SRCROOT)/Core/device
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(SRCROOT)/Core/simulator
+        # whisper.cpp (statically inside libskjald_ffi.a) needs Accelerate (vDSP/BLAS), Metal and CoreML; the
+        # ONNX Runtime bundled for Parakeet and diarization has the CoreML provider compiled in (MLModel, ...).
+        # `cargo:rustc-link-lib` does not reach this link (a staticlib records no autolink entries), so they
+        # are named here. Order matters if llama.framework is linked too: keep -lskjald_ffi BEFORE
+        # -framework llama so whisper's own ggml binds to its own copy.
+        OTHER_LDFLAGS: "-lskjald_ffi -lc++ -framework Security -framework SystemConfiguration -framework Accelerate -framework Metal -framework MetalKit -framework CoreML -framework Foundation"
+        # llama.framework, the on-device outcome model (llm-ondevice; Sources/Features/Ask/
+        # SkjaldLlmGenerator.swift). Linked by build setting, not as a dependency, because upstream
+        # ships no Simulator slice: only device builds see the framework, so `canImport(llama)` is
+        # false in Simulator builds and the generator there answers "not available in this build".
+        # It is embedded and signed by the "Embed llama.framework" phase below.
+        # -framework llama stays LAST: the Rust core's static library comes first on purpose. If
+        # the speech engines (whisper-rs, with its own ggml) are linked into skjald-ffi, ld64 must
+        # bind the ggml symbols to that archive and not to the framework's different ggml (see the
+        # Tauri project's OTHER_LDFLAGS comment). Verify after a link change:
+        #   nm -m "Skjald Native.app/Skjald Native" | grep ggml_backend_alloc_ctx_tensors_from_buft$
+        # must not say "from llama".
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Frameworks
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework llama
+        # System integration: the Live Activity, Shortcuts and local notifications (Features/System).
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+    dependencies:
+      # The recording Live Activity and the iOS 18 Record control.
+      - target: SkjaldLiveActivity
+        embed: true
+    preBuildScripts:
+      - name: Stage llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          "$SRCROOT/scripts/stage-llama-framework.sh"
+      - name: Build Rust core
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          if [ "$CONFIGURATION" = "Release" ]; then PROFILE=release; else PROFILE=debug; fi
+          case "$PLATFORM_NAME" in
+            iphoneos) SLICE=device ;;
+            iphonesimulator) SLICE=simulator ;;
+            *) echo "unsupported platform $PLATFORM_NAME" >&2; exit 1 ;;
+          esac
+          "$SRCROOT/scripts/build-core.sh" "$PROFILE" "$SLICE"
+    postBuildScripts:
+      # Copies llama.framework into the app and signs it (it is not a dependency Xcode embeds
+      # itself, see FRAMEWORK_SEARCH_PATHS above). Runs before the app's own signing. Headers and
+      # the module map are only needed to compile, so they stay out of the bundle.
+      - name: Embed llama.framework
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$DEST"
+          rm -rf "$DEST/llama.framework"
+          rsync -a --exclude Headers --exclude Modules "$SRCROOT/Frameworks/llama.framework" "$DEST/"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$DEST/llama.framework"
+          fi
+      # Design-partner (TestFlight) builds only: puts the hviske model (Danish speech recognition) inside the app, so a
+      # partner needs no download and no sign-in. CC BY-NC weights, cleared for design partners only: never in git, never
+      # in a public release. Build with SKJALD_BUNDLE_HVISKE=YES [HVISKE_WEIGHTS_DIR=<folder>]; see docs/BUNDLED_HVISKE.md.
+      - name: Bundle hviske (partner builds only)
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          DEST="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/hviske-v5-tiny"
+          rm -rf "$DEST"
+          [ "${SKJALD_BUNDLE_HVISKE:-NO}" = YES ] || { echo "hviske not bundled (SKJALD_BUNDLE_HVISKE != YES)"; exit 0; }
+          SRC="${HVISKE_WEIGHTS_DIR:-$HOME/hviske-weights}"
+          FILES="encoder.onnx encoder.onnx.data decoder.int8.onnx mel_filters.npy tokenizer.json config.json generation_config.json"
+          for f in $FILES; do
+            [ -f "$SRC/$f" ] || { echo "error: the hviske weights in $SRC are incomplete (missing $f)"; exit 1; }
+          done
+          mkdir -p "$DEST"
+          for f in $FILES; do cp "$SRC/$f" "$DEST/$f"; done
+          echo "hviske bundled from $SRC"
+      # Calendars (Google, Outlook): the OAuth client ids are per deployment and never in git. This writes
+      # them into the built Info.plist from frontend/src-tauri/ios-secrets.env (the file the Tauri iOS build
+      # reads) or the build's environment, before code signing. See the script's header.
+      - name: Write calendar client ids
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/write-calendar-client-ids.sh"
+
+  # The widget extension that draws the recording Live Activity (Lock Screen and Dynamic Island: pink
+  # RECORDING, bars, timer, Stop) and the iOS 18 Record control. iOS 17+ because its Stop button is a
+  # LiveActivityIntent; the app itself still deploys to 16.4 and simply shows no Live Activity below 17.
+  # Signing follows the app: pass DEVELOPMENT_TEAM on the command line, never write it here.
+  SkjaldLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: SkjaldLiveActivity
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.LiveActivity
+        PRODUCT_NAME: SkjaldLiveActivity
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: SkjaldLiveActivity/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Skjald
+        # Must equal the app's, or the App Store rejects the upload (ITMS-90473).
+        MARKETING_VERSION: "0.5.1"
+        CURRENT_PROJECT_VERSION: "20261020"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        "EXCLUDED_ARCHS[sdk=iphoneos*]": x86_64
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+
+  # The Skjald Cloud plans against StoreKit's local test session (Tests/StoreKit): Skjald.storekit is bundled so
+  # SKTestSession can load it. Hosted by the app so the real StoreKitService runs. No signing needed on the Simulator.
+  SkjaldNativeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/StoreKit
+        excludes:
+          - "*.storekit"
+      - path: Tests/StoreKit/Minimal.storekit
+        buildPhase: resources
+      - path: Skjald.storekit
+        buildPhase: resources
+    dependencies:
+      - target: SkjaldNative
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.native.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Skjald Native.app/Skjald Native"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Automatic
+        # The app's Swift interface imports the Rust core's C module.
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Core/include

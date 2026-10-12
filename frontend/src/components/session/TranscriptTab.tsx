@@ -12,6 +12,12 @@ import { transcriptRows } from './transcriptRows';
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
 export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[12px] text-cyan';
 
+/** At least three lines, four in five of them doubted: a marker on each says nothing. */
+export function mostlyDoubted(lines: readonly Pick<SessionLine, 'edited' | 'lowConfidence'>[]): boolean {
+  const doubted = lines.filter((l) => isFlagged(l)).length;
+  return lines.length >= 3 && doubted * 5 >= lines.length * 4;
+}
+
 const LONG_PRESS_MS = 450;
 const TAP_SLOP = 8;
 
@@ -20,16 +26,22 @@ function TranscriptLine({
   active,
   focused,
   desk,
+  quiet,
   onTap,
   onEdit,
+  onNameSpeaker,
 }: {
   line: SessionLine;
   active: boolean;
   focused: boolean;
+  /** Nearly every line is doubted: the tab says so once, and the lines stop repeating it. */
+  quiet: boolean;
   desk: boolean;
   onTap: () => void;
   /** Check or Edit, and a long press on the line. */
   onEdit: () => void;
+  /** The speaker's name over the line: name the voice, or give the line to someone else. */
+  onNameSpeaker: () => void;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -40,17 +52,17 @@ function TranscriptLine({
     start.current = null;
   };
 
-  const marker = lineMarker(line);
+  const flagged = isFlagged(line) && !quiet;
+  const marker = quiet && !line.edited ? null : lineMarker(line);
   return (
     <div
       id={`line-${line.id}`}
       className={cn(
         'flex items-start gap-1 border-t border-rule py-3.5',
-        active || focused ? 'bg-hover' : isFlagged(line) ? 'bg-pink/[0.06]' : '',
+        active || focused ? 'bg-hover' : flagged ? 'bg-pink/[0.06]' : '',
       )}
     >
-      <button
-        type="button"
+      <div
         onPointerDown={(e) => {
           fired.current = false;
           start.current = { x: e.clientX, y: e.clientY };
@@ -72,32 +84,51 @@ function TranscriptLine({
         onPointerLeave={cancel}
         onPointerCancel={cancel}
         onContextMenu={(e) => e.preventDefault()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onTap();
-          }
-        }}
         className="flex min-w-0 flex-1 select-none gap-3 text-left [-webkit-touch-callout:none]"
       >
         <span className={stampClass}>{line.t !== null ? formatMoment(line.t) : ''}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           {(line.speakerName || marker) && (
             <span className="text-[12.5px] font-semibold text-dim">
-              {[line.speakerName, marker].filter(Boolean).join(' · ')}
+              {line.speakerId && line.speakerName ? (
+                // Its own button, outside the tap and long-press of the line: the name is where
+                // you hear the voice and say who it is.
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={onNameSpeaker}
+                  aria-label={`${line.speakerName}. Name this voice`}
+                  className="relative rounded-sm underline decoration-dotted decoration-dim/60 underline-offset-[3px] after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] hover:text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {line.speakerName}
+                </button>
+              ) : (
+                line.speakerName
+              )}
+              {marker && `${line.speakerName ? ' · ' : ''}${marker}`}
             </span>
           )}
-          <span className={cn('text-pretty leading-[1.5] text-fg', desk ? 'text-[17px]' : 'text-[16px]')}>
+          <button
+            type="button"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onTap();
+              }
+            }}
+            className={cn('text-pretty text-left leading-[1.5] text-fg', desk ? 'text-[17px]' : 'text-[16px]')}
+          >
             {line.text}
-          </span>
+          </button>
         </span>
-      </button>
+      </div>
       <button
         type="button"
         onClick={onEdit}
         className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[12px] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
       >
-        {lineAction(line)}
+        {quiet ? 'Edit' : lineAction(line)}
       </button>
     </div>
   );
@@ -106,7 +137,7 @@ function TranscriptLine({
 /**
  * The Transcript tab (design handoff v5): a cyan mono timestamp column, the speaker's
  * name over each line, sans 16 px (17 on iPad/Mac). Tap a line to hear it; hold it, or
- * use Check/Edit, to correct a word or the speaker. Gaps ("Gap · 1 min 40 · call") sit
+ * use Check/Edit, to correct a word or the speaker. The name over a line opens "Who is this?". Gaps ("Gap · 1 min 40 · call") sit
  * where they happened.
  */
 export function TranscriptTab({
@@ -114,12 +145,15 @@ export function TranscriptTab({
   audio,
   desk,
   onEditLine,
+  onNameSpeaker,
   focusLineId = null,
 }: {
   session: SessionView;
   audio: SessionAudio;
   desk: boolean;
   onEditLine: (line: SessionLine) => void;
+  /** The speaker's name over a line: name the voice, or give the line to another speaker. */
+  onNameSpeaker: (line: SessionLine) => void;
   focusLineId?: string | null;
 }) {
   const rows = useMemo(() => transcriptRows(session), [session]);
@@ -128,12 +162,19 @@ export function TranscriptTab({
     if (!focusLineId) return;
     document.getElementById(`line-${focusLineId}`)?.scrollIntoView({ block: 'center' });
   }, [focusLineId]);
+  const quiet = mostlyDoubted(session.lines);
   const pct = audio.duration > 0 ? Math.min(100, (audio.current / audio.duration) * 100) : 0;
   const listening = audio.playing || audio.current > 0;
 
   return (
     <div className="animate-fade">
       <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
+
+      {quiet && (
+        <p role="status" className="mt-3 text-[13.5px] leading-normal text-pink">
+          Most of this recording was hard to make out. Read it through, or try another transcriber in Settings.
+        </p>
+      )}
 
       {audio.available && (
         <div className="mt-4 flex items-center gap-3">
@@ -175,6 +216,7 @@ export function TranscriptTab({
               key={row.line.id}
               line={row.line}
               desk={desk}
+              quiet={quiet}
               focused={row.line.id === focusLineId}
               active={
                 listening &&
@@ -183,6 +225,7 @@ export function TranscriptTab({
                 (row.next === null || audio.current < row.next)
               }
               onTap={() => row.line.t !== null && audio.playFrom(row.line.t)}
+              onNameSpeaker={() => onNameSpeaker(row.line)}
               onEdit={() => {
                 audio.pause();
                 onEditLine(row.line);
@@ -197,7 +240,7 @@ export function TranscriptTab({
 
       {rows.length > 0 && (
         <p className="mt-4 text-[13px] leading-normal text-dim">
-          {desk ? 'Click a line to hear it. Edit fixes a word or the speaker.' : 'Tap a line to hear it. Hold it to fix a word or the speaker.'}
+          {desk ? 'Click a line to hear it. Click a name to say who is speaking. Edit fixes a word.' : 'Tap a line to hear it. Tap a name to say who is speaking. Hold a line to fix a word.'}
         </p>
       )}
     </div>

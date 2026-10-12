@@ -15,6 +15,7 @@ import {
   type ModelWithStatus,
 } from '@/lib/transcription-model-readiness';
 import { toast } from 'sonner';
+import { HOME_ACTIVATED_EVENT } from '@/lib/homeEvents';
 
 const TRANSCRIPTION_RUNTIME_START_ERROR_CODE = 'TRANSCRIPTION_RUNTIME_INITIALIZATION_FAILED';
 const TRANSCRIPTION_RUNTIME_USER_MESSAGE = 'Speech recognition could not initialize. Restart Skjald. If the problem continues, repair or reinstall the app.';
@@ -91,6 +92,10 @@ export function useRecordingStart(
   // Check if the currently configured transcription provider is ready to use
   const checkTranscriptionReady = useCallback(async (): Promise<boolean> => {
     try {
+      // The Danish model is local but not in the Whisper/Parakeet command tables: ready once its files are there.
+      if (transcriptionProvider === 'hviske') {
+        return (await invoke<{ installed: boolean }>('hviske_status')).installed;
+      }
       const commands = getProviderCommands(transcriptionProvider);
       if (commands) {
         await invoke(commands.initialize);
@@ -123,7 +128,9 @@ export function useRecordingStart(
   // Message shown when the provider isn't ready and nothing is downloading
   const notReadyDescription = isCloudTranscriptionProvider
     ? 'Please add an API key for your transcription provider before recording.'
-    : 'Please download a transcription model before recording.';
+    : transcriptionProvider === 'hviske'
+      ? 'The Danish model files are missing from this device. Pick Standard or Large in Settings > Models.'
+      : 'Please download a transcription model before recording.';
 
   // Handle manual recording start (from button click)
   const handleRecordingStart = useCallback(async () => {
@@ -216,6 +223,15 @@ export function useRecordingStart(
     }
   }, [resolveStart, rememberCalendarEvent, setMeetingTitle, setIsRecording, clearTranscripts, setIsMeetingActive, checkTranscriptionReady, checkIfModelDownloading, notReadyDescription, transcriptionProvider, selectedDevices, showModal, setStatus]);
 
+  // Home stays mounted under the screens pushed over it (IosPageTransition), so arriving back
+  // on it does not re-run mount effects; the shell announces it instead.
+  const [homeActivations, setHomeActivations] = useState(0);
+  useEffect(() => {
+    const onActivated = () => setHomeActivations((n) => n + 1);
+    window.addEventListener(HOME_ACTIVATED_EVENT, onActivated);
+    return () => window.removeEventListener(HOME_ACTIVATED_EVENT, onActivated);
+  }, []);
+
   // Check for autoStartRecording flag and start recording automatically
   useEffect(() => {
     const checkAutoStartRecording = async () => {
@@ -302,6 +318,7 @@ export function useRecordingStart(
 
     checkAutoStartRecording();
   }, [
+    homeActivations,
     isRecording,
     isAutoStarting,
     isRecordingConfigLoaded,

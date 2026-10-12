@@ -21,7 +21,6 @@ import {
   formatCycleDay,
   formatKr,
   formatWords,
-  hoursEstimate,
   nextCycleStart,
   CLOUD_NOT_AVAILABLE_NOTE,
   PAYWALL_LEGAL_LINKS,
@@ -109,7 +108,7 @@ describe('formatting', () => {
 
   test('kr uses the Danish decimal comma', () => {
     expect(formatKr(0.5)).toBe('0,50 kr');
-    expect(formatKr(39)).toBe('39 kr');
+    expect(formatKr(49)).toBe('49 kr');
     expect(formatKr(0)).toBe('0 kr');
     expect(formatKr(1.2)).toBe('1,20 kr');
   });
@@ -141,14 +140,6 @@ describe('costOfExtraWords', () => {
   test('is nothing under the limit', () => {
     expect(costOfExtraWords(100_000, false)).toBe(0);
     expect(costOfExtraWords(0, false)).toBe(0);
-  });
-});
-
-describe('hoursEstimate', () => {
-  test('100 000 words is about 11 hours', () => {
-    expect(hoursEstimate(CLOUD_WORDS_INCLUDED)).toBe(11);
-    expect(hoursEstimate(0)).toBe(0);
-    expect(hoursEstimate(50_000)).toBe(6);
   });
 });
 
@@ -189,19 +180,19 @@ describe('the limit row', () => {
 
 describe('plan copy', () => {
   test('the renewal line', () => {
-    expect(renewalLine('2026-08-01', true, '39 kr')).toBe('39 kr a month · renews 1 August');
+    expect(renewalLine('2026-08-01', true, '49 kr')).toBe('49 kr a month · renews 1 August');
   });
 
   test('the offer is one price, five points, and says what stays free', () => {
     expect(CLOUD_POINTS).toEqual([
-      'Process on the cloud instead of the device, on the same infrastructure as Maskin',
+      'Process on our cloud instead of the device',
       'Sync outcomes and transcripts between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
       'Cancel any time, nothing lost',
     ]);
     expect(cloudFreeNote('phone')).toBe(
-      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio never leaves.',
+      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.',
     );
     expect(CLOUD_CANCEL_NOTE).toBe('Cancel any time. You are back on Free with nothing lost.');
   });
@@ -212,15 +203,15 @@ describe('plan copy', () => {
       'Everything in Free',
       'Sync between iPhone, iPad and Mac',
       'A larger model for hard audio',
-      `100${NNBSP}000 words a month, about 11 hours`,
+      `100${NNBSP}000 words a month`,
     ]);
   });
 
   test('the paywall footnote names the device', () => {
     expect(paywallFootnote('iPad')).toBe(
-      'Cancel any time and you are back on Free with nothing lost. Audio never leaves this iPad.',
+      'Cancel any time and you are back on Free with nothing lost. Audio stays on this iPad unless you choose Cloud for a meeting.',
     );
-    expect(paywallFootnote('computer')).toContain('never leaves this computer.');
+    expect(paywallFootnote('computer')).toContain('stays on this computer unless you choose Cloud for a meeting.');
   });
 
   test('the eyebrow says where the paywall was opened from', () => {
@@ -236,16 +227,16 @@ describe("the price is the store's on the App Store and the prototype's elsewher
     expect(priceLabel('app-store', null)).toBeNull();
   });
 
-  test('the stand-in quotes 39 kr whatever an offer says', () => {
-    expect(priceLabel('local', null)).toBe('39 kr');
-    expect(priceLabel('local', { displayPrice: '$4.99' })).toBe('39 kr');
+  test('the stand-in quotes 49 kr whatever an offer says', () => {
+    expect(priceLabel('local', null)).toBe('49 kr');
+    expect(priceLabel('local', { displayPrice: '$4.99' })).toBe('49 kr');
   });
 
   test("the store's price reaches every line that quotes one", () => {
-    const price = '39,00 kr.';
-    expect(pricePerMonth(price)).toBe('39,00 kr. a month');
-    expect(renewalLine('2026-08-01', true, price)).toBe('39,00 kr. a month · renews 1 August');
-    expect(subscriptionDisclosure(price)[0]).toContain('39,00 kr. a month');
+    const price = '49,00 kr.';
+    expect(pricePerMonth(price)).toBe('49,00 kr. a month');
+    expect(renewalLine('2026-08-01', true, price)).toBe('49,00 kr. a month · renews 1 August');
+    expect(subscriptionDisclosure(price)[0]).toContain('49,00 kr. a month');
   });
 
   test('no price is never replaced by a made-up one', () => {
@@ -257,13 +248,13 @@ describe("the price is the store's on the App Store and the prototype's elsewher
 
 describe('a cancelled plan', () => {
   test('says when it ends, and no price', () => {
-    expect(renewalLine('2026-08-01', false, '39 kr')).toBe('Cancelled · ends 1 August');
-    expect(renewalLine(null, false, '39 kr')).toBe('Cancelled · does not renew');
+    expect(renewalLine('2026-08-01', false, '49 kr')).toBe('Cancelled · ends 1 August');
+    expect(renewalLine(null, false, '49 kr')).toBe('Cancelled · does not renew');
   });
 });
 
 describe("Apple's subscription disclosure", () => {
-  const text = subscriptionDisclosure('39 kr').join(' ');
+  const text = subscriptionDisclosure('49 kr').join(' ');
 
   test('says what it is, when the Apple ID is charged, how it renews and where to cancel', () => {
     expect(text).toContain('auto-renewing monthly subscription');
@@ -272,9 +263,9 @@ describe("Apple's subscription disclosure", () => {
     expect(text).toContain('Settings > Apple ID > Subscriptions');
   });
 
-  test('the paywall links the Terms of Use and the Privacy Policy, still placeholders', () => {
+  test('the paywall links the Terms of Use and the Privacy Policy on skjald.vaerksted.ai', () => {
     expect(PAYWALL_LEGAL_LINKS.map((l) => l.label)).toEqual(['Terms of Use', 'Privacy Policy']);
-    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url).toContain('.invalid/TODO');
+    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url.startsWith('https://skjald.vaerksted.ai/')).toBe(true);
   });
 });
 
@@ -320,24 +311,24 @@ test('the honest line about what does not exist yet', () => {
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
     expect(PLAN_CARD_POINTS).toEqual([
-      `100${NNBSP}000 cloud words a month, about 11 hours`,
+      `100${NNBSP}000 cloud words a month`,
       'A larger model for hard audio',
       'Sync between iPhone, iPad, Mac and Watch',
-      'Cloud processing on the same infrastructure as Maskin',
+      'Cloud processing instead of the device',
     ]);
     expect(PLAN_BILLING_NOTE).toBe(
       'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.',
     );
   });
 
-  test('the price is the store\'s, with 39 kr only as a fallback', () => {
-    expect(cardPrice('39,00 kr.')).toBe('39,00 kr.');
-    expect(cardPrice(null)).toBe('39 kr');
-    expect(subscribeLabel(null)).toBe('Subscribe · 39 kr a month');
+  test('the price is the store\'s, with 49 kr only as a fallback', () => {
+    expect(cardPrice('49,00 kr.')).toBe('49,00 kr.');
+    expect(cardPrice(null)).toBe('49 kr');
+    expect(subscribeLabel(null)).toBe('Subscribe · 49 kr a month');
   });
 
   test('active headline', () => {
-    expect(activeHeadline('2026-11-01', true, null)).toBe('Renews 1 November for 39 kr.');
+    expect(activeHeadline('2026-11-01', true, null)).toBe('Renews 1 November for 49 kr.');
     expect(activeHeadline('2026-11-01', false, null)).toBe('Ends 1 November.');
   });
 

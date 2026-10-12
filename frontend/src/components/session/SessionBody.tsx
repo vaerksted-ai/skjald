@@ -3,8 +3,10 @@
 import React from 'react';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
 import type { SessionView } from '@/services/sessionService';
+import { ReprocessDialog } from './ReprocessDialog';
 import { EditLineDialog } from './EditLineDialog';
 import { editTargetFor } from './lineCorrection';
+import { LineSpeakerDialog } from './LineSpeakerDialog';
 import { NotesTab } from './NotesTab';
 import { OutcomeTab } from './OutcomeTab';
 import { TranscriptTab } from './TranscriptTab';
@@ -23,6 +25,7 @@ export function SessionPane({ screen, session, desk }: { screen: Screen; session
           desk={desk}
           focusLineId={screen.focusLine}
           onEditLine={(line) => screen.setEditing(editTargetFor(line))}
+          onNameSpeaker={screen.setSpeakerLine}
         />
       );
     case 'notes':
@@ -55,6 +58,20 @@ export function SessionOverlays({ screen, session }: { screen: Screen; session: 
         destinations={screen.destinations.map((d) => ({ name: d.name, autoTag: d.auto_tag }))}
         onPick={screen.pickTag}
         onClose={() => screen.setTagOpen(false)}
+      />
+      <ReprocessDialog
+        open={screen.reprocessOpen}
+        initialLanguage={screen.reprocessLanguage}
+        engineFor={screen.reprocessEngineFor}
+        onCancel={() => screen.setReprocessOpen(false)}
+        onStart={screen.startReprocess}
+      />
+      <LineSpeakerDialog
+        session={session}
+        line={screen.speakerLine}
+        onHear={screen.audio.playFrom}
+        onClose={() => screen.setSpeakerLine(null)}
+        onChanged={screen.load}
       />
       <EditLineDialog
         meetingId={session.id}

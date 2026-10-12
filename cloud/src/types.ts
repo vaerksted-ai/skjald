@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+// Mirrors frontend/src-tauri/src/cloud_processing.rs. Change both together.
+
+export const JobRequest = z.object({
+  language: z.string().default("auto"),
+  vocabulary: z.array(z.string().max(80)).max(200).default([]),
+  markersMs: z.array(z.number().int().nonnegative()).max(1000).default([]),
+  source: z.enum(["iphone", "ipad", "mac", "watch"]),
+  // The meeting's summary language; absent lets the model follow the transcript.
+  summaryLanguage: z.string().max(40).optional(),
+  // Speaker diarization in the service (contract v3). false: skip it, every line's speaker stays null.
+  diarize: z.boolean().default(true),
+});
+export type JobRequest = z.infer<typeof JobRequest>;
+
+export const JobState = z.enum(["queued", "transcribing", "writing", "done", "failed", "cancelled"]);
+export type JobState = z.infer<typeof JobState>;
+
+export const ResultLine = z.object({
+  start: z.number(),
+  end: z.number(),
+  speaker: z.string().nullable(),
+  text: z.string(),
+});
+export type ResultLine = z.infer<typeof ResultLine>;
+
+// One entry per diarized speaker (contract v3). `embedding` is L2-normalised, from the same model the app
+// uses for voice prints (`embeddingModel`), so the device can match it; [] when the speaker spoke too little.
+export const SpeakerResult = z.object({
+  id: z.string(),
+  seconds: z.number(),
+  embedding: z.array(z.number()),
+  embeddingModel: z.string(),
+});
+export type SpeakerResult = z.infer<typeof SpeakerResult>;
+
+// The outcome as the local writer's SessionOutcome carries it: items with an optional moment.
+export const OutcomeItem = z.object({
+  t: z.number().nullable(),
+  text: z.string(),
+  owner: z.string().nullable(),
+});
+export const Outcome = z.object({
+  summary: z.string(),
+  decisions: z.array(OutcomeItem),
+  actions: z.array(OutcomeItem),
+});
+export type Outcome = z.infer<typeof Outcome>;
+
+// Which engine heard the audio (contract v3 addition, optional: absent means the general provider, as always). Present only for
+// a job that went through the Danish engine (hviske on our host, dormant behind HVISKE_CLOUD_ENABLED, see hviske.ts):
+// "hviske" every chunk, "provider" every chunk fell back to the general provider, "mixed" some of each.
+export const Transcription = z.object({
+  engine: z.enum(["hviske", "provider", "mixed"]),
+  model: z.string().nullable(),
+});
+export type Transcription = z.infer<typeof Transcription>;

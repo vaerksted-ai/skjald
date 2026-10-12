@@ -1,0 +1,138 @@
+# The Apple Watch companion (watch workstream). Included from project.yml (`include:`), so the
+# watch's targets live in one file and do not collide with other workstreams' edits to project.yml.
+#
+# Ported from the Tauri app's frontend/src-tauri/gen/apple/project.yml (LOCAL MODIFICATIONS 10 and 11):
+#
+# * SkjaldWatch: a single-target watchOS app (WKApplication). Records AAC in one-minute chunks,
+#   queues them, sends them with WatchConnectivity. It never transcribes.
+# * SkjaldWatchComplication: the WidgetKit complication, an extension of the watch app.
+# * The watch app is deliberately NOT an Xcode dependency of the phone target. A device build of
+#   the phone passes `-sdk iphoneos`, which forces every target onto the iOS SDK, and WatchKit does
+#   not exist there. Instead a script phase on SkjaldNative runs its own `xcodebuild -sdk watchos`
+#   and copies the result into the bundle's Watch/ folder. It is a no-op unless SKJALD_EMBED_WATCH
+#   is YES, which it now is: the watch app ships in the TestFlight builds for design partners.
+#   Recording with the wrist down is still unproven (docs/DEVICE_TESTING.md, the 30 to 60 minute
+#   test): it is tested through TestFlight, because a development-signed watch app needs Developer
+#   Mode on the watch, and that is not always possible. If it fails, set this back to NO.
+#
+# The signing team is not here (see project.yml). Info.plists and entitlements are generated from
+# the `info:` / `entitlements:` blocks below and are gitignored.
+
+targets:
+  SkjaldNative:
+    settings:
+      base:
+        SKJALD_EMBED_WATCH: "YES"
+    postBuildScripts:
+      - name: Build and embed the watch app
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          [ "${PLATFORM_NAME:?}" = iphoneos ] || exit 0
+          [ "${SKJALD_EMBED_WATCH:-NO}" = YES ] || { echo "watch app not embedded (SKJALD_EMBED_WATCH != YES)"; exit 0; }
+          WATCH_DIR="${TARGET_TEMP_DIR:?}/SkjaldWatch"
+          rm -rf "$WATCH_DIR"
+          mkdir -p "$WATCH_DIR"
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" = NO ]; then
+            SIGNING="CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO"
+          else
+            SIGNING="-allowProvisioningUpdates DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-}"
+          fi
+          env -i HOME="$HOME" PATH="$PATH" DEVELOPER_DIR="${DEVELOPER_DIR:-}" \
+            /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
+            -configuration "${CONFIGURATION:?}" \
+            CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
+            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261020}" MARKETING_VERSION="${MARKETING_VERSION:-0.5.1}" \
+            $SIGNING build
+          DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cp -R "$WATCH_DIR/products/SkjaldWatch.app" "$DEST/"
+          # The watch app's symbols, so an archive (and the crash reports App Store Connect symbolicates from it) has them:
+          # this build runs on the side, so Xcode does not collect them itself.
+          if [ -n "${DWARF_DSYM_FOLDER_PATH:-}" ]; then
+            find "$WATCH_DIR/products" -maxdepth 3 -name "*.dSYM" -type d -exec cp -R {} "$DWARF_DSYM_FOLDER_PATH/" \;
+          fi
+
+  SkjaldWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: Watch
+      - path: WatchShared
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.5.1
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        # The phone app's bundle id.
+        WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
+        WKRunsIndependentlyOfCompanionApp: false
+        # Keeps the recording's audio session running with the wrist down (the documented
+        # background mode for audio on watchOS). No HealthKit, no workout session.
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
+        # The complication opens skjaldwatch://record.
+        CFBundleURLTypes:
+          - CFBundleURLName: skjald.vaerksted.ai.watchkitapp
+            CFBundleURLSchemes: [skjaldwatch]
+    entitlements:
+      path: Watch/SkjaldWatch.entitlements
+      properties:
+        # Shared with the complication (next meeting). See WatchShared/SharedState.swift.
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
+    settings:
+      base:
+        PRODUCT_NAME: SkjaldWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "4"
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: "20261020"
+        SKIP_INSTALL: YES
+        SDKROOT: watchos
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: AVFoundation.framework
+      - sdk: WatchConnectivity.framework
+      - sdk: WidgetKit.framework
+      - sdk: AppIntents.framework
+        weak: true
+      - target: SkjaldWatchComplication
+        embed: true
+
+  SkjaldWatchComplication:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "9.4"
+    sources:
+      - path: WatchComplication
+      - path: WatchShared
+    info:
+      path: WatchComplication/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        CFBundleShortVersionString: 0.5.1
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: WatchComplication/SkjaldWatchComplication.entitlements
+      properties:
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.widget
+        CODE_SIGN_STYLE: Automatic
+        CURRENT_PROJECT_VERSION: "20261020"
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        SDKROOT: watchos
+        TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework

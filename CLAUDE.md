@@ -4,11 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Skjald** is a privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on local infrastructure. The supported application is the Tauri desktop app with a Rust core.
+**Skjald** is a privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings entirely on local infrastructure. The product ships as two apps over one Rust core: the Tauri desktop app (the Windows and Linux product, also built for macOS) and the native SwiftUI iPhone/iPad app (`skjald-ios/`, on `skjald-core` and `skjald-ffi`).
 
 1. **Frontend**: Tauri-based desktop application (Rust + Next.js + TypeScript)
 2. **Rust Backend**: Tauri commands, audio capture, transcription, storage, and summarization orchestration
-3. **Legacy Backend Archive**: the old Python/FastAPI, Docker, and standalone whisper-server backend under `backend/` is archived and unsupported
 
 ### Key Technology Stack
 - **Desktop App**: Tauri 2.x (Rust) + Next.js 14 + React 18
@@ -253,6 +252,36 @@ stops it at the next token.
 - On the Mac, the generator can be exercised against the xcframework's macOS slice with a
   small `swiftc` harness (CPU only - Metal on Intel Macs gives garbage output).
 
+**Native SwiftUI app: speech-to-text (`skjald-core/src/whisper`, `skjald-ffi/src/speech.rs`).** Whisper
+inference lives in the Tauri-free core behind the cargo feature `whisper` (GPU features `metal`, `coreml`, `cuda`,
+`vulkan`, `hipblas`, `openblas`, `openmp` forward to whisper-rs; the Tauri crate's same-named features forward to the
+core). Pure parts (text cleanup, confidence, Symphonia decode, rubato resample, energy speech segments) always compile;
+`engine` (model + inference), `service` (`WhisperService`: the live `Transcriber`, the `ImportEngine`) and `rest`
+("transcribe the rest", "transcribe again") need the feature. `speech_engine_enable` registers all three; the iOS static
+library is built with `whisper,metal,coreml` by `skjald-ios/scripts/build-core.sh` (`SKJALD_FFI_FEATURES=` for none), and
+`project.yml` names Accelerate, Metal, MetalKit and CoreML in `OTHER_LDFLAGS` because a staticlib records no autolink
+entries. Keep `-lskjald_ffi` before `-framework llama` if llama.framework is linked, so whisper binds its own ggml.
+Voice activity is the core's energy segmenter, NOT Silero (Silero needs ONNX Runtime, which the core does not carry; the
+Tauri app still uses Silero and Parakeet). Metal is only requested on Apple silicon and real iPhones (`gpu_usable`);
+the Simulator and Intel Macs run on the CPU. Test with `scripts/test-swift-speech.sh [model]` (makes a clip with `say`)
+and `cargo test -p skjald-core --features whisper,metal,coreml --test whisper_real -- --ignored --nocapture`.
+
+**Native SwiftUI app: hviske (Danish speech-to-text; `skjald-core/src/engines/hviske`, `skjald-ffi/src/engines.rs`).** The
+engine of the Tauri app's `hviske_engine`, ported into the core behind the cargo feature `hviske` (ONNX Runtime and
+`realfft`; on by default in `skjald-ffi`, like Parakeet). `HviskeEngine` is a `Transcriber` and an `ImportEngine`; the
+file layout (`status`, `missing_files`) is always built. **The weights are CC BY-NC 4.0 and gated: there is no download and
+nothing is bundled.** Settings > Language shows a Danish switch only when the model folder is already on the device
+(`engines_hviske_status`), so a release build never offers it. `engines_choose(provider, model)` applies and then saves a
+choice of `localWhisper`, `parakeet` or `hviske` (a model that fails to load saves nothing and the old engine keeps
+running), drops the other ONNX model from memory, and `engines_leave_hviske` goes back to the engine chosen before it
+(remembered in `app_settings`, else Parakeet's default). `engines_apply_saved_choice` (called at launch) loads a saved
+hviske. **`speech_engine_enable` (Whisper) no longer takes over live and import transcription while Parakeet or hviske is loaded** (`register_loaded_onnx_engine`: it puts the loaded engine on that core's recording engine, which is per core, and still registers Whisper's "transcribe the rest"): the app calls it at launch, at every recording start and before "transcribe the rest", and it used to hand the take back to Whisper each time. `engines_choose("localWhisper", ...)` is what switches back. **Memory:** hviske takes well over 1 GB resident on a phone (an iPhone 13 was killed for passing 2 GB, jetsam reason `per-process-limit`, when the 1 GB outcome model loaded next to it), so `speech_engine_release` (which the app calls before every write-up and Ask) also frees hviske's model; the engine stays registered and reloads on the next transcription (a few seconds). The hviske sessions use no ONNX Runtime memory arena and no memory pattern (`with_arena_allocator(false)`, `with_memory_pattern(false)`), because the arena keeps what it grew to for the life of the process and dropping the model would not give the memory back. A write-up that fails with "Unable to create the llama context" says how much memory the app is using (`ProcessMemory`). Parakeet has no unload yet. With hviske loaded the recording screen starts the meeting as Dansk and offers no other language. The processing record names it "hviske (Danish)" and counts it as on-device. The model has no per-token scores, so lines carry
+no confidence. The Tauri crate's `hviske_engine` now uses the core's model (`HviskeModel`, `missing_files`, `model_dir`) and keeps only the desktop's shared engine (load lock, idle unload), trace file and status command; the desktop loads it with ONNX Runtime's defaults, the phone with `load_low_memory`. **Not ported**:
+re-transcribe and "transcribe the rest" use the Whisper registration. **Verified**: unit tests, the FFI harness without weights
+(`scripts/test-swift-hviske.sh`), the Swift app typechecks. **Not verified**: a transcription - no weights were available
+here. Run it with `scripts/test-swift-hviske.sh <model folder> <audio file>` or `SKJALD_HVISKE_MODEL_DIR=... SKJALD_HVISKE_WAV=...
+cargo test -p skjald-core --features hviske -- --ignored --nocapture`.
+
 **iPhone app shell (top navigation instead of the sidebar).** On iPhone the desktop
 sidebar is replaced by the design's top bar; **iPad and desktop keep the sidebar
 unchanged**. The switch is one boolean, `useIsIOSPhone()` in
@@ -284,6 +313,12 @@ Components live in `frontend/src/components/ios/`.
   is an inline field (`HomeSearchField`) that replaces the title; results (`IosSearchResults`) match
   words, not meaning. Import goes to `/import`; **Record lives only in the floating pill**
   (`IosRecordBar`). Every other route keeps `IosTopNav`, except Settings (own shell).
+- Home's "Speech model downloading" card follows **every** transcription engine's download
+  events through `lib/speechModelDownload.ts` (`SPEECH_MODEL_DOWNLOAD_EVENTS`; tested by
+  `node tests/lib/speechModelDownload.test.mjs`, which also checks the names against the Rust
+  emitters). A new engine adds one entry there. Whisper signals a cancel with
+  `model-download-cancelled`, not a `status: "cancelled"` progress event like Parakeet, because
+  the existing Whisper progress listeners would read that as "downloading, 0%".
 - **Design tokens are v5, "Night edition"** (see "Skjald v5 design" below): CSS variables in
   `globals.css`, exposed by name in `tailwind.config.js`. The three fonts (Schibsted Grotesk,
   Source Serif 4, JetBrains Mono) are self-hosted in `public/fonts` (`app/fonts.css`); nothing is
@@ -295,6 +330,17 @@ Components live in `frontend/src/components/ios/`.
 session, recording or settings as the detail pane. `SidebarProvider` is the source of meetings
 and of `handleRecordingToggle`.
 
+- **Home stays mounted on iPhone.** `IosPageTransition` keeps Home's layer under whatever is pushed
+  over it (parallax and dim while covered, hidden once settled, follows the finger in an edge swipe),
+  so Back does not rebuild the recording page and the swipe has something to reveal. The catch: mount
+  effects of `app/page.tsx` no longer re-run on return. The one that mattered, `autoStartRecording` in
+  `useRecordingStart`, re-checks on `HOME_ACTIVATED_EVENT` (`lib/homeEvents.ts`), which the transition
+  fires when Home becomes current again. Anything else that must happen "on arriving at Home" listens
+  for that event instead of relying on mount.
+- **hviske (Danish ASR) is dev-only until licensed.** The weights are CC BY-NC 4.0 and the repo is
+  gated on Hugging Face; the app has no download for them and Models shows the Danish tier only when
+  the files are already on disk (`hviske_status`). Do not add a download, bundle them, or surface the
+  option in a shipped build without syv.ai's permission.
 - **The phone's sheets are reused as centred dialogs.** `components/ios/presentation.tsx`
   provides `'sheet' | 'dialog'`; `DeskShell` sets `'dialog'`, and `IosSheet` / `ShareSheet` /
   `RecordingDialog` then draw the prototype's centred card instead of a bottom sheet. Tag
@@ -451,7 +497,7 @@ extending it:
   exactly two speakers (the recording person's `speaker-me` and one unnamed voice) and exactly one other attendee does
   Outcome ask "Is this {Name}?" (Yes / No, never auto-applied, "No" is remembered on the device). Erasure scrubs the
   list (`privacy/erasure.rs`; a scrubbed entry is not offered). Older meetings, with no stored list, still fall back to
-  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field.
+  the connected calendar's first names. The correct-a-line dialog only picks among existing speakers and has no naming field; naming happens in "Who is this?" (`SpeakerDialog.tsx`), opened from the Outcome chips or, with Hear it and chips for the speakers already in the meeting, from the speaker name over a transcript line (`LineSpeakerDialog.tsx`, `planAssign`).
   **Cold launch:** the notification plugin drops an action with no JS listener yet and never sent `extra`, so
   the vendored plugin (`vendor/tauri-plugin-notification-2.3.3`, local patch) now sends `extra` and also stores the last
   Record tap in `UserDefaults` (`skjald.reminders.pendingAction`), which the webview collects on mount through
@@ -462,17 +508,85 @@ extending it:
   pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
   done (the UI is px-based).
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
-  (accounts, metering, sync, cloud model) and `backend/` must not be revived. The UI depends on
+  (accounts, metering, sync, cloud model) in the app itself; the service is `cloud/`. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
-- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `pages/ProcessOnPage.tsx`,
-  a Settings row under Skjald Cloud, behind the same flag). Device is the default and the only
-  mode that runs. The module holds the preference and the client contract (`CloudProcessor`:
-  submit, status, result, delete; the proposed Maskin API is in its header, **not agreed with
-  that team**). `BACKEND_AVAILABLE` is false until a real client exists, and while it is false
-  Cloud cannot be saved and a stored Cloud resolves to Device, so the processing record's
-  `processOn` (what happens, not what was chosen) and the footer promise never claim Cloud
-  when the audio stays here. Choosing Cloud without the plan opens the paywall. Nothing is
-  uploaded by this code: `UnavailableProcessor` refuses everything.
+- **Where the cloud client lives now (native-app merge).** The Tauri-free client is `skjald-core/src/cloud/`
+  (`processing` contract and Process-on resolution, `client` HTTP + `UploadTransport`, `account`, `outcomes`,
+  `run` connection / `store_outcome`, `speakers`, `store` line storage, `upload` answer reading, `jobs` the whole
+  job runner: start / resume / cancel / poll, the `cloud_jobs` table as `jobs::pending`, with their tests);
+  `src-tauri/src/cloud_*.rs` and `record_flow/cloud_process.rs` are thin wrappers (commands, `AppHandle` to `JobEnv`).
+  The cloud migration is `skjald-core/migrations/20261002100000_add_cloud_jobs.sql`. What only a host can do is injected
+  through `cloud::seams`: the upload transport (iOS: the background URLSession), the push token, the pending-job poll
+  and adoption of an upload after a relaunch (`BackgroundUploads`), the app version for `X-Skjald-Client` (426 rule),
+  the language preference. Tauri registers them in `lib.rs` setup (`cloud_upload_ios::seam::register_seams`, iOS only,
+  **unverified: not built for iOS here**); the SwiftUI app through `skjald-ffi/src/cloud.rs` (`CloudUploader`,
+  `CloudPushTokenProvider`, `cloud_set_client_version`, `cloud_set_uploader`). Sign in with Apple and the StoreKit
+  signed transaction are plain arguments (`cloud_sign_in_apple`, `cloud_register_entitlement`). The core's own flows
+  route to the cloud when it is chosen and connected: `outcome::write_outcome`, `importing`, `recording::session`
+  (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. **Not ported to the core:**
+  cloud "transcribe again" (retranscribe) and the "stop in the background" deferral of recording.
+- **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`, `cloud_account.rs`,
+  `cloud_run.rs`, `cloud_outcomes.rs`, `record_flow/cloud_process.rs`, `audio/cloud_speakers.rs`,
+  `cloud_upload_ios.rs`, `cloud_apple_ios.rs`, `cloud_push_ios.rs`; UI in `services/cloudService.ts`,
+  `lib/cloudState.ts`, `settings/pages/{CloudPage,CloudSignInRows,CloudUsageRows,CloudDevPanel,ProcessOnPage}.tsx`,
+  behind `ENABLE_SKJALD_CLOUD`). Device is the default. The service is `cloud/` (below). Cloud takes effect only
+  when chosen **and** a service address and a session exist; `effective()` resolves it to Device otherwise, so the
+  processing record and the privacy sentences (`settings/privacy.ts`, pinned by tests) never claim Cloud when audio
+  stays here.
+  - **Accounts** (contract v3, `cloud/docs/contract-v3.md`): people sign in with Apple (iPhone/iPad, a paid team's
+    capability) or an emailed 6-digit code (everywhere); a subscription and a trial belong to the account and work on
+    every device. The session token is in settings (`cloud_session_token`, kind `session`; a pasted beta key is kind
+    `static`, never cleared, 403 on `/v1/me` reads as "beta"). A 401 clears the session (`SignInRequired`); 426 is
+    `UpgradeRequired`; 402 is `NoPlan`/`QuotaExceeded` and the messages speak of **words**. `api_cloud_status` never errors
+    (offline = cached + `stale`). Every request sends `X-Skjald-Client: ios|macos/<version>` (`client_header()`).
+    Commands: `api_cloud_status`, `api_cloud_sign_in_apple`, `api_cloud_email_start|verify`, `api_cloud_sign_out`,
+    `api_cloud_delete_account`, `api_cloud_register_entitlement`, `api_cloud_cancel_job`, `api_cloud_resume_pending`,
+    and for testers `api_set_cloud_service_url`, `api_set_cloud_connection`, `api_cloud_dev_sign_in`.
+  - **Record flow**: in cloud mode recording is **record only** (no model, no live transcript; `recording-started` and
+    `-stopped` carry `cloud: true`). `api_save_transcript` (with the take's `summaryLanguage`) starts
+    `cloud_process::start_job`: upload (a native background `URLSession` on iPhone), the job id is stored in `cloud_jobs`
+    at once, the result is stored idempotently (lines, speakers, the outcome as the markdown the local writer produces,
+    tagged `"source":"cloud"`) and the service copy is deleted only after that. `resume_pending` runs at launch, on
+    foreground and on a silent push (`cloud-push-received`), so a locked phone is fine. A failure keeps the audio and
+    stores a reason; retry re-sends the whole file. "Write it up again" is `POST /v1/outcomes`. Cancel:
+    `api_cloud_cancel_job`. **Speakers**: the service returns speaker turns and one embedding per speaker; the device
+    matches them with its own voice prints (`audio/cloud_speakers.rs`, same threshold as the local pipeline, honours
+    "Remember voices") and skips on-device diarization for cloud meetings. Voice prints never leave the device.
+  - **iPhone native layer** (`tauri-plugin-recording-session`: `CloudUploader`, `CloudAppleSignIn`, `CloudPush`,
+    `CloudBackgroundPoll`; StoreKit passes `appAccountToken` and returns the JWS). Sign in with Apple and push need the
+    paid developer program: the **12th LOCAL MODIFICATION** picks the entitlements at `xcodegen generate` (default: the
+    empty file, so a free Personal Team still signs; `SKJALD_PAID_TEAM=1` adds `applesignin` and `aps-environment`).
+    Without them Sign in with Apple says "not available in this build" and push is skipped; email sign-in works. The
+    background poll keeps the session token in the Keychain and posts one local "Your meeting is ready".
+  - **Internal testing**: `docs/CLOUD_INTERNAL_TESTING.md`, `frontend/dev-cloud.sh`, the developer panel
+    (`NEXT_PUBLIC_SKJALD_CLOUD_DEV=1`); `SKJALD_CLOUD_URL` is compile-time and does not reach the Xcode build, so on
+    iPhone type the address into the panel.
+  - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
+    account is deleted (Apple requires it); `JobGone` is detected from error text; marketing copy still says Cloud
+    "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
+- **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
+  - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
+    results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).
+    Models by language: `TRANSCRIBE_ROUTES` (`routes.ts`); hviske is **not** used (CC BY-NC, gated).
+  - **Accounts and billing**: `auth.ts`, `accounts.ts`, `mailer.ts` (Resend), `appleSignIn.ts`; usage is counted in
+    **words** (`usage.ts`, `tiers.ts`: placeholders trial 10k once, starter 100k, plus 300k, pro 1M per month, mapped from
+    products by `APPLE_PRODUCT_TIERS`), reserved at submit and trued up at `done`; subscriptions are the service's
+    (`subscriptions.ts`, `POST /v1/apple/notifications` V2, `PUT /v1/entitlements/apple`). **Real Apple verification has
+    never run against Apple-signed data.** Static `API_KEYS` bypass all of it.
+  - **Runtime**: `WORKER_CONCURRENCY` jobs per instance; a job belongs to the instance that holds its audio
+    (`INSTANCE_ID` must be stable per replica); cancel; `X-Skjald-Api: 3` and `MIN_CLIENT_VERSIONS` (426).
+    Diarization (`diarize*.ts`) runs sherpa-onnx in a child process with the app's own models (about 0.5 CPU-seconds per
+    audio second, ~1 GB per 10 min: the real capacity limit); push (`push.ts`, `apns.ts`) is content-free.
+    **Developer sign-in** (`DEV_LOGIN=1`) is open only on `NODE_ENV=development`; elsewhere it needs `DEV_LOGIN_EMAILS`.
+  - Migrations are append-only, per area (`src/migrations/*`: accounts 100s, billing 200s, runtime 300s, push 350s,
+    diarize 400s). Tests: `cd cloud && pnpm test` (embedded Postgres, no Docker; files run one after another; the
+    worker's diarizer is off in tests via `vitest.config.ts`). Deploy: `cloud/Dockerfile`, `docker-compose.prod.yml`
+    (Coolify), runbook `cloud/docs/DEPLOY.md` (incl. "First test with named testers"), observability in
+    `cloud/deploy/observability/`, CI `.github/workflows/cloud-*.yml`. Eval harness: `cloud/scripts/eval/`.
+  - **Verified**: unit/e2e suites; real OpenRouter on synthetic speech ($0.08-0.13 per audio hour); the client against a
+    local service; Swift typechecks; a signed iPhone build is being tried. **Not verified**: a real meeting, the Docker
+    image and any Linux run (incl. sherpa-onnx), a Coolify deploy and the workflows, real Apple verification and push,
+    anything on a device, the new UI visually. Legal sign-off on `docs/CLOUD_PRIVACY.md` and the policy is pending.
 - **Privacy tools** (`src-tauri/src/privacy/`): the erasure request scrubs stored text, not an
   overlay, and honours legal holds; the receipt never stores the searched name. The app does
   **not** encrypt its own data (plain SQLite), so the processing record only says "encrypted at
@@ -488,8 +602,11 @@ extending it:
   has a **Remember voices** switch (`voice_privacy.rs`, `remember_voices`, default on, in
   `app_preferences.json`) that gates enrolment and matching, and **Forget all voice prints**
   (`forget_voice_prints`: all samples and averaged prints, names and lines stay). "Remove a person" and
-  "Delete everything" already delete prints. Online-meeting diarization stores a sample for every
-  system-channel cluster, named or not, when the switch is on.
+  "Delete everything" already delete prints. Voice data stays with voices someone named:
+  a new, unnamed voice gets a stored sample but **no averaged voice print**, so it is never matched in
+  later meetings; naming it activates that sample (`voiceprint::activate_stored_sample`; the audio is
+  already deleted by then); unnamed voices' samples are purged after 30 days or once their meeting is
+  gone, and any legacy print on a "Speaker N" voice is cleared (`SpeakerEmbeddingsRepository::purge_unnamed`).
 
 **In-App Purchase (Skjald Cloud).** Apple requires In-App Purchase for a digital subscription
 sold inside the iOS app, so the Skjald Cloud plan is bought through StoreKit 2. This is
@@ -508,7 +625,7 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
   placeholders in `components/settings/plan.ts`.
 - **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
-  configuration (LOCAL MODIFICATION 9) supplies a 39 DKK monthly product, and Xcode's Debug >
+  configuration (LOCAL MODIFICATION 9) supplies a 49 DKK monthly product, and Xcode's Debug >
   StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
   use a Sandbox Apple Account (App Store Connect > Users and Access > Sandbox).
 - **Personal Team**: the local `.storekit` route needs no App Store Connect. What we do not
@@ -536,8 +653,12 @@ in `audio/import.rs`), so a repeat finds its session and only redoes the idempot
 launch. Home shows a WATCH tag. **Verified:** iOS
 `cargo build`, the plugin's Swift and the watch app typecheck against the iOS / watchOS SDKs,
 Rust unit tests. **Not verified, needs a paired watch:** signing on a free Personal Team, WatchConnectivity end to end, and
-background recording (nothing keeps the watch app alive with the wrist down yet; the usual
-route is a workout or extended runtime session, which is a decision, not done). The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
+background recording with the wrist down: the watch app declares `UIBackgroundModes: audio` and no
+HealthKit (the earlier HKWorkoutSession keep-alive was removed: HealthKit is for health and fitness,
+and App Review may reject it otherwise). If watchOS cannot hand the microphone back in the
+background after an interruption, the recording waits (`InterruptionPolicy`: a "Recording paused"
+notification, Resume on return, saved as it is after 10 minutes). Whether `audio` really keeps a long
+recording alive is **unproven until the 30 to 60 minute wrist-down test** in `docs/DEVICE_TESTING.md`. The watch app is **not an Xcode target dependency**: `tauri ios build` passes `-sdk iphoneos`,
 which forces every target onto the iOS SDK, and WatchKit does not exist there. Instead a
 "Build and embed the watch app" script phase on `skjald_iOS` runs its own `xcodebuild -sdk
 watchos` (clean environment, unsigned when the outer build is) and copies the result into the
@@ -548,7 +669,7 @@ at generate time (the tauri CLI only writes it into the app target), else signin
 "requires a development team".
 
 **The watch app is not in the first App Store build**: `SKJALD_EMBED_WATCH: "NO"` in `project.yml`
-makes the "Build and embed the watch app" phase a no-op (HealthKit review risk). Set it to `YES` and
+makes the "Build and embed the watch app" phase a no-op (until the wrist-down test passes). Set it to `YES` and
 re-run `xcodegen generate` to embed it.
 
 **Watch v5.1 (on top of the spike).** *Watch app* (`SkjaldWatch/`): the four queue screens and
@@ -574,11 +695,11 @@ method is added at runtime and is **not verified on a device**). Rust commands: 
 `watch-consent-requested|cancelled`, `watch-open-session`. Pure Swift rules run with
 `frontend/scripts/test-watch-logic.sh`.
 
-**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Mark, Stop;
-compact pill = three bars + timer). Mark is `MarkRecordingIntent`; Mark, Start and the Shortcuts
+**System integration (iOS app).** The Live Activity is v5 (pink RECORDING, bars, Stop; there is no Mark any more;
+compact pill = three bars + timer). Start, Stop and the Shortcuts
 all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the kind in
 `UserDefaults` so a cold launch is not lost; the recording-session plugin turns it into
-`recording-session-event` kinds `mark_requested`, `start_requested`, `stop_requested`,
+`recording-session-event` kinds `start_requested`, `stop_requested`,
 `send_last_requested`, and the core keeps the start/send ones for a minute
 (`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
 App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
@@ -754,13 +875,16 @@ not to be needed at all** - `devicectl` handles install and launch (see above). 
 only required by `tauri ios dev`, which is worth avoiding here anyway since it serves the
 frontend from a dev server over the network instead of embedding it.
 
-### Legacy Backend Archive
+### One ONNX Runtime on macOS and Linux (desktop)
 
-**Location**: `/backend`
-
-The Python/FastAPI backend, Docker setup, and standalone whisper-server scripts are archived for historical reference and migration context only. Do not use them for current development, new installs, production deployments, or issue triage for the supported app.
-
-The archived FastAPI service had unauthenticated, development-oriented CORS behavior. Treat that behavior as obsolete legacy context, not as a supported production API.
+`ort` (Parakeet, Silero VAD) and `sherpa-onnx` (speaker diarization) each bring an ONNX Runtime, and a
+binary links only one. Left alone, ort's 1.22 wins and sherpa's first call aborts the app with
+`The requested API version [27] is not available, only API versions [1, 22]` when speaker separation starts.
+`frontend/scripts/stage-desktop-onnx.sh` points ort at the runtime inside sherpa's prebuilt archive
+(`ORT_LIB_LOCATION`, plus `SHERPA_ONNX_LIB_DIR`), so one newer runtime serves both. `pnpm tauri:dev` /
+`tauri:build`, the `clean_*`/`package-app` scripts and the CI workflows run it. **Direct `cargo build -p skjald`
+or `tauri dev` needs it too**: `eval "$(./frontend/scripts/stage-desktop-onnx.sh | tail -2)"` first. Windows is
+unaffected (ort loads `onnxruntime.dll` at run time there). Check with `scripts/test-engines-real.sh`.
 
 ### Service Endpoints
 - **Frontend Dev**: http://localhost:3118
@@ -996,9 +1120,7 @@ RUST_LOG=app_lib::audio=debug ./clean_run.sh
 
 ### Tauri Backend Development
 
-Current app behavior should be implemented in the Rust/Tauri core, not in the archived Python backend. Add new frontend-facing behavior through Tauri commands/events and existing Rust services under `frontend/src-tauri/src`.
-
-Do not add new endpoints to `backend/app/main.py`; that FastAPI code is legacy archive material only.
+Current app behavior should be implemented in the Rust/Tauri core, Add new frontend-facing behavior through Tauri commands/events and existing Rust services under `frontend/src-tauri/src`.
 
 ## Testing and Debugging
 
@@ -1077,9 +1199,7 @@ $env:RUST_LOG="debug"; ./clean_run_windows.bat
 
 3. **Whisper Model Loading**: Models are loaded once and cached. Changing models requires app restart or manual unload/reload.
 
-4. **No Separate Backend Dependency**: Meeting persistence, transcription, and LLM features are handled by the Tauri app. Do not reintroduce the archived FastAPI backend as a supported requirement.
-
-5. **Legacy FastAPI Security Context**: The archived FastAPI/CORS behavior is unsupported legacy code and must not be treated as a supported production API.
+4. **No Separate Backend Dependency**: Meeting persistence, transcription, and LLM features are handled by the app itself (the optional Skjald Cloud service is `cloud/`).
 
 6. **File Paths**: Use Tauri's path APIs (`downloadDir`, etc.) for cross-platform compatibility. Never hardcode paths.
 

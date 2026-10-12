@@ -1,55 +1,30 @@
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_store::StoreExt;
 use log::{info, warn, error};
 use anyhow::Result;
 
 use crate::state::AppState;
-use crate::database::repositories::setting::SettingsRepository;
 
+// The status record moved to skjald-core (onboarding) so the native app reads the same file.
+pub use skjald_core::onboarding::{ModelStatus, OnboardingStatus};
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct OnboardingStatus {
-    pub version: String,
-    pub completed: bool,
-    pub current_step: u8,
-    pub model_status: ModelStatus,
-    pub last_updated: String,
-}
+/// The core's `Host` over a Tauri `AppHandle`: lets core code that must push an event or find the
+/// data directory run inside the desktop app.
+pub struct AppHandleHost<R: Runtime>(pub AppHandle<R>);
 
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub struct ModelStatus {
-    // Download status of the selected transcription engine (Parakeet or Whisper); the field
-    // name predates per-engine selection and is kept for on-disk backward-compatibility. See
-    // `selected_transcript_provider` for which engine this status refers to.
-    pub parakeet: String,  // "downloaded" | "not_downloaded" | "downloading"
-    pub summary: String,   // Generic field for summary model (Qwen 3.5 or legacy Gemma variants)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selected_summary_model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selected_transcript_provider: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub selected_transcript_model: Option<String>,
-}
-
-impl Default for OnboardingStatus {
-    fn default() -> Self {
-        Self {
-            version: "1.0".to_string(),
-            completed: false,
-            current_step: 1,
-            model_status: ModelStatus {
-                parakeet: "not_downloaded".to_string(),
-                summary: "not_downloaded".to_string(),  // Changed from gemma
-                selected_summary_model: None,
-                selected_transcript_provider: None,
-                selected_transcript_model: None,
-            },
-            last_updated: chrono::Utc::now().to_rfc3339(),
+impl<R: Runtime> skjald_core::host::Host for AppHandleHost<R> {
+    fn emit(&self, event: &str, payload: serde_json::Value) {
+        use tauri::Emitter;
+        if let Err(e) = self.0.emit(event, payload) {
+            warn!("Failed to emit {}: {}", event, e);
         }
     }
-}
 
+    fn app_data_dir(&self) -> std::path::PathBuf {
+        use tauri::Manager;
+        self.0.path().app_data_dir().unwrap_or_default()
+    }
+}
 
 /// Load onboarding status from store
 pub async fn load_onboarding_status<R: Runtime>(
@@ -186,55 +161,34 @@ pub async fn complete_onboarding<R: Runtime>(
 ) -> Result<(), String> {
     info!("Completing onboarding with builtin-ai model: {:?}", model);
 
-    // Step 1: Save model configuration to SQLite database FIRST
+    // Step 1: Save model configuration to SQLite database FIRST. Onboarding always uses
+    // builtin-ai (local LLM) - unless the user skipped this step, in which case no summary model
+    // is configured until they set one up in Settings. The transcription engine falls back to the
+    // system recommendation if the frontend didn't pass an explicit choice.
     let pool = state.db_manager.pool();
-
-    // Onboarding always uses builtin-ai (local LLM) - unless the user skipped this step,
-    // in which case no summary model is configured until they set one up in Settings.
-    if let Some(model) = &model {
-        if let Err(e) = SettingsRepository::save_model_config(
-            pool,
-            "builtin-ai",
-            model,
-            "large-v3",
-            None,
-        ).await {
-            error!("Failed to save builtin-ai model config: {}", e);
-            return Err(format!("Failed to save builtin-ai model config: {}", e));
-        }
-        info!("Saved builtin-ai model config: model={}", model);
-    }
-
-    // Save transcription engine config. Falls back to the system recommendation if the
-    // frontend didn't pass an explicit choice (e.g. onboarding was completed before the
-    // transcription-engine step ran).
-    let (recommended_provider, recommended_model) =
-        crate::config::recommend_transcript_engine_for_current_system();
-    let transcript_provider = transcript_provider.unwrap_or_else(|| recommended_provider.to_string());
-    let transcript_model = transcript_model.unwrap_or_else(|| recommended_model.to_string());
-
-    if let Err(e) = SettingsRepository::save_transcript_config(
+    let fallback = crate::config::recommend_transcript_engine_for_current_system();
+    let choices = skjald_core::onboarding::save_model_choices(
         pool,
-        &transcript_provider,
-        &transcript_model,
-    ).await {
-        error!("Failed to save transcription model config: {}", e);
-        return Err(format!("Failed to save transcription model config: {}", e));
-    }
-    info!("Saved transcription model config: provider={}, model={}", transcript_provider, transcript_model);
+        model.as_deref(),
+        transcript_provider.as_deref(),
+        transcript_model.as_deref(),
+        fallback,
+    )
+    .await
+    .map_err(|e| {
+        error!("Failed to save model configuration: {}", e);
+        format!("Failed to save model configuration: {}", e)
+    })?;
+    info!(
+        "Saved model configuration: summary={:?}, transcript={}/{}",
+        choices.summary_model, choices.transcript_provider, choices.transcript_model
+    );
 
     // Step 2: Only NOW mark onboarding as complete (after DB operations succeed)
     let mut status = load_onboarding_status(&app)
         .await
         .map_err(|e| format!("Failed to load onboarding status: {}", e))?;
-
-    status.completed = true;
-    status.current_step = 6; // Max step (6 on macOS with permissions, 5 on other platforms)
-    status.model_status.parakeet = "downloaded".to_string();
-    status.model_status.summary = if model.is_some() { "downloaded".to_string() } else { "skipped".to_string() };
-    status.model_status.selected_summary_model = model.clone();
-    status.model_status.selected_transcript_provider = Some(transcript_provider.clone());
-    status.model_status.selected_transcript_model = Some(transcript_model.clone());
+    skjald_core::onboarding::apply_completion(&mut status, &choices);
 
     save_onboarding_status(&app, &status)
         .await
@@ -242,28 +196,4 @@ pub async fn complete_onboarding<R: Runtime>(
 
     info!("Onboarding completed successfully with model: {:?}", model);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn onboarding_status_deserializes_without_selected_summary_model() {
-        let status: OnboardingStatus = serde_json::from_str(
-            r#"{
-                "version": "1.0",
-                "completed": true,
-                "current_step": 4,
-                "model_status": {
-                    "parakeet": "downloaded",
-                    "summary": "downloaded"
-                },
-                "last_updated": "2026-05-30T00:00:00Z"
-            }"#,
-        )
-        .expect("old onboarding status should remain compatible");
-
-        assert_eq!(status.model_status.selected_summary_model, None);
-    }
 }

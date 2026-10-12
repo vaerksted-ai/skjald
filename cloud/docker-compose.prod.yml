@@ -1,0 +1,193 @@
+# Skjald Cloud on a Coolify host, in the style of Maskin's docker-compose.prod.yml.
+#
+#   Coolify: new resource -> Docker Compose, repo vaerksted-ai/skjald, base directory `cloud`,
+#            compose file `docker-compose.prod.yml`. Set the variables below in Coolify's
+#            Environment tab (the ones marked REQUIRED make the deploy fail with a clear message
+#            when they are missing). Domain for `skjald-api`: https://<your domain>:8787 (the port is the
+#            container's, not a host port: Coolify's proxy reaches it over the internal network).
+#   By hand: `cp .env.example .env.prod`, fill it, then
+#            `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build`.
+#            (There is no proxy then: put a TLS terminator in front, or add a `ports:` entry.)
+#
+# Service names are `skjald-api` / `skjald-db` (not `api` / `db`) on purpose: the log pipeline labels
+# every stream with its compose service name, and a generic name collides with other stacks on the host.
+#
+# No secret lives in this file. Everything comes from the environment. See docs/DEPLOY.md.
+
+services:
+  skjald-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    # Resource cap, part of the 1 vCPU / 4 GB budget for the whole stack on the shared Coolify host (DEPLOY.md "Resource budget").
+    # Coolify's own limit fields do not apply to Docker Compose apps, so the cap lives here. memswap_limit equal to the
+    # memory limit means no swap: a runaway is killed instead of thrashing the host.
+    deploy:
+      resources:
+        limits:
+          cpus: ${DB_CPUS:-0.25}
+          memory: ${DB_MEMORY:-512M}
+    memswap_limit: ${DB_MEMORY:-512M}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skjald}
+      # REQUIRED. Use hex (`openssl rand -hex 24`): it is placed inside DATABASE_URL, so characters
+      # such as @ : / # would break the URL.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-skjald}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skjald} -d ${POSTGRES_DB:-skjald}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # No `ports:`. Postgres is reachable only from `skjald-api`, over the compose network.
+    stop_grace_period: 30s
+    # Same as skjald-api below: journald, so the host's own limit bounds this log too. On json-file it would grow without limit.
+    logging:
+      driver: journald
+
+  skjald-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # Resource cap: the rest of the 1 vCPU / 4 GB budget (see skjald-db above and DEPLOY.md "Resource budget").
+    # The memory limit covers the API, ffmpeg and the diarization child process together; see DIARIZE_MAX_SECONDS below.
+    deploy:
+      resources:
+        limits:
+          cpus: ${API_CPUS:-0.75}
+          memory: ${API_MEMORY:-3584M}
+    memswap_limit: ${API_MEMORY:-3584M}
+    depends_on:
+      skjald-db:
+        condition: service_healthy
+    # No host port publish for the API: Coolify's Traefik routes the domain to the container
+    # (ports_exposes=8787), exactly as Maskin's `app` does, so two stacks on one host never collide.
+    expose:
+      - "8787"
+    ports:
+      # Prometheus, loopback only. The listener is unauthenticated, so the bind address IS the
+      # security boundary: Alloy runs on this host and scrapes 127.0.0.1:9464; nothing else can.
+      # Inside the container the process binds 0.0.0.0 (METRICS_HOST below) because a container's own
+      # loopback is not reachable from the host; the publish to 127.0.0.1 is what keeps it private.
+      - "127.0.0.1:${METRICS_HOST_PORT:-9464}:9464"
+    volumes:
+      # Uploads wait here until transcription ends. The named volume is created with the image's
+      # /data ownership (node:node), so the non-root user can write to it.
+      - audio:/data
+      # Apple's public root certificates for StoreKit verification (see DEPLOY.md). Read-only.
+      # Without them PUT /v1/entitlements/apple answers 503; nothing else is affected.
+      - ${APPLE_ROOT_CERTS_HOST_DIR:-/opt/skjald/apple-roots}:/certs/apple:ro
+      # The Danish model for design partners (DEPLOY.md "The Danish model for design partners"). Empty folder: the routes answer 503 (no manifest); an empty allow list refuses everyone (403).
+      - ${HVISKE_MODEL_HOST_DIR:-/opt/skjald/hviske}:/models/hviske:ro
+    # `docker stop` sends SIGTERM; the service then answers /ready 503, stops taking uploads and gives
+    # the job in flight SHUTDOWN_GRACE_SECONDS to finish before putting it back in the queue.
+    # This must be longer than SHUTDOWN_GRACE_SECONDS plus a few seconds, or Docker SIGKILLs the drain.
+    stop_grace_period: 130s
+    # Host copy of the service log. It goes to the host's journald, not Docker's json-file: json-file can only be
+    # capped by size, so at low volume old lines would outlive 30 days. journald keeps them as long as the host
+    # says (MaxRetentionSec=30day, set in a drop-in at first deploy: DEPLOY.md "First-deploy checklist").
+    # Alloy (loki.source.docker) and `docker logs` read through the Docker socket, so shipping to Loki is unchanged.
+    logging:
+      driver: journald
+    healthcheck:
+      # Liveness only: the process answers. /ready (database, ffmpeg, disk) is for the proxy and for you.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 4
+    environment:
+      # production on a real launch. "staging" for a first test with named testers (see DEV_LOGIN_EMAILS below):
+      # anything but "production" turns on developer sign-in when DEV_LOGIN=1, never open to the world (an allowlist is required).
+      NODE_ENV: ${NODE_ENV:-production}
+      # Accounts and email codes (contract v3). Without RESEND_API_KEY no mail is sent: a staging host then prints the
+      # code of a LISTED tester to the log (DEV_LOGIN=1 + DEV_LOGIN_EMAILS), which is how internal testers sign in.
+      DEV_LOGIN: ${DEV_LOGIN:-0}
+      DEV_LOGIN_EMAILS: ${DEV_LOGIN_EMAILS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-Skjald <skjald@vaerksted.ai>}
+      # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
+      TRIAL_WORDS: ${TRIAL_WORDS:-0}
+      WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
+      # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
+      # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB
+      # and be OOM-killed. A longer recording is not diarized (diarize_skipped, too_long): the job finishes without speaker labels.
+      DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
+      DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
+      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-1800}
+      # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
+      HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
+      HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}
+      # LICENCE: design partners only. Danish speech-to-text with hviske on our own host (src/hviske.ts, DEPLOY.md "Danish
+      # transcription on our own host"). The weights are CC BY-NC 4.0, cleared by syv.ai for named design partners, NOT for general
+      # subscribers. DORMANT: off, nobody allowed, no weights, no worker binary in the image. A partner list (account ids or emails,
+      # no wildcard) goes in HVISKE_CLOUD_ALLOWED_ACCOUNTS only when the owner deploys it.
+      HVISKE_CLOUD_ENABLED: ${HVISKE_CLOUD_ENABLED:-0}
+      HVISKE_CLOUD_ALLOWED_ACCOUNTS: ${HVISKE_CLOUD_ALLOWED_ACCOUNTS:-}
+      HVISKE_WEIGHTS_DIR: ${HVISKE_WEIGHTS_DIR:-}
+      # Push (optional, needs the paid Apple developer program): see DEPLOY.md "What the owner must set up for push".
+      APNS_KEY_P8: ${APNS_KEY_P8:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      # Sign in with Apple revocation on account deletion: see DEPLOY.md.
+      APPLE_SIGNIN_KEY_P8: ${APPLE_SIGNIN_KEY_P8:-}
+      APPLE_SIGNIN_KEY_ID: ${APPLE_SIGNIN_KEY_ID:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      PORT: "8787"
+      DATA_DIR: /data
+      DATABASE_URL: postgres://${POSTGRES_USER:-skjald}:${POSTGRES_PASSWORD}@skjald-db:5432/${POSTGRES_DB:-skjald}
+      METRICS_PORT: "9464"
+      METRICS_HOST: 0.0.0.0
+      SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-100}
+      # Runtime (contract v3). INSTANCE_ID must stay the same across deploys of this replica: it owns the audio on /data.
+      INSTANCE_ID: ${INSTANCE_ID:-skjald-1}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
+      OPENROUTER_CONCURRENCY: ${OPENROUTER_CONCURRENCY:-6}
+      MIN_CLIENT_VERSIONS: ${MIN_CLIENT_VERSIONS:-}
+      REQUIRE_CLIENT_HEADER: ${REQUIRE_CLIENT_HEADER:-0}
+      # Sync (contract-v4-sync.md). OFF: the /v1/sync routes and the new /v1/devices routes are not mounted. Do not set to 1 before the owner decides hosting (EU, TODO(owner)).
+      SYNC_ENABLED: ${SYNC_ENABLED:-0}
+      # Coolify sets SOURCE_COMMIT for the deployment it is building; it labels skjald_build_info.
+      SOURCE_COMMIT: ${SOURCE_COMMIT:-unknown}
+
+      # --- secrets (REQUIRED) ---
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY}
+      # appId:key[,appId:key]. The legacy static app key; installs get their own tokens. Rotate by listing both, then removing the old.
+      API_KEYS: ${API_KEYS:?set API_KEYS}
+      # Salts the stored hash of client IPs (per-IP install limit). Any long random string; changing it resets those counters.
+      IP_HASH_SALT: ${IP_HASH_SALT:?set IP_HASH_SALT}
+
+      # --- behind Coolify's proxy ---
+      # Take the client IP from X-Forwarded-For. Only correct because Traefik overwrites the header.
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+
+      # --- models and money ---
+      TRANSCRIBE_MODEL: ${TRANSCRIBE_MODEL:-openai/whisper-large-v3-turbo}
+      OUTCOME_MODEL: ${OUTCOME_MODEL:-anthropic/claude-sonnet-4.5}
+      TRANSCRIBE_ROUTES: ${TRANSCRIBE_ROUTES:-}
+      # Rolling spend ceiling in USD. The service refuses new jobs past it; the Grafana alert fires at 80%.
+      DAILY_COST_LIMIT_USD: ${DAILY_COST_LIMIT_USD:-50}
+      RESULT_TTL_HOURS: ${RESULT_TTL_HOURS:-24}
+
+      # --- Apple StoreKit 2 ---
+      APPLE_ROOT_CERTS_DIR: /certs/apple
+      APPLE_BUNDLE_ID: ${APPLE_BUNDLE_ID:-skjald.vaerksted.ai}
+      # JSON {"<product id in App Store Connect>":"starter|plus|pro"}: which tier each product buys.
+      APPLE_PRODUCT_TIERS: ${APPLE_PRODUCT_TIERS:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_TIERS: ${STRIPE_PRICE_TIERS:-}
+      STRIPE_SUCCESS_URL: ${STRIPE_SUCCESS_URL:-https://skjald.vaerksted.ai/thanks.html}
+      STRIPE_CANCEL_URL: ${STRIPE_CANCEL_URL:-https://skjald.vaerksted.ai/thanks.html?cancelled=1}
+      # Numeric app id (App Store Connect -> App Information -> Apple ID). Required for PRODUCTION
+      # transactions; leave empty until the app record exists (sandbox then still verifies).
+      APPLE_APP_ID: ${APPLE_APP_ID:-}
+      # Set to false when real subscriptions go live and you no longer want sandbox receipts accepted.
+      APPLE_ALLOW_SANDBOX: ${APPLE_ALLOW_SANDBOX:-true}
+
+volumes:
+  pgdata:
+  audio:

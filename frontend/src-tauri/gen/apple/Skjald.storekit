@@ -26,7 +26,7 @@
           "codeOffers" : [
 
           ],
-          "displayPrice" : "39",
+          "displayPrice" : "49",
           "familyShareable" : false,
           "groupNumber" : 1,
           "internalID" : "6740000001",
@@ -38,7 +38,7 @@
               "locale" : "da_DK"
             }
           ],
-          "productID" : "skjald.cloud.monthly",
+          "productID" : "3002",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Skjald Cloud",
           "subscriptionGroupID" : "21482912",

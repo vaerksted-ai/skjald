@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-<url><loc>https://skjald.vaerksted.ai/</loc><xhtml:link rel="alternate" hreflang="en" href="https://skjald.vaerksted.ai/"/><xhtml:link rel="alternate" hreflang="da" href="https://skjald.vaerksted.ai/da/"/></url>
-<url><loc>https://skjald.vaerksted.ai/da/</loc><xhtml:link rel="alternate" hreflang="en" href="https://skjald.vaerksted.ai/"/><xhtml:link rel="alternate" hreflang="da" href="https://skjald.vaerksted.ai/da/"/></url>
-<url><loc>https://skjald.vaerksted.ai/compare/</loc></url>
+<url><loc>https://skjald.app/</loc><xhtml:link rel="alternate" hreflang="en" href="https://skjald.app/"/><xhtml:link rel="alternate" hreflang="da" href="https://skjald.app/da/"/></url>
+<url><loc>https://skjald.app/da/</loc><xhtml:link rel="alternate" hreflang="en" href="https://skjald.app/"/><xhtml:link rel="alternate" hreflang="da" href="https://skjald.app/da/"/></url>
+<url><loc>https://skjald.app/compare/</loc></url>
+<url><loc>https://skjald.app/changelog.html</loc></url>
 </urlset>

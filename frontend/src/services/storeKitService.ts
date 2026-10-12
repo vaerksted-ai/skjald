@@ -14,7 +14,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 export interface StoreProduct {
   id: string;
   displayName: string;
-  /** The store's localized price ("39,00 kr."): the only price that may be shown. */
+  /** The store's localized price ("49,00 kr."): the only price that may be shown. */
   displayPrice: string;
   /** The decimal amount ("39"), for logic only. */
   price: string;
@@ -36,6 +36,11 @@ export interface PurchaseOutcome {
   transactionId?: string;
   /** ISO 8601, UTC. */
   expiresAt?: string;
+  /**
+   * The transaction's JWS (`VerificationResult.jwsRepresentation`), for the cloud service to
+   * verify. Absent until the Swift plugin returns it; see `registerCloudEntitlement`.
+   */
+  signedTransaction?: string;
 }
 
 export interface StoreEntitlement {
@@ -44,6 +49,8 @@ export interface StoreEntitlement {
   expiresAt?: string;
   willRenew: boolean;
   isInTrial: boolean;
+  /** The JWS of the current transaction; absent until the Swift plugin returns it. */
+  signedTransaction?: string;
 }
 
 export interface StoreEntitlements {
@@ -68,8 +75,9 @@ export const storeKitService = {
     return answer?.products ?? null;
   },
 
-  purchase: async (id: string): Promise<PurchaseOutcome | null> =>
-    payloadOf(await invoke<Answer<PurchaseOutcome>>('storekit_purchase', { id })),
+  /** `appAccountToken` ties Apple's transaction to the signed-in Skjald account (contract-v3). */
+  purchase: async (id: string, appAccountToken?: string | null): Promise<PurchaseOutcome | null> =>
+    payloadOf(await invoke<Answer<PurchaseOutcome>>('storekit_purchase', { id, appAccountToken: appAccountToken ?? null })),
 
   /** `AppStore.sync()`, then the entitlements. */
   restore: async (): Promise<StoreEntitlements | null> =>

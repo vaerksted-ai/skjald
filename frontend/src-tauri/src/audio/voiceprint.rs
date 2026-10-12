@@ -18,108 +18,14 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager, Runtime};
 use uuid::Uuid;
 
-pub const VOICE_MATCH_THRESHOLD: f32 = 0.75;
-pub const MIN_ENROLLMENT_SECONDS: f32 = 1.5;
-pub const EMBEDDING_MODEL_NAME: &str = "nemo_en_titanet_small";
+// The voice-print arithmetic and the sherpa-onnx embedding helpers moved to skjald-core, where the
+// native app shares them.
+pub use skjald_core::engines::voiceprint::{
+    average_embeddings, blob_to_embedding, compute_embedding, compute_embedding_chunked, cosine_similarity,
+    embedding_to_blob, EMBEDDING_MODEL_NAME, MIN_ENROLLMENT_SECONDS, VOICE_MATCH_THRESHOLD,
+};
 
-pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
-    if a.len() != b.len() || a.is_empty() {
-        return 0.0;
-    }
-    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
-    let norm_a = a.iter().map(|x| x * x).sum::<f32>().sqrt();
-    let norm_b = b.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if norm_a == 0.0 || norm_b == 0.0 {
-        return 0.0;
-    }
-    dot / (norm_a * norm_b)
-}
-
-pub fn embedding_to_blob(embedding: &[f32]) -> Vec<u8> {
-    bytemuck::cast_slice(embedding).to_vec()
-}
-
-/// `bytemuck::pod_collect_to_vec` copies into an aligned buffer, so this is
-/// safe even for a sqlx-returned `Vec<u8>` that isn't `f32`-aligned.
-pub fn blob_to_embedding(blob: &[u8]) -> Result<Vec<f32>> {
-    if blob.len() % std::mem::size_of::<f32>() != 0 {
-        return Err(anyhow!(
-            "Voiceprint blob length {} is not a multiple of f32 size",
-            blob.len()
-        ));
-    }
-    Ok(bytemuck::pod_collect_to_vec(blob))
-}
-
-pub fn average_embeddings(samples: &[Vec<f32>]) -> Vec<f32> {
-    let Some(first) = samples.first() else {
-        return Vec::new();
-    };
-    let mut sum = vec![0f32; first.len()];
-    for sample in samples {
-        for (acc, v) in sum.iter_mut().zip(sample.iter()) {
-            *acc += v;
-        }
-    }
-    let count = samples.len() as f32;
-    for v in sum.iter_mut() {
-        *v /= count;
-    }
-    sum
-}
-
-pub fn compute_embedding(
-    extractor: &SpeakerEmbeddingExtractor,
-    sample_rate: i32,
-    audio: &[f32],
-) -> Option<Vec<f32>> {
-    let stream = extractor.create_stream()?;
-    stream.accept_waveform(sample_rate, audio);
-    stream.input_finished();
-    if !extractor.is_ready(&stream) {
-        return None;
-    }
-    extractor.compute(&stream)
-}
-
-/// Longest single audio span fed to the TitaNet embedding extractor per inference
-/// call. sherpa-onnx's exported TitaNet graph has an internal masked-conv `Where`
-/// node whose mask-length and activation-length calculations diverge on long
-/// utterances -- observed in production as an onnxruntime broadcast error
-/// (`12288 by 16745`, ~2-3 minutes of concatenated speech) that surfaces as an
-/// uncatchable foreign exception across the Rust/C++ FFI boundary and aborts the
-/// whole process. 30s is comfortably clear of that threshold.
-const MAX_EMBEDDING_CHUNK_SECONDS: f32 = 30.0;
-
-/// Same as `compute_embedding`, but splits `audio` into
-/// `MAX_EMBEDDING_CHUNK_SECONDS`-sized chunks and averages the per-chunk
-/// embeddings when it's longer than that. A speaker's total speech in a meeting
-/// is unbounded (concatenated across every segment they spoke in), so call sites
-/// should use this instead of `compute_embedding` directly -- see
-/// `MAX_EMBEDDING_CHUNK_SECONDS` for why a single long call can crash the app.
-/// Averaging chunk embeddings is the same combination strategy already used for
-/// multi-sample voiceprint centroids (`average_embeddings`).
-pub fn compute_embedding_chunked(
-    extractor: &SpeakerEmbeddingExtractor,
-    sample_rate: i32,
-    audio: &[f32],
-) -> Option<Vec<f32>> {
-    let chunk_len = (MAX_EMBEDDING_CHUNK_SECONDS * sample_rate as f32) as usize;
-    if chunk_len == 0 || audio.len() <= chunk_len {
-        return compute_embedding(extractor, sample_rate, audio);
-    }
-
-    let chunk_embeddings: Vec<Vec<f32>> = audio
-        .chunks(chunk_len)
-        .filter_map(|chunk| compute_embedding(extractor, sample_rate, chunk))
-        .collect();
-
-    if chunk_embeddings.is_empty() {
-        return None;
-    }
-
-    Some(average_embeddings(&chunk_embeddings))
-}
+pub use skjald_core::engines::voiceprint::activate_stored_sample;
 
 /// Computes and persists a voiceprint sample for `speaker_id` from this
 /// meeting's speech, then recomputes that speaker's cached centroid. Skips
@@ -155,12 +61,9 @@ pub async fn enroll_speaker<R: Runtime>(
     // mic-free system-only audio. By the time a user renames a speaker here, that
     // audio is long deleted (transient by design) -- so if a sample already
     // exists for this (speaker, meeting) pair, there's nothing left to do.
-    if SpeakerEmbeddingsRepository::sample_exists(pool, &speaker_id, &meeting_id)
-        .await
-        .map_err(|e| anyhow!("Failed to check existing embedding sample: {}", e))?
-    {
+    if activate_stored_sample(pool, &speaker_id, &meeting_id).await? {
         info!(
-            "Speaker {} already has an embedding sample for meeting {} -- skipping file-based enrollment",
+            "Speaker {} already has an embedding sample for meeting {} -- activated it, skipping file-based enrollment",
             speaker_id, meeting_id
         );
         return Ok(());
@@ -260,62 +163,4 @@ pub async fn enroll_speaker<R: Runtime>(
     );
 
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_cosine_similarity_identical_vectors() {
-        let a = vec![1.0, 2.0, 3.0];
-        assert!((cosine_similarity(&a, &a) - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn test_cosine_similarity_orthogonal_vectors() {
-        let a = vec![1.0, 0.0];
-        let b = vec![0.0, 1.0];
-        assert!(cosine_similarity(&a, &b).abs() < 1e-6);
-    }
-
-    #[test]
-    fn test_cosine_similarity_mismatched_lengths() {
-        let a = vec![1.0, 2.0];
-        let b = vec![1.0, 2.0, 3.0];
-        assert_eq!(cosine_similarity(&a, &b), 0.0);
-    }
-
-    #[test]
-    fn test_cosine_similarity_zero_vector() {
-        let a = vec![0.0, 0.0];
-        let b = vec![1.0, 2.0];
-        assert_eq!(cosine_similarity(&a, &b), 0.0);
-    }
-
-    #[test]
-    fn test_embedding_blob_round_trip() {
-        let embedding = vec![0.1f32, -0.5, 3.25, 100.0];
-        let blob = embedding_to_blob(&embedding);
-        let round_tripped = blob_to_embedding(&blob).unwrap();
-        assert_eq!(embedding, round_tripped);
-    }
-
-    #[test]
-    fn test_blob_to_embedding_rejects_misaligned_length() {
-        let blob = vec![0u8, 1, 2];
-        assert!(blob_to_embedding(&blob).is_err());
-    }
-
-    #[test]
-    fn test_average_embeddings() {
-        let samples = vec![vec![1.0, 1.0], vec![3.0, 5.0]];
-        assert_eq!(average_embeddings(&samples), vec![2.0, 3.0]);
-    }
-
-    #[test]
-    fn test_average_embeddings_empty() {
-        let samples: Vec<Vec<f32>> = Vec::new();
-        assert_eq!(average_embeddings(&samples), Vec::<f32>::new());
-    }
 }

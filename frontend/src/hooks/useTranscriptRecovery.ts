@@ -10,7 +10,6 @@ import { invoke } from '@tauri-apps/api/core';
 import { indexedDBService, MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
 import { storageService } from '@/services/storageService';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
-import { toast } from 'sonner';
 
 interface AudioRecoveryStatus {
   status: string; // "success" | "partial" | "failed" | "none"
@@ -118,21 +117,28 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
 
       // 2. Load all transcripts
       const transcripts = await loadMeetingTranscripts(meetingId);
-      if (transcripts.length === 0) {
-        throw new Error('No transcripts found for this meeting');
-      }
 
       // 3. Check for folder path
       let folderPath = metadata.folderPath;
 
 
-      if (!folderPath) {
+      // The core's current folder is only a guess at where this take's audio is, so it is trusted
+      // only for a take that has lines; one with none must name its own folder, or it could be
+      // saved with another meeting's audio.
+      if (!folderPath && transcripts.length > 0) {
         // Try to get from backend (might exist if only app crashed, not system)
         try {
           folderPath = await invoke<string>('get_meeting_folder_path');
         } catch (error) {
           folderPath = undefined;
         }
+      }
+
+      // A take with audio but no lines (the app was away when it ended, so nothing was transcribed
+      // live) is still worth keeping: it is saved with its audio and the rest is transcribed from
+      // that. With neither audio nor lines there is nothing to recover.
+      if (transcripts.length === 0 && !folderPath) {
+        throw new Error('No transcripts found for this meeting');
       }
 
       // 4. Attempt audio recovery if folder path exists
@@ -188,9 +194,6 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
         await applyPinnedSummaryLanguageToMeeting(savedMeetingId);
       } catch (error) {
         console.warn('Failed to apply pinned summary language to recovered meeting:', error);
-        toast.warning('Could not apply default summary language', {
-          description: 'The recovered meeting was saved, but the default summary language was not applied.',
-        });
       }
 
       // 7. Mark as saved in IndexedDB

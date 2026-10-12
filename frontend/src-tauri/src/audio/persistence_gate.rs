@@ -22,124 +22,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::Result;
-use serde::Serialize;
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::recording_state::AudioChunk;
 
-/// The mixed recording path is mono at 48 kHz (see `RecordingSaver`).
-const SAMPLE_RATE: usize = 48_000;
+// The state machine is shared with the native app and lives in `skjald-core`; this file keeps
+// what is specific to the Tauri recording path (the saver sink, the async handle).
+pub use skjald_core::recording::gate::{HeldChunk, HoldState, HoldStatus, HOLD_CAP_SECONDS};
 
-/// How long audio may be held in memory awaiting consent: 10 minutes is about
-/// 115 MB of `f32` samples.
-pub const HOLD_CAP_SECONDS: f64 = 600.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum HoldState {
-    Held,
-    Released,
-    Discarded,
-    /// The cap was reached: same as `Discarded`, but not by the user's choice.
-    Overflowed,
-}
-
-/// What the accumulation task must do with the chunk it offered.
-#[derive(Debug)]
-pub enum Offer {
-    /// Consent given: write it.
-    Pass(AudioChunk),
-    /// Held in memory; write nothing.
-    Kept,
-    /// Thrown away.
-    Dropped,
-    /// This chunk crossed the cap: the buffer was dropped. Reported once.
-    Overflow,
-}
-
-pub struct PersistenceGate {
-    state: HoldState,
-    buffer: Vec<AudioChunk>,
-    buffered_samples: usize,
-    cap_samples: usize,
-}
-
-impl PersistenceGate {
-    pub fn held(cap_seconds: f64) -> Self {
-        Self {
-            state: HoldState::Held,
-            buffer: Vec::new(),
-            buffered_samples: 0,
-            cap_samples: (cap_seconds.max(0.0) * SAMPLE_RATE as f64) as usize,
-        }
-    }
-
-    pub fn state(&self) -> HoldState {
-        self.state
-    }
-
-    pub fn buffered_seconds(&self) -> f64 {
-        self.buffered_samples as f64 / SAMPLE_RATE as f64
-    }
-
-    pub fn cap_seconds(&self) -> f64 {
-        self.cap_samples as f64 / SAMPLE_RATE as f64
-    }
-
-    pub fn offer(&mut self, chunk: AudioChunk) -> Offer {
-        match self.state {
-            HoldState::Released => Offer::Pass(chunk),
-            HoldState::Discarded | HoldState::Overflowed => Offer::Dropped,
-            HoldState::Held => {
-                if self.buffered_samples + chunk.data.len() > self.cap_samples {
-                    self.drop_buffer();
-                    self.state = HoldState::Overflowed;
-                    Offer::Overflow
-                } else {
-                    self.buffered_samples += chunk.data.len();
-                    self.buffer.push(chunk);
-                    Offer::Kept
-                }
-            }
-        }
-    }
-
-    /// Consent given: the buffered chunks, oldest first, to be written before any
-    /// later chunk. Empty unless the gate was `Held`.
-    pub fn release(&mut self) -> Vec<AudioChunk> {
-        if self.state != HoldState::Held {
-            return Vec::new();
-        }
-        self.state = HoldState::Released;
-        self.buffered_samples = 0;
-        std::mem::take(&mut self.buffer)
-    }
-
-    /// The take is thrown away. A gate that was already released stays released
-    /// (what was written is the caller's to delete).
-    pub fn discard(&mut self) {
-        if self.state == HoldState::Held {
-            self.drop_buffer();
-            self.state = HoldState::Discarded;
-        }
-    }
-
-    fn drop_buffer(&mut self) {
-        self.buffer = Vec::new(); // frees the allocation, not just the length
-        self.buffered_samples = 0;
+impl HeldChunk for AudioChunk {
+    fn sample_count(&self) -> usize {
+        self.data.len()
     }
 }
 
-/// A snapshot for `recording_persistence_state`.
-#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct HoldStatus {
-    /// True while audio is being held in memory.
-    pub held: bool,
-    pub state: HoldState,
-    pub buffered_seconds: f64,
-    pub cap_seconds: f64,
-}
+pub type PersistenceGate = skjald_core::recording::gate::PersistenceGate<AudioChunk>;
+pub type Offer = skjald_core::recording::gate::Offer<AudioChunk>;
 
 /// Where released chunks go: the incremental saver in production.
 pub trait ChunkSink {

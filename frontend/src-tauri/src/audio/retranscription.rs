@@ -2,9 +2,8 @@
 
 use crate::audio::decoder::decode_audio_file;
 use crate::audio::vad::get_speech_chunks_with_progress;
-use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json};
+use super::common::{create_scored_transcript_segments, split_segment_at_silence, write_transcripts_json, BatchEngine};
 use super::transcription::confidence::{score_key, ScoreMap};
-use super::constants::AUDIO_EXTENSIONS;
 use crate::config::{DEFAULT_WHISPER_MODEL, DEFAULT_PARAKEET_MODEL};
 use crate::parakeet_engine::ParakeetEngine;
 use crate::record_flow::events;
@@ -110,15 +109,16 @@ pub async fn start_retranscription<R: Runtime>(
 ) -> Result<RetranscriptionResult> {
     // Acquire guard - ensures flag is cleared even on panic/early return
     let _guard = RetranscriptionGuard::acquire().map_err(|e| anyhow!(e))?;
+    let _awake = crate::recording_session::KeepAwake::new(&app);
 
     // Reset cancellation flag
     RETRANSCRIPTION_CANCELLED.store(false, Ordering::SeqCst);
 
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
     let result = run_retranscription(app.clone(), meeting_id.clone(), meeting_folder_path, language, model, provider).await;
 
     // Unload the engine after the batch job (success, failure, or cancellation)
-    super::common::unload_engine_after_batch(use_parakeet).await;
+    super::common::unload_engine_after_batch(batch_engine).await;
 
     // Guard will automatically clear flag on drop
     // No need for manual: RETRANSCRIPTION_IN_PROGRESS.store(false, Ordering::SeqCst);
@@ -147,37 +147,8 @@ pub async fn start_retranscription<R: Runtime>(
     result
 }
 
-/// Find audio file in meeting folder
-/// Tries common names first, then scans for any file with an audio extension
-pub(crate) fn find_audio_file(folder: &Path) -> Result<PathBuf> {
-    let candidates = [
-        "audio.mp4", "audio.m4a", "audio.wav", "audio.mp3",
-        "audio.flac", "audio.ogg", "recording.mp4",
-        "audio.mkv", "audio.webm", "audio.wma",
-    ];
-
-    for name in candidates {
-        let path = folder.join(name);
-        if path.exists() {
-            return Ok(path);
-        }
-    }
-
-    // Fallback: scan folder for any file with an audio extension
-    if let Ok(entries) = std::fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if let Some(ext) = path.extension() {
-                let ext = ext.to_string_lossy().to_lowercase();
-                if AUDIO_EXTENSIONS.contains(&ext.as_str()) {
-                    return Ok(path);
-                }
-            }
-        }
-    }
-
-    Err(anyhow!("No audio file found in: {}", folder.display()))
-}
+/// Moved to `skjald-core` (the Processing screen needs it too).
+pub(crate) use skjald_core::audio_files::find_audio_file;
 
 /// Internal function to run retranscription
 async fn run_retranscription<R: Runtime>(
@@ -191,8 +162,51 @@ async fn run_retranscription<R: Runtime>(
     let folder_path = PathBuf::from(&meeting_folder_path);
     let audio_path = find_audio_file(&folder_path)?;
 
+    // Cloud (when chosen and connected) replaces decode, VAD and transcription, and also brings
+    // a fresh outcome for the new transcript.
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Some(processor) = crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await {
+            emit_progress(&app, &meeting_id, "transcribing", 10, "Sending the audio to Skjald Cloud...");
+            let app_for_progress = app.clone();
+            let id_for_progress = meeting_id.clone();
+            let input = crate::record_flow::cloud_process::JobInput {
+                audio_path: &audio_path,
+                language: language.as_deref().filter(|l| !l.is_empty() && *l != "auto" && *l != "auto-translate"),
+                watch: false,
+                summary_language: None,
+                vocabulary: Vec::new(),
+                markers_ms: Vec::new(),
+            };
+            let out = crate::record_flow::cloud_process::run_job(
+                &processor,
+                &input,
+                None,
+                std::sync::Arc::new(|| RETRANSCRIPTION_CANCELLED.load(Ordering::SeqCst)),
+                std::time::Duration::from_secs(3),
+                move |done, total| {
+                    let pct = if total > 0.0 { 10 + ((done / total).min(1.0) * 70.0) as u32 } else { 10 };
+                    emit_progress(&app_for_progress, &id_for_progress, "transcribing", pct, "Skjald Cloud is writing it up...");
+                },
+            )
+            .await
+            .map_err(|e| anyhow!("{e}"))?;
+            emit_progress(&app, &meeting_id, "saving", 80, "Saving transcripts...");
+            let segments = super::common::create_transcript_segments(&out.lines);
+            let result = save_retranscription(&app, meeting_id.clone(), &folder_path, &audio_path, segments, out.duration_seconds, language).await?;
+            // The new lines have no speakers yet: the cloud's voices, matched with the prints on this device.
+            let remember = crate::voice_privacy::remember_voices(&app);
+            if let Err(e) = super::cloud_speakers::apply(state.db_manager.pool(), remember, &meeting_id, &out.speaker_lines, &out.speakers).await {
+                warn!("Could not store the cloud speakers for {}: {}", meeting_id, e);
+            }
+            if let Err(e) = crate::cloud_run::store_outcome(&app, state.db_manager.pool(), &meeting_id, &out.outcome).await {
+                warn!("Could not store the cloud outcome for {}: {}", meeting_id, e);
+            }
+            return Ok(result);
+        }
+    }
+
     // Determine which provider to use (default to whisper)
-    let use_parakeet = provider.as_deref() == Some("parakeet");
+    let batch_engine = BatchEngine::from_provider(provider.as_deref());
 
     info!(
         "Starting retranscription for meeting {} with language {:?}, model {:?}, provider {:?}",
@@ -313,7 +327,7 @@ async fn run_retranscription<R: Runtime>(
         &speech_segments,
         language.clone(),
         model.as_deref(),
-        use_parakeet,
+        batch_engine,
     )
     .await?;
     let all_transcripts = transcribed.lines;
@@ -328,6 +342,20 @@ async fn run_retranscription<R: Runtime>(
     // Create transcript segments with proper timestamps from VAD
     let segments = create_scored_transcript_segments(&all_transcripts, &transcribed.scores);
 
+    save_retranscription(&app, meeting_id, &folder_path, &audio_path, segments, duration_seconds, language).await
+}
+
+/// Replaces the meeting's transcript lines with `segments` in one transaction and rewrites the
+/// files that mirror them. Shared by the on-device and the cloud retranscription.
+async fn save_retranscription<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_id: String,
+    folder_path: &Path,
+    audio_path: &Path,
+    segments: Vec<crate::api::TranscriptSegment>,
+    duration_seconds: f64,
+    language: Option<String>,
+) -> Result<RetranscriptionResult> {
     // Save to database
     let app_state = app
         .try_state::<AppState>()
@@ -378,9 +406,9 @@ async fn run_retranscription<R: Runtime>(
     );
 
     // Write updated transcripts.json and metadata.json to the meeting folder
-    emit_progress(&app, &meeting_id, "saving", 90, "Writing transcript files...");
+    emit_progress(app, &meeting_id, "saving", 90, "Writing transcript files...");
 
-    if let Err(e) = write_transcripts_json(&folder_path, &segments) {
+    if let Err(e) = write_transcripts_json(folder_path, &segments) {
         warn!("Failed to write transcripts.json: {}", e);
     }
 
@@ -392,7 +420,7 @@ async fn run_retranscription<R: Runtime>(
         .to_string();
 
     if let Err(e) = write_retranscription_metadata(
-        &folder_path,
+        folder_path,
         &meeting_id,
         duration_seconds,
         &audio_filename,
@@ -400,7 +428,7 @@ async fn run_retranscription<R: Runtime>(
         warn!("Failed to update metadata.json: {}", e);
     }
 
-    emit_progress(&app, &meeting_id, "complete", 100, "Retranscription complete");
+    emit_progress(app, &meeting_id, "complete", 100, "Retranscription complete");
 
     Ok(RetranscriptionResult {
         meeting_id,
@@ -428,18 +456,23 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
     speech_segments: &[crate::audio::vad::SpeechSegment],
     language: Option<String>,
     model: Option<&str>,
-    use_parakeet: bool,
+    batch_engine: BatchEngine,
 ) -> Result<TranscribedSegments> {
     emit_progress(app, meeting_id, "transcribing", 25, "Loading transcription engine...");
 
     // Initialize the appropriate engine once (not per-segment)
-    let whisper_engine = if !use_parakeet {
+    let whisper_engine = if batch_engine == BatchEngine::Whisper {
         Some(get_or_init_whisper(app, model).await?)
     } else {
         None
     };
-    let parakeet_engine = if use_parakeet {
+    let parakeet_engine = if batch_engine == BatchEngine::Parakeet {
         Some(get_or_init_parakeet(app, model).await?)
+    } else {
+        None
+    };
+    let hviske_engine = if batch_engine == BatchEngine::Hviske {
+        Some(crate::hviske_engine::engine_for_batch(app, model).await?)
     } else {
         None
     };
@@ -504,7 +537,15 @@ pub(crate) async fn transcribe_vad_segments<R: Runtime>(
         }
 
         // Transcribe this segment
-        let (text, line_confidence) = if use_parakeet {
+        let (text, line_confidence) = if batch_engine == BatchEngine::Hviske {
+            // Danish only: the language argument cannot change that. No confidence scores.
+            let engine = hviske_engine.as_ref().unwrap();
+            let text = engine
+                .transcribe(segment.samples.clone(), "da")
+                .await
+                .map_err(|e| anyhow!("hviske transcription failed on segment {}: {}", i, e))?;
+            (text, None)
+        } else if batch_engine == BatchEngine::Parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
             engine
                 .transcribe_audio_scored(segment.samples.clone())
@@ -888,6 +929,7 @@ pub async fn is_retranscription_in_progress_command() -> bool {
 mod tests {
     use super::*;
     use crate::audio::common::create_transcript_segments;
+    use crate::audio::constants::AUDIO_EXTENSIONS;
 
     #[test]
     fn test_create_transcript_segments_empty() {

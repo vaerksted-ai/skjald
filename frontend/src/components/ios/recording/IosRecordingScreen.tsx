@@ -6,6 +6,8 @@ import { useTranscripts } from '@/contexts/TranscriptContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
 import { useHeardLanguages } from '@/hooks/useHeardLanguages';
+import { CLOUD_RECORDING_LINE } from '@/lib/cloudState';
+import { useCloudMode } from '@/services/cloudService';
 import { useMeetingLanguage, useProcessingWhere, useRecordingHealth } from '@/hooks/useRecordingHealth';
 import { deviceWordNow } from '@/hooks/usePlatform';
 import { useRouter } from 'next/navigation';
@@ -29,7 +31,7 @@ const SAVING_STATES = new Set<RecordingStatus>([
 
 /**
  * The iPhone recording screen (design handoff v5, "Recording"): the sunset ground, the
- * counter, the wave you tap to mark, and Pause · Done · Notes. The announcement card rises
+ * counter, the wave, and Pause · Done · Notes. The announcement card rises
  * over it at the start; a call or a low battery shows the inline notice. Once Done is pressed
  * it becomes Processing while the recording is saved.
  */
@@ -47,6 +49,7 @@ export function IosRecordingScreen() {
   const seconds = useRecordingClock(activeDuration, isPaused || !isRecording);
 
   const router = useRouter();
+  const cloudMode = useCloudMode();
   const where = useProcessingWhere('on device');
   const health = useRecordingHealth({
     isRecording,
@@ -80,7 +83,7 @@ export function IosRecordingScreen() {
   // The announcement takes the whole screen; until it is known whether there is one, a blank page.
   if (session.consentPending) {
     return (
-      <div className="relative min-h-0 flex-1 bg-ground">
+      <div className="relative min-h-0 flex-1 bg-page">
         {consent.open && consent.wording && (
           <IosConsentView
             wording={consent.wording}
@@ -107,9 +110,7 @@ export function IosRecordingScreen() {
         interrupted={session.interruptedAt !== null}
         languages={languages}
         language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
-        latestLine={transcripts.length ? transcripts[transcripts.length - 1].text : ''}
-        markers={session.markers}
-        onMark={() => recordingSession.mark(seconds)}
+        latestLine={cloudMode ? CLOUD_RECORDING_LINE : transcripts.length ? transcripts[transcripts.length - 1].text : ''}
         playbackNotice={playbackNotice}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,

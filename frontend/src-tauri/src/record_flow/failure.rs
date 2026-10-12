@@ -54,10 +54,7 @@ pub fn engine_unavailable_reason(detail: &str) -> String {
     format!("The transcriber could not be started: {}", trimmed_detail(detail))
 }
 
-pub fn drain_stalled_reason() -> String {
-    "The transcriber stopped responding when the recording ended, so the rest was skipped to save the session."
-        .to_string()
-}
+pub use skjald_core::partial::{drain_stalled_reason, is_deferred, is_resumable, DEFERRED_REASON};
 
 pub fn chunk_loss_reason(chunks_lost: u64) -> String {
     if chunks_lost == 1 {

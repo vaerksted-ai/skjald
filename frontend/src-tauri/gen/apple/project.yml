@@ -1,3 +1,11 @@
+# LOCAL MODIFICATION (12th): entitlements are chosen at `xcodegen generate` time. By default the
+# app target uses the empty skjald_iOS.entitlements, so a FREE Personal Team can sign. With
+# SKJALD_PAID_TEAM=1 the second include replaces it with skjald_iOS.paid.entitlements (Sign in
+# with Apple + push; paid Developer Program only). See docs/DEVICE_TESTING.md section 11.
+include:
+  - path: project.free-entitlements.yml
+  - path: project.paid-entitlements.yml
+    enable: ${SKJALD_PAID_TEAM}
 name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
@@ -13,8 +21,10 @@ settings:
   base:
     VERSIONING_SYSTEM: apple-generic
     CURRENT_PROJECT_VERSION: "1"
-    # The Apple Watch app is not in the first App Store submission (HealthKit review risk, see
-    # docs/APP_STORE_PRIVACY.md). Set to YES to build and embed it again.
+    # The Apple Watch app is not in the first App Store submission. HealthKit is gone (it recorded
+    # with a workout session; now `UIBackgroundModes: audio`), but recording with the wrist down has
+    # not been tested on a watch. Set to YES to embed it again once docs/DEVICE_TESTING.md section 7's
+    # 30 to 60 minute wrist-down test passes.
     SKJALD_EMBED_WATCH: "NO"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
@@ -86,10 +96,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # The name under the icon. PRODUCT_NAME stays lowercase (paths and scripts use it).
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-    entitlements:
-      path: skjald_iOS/skjald_iOS.entitlements
     scheme:
       # LOCAL MODIFICATION (9th): the Run action uses Skjald.storekit, so a run from Xcode
       # can buy the Skjald Cloud subscription against a local, fake App Store (no App Store
@@ -290,7 +298,7 @@ targets:
         CFBundleDisplayName: Skjald
         # Must equal the app's version above (skjald_iOS info), or the App Store rejects
         # the upload (ITMS-90473). Bump both together with tauri.conf.json.
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
@@ -320,14 +328,14 @@ targets:
       path: SkjaldWatch/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKCompanionAppBundleIdentifier: skjald.vaerksted.ai
         WKRunsIndependentlyOfCompanionApp: false
-        WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
-        NSHealthUpdateUsageDescription: Skjald uses a workout session only to keep recording while your wrist is down.
+        # Keeps the recording's audio session running with the wrist down (the documented background
+        # mode for audio on watchOS). No HealthKit, no workout session.
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Skjald records the meeting on your wrist and sends it to your iPhone.
         # The complication opens skjaldwatch://record.
         CFBundleURLTypes:
@@ -336,7 +344,6 @@ targets:
     entitlements:
       path: SkjaldWatch/SkjaldWatch.entitlements
       properties:
-        com.apple.developer.healthkit: true
         # Shared with the complication (next meeting). See SkjaldWatchShared/SharedState.swift.
         com.apple.security.application-groups: [group.skjald.vaerksted.ai.watch]
     settings:
@@ -354,7 +361,6 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: AVFoundation.framework
       - sdk: WatchConnectivity.framework
-      - sdk: HealthKit.framework
       - sdk: WidgetKit.framework
       - sdk: AppIntents.framework
         weak: true
@@ -374,7 +380,7 @@ targets:
       path: SkjaldWatchComplication/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: 0.4.1
+        CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

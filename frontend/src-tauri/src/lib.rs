@@ -41,19 +41,27 @@ pub mod app_preferences;
 pub mod audio;
 pub mod calendar;
 pub mod calendar_reminder;
+pub mod cloud_account;
+pub mod cloud_client;
+pub mod cloud_outcomes;
 pub mod cloud_processing;
+pub mod cloud_run;
 pub mod config;
 pub mod console_utils;
 pub mod database;
 pub mod dictation;
 pub mod dictionary;
 pub mod meeting_detector;
+pub mod foreground;
 pub mod notifications;
 pub mod data_protection;
 pub mod privacy;
 pub mod voice_privacy;
 pub mod recording_health;
 pub mod recording_session;
+pub mod cloud_upload_ios;
+pub mod cloud_apple_ios;
+pub mod cloud_push_ios;
 pub mod storekit;
 pub mod eventkit;
 pub mod import_inbox;
@@ -72,8 +80,10 @@ pub mod anthropic;
 pub mod groq;
 pub mod openrouter;
 pub mod local_api;
-pub mod meeting_markdown;
+pub use skjald_core::meeting_markdown;
 pub mod parakeet_engine;
+pub mod hviske_engine;
+pub mod hviske_download;
 pub mod state;
 pub mod summary;
 #[cfg(test)]
@@ -127,6 +137,8 @@ where
 #[cfg(target_os = "windows")]
 fn record_onnx_runtime_failure(error: String) {
     log::error!("{error}");
+    // The Parakeet model (now in skjald-core) checks the core's copy before it loads.
+    skjald_core::engines::record_onnx_runtime_failure(error.clone());
     let _ = ONNX_RUNTIME_INIT_ERROR.set(error);
 }
 
@@ -554,6 +566,26 @@ pub fn run() {
 
             // iOS: relay call interruptions and Live Activity Stop taps to the webview.
             recording_session::start_event_relay(_app.handle());
+            // iOS: the background URLSession uploader needs the app handle (cloud_upload_ios.rs).
+            #[cfg(target_os = "ios")]
+            {
+                cloud_upload_ios::init(_app.handle().clone());
+                // The core's cloud client uploads through it, polls through it and asks it for the push token.
+                cloud_upload_ios::seam::register_seams();
+            }
+            // Skjald Cloud: the app's version for `X-Skjald-Client` (the service answers 426 to an
+            // old one), the webhook hook and the language preference for jobs.
+            skjald_core::cloud::seams::set_client_version(env!("CARGO_PKG_VERSION"));
+            record_flow::cloud_process::install();
+            // Skjald Cloud jobs the service still holds from the last run (a locked phone, a closed app):
+            // settled once the database is up and the startup sweeps above have had their turn.
+            {
+                let cloud_app = _app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    record_flow::cloud_process::resume_pending(&cloud_app).await;
+                });
+            }
             // iOS: Data Protection class on what is stored (and verified, for the processing record).
             data_protection::start(_app.handle());
             // iOS: outcomes are written in-process (no sidecar).
@@ -662,8 +694,20 @@ pub fn run() {
             // A summary attempt still PENDING now belongs to a job that died with the previous run.
             // Fail it here, before the UI can open the meeting and start polling a dead job. Runs
             // to completion (one UPDATE) so it is settled before the first window loads.
+            // The ones started in the last day are written again once diarization has had its turn
+            // (below); the app being closed mid-write is not the person's doing.
+            let mut resume_outcomes: Vec<String> = Vec::new();
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
+                match tauri::async_runtime::block_on(
+                    database::repositories::summary::SummaryProcessesRepository::interrupted_recent_meeting_ids(
+                        &pool,
+                        chrono::Duration::hours(24),
+                    ),
+                ) {
+                    Ok(ids) => resume_outcomes = ids,
+                    Err(e) => log::error!("Failed to list interrupted summary attempts: {}", e),
+                }
                 match tauri::async_runtime::block_on(
                     database::repositories::summary::SummaryProcessesRepository::fail_interrupted_attempts(&pool),
                 ) {
@@ -682,7 +726,18 @@ pub fn run() {
             // so dispatch it now, for each affected meeting.
             if let Some(app_state) = _app.try_state::<state::AppState>() {
                 let pool = app_state.db_manager.pool().clone();
+                let resume_app = _app.handle().clone();
                 tauri::async_runtime::spawn(async move {
+                    // Unnamed voices keep a sample only for a while (and not past their meeting):
+                    // sweep at launch, not only when a later meeting happens to be diarized.
+                    if let Err(e) = database::repositories::speaker_embeddings::SpeakerEmbeddingsRepository::purge_unnamed(
+                        &pool,
+                        chrono::Duration::days(skjald_core::engines::diarization::UNNAMED_SAMPLE_DAYS),
+                    )
+                    .await
+                    {
+                        log::warn!("Could not purge unnamed voice samples at launch: {}", e);
+                    }
                     match audio::diarization::reconcile_stale_diarization_on_startup(&pool).await {
                         Ok(meeting_ids) if meeting_ids.is_empty() => {}
                         Ok(meeting_ids) => {
@@ -691,6 +746,12 @@ pub fn run() {
                                 meeting_ids.len()
                             );
                             for meeting_id in meeting_ids {
+                                // Cut off by the app closing: run it again. A resumed job sends its own
+                                // webhook when it ends; only one that cannot start is reported failed.
+                                if audio::diarization::resume_after_restart(&resume_app, &meeting_id).await {
+                                    log::info!("Resumed diarization for {}", meeting_id);
+                                    continue;
+                                }
                                 webhooks::dispatcher::dispatch_transcription_completed_webhook(
                                     &pool,
                                     &meeting_id,
@@ -700,6 +761,20 @@ pub fn run() {
                             }
                         }
                         Err(e) => log::error!("Failed to sweep stale diarization_status: {}", e),
+                    }
+
+                    // Then the outcomes that were being written, one at a time (the model is heavy).
+                    for meeting_id in resume_outcomes {
+                        while audio::diarization::is_diarization_in_progress() {
+                            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        }
+                        let state = resume_app.state::<state::AppState>();
+                        log::info!("Writing the outcome again for {} (interrupted by the app closing)", meeting_id);
+                        if let Err(e) =
+                            api::session_commands::api_write_outcome(resume_app.clone(), state, meeting_id.clone(), None).await
+                        {
+                            log::warn!("Could not resume the outcome for {}: {}", meeting_id, e);
+                        }
                     }
                 });
             }
@@ -770,6 +845,13 @@ pub fn run() {
             if let tauri::WindowEvent::Focused(focused) = event {
                 if window.label() == "main" {
                     notifications::outcome_ready::set_foreground(*focused);
+                    if *focused {
+                        // Skjald Cloud jobs that finished while the window was in the background.
+                        let cloud_app = window.app_handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            record_flow::cloud_process::resume_pending(&cloud_app).await;
+                        });
+                    }
                 }
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -1096,6 +1178,10 @@ pub fn run() {
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
+            hviske_engine::hviske_status,
+            hviske_download::hviske_download_start,
+            hviske_download::hviske_download_cancel,
+            hviske_download::hviske_download_progress,
             voice_privacy::get_remember_voices,
             voice_privacy::set_remember_voices,
             voice_privacy::forget_voice_prints,
@@ -1105,9 +1191,13 @@ pub fn run() {
             notifications::outcome_ready::set_app_foreground,
             recording_session::recording_session_start_activity,
             recording_session::recording_session_update_activity,
+            recording_session::ios_haptic,
             recording_session::recording_session_end_activity,
             recording_session::recording_session_reactivate_audio,
             recording_session::recording_session_take_pending_actions,
+            recording_session::recording_session_take_pending_stop,
+            recording_session::recording_session_take_stopped_info,
+            recording_session::recording_session_peek_pending_stop,
             watch_capture::watch_status,
             watch_capture::get_watch_settings,
             watch_capture::set_watch_settings,
@@ -1136,6 +1226,21 @@ pub fn run() {
             consent::api_set_announce_before_recording,
             cloud_processing::api_get_process_on,
             cloud_processing::api_set_process_on,
+            cloud_run::api_set_cloud_connection,
+            cloud_run::api_clear_cloud_connection,
+            cloud_account::api_set_cloud_service_url,
+            cloud_account::api_cloud_status,
+            cloud_account::api_cloud_sign_in_apple,
+            cloud_account::api_cloud_email_start,
+            cloud_account::api_cloud_email_verify,
+            cloud_account::api_cloud_dev_sign_in,
+            cloud_account::api_cloud_sign_out,
+            cloud_account::api_cloud_delete_account,
+            cloud_account::api_cloud_checkout,
+            cloud_account::api_cloud_portal,
+            cloud_account::api_cloud_register_entitlement,
+            record_flow::cloud_process::api_cloud_cancel_job,
+            record_flow::cloud_process::api_cloud_resume_pending,
             export::api_export_session,
             export::api_export_email,
             export::export_deliver,

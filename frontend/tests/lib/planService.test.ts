@@ -10,6 +10,8 @@ import {
 import { storeKitPlanService } from '../../src/services/storeKitPlanService';
 
 const desk: PlanEnvironment = { device: 'mac', native: true };
+// The dev stand-in is for a plain browser (`pnpm run dev`); inside the app the Mac buys by card.
+const browser: PlanEnvironment = { device: 'mac', native: false };
 
 // The dev service reads `window.localStorage`; bun has neither, so give it a Map.
 const store = new Map<string, string>();
@@ -21,7 +23,7 @@ const fakeWindow = {
 };
 
 function service(): PlanService {
-  const found = planServiceFor({ skjaldCloud: true }, desk);
+  const found = planServiceFor({ skjaldCloud: true }, browser);
   if (!found) throw new Error('flag on must give the dev service');
   return found;
 }
@@ -89,10 +91,16 @@ describe('which service, and where it is bought', () => {
     expect(billingFor(phone)).toBe('app-store');
   });
 
-  test('the Mac and other desktops have no payment route: the dev stand-in', () => {
-    expect(billingFor(desk)).toBe('local');
-    expect(billingFor({ device: 'other', native: true })).toBe('local');
-    expect(planServiceFor({ skjaldCloud: true }, desk)?.billing).toBe('local');
+  test('the Mac and other desktops pay by card on Stripe; only a plain browser gets the dev stand-in', () => {
+    expect(billingFor(desk)).toBe('card');
+    expect(billingFor({ device: 'other', native: true })).toBe('card');
+    expect(planServiceFor({ skjaldCloud: true }, desk)?.billing).toBe('card');
+    expect(billingFor(browser)).toBe('local');
+    expect(planServiceFor({ skjaldCloud: true }, browser)?.billing).toBe('local');
+  });
+
+  test('with the flag off nothing is reachable, card or not', () => {
+    expect(planServiceFor({ skjaldCloud: false }, desk)).toBeNull();
   });
 
   test('the phone shell forced on in a browser never reaches StoreKit', () => {

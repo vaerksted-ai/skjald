@@ -1,0 +1,678 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+// MARK: - Where the core comes from
+
+/// The recording screens need the Rust core. The app has one shared handle (the home workstream's
+/// `TimelineStore` owns it today); until integration injects it here, a handle on the same
+/// database file is opened on first use and given the shared event stream.
+@MainActor
+final class RecordingCore {
+    static let shared = RecordingCore()
+
+    /// Integration sets this to the app's shared handle (and has already registered
+    /// `CoreEvents.shared` on it). Leave nil to let the recording flow open its own.
+    var provider: (() async throws -> SkjaldCore)?
+
+    private var opened: SkjaldCore?
+
+    private static var databaseURL: URL {
+        // The same file `TimelineStore` opens.
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("SkjaldNative", isDirectory: true).appendingPathComponent("skjald.sqlite")
+    }
+
+    func core() async throws -> SkjaldCore {
+        if let provider { return try await provider() }
+        if let opened { return opened }
+        let url = Self.databaseURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let core = try await openCore(dbPath: url.path)
+        core.setEventListener(listener: CoreEvents.shared)
+        opened = core
+        return core
+    }
+}
+
+// MARK: - What a Record was tapped for
+
+/// `RecordingTarget` (the calendar event a Record tap is for) is defined with Home's hand-offs
+/// (Features/Home/HomeHandoffs.swift); `NextRecordingTarget.set` forwards into this holder. A target
+/// older than two minutes is dropped: a Record that never started must not title a later take.
+enum RecordingStartTarget {
+    static let ttl: TimeInterval = 2 * 60
+    private static var pending: (target: RecordingTarget, at: Date)?
+
+    static func set(_ target: RecordingTarget?, now: Date = Date()) {
+        pending = target.map { ($0, now) }
+    }
+
+    static func take(now: Date = Date()) -> RecordingTarget? {
+        defer { pending = nil }
+        guard let held = pending, now.timeIntervalSince(held.at) <= ttl else { return nil }
+        return held.target
+    }
+}
+
+// MARK: - Device word
+
+enum RecordingDevice {
+    /// "phone" / "iPad": the device's name in the copy ("The recording stays on this phone").
+    static var now: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone" }
+    /// "iPhone" / "iPad": named by the battery warning.
+    static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+}
+
+// MARK: - The model
+
+struct RecordingNote: Equatable, Identifiable {
+    let id = UUID()
+    let t: Double
+    let text: String
+}
+
+/// One take on screen: starts it, owns the microphone, and mirrors what the core reports.
+/// The core decides what is kept (consent hold, file, transcript); this only drives it and shows it.
+@MainActor
+final class RecordingModel: ObservableObject {
+    static let shared = RecordingModel()
+
+    enum Phase: Equatable {
+        case idle
+        /// Permission, hold armed, core and microphone starting.
+        case starting
+        case live
+        /// Done pressed: the transcriber drains and the take is saved.
+        case saving
+    }
+
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var state: RecordingStateRecord?
+    /// What the screen says went wrong at the start (shown once, then the screen leaves).
+    @Published var errorMessage: String?
+    /// Set when Done finished: a saved session (go to Processing) or a discarded take (go Home).
+    @Published private(set) var finished: StopResult?
+
+    // What the screen collects beside the audio.
+    @Published private(set) var markers: [Double] = []
+    /// The live line before the one on show (shown smaller and dimmer).
+    @Published private(set) var previousLine = ""
+    private var shownLine = ""
+    /// This is the first recording ever: show the "Tap the wave" coach mark (the core remembers).
+    @Published private(set) var showMarkHint = false
+    /// This is the first take of the day: play the CRT power-on.
+    @Published private(set) var playPowerOn = true
+    @Published private(set) var notes: [RecordingNote] = []
+    @Published private(set) var interruptedAt: Double?
+    @Published private(set) var lowBattery: Double?
+    @Published private(set) var meetingLanguage: MeetingLanguage = .auto
+    /// Where this take's write-up will be made, read from the core when the take starts.
+    @Published private(set) var writePlace: WritePlace = .device
+    /// Who reads this meeting now: the core's route for the meeting language ("localWhisper", "hviske", "parakeet"), its
+    /// small label ("DA · hviske") and, when the preferred engine is not available, why. Follows the language menu and, in
+    /// auto-detect, what Whisper has heard.
+    @Published private(set) var readerEngine = "localWhisper"
+    @Published private(set) var readerLabel = ""
+    @Published private(set) var readerNote: String?
+    /// The speech engine being loaded before the take can start ("hviske", "parakeet"), shown on the "Getting ready" screen.
+    @Published private(set) var startingEngine: String?
+    @Published private(set) var playbackNotice: String?
+    @Published private(set) var freeBytes: UInt64?
+    @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
+    /// 0 while the transcriber drains, 1 once the take is being saved ("Listening back…", "Writing it up…").
+    @Published private(set) var stopLine = 0
+
+    // Consent.
+    @Published private(set) var consentPending = false
+    @Published private(set) var consentSettings: ConsentSettings?
+    @Published private(set) var announce: Bool?
+    @Published private(set) var participants: [ConsentParticipantState] = []
+    /// The backend really keeps this take in memory until Record; unknown until the recording is live.
+    @Published private(set) var held: Bool?
+    /// The core's hold overflowed: the take was dropped.
+    @Published private(set) var holdOverflowed = false
+
+    // The smooth clock: the core's `activeDuration`, ticking between polls and standing still while paused.
+    private var clockBase = 0.0
+    private var clockAt = Date()
+
+    private let capture = MicrophoneCapture()
+    private var core: SkjaldCore?
+    private var pollTask: Task<Void, Never>?
+    private var eventsTask: Task<Void, Never>?
+    private var healthTask: Task<Void, Never>?
+    private var interruptionWallStart: Date?
+    private var recentConfidences: [Float?] = []
+    private var attendees: [String] = []
+    private var batteryObserver: NSObjectProtocol?
+
+    #if DEBUG
+    /// Fake values for screenshots in the Simulator (no microphone there); set by `debugPresent`.
+    private var debugPaused = false
+    private var debugLine = ""
+    private var debugHeard: [String] = []
+    #endif
+
+    var isLive: Bool { phase == .live }
+    var isPaused: Bool {
+        #if DEBUG
+        if debugPaused { return true }
+        #endif
+        return state?.isPaused ?? false
+    }
+    var language: MeetingLanguage { meetingLanguage }
+
+    /// Seconds recorded as the counter shows them at `date`.
+    func seconds(at date: Date) -> Double {
+        guard phase == .live || phase == .saving else { return 0 }
+        if isPaused || phase == .saving { return clockBase }
+        return clockBase + max(0, date.timeIntervalSince(clockAt))
+    }
+
+    var heardLanguages: [String] {
+        #if DEBUG
+        if !debugHeard.isEmpty { return debugHeard }
+        #endif
+        return state?.heardLanguages ?? []
+    }
+    var latestLine: String {
+        #if DEBUG
+        if !debugLine.isEmpty { return debugLine }
+        #endif
+        return state?.latestLine ?? ""
+    }
+
+    var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region) } }
+    var strict: Bool { consentSettings?.strict ?? false }
+    /// The recording is live and the hold is known: Not now and Record can act.
+    var consentReady: Bool { phase == .live && held != nil }
+
+    func notice(at seconds: Double) -> RecordingNotice? {
+        RecordingNotices.current(
+            recording: phase == .live,
+            seconds: seconds,
+            freeBytes: freeBytes,
+            confidences: recentConfidences,
+            device: RecordingDevice.now,
+            batteryLevel: lowBattery,
+            dismissed: dismissedNotices
+        )
+    }
+
+    // MARK: Start
+
+    /// Starts a take (or leaves the one in progress alone). The Record pill pushes `Route.recording`
+    /// and this runs when that screen appears.
+    func beginIfNeeded() async {
+        guard phase == .idle else { return }
+        phase = .starting
+        reset()
+        let target = RecordingStartTarget.take()
+        let title = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? Self.defaultTitle()
+        attendees = target?.attendees ?? []
+        do {
+            let core = try await RecordingCore.shared.core()
+            self.core = core
+            let intro = core.recordingIntro()
+            showMarkHint = intro.showMarkHint
+            playPowerOn = intro.playPowerOn
+            // Live transcription: the meeting's language picks the engine (Danish: hviske when it is installed, everything
+            // else: Whisper; Parakeet, when chosen, reads everything). Whisper is registered here; hviske and Parakeet are
+            // registered lazily at launch. Only the engine that will read the starting language is loaded now: a phone cannot
+            // hold hviske and Whisper together, and the other one loads when the language changes.
+            let attached = await SpeechEngine.attach(to: core)
+            _ = try? await core.enginesApplySavedChoiceLazy()
+            core.enginesSetDeviceRamMib(mib: ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
+            meetingLanguage = MeetingLanguage.startsAs(spoken: core.spokenLanguage())
+            let wanted = core.enginesRoutePreview(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue)
+            if wanted.engine == "whisper" || wanted.engine == "localWhisper" {
+                // Whisper loads in the background while consent is sorted out, as it always did.
+                if attached?.modelPresent == true { SpeechEngine.preload(core: core) }
+                setReader(wanted)
+            } else {
+                startingEngine = wanted.engine
+                setReader(await core.enginesPrepareTake(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue))
+                startingEngine = nil
+            }
+            diagNote(category: "recording", message: "started, speech engine \(readerEngine) (\(readerLabel)), \(ProcessMemory.footprintMB() ?? -1) MB in use")
+            if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
+            let processOn = await core.cloudProcessOn()
+            writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
+            // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
+            // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
+            // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
+            let engines = core.enginesStatus()
+            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
+            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
+            let settings = await core.consentSettings()
+            consentSettings = settings
+            announce = await core.announceBeforeRecording()
+
+            guard await MicrophoneCapture.requestPermission() else { throw MicrophoneCapture.CaptureError.permissionDenied }
+
+            // Where everyone must agree, the audio is held in memory until Record (consent hold).
+            core.recordingArmHold(armed: settings.strict)
+            // Armed last: it is consumed by this start, so a start that never happens (no microphone) arms nothing.
+            if recordOnly { _ = await core.cloudArmRecording() }
+            try core.recordingStart(title: title)
+            if let id = target?.eventId, let source = target?.source {
+                core.recordingSetCalendarEvent(id: id, source: source, attendees: attendees)
+            }
+
+            capture.onSamples = { [weak core] samples in core?.recordingPushAudio(samples: samples) }
+            capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handle(event) } }
+            capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshPlaybackNotice() } }
+            do {
+                try await capture.start()
+            } catch {
+                core.recordingDiscard()
+                _ = try? await core.recordingStop()
+                throw error
+            }
+
+            phase = .live
+            consentPending = RecordingConsentRules.announcementRequired(announce: announce ?? true, strict: settings.strict)
+            participants = RecordingConsentRules.seed(participants, attendees)
+            playbackNotice = MicrophoneCapture.playbackIsBluetooth
+                ? "Playing through Bluetooth. Review this recording on speakers or wired headphones."
+                : nil
+            held = core.recordingPersistenceState().held
+            startObserving(core)
+        } catch {
+            // The raw error (an AVAudioSession code, a core message) goes to the diagnostics; the person sees the sentence.
+            diagNote(category: "recording", message: "could not start: \(error)")
+            errorMessage = error.skjaldText
+            teardown()
+            phase = .idle
+        }
+    }
+
+    /// "Meeting - Oct 1, 14:30" (date-fns `MMM d, HH:mm`, English).
+    static func defaultTitle(_ date: Date = Date()) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d, HH:mm"
+        return "Meeting - \(f.string(from: date))"
+    }
+
+    private func reset() {
+        state = nil
+        previousLine = ""
+        shownLine = ""
+        errorMessage = nil
+        finished = nil
+        markers = []
+        notes = []
+        interruptedAt = nil
+        lowBattery = nil
+        meetingLanguage = .auto
+        readerEngine = "localWhisper"
+        readerLabel = ""
+        readerNote = nil
+        startingEngine = nil
+        playbackNotice = nil
+        freeBytes = nil
+        dismissedNotices = []
+        stopLine = 0
+        consentPending = false
+        participants = []
+        held = nil
+        holdOverflowed = false
+        clockBase = 0
+        clockAt = Date()
+        interruptionWallStart = nil
+        recentConfidences = []
+    }
+
+    private func teardown() {
+        pollTask?.cancel(); eventsTask?.cancel(); healthTask?.cancel()
+        pollTask = nil; eventsTask = nil; healthTask = nil
+        if let batteryObserver { NotificationCenter.default.removeObserver(batteryObserver) }
+        batteryObserver = nil
+        UIDevice.current.isBatteryMonitoringEnabled = false
+        capture.stop()
+        capture.onSamples = nil
+        capture.onInterruption = nil
+        capture.onRouteChange = nil
+    }
+
+    /// The Bluetooth notice follows the route: it appears when a Bluetooth device takes the output
+    /// and goes when it leaves.
+    private func refreshPlaybackNotice() {
+        guard phase == .live else { return }
+        playbackNotice = MicrophoneCapture.playbackIsBluetooth
+            ? "Playing through Bluetooth. Review this recording on speakers or wired headphones."
+            : nil
+    }
+
+    // MARK: Observing the core
+
+    private func startObserving(_ core: SkjaldCore) {
+        refresh(core)
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.refresh(core)
+            }
+        }
+        eventsTask = Task { [weak self] in
+            for await event in CoreEvents.shared.stream() {
+                guard let self else { return }
+                self.handle(event)
+            }
+        }
+        healthTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let free = core.recordingStorageStatus().freeBytes
+                self?.freeBytes = free
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+        // iOS: a low-battery warning (<= 10% and not charging); the recording carries on.
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        batteryObserver = NotificationCenter.default.addObserver(forName: UIDevice.batteryLevelDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.checkBattery() }
+        }
+        checkBattery()
+    }
+
+    private func checkBattery() {
+        let device = UIDevice.current
+        guard phase == .live, lowBattery == nil, device.batteryLevel >= 0, device.batteryLevel <= 0.10,
+              device.batteryState != .charging, device.batteryState != .full else { return }
+        lowBattery = Double(device.batteryLevel)
+    }
+
+    private func refresh(_ core: SkjaldCore) {
+        let next = core.recordingState()
+        if phase == .live || phase == .saving {
+            clockBase = next.activeDuration
+            clockAt = Date()
+        }
+        state = next
+        // In auto-detect the engine follows what Whisper has heard (Danish: hviske takes the later utterances).
+        if phase == .live { setReader(core.enginesRoutePreview(language: meetingLanguage == .auto ? nil : meetingLanguage.rawValue)) }
+        let lines = RecordingFaceRules.advanceLines(previous: previousLine, current: shownLine, incoming: next.latestLine)
+        previousLine = lines.previous
+        shownLine = lines.current
+        if phase == .live { held = next.hold.held }
+    }
+
+    private struct TranscriptUpdate: Decodable {
+        let isPartial: Bool?
+        let confidence: Float?
+        enum CodingKeys: String, CodingKey { case isPartial = "is_partial", confidence }
+    }
+
+    private struct ShutdownProgress: Decodable { let stage: String }
+
+    private func handle(_ event: CoreEvent) {
+        switch event.name {
+        case "transcript-update":
+            guard let update = event.decode(TranscriptUpdate.self), update.isPartial != true else { return }
+            recentConfidences = Array((recentConfidences + [update.confidence]).suffix(RecordingNotices.noisyWindow))
+        case "recording-persistence-hold-overflow":
+            // Past the memory cap the core dropped what it held: nothing is kept, so the take ends.
+            holdOverflowed = true
+            if consentPending { Task { await discard() } }
+        case "recording-shutdown-progress":
+            if let p = event.decode(ShutdownProgress.self) {
+                stopLine = ProcessingRules.stopLineIndex(saving: p.stage == "finalizing" || p.stage == "complete")
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: Transport
+
+    func togglePause() async {
+        guard phase == .live, let core, interruptedAt == nil else { return }
+        do {
+            if isPaused {
+                try await capture.resume()
+                try core.recordingResume()
+            } else {
+                capture.pause()
+                try core.recordingPause()
+            }
+            refresh(core)
+            RecordingHaptics.impact(.light)
+        } catch {
+            errorMessage = error.skjaldText
+        }
+    }
+
+    /// Done. Where the take is still held for consent nothing has been kept, so it is thrown away
+    /// like a Not now.
+    func done() async {
+        guard phase == .live, let core else { return }
+        if interruptedAt != nil { closeInterruption() }
+        lowBattery = nil
+        if held == true && consentPending {
+            await discard()
+            return
+        }
+        await finish(core)
+    }
+
+    /// Not now: the take is thrown away (the held audio, the transcript text, the folder).
+    func discard() async {
+        guard phase == .live, let core, consentReady || holdOverflowed else { return }
+        core.recordingDiscard()
+        await finish(core)
+    }
+
+    private func finish(_ core: SkjaldCore) async {
+        guard phase == .live else { return }
+        phase = .saving
+        stopLine = 0
+        capture.stop()
+        RecordingHaptics.impact(.medium)
+        do {
+            let result = try await core.recordingStop()
+            diagNote(category: "recording", message: "stopped after \(Int(result.duration)) s, \(ProcessMemory.footprintMB() ?? -1) MB in use")
+            teardown()
+            finished = result
+            // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).
+            if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }
+            if result.meetingId != nil { RecordingHaptics.success() }
+        } catch {
+            teardown()
+            errorMessage = error.skjaldText
+            phase = .idle
+            finished = StopResult(meetingId: nil, discarded: true, folderPath: nil, duration: 0)
+            return
+        }
+        phase = .idle
+        state = nil
+        CompactionQueue.shared.resume()
+    }
+
+    /// The screen has acted on `finished`.
+    func acknowledgeFinished() { finished = nil }
+
+    // MARK: Marks, notes, language
+
+    /// The face has appeared with its first-time cues: the coach mark is done for good and the
+    /// power-on for today. The values for this take were read at its start, so they stay put.
+    func noteIntroShown() {
+        try? core?.noteRecordingIntroShown()
+    }
+
+    func mark(at seconds: Double) {
+        guard phase == .live, let core else { return }
+        markers.append(seconds)
+        core.recordingAddMarker(t: seconds)
+        RecordingHaptics.impact(.light)
+    }
+
+    func addNote(at seconds: Double, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard phase == .live, let core, !trimmed.isEmpty else { return }
+        notes.append(RecordingNote(t: seconds, text: trimmed))
+        core.recordingAddNote(t: seconds, text: trimmed)
+    }
+
+    func setLanguage(_ next: MeetingLanguage) {
+        guard let core, next != meetingLanguage else { return }
+        let previous = meetingLanguage
+        meetingLanguage = next
+        do {
+            try core.recordingSetLanguage(language: next == .auto ? nil : next.rawValue)
+            // Later utterances go to the engine for the new language (the core swaps between two utterances, so nothing
+            // already said is read again). Free the one that goes idle and load the other now, off the main thread, so the
+            // next words are not late; the label follows at once.
+            let language = next == .auto ? nil : next.rawValue
+            setReader(core.enginesRoutePreview(language: language))
+            Task.detached(priority: .userInitiated) { [weak self] in
+                let preview = await core.enginesPrepareTake(language: language)
+                await MainActor.run { self?.setReader(preview) }
+            }
+        } catch {
+            meetingLanguage = previous
+        }
+    }
+
+    private func setReader(_ preview: RoutePreview) {
+        readerEngine = preview.engine
+        readerLabel = preview.label
+        readerNote = preview.note
+    }
+
+    /// The label under the status chip, e.g. "DA · hviske".
+    var readerSpoken: String {
+        SpeechRoute.spoken(language: meetingLanguage, engine: readerEngine)
+    }
+
+    func dismissNotice(_ kind: RecordingNoticeKind) { dismissedNotices.insert(kind) }
+    func dismissBattery() { lowBattery = nil }
+
+    // MARK: Interruptions
+
+    private func handle(_ event: MicrophoneCapture.Interruption) {
+        switch event {
+        case .began:
+            guard phase == .live, !isPaused, interruptedAt == nil, let core else { return }
+            interruptedAt = seconds(at: Date())
+            interruptionWallStart = Date()
+            capture.pause()
+            try? core.recordingPause()
+            refresh(core)
+        case .ended(let shouldResume):
+            if shouldResume && interruptedAt != nil { Task { await resumeAfterInterruption() } }
+        }
+    }
+
+    /// Resumes after a call: reactivates the audio session iOS left inactive, resumes capture and
+    /// writes the call as a gap.
+    func resumeAfterInterruption() async {
+        guard let core, let at = interruptedAt else { return }
+        let lost = interruptionWallStart.map { Date().timeIntervalSince($0) } ?? 0
+        interruptedAt = nil
+        interruptionWallStart = nil
+        do {
+            try await capture.resume()
+            try core.recordingResume()
+        } catch {
+            diagNote(category: "recording", message: "could not resume after the interruption: \(error)")
+            errorMessage = error.skjaldText
+        }
+        core.recordingAddGap(t: at, duration: max(0, lost))
+        refresh(core)
+    }
+
+    /// Ends an interruption without resuming (Stop and keep): the gap still counts.
+    private func closeInterruption() {
+        guard let core, let at = interruptedAt else { return }
+        let lost = interruptionWallStart.map { Date().timeIntervalSince($0) } ?? 0
+        interruptedAt = nil
+        interruptionWallStart = nil
+        core.recordingAddGap(t: at, duration: max(0, lost))
+    }
+
+    // MARK: Consent
+
+    func addParticipant(_ raw: String) { participants = RecordingConsentRules.add(participants, raw) }
+    func removeParticipant(_ name: String) { participants = RecordingConsentRules.remove(participants, name) }
+    func toggleParticipant(_ name: String) { participants = RecordingConsentRules.toggle(participants, name) }
+
+    /// Record on the announcement: whatever is held is released, and the consent record is kept
+    /// with the session.
+    func confirmConsent() async {
+        guard consentReady, let core, let settings = consentSettings, let wording = consentWording else { return }
+        guard RecordingConsentRules.confirm(strict: settings.strict, participants: participants).enabled else { return }
+        if held == true {
+            do { _ = try core.recordingReleaseHold() } catch {
+                errorMessage = "Part of the recording could not be saved"
+            }
+        }
+        core.recordingSetConsentRecord(record: ConsentRecordInput(
+            announcedAt: ISO8601DateFormatter().string(from: Date()),
+            region: wording.region,
+            language: wording.language,
+            wording: wording.text,
+            strict: settings.strict,
+            participants: settings.strict ? participants.map { ConsentParticipantRecord(name: $0.name, agreed: $0.agreed) } : []
+        ))
+        consentPending = false
+        participants = []
+        held = false
+    }
+
+    /// The region chip: DK, DE, FR. Who has agreed is asked again for the new rule.
+    func setRegion(_ region: String) async {
+        guard let core, region != consentSettings?.region else { return }
+        do {
+            consentSettings = try await core.setConsentRegion(region: region)
+            participants = participants.map { ConsentParticipantState(name: $0.name, agreed: false) }
+        } catch {}
+    }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+// MARK: - RecordingHaptics
+
+enum RecordingHaptics {
+    static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
+    }
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+}
+
+#if DEBUG
+extension RecordingModel {
+    /// Puts the model in a running take with fake values so the screen can be seen without a microphone.
+    /// `-skjaldRoute recording:<state>`: live | paused | noisy | storage | long | call | battery | consent | strict | saving
+    func debugPresent(_ state: String) {
+        reset()
+        phase = state == "saving" ? .saving : .live
+        clockBase = state == "long" ? 2 * 3600 + 5 : 754
+        clockAt = Date()
+        debugPaused = state == "paused"
+        debugHeard = ["da", "en"]
+        debugLine = state == "paused" ? "" : "Okay, so first half in week 41, rest the week after."
+        markers = [120, 340, 610]
+        notes = [RecordingNote(t: 95, text: "Ask Mette about the budget"), RecordingNote(t: 410, text: "Send the revised plan Friday")]
+        playbackNotice = state == "bluetooth" ? "Playing through Bluetooth. Review this recording on speakers or wired headphones." : nil
+        if state == "storage" { freeBytes = 300 * 1024 * 1024 }
+        if state == "noisy" { recentConfidences = [0.2, 0.3, 0.9, 0.1] }
+        if state == "call" { interruptedAt = 300 }
+        if state == "battery" { lowBattery = 0.08 }
+        if state == "consent" || state == "strict" {
+            consentSettings = ConsentSettings(region: state == "strict" ? "DE" : "DK", strict: state == "strict", language: "en", source: "user")
+            announce = true
+            held = state == "strict"
+            consentPending = true
+            if state == "strict" { participants = [ConsentParticipantState(name: "Mette", agreed: true), ConsentParticipantState(name: "Jonas", agreed: false)] }
+        }
+    }
+}
+#endif
