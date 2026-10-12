@@ -135,7 +135,14 @@ final class BackgroundModelDownloader: NSObject, ModelFileDownloader, URLSession
             .appendingPathComponent("SkjaldNative/model-resume", isDirectory: true)
     }
     private func resumeFile(_ key: String) -> URL {
-        resumeDirectory.appendingPathComponent(String(UInt64(bitPattern: Int64(truncatingIfNeeded: key.hashValue))) + ".resume")
+        resumeDirectory.appendingPathComponent(Self.stableHash(key) + ".resume")
+    }
+    /// FNV-1a over the key's UTF-8, as 16 hex digits. Not `String.hashValue`: Swift seeds that per process, so a file named
+    /// after it could never be found again after the app was killed and relaunched, which is when resume data matters most.
+    static func stableHash(_ key: String) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in key.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(format: "%016llx", hash)
     }
     private let pausedKey = "skjald.model-download.paused"
     /// key -> (announced bytes, received) of the files with resume data. Caller may hold the lock.
@@ -268,6 +275,9 @@ final class BackgroundModelDownloader: NSObject, ModelFileDownloader, URLSession
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let key = downloadTask.taskDescription, let dest = defaults.string(forKey: destKey(key)) else { return }
         if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            // A resumed request the server turns down with a status (403 for a signed address that has expired, 416,
+            // 412...) arrives here as a finished "file", not as an error: start over, as for any other refused resume.
+            if startOverIfResumed(key, task: downloadTask) { return }
             finish(key, error: SkjaldError.Failed(message: "The server answered \(http.statusCode)"))
             return
         }
@@ -294,23 +304,29 @@ final class BackgroundModelDownloader: NSObject, ModelFileDownloader, URLSession
         let cancelled = nsError.code == NSURLErrorCancelled
         // A resumed transfer the server will not continue (the file changed, no Range support, the data expired):
         // fetch the file again from the start. Once; a second failure is reported.
-        lock.lock()
-        let wasResumed = resumed.remove(key) != nil
-        let address = addresses[key] ?? task.originalRequest?.url
-        let bytes = running[key] ?? 0
-        lock.unlock()
-        if wasResumed, !cancelled, let address {
-            discardPaused(key: key)
-            lock.lock(); waiting[key] = Waiting(url: address, bytes: bytes, allowed: allowedOnCellular.contains(key)); lock.unlock()
-            startIfAllowed(key)
-            return
-        }
+        if !cancelled, startOverIfResumed(key, task: task) { return }
+        lock.lock(); let bytes = running[key] ?? 0; lock.unlock()
         // A transfer that failed on its way keeps what it had, so Resume can continue it.
         if !cancelled, let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
             savePaused(key, data: data, bytes: bytes)
         }
         defaults.removeObject(forKey: destKey(key))
         finish(key, error: SkjaldError.Failed(message: cancelled ? "CANCELLED: Download cancelled" : "Download failed: \(error.localizedDescription)"))
+    }
+
+    /// If `task` was started from resume data, forgets that data and fetches the file again from the start (once: the
+    /// restarted task is not a resumed one). Returns whether it did.
+    private func startOverIfResumed(_ key: String, task: URLSessionTask) -> Bool {
+        lock.lock()
+        let wasResumed = resumed.remove(key) != nil
+        let address = addresses[key] ?? task.originalRequest?.url
+        let bytes = running[key] ?? 0
+        lock.unlock()
+        guard wasResumed, let address else { return false }
+        discardPaused(key: key)
+        lock.lock(); waiting[key] = Waiting(url: address, bytes: bytes, allowed: allowedOnCellular.contains(key)); lock.unlock()
+        startIfAllowed(key)
+        return true
     }
 
     private func finish(_ key: String, error: Error?) {

@@ -9,4 +9,4 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
 swiftc -swift-version 5 "$HERE/Sources/Features/Plans/PlanLogic.swift" "$HERE/Sources/Features/Plans/PlanConfig.swift" "$HERE/Tests/Plans/main.swift" -o "$OUT/plans-tests"
-"$OUT/plans-tests"
+SKJALD_IOS_DIR="$HERE" "$OUT/plans-tests"
