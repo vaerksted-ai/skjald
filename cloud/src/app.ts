@@ -31,7 +31,7 @@ import { clientVersionMiddleware } from "./middleware/clientVersion.js";
 import { instanceIdOf } from "./instance.js";
 import { deleteJob } from "./retention.js";
 import { requestCancel } from "./worker.js";
-import { JobRequest, JobState, Outcome, ResultLine, SpeakerResult } from "./types.js";
+import { JobRequest, JobState, Outcome, ResultLine, SpeakerResult, Transcription } from "./types.js";
 
 
 const Id = z.object({ id: z.string().uuid() });
@@ -51,7 +51,7 @@ const resultRoute = createRoute({
   path: "/v1/jobs/{id}/result",
   request: { params: Id },
   responses: {
-    200: { description: "Transcript and outcome", content: { "application/json": { schema: z.object({ transcript: z.array(ResultLine), outcome: Outcome, speakers: z.array(SpeakerResult) }) } } },
+    200: { description: "Transcript and outcome", content: { "application/json": { schema: z.object({ transcript: z.array(ResultLine), outcome: Outcome, speakers: z.array(SpeakerResult), transcription: Transcription.optional() }) } } },
     404: err("No such job"),
     409: err("Not done yet, failed, or cancelled"),
     410: err("The result was deleted (retention or DELETE); only the usage record remains"),
@@ -207,7 +207,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   });
 
   const owned = (id: string, appId: string) =>
-    pool.query("SELECT status, transcribed_until, transcript, outcome, speakers, error, audio_path, content_purged_at FROM jobs WHERE id = $1 AND app_id = $2", [id, appId]).then((r) => r.rows[0]);
+    pool.query("SELECT status, transcribed_until, transcript, outcome, speakers, error, audio_path, content_purged_at, transcribed_by, model FROM jobs WHERE id = $1 AND app_id = $2", [id, appId]).then((r) => r.rows[0]);
 
   app.openapi(statusRoute, async (c) => {
     const row = await owned(c.req.valid("param").id, c.get("appId"));
@@ -220,7 +220,9 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
     if (!row) return c.json({ error: "No such job" }, 404);
     if (row.content_purged_at && row.status !== "cancelled" && row.status !== "failed") return c.json({ error: "The result was deleted" }, 410);
     if (row.status !== "done") return c.json({ error: row.status === "failed" ? `Failed: ${row.error}` : row.status === "cancelled" ? "Cancelled" : "Not done yet" }, 409);
-    return c.json({ transcript: row.transcript, outcome: row.outcome, speakers: row.speakers ?? [] }, 200);
+    // Additive (older apps ignore it): present only when the Danish engine was in play, so every other job answers as before.
+    const transcription = row.transcribed_by ? { engine: row.transcribed_by as "hviske" | "provider" | "mixed", model: row.model as string | null } : undefined;
+    return c.json({ transcript: row.transcript, outcome: row.outcome, speakers: row.speakers ?? [], ...(transcription ? { transcription } : {}) }, 200);
   });
 
   app.openapi(deleteRoute, async (c) => {

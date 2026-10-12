@@ -16,6 +16,7 @@ import { addDailyCost } from "./quota.js";
 import { assignSpeakers, diarize } from "./diarize.js";
 import { countWords, recheckJobQuota, recordJobUsage, releaseReservation } from "./usage.js";
 import { instanceIdOf } from "./instance.js";
+import { accountMayUseHviske, type DanishEngine } from "./hviske.js";
 import { hasSpeakersColumn, notifyTerminal, sweepOnce } from "./retention.js";
 
 interface Row {
@@ -60,7 +61,15 @@ async function claim(pool: Pool, instanceId: string): Promise<Row | null> {
   return rows[0] ?? null;
 }
 
-export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row): Promise<void> {
+/** Optional engines beside the general provider. `danish` is hviske on our own host (hviske.ts): dormant unless the licence fence allows it. */
+export interface Engines {
+  danish?: DanishEngine | null;
+}
+
+/** Chunking for hviske: the model takes about 30 s at a time. */
+const HVISKE_CHUNK_SECONDS = 30;
+
+export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row, engines: Engines = {}): Promise<void> {
   const req = JobRequest.parse(row.request);
   // Read from the raw request: the field belongs to the submit schema, and an absent one means on.
   const wantsSpeakers = (row.request as { diarize?: unknown } | null)?.diarize !== false;
@@ -83,16 +92,22 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row):
     // The language picks the model. "auto" is detected from a short clip, but only when some
     // language has its own route: otherwise the answer could not change anything.
     let language = req.language === "auto" ? null : normalizeLanguage(req.language);
-    if (!language && or.routes.hasLanguageRoutes) {
+    // hviske is a route only for an account the licence fence allows; asking for it also makes language detection worth a call.
+    const hviskeAllowed = !!engines.danish && (await accountMayUseHviske(pool, cfg, accountId));
+    signal.throwIfAborted();
+    if (!language && (or.routes.hasLanguageRoutes || hviskeAllowed)) {
       const clip = await clipAudio(row.audio_path, path.join(dir, "detect.mp3"), seconds);
       const d = await or.transcribe(or.routes.pick(null), clip.file, clip.length, null, [], signal);
       cost += d.costUsd;
       language = d.language;
     }
-    const route = or.routes.pick(language);
+    const providerRoute = or.routes.pick(language);
+    const useHviske = hviskeAllowed && language === "da";
+    const danish = useHviske ? engines.danish! : null;
+    const route = danish ? { ...providerRoute, chunkSeconds: HVISKE_CHUNK_SECONDS, overlapSeconds: cfg.CHUNK_OVERLAP_SECONDS } : providerRoute;
     const fallback = or.routes.pick(null);
-    await pool.query("UPDATE jobs SET audio_seconds = $2, language = $3, model = $4 WHERE id = $1", [row.id, seconds, language, route.model]);
-    meta.model = route.model;
+    await pool.query("UPDATE jobs SET audio_seconds = $2, language = $3, model = $4 WHERE id = $1", [row.id, seconds, language, danish ? danish.model : route.model]);
+    meta.model = danish ? danish.model : route.model;
     meta.language = language;
 
     // Speakers come from the audio itself, in parallel with transcription. A failure or a null result never fails the job.
@@ -106,6 +121,8 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row):
     const { chunks } = await chunkAudio(row.audio_path, path.join(dir, "chunks"), route.chunkSeconds, route.overlapSeconds, seconds);
     const done: ChunkLines[] = [];
     let fallbacks = 0;
+    let hviskeChunks = 0;
+    let hviskeFailures = 0; // after two in one job the engine is not tried again for it: the rest goes straight to the provider
     const limit = pLimit(cfg.TRANSCRIBE_CONCURRENCY);
     const transcribing = Promise.all(
       chunks.map((c) =>
@@ -113,7 +130,22 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row):
           signal.throwIfAborted(); // between chunks: a cancel (or a sibling's failure) stops the rest from starting
           let r;
           try {
-            r = await or.transcribe(route, c.file, c.length, language, req.vocabulary, signal);
+            if (danish && hviskeFailures < 2) {
+              try {
+                const h = await danish.transcribe(c.file, signal);
+                hviskeChunks++;
+                const text = h.text.trim();
+                // Same shape as a text-only provider: one line spanning the chunk, free of cost (our own host).
+                r = { lines: text ? [{ start: 0, end: c.length, speaker: null, text }] : [], costUsd: 0, language: "da" };
+              } catch (e) {
+                if (signal.aborted) throw e;
+                hviskeFailures++;
+                fallbacks++;
+                fallbacksTotal.inc({ route: "hviske" });
+                log("warn", "route_fallback", { id: row.id, route: "hviske", error: (e as Error).message }); // never the text
+                r = await or.transcribe(providerRoute, c.file, c.length, language, req.vocabulary, signal);
+              }
+            } else r = await or.transcribe(route, c.file, c.length, language, req.vocabulary, signal);
           } catch (e) {
             // A specialised model (a self-hosted worker) being down must not lose the meeting.
             if (route.key === "default" || signal.aborted) throw e;
@@ -146,6 +178,12 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row):
       transcript = assignSpeakers(transcript, dz.turns);
       speakers = dz.speakers;
     }
+    // Which engine heard the audio, for the person (the result says it) and for the ledger. Only when hviske was in play.
+    const transcribedBy = danish ? (hviskeChunks === 0 ? "provider" : hviskeChunks === chunks.length ? "hviske" : "mixed") : null;
+    if (transcribedBy) {
+      await pool.query("UPDATE jobs SET transcribed_by = $2, model = $3 WHERE id = $1", [row.id, transcribedBy, transcribedBy === "provider" ? providerRoute.model : danish!.model]);
+      meta.model = transcribedBy === "provider" ? providerRoute.model : danish!.model;
+    }
     // The audio has done its job; it must not outlive the transcription.
     await rm(dir, { recursive: true, force: true });
     await pool.query("UPDATE jobs SET status = 'writing', transcript = $2, audio_path = NULL, transcribed_until = audio_seconds, cost_usd = $3 WHERE id = $1", [
@@ -175,8 +213,8 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row):
     } catch (e) {
       log("error", "usage_record_failed", { id: row.id, error: (e as Error).message }); // the job is done; the person gets the result
     }
-    recordJob({ status: "done", model: route.model, language, audioSeconds: seconds, costUsd: cost + costUsd });
-    log("info", "job_done", { id: row.id, audioSeconds: seconds, language, model: route.model, fallbacks, costUsd: cost + costUsd });
+    recordJob({ status: "done", model: meta.model ?? route.model, language, audioSeconds: seconds, costUsd: cost + costUsd });
+    log("info", "job_done", { id: row.id, audioSeconds: seconds, language, model: meta.model, transcribedBy, fallbacks, costUsd: cost + costUsd });
     notifyTerminal(pool, { id: row.id, accountId }, "done");
   } catch (e) {
     if (ctl.reason === "shutdown") {
@@ -252,7 +290,7 @@ export interface WorkerHandle {
   (graceMs?: number): Promise<void>;
 }
 
-export function startWorker(pool: Pool, or: OpenRouter, cfg: Config, opts: { instanceId?: string } = {}): WorkerHandle {
+export function startWorker(pool: Pool, or: OpenRouter, cfg: Config, opts: { instanceId?: string; danish?: DanishEngine | null } = {}): WorkerHandle {
   const me = opts.instanceId ?? instanceIdOf(cfg);
   const running = new Map<string, Promise<void>>();
   let stopped = false;
@@ -294,7 +332,7 @@ export function startWorker(pool: Pool, or: OpenRouter, cfg: Config, opts: { ins
   sweepTimer.unref();
 
   const start = (row: Row) => {
-    const p = runJob(pool, or, cfg, row)
+    const p = runJob(pool, or, cfg, row, { danish: opts.danish })
       .catch((e) => log("error", "job_crashed", { id: row.id, error: (e as Error).message }))
       .finally(() => {
         running.delete(row.id);

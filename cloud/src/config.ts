@@ -93,6 +93,17 @@ const Env = z.object({
   HVISKE_MODEL_DIR: z.string().optional(),
   HVISKE_ALLOWED_EMAILS: z.string().default(""),
 
+  // LICENCE: design partners only. Danish transcription with hviske on OUR host (hviske.ts): dormant, off by default everywhere.
+  // CC BY-NC weights, cleared by syv.ai for named design partners, NOT for general subscribers.
+  // It needs all three: HVISKE_CLOUD_ENABLED=1, the account on HVISKE_CLOUD_ALLOWED_ACCOUNTS (ids or emails, comma separated;
+  // empty means nobody; no wildcard) and HVISKE_WEIGHTS_DIR (a mounted folder; the service never downloads weights).
+  HVISKE_CLOUD_ENABLED: z.enum(["0", "1"]).default("0"),
+  HVISKE_CLOUD_ALLOWED_ACCOUNTS: z.string().default(""),
+  HVISKE_WEIGHTS_DIR: z.string().optional(),
+  HVISKE_WORKER_BIN: z.string().default("hviske-worker"),
+  HVISKE_WORKERS: z.coerce.number().int().min(1).default(1),
+  HVISKE_CHUNK_TIMEOUT_SECONDS: z.coerce.number().positive().default(120),
+
   // Revoking the Sign in with Apple grant when an account is deleted (App Store requirement). All four must be set; see docs/DEPLOY.md.
   // APPLE_SIGNIN_KEY_P8 is the PEM text of the Sign in with Apple .p8 key (literal \n allowed) or a path. The team id is APPLE_TEAM_ID.
   APPLE_SIGNIN_KEY_P8: z.string().optional(),

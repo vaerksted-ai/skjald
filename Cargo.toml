@@ -4,7 +4,8 @@ members = [
     "frontend/src-tauri",
     "skjald-core",
     "skjald-ffi",
-    "llama-helper"
+    "llama-helper",
+    "cloud/hviske-worker"
 ]
 
 # Shared workspace settings
