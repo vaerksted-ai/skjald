@@ -3,6 +3,28 @@
 Release notes for the Skjald apps for iPhone, iPad and Apple Watch. The newest release is first.
 The same text is on the website (`site/changelog.html`) and in each GitHub release.
 
+## 0.5.1 (build 20261020), 12 October 2026
+
+A design-partner build, distributed through TestFlight. It follows build 20261019.
+
+### New
+
+- **Skjald Cloud only no longer loses a take.** If you chose Skjald Cloud only and a recording cannot be
+  written up yet because you are offline, have no plan, have used your hours, or the service had a problem,
+  the recording stays on your phone and is sent again by itself. Home and the processing screen say why it
+  is waiting, and offer to download the models and write it up on your phone instead.
+
+### Fixed
+
+- **Model downloads resume after you close and reopen the app.** Before, a download that was stopped
+  started again from zero once the app was reopened.
+- **A download whose link has expired starts over cleanly** instead of stopping with "The server answered 403".
+
+### Good to know
+
+- Everything in build 20261019 is in this build too.
+- Syncing meetings between devices is still not available.
+
 ## 0.5.1 (build 20261019), 12 October 2026
 
 A design-partner build, distributed through TestFlight. It is not on the App Store yet.
