@@ -12,7 +12,7 @@ enum SettingsFlags {
     /// Sync across devices (T-28): the Sync block on the Cloud page, the FROM and SYNCED tags, Home's quiet line, the
     /// key store and the background task. **Off, none of it exists**: no row, screen, tag or background work, and the
     /// core is never asked about sync. The owner turns it on after counsel has signed off the privacy wording.
-    static let sync = false
+    static let sync = true
 }
 
 /// Integration points for pieces Settings does not own. All default to "absent".
