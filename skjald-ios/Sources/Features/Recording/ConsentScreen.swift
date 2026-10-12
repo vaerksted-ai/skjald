@@ -80,7 +80,7 @@ struct ConsentView: View {
                             .onSubmit(add)
                             .accessibilityLabel("Add someone")
                             .padding(.horizontal, 16)
-                            .frame(height: 44)
+                            .frame(minHeight: 44)
                             .recordingGlass(Capsule())
                         Button(action: add) {
                             Image(systemName: "plus")

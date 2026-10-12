@@ -550,7 +550,7 @@ struct ErasePage: View {
                     Button { confirming = true } label: {
                         Text(SettingsCopy.applyLabel(mode: mode, counts: counts))
                             .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.white)
-                            .frame(maxWidth: .infinity).frame(height: 54)
+                            .frame(maxWidth: .infinity).frame(minHeight: 54)
                             .background(Capsule().fill(Theme.pink))
                     }
                     .settingsPress().disabled(!canApply).opacity(canApply ? 1 : 0.4)

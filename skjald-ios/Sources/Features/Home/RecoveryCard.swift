@@ -26,14 +26,14 @@ struct RecoveryCard: View {
                     Button { Task { await model.writeItUp() } } label: {
                         Text(model.busy == .write ? "Writing it up…" : "Write it up")
                             .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
-                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .frame(maxWidth: .infinity).frame(minHeight: 44)
                             .background(Theme.sunset, in: Capsule())
                     }
                     .buttonStyle(PressStyle())
                     Button { confirmDiscard = true } label: {
                         Text("Discard")
                             .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
-                            .frame(maxWidth: .infinity).frame(height: 44)
+                            .frame(maxWidth: .infinity).frame(minHeight: 44)
                             .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: Theme.halfHairline) }
                     }
                     .buttonStyle(PressStyle())

@@ -174,7 +174,7 @@ struct AskBar: View {
         }
         .padding(.leading, 18)
         .padding(.trailing, 8)
-        .frame(height: 54)
+        .frame(minHeight: 54)
         .glass()
     }
 }

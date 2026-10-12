@@ -203,6 +203,7 @@ struct SessionScreen: View {
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 20)
+        .denseTypeSize()
         .background(
             LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .top)
@@ -259,6 +260,7 @@ struct SessionScreen: View {
         .padding(.horizontal, 20)
         .padding(.top, 40)
         .padding(.bottom, 14)
+        .denseTypeSize()
         .background(
             LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .bottom, endPoint: .top)
                 .ignoresSafeArea(edges: .bottom)
@@ -291,6 +293,7 @@ struct SessionScreen: View {
                 Text("Ask this meeting anything")
                     .font(Theme.body(15.5))
                     .foregroundStyle(Theme.dim)
+                    .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .semibold))
@@ -299,7 +302,7 @@ struct SessionScreen: View {
                     .background(Theme.sunset, in: Circle())
             }
             .padding(.leading, 18).padding(.trailing, 8)
-            .frame(height: 54)
+            .frame(minHeight: 54)
             .sessionGlass(Capsule())
             .contentShape(Capsule())
         }
@@ -330,8 +333,9 @@ private struct SessionGlassTabs: View {
                     Text(item.label)
                         .font(Theme.body(13, weight: .semibold))
                         .foregroundStyle(item == value ? Theme.foreground : Theme.muted)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 34)
+                        .frame(minHeight: 34)
                         .background {
                             if item == value {
                                 Capsule().fill(SessionStyle.segOn).matchedGeometryEffect(id: "seg", in: selection)
@@ -344,6 +348,8 @@ private struct SessionGlassTabs: View {
             }
         }
         .padding(3)
+        // A segmented control shares the header's width with two buttons: it stops growing at xxxLarge.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .sessionGlass(Capsule())
         .animation(.easeOut(duration: 0.2), value: value)
         .accessibilityElement(children: .contain)

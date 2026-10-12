@@ -23,6 +23,7 @@ import { registerBillingRoutes } from "./routes/billing.js";
 import { registerOutcomeRoutes } from "./routes/outcomes.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerModelRoutes } from "./routes/models.js";
+import { registerSyncRoutes } from "./routes/sync.js";
 import { registerStripeBillingRoutes, registerStripeWebhookRoute } from "./routes/stripe.js";
 import { StripeClient } from "./stripe.js";
 import { readyHandler } from "./ready.js";
@@ -158,6 +159,8 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   registerOutcomeRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerModelRoutes(app, ctx);
+  // Sync (contract v4): not mounted at all unless SYNC_ENABLED=1, so a deploy with it off changes nothing.
+  if (cfg.SYNC_ENABLED === "1") registerSyncRoutes(app, ctx);
 
   app.post("/v1/jobs", async (c) => {
     const installId = c.get("installId");

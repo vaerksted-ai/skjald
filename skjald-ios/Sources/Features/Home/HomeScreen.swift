@@ -21,6 +21,7 @@ struct HomeScreen: View {
         .environmentObject(model)
         .task {
             model.coreProvider = { try await store.coreHandle() }
+            model.onStop = { Task { await stopRecording() } }
             model.start { query, filters in try await store.searchMoments(query, filters: filters) }
             #if DEBUG
             try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -165,6 +166,16 @@ struct HomeScreen: View {
             title: event.title, eventId: event.id, source: event.source,
             start: ISO8601DateFormatter().string(from: event.start),
             attendees: event.attendees, meetingLink: event.meetingLink))
+    }
+
+    /// Stop from the dock or Cmd+R: the take is saved and Processing opens, as Done on the recording screen
+    /// does (that screen handles it itself when it is the one showing).
+    private func stopRecording() async {
+        let recording = RecordingModel.shared
+        await recording.done()
+        guard router.path.last != .recording, let finished = recording.finished else { return }
+        recording.acknowledgeFinished()
+        if let id = finished.meetingId { router.push(.processing(id: id)) }
     }
 
     private func startRecording(target: RecordingTarget?) {

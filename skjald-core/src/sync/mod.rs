@@ -8,7 +8,9 @@
 //! - [`hlc`]: the hybrid logical clock (pure).
 //! - [`journal`]: the change journal the write paths call, in the same transaction as their change.
 //! - [`rules`]: the local-only eviction marker and the legal-hold rule as pure functions.
+//! - [`crypto`]: the account data key, the encrypted envelope and the recovery code (docs/SYNC_CRYPTO.md).
 
+pub mod crypto;
 pub mod hlc;
 pub mod journal;
 pub mod rules;

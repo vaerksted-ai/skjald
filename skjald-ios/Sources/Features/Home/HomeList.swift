@@ -9,6 +9,7 @@ struct HomeList: View {
     let onRecordEvent: (UpcomingEvent) -> Void
 
     var body: some View {
+        // Dense rows stop growing at accessibility2 (T-04).
         VStack(spacing: 0) {
             ImportProgressRow()
             HomeEmptyCards()
@@ -23,6 +24,7 @@ struct HomeList: View {
                 }
             }
         }
+        .denseTypeSize()
     }
 }
 
@@ -91,6 +93,7 @@ private struct UpcomingRow: View {
     var ongoing = false
     let record: () -> Void
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var preparing = false
 
     private var joinURL: URL? { event.meetingLink.flatMap(URL.init(string:)) }
@@ -108,7 +111,7 @@ private struct UpcomingRow: View {
         Text(event.title)
             .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
             .foregroundStyle(Theme.foreground)
-            .lineLimit(2)
+            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -117,7 +120,7 @@ private struct UpcomingRow: View {
         Text(text)
             .font(Theme.mono(12)).tracking(0.08 * 12)
             .foregroundStyle(color)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -127,7 +130,7 @@ private struct UpcomingRow: View {
             // An event that has started says NOW instead of the time it started.
             Text(ongoing ? "NOW" : time)
                 .font(Theme.mono(12)).foregroundStyle(Theme.pink)
-                .frame(width: 44, alignment: .leading)
+                .frame(minWidth: 44, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 titleText
                 let meta = UpcomingMeta.text(start: event.start, now: model.now, ongoing: ongoing, provider: provider)
@@ -159,7 +162,7 @@ private struct UpcomingRow: View {
         Button { preparing = true } label: {
             HStack(spacing: 14) {
                 Text(time).font(Theme.mono(12)).foregroundStyle(Theme.muted)
-                    .frame(width: 44, alignment: .leading)
+                    .frame(minWidth: 44, alignment: .leading)
                 titleText
                 Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2.2).foregroundStyle(Theme.dim)
                     .rotationEffect(.degrees(180))
@@ -172,33 +175,7 @@ private struct UpcomingRow: View {
         .overlay(alignment: .top) { Rule() }
         .accessibilityLabel("\(event.title), \(time)")
         .accessibilityHint("Opens what to set up before it starts")
-        .sheet(isPresented: $preparing) { PrepareEventSheet(event: event) }
-    }
-}
-
-/// The sheet a later event opens (P1, not built): says what it will hold so the row is not a dead end.
-private struct PrepareEventSheet: View {
-    let event: UpcomingEvent
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("BEFORE IT STARTS").font(Theme.mono(12)).tracking(0.14 * 12).foregroundStyle(Theme.pink)
-            Text(event.title).font(Theme.body(22, weight: .semibold)).foregroundStyle(Theme.foreground)
-            Text("This will hold the language to listen for and the consent rules for your region, so Record is ready when the meeting starts. Not built yet.")
-                .font(Theme.serif(17)).foregroundStyle(Theme.lede)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button { dismiss() } label: {
-                Text("Close").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.foreground)
-                    .frame(maxWidth: .infinity, minHeight: 54).glass()
-            }
-            .buttonStyle(PressStyle())
-        }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.background.ignoresSafeArea())
-        .presentationDetents([.medium])
+        .sheet(isPresented: $preparing) { PrepareEventSheet(event: event, time: time, onRecord: record) }
     }
 }
 
@@ -209,16 +186,20 @@ private struct SessionRow: View {
     let unfinished: Bool
     let fromWatch: Bool
     let open: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let meta = SessionRowMeta(entry)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+                layout {
                     Text(entry.title)
                         .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
                         .foregroundStyle(Theme.foreground)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
                         .lineSpacing(1.6)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,7 +228,7 @@ private struct SessionRow: View {
         }
         return text
             .font(Theme.mono(12)).tracking(0.08 * 12)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

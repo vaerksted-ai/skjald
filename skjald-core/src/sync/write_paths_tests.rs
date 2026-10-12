@@ -611,8 +611,11 @@ fn delete_sites_are_pinned() {
         ("src/database/repositories/transcript_edit.rs", 1),
         ("src/database/repositories/quote.rs", 1),
         ("src/database/repositories/tag.rs", 1),
-        // Erasure and wipe: lines (record_line_removed), whole sessions (record_meeting_deleted).
-        ("src/settings/privacy/erasure.rs", 5),
+        // Erasure and wipe: lines (record_line_removed), whole sessions (record_meeting_deleted). The
+        // sixth is the cleanup of `transcript_edits_detached` (corrections parked by a re-transcription,
+        // PR #157): a local-only table that is NOT synced, matched here only because its name starts
+        // with `transcript_edits`. It needs no journal call.
+        ("src/settings/privacy/erasure.rs", 6),
         // Saving a NEW recording replaces its markers, gaps, typed notes and consent (creation, not a
         // person's delete). NOT journaled yet: the create paths are the engine PR's (see the PR text).
         ("src/database/repositories/recording_extras.rs", 1),

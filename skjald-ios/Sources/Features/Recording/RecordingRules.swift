@@ -80,6 +80,53 @@ enum RecordingFaceRules {
     }
 }
 
+// MARK: - Where the write-up happens
+
+/// Where a take's write-up (the outcome) is made, as the core reports it (`cloudProcessOn`: `chosen`,
+/// `effective`, `available`; `cloudMeetingChoice` for one meeting).
+///
+/// The app transcribes live on the phone in every mode (it does not arm the core's Cloud-only recording),
+/// so what differs is the write-up: `skjald-core/src/cloud/jobs.rs` `route_write` sends a transcript's text
+/// to Cloud (`CloudRewrite`), or the audio when the take has no lines (`CloudJob`).
+enum WritePlace: Equatable {
+    /// The model on this device.
+    case device
+    /// Skjald Cloud.
+    case cloud
+    /// "Ask each time" and this meeting has not been answered yet.
+    case undecided
+
+    /// `meetingChoice` is the answer stored on one meeting (`true` is Cloud); nil when there is none or
+    /// there is no meeting yet (during the take). Cloud that is not connected is the device, as in the core.
+    static func resolve(chosen: String, effective: String, available: Bool, meetingChoice: Bool? = nil) -> WritePlace {
+        guard available else { return .device }
+        if chosen == "ask" {
+            guard let meetingChoice else { return .undecided }
+            return meetingChoice ? .cloud : .device
+        }
+        return effective == "cloud" ? .cloud : .device
+    }
+
+    /// The end of the recording chip ("DA · EN · on device"). Only the write-up is named when it leaves the
+    /// phone: the words are still heard here, so "on device" alone would be wrong for a Cloud take.
+    var chipPlace: String {
+        switch self {
+        case .device: return "on device"
+        case .cloud: return "write-up in Cloud"
+        case .undecided: return "on device for now"
+        }
+    }
+
+    /// The end of the Processing caption ("48:12 · on this phone"); nil says nothing about where.
+    func captionPlace(device: String) -> String? {
+        switch self {
+        case .device: return "on this \(device)"
+        case .cloud: return "in Skjald Cloud"
+        case .undecided: return nil
+        }
+    }
+}
+
 // MARK: - Language of this meeting
 
 enum MeetingLanguage: String, CaseIterable, Identifiable {
@@ -472,7 +519,9 @@ enum ProcessingRules {
     static func stopLineIndex(saving: Bool) -> Int { saving ? 1 : 0 }
 
     /// The caption under the line: how long the meeting was, and where it is being written.
-    static func caption(clock: String, device: String) -> String { "\(clock) · on this \(device)" }
+    static func caption(clock: String, device: String, place: WritePlace = .device) -> String {
+        place.captionPlace(device: device).map { "\(clock) · \($0)" } ?? clock
+    }
 
     /// Shown when the outcome could not be written.
     static func outcomeFailedNote(_ error: String?) -> String {

@@ -195,7 +195,7 @@ struct LanguagePage: View {
                     Button { startHviskeDownload() } label: {
                         Text("Download the Danish model")
                             .font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
-                            .padding(.horizontal, 22).frame(height: 44)
+                            .padding(.horizontal, 22).frame(minHeight: 44)
                             .background(Capsule().fill(Theme.sunset))
                     }
                     .disabled(!HviskeDownloadLogic.canStart(engineInBuild: hviskeEngine, installed: hviskeModel != nil, downloading: hviskeDownload.downloading))
@@ -426,7 +426,7 @@ struct SpeakersCard: View {
                     if let naming { Task { await name(naming, draft) } }
                 } label: {
                     Text("Save").font(Theme.body(15.5, weight: .semibold)).foregroundStyle(Theme.background)
-                        .frame(maxWidth: .infinity).frame(height: 48)
+                        .frame(maxWidth: .infinity).frame(minHeight: 48)
                         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.foreground))
                 }
                 .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)

@@ -169,9 +169,14 @@ struct SettingsRow<Control: View, Below: View>: View {
     var descriptionColor: Color = Theme.muted
     @ViewBuilder var control: () -> Control
     @ViewBuilder var below: () -> Below
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 16) {
+        // At accessibility sizes the control moves under the text instead of squeezing it (T-04).
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        layout {
             VStack(alignment: .leading, spacing: 0) {
                 if let title { Text(title).rowTitleStyle().fixedSize(horizontal: false, vertical: true) }
                 if let description {
@@ -273,11 +278,15 @@ struct ValueRow: View {
     var description: String? = nil
     var value: String? = nil
     var onPress: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let onPress {
             Button(action: onPress) {
-                HStack(alignment: .top, spacing: 16) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                layout {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title).rowTitleStyle().multilineTextAlignment(.leading)
                         if let description {
@@ -366,8 +375,13 @@ struct SegmentedControl<T: Hashable>: View {
     var disabled = false
     let onSelect: (T) -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(spacing: 6) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 6))
+        layout {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let on = selection == option.value
                 Button {
@@ -377,7 +391,7 @@ struct SegmentedControl<T: Hashable>: View {
                         .font(Theme.body(13, weight: .semibold))
                         .foregroundStyle(on ? Theme.foreground : Theme.muted)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(minHeight: 36)
                         .background(Capsule().fill(on ? Theme.segOn : Color.clear))
                         .contentShape(Capsule().inset(by: -4))
                 }

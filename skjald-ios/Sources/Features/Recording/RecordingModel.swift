@@ -107,6 +107,8 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var interruptedAt: Double?
     @Published private(set) var lowBattery: Double?
     @Published private(set) var meetingLanguage: MeetingLanguage = .auto
+    /// Where this take's write-up will be made, read from the core when the take starts.
+    @Published private(set) var writePlace: WritePlace = .device
     /// Danish speech recognition (hviske) is the engine: it reads Danish only, so the meeting is Danish and the language
     /// menu offers nothing else.
     @Published private(set) var danishOnly = false
@@ -235,6 +237,8 @@ final class RecordingModel: ObservableObject {
             diagNote(category: "recording", message: "started, speech engine \(engineName), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             meetingLanguage = MeetingLanguage.startsAs(danishOnly: danishOnly, spoken: core.spokenLanguage())
             if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
+            let processOn = await core.cloudProcessOn()
+            writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
