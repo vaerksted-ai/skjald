@@ -128,5 +128,50 @@ check(PlanLogic.notice(for: .accountConflict) == PlanLogic.conflictNotice, "conf
 check(PlanLogic.notice(for: .pending) == PlanLogic.pendingNotice, "pending")
 check(PlanLogic.notice(for: .unverified) == PlanLogic.unverifiedNotice, "unverified")
 
+// The words the core gives for the service's answers to PUT /v1/entitlements/apple (skjald-core/src/cloud/account.rs
+// register_entitlement); the sheet tells a conflict from any other failure by them.
+check(PlanLogic.isEntitlementConflict("Failed(message: \"This subscription is already in use on another account.\")"), "the core's 409 wording is a conflict")
+check(!PlanLogic.isEntitlementConflict("Failed(message: \"This purchase could not be verified.\")"), "the core's 422 wording is not a conflict")
+check(!PlanLogic.isEntitlementConflict("Failed(message: \"Skjald Cloud could not be reached.\")"), "offline is not a conflict")
+
+// The store's catalogue (Skjald.storekit) against the app's tiers, and the owner's rule: no trial, no introductory offer.
+if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
+    let data = try! Data(contentsOf: URL(fileURLWithPath: dir + "/Skjald.storekit"))
+    let config = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
+    check((config["products"] as? [Any])?.isEmpty ?? true, "no one-time products")
+    let groups = config["subscriptionGroups"] as! [[String: Any]]
+    check(groups.count == 1, "one subscription group, so Personal and Business replace each other")
+    let subs = groups.flatMap { $0["subscriptions"] as! [[String: Any]] }
+    check(Set(subs.map { $0["productID"] as! String }) == Set(SkjaldTier.allCases.map(\.productID)), "the store file sells exactly the tiers' product ids")
+    for sub in subs {
+        let id = sub["productID"] as! String
+        check(sub["introductoryOffer"] is NSNull, "\(id) has no introductory offer")
+        check((sub["codeOffers"] as? [Any])?.isEmpty ?? true && (sub["adHocOffers"] as? [Any])?.isEmpty ?? true && (sub["winbackOffers"] as? [Any])?.isEmpty ?? true, "\(id) has no other offer")
+        check(sub["recurringSubscriptionPeriod"] as? String == "P1M", "\(id) renews monthly")
+        check(sub["familyShareable"] as? Bool == false, "\(id) is not family shareable")
+        check(sub["type"] as? String == "RecurringSubscription", "\(id) is auto-renewing")
+        let level = SkjaldTier.tier(forProduct: id)!.rank
+        // groupNumber: 1 is the highest level in App Store Connect; Business (rank 2) must outrank Personal.
+        check((sub["groupNumber"] as! Int) == (level == 2 ? 1 : 2), "\(id) group level matches the tier rank")
+    }
+    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3002": "49", "3003": "119"], "prices in the store file")
+    // No trial anywhere in the purchase code.
+    let plansDir = dir + "/Sources/Features/Plans"
+    for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") {
+        let code = try! String(contentsOfFile: plansDir + "/" + file)
+        for word in ["introductoryOffer", "isEligibleForIntroOffer", "promotionalOffer", "freeTrial", "free trial", "Free trial"] {
+            // Prose that says there is none ("There is no trial and no introductory offer") is allowed; code is not.
+            let hits = code.split(separator: "\n").filter { $0.contains(word) && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("///") && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            check(hits.isEmpty, "\(file) must not use \(word): \(hits)")
+        }
+    }
+    // The service maps the same ids (cloud/.env.example, cloud/deploy/.env.prod.example).
+    for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
+        if let text = try? String(contentsOfFile: dir + rel) {
+            check(text.contains("APPLE_PRODUCT_TIERS={\"3002\":\"personal\",\"3003\":\"business\"}"), "\(rel) maps 3002 to personal and 3003 to business")
+        }
+    }
+}
+
 if failures == 0 { print("plans: all passed") }
 exit(failures == 0 ? 0 : 1)
