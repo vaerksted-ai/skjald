@@ -98,6 +98,14 @@ check(meta(e(duration: 20)) == "1 MIN|dim", "a short take reads 1 MIN, not 0")
 check(SessionRowMeta(e(state: "ready", on: "device")).spoken(title: "Q3 planning", when: "09:30") == "Q3 planning, 31 minutes, on device, write-up ready, 09:30", "VoiceOver label")
 check(SessionRowMeta(e(duration: 60, state: "sent", on: "cloud", sentTo: "Notion")).spoken(title: "T", when: "Fri") == "T, 1 minute, in Skjald Cloud, sent to Notion, Fri", "VoiceOver: singular minute, cloud, destination")
 
+// Sync: a meeting from another device says where it came from, after the origin and before the state.
+var fromMac = e(state: "ready", on: "device")
+fromMac.fromDevice = (text: "FROM MAC", spoken: "from Sebastian's Mac")
+check(meta(fromMac) == "31 MIN|dim / ON DEVICE|dim / FROM MAC|dim / WRITE-UP READY|cyan", "FROM MAC sits between the origin and the state, dim")
+check(SessionRowMeta(fromMac).spoken(title: "Q3", when: "09:30") == "Q3, 31 minutes, on device, from Sebastian's Mac, write-up ready, 09:30", "VoiceOver says the device")
+check(meta(e(state: "ready", on: "device")) == "31 MIN|dim / ON DEVICE|dim / WRITE-UP READY|cyan", "no FROM tag for a meeting made here (and none with sync off)")
+check(fromMac != e(state: "ready", on: "device"), "the origin is part of a row's identity")
+
 let t0 = date(2026, 10, 1, 14, 0)
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: "Zoom") == "IN 12 MIN · JOIN ZOOM", "soon with a link: IN n MIN · JOIN provider")
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: nil) == "IN 12 MIN", "soon without a link")

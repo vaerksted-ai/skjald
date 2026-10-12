@@ -6,6 +6,7 @@ import SwiftUI
 struct OutcomeTab: View {
     @ObservedObject var model: SessionModel
     let session: SessionView
+    @ObservedObject private var sync = SyncModel.shared
 
     var body: some View {
         let outcome = session.outcome
@@ -124,6 +125,10 @@ struct OutcomeTab: View {
             if let place = SessionLogic.processedOnTag(session.processedOn) {
                 SessionEyebrow(text: place, color: Theme.cyan)
                     .accessibilityLabel(place == "CLOUD" ? "Written in Skjald Cloud" : "Written on this device")
+            }
+            // After the processed-on tag, for a meeting the service has acknowledged (T-28; never while sync is off).
+            if let tag = SyncCopy.sessionTag(synced: sync.isSynced(session.id)) {
+                SessionEyebrow(text: tag.text, color: Theme.cyan).accessibilityLabel(tag.spoken)
             }
         }
     }

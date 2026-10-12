@@ -40,6 +40,8 @@ final class TimelineStore: ObservableObject {
         SettingsHooks.writeOutcome = { id in try await OutcomeActions.current.writeOutcome(id, nil) }
         // Launch duties: retention, interrupted summaries, pending deliveries, Data Protection, the theme.
         LifecycleDuties.shared.coreOpened(opened, dataRoot: databaseURL.deletingLastPathComponent())
+        // Sync (T-28): the key store and the first pass. Does nothing at all while `SettingsFlags.sync` is off.
+        SyncModel.shared.coreOpened(opened, dataRoot: databaseURL.deletingLastPathComponent(), provider: { [weak self] in try await self?.coreHandle() ?? opened })
         // On-device speech-to-text for import, "transcribe the rest" and "transcribe again": Whisper first, then
         // Parakeet over it when that is the saved choice (engines-onnx). One task, in this order, so Parakeet is not
         // overwritten by Whisper registering later.

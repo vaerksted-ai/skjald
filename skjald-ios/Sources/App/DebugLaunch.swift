@@ -8,7 +8,7 @@ import SwiftUI
 /// - `-skjaldSeed`            load the sample sessions (the same ones as the wordmark long-press menu)
 /// - `-skjaldRoute <route>`   push a screen after launch:
 ///       session:<id> | processing:<id> | recording | settings | settings:<page> | import | ask | ask:<id>
-///       sheet:share:<id> | sheet:import | sheet:onboarding | sheet:consent | sheet:paywall
+///       sheet:share:<id> | sheet:import | sheet:onboarding | sheet:consent | sheet:paywall | sheet:sync (needs SettingsFlags.sync)
 /// - `-skjaldWatchPaired`    pretend a watch is paired (Settings > Apple Watch shows); route `watchcard` opens its participant card
 /// - `-skjaldCalendarSample`  show a Google and an Outlook account as connected, with sample events on Home
 /// - `-skjaldDelay <seconds>` wait before routing (default 1.0), for slower first loads
@@ -89,6 +89,7 @@ private struct DebugLaunchModifier: ViewModifier {
                 }
             case "consent": router.presentedSheet = .consent
             case "paywall": router.presentedSheet = .paywall
+            case "sync": if SettingsFlags.sync { router.presentedSheet = .syncSetup }
             default: break
             }
         default: break

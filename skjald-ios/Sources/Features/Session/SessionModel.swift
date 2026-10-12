@@ -324,6 +324,7 @@ final class SessionModel: ObservableObject {
         guard let session, !title.isEmpty, title != session.title, let core = try? await coreProvider?() else { return }
         do {
             try await core.saveMeetingTitle(meetingId: sessionId, title: title)
+            SyncModel.shared.edited()
             await load()
             await refreshHome()
         } catch {
@@ -347,6 +348,7 @@ final class SessionModel: ObservableObject {
         patchTick(item.id, done: done)
         do {
             try await core.outcomeSetTick(meetingId: sessionId, itemKey: item.id, done: done)
+            SyncModel.shared.edited()
         } catch {
             patchTick(item.id, done: !done)
             showToast("The tick could not be saved", detail: message(error))
@@ -389,6 +391,7 @@ final class SessionModel: ObservableObject {
         do {
             if let tag { _ = try await core.createTag(name: tag) }
             _ = try await core.setMeetingTag(meetingId: sessionId, tag: tag)
+            SyncModel.shared.edited()
             tagOpen = false
             await load()
             await loadTags()
@@ -404,6 +407,7 @@ final class SessionModel: ObservableObject {
         do {
             audio.stop()
             try await core.deleteMeeting(meetingId: sessionId)
+            SyncModel.shared.edited()
             await refreshHome()
             return true
         } catch {
@@ -456,6 +460,7 @@ final class SessionModel: ObservableObject {
                 )
             }
             editing = nil
+            SyncModel.shared.edited()
             await load()
         } catch {
             showToast("The correction could not be saved", detail: message(error))
@@ -467,6 +472,7 @@ final class SessionModel: ObservableObject {
         guard let core = try? await coreProvider?() else { return false }
         do {
             _ = try await core.nameVoice(speakerId: voice.id, name: name)
+            SyncModel.shared.edited()
             await load()
             return true
         } catch {
@@ -481,6 +487,7 @@ final class SessionModel: ObservableObject {
         guard voice.id != target.id, target.id != sessionMeSpeakerId, let core = try? await coreProvider?() else { return }
         do {
             _ = try await core.renameSpeaker(meetingId: sessionId, speakerId: voice.id, displayName: target.name)
+            SyncModel.shared.edited()
             await load()
             showToast("Merged into \(target.name)")
         } catch {
@@ -506,6 +513,7 @@ final class SessionModel: ObservableObject {
                 showToast("I could not find that word in the line any more")
                 return false
             }
+            SyncModel.shared.edited()
             await load()
             return true
         } catch {
@@ -518,6 +526,7 @@ final class SessionModel: ObservableObject {
         guard let core = try? await coreProvider?() else { return false }
         do {
             _ = try await core.addSessionNote(meetingId: sessionId, text: text)
+            SyncModel.shared.edited()
             await load()
             return true
         } catch {

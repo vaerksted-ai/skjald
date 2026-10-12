@@ -20,6 +20,8 @@ struct SkjaldApp: App {
         SystemBackgroundRefresh.register()
         // The background upload to Skjald Cloud and the poll for a finished job.
         CloudUploadWiring.install()
+        // Sync's background pass (T-28). Registers nothing while `SettingsFlags.sync` is off.
+        SyncBackground.register { try await store.coreHandle() }
         // Model downloads by the system's background transfer service: they go on with the phone locked.
         ModelDownloadWiring.install()
         // The memory trail in the diagnostics log (a kill for passing the limit otherwise leaves nothing).
