@@ -1355,10 +1355,7 @@ pub async fn open_meeting_folder<R: Runtime>(
                 // Open folder based on OS
                 #[cfg(target_os = "macos")]
                 {
-                    std::process::Command::new("open")
-                        .arg(&folder_path)
-                        .spawn()
-                        .map_err(|e| format!("Failed to open folder: {}", e))?;
+                    crate::utils::open_target(&folder_path)?;
                 }
 
                 #[cfg(target_os = "windows")]
@@ -1490,7 +1487,13 @@ pub async fn open_external_url<R: Runtime>(app: AppHandle<R>, url: String) -> Re
                 .args(&["url.dll,FileProtocolHandler", &url])
                 .output()
         } else if cfg!(target_os = "macos") {
-            Command::new("open").arg(&url).output()
+            {
+            // The Mac App Store build opens it through NSWorkspace (see `utils::open_target`).
+            #[cfg(feature = "mas")]
+            { crate::utils::open_target(&url).map(|_| std::process::Output { status: Default::default(), stdout: Vec::new(), stderr: Vec::new() }).map_err(std::io::Error::other) }
+            #[cfg(not(feature = "mas"))]
+            { Command::new("open").arg(&url).output() }
+        }
         } else {
             // Linux and other Unix-like systems
             Command::new("xdg-open").arg(&url).output()
