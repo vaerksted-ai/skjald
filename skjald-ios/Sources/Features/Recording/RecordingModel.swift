@@ -239,6 +239,9 @@ final class RecordingModel: ObservableObject {
             if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
             let processOn = await core.cloudProcessOn()
             writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
+            // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
+            // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
+            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
@@ -247,6 +250,8 @@ final class RecordingModel: ObservableObject {
 
             // Where everyone must agree, the audio is held in memory until Record (consent hold).
             core.recordingArmHold(armed: settings.strict)
+            // Armed last: it is consumed by this start, so a start that never happens (no microphone) arms nothing.
+            if recordOnly { _ = await core.cloudArmRecording() }
             try core.recordingStart(title: title)
             if let id = target?.eventId, let source = target?.source {
                 core.recordingSetCalendarEvent(id: id, source: source, attendees: attendees)

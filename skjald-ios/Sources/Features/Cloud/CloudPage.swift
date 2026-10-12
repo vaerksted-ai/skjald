@@ -43,7 +43,11 @@ struct CloudPage: View {
             planBlock
             #if DEBUG
             if !signedIn {
-                EmailSignInBlock(serviceURL: serviceURL) { signedIn in status = signedIn; Task { await load() } }
+                EmailSignInBlock(serviceURL: serviceURL) { signedIn in
+                    status = signedIn
+                    Task { await load() }
+                    NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
+                }
             }
             serviceBlock
             #endif
@@ -336,6 +340,8 @@ struct CloudPage: View {
         do {
             let core = try await store.coreHandle()
             processOn = try await core.cloudSetProcessOn(mode: word)
+            // Takes waiting for Cloud follow the new choice: tried again, or handed to the phone.
+            NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
             // The watch words and routes its recordings by it.
             await WatchConnection.shared.pushContext()
         } catch {

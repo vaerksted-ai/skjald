@@ -625,6 +625,9 @@ fn delete_sites_are_pinned() {
         ("src/settings/retention.rs", 2),
         // Re-transcribe: owned by another change (generation bump, design 3.1); not journaled here.
         ("src/whisper/rest.rs", 1),
+        // A take that starts waiting for Skjald Cloud drops the "being written" placeholder its upload attempt
+        // made (a PENDING row with no result); no outcome, no person's data, so it needs no journal call.
+        ("src/cloud/waiting.rs", 1),
     ]
     .iter()
     .map(|(k, v)| (k.to_string(), *v))

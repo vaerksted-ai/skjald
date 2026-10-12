@@ -731,9 +731,8 @@ impl RecordingEngine {
                     builtin: None,
                     hooks: Arc::new(crate::outcome::NoHooks),
                 });
-                if let Err(e) = crate::cloud::jobs::start_job(&env, &self.pool, &id, None, None).await {
-                    log::error!("Could not start the cloud job for {id}: {e}");
-                }
+                // Offline, signed out or without a plan the take waits on the device and is retried.
+                crate::cloud::waiting::start_or_wait(&env, &self.pool, &id).await;
             } else {
                 // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
                 crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);

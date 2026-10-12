@@ -142,7 +142,14 @@ struct HomeScreen: View {
 
     // MARK: Actions
 
-    private func openSession(_ id: String) { router.push(.session(id: id)) }
+    /// A take waiting for Skjald Cloud opens what says why (and, with no plan, the plan sheet); the rest open the session.
+    private func openSession(_ id: String) {
+        if let reason = model.cloudWaiting[id] {
+            if CloudWaitCopy.opensPlanSheet(reason) { router.presentedSheet = .paywall } else { router.push(.processing(id: id)) }
+            return
+        }
+        router.push(.session(id: id))
+    }
 
     private func openResult(_ result: HomeSearchResult) {
         if let line = result.lineId {
