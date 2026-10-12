@@ -476,6 +476,8 @@ final class RecordingModel: ObservableObject {
         }
         phase = .idle
         state = nil
+        // A saved take is something new to sync (a no-op unless sync is on).
+        SyncModel.shared.trigger(.recordingSaved)
         CompactionQueue.shared.resume()
     }
 

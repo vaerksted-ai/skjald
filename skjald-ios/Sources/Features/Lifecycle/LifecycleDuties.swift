@@ -79,6 +79,7 @@ private struct LifecycleDutiesModifier: ViewModifier {
                 Task {
                     guard let core = try? await store.coreHandle() else { return }
                     LifecycleDuties.shared.becameActive(core: core, dataRoot: store.databaseURL.deletingLastPathComponent())
+                    SyncModel.shared.becameActive()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .skjaldLifecycleChangedData)) { _ in

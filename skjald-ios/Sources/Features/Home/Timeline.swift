@@ -4,7 +4,7 @@ import Foundation
 // is checked on the Mac by scripts/test-home-timeline.sh without the app or the Rust core.
 
 /// A recorded session as the list needs it (mapped from the core's `TimelineSession`).
-struct TimelineEntry: Equatable {
+struct TimelineEntry {
     var id: String
     var title: String
     var startedAt: Date
@@ -21,12 +21,23 @@ struct TimelineEntry: Equatable {
     var processedOn: String? = nil
     /// The destination that last received the outcome, for "SENT TO {name}".
     var lastSentTo: String? = nil
+    /// "FROM MAC" and how VoiceOver says it, for a meeting that came from another device through sync. nil for a
+    /// meeting made on this one, and always nil while sync is off.
+    var fromDevice: (text: String, spoken: String)? = nil
+}
+
+extension TimelineEntry: Equatable {
+    static func == (a: TimelineEntry, b: TimelineEntry) -> Bool {
+        a.id == b.id && a.title == b.title && a.startedAt == b.startedAt && a.status == b.status && a.duration == b.duration
+            && a.source == b.source && a.state == b.state && a.processedOn == b.processedOn && a.lastSentTo == b.lastSentTo
+            && a.fromDevice?.text == b.fromDevice?.text && a.fromDevice?.spoken == b.fromDevice?.spoken
+    }
 }
 
 /// The colour a meta-line segment is drawn in; the view maps it to a `Theme` colour.
 enum MetaTone: Equatable { case dim, cyan, pink }
 
-/// A session row's second line, `{length} · {ON DEVICE | CLOUD | WATCH} · {STATE}`, as plain data so the
+/// A session row's second line, `{length} · {ON DEVICE | CLOUD | WATCH} · {FROM MAC} · {STATE}`, as plain data so the
 /// rules (what shows, in which colour, what VoiceOver reads) are checked on the Mac. A part with nothing
 /// to say is left out rather than guessed.
 struct SessionRowMeta: Equatable {
@@ -51,6 +62,7 @@ struct SessionRowMeta: Equatable {
         } else if entry.processedOn == "cloud" {
             parts.append(Part(text: "CLOUD", tone: .dim, spoken: "in Skjald Cloud"))
         }
+        if let from = entry.fromDevice { parts.append(Part(text: from.text, tone: .dim, spoken: from.spoken)) }
         if let state = Self.state(entry) { parts.append(state) }
         self.parts = parts
     }

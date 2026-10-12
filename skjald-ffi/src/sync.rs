@@ -106,6 +106,16 @@ pub struct SyncDeviceView {
     pub current: bool,
 }
 
+/// What Home and the session screen need to know about one meeting, from this device's own records.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncMeetingMark {
+    pub meeting_id: String,
+    /// The service has acknowledged the meeting and nothing of it waits to be sent.
+    pub synced: bool,
+    /// The sync device id of the device that recorded it, set only when that is not this one.
+    pub origin_device_id: Option<String>,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncHistoryPreview {
     pub meetings: u64,
@@ -357,6 +367,38 @@ impl SkjaldCore {
     /// Removes another device from the account. Its synced data stays; it stops syncing.
     pub async fn sync_revoke_device(&self, device_id: String) -> Result<(), SyncFfiError> {
         Ok(self.sync_engine()?.revoke_device(&device_id).await?)
+    }
+
+    /// Meetings that came from another device or that the service has acknowledged. Empty (one `SELECT`)
+    /// while sync is off, so Home and the session screen show nothing of sync unless it was turned on.
+    pub async fn sync_meeting_marks(&self) -> Vec<SyncMeetingMark> {
+        let Ok(mut conn) = self.pool.acquire().await else { return vec![] };
+        if !skjald_core::sync::is_enabled(&mut conn).await {
+            return vec![];
+        }
+        let Ok(me) = skjald_core::sync::device_id(&mut conn).await else { return vec![] };
+        let rows: Vec<(String, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT m.id, m.origin_device_id,
+                    (SELECT 1 FROM sync_remote r WHERE r.kind = 'meeting' AND r.object_id = m.id AND r.deleted = 0)
+             FROM meetings m
+             WHERE (m.origin_device_id IS NOT NULL AND m.origin_device_id <> ?1)
+                OR EXISTS (SELECT 1 FROM sync_remote r WHERE r.kind = 'meeting' AND r.object_id = m.id AND r.deleted = 0)",
+        )
+        .bind(&me)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default();
+        // A meeting with anything still waiting to be sent is not "synced" yet. Object ids start with the
+        // meeting id (`meeting-<uuid>` or `meeting-<uuid>/lines/0`).
+        let dirty: Vec<(String,)> = sqlx::query_as("SELECT object_id FROM sync_journal WHERE dirty = 1").fetch_all(&mut *conn).await.unwrap_or_default();
+        let waiting: std::collections::HashSet<&str> = dirty.iter().map(|(o,)| o.split('/').next().unwrap_or(o.as_str())).collect();
+        rows.into_iter()
+            .map(|(id, origin, acked)| SyncMeetingMark {
+                synced: acked.is_some() && !waiting.contains(id.as_str()),
+                origin_device_id: origin.filter(|o| *o != me),
+                meeting_id: id,
+            })
+            .collect()
     }
 
     /// How many meetings, and how many hours, a history choice (`new`, `30d`, `all`) would upload.

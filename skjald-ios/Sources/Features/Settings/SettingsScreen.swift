@@ -9,6 +9,10 @@ enum SettingsFlags {
     static let skjaldCloud = true
     /// The erasure request and the processing record (`ENABLE_PRIVACY_TOOLS`).
     static let privacyTools = true
+    /// Sync across devices (T-28): the Sync block on the Cloud page, the FROM and SYNCED tags, Home's quiet line, the
+    /// key store and the background task. **Off, none of it exists**: no row, screen, tag or background work, and the
+    /// core is never asked about sync. The owner turns it on after counsel has signed off the privacy wording.
+    static let sync = false
 }
 
 /// Integration points for pieces Settings does not own. All default to "absent".
@@ -31,6 +35,8 @@ enum SettingsPageKey: String {
     case language, processOn, erase, record
     case speakers, diagnostics
     case appleWatch
+    /// Sync's pages (only reachable from the Sync block, which exists only while `SettingsFlags.sync` is on).
+    case syncExplainer, syncDevices, syncRecovery
     /// Opens the Models page, which carries the storage bar; its own key so the iPad pane can select it.
     case storage
 
@@ -50,6 +56,9 @@ enum SettingsPageKey: String {
         case .speakers: return "Speakers"
         case .diagnostics: return "Diagnostics"
         case .appleWatch: return "Apple Watch"
+        case .syncExplainer: return "What syncs"
+        case .syncDevices: return "Devices"
+        case .syncRecovery: return "Recovery code"
         case .storage: return "Storage"
         }
     }
@@ -304,6 +313,9 @@ struct SettingsPageScreen: View {
         case .models, .storage:
             if let models = SettingsHooks.modelsPage { models() } else { ModelsPage() }
         case .appleWatch: AppleWatchPage()
+        case .syncExplainer: SyncExplainerPage()
+        case .syncDevices: SyncDevicesPage()
+        case .syncRecovery: SyncRecoveryPage()
         case .cloud, .processOn:
             CloudPage()
         case .none:
