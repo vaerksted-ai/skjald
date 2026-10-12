@@ -449,3 +449,20 @@ describe("additive", () => {
     expect(pt.rows.map((r) => r.column_name)).not.toContain("device_id");
   });
 });
+
+describe("the object ids and kinds the sync engine sends", () => {
+  it("accepts the contract's own ids (<meetingId>/<kind>/<subkey>) and the engine's four added kinds", async () => {
+    const c = await client(await account());
+    const m = "meeting-0b9d5e1c-1111-4222-8333-444455556666";
+    const r = (await (await push(c, [
+      { ...rec(`${m}/typed/n1`, hlc(W)), kind: "typed" },
+      { ...rec(`${m}/quote/q1`, hlc(W)), kind: "quotes" },
+      { ...rec(`${m}/markers`, hlc(W)), kind: "markers" },
+      { ...rec(`${m}/gaps`, hlc(W)), kind: "gaps" },
+      { ...rec(`${m}/edits/transcript-0b9d5e1c-1111-4222-8333-444455556666`, hlc(W)), kind: "edits" },
+      { ...rec("tag-0b9d5e1c111142228333444455556666", hlc(W)), kind: "tag" },
+      rec("no spaces/allowed here", hlc(W)),
+    ])).json()) as Push;
+    expect(r.results.map((x) => x.code ?? x.status)).toEqual(["accepted", "accepted", "accepted", "accepted", "accepted", "accepted", "bad_object_id"]);
+  });
+});

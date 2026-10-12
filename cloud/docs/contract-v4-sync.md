@@ -86,11 +86,11 @@ A record is `(account_id, object_id, kind, hlc, deleted, ciphertext, size)` plus
 | field | type | notes |
 |---|---|---|
 | `account_id` | uuid | from the session; never from the body |
-| `object_id` | text, 1 to 128 chars `[A-Za-z0-9_.:-]` | chosen by the client. For a meeting: its id (`meeting-<uuid>`). For a field object: `<meetingId>/<kind>[/<subkey>]`. The server treats it as opaque and it **is visible to the server**. |
-| `kind` | enum | `meeting`, `outcome`, `notes`, `ticks`, `tag`, `lines`, `edits`, `speakers` (list in `docs/SYNC_DESIGN.md` section 3). Visible to the server. |
+| `object_id` | text, 1 to 128 chars `[A-Za-z0-9_.:/-]` (the slash was added with the engine: the ids below contain one) | chosen by the client. For a meeting: its id (`meeting-<uuid>`). For a field object: `<meetingId>/<kind>[/<subkey>]`. The server treats it as opaque and it **is visible to the server**. |
+| `kind` | enum | `meeting`, `outcome`, `notes`, `ticks`, `tag`, `lines`, `edits`, `speakers`, `typed`, `quotes`, `markers`, `gaps` (list in `docs/SYNC_DESIGN.md` section 3; the last four were added with the engine). Visible to the server. |
 | `hlc` | text, fixed width | `<wallMs 13 digits>-<counter 5 digits>-<deviceId first 8 hex>`. Compares as a string. See section 4.1. |
 | `deleted` | boolean | tombstone when true; `ciphertext` is then empty |
-| `ciphertext` | bytes | `version(1) \| keyId(4) \| nonce(12) \| AEAD ciphertext+tag`. Opaque to the server beyond a version byte check. |
+| `ciphertext` | bytes | `version(1) \| keyId(4) \| nonce(24) \| AEAD ciphertext+tag` (24, not 12: XChaCha20-Poly1305, docs/SYNC_CRYPTO.md section 3). Opaque to the server beyond a version byte check. |
 | `size` | int | `ciphertext` length in bytes |
 | `seq` | bigint, server | monotonic per account, assigned on accept; this is the pull cursor |
 | `origin_device_id` | uuid, server | from `X-Skjald-Device`; used for "FROM MAC" in the UI. See the privacy note in section 12. |

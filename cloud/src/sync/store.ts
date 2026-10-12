@@ -1,9 +1,11 @@
 import type { Config } from "../config.js";
 import type { Pool } from "../db.js";
 
-/** The kinds of object the server accepts (contract section 4; adding one needs a server release). */
-export const KINDS = ["meeting", "outcome", "notes", "ticks", "tag", "lines", "edits", "speakers"] as const;
-const OBJECT_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** The kinds of object the server accepts (contract section 4; adding one needs a server release). typed, quotes, markers and gaps were added with the sync engine. */
+export const KINDS = ["meeting", "outcome", "notes", "ticks", "tag", "lines", "edits", "speakers", "typed", "quotes", "markers", "gaps"] as const;
+// "/" is allowed: the contract's own object ids are "<meetingId>/<kind>[/<subkey>]" (section 4), which the first
+// version of this pattern would have refused. Added with the sync engine; the client sends exactly these ids.
+const OBJECT_ID = /^[A-Za-z0-9_.:/-]{1,128}$/;
 const HLC = /^\d{13}-\d{5}-[0-9a-f]{8}$/;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 export const PAGE_BYTES = 4 * 1024 * 1024;
