@@ -73,13 +73,18 @@ pub async fn name_voice(pool: &SqlitePool, speaker_id: &str, name: &str) -> Resu
         }
         name => name.to_string(),
     };
+    let failed = |e: sqlx::Error| format!("Failed to name the speaker: {}", e);
+    let mut tx = pool.begin().await.map_err(failed)?;
     sqlx::query("UPDATE speakers SET display_name = ?, updated_at = ? WHERE id = ?")
         .bind(&name)
         .bind(chrono::Utc::now())
         .bind(speaker_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await
-        .map_err(|e| format!("Failed to name the speaker: {}", e))?;
+        .map_err(failed)?;
+    // Dormant: nothing is recorded unless sync is on (the name travels inside the lines).
+    crate::sync::journal::record_speaker_renamed(&mut tx, speaker_id).await.map_err(failed)?;
+    tx.commit().await.map_err(failed)?;
     Ok(name)
 }
 

@@ -464,6 +464,8 @@ pub async fn sign_out(pool: &SqlitePool) {
         }
     }
     let _ = clear_session(pool).await;
+    // Sync pauses ("sign in to continue"); nothing is deleted. Does nothing unless sync was on.
+    crate::sync::note_signed_out(pool).await;
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

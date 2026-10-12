@@ -1,4 +1,5 @@
 use crate::database::models::SummaryProcess;
+use crate::sync::journal::{self, ObjectKind};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::SqlitePool;
@@ -81,6 +82,8 @@ impl SummaryProcessesRepository {
             .bind(meeting_id)
             .execute(&mut *transaction)
             .await?;
+        // Dormant: nothing is recorded unless sync is on.
+        journal::record_upsert(&mut transaction, ObjectKind::Outcome, &journal::ids::outcome(meeting_id)).await?;
 
         transaction.commit().await?;
 
@@ -154,6 +157,7 @@ impl SummaryProcessesRepository {
         let result_str = serde_json::to_string(&result)
             .map_err(|e| sqlx::Error::Protocol(format!("Failed to serialize result: {}", e)))?;
 
+        let mut tx = pool.begin().await?;
         let update = sqlx::query(
             r#"
             UPDATE summary_processes
@@ -168,8 +172,13 @@ impl SummaryProcessesRepository {
         .bind(processing_time)
         .bind(meeting_id)
         .bind(started_at)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        if update.rows_affected() == 1 {
+            // Dormant: nothing is recorded unless sync is on.
+            journal::record_upsert(&mut tx, ObjectKind::Outcome, &journal::ids::outcome(meeting_id)).await?;
+        }
+        tx.commit().await?;
         Ok(update.rows_affected() == 1)
     }
 

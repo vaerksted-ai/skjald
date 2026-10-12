@@ -785,6 +785,8 @@ async fn create_meeting_with_transcripts(
         .await
         .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
     }
+    // Dormant: nothing is recorded unless sync is on.
+    crate::sync::journal::record_meeting_all(&mut tx, &meeting_id, false).await.map_err(|e| anyhow!("Failed to record the import for sync: {}", e))?;
     tx.commit().await.map_err(|e| anyhow!("Failed to commit transaction: {}", e))?;
     Ok(meeting_id)
 }
