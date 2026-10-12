@@ -67,6 +67,7 @@ struct SettingsScreen: View {
     @ObservedObject private var watchState = WatchState.shared
     @ObservedObject private var plans = PlanModel.shared
     @State private var drag: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -85,6 +86,7 @@ struct SettingsScreen: View {
                 )
         }
         .toolbar(.hidden, for: .navigationBar)
+        .denseTypeSize()
         .settingsToast()
         .task { await model.loadSummary() }
         .onAppear { SettingsTheme.apply(model.themePreference) }
@@ -129,7 +131,10 @@ struct SettingsScreen: View {
     /// An avatar circle, the title and a mono plan line, "Free · 12 meetings". There is no account, so the circle is the
     /// app's own initial and the count is this device's.
     private var header: some View {
-        HStack(spacing: 14) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
             Text("S")
                 .font(Theme.body(18, weight: .bold)).foregroundStyle(Color.white)
                 .frame(width: 44, height: 44)
@@ -143,7 +148,7 @@ struct SettingsScreen: View {
                 Text(planLine.uppercased())
                     .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             SeePlansPill()
         }
     }
@@ -254,6 +259,7 @@ struct SettingsPageScreen: View {
         .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackEnabler())
+        .denseTypeSize()
         .settingsToast()
     }
 
@@ -271,7 +277,7 @@ struct SettingsPageScreen: View {
             }
             Text(title)
                 .font(Theme.body(20, weight: .bold)).tracking(-0.5)
-                .foregroundStyle(Theme.foreground).lineLimit(1)
+                .foregroundStyle(Theme.foreground).lineLimit(2).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
         }

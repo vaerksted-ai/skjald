@@ -22,7 +22,7 @@ private struct CardPrimary: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
-                .padding(.horizontal, 20).frame(height: 44).background(Theme.sunset, in: Capsule())
+                .padding(.horizontal, 20).frame(minHeight: 44).background(Theme.sunset, in: Capsule())
         }
         .buttonStyle(PressStyle())
     }
@@ -35,7 +35,7 @@ private struct CardSecondary: View {
     var body: some View {
         Button(action: action) {
             Text(title).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
-                .padding(.horizontal, 20).frame(height: 44)
+                .padding(.horizontal, 20).frame(minHeight: 44)
                 .overlay { Capsule().strokeBorder(Theme.rule, lineWidth: Theme.halfHairline) }
         }
         .buttonStyle(PressStyle())

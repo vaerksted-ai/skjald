@@ -16,6 +16,7 @@ struct HomeHeader: View {
         // The fade is the header's background, not a sibling: a gradient is greedy, so in a ZStack it
         // stretched the header over the whole screen and washed the list out.
         headerRow
+            .denseTypeSize()
             .background(alignment: .top) {
                 // The fade runs a little past the header (-bottom-5) so the list has faded out by the
                 // time it is no longer covered; it sits under the status bar and under the controls.
@@ -98,7 +99,7 @@ struct HomeSearchField: View {
                     .accessibilityLabel(placeholder)
             }
             .padding(.horizontal, 13)
-            .frame(height: 44)
+            .frame(minHeight: 44)
             .background(Theme.cyanFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.cyanBorder, lineWidth: Theme.halfHairline) }
             .fadeInOnAppear()

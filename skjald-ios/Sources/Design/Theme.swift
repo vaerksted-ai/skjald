@@ -85,10 +85,11 @@ enum Theme {
     // MARK: Type
     // Schibsted Grotesk (UI), Source Serif 4 (italic lines, outcome prose) and JetBrains Mono
     // (labels), converted from the web app's woff2 into Resources/Fonts (scripts/convert-fonts.py)
-    // and registered at launch by `FontRegistry`. Sizes are fixed points: the web UI is px-based
-    // (CLAUDE.md: "Dynamic Type is not done"), so text does not rescale and break the layout.
-    // If a font file is missing the system face is used instead.
-    static func body(_ size: CGFloat = 17, weight: Font.Weight = .regular) -> Font {
+    // and registered at launch by `FontRegistry`. Sizes are design points that scale with Dynamic
+    // Type (T-04): `TypeScale.style(forSize:)` picks the text style each size is relative to.
+    // `scales: false` is for graphics (the recording timer). If a font file is missing the system
+    // face is used instead, as the matching text style (so it scales too, at the style's size).
+    static func body(_ size: CGFloat = 17, weight: Font.Weight = .regular, scales: Bool = true) -> Font {
         let name: String
         switch weight {
         case .bold, .heavy, .black: name = "SchibstedGrotesk-Bold"
@@ -96,30 +97,42 @@ enum Theme {
         case .medium: name = "SchibstedGrotesk-Medium"
         default: name = "SchibstedGrotesk-Regular"
         }
-        return FontRegistry.has(name) ? .custom(name, fixedSize: size) : .system(size: size, weight: weight, design: .default)
+        return scaled(name, size, scales, weight, .default)
     }
-    static func serif(_ size: CGFloat = 17, weight: Font.Weight = .regular) -> Font {
+    static func serif(_ size: CGFloat = 17, weight: Font.Weight = .regular, scales: Bool = true) -> Font {
         let name: String
         switch weight {
         case .semibold, .bold, .heavy, .black: name = "SourceSerif4-SemiBold"
         case .medium: name = "SourceSerif4-Medium"
         default: name = "SourceSerif4-Regular"
         }
-        return FontRegistry.has(name) ? .custom(name, fixedSize: size) : .system(size: size, weight: weight, design: .serif)
+        return scaled(name, size, scales, weight, .serif)
     }
     /// Source Serif 4 Italic (the italic lines: Processing's line, quotes).
-    static func serifItalic(_ size: CGFloat = 17) -> Font {
-        FontRegistry.has("SourceSerif4-Italic")
-            ? .custom("SourceSerif4-Italic", fixedSize: size)
-            : .system(size: size, design: .serif).italic()
+    static func serifItalic(_ size: CGFloat = 17, scales: Bool = true) -> Font {
+        scaled("SourceSerif4-Italic", size, scales, .regular, .serif, italic: true)
     }
-    static func mono(_ size: CGFloat = 12, weight: Font.Weight = .regular) -> Font {
+
+    private static func scaled(_ name: String, _ size: CGFloat, _ scales: Bool, _ weight: Font.Weight,
+                               _ design: Font.Design, italic: Bool = false) -> Font {
+        let font: Font
+        if FontRegistry.has(name) {
+            font = scales ? .custom(name, size: size, relativeTo: TypeScale.style(forSize: size))
+                          : .custom(name, fixedSize: size)
+        } else if scales {
+            font = .system(TypeScale.style(forSize: size), design: design).weight(weight)
+        } else {
+            font = .system(size: size, weight: weight, design: design)
+        }
+        return italic ? font.italic() : font
+    }
+    static func mono(_ size: CGFloat = 12, weight: Font.Weight = .regular, scales: Bool = true) -> Font {
         let name: String
         switch weight {
         case .medium, .semibold, .bold, .heavy, .black: name = "JetBrainsMono-Medium"
         default: name = "JetBrainsMono-Regular"
         }
-        return FontRegistry.has(name) ? .custom(name, fixedSize: size) : .system(size: size, weight: weight, design: .monospaced)
+        return scaled(name, size, scales, weight, .monospaced)
     }
 
     /// Tailwind `tracking-*` is in em; SwiftUI wants points.
@@ -153,7 +166,8 @@ enum Theme {
 
         var font: Font {
             let s = spec
-            return s.mono ? Theme.mono(s.size, weight: s.weight) : Theme.body(s.size, weight: s.weight)
+            let scales = !(self == .timer || self == .timerPhone)
+            return s.mono ? Theme.mono(s.size, weight: s.weight, scales: scales) : Theme.body(s.size, weight: s.weight, scales: scales)
         }
     }
 
