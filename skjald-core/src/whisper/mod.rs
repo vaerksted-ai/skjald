@@ -7,6 +7,7 @@
 //! transcription, import), `rest` ("transcribe the rest", "transcribe again").
 
 pub mod audio;
+pub mod carry_over;
 pub mod confidence;
 pub mod text;
 

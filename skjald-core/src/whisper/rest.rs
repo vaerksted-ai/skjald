@@ -10,6 +10,7 @@
 //! Tauri app does, and share one single-flight guard.
 
 use super::audio;
+use super::carry_over;
 use super::service::{TranscribedSegment, WhisperService};
 use crate::host::Host;
 use crate::outcome::{RestTranscriber, RETRANSCRIPTION_ERROR};
@@ -201,6 +202,11 @@ pub async fn append_lines(
 
 /// Replaces every line of the session with `lines` in one transaction (so a failure keeps the old
 /// transcript) and marks the whole recording as covered.
+///
+/// The new lines get new ids, so the person's corrections, speaker assignments and quote links are
+/// carried over by [`carry_over`]: a correction follows its line only when the new line covers the
+/// same time and the engine wrote the same words; otherwise it is parked in
+/// `transcript_edits_detached` (readable with [`carry_over::detached_edits`]), never deleted.
 pub async fn replace_lines(
     pool: &SqlitePool,
     meeting_id: &str,
@@ -209,12 +215,25 @@ pub async fn replace_lines(
 ) -> Result<usize, String> {
     let rows = rows_from(lines);
     let mut tx = pool.begin().await.map_err(|e| format!("Failed to start transaction: {e}"))?;
+    // New line ids would orphan corrections, speaker assignments and quote links: read them first
+    // and move what still fits onto the new lines; the rest is parked, never dropped. The rule is
+    // in `carry_over`.
+    let snapshot = carry_over::snapshot(&mut tx, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to read the corrections: {e}"))?;
     sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
         .bind(meeting_id)
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("Failed to delete existing transcripts: {e}"))?;
     insert_rows(&mut tx, meeting_id, &rows).await?;
+    let new_lines: Vec<carry_over::NewLine> = rows
+        .iter()
+        .map(|r| carry_over::NewLine { id: r.id.clone(), text: r.text.clone(), start: r.start, end: r.end })
+        .collect();
+    carry_over::restore(&mut tx, meeting_id, &snapshot, &new_lines)
+        .await
+        .map_err(|e| format!("Failed to keep the corrections: {e}"))?;
     sqlx::query("UPDATE meetings SET transcription_error = NULL, transcription_covered_until = ? WHERE id = ?")
         .bind(audio_duration)
         .bind(meeting_id)
