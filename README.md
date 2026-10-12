@@ -6,14 +6,10 @@
         <br>
         <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
-    <a href="https://github.com/vaerksted-ai/skjald/releases/"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
+    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
     <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Repo stars" src="https://img.shields.io/github/stars/vaerksted-ai/skjald?style=flat">
 </a>
- <a href="https://github.com/vaerksted-ai/skjald/releases"> <img alt="GitHub Downloads (all assets, all releases)" src="https://img.shields.io/github/downloads/vaerksted-ai/skjald/total?style=plastic"> </a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img src="https://img.shields.io/badge/Available_on-macOS,_iPhone,_iPad-white" alt="Available on macOS, iPhone and iPad"></a>
-    <a href="https://github.com/vaerksted-ai/skjald/releases"><img alt="GitHub Tag" src="https://img.shields.io/github/v/tag/vaerksted-ai/skjald?include_prereleases&color=yellow">
-</a>
+    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Available_on-macOS,_iPhone,_iPad-white" alt="Available on macOS, iPhone and iPad"></a>
     <br>
     <h3>
     <br>
@@ -100,8 +96,8 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 ## Plans
 
 - **Free:** Record, transcribe and summarize on your own device. No account or login needed.
-- **Personal Cloud (49 kr):** Optional cloud processing for the meetings you choose to send. Needs a Skjald Cloud account.
-- **Business (119 kr):** The same cloud processing with a larger allowance. Needs a Skjald Cloud account.
+- **Personal Cloud:** Optional cloud processing for the meetings you choose to send. Needs a Skjald Cloud account.
+- **Business:** The same cloud processing with a larger allowance. Needs a Skjald Cloud account.
 
 New Skjald Cloud accounts start with a one-off free trial allowance. You can subscribe through the App Store, or by card on a Mac. What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
 
