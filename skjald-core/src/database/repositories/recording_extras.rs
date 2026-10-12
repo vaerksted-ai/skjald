@@ -2,6 +2,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::{Error as SqlxError, FromRow, SqlitePool};
 use uuid::Uuid;
+use crate::sync::journal::{self, ObjectKind};
 
 /// What the recording screen collects beside the audio: the consent record,
 /// markers, gaps and typed notes. Held in the webview while recording (there is
@@ -275,15 +276,32 @@ impl RecordingExtrasRepository {
     /// no moment in the recording, so `t` is `NOTE_AFTERWARDS`.
     pub async fn add_note(pool: &SqlitePool, meeting_id: &str, text: &str) -> Result<TypedNote, SqlxError> {
         let text = text.trim();
+        let id = Uuid::new_v4().to_string();
+        let mut tx = pool.begin().await?;
         sqlx::query("INSERT INTO meeting_typed_notes (id, meeting_id, t, text, created_at) VALUES (?, ?, ?, ?, ?)")
-            .bind(Uuid::new_v4().to_string())
+            .bind(&id)
             .bind(meeting_id)
             .bind(NOTE_AFTERWARDS)
             .bind(text)
             .bind(Utc::now())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        // Dormant: nothing is recorded unless sync is on.
+        journal::record_upsert(&mut tx, ObjectKind::Typed, &journal::ids::typed(meeting_id, &id)).await?;
+        tx.commit().await?;
         Ok(TypedNote { t: NOTE_AFTERWARDS, text: text.to_string() })
+    }
+
+    /// Rewrites the text of a typed note. With sync on, two devices doing this at once keep the
+    /// losing text as another version of the note (`sync::objects::other_versions`).
+    pub async fn edit_note(pool: &SqlitePool, note_id: &str, text: &str) -> Result<bool, SqlxError> {
+        let mut tx = pool.begin().await?;
+        let meeting: Option<String> = sqlx::query_scalar("SELECT meeting_id FROM meeting_typed_notes WHERE id = ?").bind(note_id).fetch_optional(&mut *tx).await?;
+        let Some(meeting_id) = meeting else { return Ok(false) };
+        sqlx::query("UPDATE meeting_typed_notes SET text = ? WHERE id = ?").bind(text.trim()).bind(note_id).execute(&mut *tx).await?;
+        journal::record_upsert(&mut tx, ObjectKind::Typed, &journal::ids::typed(&meeting_id, note_id)).await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub async fn load(pool: &SqlitePool, meeting_id: &str) -> Result<RecordingExtras, SqlxError> {

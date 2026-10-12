@@ -1,19 +1,30 @@
-//! Sync foundation (T-28; docs/SYNC_DESIGN.md). **Dormant.**
+//! Sync (T-28; docs/SYNC_DESIGN.md). **Dormant.**
 //!
-//! Nothing in here runs unless the `sync_enabled` setting is `"true"`, and no code path, command or
-//! screen sets it: the only writer is a test helper. With the setting absent (every database that
-//! exists today) each call into this module costs one `SELECT` on `app_settings` and writes nothing,
-//! so the app behaves exactly as it did before this module existed.
+//! Nothing in here runs unless the `sync_enabled` setting is `"true"`. The only writer of that setting
+//! is `Engine::enable` (next change), and no screen calls it: there is no switch in the UI. With the
+//! setting absent (every database that exists today) each call into this module costs one `SELECT` on
+//! `app_settings` and writes nothing, so the app behaves exactly as it did before this module existed.
 //!
 //! - [`hlc`]: the hybrid logical clock (pure).
 //! - [`journal`]: the change journal the write paths call, in the same transaction as their change.
 //! - [`rules`]: the local-only eviction marker and the legal-hold rule as pure functions.
 //! - [`crypto`]: the account data key, the encrypted envelope and the recovery code (docs/SYNC_CRYPTO.md).
+//! - [`doc`]: what a synced object looks like decrypted, and the merge (pure, property-tested).
+//! - [`objects`]: how each kind of object is read from and written to the local rows.
+//! - [`store`]: the engine's own bookkeeping tables.
+//! - [`apply`]: applying pulled records, with every delete-vs-edit, hold and eviction rule.
+//! - [`transport`]: what the engine (next change) needs from the service.
 
+pub mod apply;
 pub mod crypto;
+pub mod doc;
+pub mod error;
 pub mod hlc;
 pub mod journal;
+pub mod objects;
 pub mod rules;
+pub mod store;
+pub mod transport;
 
 #[cfg(test)]
 mod write_paths_tests;
@@ -78,7 +89,46 @@ pub async fn stop_after_account_deleted(pool: &sqlx::SqlitePool) {
         return;
     }
     let _ = write_setting(&mut conn, ENABLED_KEY, "false").await;
-    let _ = sqlx::query("DELETE FROM sync_journal").execute(&mut *conn).await;
+    // The account and its synced copy are gone: what this device knew about the service is meaningless
+    // now. Local content is not touched. The data key stays in the key store until the host removes it.
+    for sql in [
+        "DELETE FROM sync_journal",
+        "DELETE FROM sync_remote",
+        "DELETE FROM sync_base",
+        "DELETE FROM sync_inbox",
+        "DELETE FROM sync_chunk_lines",
+        "DELETE FROM sync_meetings",
+        "DELETE FROM sync_tag_alias",
+        "DELETE FROM app_settings WHERE key IN ('sync_cursor', 'sync_account_id', 'sync_server_device_id', 'sync_paused', 'sync_last_error')",
+    ] {
+        let _ = sqlx::query(sql).execute(&mut *conn).await;
+    }
+}
+
+/// Called when the person signs out of Skjald Cloud: sync pauses ("sign in to continue"), nothing is
+/// deleted here or on the service, and the key stays. Does nothing at all unless sync was on.
+pub async fn note_signed_out(pool: &sqlx::SqlitePool) {
+    let Ok(mut conn) = pool.acquire().await else { return };
+    if !is_enabled(&mut conn).await {
+        return;
+    }
+    let _ = write_setting(&mut conn, store::PAUSED_KEY, "signed_out").await;
+}
+
+/// The retention schedule removed a meeting's text on this device. With sync on this is an eviction:
+/// the meeting is remembered as removed here, never tombstoned and never brought back by a pull
+/// (OPEN V1). With sync off it does nothing. Call it in the same transaction as the removal.
+pub async fn mark_evicted(conn: &mut SqliteConnection, meeting_id: &str) -> Result<(), sqlx::Error> {
+    if !is_enabled(conn).await {
+        return Ok(());
+    }
+    store::set_meeting_state(conn, meeting_id, store::STATE_EVICTED, None).await?;
+    // What was waiting to be sent for it has nothing left to send.
+    sqlx::query("UPDATE sync_journal SET dirty = 0 WHERE dirty = 1 AND (object_id = ?1 OR object_id LIKE ?1 || '/%')")
+        .bind(meeting_id)
+        .execute(&mut *conn)
+        .await?;
+    store::forget_meeting(conn, meeting_id, true).await
 }
 
 #[cfg(test)]

@@ -167,6 +167,8 @@ async fn update_meeting_name(pool: &SqlitePool, meeting_id: &str, new_title: &st
         .bind(meeting_id)
         .execute(&mut *transaction)
         .await?;
+    // Dormant: nothing is recorded unless sync is on.
+    crate::sync::journal::record_upsert(&mut transaction, crate::sync::journal::ObjectKind::Meeting, &crate::sync::journal::ids::meeting(meeting_id)).await?;
     transaction.commit().await?;
     Ok(true)
 }

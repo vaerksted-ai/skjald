@@ -50,8 +50,10 @@ impl TagsRepository {
             .execute(&mut *tx)
             .await?;
         if created.rows_affected() > 0 {
-            // Dormant: records nothing unless sync is on.
-            journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(name)).await?;
+            // Dormant: records nothing unless sync is on (and then the tag gets its stable id).
+            if let Some(id) = journal::tag_object_id(&mut tx, name).await? {
+                journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(&id)).await?;
+            }
         }
         tx.commit().await?;
         Self::get(pool, name).await?.ok_or(TagError::NotFound)
@@ -76,14 +78,11 @@ impl TagsRepository {
             .bind(&current.name)
             .execute(&mut *tx)
             .await?;
-        // A tag is addressed by its name until it gets a stable id, so a rename that changes the
-        // lower-cased name retires the old object and creates the new one; the cascade changed the
-        // tag of every meeting that carries it.
-        if journal::ids::tag(&current.name) != journal::ids::tag(to) {
-            journal::record_delete(&mut tx, ObjectKind::Tag, &journal::ids::tag(&current.name)).await?;
+        // A tag has a stable id, so a rename is an update of one object. The meetings that carry it
+        // refer to it by that id and did not change.
+        if let Some(id) = journal::tag_object_id(&mut tx, to).await? {
+            journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(&id)).await?;
         }
-        journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(to)).await?;
-        journal::record_meetings_with_tag(&mut tx, to).await?;
         tx.commit().await?;
         Self::get(pool, to).await?.ok_or(TagError::NotFound)
     }
@@ -92,12 +91,15 @@ impl TagsRepository {
         let mut tx = pool.begin().await?;
         // The meetings that carry the tag are untagged by the foreign key: read them first.
         journal::record_meetings_with_tag(&mut tx, name.trim()).await?;
+        let tag_id = journal::tag_object_id(&mut tx, name.trim()).await?;
         let result = sqlx::query("DELETE FROM tags WHERE name = ?")
             .bind(name.trim())
             .execute(&mut *tx)
             .await?;
         if result.rows_affected() > 0 {
-            journal::record_delete(&mut tx, ObjectKind::Tag, &journal::ids::tag(name)).await?;
+            if let Some(id) = tag_id {
+                journal::record_delete(&mut tx, ObjectKind::Tag, &journal::ids::tag(&id)).await?;
+            }
         }
         tx.commit().await?;
         Ok(result.rows_affected() > 0)

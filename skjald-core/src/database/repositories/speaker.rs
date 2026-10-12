@@ -58,14 +58,18 @@ impl SpeakersRepository {
         new_name: &str,
     ) -> Result<bool, SqlxError> {
         let now = Utc::now();
+        let mut tx = pool.begin().await?;
         let rows_affected =
             sqlx::query("UPDATE speakers SET display_name = ?, updated_at = ? WHERE id = ?")
                 .bind(new_name)
                 .bind(now)
                 .bind(speaker_id)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await?
                 .rows_affected();
+        // Dormant: nothing is recorded unless sync is on (the name travels inside the lines).
+        crate::sync::journal::record_speaker_renamed(&mut tx, speaker_id).await?;
+        tx.commit().await?;
 
         Ok(rows_affected > 0)
     }

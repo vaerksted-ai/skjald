@@ -296,25 +296,24 @@ async fn on_tag_operations_journal_the_tag_and_the_meetings_it_touches() {
     TagsRepository::ensure(&pool, "Sales").await.unwrap();
     assert!(journal(&pool).await.is_empty(), "an existing tag is not a change");
     TagsRepository::ensure(&pool, "Support").await.unwrap();
-    assert_eq!(journal(&pool).await, rows(&[("tag", "tag/support", "upsert")]));
+    // A tag has a stable id once sync is on, and the journal names it by that id.
+    let support: String = sqlx::query_scalar("SELECT id FROM tags WHERE name = 'Support'").fetch_one(&pool).await.unwrap();
+    assert!(support.starts_with("tag-"));
+    assert_eq!(journal(&pool).await, rows(&[("tag", support.as_str(), "upsert")]));
 
     TagsRepository::set_meeting_tag(&pool, "m2", Some("Support")).await.unwrap();
+    // A rename is an update of the same object (no delete, no new id), and the meetings that carry
+    // the tag refer to it by id, so they did not change.
+    sqlx::query("DELETE FROM sync_journal").execute(&pool).await.unwrap();
     TagsRepository::rename(&pool, "Sales", "Revenue").await.unwrap();
-    assert_eq!(
-        journal(&pool).await,
-        rows(&[
-            ("meeting", "m1", "upsert"),
-            ("meeting", "m2", "upsert"),
-            ("tag", "tag/revenue", "upsert"),
-            ("tag", "tag/sales", "delete"),
-            ("tag", "tag/support", "upsert"),
-        ])
-    );
+    let revenue: String = sqlx::query_scalar("SELECT id FROM tags WHERE name = 'Revenue'").fetch_one(&pool).await.unwrap();
+    assert_eq!(journal(&pool).await, rows(&[("tag", revenue.as_str(), "upsert")]));
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT id FROM tags WHERE name = 'Revenue'").fetch_one(&pool).await.unwrap(), revenue);
 
     // Deleting a tag tombstones it and journals the meetings it untags.
     sqlx::query("DELETE FROM sync_journal").execute(&pool).await.unwrap();
     assert!(TagsRepository::delete(&pool, "Support").await.unwrap());
-    assert_eq!(journal(&pool).await, rows(&[("meeting", "m2", "upsert"), ("tag", "tag/support", "delete")]));
+    assert_eq!(journal(&pool).await, rows(&[("meeting", "m2", "upsert"), ("tag", support.as_str(), "delete")]));
 }
 
 // ---- Corrections and quotes -------------------------------------------------------------------
@@ -514,6 +513,14 @@ async fn a_retention_sweep_never_writes_a_tombstone_even_when_sync_is_on() {
         assert!(after["meetings"].is_empty());
         assert_eq!(before["sync_journal"], after["sync_journal"], "no tombstone");
         assert!(after["sync_journal"].is_empty());
+        if on {
+            // ...but with sync on the sweep is an eviction: remembered, so a pull never brings it back.
+            assert_eq!(after["sync_meetings"].len(), 2);
+            assert!(after["sync_meetings"].iter().all(|r| r.contains("'evicted'")));
+        } else {
+            assert!(after["sync_meetings"].is_empty(), "sync off: the sweep leaves no trace");
+            assert_dormant(&before, &after);
+        }
     }
 }
 
@@ -525,6 +532,81 @@ async fn a_hold_is_local_and_journals_nothing_even_when_sync_is_on() {
     crate::settings::retention::set_hold(&pool, "m1", true).await.unwrap();
     crate::settings::retention::set_hold(&pool, "m1", false).await.unwrap();
     assert!(journal(&pool).await.is_empty());
+}
+
+// ---- Outcome, title, notes, speakers, import: the create and update paths ---------------------------
+
+#[tokio::test]
+async fn off_notes_outcome_and_speaker_names_change_only_their_own_tables() {
+    use crate::database::repositories::recording_extras::RecordingExtrasRepository;
+    use crate::database::repositories::speaker::SpeakersRepository;
+    use crate::database::repositories::summary::SummaryProcessesRepository;
+    let pool = test_pool().await;
+    seed(&pool).await;
+    let before = snapshot(&pool).await;
+
+    RecordingExtrasRepository::add_note(&pool, "m1", "later").await.unwrap();
+    assert!(RecordingExtrasRepository::edit_note(&pool, "n1", "edited").await.unwrap());
+    assert!(!RecordingExtrasRepository::edit_note(&pool, "nope", "x").await.unwrap());
+    let s1 = snapshot(&pool).await;
+    assert_eq!(changed(&before, &s1), set(&["meeting_typed_notes"]));
+    assert_dormant(&before, &s1);
+
+    SummaryProcessesRepository::update_meeting_summary(&pool, "m1", &serde_json::json!({ "markdown": "## Actions\n- New\n" })).await.unwrap();
+    let s2 = snapshot(&pool).await;
+    assert_eq!(changed(&s1, &s2), set(&["summary_processes"]));
+    assert_dormant(&before, &s2);
+
+    assert!(SpeakersRepository::rename_speaker(&pool, "s1", "Maja B.").await.unwrap());
+    let s3 = snapshot(&pool).await;
+    assert_eq!(changed(&s2, &s3), set(&["speakers"]));
+    assert_dormant(&before, &s3);
+}
+
+#[tokio::test]
+async fn on_notes_outcome_and_speaker_names_are_journaled() {
+    use crate::database::repositories::recording_extras::RecordingExtrasRepository;
+    use crate::database::repositories::speaker::SpeakersRepository;
+    use crate::database::repositories::summary::SummaryProcessesRepository;
+    let pool = test_pool().await;
+    seed(&pool).await;
+    enable_for_test(&pool).await;
+
+    assert!(RecordingExtrasRepository::edit_note(&pool, "n1", "edited").await.unwrap());
+    assert!(!RecordingExtrasRepository::edit_note(&pool, "nope", "x").await.unwrap());
+    assert_eq!(journal(&pool).await, rows(&[("typed", "m1/typed/n1", "upsert")]));
+    let note = RecordingExtrasRepository::add_note(&pool, "m1", "later").await.unwrap();
+    assert_eq!(note.text, "later");
+    assert_eq!(journal(&pool).await.len(), 2);
+
+    sqlx::query("DELETE FROM sync_journal").execute(&pool).await.unwrap();
+    SummaryProcessesRepository::update_meeting_summary(&pool, "m1", &serde_json::json!({ "markdown": "## Actions\n- New\n" })).await.unwrap();
+    assert_eq!(journal(&pool).await, rows(&[("outcome", "m1/outcome", "upsert")]));
+
+    // Naming a voice changes the text of the lines it spoke and of the corrections that name it.
+    sqlx::query("DELETE FROM sync_journal").execute(&pool).await.unwrap();
+    assert!(SpeakersRepository::rename_speaker(&pool, "s1", "Maja B.").await.unwrap());
+    assert_eq!(journal(&pool).await, rows(&[("lines", "m1/lines/0", "upsert")]));
+}
+
+#[tokio::test]
+async fn off_signing_out_and_evicting_write_nothing_and_on_they_only_pause_or_mark() {
+    let pool = test_pool().await;
+    seed(&pool).await;
+    let before = snapshot(&pool).await;
+    crate::sync::note_signed_out(&pool).await;
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        crate::sync::mark_evicted(&mut conn, "m1").await.unwrap();
+    }
+    assert_eq!(snapshot(&pool).await, before, "sync off: not a byte changes");
+
+    enable_for_test(&pool).await;
+    crate::sync::note_signed_out(&pool).await;
+    let after = snapshot(&pool).await;
+    assert!(after["app_settings"].iter().any(|r| r.contains("sync_paused")), "paused, nothing else");
+    assert_eq!(after["meetings"], before["meetings"]);
+    assert!(after["sync_journal"].is_empty());
 }
 
 // ---- Deleting the Skjald Cloud account --------------------------------------------------------
@@ -644,7 +726,7 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
 
     const THIS: i64 = 20261012010000;
     let previous: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version < THIS).cloned().collect();
-    assert!(previous.len() + 1 == crate::MIGRATOR.iter().count(), "this migration is the newest one");
+    assert!(previous.len() + 2 == crate::MIGRATOR.iter().count(), "the foundation and the engine migration are the newest two");
     let before_schema = Migrator { migrations: Cow::Owned(previous), ignore_missing: false, locking: true, no_tx: false };
 
     let dir = tempfile::tempdir().unwrap();
@@ -660,7 +742,7 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
     let new = snapshot(&pool).await;
 
     let added: BTreeMap<&str, usize> =
-        [("meetings", 3), ("outcome_ticks", 1), ("transcript_edits", 1), ("meeting_typed_notes", 1), ("tags", 1)].into();
+        [("meetings", 3), ("outcome_ticks", 1), ("transcript_edits", 1), ("meeting_typed_notes", 1), ("tags", 2)].into();
     for (table, rows) in &old {
         let suffix = "|NULL".repeat(added.get(table.as_str()).copied().unwrap_or(0));
         let expected: Vec<String> = rows.iter().map(|r| format!("{r}{suffix}")).collect();

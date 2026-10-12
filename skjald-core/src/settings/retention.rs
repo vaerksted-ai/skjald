@@ -446,6 +446,9 @@ async fn delete_meeting_rows(pool: &SqlitePool, meeting_id: &str) -> Result<bool
             .await?;
     }
     let result = sqlx::query("DELETE FROM meetings WHERE id = ?").bind(meeting_id).execute(&mut *tx).await?;
+    // With sync on this is an eviction: remembered as removed here, never tombstoned, never brought
+    // back by a pull. With sync off (always, today) it does nothing.
+    crate::sync::mark_evicted(&mut tx, meeting_id).await?;
     tx.commit().await?;
     Ok(result.rows_affected() > 0)
 }
