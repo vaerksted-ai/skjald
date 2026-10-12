@@ -58,7 +58,8 @@ do {
     let core = try await openCore(dbPath: dbPath)
     check(core.enginesCapabilities().hviske, "this build carries hviske")
     check(core.enginesStatus().hviskeLoaded == nil, "nothing loaded yet")
-    check(await core.enginesSavedChoice() == nil, "no choice saved yet")
+    let firstChoice = await core.enginesSavedChoice()
+    check(firstChoice == nil, "no choice saved yet")
 
     // A device without the weights.
     var status = core.enginesHviskeStatus()
@@ -78,14 +79,17 @@ do {
     check(core.enginesStatus().hviskeLoaded == nil, "and loads nothing")
     // "Use hviske for Danish" is on until switched off, and switching it off needs no other model any more: it is a switch
     // on top of the chosen engine, not the engine.
-    check(await core.enginesHviskeForDanish(), "Use hviske for Danish is on by default")
+    let onByDefault = await core.enginesHviskeForDanish()
+    check(onByDefault, "Use hviske for Danish is on by default")
     try await core.enginesLeaveHviske()
-    check(!(await core.enginesHviskeForDanish()), "switching it off works with nothing else installed")
+    let afterOff = await core.enginesHviskeForDanish()
+    check(!afterOff, "switching it off works with nothing else installed")
     check(await core.enginesSavedChoice() == nil, "and still saves nothing")
     if let message = await refused("switch on without weights", { try await core.enginesSetHviskeForDanish(on: true) }) {
         check(message.contains("not on this device"), "switching it on without the weights says so: \(message)")
     }
-    check(!(await core.enginesHviskeForDanish()), "and the switch stays off")
+    let stillOff = await core.enginesHviskeForDanish()
+    check(!stillOff, "and the switch stays off")
     // No engine at all: the preview names Whisper and says nothing about hviske (nothing was ever installed).
     let none = core.enginesRoutePreview(language: "da")
     check(none.label == "DA \u{00B7} Whisper", "with only Whisper's slot, Danish is read by Whisper: \(none.label)")
@@ -116,11 +120,13 @@ do {
         let loaded = footprintMB()
         print("     load + register + save: \(String(format: "%.1f", Date().timeIntervalSince(started))) s; footprint \(before) -> \(loaded) MB")
         check(core.enginesStatus().hviskeLoaded == name, "hviske is loaded and registered")
-        check(core.enginesHviskeStatus().installed && (await core.enginesHviskeForDanish()), "the switch is on")
+        let switchOn = await core.enginesHviskeForDanish()
+        check(core.enginesHviskeStatus().installed && switchOn, "the switch is on")
         let danish = core.enginesRoutePreview(language: "da")
         check(danish.engine == "hviske" && danish.label == "DA \u{00B7} hviske", "a Danish meeting is read by hviske: \(danish.label)")
         let english = core.enginesRoutePreview(language: "en")
-        check(english.engine != "hviske", "an English one is not: \(english.label)")
+        // This harness registers hviske and no Whisper, so hviske is all there is: it keeps reading, and says it is only Danish.
+        check(english.engine == "hviske" && english.note != nil, "with no Whisper installed an English meeting still gets hviske, with a note: \(english.note ?? "-")")
 
         // The app asks for the saved engine from several places at once (every core it opens, the start of a recording). One copy
         // of the model is ~700 MB on a phone and an iPhone is killed at 2 GB, so concurrent callers must share one load. Counted
