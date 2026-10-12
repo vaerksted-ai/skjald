@@ -10,6 +10,8 @@ struct HomeScreen: View {
     @StateObject private var model = HomeModel()
     /// Crash recovery card (recording-completeness stream).
     @StateObject private var recovery = RecoveryModel()
+    /// Rows say "FROM MAC" for meetings that came from another device (nothing while sync is off).
+    @ObservedObject private var sync = SyncModel.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.deskLayout) private var deskLayout
     @State private var headerHeight: CGFloat = 150

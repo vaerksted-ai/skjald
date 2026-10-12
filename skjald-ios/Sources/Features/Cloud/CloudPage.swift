@@ -27,6 +27,8 @@ struct CloudPage: View {
     @State private var busy = false
     @State private var message: String?
     @State private var confirming: Confirmation?
+    /// The Sync block's dialogs (Features/Sync). Never set while `SettingsFlags.sync` is off.
+    @State private var syncDialog: SyncDialog?
 
     private enum Confirmation: Identifiable {
         case removeModels, deleteAccount, signOut
@@ -53,6 +55,7 @@ struct CloudPage: View {
             #endif
             if signedIn { writeUpsBlock }
             if signedIn { rowsBlock }
+            if SettingsFlags.sync && signedIn { SyncBlock(subscriber: !needsPlan, dialog: $syncDialog) }
             Text(footnote)
                 .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -68,6 +71,9 @@ struct CloudPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await load() }
         .onChange(of: router.presentedSheet) { sheet in if sheet == nil { Task { await load() } } }
+        .settingsDialog(isPresented: syncDialog != nil) {
+            if let d = syncDialog { SyncDialogView(dialog: d, close: { syncDialog = nil }) }
+        }
         .settingsDialog(isPresented: confirming == .removeModels) {
             SettingsConfirmDialog(
                 title: "Remove the downloaded models?",
@@ -85,7 +91,7 @@ struct CloudPage: View {
         .settingsDialog(isPresented: confirming == .signOut) {
             SettingsConfirmDialog(
                 title: "Sign out of Skjald Cloud?",
-                body_: "New meetings are written up on this \(SettingsCopy.deviceWord) until you sign in again. Your plan stays with your account.",
+                body_: "New meetings are written up on this \(SettingsCopy.deviceWord) until you sign in again. Your plan stays with your account.\(SettingsFlags.sync && SyncModel.shared.snapshot.enabled ? " Sync stops until you sign in again. Every meeting on this \(SettingsCopy.deviceWord) stays, and nothing is deleted from your other devices." : "")",
                 confirmLabel: "Sign out", keepLabel: "Stay signed in",
                 onKeep: { confirming = nil }, onConfirm: { confirming = nil; Task { await signOut() } })
         }
@@ -119,6 +125,7 @@ struct CloudPage: View {
                     .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 seePlans
+                SyncSignedOutNote()
             }
         }
     }
@@ -358,6 +365,7 @@ struct CloudPage: View {
         // Ask each time and Cloud need a connection; Cloud only is the person's onboarding choice and stays.
         if let chosen = processOn?.chosen, chosen == "ask" || chosen == "cloud" { _ = try? await core.cloudSetProcessOn(mode: "device") }
         await WatchConnection.shared.pushContext()
+        await SyncModel.shared.signedOut()
         await load()
     }
 
@@ -371,6 +379,7 @@ struct CloudPage: View {
         }
         if let chosen = processOn?.chosen, chosen == "ask" || chosen == "cloud" { _ = try? await core.cloudSetProcessOn(mode: "device") }
         await WatchConnection.shared.pushContext()
+        await SyncModel.shared.signedOut()
         await load()
     }
 

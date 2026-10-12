@@ -293,6 +293,7 @@ final class HomeModel: ObservableObject {
             guard let start = Formatting.date(s.startedAt) else { return nil }
             return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status, duration: s.duration,
                                  source: s.source, state: s.state, processedOn: s.processedOn, lastSentTo: s.lastSentTo,
+                                 fromDevice: SyncModel.shared.fromDevice(for: s.id),
                                  waitingReason: cloudWaiting[s.id]?.rawValue)
         }
         return TimelineBuilder.build(sessions: entries, upcoming: upcoming, now: now, unfolded: unfolded)

@@ -55,6 +55,8 @@ struct HomeHeader: View {
             .padding(.horizontal, 28)
             .padding(.top, topInset + 14)
             .padding(.bottom, 8)
+            // One quiet line when sync is stuck (T-28): nothing at all while sync is off.
+            SyncQuietLine().padding(.horizontal, 28)
         }
     }
 }

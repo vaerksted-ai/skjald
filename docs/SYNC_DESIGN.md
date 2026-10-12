@@ -1,6 +1,27 @@
 # Sync design for skjald-core (PROPOSED)
 
-**Status: proposal. No code, no migration and no endpoint exists.** This is the client side of
+**Status: the engine is built and dormant (skjald-core/src/sync, `Engine::enable` is the only thing that turns it on and
+nothing in the app calls it). The sections below are the proposal; where the build differs, "As built" says how.**
+
+**As built (core/sync-engine).** Differences from the text below, each decided while building:
+
+- **Tombstones are not `deleted_at` rows.** A person's delete still hard-deletes the rows (nothing of the content stays on
+  disk). The tombstone is the journal row (`op = 'delete'`, its clock) and, once the service has it, `sync_remote`. So no
+  reader had to learn a new filter and `meetings.deleted_at` / `evicted_at` from the foundation migration are unused.
+- **Eviction is `sync_meetings.state = 'evicted'`**, not a stub row, for the same reason. The sweep removes the rows as it
+  always did and `sync::mark_evicted` records that it did; a pull never recreates such a meeting.
+- **Every object is a document of fields with their own clocks** (`sync::doc`), so last-writer-wins is per field. The
+  record's own clock (`hlc` on the service) is only the version of the whole object.
+- **Reconcile pass.** Before each push the engine compares the local rows with what it last agreed with the service (hashes,
+  `sync_base`) and journals anything no write path journaled. This is the backfill for the history window and the net under
+  the write paths that are not edited (recording save, Watch import). Such rows are "reconciled", not "explicit", and never beat
+  a delete (a delete beats an older edit, and for a change nobody timestamped the delete wins).
+- **Tag ids** are assigned only once sync is on (`tags.id` stays NULL otherwise).
+- **No key-check record**; a wrong key shows up as an authentication failure on the first record.
+- The service accepts `/` in object ids and the kinds `typed`, `quotes`, `markers`, `gaps` (contract section 4 already used the
+  slash; the first server version rejected it).
+
+(When this was written as a proposal no code, no migration and no endpoint existed.) This is the client side of
 `cloud/docs/contract-v4-sync.md`. Read that first. Questions for counsel: `docs/SYNC_LEGAL_BRIEF.md`.
 
 Accepted decisions (T-28): end-to-end encrypted; titles, tags, outcomes, ticks, notes, transcript text with

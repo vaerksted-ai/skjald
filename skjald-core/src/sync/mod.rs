@@ -1,7 +1,7 @@
 //! Sync (T-28; docs/SYNC_DESIGN.md). **Dormant.**
 //!
 //! Nothing in here runs unless the `sync_enabled` setting is `"true"`. The only writer of that setting
-//! is `Engine::enable` (next change), and no screen calls it: there is no switch in the UI. With the
+//! is [`engine::Engine::enable`], and no screen calls it: there is no switch in the UI. With the
 //! setting absent (every database that exists today) each call into this module costs one `SELECT` on
 //! `app_settings` and writes nothing, so the app behaves exactly as it did before this module existed.
 //!
@@ -13,18 +13,26 @@
 //! - [`objects`]: how each kind of object is read from and written to the local rows.
 //! - [`store`]: the engine's own bookkeeping tables.
 //! - [`apply`]: applying pulled records, with every delete-vs-edit, hold and eviction rule.
-//! - [`transport`]: what the engine (next change) needs from the service.
+//! - [`engine`]: enable, pull, reconcile, push, turn off. [`transport`] is what it needs from the
+//!   service; [`transport_http`] is the real one.
 
 pub mod apply;
 pub mod crypto;
 pub mod doc;
+pub mod engine;
 pub mod error;
+#[cfg(test)]
+pub(crate) mod fake;
 pub mod hlc;
 pub mod journal;
 pub mod objects;
 pub mod rules;
 pub mod store;
 pub mod transport;
+pub mod transport_http;
+
+#[cfg(test)]
+mod engine_tests;
 
 #[cfg(test)]
 mod write_paths_tests;

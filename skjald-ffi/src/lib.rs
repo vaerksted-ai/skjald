@@ -29,6 +29,7 @@ mod settings;
 mod sharing;
 mod watch;
 mod speech;
+mod sync;
 
 pub use events::{EventListener, FfiHost};
 
@@ -133,6 +134,8 @@ pub struct SkjaldCore {
     /// Pushes events to Swift. Core code that must emit takes `&dyn skjald_core::host::Host`;
     /// pass `self.host.as_ref()`.
     pub(crate) host: Arc<FfiHost>,
+    /// The sync engine, made on first use (src/sync.rs). Sync is off unless the person turned it on.
+    pub(crate) sync_engine: std::sync::Mutex<Option<Arc<skjald_core::sync::engine::Engine>>>,
 }
 
 /// Opens (creating and migrating if needed) the database at `db_path`. The database's folder is
@@ -149,7 +152,7 @@ pub async fn open_core(db_path: String) -> Result<Arc<SkjaldCore>, SkjaldError> 
     // The native app keeps the meeting's title as the person (or the default "Meeting - <date>") left it:
     // a finished write-up must not rename it.
     skjald_core::outcome::set_rename_meeting_from_outcome(false);
-    Ok(Arc::new(SkjaldCore { pool, host: Arc::new(FfiHost::new(data_dir)) }))
+    Ok(Arc::new(SkjaldCore { pool, host: Arc::new(FfiHost::new(data_dir)), sync_engine: std::sync::Mutex::new(None) }))
 }
 
 #[uniffi::export(async_runtime = "tokio")]

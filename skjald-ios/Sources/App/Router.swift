@@ -24,6 +24,8 @@ final class AppRouter: ObservableObject {
         case onboarding
         case consent
         case paywall
+        /// Turning sync on (Features/Sync). Only presented while `SettingsFlags.sync` is on.
+        case syncSetup
 
         var id: Self { self }
     }
@@ -60,6 +62,7 @@ struct SheetContent: View {
         case .onboarding: OnboardingScreen()
         case .consent: ConsentScreen()
         case .paywall: PlanSheet()
+        case .syncSetup: SyncSetupSheet()
         }
     }
 }
