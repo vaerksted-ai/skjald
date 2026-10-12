@@ -20,11 +20,11 @@
     Open Source • Privacy-First
     </h3>
     <p align="center">
-    <a href="https://vaerksted.ai"><b>Website</b></a>
+    <a href="https://skjald.app"><b>Website</b></a>
 </p>
     <p align="center">
 
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional paid cloud mode. Built by engineers who care about data sovereignty and open source. For professionals who need meeting notes without giving up privacy, compliance, or control.
+A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional paid cloud mode. Built by engineers who care about data sovereignty and open source. For professionals who need meeting notes without giving up privacy or control.
 
 </p>
 
@@ -73,21 +73,6 @@ While there are many meeting transcription tools available, this solution stands
 - **Flexible:** Works offline and supports multiple meeting platforms.
 - **Customizable:** Self-host and modify for your specific needs.
 
-<details>
-<summary>The Privacy Problem</summary>
-
-Meeting AI tools create significant privacy and compliance risks across all sectors:
-
-- **$4.4M average cost per data breach** (IBM 2024)
-- **€5.88 billion in GDPR fines** issued by 2025
-- **400+ unlawful recording cases** filed in California this year
-
-Whether you're a defense consultant, enterprise executive, legal professional, or healthcare provider, your sensitive discussions shouldn't live on servers you don't control. Cloud meeting tools promise convenience but deliver privacy nightmares with unclear data storage practices and potential unauthorized access.
-
-**Skjald solves this:** Complete data sovereignty on your infrastructure, zero vendor lock-in, and full control over your sensitive conversations.
-
-</details>
-
 ## Features
 
 - **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose the cloud plan and Cloud for processing, or send an outcome somewhere yourself.
@@ -103,7 +88,7 @@ Whether you're a defense consultant, enterprise executive, legal professional, o
 - **Personal Cloud (49 kr):** Optional cloud processing for the meetings you choose to send. Needs a Skjald Cloud account.
 - **Business (119 kr):** The same cloud processing with a larger allowance. Needs a Skjald Cloud account.
 
-New Skjald Cloud accounts start with a one-off free trial allowance. You can subscribe through the App Store, or by card on a Mac. What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
+You can subscribe through the App Store, or by card on a Mac. What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
 
 ## Installation
 
