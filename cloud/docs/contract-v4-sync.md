@@ -441,8 +441,9 @@ The server also learns nothing about voice prints, because they are not uploaded
 
 ## 13. Keys (service side)
 
-The service stores no data key, no recovery code and no key hint. It stores per account one non-secret record so a new
-device can tell whether sync was ever set up:
+The service stores no data key, no recovery code and no key hint. It stores per account one record so a new
+device can tell whether sync was ever set up and, with the recovery code, recover the key (the record **is** a
+ciphertext of the data key; it is not "non-secret"):
 
 `PUT /v1/sync/keyring` `{keyringVersion, wrappedKeyBlobs: [ {keyId, wrapped: <base64>} ]}` / `GET /v1/sync/keyring`.
 
@@ -452,8 +453,11 @@ ciphertext of the data key**: its strength is the recovery code's entropy. SYNC_
 128 bits so this is safe against guessing.
 
 **OPEN K1: store the code-wrapped data key on the server at all?** Without it, a person who loses all devices and the
-iCloud Keychain loses everything even though they wrote the code down; with it, the code alone is enough. Recommended:
-store it (128-bit code, Argon2id-derived wrapping key). Counsel should confirm they accept it as "the server cannot read".
+iCloud Keychain loses everything even though they wrote the code down; with it, the code alone is enough. **Decided by
+the owner: store it** (128-bit code, Argon2id-derived wrapping key), as the client does today. It stays **pending
+counsel** (SYNC_LEGAL_BRIEF item 32: do they accept it as "the server cannot read"). The client writes it on the first
+device's enable and on every new recovery code; it is erased with "delete my synced copy" and with the account. What the
+server can do with it, how strong it is and what changes if it is dropped: SYNC_CRYPTO.md section 5.
 
 The iCloud Keychain path (wrapping key shared between a person's Apple devices) never touches the service.
 

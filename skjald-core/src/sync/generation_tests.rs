@@ -44,6 +44,7 @@ async fn correct(pool: &SqlitePool, line: &str, text: &str) {
 }
 
 async fn on(d: &Dev, code: Option<&str>) -> Option<String> {
+    d.engine.set_history_options(true).await.unwrap();
     let opts = EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: false, recovery_code: code.map(str::to_string) };
     match d.engine.enable(opts).await.unwrap() {
         EnableOutcome::Enabled { new_recovery_code } => new_recovery_code,

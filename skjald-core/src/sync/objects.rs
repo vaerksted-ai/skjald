@@ -310,8 +310,18 @@ pub async fn read_local(conn: &mut SqliteConnection, addr: &Address) -> Result<O
                 return Ok(None);
             }
             let mut lines = Vec::new();
+            // A meeting has a handful of voices: look each one up once, not once per line.
+            let mut names: std::collections::HashMap<Option<String>, Value> = std::collections::HashMap::new();
             for r in &rows {
-                let speaker = speaker_name(conn, r.try_get::<Option<String>, _>("speaker_id")?.as_deref()).await?;
+                let sid = r.try_get::<Option<String>, _>("speaker_id")?;
+                let speaker = match names.get(&sid) {
+                    Some(v) => v.clone(),
+                    None => {
+                        let v = speaker_name(conn, sid.as_deref()).await?;
+                        names.insert(sid, v.clone());
+                        v
+                    }
+                };
                 lines.push(json!({
                     "id": r.try_get::<String, _>("id")?,
                     "text": r.try_get::<String, _>("transcript")?,
@@ -608,13 +618,21 @@ pub async fn write_local(conn: &mut SqliteConnection, addr: &Address, doc: &Doc)
             }
             let lines = doc.field("lines").and_then(Value::as_array).cloned().unwrap_or_default();
             let mut new_ids = Vec::new();
+            let mut speakers: std::collections::HashMap<String, String> = std::collections::HashMap::new();
             for l in &lines {
                 let id = l.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                 if id.is_empty() {
                     continue;
                 }
                 let speaker = match l.get("sp").and_then(Value::as_str) {
-                    Some(name) if !name.trim().is_empty() => Some(speaker_for_name(conn, &meeting, name).await?),
+                    Some(name) if !name.trim().is_empty() => match speakers.get(name) {
+                        Some(id) => Some(id.clone()),
+                        None => {
+                            let id = speaker_for_name(conn, &meeting, name).await?;
+                            speakers.insert(name.to_string(), id.clone());
+                            Some(id)
+                        }
+                    },
                     _ => None,
                 };
                 sqlx::query(
@@ -646,13 +664,11 @@ pub async fn write_local(conn: &mut SqliteConnection, addr: &Address, doc: &Doc)
             }
             // The lines this chunk replaced and no longer has go, unless the person corrected them.
             let old: Vec<String> = sqlx::query_scalar("SELECT line_id FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(&meeting).bind(*chunk as i64).fetch_all(&mut *conn).await?;
-            for id in old.into_iter().filter(|id| !new_ids.contains(id)) {
+            let kept: std::collections::HashSet<&String> = new_ids.iter().collect();
+            for id in old.into_iter().filter(|id| !kept.contains(id)) {
                 remove_line_unless_corrected(conn, &meeting, &id).await?;
             }
-            sqlx::query("DELETE FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(&meeting).bind(*chunk as i64).execute(&mut *conn).await?;
-            for id in &new_ids {
-                sqlx::query("INSERT OR REPLACE INTO sync_chunk_lines (meeting_id, chunk, line_id) VALUES (?, ?, ?)").bind(&meeting).bind(*chunk as i64).bind(id).execute(&mut *conn).await?;
-            }
+            store::chunk_lines_replace(conn, &meeting, *chunk, &new_ids).await?;
             done()
         }
         Sub::Edits(line) => {

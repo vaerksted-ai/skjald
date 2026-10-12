@@ -90,6 +90,7 @@ struct SyncBlock: View {
     }
 
     @ViewBuilder private var pastRow: some View {
+      if SettingsFlags.syncHistory {
         let word: String = {
             switch SyncHistory(rawValue: s.history ?? "") {
             case .new?: return "New only"
@@ -103,6 +104,7 @@ struct SyncBlock: View {
         } else {
             ValueRow(title: "Past meetings", value: word) { dialog = .history }
         }
+      }
     }
 
     private var syncNowRow: some View {

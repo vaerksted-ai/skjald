@@ -97,7 +97,7 @@ pub struct EnableOptions {
 
 impl Default for EnableOptions {
     fn default() -> Self {
-        EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: true, recovery_code: None }
+        EnableOptions { history: HistoryChoice::NewOnly, wifi_only_backfill: true, recovery_code: None }
     }
 }
 
@@ -202,6 +202,21 @@ impl Engine {
         Engine { pool, transport, keys, cfg, run_lock: tokio::sync::Mutex::new(()), limits: ReconcileLimits::default(), stop: AtomicBool::new(false) }
     }
 
+    /// Whether the wider history choices may be used (the host's second, off-by-default flag; see
+    /// `SettingsFlags.syncHistory`). Off, a meeting that existed when sync was turned on never leaves the device.
+    pub async fn set_history_options(&self, on: bool) -> Result<(), SyncError> {
+        let mut c = self.pool.acquire().await?;
+        store::set(&mut c, store::HISTORY_OPTIONS_KEY, if on { "true" } else { "false" }).await?;
+        Ok(())
+    }
+
+    pub async fn history_options(&self) -> bool {
+        match self.pool.acquire().await {
+            Ok(mut c) => history_options_on(&mut c).await,
+            Err(_) => false,
+        }
+    }
+
     pub fn with_reconcile_limits(mut self, limits: ReconcileLimits) -> Self {
         self.limits = limits;
         self
@@ -268,6 +283,8 @@ impl Engine {
 
         let now = chrono::Utc::now();
         let mut conn = self.pool.acquire().await?;
+        // Only meetings recorded from now on sync, unless the history options were switched on.
+        let opts = EnableOptions { history: if history_options_on(&mut conn).await { opts.history } else { HistoryChoice::NewOnly }, ..opts };
         // Turning sync on again keeps the earlier (wider) history window.
         let wanted = opts.history.cutoff(now);
         let cutoff = match store::get(&mut conn, store::CUTOFF_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()) {
@@ -354,6 +371,9 @@ impl Engine {
     /// Widens (never narrows) the history window: meetings from before the first choice start to sync.
     pub async fn extend_history(&self, choice: HistoryChoice) -> Result<(), SyncError> {
         let mut c = self.pool.acquire().await?;
+        if choice != HistoryChoice::NewOnly && !history_options_on(&mut c).await {
+            return Err(SyncError::HistoryDisabled);
+        }
         let wanted = choice.cutoff(chrono::Utc::now());
         let keep = match store::get(&mut c, store::CUTOFF_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()) {
             Some(old) if old.with_timezone(&chrono::Utc) < wanted => old.with_timezone(&chrono::Utc),
@@ -369,6 +389,9 @@ impl Engine {
     /// How many meetings, and how many hours of them, a history choice would upload (for the question).
     pub async fn history_preview(&self, choice: HistoryChoice) -> Result<(i64, f64), SyncError> {
         let mut c = self.pool.acquire().await?;
+        if choice != HistoryChoice::NewOnly && !history_options_on(&mut c).await {
+            return Err(SyncError::HistoryDisabled);
+        }
         let cutoff = choice.cutoff(chrono::Utc::now());
         let ids = eligible_meetings(&mut c, Some(cutoff)).await?;
         let mut seconds = 0i64;
@@ -565,6 +588,21 @@ impl Engine {
         Ok(stats)
     }
 
+    async fn write_batch(&self, plans: &[(Dirty, Vec<PlanItem>)]) -> Result<usize, SyncError> {
+        let mut journaled = 0;
+        let mut tx = self.pool.begin().await?;
+        for (d, items) in plans {
+            for item in items {
+                if write_plan_item(&mut tx, item).await? {
+                    journaled += 1;
+                }
+            }
+            dirty::clear(&mut tx, d).await?;
+        }
+        tx.commit().await?;
+        Ok(journaled)
+    }
+
     /// One reconcile pass over what is marked. `max_batches` limits it (for tests and for a host that
     /// wants to spend a little time); the pass reports `interrupted` then.
     pub async fn reconcile_pass(&self, max_batches: Option<usize>) -> Result<ReconcileStats, SyncError> {
@@ -584,7 +622,7 @@ impl Engine {
                 }
                 _ => {}
             }
-            let cutoff = store::get(&mut conn, store::CUTOFF_KEY).await?.and_then(|c| parse_time(&c));
+            let cutoff = window_cutoff(&mut conn).await?;
             let enabled_at = store::get(&mut conn, store::ENABLED_AT_KEY).await?.and_then(|c| parse_time(&c));
             (cutoff, enabled_at)
         };
@@ -626,19 +664,24 @@ impl Engine {
                 tokio::task::yield_now().await;
             }
 
-            // Write: one short transaction for the batch.
+            // Write: one short transaction for the batch. A busy database (a recording holding the write lock
+            // longer than the connection waits) is waited out, not an error: the marks stay until it commits.
             let wrote = Instant::now();
-            let mut tx = self.pool.begin().await?;
-            for (d, items) in &plans {
-                for item in items {
-                    if write_plan_item(&mut tx, item).await? {
-                        stats.journaled += 1;
+            let mut attempt = 0;
+            loop {
+                match self.write_batch(&plans).await {
+                    Ok(n) => {
+                        stats.journaled += n;
+                        stats.meetings += plans.len();
+                        break;
                     }
+                    Err(SyncError::Db(m)) if attempt < 8 && (m.contains("locked") || m.contains("busy")) => {
+                        attempt += 1;
+                        tokio::time::sleep(Duration::from_millis(50 * attempt)).await;
+                    }
+                    Err(e) => return Err(e),
                 }
-                dirty::clear(&mut tx, d).await?;
-                stats.meetings += 1;
             }
-            tx.commit().await?;
             stats.longest_write_ms = stats.longest_write_ms.max(wrote.elapsed().as_millis() as u64);
             stats.batches += 1;
 
@@ -666,11 +709,16 @@ impl Engine {
         };
         let mut batch: Vec<(PushChange, Sent)> = Vec::new();
         let mut bytes = 0usize;
+        let window = {
+            let mut c = self.pool.acquire().await?;
+            Window { cutoff: window_cutoff(&mut c).await?, history_on: history_options_on(&mut c).await, memo: Default::default() }
+        };
+        let mut window = window;
         for entry in entries {
             if entry.attempts >= MAX_ATTEMPTS {
                 continue;
             }
-            match self.prepare(&entry, account, key, report).await? {
+            match self.prepare(&entry, account, key, report, &mut window).await? {
                 Prepared::Send(change, sent) => {
                     bytes += change.ciphertext.len();
                     batch.push((change, sent));
@@ -734,7 +782,7 @@ impl Engine {
         Ok(())
     }
 
-    async fn prepare(&self, entry: &JournalEntry, account: &str, key: &DataKey, report: &mut RunReport) -> Result<Prepared, SyncError> {
+    async fn prepare(&self, entry: &JournalEntry, account: &str, key: &DataKey, report: &mut RunReport, window: &mut Window) -> Result<Prepared, SyncError> {
         let mut conn = self.pool.acquire().await?;
         let c = &mut *conn;
         let Some(addr) = Address::parse(&entry.kind, &entry.object_id) else { return clear_entry(c, entry).await };
@@ -745,6 +793,11 @@ impl Engine {
             match store::meeting_state(c, m).await?.as_deref() {
                 Some(store::STATE_EVICTED) | Some(store::STATE_DELETED_ELSEWHERE) => return clear_entry(c, entry).await,
                 _ => {}
+            }
+            // Whatever queued it (a rename of an old meeting included): a meeting from before sync was turned
+            // on is not sent, unless the service already holds it.
+            if entry.op == Op::Upsert && !meeting_may_sync(c, m, window).await? {
+                return clear_entry(c, entry).await;
             }
             if entry.op == Op::Upsert && !self.admit(c, m).await? {
                 report.held_back_by_cap += 1;
@@ -837,10 +890,7 @@ impl Engine {
                     if let (Sub::Lines(n), Some(m)) = (&addr.sub, &addr.meeting_id) {
                       if addr.gen == super::generation::current(conn, m).await? {
                         let ids: Vec<String> = doc.field("lines").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|l| l.get("id").and_then(|i| i.as_str()).map(str::to_string)).collect()).unwrap_or_default();
-                        sqlx::query("DELETE FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(m).bind(*n as i64).execute(&mut *conn).await?;
-                        for id in ids {
-                            sqlx::query("INSERT OR REPLACE INTO sync_chunk_lines (meeting_id, chunk, line_id) VALUES (?, ?, ?)").bind(m).bind(*n as i64).bind(id).execute(&mut *conn).await?;
-                        }
+                        store::chunk_lines_replace(conn, m, *n, &ids).await?;
                       }
                     }
                     if addr.sub == Sub::Meeting {
@@ -1020,6 +1070,48 @@ async fn clear_remote_knowledge(c: &mut SqliteConnection) -> Result<(), sqlx::Er
     store::clear(c, store::CURSOR_KEY).await
 }
 
+async fn history_options_on(c: &mut SqliteConnection) -> bool {
+    matches!(store::get(c, store::HISTORY_OPTIONS_KEY).await, Ok(Some(v)) if v == "true")
+}
+
+/// Meetings created before this never leave the device. With the history options off it is never earlier
+/// than the moment sync was turned on, whatever an earlier choice stored.
+async fn window_cutoff(c: &mut SqliteConnection) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
+    let stored = store::get(c, store::CUTOFF_KEY).await?.and_then(|v| parse_time(&v));
+    if history_options_on(c).await {
+        return Ok(stored);
+    }
+    let enabled = store::get(c, store::ENABLED_AT_KEY).await?.and_then(|v| parse_time(&v)).unwrap_or_else(chrono::Utc::now);
+    Ok(Some(stored.map_or(enabled, |s| s.max(enabled))))
+}
+
+/// The history window as read once for a push, and what was decided per meeting.
+struct Window {
+    cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    history_on: bool,
+    memo: std::collections::HashMap<String, bool>,
+}
+
+/// Whether this meeting is inside the history window, or already known to the service.
+async fn meeting_may_sync(c: &mut SqliteConnection, meeting: &str, w: &mut Window) -> Result<bool, SyncError> {
+    if let Some(v) = w.memo.get(meeting) {
+        return Ok(*v);
+    }
+    let allowed = if store::remote_get(c, "meeting", meeting).await?.is_some_and(|r| !r.deleted) {
+        true
+    } else {
+        match sqlx::query_scalar::<_, String>("SELECT created_at FROM meetings WHERE id = ?").bind(meeting).fetch_optional(&mut *c).await? {
+            None => true, // nothing local to protect; the entry is handled as before
+            Some(created) => match (parse_time(&created), w.cutoff) {
+                (Some(t), Some(cut)) => t >= cut,
+                _ => w.history_on,
+            },
+        }
+    };
+    w.memo.insert(meeting.to_string(), allowed);
+    Ok(allowed)
+}
+
 /// Whether an object's rows say something the base does not and it is not queued already.
 async fn object_needs_journal(conn: &mut SqliteConnection, addr: &Address) -> Result<bool, SyncError> {
     let dirty = sqlx::query_scalar::<_, i64>("SELECT dirty FROM sync_journal WHERE kind = ? AND object_id = ?")
@@ -1107,7 +1199,9 @@ async fn plan_meeting(
     let remote = store::remote_get(conn, "meeting", meeting).await?;
     let in_window = match (parse_time(&created), cutoff) {
         (Some(c), Some(cut)) => c >= cut,
-        _ => true,
+        // A created time that cannot be read counts as inside only where history is on: otherwise it might
+        // be a meeting from before sync was turned on, and that never leaves the device.
+        _ => history_options_on(conn).await,
     };
     if !in_window && !remote.as_ref().is_some_and(|r| !r.deleted) {
         return Ok(vec![]);

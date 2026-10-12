@@ -8,6 +8,8 @@ use super::transport::TransportError;
 pub enum SyncError {
     #[error("Sync is off.")]
     NotEnabled,
+    #[error("Meetings recorded before sync was turned on are not synced.")]
+    HistoryDisabled,
     #[error("Sign in to Skjald Cloud to sync.")]
     SignInRequired,
     #[error("Sync needs a Skjald Cloud plan.")]
@@ -55,6 +57,7 @@ impl SyncError {
     pub fn code(&self) -> &'static str {
         match self {
             SyncError::NotEnabled => "not_enabled",
+            SyncError::HistoryDisabled => "history_disabled",
             SyncError::SignInRequired => "sign_in_required",
             SyncError::NoPlan => "no_plan",
             SyncError::Frozen { .. } => "sync_frozen",

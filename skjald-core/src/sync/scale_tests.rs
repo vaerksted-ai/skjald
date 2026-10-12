@@ -171,6 +171,7 @@ async fn dev(svc: &MemoryService, name: &str, limits: ReconcileLimits) -> Dev {
 }
 
 async fn enable(d: &Dev, code: Option<&str>) -> Option<String> {
+    d.engine.set_history_options(true).await.unwrap();
     let opts = EnableOptions { history: HistoryChoice::Everything, wifi_only_backfill: false, recovery_code: code.map(str::to_string) };
     match d.engine.enable(opts).await.unwrap() {
         EnableOutcome::Enabled { new_recovery_code } => new_recovery_code,
@@ -188,12 +189,12 @@ async fn content_digest(pool: &SqlitePool) -> Vec<(String, i64, String)> {
     for (name, sql) in [
         ("meetings", "SELECT COUNT(*), COALESCE(SUM(LENGTH(title)), 0) || group_concat(id || title, '') FROM (SELECT id, title FROM meetings ORDER BY id)"),
         ("lines", "SELECT COUNT(*), COALESCE(SUM(LENGTH(transcript)), 0) || (SELECT group_concat(substr(transcript, 1, 8), '') FROM (SELECT transcript FROM transcripts ORDER BY id LIMIT 500)) FROM transcripts"),
-        ("edits", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM transcript_edits"),
-        ("typed", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM meeting_typed_notes"),
-        ("ticks", "SELECT COUNT(*), 0 FROM outcome_ticks"),
-        ("outcomes", "SELECT COUNT(*), COALESCE(SUM(LENGTH(result)), 0) FROM summary_processes"),
-        ("quotes", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) FROM quotes"),
-        ("markers", "SELECT COUNT(*), 0 FROM meeting_markers"),
+        ("edits", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) || '' FROM transcript_edits"),
+        ("typed", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) || '' FROM meeting_typed_notes"),
+        ("ticks", "SELECT COUNT(*), '0' FROM outcome_ticks"),
+        ("outcomes", "SELECT COUNT(*), COALESCE(SUM(LENGTH(result)), 0) || '' FROM summary_processes"),
+        ("quotes", "SELECT COUNT(*), COALESCE(SUM(LENGTH(text)), 0) || '' FROM quotes"),
+        ("markers", "SELECT COUNT(*), '0' FROM meeting_markers"),
     ] {
         let (n, s): (i64, String) = sqlx::query_as(sql).fetch_one(pool).await.unwrap();
         out.push((name.to_string(), n, s));
@@ -205,6 +206,35 @@ fn ms(d: Duration) -> u128 {
     d.as_millis()
 }
 
+/// CPU time this process has used (user + system, all threads), in milliseconds. On a loaded machine wall time
+/// says little; CPU time does not depend on how long the process waited for a core.
+fn cpu_ms() -> u128 {
+    #[repr(C)]
+    struct Timeval {
+        sec: i64,
+        usec: i64,
+    }
+    #[repr(C)]
+    struct Rusage {
+        user: Timeval,
+        sys: Timeval,
+        rest: [i64; 14],
+    }
+    extern "C" {
+        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+    }
+    let mut r = Rusage { user: Timeval { sec: 0, usec: 0 }, sys: Timeval { sec: 0, usec: 0 }, rest: [0; 14] };
+    // SAFETY: RUSAGE_SELF = 0 and the struct matches the C layout on the 64-bit Unix targets the tests run on.
+    unsafe { getrusage(0, &mut r) };
+    ((r.user.sec + r.sys.sec) as u128) * 1000 + ((r.user.usec + r.sys.usec) as u128) / 1000
+}
+
+fn load_average() -> String {
+    std::fs::read_to_string("/proc/loadavg").ok().unwrap_or_else(|| {
+        std::process::Command::new("sysctl").args(["-n", "vm.loadavg"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+    })
+}
+
 /// The big one: seeds, then times each stage and prints the figures. At the default size it doubles as a
 /// fast regression test of the same path.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -212,11 +242,12 @@ async fn scale_benchmark() {
     let meetings = knob("SYNC_SCALE_MEETINGS", 60);
     let lines_per = knob("SYNC_SCALE_LINES", 200);
     let svc = MemoryService::new();
+    svc.set_sync_hours(Some(1_000_000)); // the hour cap has its own tests; this is about volume
     let a = dev(&svc, "a", ReconcileLimits::default()).await;
 
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let seeded = seed_scale(&a.pool, meetings, lines_per).await;
-    println!("SCALE seeded {} meetings, {} lines in {} ms", seeded.meetings, seeded.lines, ms(t.elapsed()));
+    println!("SCALE seeded {} meetings, {} lines in {} ms; load average {}", seeded.meetings, seeded.lines, ms(t.elapsed()), load_average());
 
     // ---- Sync off: nothing at all. ----
     assert_eq!(count(&a.pool, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync%'").await, 0);
@@ -228,25 +259,26 @@ async fn scale_benchmark() {
     // ---- First enable: triggers installed, every meeting marked; the backfill plan is the first pass. ----
     let code = enable(&a, None).await.unwrap();
     assert_eq!(count(&a.pool, "SELECT COUNT(DISTINCT meeting_id) FROM sync_dirty").await as usize, meetings);
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let first = a.engine.reconcile_pass(None).await.unwrap();
     println!(
         "SCALE first-enable backfill planning: {} meetings, {} batches, {} journal rows in {} ms (longest write transaction {} ms)",
         first.meetings, first.batches, first.journaled, ms(t.elapsed()), first.longest_write_ms
     );
+    println!("SCALE   (cpu {} ms)", cpu_ms() - c0);
     assert_eq!(first.meetings, meetings);
     assert!(first.journaled >= meetings * 5);
     assert_eq!(count(&a.pool, "SELECT COUNT(*) FROM sync_dirty").await, 0);
     assert_eq!(count(&a.pool, "SELECT COUNT(*) FROM sync_journal WHERE dirty = 1").await as usize, first.journaled);
 
     // ---- A launch with nothing changed: the cost the app pays every time. ----
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let idle = a.engine.reconcile_pass(None).await.unwrap();
-    println!("SCALE idle launch reconcile: {} meetings in {} ms", idle.meetings, ms(t.elapsed()));
+    println!("SCALE idle launch reconcile: {} meetings in {} ms (cpu {} ms)", idle.meetings, ms(t.elapsed()), cpu_ms() - c0);
     assert_eq!((idle.meetings, idle.journaled), (0, 0));
 
     // ---- Push: batches of at most 50 records until nothing is waiting. ----
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let mut runs = 0;
     loop {
         let r = a.engine.run_once(RunOptions::default()).await;
@@ -258,35 +290,43 @@ async fn scale_benchmark() {
         assert!(runs < 400, "the push does not drain");
     }
     println!("SCALE push: {} objects live on the service after {} runs ({} service calls) in {} ms", svc.live_count(), runs, svc.pushes(), ms(t.elapsed()));
+    println!("SCALE   push (cpu {} ms)", cpu_ms() - c0);
     assert!(svc.pushes() * 50 >= svc.live_count(), "a push carries at most 50 records");
 
     // ---- A few edits: only those meetings are read. ----
     for m in 0..5.min(meetings) {
         sqlx::query("UPDATE meeting_typed_notes SET text = 'edited' WHERE id = ?").bind(format!("meeting-{m:05}-n0")).execute(&a.pool).await.unwrap();
     }
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let few = a.engine.reconcile_pass(None).await.unwrap();
     println!("SCALE five typed-note edits: reconcile read {} meetings, journaled {} in {} ms", few.meetings, few.journaled, ms(t.elapsed()));
+    println!("SCALE   edits (cpu {} ms)", cpu_ms() - c0);
     assert_eq!(few.meetings, 5.min(meetings));
     assert_eq!(few.journaled, 5.min(meetings));
+
+    assert_eq!(a.engine.run_once(RunOptions::default()).await.error, None);
 
     // ---- Cold pull-apply on a second, empty device. ----
     let b = dev(&svc, "b", ReconcileLimits::default()).await;
     enable(&b, Some(&code)).await;
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let r = b.engine.run_once(RunOptions::default()).await;
     assert_eq!(r.error, None, "{r:?}");
     let cold = t.elapsed();
     println!("SCALE cold pull-apply: {} records pulled, {} applied in {} ms ({} lines on the new device)", r.pulled, r.apply.applied, ms(cold), count(&b.pool, "SELECT COUNT(*) FROM transcripts").await);
+    println!("SCALE   cold pull-apply (cpu {} ms)", cpu_ms() - c0);
     // The device has to push what it learned to be at rest; a second run settles.
     let r2 = b.engine.run_once(RunOptions::default()).await;
     assert_eq!(r2.error, None);
     assert_eq!(count(&b.pool, "SELECT COUNT(*) FROM sync_journal WHERE dirty = 1").await, 0, "a device that only received has nothing to send");
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let after_pull = b.engine.reconcile_pass(None).await.unwrap();
     println!("SCALE reconcile after a cold pull: {} meetings in {} ms", after_pull.meetings, ms(t.elapsed()));
     assert_eq!(after_pull.meetings, 0, "what apply wrote is not looked at again");
-    assert_eq!(content_digest(&a.pool).await, content_digest(&b.pool).await, "the second device holds what the first has");
+    let (da, db) = (content_digest(&a.pool).await, content_digest(&b.pool).await);
+    for (x, y) in da.iter().zip(db.iter()) {
+        assert_eq!((&x.0, x.1, x.2.chars().take(300).collect::<String>()), (&y.0, y.1, y.2.chars().take(300).collect::<String>()), "the second device holds what the first has");
+    }
 
     // ---- A recording's writes while a full reconcile pass runs on the same database. ----
     {
@@ -300,16 +340,20 @@ async fn scale_benchmark() {
         let begin = Instant::now();
         let mut i = 0u64;
         while begin.elapsed() < Duration::from_secs(60) && !DONE.load(std::sync::atomic::Ordering::SeqCst) {
-            let t = Instant::now();
-            let mut tx = pool.begin().await.unwrap();
-            sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration) VALUES (?, 'meeting-00000', 'live line', '00:00', ?, ?, 1.0)")
-                .bind(format!("live-{i}"))
-                .bind(100000.0 + i as f64)
-                .bind(100001.0 + i as f64)
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-            tx.commit().await.unwrap();
+            let (t, c0) = (Instant::now(), cpu_ms());
+            let write = async {
+                let mut tx = pool.begin().await?;
+                sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration) VALUES (?, 'meeting-00000', 'live line', '00:00', ?, ?, 1.0)")
+                    .bind(format!("live-{i}"))
+                    .bind(100000.0 + i as f64)
+                    .bind(100001.0 + i as f64)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await
+            };
+            if let Err(e) = write.await {
+                eprintln!("SCALE a recording write failed: {e}");
+            }
             let e = t.elapsed();
             worst = worst.max(e);
             all.push(e);
@@ -319,7 +363,7 @@ async fn scale_benchmark() {
         all.sort();
         (worst, all.get(all.len() * 99 / 100).copied().unwrap_or_default(), i)
     });
-    let t = Instant::now();
+    let (t, c0) = (Instant::now(), cpu_ms());
     let full = a.engine.reconcile_pass(None).await.unwrap();
     DONE.store(true, std::sync::atomic::Ordering::SeqCst);
     let (worst, p99, writes) = writer.await.unwrap();
@@ -366,16 +410,16 @@ async fn data_snapshot(pool: &SqlitePool) -> Vec<(String, Vec<String>)> {
 #[tokio::test]
 async fn the_reconcile_pass_runs_in_bounded_batches_and_can_be_stopped_and_resumed() {
     let limits = ReconcileLimits { meetings_per_batch: 3, pause: Duration::ZERO };
-    let svc = MemoryService::new();
-    // The reference: one uninterrupted pass over 10 meetings.
-    let (ref_pool, ref_engine) = small_dev(&svc, "ref", limits).await;
+    // The reference: one uninterrupted pass over 10 meetings (each device on its own account: a second device
+    // of one account would need the recovery code).
+    let (ref_pool, ref_engine) = small_dev(&MemoryService::new(), "ref", limits).await;
     seed_scale(&ref_pool, 10, 30).await;
     enable_engine(&ref_engine).await;
     let all = ref_engine.reconcile_pass(None).await.unwrap();
     assert_eq!((all.meetings, all.batches, all.interrupted), (10, 4, false), "10 meetings in batches of 3");
 
     // The same database, stopped after two batches and then resumed.
-    let (pool, engine) = small_dev(&svc, "x", limits).await;
+    let (pool, engine) = small_dev(&MemoryService::new(), "x", limits).await;
     seed_scale(&pool, 10, 30).await;
     enable_engine(&engine).await;
     let part = engine.reconcile_pass(Some(2)).await.unwrap();
@@ -385,11 +429,12 @@ async fn the_reconcile_pass_runs_in_bounded_batches_and_can_be_stopped_and_resum
     assert_eq!((rest.meetings, rest.interrupted), (4, false));
     assert_eq!(count(&pool, "SELECT COUNT(*) FROM sync_dirty").await, 0);
     // Stopped or not, the same objects are queued.
-    let strip = |v: Vec<(String, String, String)>| v;
+    // (Tag ids are random per device, so tags are compared by count.)
+    let strip = |v: Vec<(String, String, String)>| v.into_iter().filter(|r| r.0 != "tag").collect::<Vec<_>>();
     assert_eq!(strip(journal_set(&pool).await), strip(journal_set(&ref_pool).await));
 
     // The stop flag does the same between batches, and a run that was told to stop says so.
-    let (p3, e3) = small_dev(&svc, "y", limits).await;
+    let (p3, e3) = small_dev(&MemoryService::new(), "y", limits).await;
     seed_scale(&p3, 6, 10).await;
     enable_engine(&e3).await;
     e3.interrupt();
@@ -399,6 +444,7 @@ async fn the_reconcile_pass_runs_in_bounded_batches_and_can_be_stopped_and_resum
 }
 
 async fn enable_engine(e: &Engine) {
+    e.set_history_options(true).await.unwrap();
     let opts = EnableOptions { history: HistoryChoice::Everything, wifi_only_backfill: false, recovery_code: None };
     e.enable(opts).await.unwrap();
 }

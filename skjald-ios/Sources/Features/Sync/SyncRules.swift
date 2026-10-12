@@ -287,7 +287,7 @@ enum SyncHistory: String, CaseIterable, Equatable {
 struct SyncSetup: Equatable {
     enum Step: Equatable { case explain, history, working, showCode, enterCode, finished }
     var step: Step = .explain
-    var history: SyncHistory = .last30
+    var history: SyncHistory = .new
     var wifiOnly = true
     var typedGroup = ""
     /// Said under the buttons when the last attempt failed.

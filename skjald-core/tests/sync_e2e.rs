@@ -93,6 +93,7 @@ impl Dev {
     }
 
     async fn enable(&self, code: Option<&str>) -> Option<String> {
+        self.engine.set_history_options(true).await.unwrap(); // the wider history, as before; the strict default has its own scenario
         let opts = EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: false, recovery_code: code.map(str::to_string) };
         match self.engine.enable(opts).await.expect("enable") {
             EnableOutcome::Enabled { new_recovery_code } => new_recovery_code,
@@ -262,6 +263,9 @@ async fn sync_end_to_end_against_the_real_service() {
     scenario!("turn off, delete my synced copy, other devices stop and keep data", turn_off_and_delete(&world));
     scenario!("account deletion erases the service side and keeps local data", account_deletion(&world));
 
+    scenario!("meetings from before enabling never leave the device; the history flag restores the old behaviour", strict_history(&world));
+    scenario!("transcribing again: more, fewer and the same lines, a correction made offline, both orders", retranscription(&world));
+
     eprintln!("\n{} scenarios passed:", passed.len());
     for p in passed {
         eprintln!("  ok  {p}");
@@ -277,6 +281,7 @@ async fn first_enable_and_backfill(w: &World) {
     seed(&a, "meeting-60d", "Two months ago", 60, 30).await;
     // Before sync is on nothing is journaled and nothing leaves the device.
     assert_eq!(a.count("SELECT COUNT(*) FROM sync_journal").await, 0);
+    a.engine.set_history_options(true).await.unwrap();
     let (n, hours) = a.engine.history_preview(HistoryChoice::Last30Days).await.unwrap();
     assert_eq!(n, 2);
     assert!((hours - 1.0).abs() < 0.01, "{hours}");
@@ -822,4 +827,174 @@ async fn account_deletion(w: &World) {
     let e = p.b.run_err().await;
     assert!(matches!(e, SyncError::SignInRequired | SyncError::SyncErased | SyncError::DeviceRevoked), "{e:?}");
     assert_eq!(p.b.count("SELECT COUNT(*) FROM transcripts").await, 2);
+}
+
+// ---- Counsel: only meetings recorded after enabling sync ------------------------------------------------
+
+async fn strict_history(w: &World) {
+    let email = format!("strict-{}@example.com", uuid::Uuid::new_v4().simple());
+    let a = Dev::new(w, &email, "A").await;
+    w.ctl("/ctl/subscribe", json!({ "email": email })).await;
+    seed(&a, "meeting-old", "Before sync", 0, 30).await;
+    seed(&a, "meeting-older", "Long before", 20, 30).await;
+    // Wider history is asked for; the options flag is off (the default), so it is not honoured.
+    let opts = EnableOptions { history: HistoryChoice::Everything, wifi_only_backfill: false, recovery_code: None };
+    let code = match a.engine.enable(opts).await.unwrap() {
+        EnableOutcome::Enabled { new_recovery_code } => new_recovery_code.unwrap(),
+        other => panic!("{other:?}"),
+    };
+    assert!(a.engine.extend_history(HistoryChoice::Last30Days).await.is_err());
+    a.run().await;
+    let objects = w.objects(&email).await;
+    assert!(objects.iter().all(|o| !o.0.starts_with("meeting-old")), "nothing of a meeting from before enabling is sent: {objects:?}");
+    // Editing one of them does not send it either.
+    a.set_title("meeting-old", "Edited after enabling").await;
+    a.run().await;
+    assert!(w.objects(&email).await.iter().all(|o| !o.0.starts_with("meeting-old")));
+
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    seed(&a, "meeting-new", "After", 0, 30).await;
+    a.run().await;
+    let objects = w.objects(&email).await;
+    assert!(objects.iter().any(|o| o.0 == "meeting-new"));
+    assert!(objects.iter().all(|o| !o.0.starts_with("meeting-old")));
+    let b = Dev::new(w, &email, "B").await;
+    let opts = EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: false, recovery_code: Some(code) };
+    b.engine.enable(opts).await.unwrap();
+    b.run().await;
+    assert_eq!(b.count("SELECT COUNT(*) FROM meetings").await, 1);
+    assert_eq!(b.title("meeting-new").await.as_deref(), Some("After"));
+
+    // The flag on: the old behaviour.
+    a.engine.set_history_options(true).await.unwrap();
+    a.engine.extend_history(HistoryChoice::Everything).await.unwrap();
+    a.run().await;
+    b.run().await;
+    assert_eq!(b.count("SELECT COUNT(*) FROM meetings").await, 3);
+}
+
+// ---- Transcribing again ------------------------------------------------------------------------------
+
+async fn retranscribe(d: &Dev, lines: &[(&str, f64, f64)]) {
+    let rows: Vec<skjald_core::whisper::carry_over::Row> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, (t, s, e))| skjald_core::whisper::carry_over::Row {
+            id: format!("transcript-new-{}-{i}", uuid::Uuid::new_v4().simple()),
+            text: t.to_string(),
+            timestamp: "00:00".into(),
+            start: *s,
+            end: *e,
+            confidence: None,
+            uncertain_word: None,
+            uncertain_start: None,
+            uncertain_end: None,
+        })
+        .collect();
+    skjald_core::whisper::carry_over::replace_transcript(&d.pool, "meeting-1", 100.0, &rows).await.unwrap();
+}
+
+async fn lines_of(d: &Dev) -> Vec<(String, String)> {
+    sqlx::query_as("SELECT id, transcript FROM transcripts WHERE meeting_id = 'meeting-1' ORDER BY audio_start_time, id").fetch_all(&d.pool).await.unwrap()
+}
+
+async fn edits_of(d: &Dev) -> Vec<(String, Option<String>)> {
+    sqlx::query_as("SELECT t.transcript, e.text FROM transcript_edits e JOIN transcripts t ON t.id = e.line_id ORDER BY t.audio_start_time, t.id").fetch_all(&d.pool).await.unwrap()
+}
+
+async fn parked_of(d: &Dev) -> Vec<(String, Option<String>)> {
+    sqlx::query_as("SELECT reason, text FROM transcript_edits_detached WHERE meeting_id = 'meeting-1' ORDER BY old_line_id").fetch_all(&d.pool).await.unwrap()
+}
+
+async fn settle(a: &Dev, b: &Dev) {
+    for _ in 0..3 {
+        a.run().await;
+        b.run().await;
+    }
+}
+
+async fn converged(w: &World, p: &Pair) {
+    settle(&p.a, &p.b).await;
+    let (la, lb) = (lines_of(&p.a).await, lines_of(&p.b).await);
+    assert_eq!(la, lb, "the same transcript, ids included");
+    assert!(la.iter().all(|l| !l.0.starts_with("meeting-1-l")), "no line of the replaced transcript: {la:?}");
+    assert_eq!(edits_of(&p.a).await, edits_of(&p.b).await);
+    for d in [&p.a, &p.b] {
+        assert_eq!(d.count("SELECT COUNT(*) FROM transcript_edits e WHERE NOT EXISTS (SELECT 1 FROM transcripts t WHERE t.id = e.line_id)").await, 0, "no orphan correction");
+        assert_eq!(d.count("SELECT COUNT(*) FROM sync_journal WHERE dirty = 1").await, 0);
+        assert_eq!(d.count("SELECT COUNT(*) FROM sync_inbox").await, 0);
+    }
+    // On the service the first generation's objects are tombstones and exactly one generation is live.
+    let live: Vec<String> = w.objects(&p.email).await.into_iter().filter(|o| !o.2 && o.1 == "lines").map(|o| o.0).collect();
+    let gens: std::collections::BTreeSet<String> = live.iter().map(|l| l.split('/').nth(2).unwrap_or("").to_string()).collect();
+    assert_eq!(gens.len(), 1, "one live generation: {live:?}");
+}
+
+async fn retranscription(w: &World) {
+    let t = [("We ship on Friday", 0.0, 3.0), ("Lock the scope", 4.0, 7.0)];
+
+    // More lines, with a correction both devices hold.
+    let p = pair(w, "rt-more").await;
+    TranscriptEditsRepository::set(&p.a.pool, "meeting-1", "meeting-1-l0", Some("We ship on Friday, 5pm."), None).await.unwrap();
+    settle(&p.a, &p.b).await;
+    retranscribe(&p.a, &[t[0], t[1], ("One more", 8.0, 10.0), ("And another", 11.0, 13.0)]).await;
+    converged(w, &p).await;
+    assert_eq!(lines_of(&p.b).await.len(), 4);
+    assert_eq!(edits_of(&p.b).await, vec![("We ship on Friday".to_string(), Some("We ship on Friday, 5pm.".to_string()))]);
+    assert_eq!(w.objects(&p.email).await.iter().find(|o| o.0 == "meeting-1/lines/0").map(|o| o.2), Some(true));
+
+    // Fewer lines: the correction of the line that went is parked on both.
+    let p = pair(w, "rt-fewer").await;
+    TranscriptEditsRepository::set(&p.a.pool, "meeting-1", "meeting-1-l1", Some("Lock the scope."), None).await.unwrap();
+    settle(&p.a, &p.b).await;
+    retranscribe(&p.a, &[t[0]]).await;
+    converged(w, &p).await;
+    assert_eq!(lines_of(&p.b).await.len(), 1);
+    for d in [&p.a, &p.b] {
+        assert_eq!(parked_of(d).await, vec![("no_match".to_string(), Some("Lock the scope.".to_string()))]);
+    }
+
+    // The same lines.
+    let p = pair(w, "rt-same").await;
+    TranscriptEditsRepository::set(&p.a.pool, "meeting-1", "meeting-1-l0", Some("We ship on Friday!"), None).await.unwrap();
+    settle(&p.a, &p.b).await;
+    retranscribe(&p.a, &t).await;
+    converged(w, &p).await;
+    assert_eq!(edits_of(&p.b).await.len(), 1);
+    assert!(parked_of(&p.b).await.is_empty());
+
+    // B corrected a line offline; A re-transcribed and synced; B follows, and A receives B's correction.
+    let p = pair(w, "rt-offline").await;
+    TranscriptEditsRepository::set(&p.b.pool, "meeting-1", "meeting-1-l1", Some("Lock the scope today."), None).await.unwrap();
+    retranscribe(&p.a, &[t[0], t[1], ("Extra", 8.0, 10.0)]).await;
+    p.a.run().await;
+    converged(w, &p).await;
+    assert_eq!(edits_of(&p.a).await, vec![("Lock the scope".to_string(), Some("Lock the scope today.".to_string()))]);
+
+    // The same, but the engine heard other words: B's correction is parked, not lost, not resurrecting the old line.
+    let p = pair(w, "rt-words").await;
+    TranscriptEditsRepository::set(&p.b.pool, "meeting-1", "meeting-1-l1", Some("Lock the scope today."), None).await.unwrap();
+    retranscribe(&p.a, &[t[0], ("Lock the cope", 4.0, 7.0)]).await;
+    p.a.run().await;
+    converged(w, &p).await;
+    assert_eq!(parked_of(&p.b).await, vec![("text_changed".to_string(), Some("Lock the scope today.".to_string()))]);
+    assert!(edits_of(&p.b).await.is_empty());
+
+    // The other order: B syncs its correction against the old line first; A (offline) re-transcribed.
+    let p = pair(w, "rt-reverse").await;
+    retranscribe(&p.a, &[t[0], t[1]]).await;
+    TranscriptEditsRepository::set(&p.b.pool, "meeting-1", "meeting-1-l1", Some("Lock the scope today."), None).await.unwrap();
+    p.b.run().await;
+    converged(w, &p).await;
+    assert_eq!(edits_of(&p.a).await, vec![("Lock the scope".to_string(), Some("Lock the scope today.".to_string()))]);
+    assert!(parked_of(&p.a).await.iter().any(|x| x.1.as_deref() == Some("Lock the scope today.")), "A parked the correction that named a replaced line");
+    assert_eq!(w.objects(&p.email).await.iter().find(|o| o.0 == "meeting-1/edits/meeting-1-l1").map(|o| o.2), Some(true), "the stale correction is a tombstone");
+
+    // Both re-transcribe at once: the later wins everywhere.
+    let p = pair(w, "rt-both").await;
+    retranscribe(&p.a, &[t[0]]).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    retranscribe(&p.b, &[t[0], t[1], ("B only", 8.0, 9.0)]).await;
+    converged(w, &p).await;
+    assert_eq!(lines_of(&p.a).await.len(), 3);
 }

@@ -13,6 +13,11 @@ enum SettingsFlags {
     /// key store and the background task. **Off, none of it exists**: no row, screen, tag or background work, and the
     /// core is never asked about sync. The owner turns it on after counsel has signed off the privacy wording.
     static let sync = false
+    /// The "past meetings" options of sync (last 30 days, everything) and the Wi-Fi switch for them. **Off, a meeting
+    /// recorded before sync was turned on never leaves the device**: the sheet says so and offers no choice, and the
+    /// core refuses the wider choices even if asked (`SyncFfiError` `history_disabled`). Counsel has not approved
+    /// uploading what was recorded before the person agreed; the flag stays off until they do.
+    static let syncHistory = false
 }
 
 /// Integration points for pieces Settings does not own. All default to "absent".
