@@ -9,13 +9,15 @@ import { startMetricsServer } from "./metrics.js";
 import { setDraining } from "./ready.js";
 import { log } from "./log.js";
 import { instanceIdOf } from "./instance.js";
+import { createDanishEngine } from "./hviske.js";
 import { startSyncMaintenance } from "./sync/maintenance.js";
 
 const cfg = loadConfig();
 await mkdir(cfg.DATA_DIR, { recursive: true });
 const pool = createPool(cfg.DATABASE_URL);
 await migrate(pool);
-const stopWorker = startWorker(pool, new OpenRouter(cfg), cfg);
+const danish = createDanishEngine(cfg); // null unless HVISKE_CLOUD_ENABLED=1 (licence fence, hviske.ts)
+const stopWorker = startWorker(pool, new OpenRouter(cfg), cfg, { danish });
 const stopSyncMaintenance = cfg.SYNC_ENABLED === "1" ? startSyncMaintenance(pool, cfg) : () => {}; // compaction, freeze evaluation, erase
 const server = serve({ fetch: createApp(pool, cfg).fetch, port: cfg.PORT });
 log("info", "listening", { port: cfg.PORT, instance: instanceIdOf(cfg) });
@@ -45,6 +47,7 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     if ("closeIdleConnections" in server) server.closeIdleConnections(); // keep-alive sockets would hold close() open
     stopSyncMaintenance();
     await stopWorker(graceMs);
+    await danish?.close();
     metricsServer?.close();
     await pool.end().catch(() => {});
     log("info", "shutdown_done");

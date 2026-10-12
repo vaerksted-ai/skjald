@@ -20,7 +20,7 @@ use skjald_core::cloud::account::{self, CloudStatus};
 use skjald_core::cloud::client::UploadTransport;
 use skjald_core::cloud::jobs::{self, JobEnv};
 use skjald_core::cloud::processing::{self, CloudError, JobHandle, JobRequest, ProcessOn};
-use skjald_core::cloud::{run, seams};
+use skjald_core::cloud::{run, seams, waiting};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -145,6 +145,40 @@ impl From<jobs::JobProgress> for CloudJobProgress {
             failure_reason: p.failure_reason,
         }
     }
+}
+
+/// A take waiting for Skjald Cloud.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CloudWaitingMeeting {
+    pub meeting_id: String,
+    /// "offline" | "no_plan" | "quota" | "server" | "sign_in" | "unknown".
+    pub reason: String,
+    /// Retried by itself (offline, server, unknown); the others wait for the person or the month.
+    pub transient: bool,
+    /// RFC3339.
+    pub since: String,
+    pub attempts: u32,
+    pub next_attempt_at: Option<String>,
+}
+
+impl From<waiting::WaitingMeeting> for CloudWaitingMeeting {
+    fn from(w: waiting::WaitingMeeting) -> Self {
+        CloudWaitingMeeting {
+            meeting_id: w.meeting_id,
+            reason: w.reason.as_str().to_string(),
+            transient: w.transient,
+            since: w.since,
+            attempts: w.attempts.max(0) as u32,
+            next_attempt_at: w.next_attempt_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CloudRetryReport {
+    pub waiting: u64,
+    pub started: u64,
+    pub not_due: u64,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -460,10 +494,37 @@ impl SkjaldCore {
     /// (`recording-started` and `recording-stopped` then carry `"cloud": true`). Returns whether
     /// the next take is a cloud take. The `Processing` screen then follows the job through
     /// `retranscription-*` and `outcome-*` events.
+    ///
+    /// Also true for a Cloud-only person who is signed out, offline or without a plan, and for Cloud with no
+    /// speech engine installed: the take is still only recorded, and Stop leaves it **waiting** on the device
+    /// (`cloud_waiting_meetings`) until it can go. Nothing is uploaded or deleted by that.
     pub async fn cloud_arm_recording(&self) -> bool {
-        let cloud = skjald_core::cloud::run::processor_if_cloud(&self.pool).await.is_some();
+        let connected = skjald_core::cloud::run::processor_if_cloud(&self.pool).await.is_some();
+        let cloud = connected || waiting::should_record_only(&self.pool, self.recording().has_transcriber()).await;
         self.recording().set_cloud_mode(cloud);
         cloud
+    }
+
+    /// Takes that wait for Skjald Cloud, oldest first, each with the reason ("offline", "no_plan", "quota",
+    /// "server", "sign_in", "unknown"). The recordings are safe on the device.
+    pub async fn cloud_waiting_meetings(&self) -> Vec<CloudWaitingMeeting> {
+        waiting::list(&self.pool).await.into_iter().map(Into::into).collect()
+    }
+
+    /// The one retry entry point for takes that were never uploaded. Call it at launch ("launch"), when the
+    /// app comes to the front ("foreground"), when the network changes ("network"), after sign-in
+    /// ("signed_in") and after a plan change ("plan_changed"); "manual" tries everything. Idempotent: cheap
+    /// when nothing waits, never uploads a take twice, never deletes anything. Takes already uploaded are
+    /// `cloud_resume_pending`'s.
+    pub async fn cloud_retry_waiting(&self, trigger: String) -> CloudRetryReport {
+        let r = waiting::retry_waiting(&job_env(self), &self.pool, waiting::Trigger::from_word(&trigger)).await;
+        CloudRetryReport { waiting: r.waiting as u64, started: r.started as u64, not_due: r.not_due as u64 }
+    }
+
+    /// "Download models to write it up on the phone": Cloud lets go of this take, which joins the takes
+    /// waiting for the speech model (`onboarding_sessions_waiting_for_model`). The audio is not touched.
+    pub async fn cloud_write_up_on_phone(&self, meeting_id: String) -> Result<(), SkjaldError> {
+        waiting::write_up_on_phone(&self.pool, &meeting_id).await.map_err(failed)
     }
 
     /// Starts the cloud job for a saved meeting in the background: upload, wait, store the

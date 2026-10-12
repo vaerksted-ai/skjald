@@ -87,9 +87,17 @@ errors falls back to the default model chunk by chunk (`route_fallback` in the l
 stored on the job (`jobs.language`, `jobs.model`) and logged in `job_done`.
 
 **Do not route Danish to hviske in production yet.** `syvai/hviske-*` is gated on Hugging Face and licensed
-CC BY-NC 4.0 (non-commercial); a paid plan needs syv.ai's permission first. The routing is built and tested with a
-fake server; no hviske server is set up, and nothing here serves the model. Models without timestamps return one line
-per chunk, which is fine for 30 s chunks.
+CC BY-NC 4.0 (non-commercial); the weights are cleared by syv.ai for named design partners, not for general subscribers. Nothing here serves the model by default.
+There are two separate things, both off:
+
+- the `TRANSCRIBE_ROUTES` entry above, for an OpenAI-compatible server somebody else runs (tested against a fake one);
+- **hviske on our own host** (`src/hviske.ts`, `hviske-worker/`, DEPLOY.md "Danish transcription on our own host"): Danish chunks are
+  transcribed by the model in a small Rust worker (skjald-core's `HviskeModel`) instead of OpenRouter. **LICENCE: design partners only**
+  (named accounts on the allow list; everyone else, paying or not, keeps the provider). Dormant: `HVISKE_CLOUD_ENABLED=0` by default everywhere, plus `HVISKE_CLOUD_ALLOWED_ACCOUNTS` (empty means
+  nobody) and a mounted `HVISKE_WEIGHTS_DIR`. If the engine errors, the chunk goes to the general provider and the job's result says so
+  (`transcription.engine`, contract-v3.md).
+
+Models without timestamps return one line per chunk, which is fine for 30 s chunks.
 
 ## Run
 

@@ -7,6 +7,7 @@ import { RUNTIME_MIGRATIONS } from "./migrations/runtime.js";
 import { PUSH_MIGRATIONS } from "./migrations/push.js";
 import { DIARIZE_MIGRATIONS } from "./migrations/diarize.js";
 import { SYNC_MIGRATIONS } from "./migrations/sync.js";
+import { TRANSCRIBE_MIGRATIONS } from "./migrations/transcribe.js";
 
 export type Pool = pg.Pool;
 
@@ -112,6 +113,7 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
   ...PUSH_MIGRATIONS,
   ...DIARIZE_MIGRATIONS,
   ...SYNC_MIGRATIONS,
+  ...TRANSCRIBE_MIGRATIONS,
 ].sort((a, b) => a.version - b.version);
 
 {

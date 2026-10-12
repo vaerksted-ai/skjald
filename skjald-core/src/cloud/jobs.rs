@@ -329,6 +329,8 @@ pub mod pending {
 
     /// The service accepted the audio and returned this id.
     pub async fn set_job_id(pool: &SqlitePool, meeting_id: &str, job_id: &str) -> Result<(), sqlx::Error> {
+        // The service has the audio: the take no longer waits for Cloud (`cloud::waiting`).
+        super::super::waiting::clear(pool, meeting_id).await;
         let now = chrono::Utc::now().to_rfc3339();
         let done = sqlx::query("UPDATE cloud_jobs SET job_id = ?, updated_at = ? WHERE meeting_id = ?")
             .bind(job_id)
@@ -694,6 +696,10 @@ pub async fn start_job(
                 cancel_cleanup(&pool, &processor, &meeting_id).await;
             }
             log::warn!("Cloud processing of {} failed: {}", meeting_id, reason);
+            // Waiting for Cloud is not a failure: no failed outcome, no error event (`cloud::waiting`).
+            if !transcript_saved && !cancelled && super::waiting::is_waiting(&pool, &meeting_id).await {
+                return;
+            }
             if !transcript_saved {
                 let _ = store_reason(&pool, &meeting_id, Some(&reason)).await;
             }
@@ -751,6 +757,10 @@ async fn run(
         Err(e) => {
             let reason = failure_reason(&e);
             settle_failure(pool, meeting_id, &e).await;
+            // A take that never reached the service waits and is retried (`cloud::waiting`); it is not failed.
+            if super::waiting::record_failure(pool, meeting_id, &e).await {
+                return Err((reason, false));
+            }
             let _ = store_reason(pool, meeting_id, Some(&reason)).await;
             return Err((reason, false));
         }

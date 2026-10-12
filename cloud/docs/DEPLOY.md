@@ -369,6 +369,66 @@ a public mirror. Only a signed-in account whose email is in `HVISKE_ALLOWED_EMAI
 An account that signed in with Apple's hidden address has a relay email that will not match the list: have partners sign in with an
 emailed code, or add the relay address.
 
+## Danish transcription on our own host (dormant)
+
+> **LICENCE: design partners only.** hviske's weights are CC BY-NC 4.0. syv.ai cleared them for named design partners; NOT for general
+> subscribers. Only accounts listed in `HVISKE_CLOUD_ALLOWED_ACCOUNTS` (named partners) use it; every other account, paying or not, keeps
+> the existing speech-to-text path. Offering it beyond partners needs syv.ai's agreement first. Nothing in this section has been deployed.
+
+What it is: with `HVISKE_CLOUD_ENABLED=1`, a Danish job (`language` `da`, or `auto` detected as Danish) of an allow-listed account has its chunks
+transcribed by hviske in a child process on this host instead of OpenRouter's speech-to-text. Chunking (30 s, 2 s overlap), `stitch.ts`, word
+accounting, diarization, vocabulary, cancellation, timeouts and the 24 h purge are the same code. If the model errors, times out or is not
+running, the chunk goes to the general provider and the job's result says which engine heard it (`transcription.engine`, contract-v3.md). A job
+never fails because of it. The outcome step is unchanged (chat model through OpenRouter). Other languages never touch it.
+
+**How it runs: one implementation.** `cloud/hviske-worker` is a ~100-line Rust program on `skjald-core`'s `HviskeModel`, the code the apps run
+on-device, behind a JSON-lines protocol on stdin/stdout (no port, no network, nothing to authenticate). A Node port on onnxruntime-node would be a
+second copy of the log-mel frontend and the decoder loop to keep in step; Python would add a runtime to the image. The cost is a Rust build
+step and a second binary in the image (see below). Build: `cargo build --release -p hviske-worker` (the binary downloads ONNX Runtime at build time
+through the `ort` crate, as the apps do).
+
+**Not in the image.** `Dockerfile` is unchanged: it carries neither the worker binary nor the weights, so the shipped image cannot run this even
+with the flag set. When the owner deploys it for partners, add a Rust build stage that copies `hviske-worker` to `/usr/local/bin` (and the ONNX Runtime shared
+library next to it if the build linked it dynamically), and mount the weights read-only.
+
+**Switches** (all off or empty by default, in `docker-compose.prod.yml`, `.env.example` and the tests):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HVISKE_CLOUD_ENABLED` | `0` | Master switch. Anything but `1` and nothing here runs, no query is made, no process is started. |
+| `HVISKE_CLOUD_ALLOWED_ACCOUNTS` | empty | Named partner accounts: ids or emails, comma separated, case-insensitive (parsed like `HVISKE_ALLOWED_EMAILS` above). Empty means nobody. There is no wildcard (`*` matches nothing). A job with no account (a static API key) never qualifies. |
+| `HVISKE_WEIGHTS_DIR` | unset | A mounted, read-only folder with the seven model files (`encoder.onnx`, `encoder.onnx.data`, `decoder.int8.onnx`, `mel_filters.npy`, `tokenizer.json`, `config.json`, `generation_config.json`). The service never downloads weights from a public address, never copies them, never logs a path inside it. Unset or incomplete: the feature is off and the service says so once in the log. |
+| `HVISKE_WORKER_BIN` | `hviske-worker` | The binary. |
+| `HVISKE_WORKERS` | `1` | Model processes. Each holds its own copy of the model in memory and runs one chunk at a time. |
+| `HVISKE_CHUNK_TIMEOUT_SECONDS` | `120` | A chunk that takes longer kills the process and falls back to the provider. |
+
+This is separate from the design-partner download of the weights (`HVISKE_MODEL_DIR`, `HVISKE_ALLOWED_EMAILS`, above), which serves the files
+to the partners' own devices. The weights folder here may be the same host folder, mounted read-only.
+
+**Cost and concurrency.** Measured on one machine (an Intel Mac, ONNX Runtime CPU, the model's default 2 intra-op threads, an 8.3 s Danish clip decoded four times in one process,
+release build). **The machine was at a load average of 600 to 860 from other work, so wall-clock numbers are not meaningful and CPU time is inflated by
+contention; treat both as pessimistic.** Not measured on linux or on the target host.
+- **CPU:** about 0.5 CPU-seconds per audio-second (17.2 CPU-s for 33.3 s of audio, with the load time subtracted), i.e. roughly 30 CPU-minutes per audio hour.
+  Wall-clock per 8.3 s chunk was 7 to 9 s under that load; on an idle core it is expected to be well below real time but that was not measured.
+- **RAM:** about 0.9 GB resident after loading the model, 1.2 GB peak, **per worker process** (the model files are 0.74 GB). Loading takes 10 to 16 s on that
+  machine; the process is started on first use and kept.
+- **Concurrency:** one chunk at a time per worker process. A job sends up to `TRANSCRIBE_CONCURRENCY` (3) chunks at once and `WORKER_CONCURRENCY` (3) jobs run at
+  once, so up to nine requests can wait on `HVISKE_WORKERS` processes. With the default of 1, Danish jobs are transcribed one chunk after another across all jobs:
+  a Danish hour takes its whole processing time on one core's worth of model, and a second Danish job waits behind it. Waiting does not count against
+  `HVISKE_CHUNK_TIMEOUT_SECONDS` (it starts when a chunk reaches a worker), and nothing else in the job (heartbeat, cancellation) is blocked. Non-Danish jobs are
+  unaffected and keep using the provider. `WORKER_CONCURRENCY` needs no change, but raising it only helps non-Danish jobs; Danish throughput is
+  `HVISKE_WORKERS`.
+- **Budget:** this does **not** fit inside the current 1 vCPU / 4 GB cap (above), which diarization already fills. Switching it on would need its own
+  sizing (at least `HVISKE_WORKERS` x 1.2 GB and a core per worker on top of the existing budget) on a host the owner chooses; no host is named here.
+- **Cost:** hviske's own host cost is not metered per job (`cost_usd` adds 0 for those chunks, so `DAILY_COST_LIMIT_USD` does not see it); words are counted
+  exactly as for any job (`countWords`).
+- **Sanity check:** a real Danish sentence (macOS "Sara" voice, 8.3 s) was transcribed by the built worker with the real weights, correctly except for
+  a few words ("at kunne øve følgningen" for "kundeopfølgningen"). That is synthetic speech, not a measure of accuracy on meetings.
+
+Checks once it is enabled for partners: the log has `hviske_cloud_enabled` at start; a listed account's Danish job logs `job_done`
+with `transcribedBy: "hviske"`; an unlisted account's does not; `GET /v1/jobs/{id}/result` carries `transcription`; kill the worker binary during
+a job and see it finish with `transcribedBy: "provider"`.
+
 ## What the owner must set up for push
 
 Push (a notification when a meeting is ready) needs the paid Apple Developer Program and a real device. **It cannot be tested end to end here:** the tests run against a local fake APNs server, so Apple's acceptance of the JWT, the topic and the tokens is unproven until the steps below are done.

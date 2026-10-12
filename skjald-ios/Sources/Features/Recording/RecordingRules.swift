@@ -88,6 +88,15 @@ enum RecordingFaceRules {
 /// The app transcribes live on the phone in every mode (it does not arm the core's Cloud-only recording),
 /// so what differs is the write-up: `skjald-core/src/cloud/jobs.rs` `route_write` sends a transcript's text
 /// to Cloud (`CloudRewrite`), or the audio when the take has no lines (`CloudJob`).
+enum RecordingRules {
+    /// Whether the next take is only recorded and goes to Skjald Cloud (or waits for it) instead of being heard here:
+    /// Cloud only always (no model is needed), Cloud when no speech model is on the phone. Cloud with a model here
+    /// keeps its live transcript and is written up from the text.
+    static func recordsOnlyForCloud(chosen: String, modelPresent: Bool) -> Bool {
+        chosen == "cloud_only" || (chosen == "cloud" && !modelPresent)
+    }
+}
+
 enum WritePlace: Equatable {
     /// The model on this device.
     case device
@@ -95,11 +104,13 @@ enum WritePlace: Equatable {
     case cloud
     /// "Ask each time" and this meeting has not been answered yet.
     case undecided
+    /// Cloud only, and Cloud cannot be reached or used right now: the recording is kept and sent when it can be.
+    case waitingForCloud
 
     /// `meetingChoice` is the answer stored on one meeting (`true` is Cloud); nil when there is none or
     /// there is no meeting yet (during the take). Cloud that is not connected is the device, as in the core.
     static func resolve(chosen: String, effective: String, available: Bool, meetingChoice: Bool? = nil) -> WritePlace {
-        guard available else { return .device }
+        guard available else { return chosen == "cloud_only" ? .waitingForCloud : .device }
         if chosen == "ask" {
             guard let meetingChoice else { return .undecided }
             return meetingChoice ? .cloud : .device
@@ -114,6 +125,7 @@ enum WritePlace: Equatable {
         case .device: return "on device"
         case .cloud: return "write-up in Cloud"
         case .undecided: return "on device for now"
+        case .waitingForCloud: return "waiting for Skjald Cloud"
         }
     }
 
@@ -122,7 +134,7 @@ enum WritePlace: Equatable {
         switch self {
         case .device: return "on this \(device)"
         case .cloud: return "in Skjald Cloud"
-        case .undecided: return nil
+        case .undecided, .waitingForCloud: return nil
         }
     }
 }
