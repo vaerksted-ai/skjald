@@ -1,0 +1,12 @@
+[package]
+name = "hviske-worker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Skjald Cloud: runs the hviske Danish speech model for the Node service over stdin/stdout. DORMANT: see the LICENCE note in src/main.rs."
+
+[dependencies]
+skjald-core = { path = "../../skjald-core", features = ["hviske"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }

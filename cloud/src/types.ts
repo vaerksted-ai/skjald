@@ -47,3 +47,12 @@ export const Outcome = z.object({
   actions: z.array(OutcomeItem),
 });
 export type Outcome = z.infer<typeof Outcome>;
+
+// Which engine heard the audio (contract v3 addition, optional: absent means the general provider, as always). Present only for
+// a job that went through the Danish engine (hviske on our host, dormant behind HVISKE_CLOUD_ENABLED, see hviske.ts):
+// "hviske" every chunk, "provider" every chunk fell back to the general provider, "mixed" some of each.
+export const Transcription = z.object({
+  engine: z.enum(["hviske", "provider", "mixed"]),
+  model: z.string().nullable(),
+});
+export type Transcription = z.infer<typeof Transcription>;
