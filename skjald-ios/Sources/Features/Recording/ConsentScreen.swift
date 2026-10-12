@@ -81,13 +81,13 @@ struct ConsentView: View {
                             .accessibilityLabel("Add someone")
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
-                            .recordingGlass(Capsule())
+                            .glass(Capsule())
                         Button(action: add) {
                             Image(systemName: "plus")
                                 .font(.system(size: 16, weight: .medium))
                                 .foregroundStyle(Theme.foreground)
                                 .frame(width: 44, height: 44)
-                                .recordingGlass(Circle())
+                                .glass(Circle())
                         }
                         .accessibilityLabel("Add to the list")
                     }
@@ -158,7 +158,7 @@ struct ConsentView: View {
             .foregroundStyle(Theme.foreground)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .recordingGlass(Capsule())
+            .glass(Capsule())
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -187,7 +187,7 @@ struct ConsentView: View {
                             Circle().fill(Theme.pink)
                             Image(systemName: "checkmark")
                                 .font(.system(size: 9, weight: .heavy))
-                                .foregroundStyle(RecordingTokens.onSunset)
+                                .foregroundStyle(Theme.onSunset)
                         }
                     }
                     .frame(width: 16, height: 16)

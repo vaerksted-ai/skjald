@@ -35,7 +35,9 @@ struct ShareSheetScreen: View {
         destinations.map { ShareRows.sendRows($0, hasConsent: hasConsent) }
     }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let rows {
                 // `role="group" aria-label="Send to"`
@@ -169,7 +171,7 @@ private struct SendRowStyle: ButtonStyle {
                 .padding(.vertical, 11)
                 .frame(minHeight: 44)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(shape.fill(configuration.isPressed ? ShareStyle.hover : Color.clear))
+                .background(shape.fill(configuration.isPressed ? Theme.hover : Color.clear))
                 .contentShape(shape)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -198,7 +200,7 @@ private struct ShareSurface: ViewModifier {
                 .presentationBackground {
                     ZStack {
                         Rectangle().fill(.regularMaterial)
-                        ShareStyle.sheetFill
+                        Theme.sheet
                     }
                 }
         }

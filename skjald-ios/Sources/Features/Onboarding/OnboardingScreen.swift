@@ -22,7 +22,9 @@ private struct OnboardingScreenBody: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let dismiss: () -> Void
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 768
             let sideInset: CGFloat = wide ? 64 : 32
@@ -267,7 +269,7 @@ private struct ChooseContinueStyle: ButtonStyle {
                 .font(Theme.body(16, weight: .semibold))
                 .foregroundStyle(Theme.dim)
                 .padding(.horizontal, 24)
-                .frame(height: 56)
+                .frame(minHeight: 56)
                 .onboardingGlass()
         }
     }
@@ -308,7 +310,7 @@ private struct MicrophoneStepView: View {
             screenTitle(copy.microphone.title, size: wide ? 52 : 36)
             serifLine(copy.microphone.body, size: wide ? 21 : 19)
             OnboardingDownloadCard(model: model)
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 Button { Task { await model.allowMicrophone() } } label: {
                     Text(copy.allowMicrophone).frame(maxWidth: .infinity)
                 }

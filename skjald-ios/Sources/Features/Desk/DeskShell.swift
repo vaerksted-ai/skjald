@@ -58,7 +58,7 @@ struct DeskShell: View {
     private var sidebarButton: some View {
         HStack {
             Button { setSidebar(true) } label: {
-                Image(systemName: "sidebar.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.cyan)
+                Icon(PanelLeftGlyph(), size: 18, strokeWidth: 2).foregroundStyle(Theme.cyan)
                     .frame(width: 44, height: 44).glass()
             }
             .buttonStyle(PressStyle())

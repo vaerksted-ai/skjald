@@ -29,3 +29,20 @@ extension View {
     /// Headers, rows and other dense containers stop growing at `.accessibility2`; running prose is left uncapped.
     func denseTypeSize() -> some View { dynamicTypeSize(...TypeScale.denseCap) }
 }
+
+/// A row that stacks at accessibility sizes (T-04): an HStack until the text is large enough that two
+/// siblings no longer fit side by side, then a VStack. Same children, so no state is lost on the switch.
+struct AdaptiveStack<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var spacing: CGFloat = 10
+    var hAlignment: VerticalAlignment = .center
+    var vAlignment: HorizontalAlignment = .leading
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: vAlignment, spacing: spacing))
+            : AnyLayout(HStackLayout(alignment: hAlignment, spacing: spacing))
+        layout { content() }
+    }
+}

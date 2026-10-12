@@ -45,7 +45,7 @@ struct OutcomeTab: View {
                                 .foregroundStyle(Theme.foreground)
                                 .padding(.horizontal, 18)
                                 .frame(minHeight: 44)
-                                .sessionGlass(Capsule())
+                                .glass(Capsule())
                         }
                         .sessionPress()
                         .padding(.top, 20)
@@ -157,7 +157,7 @@ struct OutcomeTab: View {
                                 if isDone {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 11, weight: .heavy))
-                                        .foregroundStyle(SessionStyle.onSunset)
+                                        .foregroundStyle(Theme.onSunset)
                                 }
                             }
                             .frame(width: 20, height: 20)
@@ -256,7 +256,7 @@ private struct EditableTitle: View {
             }
         }
         .font(font)
-        .tracking(SessionStyle.tracking(-0.035, size: 32))
+        .tracking(Theme.tracking(-0.035, size: 32))
         .leading(32, 1.1)
         .foregroundStyle(Theme.foreground)
         .fixedSize(horizontal: false, vertical: true)
@@ -286,7 +286,7 @@ private struct WhoSpoke: View {
         }
     }
 
-    private static let tones: [Color] = [Theme.pink, SessionStyle.violet, Theme.cyan]
+    private static let tones: [Color] = [Theme.pink, Theme.violet, Theme.cyan]
 
     var body: some View {
         if !model.voices.isEmpty {
@@ -332,7 +332,7 @@ private struct WhoSpoke: View {
         let body = HStack(spacing: 8) {
             Text(SessionLogic.speakerInitial(voice.name, named: voice.named))
                 .font(Theme.body(12, weight: .semibold))
-                .foregroundStyle(SessionStyle.onSunset)
+                .foregroundStyle(Theme.onSunset)
                 .frame(width: 22, height: 22)
                 .background(Self.tones[index % Self.tones.count], in: Circle())
                 .accessibilityHidden(true)
@@ -341,7 +341,7 @@ private struct WhoSpoke: View {
         }
         .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 6)
         .frame(minHeight: 38)
-        .sessionGlass(Capsule())
+        .glass(Capsule())
         return Group {
             if voice.id == sessionMeSpeakerId {
                 body
@@ -382,7 +382,7 @@ private struct GuessCard: View {
         }
         .padding(.horizontal, 18).padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .sessionGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 }
 
@@ -431,7 +431,7 @@ private struct DoubtCard: View {
                                     .foregroundStyle(Theme.foreground)
                                     .padding(.horizontal, 14)
                                     .frame(minHeight: 44)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                                     .contentShape(Capsule())
                             }
                             .sessionPress()
@@ -443,7 +443,7 @@ private struct DoubtCard: View {
                 }
                 .padding(.horizontal, 18).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .sessionGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.top, 28)
                 .transition(.opacity)
             }

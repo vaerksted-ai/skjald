@@ -56,6 +56,16 @@ extension View {
         modifier(GlassBackground(shape: GlassShape(radius: radius), sheet: true))
     }
 
+    /// `.glass` on any shape (a circle, a capsule, a rounded rectangle with a continuous corner).
+    func glass<S: InsettableShape>(_ shape: S) -> some View {
+        modifier(GlassBackground(shape: shape, sheet: false))
+    }
+
+    /// `.glass-sheet` on any shape (the recording screen's top-rounded notes sheet).
+    func glassSheet<S: InsettableShape>(_ shape: S) -> some View {
+        modifier(GlassBackground(shape: shape, sheet: true))
+    }
+
     /// `.frosted-card`: 0.5 pt `--border-a`, 18 pt radius, `--surface` at .66, inset sheen.
     func frostedCard(radius: CGFloat = 18) -> some View {
         modifier(FrostedCard(radius: radius))

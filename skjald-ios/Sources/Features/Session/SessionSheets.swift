@@ -20,7 +20,7 @@ private struct SessionSheetChrome: ViewModifier {
             .presentationCornerRadius(Theme.Radius.sheet)
             .presentationBackground {
                 Rectangle().fill(.regularMaterial)
-                Rectangle().fill(SessionStyle.sheet)
+                Rectangle().fill(Theme.sheet)
             }
     }
 }
@@ -49,7 +49,7 @@ private struct SheetEyebrow: View {
     var body: some View {
         Text(text.uppercased())
             .font(Theme.mono(12))
-            .tracking(SessionStyle.tracking(0.14, size: 12))
+            .tracking(Theme.tracking(0.14, size: 12))
             .foregroundStyle(Theme.muted)
             .padding(.top, 18).padding(.bottom, 8)
     }
@@ -72,7 +72,7 @@ private struct SheetChip: View {
                 .foregroundStyle(selected ? Theme.background : Theme.lede)
                 .padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(selected ? Theme.foreground : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(selected ? Theme.foreground : SessionStyle.hairline, lineWidth: 1.5))
+                .overlay(Capsule().strokeBorder(selected ? Theme.foreground : Theme.hairlineSolid, lineWidth: 1.5))
                 .frame(minHeight: minHeight)
                 .contentShape(Capsule())
         }
@@ -141,13 +141,15 @@ struct EditLineSheet: View {
 
     private var speakerChanged: Bool { speakerId != nil && speakerId != target.speakerId }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         let moment = SessionLogic.formatMoment(target.t)
         SheetBody {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(moment.isEmpty ? "Correct a line" : "Line at \(moment)")
                     .font(Theme.body(20, weight: .bold))
-                    .tracking(SessionStyle.tracking(-0.025, size: 20))
+                    .tracking(Theme.tracking(-0.025, size: 20))
                     .foregroundStyle(Theme.foreground)
                 Spacer(minLength: 0)
                 if target.t != nil {
@@ -173,14 +175,14 @@ struct EditLineSheet: View {
                 .accessibilityLabel("Who said it")
                 if speakerChanged {
                     VStack(spacing: 0) {
-                        Rectangle().fill(SessionStyle.hairline).frame(height: 1)
+                        Rectangle().fill(Theme.hairlineSolid).frame(height: 1)
                         SessionSwitchRow(
                             title: "Every line from this voice",
                             detail: everyLine ? "Renames this voice everywhere it appears, in every session." : "Only this line changes.",
                             isOn: $everyLine
                         )
                         .padding(.vertical, 12)
-                        Rectangle().fill(SessionStyle.hairline).frame(height: 1)
+                        Rectangle().fill(Theme.hairlineSolid).frame(height: 1)
                     }
                     .padding(.top, 14)
                 }
@@ -211,8 +213,8 @@ struct EditLineSheet: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 13)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(SessionStyle.pinkWash, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(SessionStyle.pinkEdge, lineWidth: 1))
+                .background(Theme.pinkWash, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.pinkEdge, lineWidth: 1))
                 .padding(.top, 16).padding(.bottom, 14)
             }
 
@@ -225,7 +227,7 @@ struct EditLineSheet: View {
                 .font(Theme.body(16)).leading(16, 1.45)
                 .foregroundStyle(Theme.foreground)
                 .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(SessionStyle.lift, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(Theme.liftField, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.foreground.opacity(0.16), lineWidth: 0.5))
                 .accessibilityLabel("What was said")
 
@@ -239,13 +241,13 @@ struct EditLineSheet: View {
                     Text("Cancel")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
-                        .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                         .contentShape(Capsule())
                 }
                 .sessionPress()
                 Button(action: save) {
                     Text("Save")
-                        .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
+                        .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .background(Theme.sunset, in: Capsule())
                 }
@@ -283,11 +285,13 @@ struct TagPickerSheet: View {
 
     @State private var draft = ""
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         SheetBody {
             Text("Tag \u{201C}\(sessionTitle)\u{201D}")
                 .font(Theme.body(21, weight: .bold)).leading(21, 1.2)
-                .tracking(SessionStyle.tracking(-0.025, size: 21))
+                .tracking(Theme.tracking(-0.025, size: 21))
                 .foregroundStyle(Theme.foreground)
 
             if !tags.isEmpty {
@@ -302,7 +306,7 @@ struct TagPickerSheet: View {
                 .padding(.top, 16)
             }
 
-            HStack(spacing: 10) {
+            AdaptiveStack(spacing: 10) {
                 TextField("", text: $draft, prompt: Text("New tag, e.g. Hiring").foregroundColor(Theme.muted))
                     .submitLabel(.done)
                     .onSubmit(add)
@@ -310,7 +314,7 @@ struct TagPickerSheet: View {
                     .foregroundStyle(Theme.foreground)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 46)
-                    .background(SessionStyle.lift.opacity(0.75), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    .background(Theme.liftField.opacity(0.75), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.foreground.opacity(0.16), lineWidth: 0.5))
                     .accessibilityLabel("New tag")
                 Button(action: add) {
@@ -318,7 +322,7 @@ struct TagPickerSheet: View {
                         .font(Theme.body(14.5, weight: .semibold))
                         .foregroundStyle(Theme.background)
                         .padding(.horizontal, 16)
-                        .frame(height: 46)
+                        .frame(minHeight: 46)
                         .background(Theme.foreground, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -362,11 +366,13 @@ struct ReprocessSheet: View {
         _language = State(initialValue: initialLanguage)
     }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         SheetBody {
             Text("Transcribe again")
                 .font(Theme.body(21, weight: .bold)).leading(21, 1.2)
-                .tracking(SessionStyle.tracking(-0.025, size: 21))
+                .tracking(Theme.tracking(-0.025, size: 21))
                 .foregroundStyle(Theme.foreground)
             Text("The recording is transcribed from the start and the write-up is written again. The new transcript replaces the old one, so corrections and speaker names are lost.")
                 .font(Theme.body(13.5)).leading(13.5, 1.5)
@@ -382,20 +388,20 @@ struct ReprocessSheet: View {
             .font(Theme.body(14.5, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 12)
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
 
             SessionFlexPair {
                 Button(action: onCancel) {
                     Text("Cancel")
                         .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
-                        .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                        .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                         .contentShape(Capsule())
                 }
                 .sessionPress()
                 Button { onStart(language) } label: {
                     Text("Transcribe again")
-                        .font(Theme.body(14, weight: .semibold)).foregroundStyle(SessionStyle.onSunset)
+                        .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
                         .frame(maxWidth: .infinity).frame(minHeight: 44)
                         .background(Theme.sunset, in: Capsule())
                 }
@@ -463,13 +469,15 @@ struct RenameVoiceCard: View {
         Task { await onMerge(voice, other); busy = false }
     }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         ZStack {
-            SessionStyle.scrim.ignoresSafeArea().onTapGesture(perform: onClose)
+            Theme.scrim.ignoresSafeArea().onTapGesture(perform: onClose)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Who is this?")
                     .font(Theme.body(21, weight: .bold)).leading(21, 1.2)
-                    .tracking(SessionStyle.tracking(-0.025, size: 21))
+                    .tracking(Theme.tracking(-0.025, size: 21))
                     .foregroundStyle(Theme.foreground)
                 Text("Name a voice once and it is named in every meeting it is in.")
                     .font(Theme.body(14)).leading(14, 1.5)
@@ -485,7 +493,7 @@ struct RenameVoiceCard: View {
                                     .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                                     .contentShape(Capsule())
                             }
                             .sessionPress()
@@ -509,7 +517,7 @@ struct RenameVoiceCard: View {
                                     .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                                     .contentShape(Capsule())
                             }
                             .sessionPress()
@@ -528,9 +536,9 @@ struct RenameVoiceCard: View {
                     .font(Theme.body(16))
                     .foregroundStyle(Theme.foreground)
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(SessionStyle.hover, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                    .frame(minHeight: 44)
+                    .background(Theme.hover, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
                     .padding(.top, 16)
                     .accessibilityLabel("Name")
 
@@ -547,7 +555,7 @@ struct RenameVoiceCard: View {
                                     .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                                     .contentShape(Capsule())
                             }
                             .sessionPress()
@@ -559,7 +567,7 @@ struct RenameVoiceCard: View {
                     .padding(.top, 8)
                 }
 
-                HStack(spacing: 10) {
+                AdaptiveStack(spacing: 10) {
                     if voice.named {
                         Button { save("") } label: {
                             Text("Clear the name").font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.dim)
@@ -575,7 +583,7 @@ struct RenameVoiceCard: View {
             }
             .padding(24)
             .frame(maxWidth: 380)
-            .sessionGlassSheet(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .glassSheet(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .padding(.horizontal, 16)
             .transition(.opacity.combined(with: .scale(scale: 0.98)))
             .onAppear { focused = true }

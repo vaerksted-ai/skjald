@@ -124,7 +124,7 @@ private struct ShareToastPill: View {
             // `glass text-pink`
             text.foregroundStyle(Theme.pink)
                 .background(Capsule().fill(Theme.glass))
-                .overlay(Capsule().strokeBorder(ShareStyle.glassBorder, lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Theme.glassBorder, lineWidth: 0.5))
         case .ok, .pending:
             // `bg-sunset text-on-sunset shadow-pill`
             text.foregroundStyle(Color.white)

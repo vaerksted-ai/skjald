@@ -59,6 +59,22 @@ enum Theme {
     /// shadcn success (142 76% 36%) and warning (32 95% 44%), the same in both themes.
     static let success = Color(hex: 0x16A34A)
     static let warning = Color(hex: 0xDB7706)
+    /// `--lift` at .8 (a raised field's fill; `lift` above is the opaque one).
+    static let liftField = Color.dynamic(dark: 0x2C284A, light: 0xFFFFFF, alpha: 0.8)
+    /// `--hairline`, opaque rule over the page, as the Session sheets draw it.
+    static let hairlineSolid = Color.dynamic(dark: 0x2B293D, light: 0xD9D5E6)
+    /// `--hairline` as the recording and processing screens draw it (light differs from `hairlineSolid`; kept as shipped).
+    static let hairlineSolidRecording = Color.dynamic(dark: 0x2B293D, light: 0xE1DFE7)
+    /// `bg-[#7A4BFF]`, the second dot colour on "Who spoke".
+    static let violet = Color(hex: 0x7A4BFF)
+    /// `bg-signal/5`, `border-signal/[0.28]` (uncertain-word box) and `bg-pink/[0.06]` (a flagged row).
+    static let pinkWash = pink.opacity(0.05)
+    static let pinkEdge = pink.opacity(0.28)
+    static let pinkRow = pink.opacity(0.06)
+    /// `shadow-pill`: 0 10px 30px rgba(255,79,163,.35).
+    static let pillShadow = Color(hex: 0xFF4FA3, alpha: 0.35)
+    /// `tracking-[0.14em]` of the 12 px eyebrow.
+    static let eyebrowTracking: CGFloat = 12 * 0.14
     /// Destructive is pink.
     static var destructive: Color { pink }
 

@@ -10,7 +10,9 @@ struct NotesTab: View {
     @State private var draft = ""
     @FocusState private var focused: Bool
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             SessionEyebrow(text: "Notes \u{00B7} \(session.title)")
 
@@ -47,7 +49,7 @@ struct NotesTab: View {
 
             VStack(spacing: 0) {
                 SessionRule()
-                HStack(spacing: 8) {
+                AdaptiveStack(spacing: 8) {
                     TextField("", text: $draft, prompt: Text("Add a note").foregroundColor(Theme.dim))
                         .focused($focused)
                         .submitLabel(.done)
@@ -60,7 +62,7 @@ struct NotesTab: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.cyan)
                             .frame(width: 32, height: 32)
-                            .overlay(Circle().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                            .overlay(Circle().strokeBorder(Theme.border, lineWidth: 0.5))
                             .contentShape(Circle().inset(by: -6))
                     }
                     .sessionPress()

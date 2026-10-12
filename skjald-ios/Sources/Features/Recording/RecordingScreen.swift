@@ -86,7 +86,7 @@ private struct RecordingFace: View {
                             Text(playback)
                                 .font(Theme.body(13))
                                 .lineSpacing(13 * 0.4 - 3)
-                                .foregroundStyle(RecordingTokens.onSunset.opacity(0.9))
+                                .foregroundStyle(Theme.onSunset.opacity(0.9))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 28)
                                 .padding(.top, 8)
@@ -111,7 +111,7 @@ private struct RecordingFace: View {
             // `animate-crt`: the ground powers on like a CRT, a line opening to the full screen.
             .scaleEffect(x: poweredOn ? 1 : 1.08, y: poweredOn ? 1 : 0.006)
             .opacity(poweredOn ? 1 : 0.7)
-            .foregroundStyle(RecordingTokens.onSunset)
+            .foregroundStyle(Theme.onSunset)
         }
         .preferredColorScheme(.dark)
         .onAppear { powerOn() }
@@ -129,7 +129,7 @@ private struct RecordingFace: View {
     /// `animate-scan`: a 14 % tall gradient line falls once from -12 % to 112 % and fades.
     private func scanline(width: CGFloat, height: CGFloat) -> some View {
         LinearGradient(
-            colors: [.clear, RecordingTokens.onSunset.opacity(0.28), .clear],
+            colors: [.clear, Theme.onSunset.opacity(0.28), .clear],
             startPoint: .top, endPoint: .bottom
         )
         .frame(height: height * 0.14)
@@ -153,10 +153,10 @@ private struct RecordingFace: View {
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             HStack(spacing: 8) {
-                BlipDot(color: RecordingTokens.onSunset, pulsing: model.isLive && !model.isPaused)
+                BlipDot(color: Theme.onSunset, pulsing: model.isLive && !model.isPaused)
                 Text(RecordingFaceRules.statusLabel(paused: model.isPaused, interrupted: model.interruptedAt != nil).uppercased())
                     .font(Theme.mono(12))
-                    .tracking(RecordingTokens.eyebrowTracking)
+                    .tracking(Theme.eyebrowTracking)
                     .accessibilityAddTraits(.updatesFrequently)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -176,8 +176,8 @@ private struct RecordingFace: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
-                .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                .background(Capsule().fill(Theme.onSunset.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(Theme.onSunset.opacity(0.4), lineWidth: 0.5))
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -226,7 +226,7 @@ private struct RecordingFace: View {
                         .padding(10)
                         .frame(minHeight: 44)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(on ? RecordingTokens.segOn : .clear))
+                        .background(RoundedRectangle(cornerRadius: 12).fill(on ? Theme.segOn : .clear))
                         .contentShape(Rectangle())
                     }
                     .disabled(!offered)
@@ -245,7 +245,7 @@ private struct RecordingFace: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .frame(width: 280)
             .foregroundStyle(Theme.foreground)
-            .recordingGlassSheet(RoundedRectangle(cornerRadius: 20))
+            .glassSheet(RoundedRectangle(cornerRadius: 20))
             .shadow(color: .black.opacity(0.4), radius: 25, y: 20)
             .padding(.trailing, 20)
             .padding(.top, 64)
@@ -301,7 +301,7 @@ private struct RecordingFace: View {
             Text((RecordingFaceRules.hintLine(count: model.markers.count, coach: model.showMarkHint) ?? " ").uppercased())
                 .font(Theme.mono(12))
                 .tracking(12 * 0.1)
-                .foregroundStyle(RecordingTokens.onSunset.opacity(0.85))
+                .foregroundStyle(Theme.onSunset.opacity(0.85))
                 .padding(.top, -18)
         }
         .padding(.horizontal, 28)
@@ -336,13 +336,13 @@ private struct RecordingFace: View {
                         .foregroundStyle(Theme.pink)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
-                        .background(Capsule().fill(RecordingTokens.onSunset))
+                        .background(Capsule().fill(Theme.onSunset))
                 }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 16)
-            .background(RoundedRectangle(cornerRadius: 20).fill(RecordingTokens.onSunset.opacity(0.14)))
-            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(RecordingTokens.onSunset.opacity(0.35), lineWidth: 0.5))
+            .background(RoundedRectangle(cornerRadius: 20).fill(Theme.onSunset.opacity(0.14)))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.onSunset.opacity(0.35), lineWidth: 0.5))
             .padding(.horizontal, 28)
             .padding(.bottom, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -380,7 +380,7 @@ private struct RecordingFace: View {
                     .foregroundStyle(Theme.pink)
                     .padding(.horizontal, 36)
                     .frame(minHeight: 64)
-                    .background(Capsule().fill(RecordingTokens.onSunset))
+                    .background(Capsule().fill(Theme.onSunset))
                     .shadow(color: .black.opacity(0.25), radius: 20, y: 16)
             }
             .buttonStyle(PressScaleStyle(scale: 0.96))
@@ -413,8 +413,8 @@ private struct RoundButton: View {
                 Image(systemName: systemImage)
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 58, height: 58)
-                    .background(Circle().fill(RecordingTokens.onSunset.opacity(pressed == true ? 0.28 : 0.14)))
-                    .overlay(Circle().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                    .background(Circle().fill(Theme.onSunset.opacity(pressed == true ? 0.28 : 0.14)))
+                    .overlay(Circle().strokeBorder(Theme.onSunset.opacity(0.4), lineWidth: 0.5))
             
                 if badge > 0 {
                     Text("\(badge)")
@@ -422,7 +422,7 @@ private struct RoundButton: View {
                         .foregroundStyle(Theme.pink)
                         .padding(.horizontal, 6)
                         .frame(minWidth: 20, minHeight: 20)
-                        .background(Capsule().fill(RecordingTokens.onSunset))
+                        .background(Capsule().fill(Theme.onSunset))
                         .offset(x: 4, y: -4)
                 }
             }
@@ -497,7 +497,7 @@ private struct MarkerWave: View {
 
         var body: some View {
             RoundedRectangle(cornerRadius: 2)
-                .fill(RecordingTokens.onSunset)
+                .fill(Theme.onSunset)
                 .frame(width: 4, height: bar.h)
                 .opacity(bar.o)
                 // `wv`: scaleY .2 to 1 and back, `bar.s` seconds a cycle, started after `bar.d`.
@@ -517,9 +517,9 @@ private struct MarkerWave: View {
     /// `h-1.5 w-1.5 rounded-full bg-on-sunset shadow-[0_0_10px_currentColor]`.
     private struct MarkerPin: View {
         var body: some View {
-            Circle().fill(RecordingTokens.onSunset)
+            Circle().fill(Theme.onSunset)
                 .frame(width: 6, height: 6)
-                .shadow(color: RecordingTokens.onSunset, radius: 5)
+                .shadow(color: Theme.onSunset, radius: 5)
                 .accessibilityHidden(true)
         }
     }
@@ -570,7 +570,7 @@ private struct TrackingBar: View {
         // top: -8 % to 108 % of the screen.
         let start = height * (-0.08 + 1.16 * phase)
         return Rectangle()
-            .fill(RecordingTokens.onSunset.opacity(opacity))
+            .fill(Theme.onSunset.opacity(opacity))
             .frame(height: thickness)
             .offset(y: moving ? height * 1.08 : start)
             .onAppear {
@@ -643,11 +643,11 @@ private struct RecordingNotes: View {
                             .accessibilityLabel("Note")
                             .padding(.horizontal, 16)
                             .frame(minHeight: 50)
-                            .recordingGlass(RoundedRectangle(cornerRadius: 14))
+                            .glass(RoundedRectangle(cornerRadius: 14))
                         Button { commit(seconds) } label: {
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(RecordingTokens.onSunset)
+                                .foregroundStyle(Theme.onSunset)
                                 .frame(width: 50, height: 50)
                                 .background(RoundedRectangle(cornerRadius: 14).fill(Theme.sunset))
                         }
@@ -662,7 +662,7 @@ private struct RecordingNotes: View {
             .frame(maxHeight: geo.size.height * 0.58)
             .fixedSize(horizontal: false, vertical: false)
             .foregroundStyle(Theme.foreground)
-            .recordingGlassSheet(UnevenRoundedRectangleShape(top: 30))
+            .glassSheet(UnevenRoundedRectangleShape(top: 30))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Your notes")
         }
@@ -678,10 +678,18 @@ private struct RecordingNotes: View {
 }
 
 /// Rounded top corners only (`rounded-b-none rounded-t-sheet`).
-private struct UnevenRoundedRectangleShape: Shape {
+private struct UnevenRoundedRectangleShape: InsettableShape {
     let top: CGFloat
+    var inset: CGFloat = 0
 
-    func path(in rect: CGRect) -> Path {
+    func inset(by amount: CGFloat) -> UnevenRoundedRectangleShape {
+        var copy = self
+        copy.inset += amount
+        return copy
+    }
+
+    func path(in bounds: CGRect) -> Path {
+        let rect = bounds.insetBy(dx: inset, dy: inset)
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.maxY))
         p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + top))
@@ -706,7 +714,7 @@ private struct RecordingHealthNoticeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EyebrowText(text: notice.tag, color: RecordingTokens.onSunset.opacity(0.9), tracking: 12 * 0.1)
+            EyebrowText(text: notice.tag, color: Theme.onSunset.opacity(0.9), tracking: 12 * 0.1)
             Text(notice.title)
                 .font(Theme.body(17, weight: .bold))
                 .padding(.top, 4)
@@ -722,7 +730,7 @@ private struct RecordingHealthNoticeCard: View {
                         .foregroundStyle(Theme.pink)
                         .padding(.horizontal, 16)
                         .frame(minHeight: 44)
-                        .background(Capsule().fill(RecordingTokens.onSunset))
+                        .background(Capsule().fill(Theme.onSunset))
                 }
                 if let secondary = notice.secondary {
                     Button(action: onSecondary) {
@@ -730,8 +738,8 @@ private struct RecordingHealthNoticeCard: View {
                             .font(Theme.body(14, weight: .semibold))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 44)
-                            .background(Capsule().fill(RecordingTokens.onSunset.opacity(0.14)))
-                            .overlay(Capsule().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                            .background(Capsule().fill(Theme.onSunset.opacity(0.14)))
+                            .overlay(Capsule().strokeBorder(Theme.onSunset.opacity(0.4), lineWidth: 0.5))
                     }
                 }
             }
@@ -740,8 +748,8 @@ private struct RecordingHealthNoticeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
-        .background(RoundedRectangle(cornerRadius: 20).fill(RecordingTokens.onSunset.opacity(0.14)))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(RecordingTokens.onSunset.opacity(0.35), lineWidth: 0.5))
+        .background(RoundedRectangle(cornerRadius: 20).fill(Theme.onSunset.opacity(0.14)))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.onSunset.opacity(0.35), lineWidth: 0.5))
         .padding(.horizontal, 28)
         .padding(.bottom, 16)
         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -760,7 +768,7 @@ private struct GettingReadyView: View {
         VStack(spacing: 24) {
             HStack(spacing: 26) {
                 Reel(tone: .pink, seconds: 2.6)
-                Rectangle().fill(RecordingTokens.hairline).frame(width: 64, height: 2)
+                Rectangle().fill(Theme.hairlineSolidRecording).frame(width: 64, height: 2)
                 Reel(tone: .cyan, seconds: 1.7)
             }
             Text(copy.title)

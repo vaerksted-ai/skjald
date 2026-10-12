@@ -20,7 +20,9 @@ struct TranscriptTab: View {
     @ObservedObject var audio: SessionAudio
     let session: SessionView
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         let rows = SessionLogic.transcriptRows(lines: session.lines, gaps: session.gaps)
         let listening = audio.playing || audio.current > 0
 
@@ -97,7 +99,7 @@ struct TranscriptTab: View {
             VStack(spacing: 7) {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(SessionStyle.track)
+                        Capsule().fill(Theme.track)
                         Capsule().fill(Theme.cyan).frame(width: proxy.size.width * pct)
                             .animation(.linear(duration: 0.3), value: pct)
                     }
@@ -137,7 +139,7 @@ private struct TranscriptLine: View {
         VStack(spacing: 0) {
             SessionRule()
             HStack(alignment: .top, spacing: 4) {
-                HStack(alignment: .top, spacing: 12) {
+                AdaptiveStack(spacing: 12, hAlignment: .top) {
                     SessionStamp(text: SessionLogic.formatMoment(line.t))
                     VStack(alignment: .leading, spacing: 3) {
                         if !label.isEmpty {
@@ -174,7 +176,7 @@ private struct TranscriptLine: View {
                 Button(action: onEdit) {
                     Text(SessionLogic.lineAction(line).uppercased())
                         .font(Theme.mono(12))
-                        .tracking(SessionStyle.tracking(0.08, size: 12))
+                        .tracking(Theme.tracking(0.08, size: 12))
                         .foregroundStyle(Theme.dim)
                         .padding(.horizontal, 6).padding(.vertical, 4)
                         .frame(minHeight: 44)
@@ -184,6 +186,6 @@ private struct TranscriptLine: View {
             }
             .padding(.vertical, 14)
         }
-        .background(highlighted ? SessionStyle.hover : (SessionLogic.isFlagged(line) ? SessionStyle.pinkRow : .clear))
+        .background(highlighted ? Theme.hover : (SessionLogic.isFlagged(line) ? Theme.pinkRow : .clear))
     }
 }
