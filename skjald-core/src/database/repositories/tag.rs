@@ -1,4 +1,5 @@
 use crate::database::models::Tag;
+use crate::sync::journal::{self, ObjectKind};
 use chrono::Utc;
 use sqlx::{Error as SqlxError, SqlitePool};
 
@@ -42,11 +43,17 @@ impl TagsRepository {
         if name.is_empty() {
             return Err(TagError::Empty);
         }
-        sqlx::query("INSERT OR IGNORE INTO tags (name, created_at) VALUES (?, ?)")
+        let mut tx = pool.begin().await?;
+        let created = sqlx::query("INSERT OR IGNORE INTO tags (name, created_at) VALUES (?, ?)")
             .bind(name)
             .bind(Utc::now())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        if created.rows_affected() > 0 {
+            // Dormant: records nothing unless sync is on.
+            journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(name)).await?;
+        }
+        tx.commit().await?;
         Self::get(pool, name).await?.ok_or(TagError::NotFound)
     }
 
@@ -63,19 +70,36 @@ impl TagsRepository {
                 return Err(TagError::Exists(existing.name));
             }
         }
+        let mut tx = pool.begin().await?;
         sqlx::query("UPDATE tags SET name = ? WHERE name = ?")
             .bind(to)
             .bind(&current.name)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        // A tag is addressed by its name until it gets a stable id, so a rename that changes the
+        // lower-cased name retires the old object and creates the new one; the cascade changed the
+        // tag of every meeting that carries it.
+        if journal::ids::tag(&current.name) != journal::ids::tag(to) {
+            journal::record_delete(&mut tx, ObjectKind::Tag, &journal::ids::tag(&current.name)).await?;
+        }
+        journal::record_upsert(&mut tx, ObjectKind::Tag, &journal::ids::tag(to)).await?;
+        journal::record_meetings_with_tag(&mut tx, to).await?;
+        tx.commit().await?;
         Self::get(pool, to).await?.ok_or(TagError::NotFound)
     }
 
     pub async fn delete(pool: &SqlitePool, name: &str) -> Result<bool, SqlxError> {
+        let mut tx = pool.begin().await?;
+        // The meetings that carry the tag are untagged by the foreign key: read them first.
+        journal::record_meetings_with_tag(&mut tx, name.trim()).await?;
         let result = sqlx::query("DELETE FROM tags WHERE name = ?")
             .bind(name.trim())
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        if result.rows_affected() > 0 {
+            journal::record_delete(&mut tx, ObjectKind::Tag, &journal::ids::tag(name)).await?;
+        }
+        tx.commit().await?;
         Ok(result.rows_affected() > 0)
     }
 
@@ -90,15 +114,18 @@ impl TagsRepository {
             Some(name) => Some(Self::ensure(pool, name).await?),
             None => None,
         };
+        let mut tx = pool.begin().await?;
         let result = sqlx::query("UPDATE meetings SET tag = ?, updated_at = ? WHERE id = ?")
             .bind(tag.as_ref().map(|t| t.name.as_str()))
             .bind(Utc::now())
             .bind(meeting_id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
         if result.rows_affected() == 0 {
             return Err(TagError::Db(SqlxError::RowNotFound));
         }
+        journal::record_upsert(&mut tx, ObjectKind::Meeting, &journal::ids::meeting(meeting_id)).await?;
+        tx.commit().await?;
         Ok(tag)
     }
 }

@@ -500,6 +500,9 @@ pub async fn delete_account(pool: &SqlitePool) -> DeleteAccountResult {
         }
     };
     let _ = clear_session(pool).await;
+    // The service erased the account's synced data: stop syncing here and keep the local data. Does
+    // nothing at all unless sync was on.
+    crate::sync::stop_after_account_deleted(pool).await;
     result
 }
 

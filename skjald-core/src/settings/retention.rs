@@ -367,6 +367,8 @@ pub async fn preview_retention(
     Ok(impact(&rows, &settings, Utc::now()))
 }
 
+/// SYNC: a hold is local to the device (design OPEN LH1, recommended (c)), so this records nothing in
+/// the sync journal.
 pub async fn set_hold(pool: &SqlitePool, meeting_id: &str, held: bool) -> Result<(), String> {
     sqlx::query("UPDATE meetings SET held_at = ? WHERE id = ?")
         .bind(if held { Some(Utc::now().to_rfc3339()) } else { None })
@@ -421,6 +423,11 @@ pub async fn free_up_audio(pool: &SqlitePool, roots: &[PathBuf]) -> Result<usize
     Ok(rows.iter().filter(|r| r.held_at.is_none()).map(|r| (delete_audio(r, roots) > 0) as usize).sum())
 }
 
+/// SYNC: deliberately records nothing in the sync journal. Decision 5 (T-28): a retention sweep
+/// removes only this device's copy and never tombstones, so the other devices keep the meeting
+/// (`sync::rules::tombstones_remote(Retention)` is false). When sync is on this becomes an eviction
+/// (`sync::rules::retention_removal`); that is not wired yet, so the sweep stays a hard delete.
+///
 /// The meeting row and what hangs off it, in one transaction (what the Tauri app's
 /// `MeetingsRepository::delete_meeting` does; the sweep needs it without the repository).
 async fn delete_meeting_rows(pool: &SqlitePool, meeting_id: &str) -> Result<bool, sqlx::Error> {
