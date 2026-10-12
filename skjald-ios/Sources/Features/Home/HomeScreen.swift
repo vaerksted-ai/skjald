@@ -42,6 +42,12 @@ struct HomeScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .skjaldTakeRecoverable)) { _ in
             Task { await recovery.refresh() }
         }
+        .onReceive(RecordingModel.shared.$finished) { finished in
+            // A saved take is new to the list. Home sits behind the recording screen (and is the sidebar on
+            // iPad), so the list is reloaded when the take is saved, not when Home reappears.
+            guard finished?.meetingId != nil else { return }
+            Task { await store.load() }
+        }
         .onChange(of: scenePhase) { phase in
             guard phase == .active else { return }
             model.becameActive()
