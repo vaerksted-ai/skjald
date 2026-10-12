@@ -39,8 +39,7 @@ struct HomeSearchResults: View {
                             .foregroundStyle(Theme.cyan)
                             .lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 13, weight: .semibold))
+                        Icon(ArrowUpRightGlyph(), size: 14, strokeWidth: 2)
                             .foregroundStyle(Theme.cyan)
                     }
                     .padding(.vertical, 14)

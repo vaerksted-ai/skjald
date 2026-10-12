@@ -26,7 +26,7 @@ private struct DeskDialogModifier<Card: View>: ViewModifier {
         if isPresented {
             GeometryReader { geo in
                 ZStack {
-                    SessionStyle.scrim.ignoresSafeArea().onTapGesture { isPresented = false }
+                    Theme.scrim.ignoresSafeArea().onTapGesture { isPresented = false }
                     Button("Close") { isPresented = false }
                         .keyboardShortcut(.cancelAction).frame(width: 0, height: 0).opacity(0)
                     cardBody(maxHeight: max(240, geo.size.height - 64))

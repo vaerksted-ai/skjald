@@ -114,6 +114,26 @@ struct CheckGlyph: Glyph {
     }
 }
 
+/// lucide `ArrowUpRight`.
+struct ArrowUpRightGlyph: Glyph {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 7, y: 7)); p.addLine(to: CGPoint(x: 17, y: 7)); p.addLine(to: CGPoint(x: 17, y: 17))
+        p.move(to: CGPoint(x: 7, y: 17)); p.addLine(to: CGPoint(x: 17, y: 7))
+        return p.applying(scaled(rect))
+    }
+}
+
+/// lucide `PanelLeft`: the sidebar toggle.
+struct PanelLeftGlyph: Glyph {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.addRoundedRect(in: CGRect(x: 3, y: 3, width: 18, height: 18), cornerSize: CGSize(width: 2, height: 2), style: .continuous)
+        p.move(to: CGPoint(x: 9, y: 3)); p.addLine(to: CGPoint(x: 9, y: 21))
+        return p.applying(scaled(rect))
+    }
+}
+
 /// An icon at `size` pt (lucide `h-4 w-4` = 16) stroked like lucide: round caps and joins.
 struct Icon<G: Glyph>: View {
     let glyph: G

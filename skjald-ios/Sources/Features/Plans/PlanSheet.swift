@@ -29,7 +29,9 @@ struct PlanSheet: View {
     private var price: String? { plans.prices[picked] }
     private var canContinue: Bool { price != nil && !working && !plans.busy && !plans.plan.isPaid }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -96,7 +98,7 @@ struct PlanSheet: View {
     }
 
     private var cards: some View {
-        HStack(spacing: 10) {
+        AdaptiveStack(spacing: 10) {
             ForEach(SkjaldTier.allCases, id: \.self) { tier in card(tier) }
         }
     }
@@ -147,7 +149,7 @@ struct PlanSheet: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
             continueButton
-                .frame(height: 54)
+                .frame(minHeight: 54)
                 .clipShape(Capsule())
                 .opacity(canContinue ? 1 : 0.5)
                 .disabled(!canContinue)
@@ -156,7 +158,7 @@ struct PlanSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
-            HStack(spacing: 18) {
+            AdaptiveStack(spacing: 18) {
                 Button { Task { await restore() } } label: { Text("Restore") }
                     .disabled(working || plans.busy)
                 Link("Terms", destination: SettingsCopy.termsURL)

@@ -38,7 +38,9 @@ struct CloudPage: View {
     /// A beta key is connected but has no account and no plan: the service decides for it.
     private var isBetaKey: Bool { status?.tokenKind == "static" }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         VStack(alignment: .leading, spacing: 22) {
             planBlock
             #if DEBUG
@@ -212,12 +214,12 @@ struct CloudPage: View {
             label("Service (debug build)")
             field("https://\u{2026} address of the service", text: $serviceURL, secure: false)
             field("Beta key", text: $key, secure: true)
-            HStack(spacing: 12) {
+            AdaptiveStack(spacing: 12) {
                 Button { Task { await connect() } } label: {
                     Text("Connect")
                         .font(Theme.body(15, weight: .semibold))
                         .foregroundStyle(Color.white)
-                        .padding(.horizontal, 22).frame(height: 44)
+                        .padding(.horizontal, 22).frame(minHeight: 44)
                         .background(Capsule().fill(Theme.sunset))
                 }
                 .disabled(busy || serviceURL.trimmingCharacters(in: .whitespaces).isEmpty || key.isEmpty)
@@ -227,7 +229,7 @@ struct CloudPage: View {
                         Text("Disconnect")
                             .font(Theme.body(15, weight: .semibold))
                             .foregroundStyle(Theme.foreground)
-                            .padding(.horizontal, 18).frame(height: 44)
+                            .padding(.horizontal, 18).frame(minHeight: 44)
                             .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                     }
                     .disabled(busy)
@@ -251,7 +253,7 @@ struct CloudPage: View {
         .font(Theme.body(16))
         .foregroundStyle(Theme.foreground)
         .padding(.horizontal, 16)
-        .frame(height: 50)
+        .frame(minHeight: 50)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.glass))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }
@@ -434,7 +436,7 @@ private struct WriteUpModePicker: View {
                         .foregroundStyle(on ? Theme.foreground : Theme.muted)
                         .padding(.horizontal, 4)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(minHeight: 36)
                         .background(Capsule().fill(on ? Theme.segOn : Color.clear))
                         .contentShape(Capsule())
                 }

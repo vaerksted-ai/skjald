@@ -63,7 +63,7 @@ struct EmailSignInBlock: View {
                 .font(Theme.mono(20))
                 .inputField()
                 .accessibilityLabel("6-digit code")
-            HStack(spacing: 12) {
+            AdaptiveStack(spacing: 12) {
                 primaryButton(busy ? "Checking…" : "Sign in", enabled: EmailSignInLogic.canVerify(code: code, busy: busy)) {
                     Task { await verify() }
                 }
@@ -136,7 +136,7 @@ struct EmailSignInBlock: View {
             Text(title)
                 .font(Theme.body(15, weight: .semibold))
                 .foregroundStyle(Color.white)
-                .padding(.horizontal, 22).frame(height: 44)
+                .padding(.horizontal, 22).frame(minHeight: 44)
                 .background(Capsule().fill(Theme.sunset))
         }
         .disabled(!enabled)
@@ -153,7 +153,7 @@ private extension View {
             .font(Theme.body(16))
             .foregroundStyle(Theme.foreground)
             .padding(.horizontal, 16)
-            .frame(height: 50)
+            .frame(minHeight: 50)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.glass))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }

@@ -189,7 +189,7 @@ struct SessionScreen: View {
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(Theme.cyan)
                         .frame(width: 44, height: 44)
-                        .sessionGlass(Circle())
+                        .glass(Circle())
                         .contentShape(Circle())
                 }
                 .sessionPress()
@@ -205,7 +205,7 @@ struct SessionScreen: View {
         .padding(.bottom, 20)
         .denseTypeSize()
         .background(
-            LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(stops: [.init(color: Theme.bgA, location: 0.4), .init(color: Theme.bg0, location: 1)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(edges: .top)
         )
     }
@@ -242,7 +242,7 @@ struct SessionScreen: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Theme.foreground)
                 .frame(width: 44, height: 44)
-                .sessionGlass(Circle())
+                .glass(Circle())
                 .contentShape(Circle())
         }
         .accessibilityLabel("More")
@@ -262,7 +262,7 @@ struct SessionScreen: View {
         .padding(.bottom, 14)
         .denseTypeSize()
         .background(
-            LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .bottom, endPoint: .top)
+            LinearGradient(stops: [.init(color: Theme.bgA, location: 0.4), .init(color: Theme.bg0, location: 1)], startPoint: .bottom, endPoint: .top)
                 .ignoresSafeArea(edges: .bottom)
         )
     }
@@ -274,10 +274,10 @@ struct SessionScreen: View {
             router.presentedSheet = .share(sessionId: sessionId)
         } label: {
             Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Theme.cyan)
                 .frame(width: 54, height: 54)
-                .sessionGlass(Circle())
+                .glass(Circle())
                 .contentShape(Circle())
         }
         .sessionPress()
@@ -297,13 +297,13 @@ struct SessionScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SessionStyle.onSunset)
+                    .foregroundStyle(Theme.onSunset)
                     .frame(width: 40, height: 40)
                     .background(Theme.sunset, in: Circle())
             }
             .padding(.leading, 18).padding(.trailing, 8)
             .frame(minHeight: 54)
-            .sessionGlass(Capsule())
+            .glass(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -338,7 +338,7 @@ private struct SessionGlassTabs: View {
                         .frame(minHeight: 34)
                         .background {
                             if item == value {
-                                Capsule().fill(SessionStyle.segOn).matchedGeometryEffect(id: "seg", in: selection)
+                                Capsule().fill(Theme.segOn).matchedGeometryEffect(id: "seg", in: selection)
                             }
                         }
                         .contentShape(Capsule())
@@ -350,7 +350,7 @@ private struct SessionGlassTabs: View {
         .padding(3)
         // A segmented control shares the header's width with two buttons: it stops growing at xxxLarge.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .sessionGlass(Capsule())
+        .glass(Capsule())
         .animation(.easeOut(duration: 0.2), value: value)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Session")
@@ -375,7 +375,7 @@ private struct SessionToastView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
         .frame(maxWidth: 340, alignment: .leading)
-        .sessionGlassSheet(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassSheet(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal, 16)
         .accessibilityElement(children: .combine)
     }

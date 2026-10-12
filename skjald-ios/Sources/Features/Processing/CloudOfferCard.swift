@@ -55,7 +55,7 @@ struct CloudOfferCard: View {
                             Text("Keep on phone")
                                 .font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
                                 .padding(.horizontal, 18).frame(minHeight: 44)
-                                .recordingGlass(Capsule())
+                                .glass(Capsule())
                         }
                     }
                     .buttonStyle(PressScaleStyle(scale: 0.98))

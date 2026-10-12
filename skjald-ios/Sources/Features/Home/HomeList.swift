@@ -44,7 +44,7 @@ private struct GroupHeader: View {
             }
             if group.foldable {
                 Spacer(minLength: 0)
-                Icon(ChevronDownGlyph(), size: 12, strokeWidth: 2.2)
+                Icon(ChevronDownGlyph(), size: 12, strokeWidth: 2)
                     .foregroundStyle(Theme.dim)
                     .rotationEffect(.degrees(group.folded ? 0 : 180))
                     .animation(.easeInOut(duration: 0.2), value: group.folded)
@@ -164,7 +164,7 @@ private struct UpcomingRow: View {
                 Text(time).font(Theme.mono(12)).foregroundStyle(Theme.muted)
                     .frame(minWidth: 44, alignment: .leading)
                 titleText
-                Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2.2).foregroundStyle(Theme.dim)
+                Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2).foregroundStyle(Theme.dim)
                     .rotationEffect(.degrees(180))
             }
             .padding(.vertical, 14)

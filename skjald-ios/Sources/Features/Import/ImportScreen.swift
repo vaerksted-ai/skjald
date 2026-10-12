@@ -39,7 +39,9 @@ struct ImportScreen: View {
     private var deviceWord: String { isPad ? "iPad" : "phone" }
     private var isText: Bool { info?.isTranscript ?? false }
 
-    var body: some View {
+    /// Headers and dense rows stop growing at accessibility2 (T-04).
+    var body: some View { baseBody.denseTypeSize() }
+    @ViewBuilder private var baseBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if store.isRunning {
@@ -99,7 +101,7 @@ struct ImportScreen: View {
                     .font(Theme.body(15, weight: .medium))
                     .foregroundStyle(Theme.foreground)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .frame(minHeight: 48)
                     .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
             }
             .buttonStyle(.plain)
@@ -170,11 +172,11 @@ struct ImportScreen: View {
                 .foregroundStyle(Theme.foreground)
                 .accessibilityLabel("Title")
                 .padding(.horizontal, 16)
-                .frame(height: 50)
+                .frame(minHeight: 50)
                 .glass(radius: 14)
                 .padding(.top, 26)
 
-            HStack(spacing: 12) {
+            AdaptiveStack(spacing: 12) {
                 Text("Date")
                     .font(Theme.mono(12)).textCase(.uppercase).tracking(12 * 0.12)
                     .foregroundStyle(Theme.dim)
@@ -216,7 +218,7 @@ struct ImportScreen: View {
                 Text(isText ? "Import transcript" : "Write it up")
                     .font(Theme.body(16, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).frame(height: 56)
+                    .frame(maxWidth: .infinity).frame(minHeight: 56)
                     .background(Capsule().fill(Theme.sunset))
                     .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.3), radius: 15, x: 0, y: 12)
             }
@@ -230,7 +232,7 @@ struct ImportScreen: View {
                 Text("Pick another")
                     .font(Theme.body(15, weight: .medium))
                     .foregroundStyle(Theme.muted)
-                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .frame(maxWidth: .infinity).frame(minHeight: 44)
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
@@ -305,7 +307,7 @@ struct ImportScreen: View {
             Image(systemName: "chevron.up.chevron.down").font(.system(size: 12)).foregroundStyle(Theme.dim)
         }
         .padding(.horizontal, 14)
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .background(RoundedRectangle(cornerRadius: 11).strokeBorder(Theme.border, lineWidth: 1))
     }
 

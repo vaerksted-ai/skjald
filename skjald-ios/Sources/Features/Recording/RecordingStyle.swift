@@ -1,43 +1,12 @@
 import SwiftUI
 
-/// Tokens and small building blocks the recording and processing screens use that `Theme` does not
-/// carry yet. Defined locally (and under their own names) so they cannot collide with the home
-/// workstream's Design files; values are `frontend/src/app/globals.css`.
-enum RecordingTokens {
-    /// `--hairline`: rule over the background, opaque.
-    static let hairline = Color.dynamic(dark: 0x2B293D, light: 0xE1DFE7)
-    /// `--seg-on`.
-    static let segOn = Color.dynamic(dark: 0xF3EEF6, light: 0xFFFFFF, alpha: 0.16, lightAlpha: 0.95)
-    /// `--sheet`: the glass sheet's fill.
-    static let sheetFill = Color.dynamic(dark: 0x1E1B34, light: 0xF7F5FB, alpha: 0.80, lightAlpha: 0.82)
-    /// Pure white on the sunset gradients (`on-sunset`).
-    static let onSunset = Color.white
-    /// `shadow-pill`: 0 10px 30px rgba(255,79,163,.35).
-    static let pillShadow = Color(hex: 0xFF4FA3, alpha: 0.35)
-    /// `tracking-[0.14em]` of the 12 px eyebrow.
-    static let eyebrowTracking: CGFloat = 12 * 0.14
-}
-
-extension View {
-    /// `.glass` (pill by default): the 8 % fill, a 0.5 px edge. The backdrop blur is left out: the
-    /// screens that use it sit on flat grounds, where it changes nothing visible.
-    func recordingGlass<S: Shape>(_ shape: S) -> some View {
-        background(shape.fill(Theme.glass))
-            .overlay(shape.stroke(Theme.border, lineWidth: 0.5))
-    }
-
-    /// `.glass-sheet`: the sheet fill, the glass edge.
-    func recordingGlassSheet<S: Shape>(_ shape: S) -> some View {
-        background(shape.fill(RecordingTokens.sheetFill))
-            .overlay(shape.stroke(Theme.border, lineWidth: 0.5))
-    }
-}
+/// Small building blocks the recording and processing screens use. Tokens: `Design/Theme.swift`; glass: `Design/Glass.swift` (T-08).
 
 /// `font-mono text-eyebrow uppercase`: 12 px mono, 0.14em, upper case.
 struct EyebrowText: View {
     let text: String
     var color: Color = Theme.pink
-    var tracking: CGFloat = RecordingTokens.eyebrowTracking
+    var tracking: CGFloat = Theme.eyebrowTracking
 
     var body: some View {
         Text(text.uppercased())
@@ -49,7 +18,7 @@ struct EyebrowText: View {
 
 /// A pulsing dot for recording states (`animate-blip`: 1.6 s, opacity 1 to .25).
 struct BlipDot: View {
-    var color: Color = RecordingTokens.onSunset
+    var color: Color = Theme.onSunset
     var pulsing = true
     @State private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -84,7 +53,7 @@ struct GlassTextButton: View {
                 .foregroundStyle(Theme.foreground)
                 .padding(.horizontal, 22)
                 .frame(height: 56)
-                .recordingGlass(Capsule())
+                .glass(Capsule())
                 .opacity(dimmed ? 0.5 : 1)
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
@@ -113,14 +82,14 @@ struct SunsetTextButton: View {
         Button(action: action) {
             Text(label)
                 .font(Theme.body(16, weight: .semibold))
-                .foregroundStyle(enabled ? RecordingTokens.onSunset : Theme.dim)
+                .foregroundStyle(enabled ? Theme.onSunset : Theme.dim)
                 .padding(.horizontal, fillsWidth ? 0 : 36)
                 .frame(maxWidth: fillsWidth ? .infinity : nil)
                 .frame(height: 56)
                 .background(
                     Capsule().fill(enabled ? AnyShapeStyle(Theme.sunset) : AnyShapeStyle(Theme.foreground.opacity(0.08)))
                 )
-                .shadow(color: enabled ? RecordingTokens.pillShadow : .clear, radius: 15, y: 10)
+                .shadow(color: enabled ? Theme.pillShadow : .clear, radius: 15, y: 10)
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
         .disabled(!enabled)

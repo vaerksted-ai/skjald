@@ -66,7 +66,7 @@ struct OnboardingPrimaryButtonStyle: ButtonStyle {
             .font(Theme.body(16, weight: .semibold))
             .foregroundStyle(Color.white)
             .padding(.horizontal, 24)
-            .frame(height: 56)
+            .frame(minHeight: 56)
             .background(Capsule().fill(Theme.sunset))
             .overlay(
                 Capsule().strokeBorder(
@@ -90,7 +90,7 @@ struct OnboardingSecondaryButtonStyle: ButtonStyle {
             .font(Theme.body(15, weight: .semibold))
             .foregroundStyle(Theme.foreground)
             .padding(.horizontal, 20)
-            .frame(height: 56)
+            .frame(minHeight: 56)
             .onboardingGlass()
             .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

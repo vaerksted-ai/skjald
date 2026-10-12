@@ -117,11 +117,11 @@ struct WatchConsentCard: View {
                         .submitLabel(.done).onSubmit(add)
                         .accessibilityLabel("Add someone")
                         .padding(.horizontal, 16).frame(height: 44)
-                        .recordingGlass(Capsule())
+                        .glass(Capsule())
                     Button(action: add) {
                         Image(systemName: "plus").font(.system(size: 16, weight: .medium))
                             .foregroundStyle(Theme.foreground).frame(width: 44, height: 44)
-                            .recordingGlass(Circle())
+                            .glass(Circle())
                     }
                     .accessibilityLabel("Add to the list")
                 }

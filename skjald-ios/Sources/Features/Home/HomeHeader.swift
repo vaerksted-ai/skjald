@@ -46,7 +46,7 @@ struct HomeHeader: View {
                         GlassIconButton(accessibilityLabel: "Settings") {
                             router.push(.settings)
                         } label: {
-                            Icon(SlidersGlyph(), size: 18, strokeWidth: 1.9).foregroundStyle(Theme.foreground)
+                            Icon(SlidersGlyph(), size: 18, strokeWidth: 2).foregroundStyle(Theme.foreground)
                         }
                     }
                 }

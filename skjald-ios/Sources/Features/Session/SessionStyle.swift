@@ -1,77 +1,11 @@
 import SwiftUI
 
-/// Tokens and view recipes the Session screen needs that Theme.swift does not carry yet. Same names
-/// and values as the web app's globals.css (v5 "Night edition", dark on top, light as the override):
-/// when the home workstream's Design files gain them, delete the duplicates here.
-enum SessionStyle {
-    /// `--hover`: a pressed or focused row.
-    static let hover = Color.dynamic(dark: 0xFFFFFF, light: 0x1B1730, alpha: 0.08, lightAlpha: 0.06)
-    /// `--seg-on`: the selected segment.
-    static let segOn = Color.dynamic(dark: 0xF3EEF6, light: 0xFFFFFF, alpha: 0.16, lightAlpha: 0.95)
-    /// `--track`: an unfilled progress track.
-    static let track = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.12, lightAlpha: 0.10)
-    /// `--scrim`: behind a sheet.
-    static let scrim = Color.dynamic(dark: 0x0E0D1C, light: 0x1B1730, alpha: 0.5, lightAlpha: 0.25)
-    /// `--sheet`: the fill of sheets and popovers (a heavier blur sits under it).
-    static let sheet = Color.dynamic(dark: 0x1E1B34, light: 0xF7F5FB, alpha: 0.8, lightAlpha: 0.82)
-    /// `--glass-border`: 0.5 px, .20 in dark and .14 in light.
-    static let glassBorder = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.20, lightAlpha: 0.14)
-    /// `--bg-a` / `--bg-0`: the scroll-edge fade under a bar.
-    static let edgeOpaque = Color.dynamic(dark: 0x151328, light: 0xF7F5FB, alpha: 0.96)
-    static let edgeClear = Color.dynamic(dark: 0x151328, light: 0xF7F5FB, alpha: 0)
-    /// `border-fg/20` (a chip's or button's 0.5 px outline).
-    static let outline = Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.20)
-    /// `text-on-sunset`.
-    static let onSunset = Color.white
-    /// `bg-[#7A4BFF]`, the second dot colour on "Who spoke".
-    static let violet = Color(hex: 0x7A4BFF)
-    /// `bg-signal/5` and `border-signal/[0.28]` on the uncertain-word box; `bg-pink/[0.06]` on a flagged row.
-    static let pinkWash = Theme.pink.opacity(0.05)
-    static let pinkEdge = Theme.pink.opacity(0.28)
-    static let pinkRow = Theme.pink.opacity(0.06)
-    /// `--lift` (raised field fill, used at .8): #2C284A dark, white light.
-    static let lift = Color.dynamic(dark: 0x2C284A, light: 0xFFFFFF, alpha: 0.8)
-    /// `--hairline` (opaque rule over the page): #2B293D dark.
-    static let hairline = Color.dynamic(dark: 0x2B293D, light: 0xD9D5E6)
-
-    /// Tailwind `tracking-[X em]` at a given size.
-    static func tracking(_ em: CGFloat, size: CGFloat) -> CGFloat { em * size }
-}
-
+/// View recipes for the Session screen. The colour tokens live in `Design/Theme.swift` (T-08), the glass in `Design/Glass.swift`.
 extension View {
     /// Line height as a multiple of the font size (`leading-[1.45]`). SwiftUI adds spacing to the
     /// font's natural line height, which is about 1.2 x the size for these faces.
     func leading(_ size: CGFloat, _ lineHeight: CGFloat) -> some View {
         modifier(ScaledLeading(size: size, lineHeight: lineHeight))
-    }
-
-    /// `.glass`: the Liquid Glass recipe (fill + blur + 0.5 pt edge + a top highlight).
-    func sessionGlass<S: InsettableShape>(_ shape: S) -> some View {
-        background {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(Theme.glass)
-        }
-        .overlay {
-            shape.strokeBorder(SessionStyle.glassBorder, lineWidth: 0.5)
-        }
-        .overlay {
-            shape.strokeBorder(
-                LinearGradient(colors: [Color.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center),
-                lineWidth: 1
-            )
-            .allowsHitTesting(false)
-        }
-    }
-
-    /// `.glass-sheet`: sheets and popovers.
-    func sessionGlassSheet<S: InsettableShape>(_ shape: S) -> some View {
-        background {
-            shape.fill(.regularMaterial)
-            shape.fill(SessionStyle.sheet)
-        }
-        .overlay {
-            shape.strokeBorder(SessionStyle.glassBorder, lineWidth: 0.5)
-        }
     }
 
     /// `press`: scale .97 while held.
@@ -102,7 +36,7 @@ struct SessionEyebrow: View {
     var body: some View {
         Text(text.uppercased())
             .font(Theme.mono(12))
-            .tracking(SessionStyle.tracking(tracking, size: 12))
+            .tracking(Theme.tracking(tracking, size: 12))
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -124,7 +58,7 @@ struct SessionSunsetButton: View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(14, weight: .semibold))
-                .foregroundStyle(SessionStyle.onSunset)
+                .foregroundStyle(Theme.onSunset)
                 .padding(.horizontal, 22)
                 .frame(minHeight: 44)
                 .background(Theme.sunset, in: Capsule())
@@ -149,7 +83,7 @@ struct SessionOutlineButton: View {
                 .foregroundStyle(Theme.foreground)
                 .padding(.horizontal, horizontal)
                 .frame(minHeight: 44)
-                .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
+                .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
                 .contentShape(Capsule())
         }
         .sessionPress()

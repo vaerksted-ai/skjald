@@ -50,7 +50,7 @@ struct ProcessingReels<Actions: View>: View {
         VStack(spacing: 24) {
                 HStack(spacing: 26) {
                     Reel(tone: .pink, seconds: 2.6)
-                    Rectangle().fill(RecordingTokens.hairline).frame(width: 64, height: 2)
+                    Rectangle().fill(Theme.hairlineSolidRecording).frame(width: 64, height: 2)
                     Reel(tone: .cyan, seconds: 1.7)
                 }
                 Text(text)
@@ -93,7 +93,7 @@ struct ReelsAction: View {
                 .foregroundStyle(Theme.foreground)
                 .padding(.horizontal, 20)
                 .frame(minHeight: 44)
-                .recordingGlass(Capsule())
+                .glass(Capsule())
         }
         .buttonStyle(PressScaleStyle())
     }
