@@ -15,6 +15,7 @@
 use super::crypto::{self, CryptoError, DataKey, KeyStore, ObjectContext};
 use super::doc::{base_of, merge, stamp, Base, Doc, DocError, Local};
 use super::error::SyncError;
+use super::generation;
 use super::hlc::Hlc;
 use super::journal::{self, Op};
 use super::objects::{self, Address, Sub, Written};
@@ -201,53 +202,81 @@ fn open_row(row: &InboxRow, cfg: &ApplyConfig<'_>) -> Readable {
 // ---- Applying ---------------------------------------------------------------------------------
 
 /// Applies everything in the inbox that can be applied. Safe to call any number of times.
+///
+/// The inbox can hold a whole account (a new device's first pull), so it is never loaded as a whole:
+/// the keys are grouped by meeting and one meeting's records are fetched, opened and applied at a time
+/// (one transaction each), giving way to the runtime in between.
 pub async fn apply_inbox(pool: &SqlitePool, cfg: &ApplyConfig<'_>) -> Result<ApplyReport, SyncError> {
-    let rows = {
+    let index = {
         let mut conn = pool.acquire().await?;
-        store::inbox_all(&mut conn).await?
+        store::inbox_index(&mut conn).await?
     };
     let mut report = ApplyReport::default();
-    let mut ready: Vec<Incoming> = Vec::new();
-    {
+    // Tags (`None`) first, then meetings in the order their first record arrived. What is not an address
+    // this build knows is kept as it is.
+    let mut unknown: Vec<(String, String)> = Vec::new();
+    let mut order_of_meetings: Vec<Option<String>> = Vec::new();
+    let mut by_meeting: std::collections::HashMap<Option<String>, Vec<(String, String)>> = std::collections::HashMap::new();
+    for (kind, object_id) in index {
+        match Address::parse(&kind, &object_id) {
+            Some(addr) => {
+                let key = addr.meeting_id.clone();
+                if !by_meeting.contains_key(&key) {
+                    order_of_meetings.push(key.clone());
+                }
+                by_meeting.entry(key).or_default().push((kind, object_id));
+            }
+            None => unknown.push((kind, object_id)),
+        }
+    }
+    order_of_meetings.sort_by_key(|k| k.is_some());
+
+    for (kind, object_id) in unknown {
         let mut conn = pool.acquire().await?;
-        for row in &rows {
-            match open_row(row, cfg) {
-                Readable::Ready(i) => ready.push(i),
-                Readable::Kept { state, note } => {
-                    store::inbox_park(&mut conn, &row.kind, &row.object_id, &row.hlc, state, &note).await?;
-                    match state {
-                        "needs_key" => report.needs_key += 1,
-                        "future" => report.future += 1,
-                        _ => report.corrupt += 1,
+        if let Some(row) = store::inbox_row(&mut conn, &kind, &object_id).await? {
+            if let Readable::Kept { state, note } = open_row(&row, cfg) {
+                store::inbox_park(&mut conn, &row.kind, &row.object_id, &row.hlc, state, &note).await?;
+                count_kept(&mut report, state);
+            }
+        }
+    }
+
+    for key in order_of_meetings {
+        let keys = by_meeting.remove(&key).unwrap_or_default();
+        let mut ready: Vec<Incoming> = Vec::new();
+        {
+            let mut conn = pool.acquire().await?;
+            for (kind, object_id) in keys {
+                let Some(row) = store::inbox_row(&mut conn, &kind, &object_id).await? else { continue };
+                match open_row(&row, cfg) {
+                    Readable::Ready(i) => ready.push(i),
+                    Readable::Kept { state, note } => {
+                        store::inbox_park(&mut conn, &row.kind, &row.object_id, &row.hlc, state, &note).await?;
+                        count_kept(&mut report, state);
                     }
                 }
             }
         }
-    }
-
-    // Tags first (meetings refer to them), then one transaction per meeting.
-    let mut groups: Vec<(Option<String>, Vec<Incoming>)> = Vec::new();
-    for item in ready {
-        let key = item.addr.meeting_id.clone();
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push(item),
-            None => groups.push((key, vec![item])),
+        if ready.is_empty() {
+            continue;
         }
-    }
-    groups.sort_by_key(|(k, _)| k.is_some());
-
-    for (meeting, mut items) in groups {
-        items.sort_by_key(|i| (order(&i.addr.sub), i.row.seq));
+        ready.sort_by_key(|i| (order(&i.addr.sub), i.row.seq));
         let mut folders: Vec<String> = Vec::new();
         let mut tx = pool.begin().await?;
         let mut local = ApplyReport::default();
-        match &meeting {
+        match &key {
             None => {
-                for item in items {
+                for item in ready {
                     apply_tag(&mut tx, item, &mut local).await?;
                 }
             }
-            Some(m) => apply_group(&mut tx, m, items, &mut local, &mut folders).await?,
+            Some(m) => {
+                // What the merge writes marks the meeting for the reconcile pass; those marks are the merge's
+                // own and are forgotten, the ones that were there before it are somebody else's change.
+                let before = super::dirty::snapshot_of(&mut tx, m).await?;
+                apply_group(&mut tx, m, ready, &mut local, &mut folders).await?;
+                super::dirty::forget_marks_made_since(&mut tx, m, &before).await?;
+            }
         }
         tx.commit().await?;
         for folder in folders {
@@ -260,8 +289,17 @@ pub async fn apply_inbox(pool: &SqlitePool, cfg: &ApplyConfig<'_>) -> Result<App
         report.skipped_evicted += local.skipped_evicted;
         report.parked += local.parked;
         report.repushed += local.repushed;
+        tokio::task::yield_now().await;
     }
     Ok(report)
+}
+
+fn count_kept(report: &mut ApplyReport, state: &str) {
+    match state {
+        "needs_key" => report.needs_key += 1,
+        "future" => report.future += 1,
+        _ => report.corrupt += 1,
+    }
 }
 
 /// Meeting first, lines before what refers to them, tombstones with their kind.
@@ -512,6 +550,22 @@ async fn apply_group(conn: &mut SqliteConnection, meeting: &str, items: Vec<Inco
         let remote_meeting = store::remote_get(conn, "meeting", meeting).await?.filter(|r| !r.deleted).map(|r| r.hlc);
         local_meeting.max(remote_meeting)
     };
+    // The transcript generation (sync::generation): a newer one switches this device once all of its
+    // chunks are here; until then nothing of it is applied and the old lines stay.
+    let mut switch: Option<generation::Switch> = None;
+    let mut local_gen = generation::current(conn, meeting).await?;
+    let mut waiting_for_gen = false;
+    if !skip_children && !meeting_gone {
+        let records = rest.iter().filter(|i| !i.deleted && matches!(i.addr.sub, Sub::Lines(_))).map(|i| generation::ChunkRecord { addr: &i.addr, doc: i.doc.as_ref() });
+        if let Some(p) = generation::pending(local_gen, records) {
+            if p.complete {
+                switch = Some(generation::begin_switch(conn, meeting, p.gen).await?);
+                local_gen = Some(p.gen);
+            } else {
+                waiting_for_gen = true;
+            }
+        }
+    }
     for i in rest {
         if skip_children {
             // The meeting is gone, evicted or held: nothing under it is applied. A child tombstone of
@@ -535,6 +589,37 @@ async fn apply_group(conn: &mut SqliteConnection, meeting: &str, items: Vec<Inco
             }
             continue;
         }
+        // Chunks of another generation than the one this device is on.
+        if let Sub::Lines(_) = i.addr.sub {
+            if i.addr.gen != local_gen {
+                if i.addr.gen > local_gen {
+                    park(conn, &i, "waiting for the rest of the new transcript", report).await?;
+                } else {
+                    // An older generation (a device that has not caught up wrote it, or it is a tombstone of
+                    // one): never applied. A live one is tombstoned again so it cannot come back.
+                    if !i.deleted {
+                        journal::record_delete(conn, journal::ObjectKind::Lines, &i.row.object_id).await?;
+                    }
+                    finish(conn, &i).await?;
+                }
+                continue;
+            }
+            if waiting_for_gen && i.deleted {
+                // A newer transcript is on its way: the old lines stay until it is all here.
+                finish(conn, &i).await?;
+                continue;
+            }
+        }
+        // A correction that names a line a re-transcription replaced.
+        if let (Sub::Edits(line), Some(doc)) = (&i.addr.sub, &i.doc) {
+            if generation::is_retired(conn, meeting, line).await? {
+                generation::park_retired_edit(conn, meeting, line, doc).await?;
+                journal::record_delete(conn, journal::ObjectKind::Edits, &i.row.object_id).await?;
+                finish(conn, &i).await?;
+                report.parked += 1;
+                continue;
+            }
+        }
         match decide_child(i.hlc, i.deleted, local_delete, local_edit, cascade, meeting_newer_than) {
             ChildAction::Merge => match merge_in(conn, &i, report).await? {
                 MergeResult::Merged => finish(conn, &i).await?,
@@ -556,6 +641,9 @@ async fn apply_group(conn: &mut SqliteConnection, meeting: &str, items: Vec<Inco
             }
             ChildAction::IgnoreOlderThanLocalDelete => finish(conn, &i).await?,
         }
+    }
+    if let Some(sw) = switch {
+        generation::finish_switch(conn, meeting, sw, report).await?;
     }
     Ok(())
 }

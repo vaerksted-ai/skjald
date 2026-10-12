@@ -18,11 +18,13 @@
 
 pub mod apply;
 pub mod crypto;
+pub mod dirty;
 pub mod doc;
 pub mod engine;
 pub mod error;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod generation;
 pub mod hlc;
 pub mod journal;
 pub mod objects;
@@ -36,6 +38,12 @@ mod engine_tests;
 
 #[cfg(test)]
 mod write_paths_tests;
+
+#[cfg(test)]
+mod scale_tests;
+
+#[cfg(test)]
+mod generation_tests;
 
 use sqlx::SqliteConnection;
 
@@ -107,10 +115,14 @@ pub async fn stop_after_account_deleted(pool: &sqlx::SqlitePool) {
         "DELETE FROM sync_chunk_lines",
         "DELETE FROM sync_meetings",
         "DELETE FROM sync_tag_alias",
-        "DELETE FROM app_settings WHERE key IN ('sync_cursor', 'sync_account_id', 'sync_server_device_id', 'sync_paused', 'sync_last_error')",
+        "DELETE FROM sync_lines_gen",
+        "DELETE FROM sync_retired_lines",
+        "DELETE FROM app_settings WHERE key IN ('sync_cursor', 'sync_account_id', 'sync_server_device_id', 'sync_paused', 'sync_last_error', 'sync_last_sweep')",
     ] {
         let _ = sqlx::query(sql).execute(&mut *conn).await;
     }
+    // Sync off means no trigger and no mark.
+    let _ = dirty::uninstall(&mut conn).await;
 }
 
 /// Called when the person signs out of Skjald Cloud: sync pauses ("sign in to continue"), nothing is

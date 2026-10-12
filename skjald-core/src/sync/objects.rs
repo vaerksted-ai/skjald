@@ -40,6 +40,8 @@ pub struct Address {
     /// The meeting the object belongs to (the meeting itself for a `meeting`); `None` for a tag.
     pub meeting_id: Option<String>,
     pub sub: Sub,
+    /// The transcript generation a `lines` chunk belongs to (`None`: the first; see sync::generation).
+    pub gen: Option<Hlc>,
 }
 
 impl Address {
@@ -47,10 +49,10 @@ impl Address {
     /// this build does not know (the record is kept by the inbox, never dropped).
     pub fn parse(kind: &str, object_id: &str) -> Option<Address> {
         let kind = ObjectKind::parse(kind)?;
-        let mk = |meeting: &str, sub: Sub| Some(Address { kind, object_id: object_id.to_string(), meeting_id: Some(meeting.to_string()), sub });
+        let mk = |meeting: &str, sub: Sub| Some(Address { kind, object_id: object_id.to_string(), meeting_id: Some(meeting.to_string()), sub, gen: None });
         match kind {
             ObjectKind::Tag => (object_id.starts_with("tag-") && !object_id.contains('/'))
-                .then(|| Address { kind, object_id: object_id.to_string(), meeting_id: None, sub: Sub::Tag }),
+                .then(|| Address { kind, object_id: object_id.to_string(), meeting_id: None, sub: Sub::Tag, gen: None }),
             ObjectKind::Meeting => (!object_id.is_empty() && !object_id.contains('/')).then(|| ()).and_then(|_| mk(object_id, Sub::Meeting)),
             ObjectKind::Notes => None, // the legacy `meeting_notes` table is not synced
             _ => {
@@ -63,7 +65,16 @@ impl Address {
                     (ObjectKind::Ticks, "ticks", None) => mk(meeting, Sub::Ticks),
                     (ObjectKind::Markers, "markers", None) => mk(meeting, Sub::Markers),
                     (ObjectKind::Gaps, "gaps", None) => mk(meeting, Sub::Gaps),
-                    (ObjectKind::Lines, "lines", Some(n)) => mk(meeting, Sub::Lines(n.parse().ok()?)),
+                    (ObjectKind::Lines, "lines", Some(rest)) => {
+                        // `<n>` (the first generation) or `g<clock>/<n>` (a later one).
+                        let (gen, n) = match rest.split_once('/') {
+                            Some((g, n)) => (Some(g.strip_prefix('g')?.parse::<Hlc>().ok()?), n),
+                            None => (None, rest),
+                        };
+                        let mut a = mk(meeting, Sub::Lines(n.parse().ok()?))?;
+                        a.gen = gen;
+                        Some(a)
+                    }
                     (ObjectKind::Edits, "edits", Some(l)) => mk(meeting, Sub::Edits(l.to_string())),
                     (ObjectKind::Typed, "typed", Some(i)) => mk(meeting, Sub::Typed(i.to_string())),
                     (ObjectKind::Quotes, "quote", Some(i)) => mk(meeting, Sub::Quote(i.to_string())),
@@ -127,6 +138,10 @@ async fn speaker_name(conn: &mut SqliteConnection, speaker_id: Option<&str>) -> 
 /// a device, so a voice named elsewhere is not recognised here). "Me" is this device's own voice.
 /// A generic label ("Speaker 2") gets a speaker of its own per meeting, so naming it later renames it
 /// in that meeting only; a real name reuses the speaker of that name this device already has.
+pub(crate) async fn speaker_for_name_pub(conn: &mut SqliteConnection, meeting_id: &str, name: &str) -> Result<String, sqlx::Error> {
+    speaker_for_name(conn, meeting_id, name).await
+}
+
 async fn speaker_for_name(conn: &mut SqliteConnection, meeting_id: &str, name: &str) -> Result<String, sqlx::Error> {
     let name = name.trim();
     if name.eq_ignore_ascii_case("me") {
@@ -276,6 +291,10 @@ pub async fn read_local(conn: &mut SqliteConnection, addr: &Address) -> Result<O
             local.fields.insert("items".into(), Value::Array(items));
         }
         Sub::Lines(chunk) => {
+            // Only the generation this device is on exists here; another one is somebody's old copy.
+            if addr.gen != super::generation::current(conn, &meeting).await? {
+                return Ok(None);
+            }
             let rows = sqlx::query(
                 "SELECT id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker_id, confidence,
                         uncertain_word, uncertain_start, uncertain_end
@@ -287,7 +306,7 @@ pub async fn read_local(conn: &mut SqliteConnection, addr: &Address) -> Result<O
             .bind((*chunk * LINES_PER_CHUNK) as i64)
             .fetch_all(&mut *conn)
             .await?;
-            if rows.is_empty() {
+            if rows.is_empty() && !(addr.gen.is_some() && *chunk == 0) {
                 return Ok(None);
             }
             let mut lines = Vec::new();
@@ -308,6 +327,11 @@ pub async fn read_local(conn: &mut SqliteConnection, addr: &Address) -> Result<O
                 }));
             }
             local.fields.insert("lines".into(), Value::Array(lines));
+            if addr.gen.is_some() && *chunk == 0 {
+                // How many chunks the generation has: a device that receives it waits for all of them.
+                let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?").bind(&meeting).fetch_one(&mut *conn).await?;
+                local.fields.insert("chunks".into(), json!(super::generation::chunks_for(total, addr.gen.as_ref())));
+            }
         }
         Sub::Edits(line) => {
             let Some(row) = sqlx::query("SELECT text, speaker_id, created_at FROM transcript_edits WHERE meeting_id = ? AND line_id = ?")
@@ -374,6 +398,10 @@ pub async fn chunk_line_ids(conn: &mut SqliteConnection, meeting_id: &str, chunk
     .bind((chunk * LINES_PER_CHUNK) as i64)
     .fetch_all(conn)
     .await
+}
+
+pub async fn line_count(conn: &mut SqliteConnection, meeting_id: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?").bind(meeting_id).fetch_one(conn).await
 }
 
 /// How many chunks of lines the meeting has.
@@ -575,6 +603,9 @@ pub async fn write_local(conn: &mut SqliteConnection, addr: &Address, doc: &Doc)
             if !meeting_exists(conn, &meeting).await? {
                 return Ok(Written::Parked("waiting for the meeting".into()));
             }
+            if addr.gen != super::generation::current(conn, &meeting).await? {
+                return done(); // a generation this device is not on: the caller decides what to do with it
+            }
             let lines = doc.field("lines").and_then(Value::as_array).cloned().unwrap_or_default();
             let mut new_ids = Vec::new();
             for l in &lines {
@@ -762,6 +793,9 @@ pub async fn delete_local(conn: &mut SqliteConnection, addr: &Address) -> Result
             sqlx::query("DELETE FROM meeting_gaps WHERE meeting_id = ?").bind(&meeting).execute(&mut *conn).await?;
         }
         Sub::Lines(chunk) => {
+            if addr.gen != super::generation::current(conn, &meeting).await? {
+                return Ok(()); // a chunk of another generation: its lines are not here
+            }
             let old: Vec<String> = sqlx::query_scalar("SELECT line_id FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(&meeting).bind(*chunk as i64).fetch_all(&mut *conn).await?;
             for id in old {
                 remove_line_unless_corrected(conn, &meeting, &id).await?;

@@ -10,7 +10,7 @@
 //! Tauri app does, and share one single-flight guard.
 
 use super::audio;
-use super::carry_over;
+use super::carry_over::{self, insert_rows, Row};
 use super::service::{TranscribedSegment, WhisperService};
 use crate::engines::routing::{BatchRouting, Engine, Segment, SegmentEngine};
 use crate::host::Host;
@@ -82,18 +82,6 @@ fn failed(host: &dyn Host, meeting_id: &str, error: &str) {
 // Stored lines
 // ---------------------------------------------------------------------------
 
-struct Row {
-    id: String,
-    text: String,
-    timestamp: String,
-    start: f64,
-    end: f64,
-    confidence: Option<f32>,
-    uncertain_word: Option<String>,
-    uncertain_start: Option<u32>,
-    uncertain_end: Option<u32>,
-}
-
 fn rows_from(lines: &[TranscribedSegment]) -> Vec<Row> {
     let now = chrono::Utc::now().to_rfc3339();
     lines
@@ -110,31 +98,6 @@ fn rows_from(lines: &[TranscribedSegment]) -> Vec<Row> {
             uncertain_end: l.uncertain_end,
         })
         .collect()
-}
-
-async fn insert_rows(tx: &mut sqlx::SqliteConnection, meeting_id: &str, rows: &[Row]) -> Result<(), String> {
-    for r in rows {
-        sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
-                                      confidence, uncertain_word, uncertain_start, uncertain_end)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&r.id)
-        .bind(meeting_id)
-        .bind(&r.text)
-        .bind(&r.timestamp)
-        .bind(r.start)
-        .bind(r.end)
-        .bind(r.end - r.start)
-        .bind(r.confidence)
-        .bind(&r.uncertain_word)
-        .bind(r.uncertain_start)
-        .bind(r.uncertain_end)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("Failed to insert transcript: {e}"))?;
-    }
-    Ok(())
 }
 
 /// Appends `lines` (absolute ms in the recording) after de-duplicating the overlap and records that
@@ -214,35 +177,9 @@ pub async fn replace_lines(
     audio_duration: f64,
     lines: &[TranscribedSegment],
 ) -> Result<usize, String> {
-    let rows = rows_from(lines);
-    let mut tx = pool.begin().await.map_err(|e| format!("Failed to start transaction: {e}"))?;
-    // New line ids would orphan corrections, speaker assignments and quote links: read them first
-    // and move what still fits onto the new lines; the rest is parked, never dropped. The rule is
-    // in `carry_over`.
-    let snapshot = carry_over::snapshot(&mut tx, meeting_id)
-        .await
-        .map_err(|e| format!("Failed to read the corrections: {e}"))?;
-    sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
-        .bind(meeting_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("Failed to delete existing transcripts: {e}"))?;
-    insert_rows(&mut tx, meeting_id, &rows).await?;
-    let new_lines: Vec<carry_over::NewLine> = rows
-        .iter()
-        .map(|r| carry_over::NewLine { id: r.id.clone(), text: r.text.clone(), start: r.start, end: r.end })
-        .collect();
-    carry_over::restore(&mut tx, meeting_id, &snapshot, &new_lines)
-        .await
-        .map_err(|e| format!("Failed to keep the corrections: {e}"))?;
-    sqlx::query("UPDATE meetings SET transcription_error = NULL, transcription_covered_until = ? WHERE id = ?")
-        .bind(audio_duration)
-        .bind(meeting_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| format!("Failed to record the coverage: {e}"))?;
-    tx.commit().await.map_err(|e| format!("Failed to commit transaction: {e}"))?;
-    Ok(rows.len())
+    // The transaction (read the corrections, delete, insert, carry over, tell sync) is
+    // `carry_over::replace_transcript`, which does not need whisper and is tested without it.
+    carry_over::replace_transcript(pool, meeting_id, audio_duration, &rows_from(lines)).await
 }
 
 /// Rewrites `transcripts.json` in the session folder from the stored lines, and touches

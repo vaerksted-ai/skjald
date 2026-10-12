@@ -23,6 +23,7 @@ pub const LAST_SYNCED_KEY: &str = "sync_last_synced_at";
 pub const LAST_ERROR_KEY: &str = "sync_last_error";
 pub const PAUSED_KEY: &str = "sync_paused";
 pub const HOURS_CAP_KEY: &str = "sync_hours_cap";
+pub const LAST_SWEEP_KEY: &str = "sync_last_sweep";
 
 pub async fn get(conn: &mut SqliteConnection, key: &str) -> Result<Option<String>, sqlx::Error> {
     Ok(read_setting(conn, key).await?.filter(|v| !v.is_empty()))
@@ -209,6 +210,19 @@ pub async fn inbox_all(conn: &mut SqliteConnection) -> Result<Vec<InboxRow>, sql
         .await
 }
 
+/// What is waiting, without the ciphertext: enough to group it by meeting and fetch it a meeting at a time.
+pub async fn inbox_index(conn: &mut SqliteConnection) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT kind, object_id FROM sync_inbox ORDER BY seq, kind, object_id").fetch_all(conn).await
+}
+
+pub async fn inbox_row(conn: &mut SqliteConnection, kind: &str, object_id: &str) -> Result<Option<InboxRow>, sqlx::Error> {
+    sqlx::query_as("SELECT kind, object_id, hlc, deleted, ciphertext, seq, state, note FROM sync_inbox WHERE kind = ? AND object_id = ?")
+        .bind(kind)
+        .bind(object_id)
+        .fetch_optional(conn)
+        .await
+}
+
 pub async fn inbox_remove(conn: &mut SqliteConnection, kind: &str, object_id: &str, hlc: &str) -> Result<(), sqlx::Error> {
     // Only the version that was applied: a newer one that arrived meanwhile stays.
     sqlx::query("DELETE FROM sync_inbox WHERE kind = ? AND object_id = ? AND hlc = ?")
@@ -311,6 +325,8 @@ pub async fn forget_meeting(conn: &mut SqliteConnection, meeting_id: &str, keep_
         "DELETE FROM sync_base WHERE object_id = ?1 OR object_id LIKE ?1 || '/%'",
         "DELETE FROM sync_chunk_lines WHERE meeting_id = ?1",
         "DELETE FROM sync_other_versions WHERE meeting_id = ?1",
+        "DELETE FROM sync_lines_gen WHERE meeting_id = ?1",
+        "DELETE FROM sync_retired_lines WHERE meeting_id = ?1",
     ] {
         sqlx::query(sql).bind(meeting_id).execute(&mut *conn).await?;
     }
