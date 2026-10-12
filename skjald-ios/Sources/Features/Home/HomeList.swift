@@ -228,7 +228,7 @@ private struct SessionRow: View {
         }
         return text
             .font(Theme.mono(12)).tracking(0.08 * 12)
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .lineLimit(typeSize.isAccessibilitySize || meta.waits ? nil : 1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

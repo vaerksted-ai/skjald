@@ -36,7 +36,7 @@ use crate::host::Host;
 use super::gate::{HeldChunk, HoldStatus, Offer, PersistenceGate, HOLD_CAP_SECONDS};
 use super::journal::{ExtrasJournal, JOURNAL_FILE};
 use super::recover::{self, RecoverableTake, TakeInfo, TAKE_INFO_FILE};
-use super::save::{save_take, SavedLine, SavedTake};
+use super::save::{save_take, SavedLine, SavedTake, SpeechRecord};
 use super::segmenter::{Segmenter, Utterance, SAMPLE_RATE};
 use super::transcribe::{TranscribedLine, Transcriber};
 use super::wav::{WavWriter, AUDIO_FILE};
@@ -136,6 +136,8 @@ struct Shared {
     /// The first reason live transcription stopped early (later ones are consequences).
     failure: Mutex<Option<String>>,
     heard: Mutex<Vec<String>>,
+    /// Provider keys of the engines that read lines, in order of first use (`meetings.transcription_engines`).
+    engines: Mutex<Vec<String>>,
     language: Mutex<Option<String>>,
     discarded: AtomicBool,
 }
@@ -347,7 +349,10 @@ impl RecordingEngine {
         let worker = match transcriber {
             // Cloud: record only; the segmenter's speech is dropped and nothing is loaded.
             _ if cloud => None,
-            Some(t) => Some(spawn_worker(t, shared.clone(), self.host.clone())),
+            Some(t) => {
+                t.begin_take();
+                Some(spawn_worker(t, shared.clone(), self.host.clone()))
+            }
             None => {
                 let detail = NO_ENGINE_DETAIL;
                 *lock(&shared.failure) = Some(format!("The transcriber could not be started: {detail}"));
@@ -700,6 +705,14 @@ impl RecordingEngine {
             }
             let lines = std::mem::take(&mut *lock(&a.shared.lines));
             let failure = lock(&a.shared.failure).take();
+            let speech = {
+                let heard = lock(&a.shared.heard).clone();
+                let chosen = lock(&a.shared.language).clone();
+                SpeechRecord {
+                    engines: lock(&a.shared.engines).clone(),
+                    language: (!heard.is_empty()).then(|| heard.join(",")).or(chosen),
+                }
+            };
             let extras = a.journal.merge_into(RecordingExtras {
                 consent: a.consent.take(),
                 gaps: std::mem::take(&mut a.gaps),
@@ -716,6 +729,7 @@ impl RecordingEngine {
                 extras,
                 calendar_event: a.calendar_event.take(),
                 transcription_error: failure,
+                speech,
             };
             let id = save_take(&self.pool, take).await?;
             let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
@@ -731,9 +745,8 @@ impl RecordingEngine {
                     builtin: None,
                     hooks: Arc::new(crate::outcome::NoHooks),
                 });
-                if let Err(e) = crate::cloud::jobs::start_job(&env, &self.pool, &id, None, None).await {
-                    log::error!("Could not start the cloud job for {id}: {e}");
-                }
+                // Offline, signed out or without a plan the take waits on the device and is retried.
+                crate::cloud::waiting::start_or_wait(&env, &self.pool, &id).await;
             } else {
                 // Who spoke: runs in the background (engines-onnx), a no-op without the engines.
                 crate::engines::after_session_saved(self.host.clone(), self.pool.clone(), &id);
@@ -824,6 +837,12 @@ fn emit_lines(
         cursor = end;
         let text = line.text.trim().to_string();
         let timestamp = wall_clock_stamp();
+        if let Some(engine) = line.engine.as_deref() {
+            let mut engines = lock(&shared.engines);
+            if !engines.iter().any(|e| e == engine) {
+                engines.push(engine.to_string());
+            }
+        }
         if let Some(code) = line.language.as_deref() {
             let mut heard = lock(&shared.heard);
             let code = code.to_lowercase();
@@ -1106,6 +1125,106 @@ mod tests {
             .unwrap();
         assert!(text.starts_with("heard "));
         assert!(e.set_language(Some("da".into())).is_err(), "no recording in progress");
+    }
+
+    /// Two engines behind the router, told apart by what they write and counted by the audio they were given.
+    struct Reader {
+        provider: &'static str,
+        code: &'static str,
+        samples: StdMutex<Vec<usize>>,
+    }
+    impl crate::engines::routing::SpeechEngine for Reader {
+        fn transcribe(&self, samples: &[f32], _language: Option<&str>) -> Result<Vec<TranscribedLine>, String> {
+            self.samples.lock().unwrap().push(samples.len());
+            Ok(vec![TranscribedLine {
+                text: format!("{} read {} samples", self.provider, samples.len()),
+                language: Some(self.code.to_string()),
+                ..Default::default()
+            }])
+        }
+        fn unload(&self) -> bool {
+            false
+        }
+        fn is_loaded(&self) -> bool {
+            true
+        }
+        fn load(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    #[tokio::test]
+    async fn a_take_that_changes_language_is_read_by_both_engines_and_the_meeting_says_so() {
+        use crate::engines::routing::{Engine, Router, SpeechEngine};
+        let whisper = Arc::new(Reader { provider: "whisper", code: "en", samples: StdMutex::new(Vec::new()) });
+        let hviske = Arc::new(Reader { provider: "hviske", code: "da", samples: StdMutex::new(Vec::new()) });
+        let router = Router::new();
+        router.set_engine(Engine::Whisper, Some(whisper.clone() as Arc<dyn SpeechEngine>));
+        router.set_engine(Engine::Hviske, Some(hviske.clone() as Arc<dyn SpeechEngine>));
+        let (e, _host, _dir) = engine().await;
+        e.set_transcriber(Some(router.clone()));
+        start(&e);
+        e.set_language(Some("en".into())).unwrap();
+        feed_phrase(&e);
+        wait_for("the English utterance", || whisper.samples.lock().unwrap().len() == 1);
+        // The language changes between two utterances: the first is already read, the next goes to the other engine.
+        e.set_language(Some("da".into())).unwrap();
+        feed_phrase(&e);
+        wait_for("the Danish utterance", || hviske.samples.lock().unwrap().len() == 1);
+        feed_phrase(&e);
+        wait_for("the second Danish utterance", || hviske.samples.lock().unwrap().len() == 2);
+        let out = e.stop().await.unwrap();
+        let id = out.meeting_id.unwrap();
+
+        // Every utterance was read once, by one engine, whole.
+        let (w, h) = (whisper.samples.lock().unwrap().clone(), hviske.samples.lock().unwrap().clone());
+        assert_eq!((w.len(), h.len()), (1, 2));
+        let texts: Vec<(String,)> = sqlx::query_as("SELECT transcript FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time")
+            .bind(&id)
+            .fetch_all(&e.pool)
+            .await
+            .unwrap();
+        let texts: Vec<String> = texts.into_iter().map(|t| t.0).collect();
+        assert_eq!(texts.len(), 3, "no utterance lost or doubled: {texts:?}");
+        assert!(texts[0].starts_with("whisper read"));
+        assert!(texts[1].starts_with("hviske read") && texts[2].starts_with("hviske read"));
+        assert!(w.iter().chain(h.iter()).all(|n| *n > 16_000), "each engine was handed a whole phrase, not a fragment");
+
+        // And the meeting remembers who read it.
+        let (engines, language): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT transcription_engines, transcription_language FROM meetings WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&e.pool)
+                .await
+                .unwrap();
+        assert_eq!(engines.as_deref(), Some("localWhisper,hviske"));
+        assert_eq!(language.as_deref(), Some("en,da"));
+    }
+
+    #[tokio::test]
+    async fn a_take_read_by_a_plain_transcriber_records_no_engine() {
+        let (e, _h, _d) = engine().await;
+        start(&e);
+        feed_phrase(&e);
+        let out = e.stop().await.unwrap();
+        let (engines, language): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT transcription_engines, transcription_language FROM meetings WHERE id = ?")
+                .bind(out.meeting_id.unwrap())
+                .fetch_one(&e.pool)
+                .await
+                .unwrap();
+        assert_eq!(engines, None, "an engine that does not say leaves the column empty, as before");
+        assert_eq!(language.as_deref(), Some("da"), "the language that was heard");
     }
 
     #[tokio::test]

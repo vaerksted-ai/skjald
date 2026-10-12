@@ -33,7 +33,43 @@ provider of its choosing.
 
 Facts that must not be promised: results are **not** region-pinned (OpenRouter cannot pin; processing is
 not EU-only), the app does **not** encrypt its own SQLite data, and the Danish model `hviske` (CC BY-NC) is
-**not** used (`cloud/README.md`: do not route Danish to it in production without syv.ai's permission).
+**not** used in production (`cloud/README.md`: it is for design partners only). See the next section for the
+built but dormant option.
+
+## Danish transcription on our own host (built, dormant)
+
+> **LICENCE: design partners only.** hviske's weights are CC BY-NC 4.0. syv.ai cleared them for named design partners; NOT for general
+> subscribers. Only allow-listed partner accounts would use it; everyone else keeps the existing speech-to-text path. The code is behind
+> `HVISKE_CLOUD_ENABLED=1` (default `0` in `docker-compose.prod.yml`, `.env.example` and every test), an allow list
+> (`HVISKE_CLOUD_ALLOWED_ACCOUNTS`, empty means nobody) and a mounted weights folder (`HVISKE_WEIGHTS_DIR`). It is **not deployed**, and
+> everything in the rest of this file describes the service with it off.
+
+What changes if it is ever switched on, for a job whose language is Danish and whose account is a design partner on the allow list:
+
+- The audio chunks of that job are transcribed by hviske on **our host** (a child process, `cloud/hviske-worker`) and are **not sent to
+  OpenRouter's speech-to-text**. This is a privacy improvement for the speech-to-text step: one recipient fewer for the audio. The chunks
+  stay on the service disk only for the job, as today.
+- **Language detection still sends a clip.** When the app sends `language: "auto"`, the service detects the language from a 30 s clip on the
+  general provider (as it already does when per-language routes exist). That clip is sent to OpenRouter before the service knows the audio is
+  Danish. An app that sends `language: "da"` explicitly sends nothing to OpenRouter's speech-to-text.
+- **The outcome step is unchanged.** The transcript text still goes through OpenRouter to an upstream chat model to write the summary,
+  decisions and to-dos. Danish text therefore still reaches OpenRouter and its providers. Any promise must not say "Danish meetings never
+  leave our server".
+- If hviske is unavailable or fails on a chunk, that chunk goes to the general provider (OpenRouter) as for every other language, and the job's
+  result says so (`transcription.engine`: `hviske`, `provider` or `mixed`; contract-v3.md), so the app can say "Danish transcription by hviske on
+  our server" only when it is true.
+- The weights are not in the repository or the image; they are mounted by the operator and never downloaded by the service from a public
+  address. The transcript text is never written to the log by this code.
+
+Points for counsel (all **pending legal sign-off**):
+
+12. **hviske licence.** Partners are cleared. Is hosting the CC BY-NC 4.0 model for a partner who also pays for a plan still within what syv.ai
+    cleared? And if it were ever offered beyond partners: the question to put to syv.ai is in the pull request that added this.
+13. **Privacy copy for Danish.** Whether the app and the policy may say that Danish speech-to-text runs on our host and not at OpenRouter,
+    given that (a) language detection of an `auto` job sends a clip to OpenRouter, (b) the outcome step still sends the Danish transcript to a
+    chat model through OpenRouter, and (c) a failure falls back to OpenRouter's speech-to-text.
+14. **The host.** The hviske worker runs on whatever host runs the service; its region and processor terms are the same open questions as the
+    service host above (not named here, the owner's call).
 
 ## Sub-processors and recipients
 
@@ -89,6 +125,8 @@ All answers below are **pending legal sign-off**; none is decided here.
 9. **Employer/Team plans.** Is a controller-to-processor agreement needed with Team customers? Pending legal sign-off.
 10. **Voice signatures.** The service computes a numerical voice signature (an embedding) per speaker from the uploaded audio to let the device match known voices. It is not stored beyond 24 h and not matched against anything server-side, but does creating it count as processing biometric data for identification (special category)? Is explicit consent needed, and is it covered by the cloud consent? Pending legal sign-off.
 11. **Accounts.** Email address or Apple identifier, sessions, subscription link and a word count per account: lawful basis, retention (13 months for the job ledger, account lifetime for the rest), the need for a privacy-relay-email notice, and the Apple rule that Sign in with Apple must be revoked when an account is deleted. Pending legal sign-off.
+
+12. to 14. The dormant Danish-on-our-host option raises three more (the hviske licence, the Danish privacy copy, the host); they are listed under "Danish transcription on our own host" above. Pending legal sign-off.
 
 ## Known gaps between the facts and the copy
 

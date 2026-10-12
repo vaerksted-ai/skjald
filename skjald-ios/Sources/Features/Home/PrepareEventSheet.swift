@@ -15,7 +15,9 @@ struct PrepareEventSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var language: MeetingLanguage = .auto
-    @State private var danishOnly = false
+    /// Who would read this language ("DA · hviske"), from the core; empty until it has answered.
+    @State private var readerLabel = ""
+    @State private var readerEngine = "localWhisper"
     @State private var region = ""
     @State private var strict = false
     @State private var loaded = false
@@ -57,13 +59,18 @@ struct PrepareEventSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("LANGUAGE").font(Theme.mono(12)).tracking(0.14 * 12).foregroundStyle(Theme.dim)
             Picker("Language", selection: Binding(get: { language }, set: { pickLanguage($0) })) {
-                ForEach(MeetingLanguage.allCases.filter { $0.isAvailable(danishOnly: danishOnly) }) { Text($0.label).tag($0) }
+                ForEach(MeetingLanguage.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.menu).tint(Theme.cyan)
             .frame(minHeight: 44, alignment: .leading)
-            Text(danishOnly ? MeetingLanguage.danishOnlyFooter : language.sub(heard: []))
+            Text(language.sub(heard: []))
                 .font(Theme.body(14)).foregroundStyle(Theme.lede)
                 .fixedSize(horizontal: false, vertical: true)
+            if !readerLabel.isEmpty {
+                Text(readerLabel.uppercased())
+                    .font(Theme.mono(12)).foregroundStyle(Theme.dim)
+                    .accessibilityLabel(SpeechRoute.spoken(language: language, engine: readerEngine))
+            }
         }
     }
 
@@ -85,17 +92,24 @@ struct PrepareEventSheet: View {
 
     private func load() async {
         guard let core = try? await store.coreHandle() else { return }
-        danishOnly = await core.enginesSavedChoice()?.provider == "hviske"
-        language = MeetingLanguage.startsAs(danishOnly: danishOnly, spoken: core.spokenLanguage())
+        language = MeetingLanguage.startsAs(spoken: core.spokenLanguage())
+        refreshReader(core)
         let consent = await core.consentSettings()
         region = consent.region
         strict = consent.strict
         loaded = true
     }
 
+    private func refreshReader(_ core: SkjaldCore) {
+        let preview = core.enginesRoutePreview(language: language == .auto ? nil : language.rawValue)
+        readerLabel = preview.label
+        readerEngine = preview.engine
+    }
+
     private func pickLanguage(_ next: MeetingLanguage) {
         let before = language
         language = next
+        Task { if let core = try? await store.coreHandle() { refreshReader(core) } }
         Task {
             do { try await store.coreHandle().setSpokenLanguage(language: next.rawValue); problem = nil }
             catch { language = before; problem = error.skjaldText }

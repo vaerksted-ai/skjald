@@ -72,6 +72,9 @@ final class HomeModel: ObservableObject {
     @Published private(set) var download: HomeModelDownload?
     /// Takes recorded before the speech model was in place, still waiting for it ("3 meetings waiting for the model").
     @Published private(set) var waitingForModel = 0
+    /// Takes that wait for Skjald Cloud (offline, no plan, hours used, trouble), by meeting id; the rows say why.
+    @Published private(set) var cloudWaiting: [String: CloudWaitReason] = [:]
+    private var cloudWaitingObserver: NSObjectProtocol?
     /// Opens the core; set by Home. Used to find and finish the waiting takes.
     var coreProvider: (() async throws -> SkjaldCore)?
     private var rerunning = false
@@ -113,6 +116,7 @@ final class HomeModel: ObservableObject {
         refreshCalendar()
         refreshMicrophone()
         refreshWaiting()
+        startCloudWaiting(.launch)
         followRecording()
         guard clockTask == nil else { return }
         clockTask = Task { [weak self] in
@@ -144,6 +148,28 @@ final class HomeModel: ObservableObject {
         refreshCalendar()
         refreshMicrophone()
         refreshWaiting()
+        startCloudWaiting(.foreground)
+    }
+
+    // MARK: Takes waiting for Skjald Cloud
+
+    /// Starts the network and account watch (once), tries the waiting takes for `trigger` and keeps `cloudWaiting`
+    /// in step with the core. The decisions are the core's (`cloud/waiting.rs`).
+    private func startCloudWaiting(_ trigger: CloudWaitCopy.Trigger) {
+        let controller = CloudWaitingController.shared
+        controller.start()
+        if cloudWaitingObserver == nil {
+            cloudWaitingObserver = NotificationCenter.default.addObserver(forName: .skjaldCloudWaitingChanged, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    self?.cloudWaiting = CloudWaitingController.shared.reasons
+                    self?.refreshWaiting()
+                }
+            }
+        }
+        Task { [weak self] in
+            await controller.retry(trigger)
+            self?.cloudWaiting = controller.reasons
+        }
     }
 
     // MARK: Events from the core
@@ -267,7 +293,8 @@ final class HomeModel: ObservableObject {
             guard let start = Formatting.date(s.startedAt) else { return nil }
             return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status, duration: s.duration,
                                  source: s.source, state: s.state, processedOn: s.processedOn, lastSentTo: s.lastSentTo,
-                                 fromDevice: SyncModel.shared.fromDevice(for: s.id))
+                                 fromDevice: SyncModel.shared.fromDevice(for: s.id),
+                                 waitingReason: cloudWaiting[s.id]?.rawValue)
         }
         return TimelineBuilder.build(sessions: entries, upcoming: upcoming, now: now, unfolded: unfolded)
     }

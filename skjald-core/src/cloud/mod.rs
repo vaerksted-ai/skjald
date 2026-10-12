@@ -18,4 +18,5 @@ pub mod run;
 pub mod speakers;
 pub mod store;
 pub mod upload;
+pub mod waiting;
 pub mod seams;

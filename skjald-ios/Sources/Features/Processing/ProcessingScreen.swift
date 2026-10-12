@@ -21,6 +21,7 @@ struct ProcessingScreen: View {
     let sessionId: String
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var plans = PlanModel.shared
+    @ObservedObject private var cloudWaiting = CloudWaitingController.shared
     @State private var info: ProcessingInfo?
     @State private var failedToLoad = false
 
@@ -43,6 +44,8 @@ struct ProcessingScreen: View {
             #endif
             do {
                 let core = try await RecordingCore.shared.core()
+                // A take waiting for Skjald Cloud is told apart before anything says "Unfinished".
+                await cloudWaiting.refresh()
                 info = try await core.processingInfo(meetingId: sessionId)
                 await offerPlanToCloudOnly(core)
             } catch {
@@ -85,7 +88,9 @@ struct ProcessingScreen: View {
 
     @ViewBuilder private var real: some View {
         ZStack {
-            if let info {
+            if let reason = cloudWaiting.reasons[sessionId] {
+                CloudWaitingView(meetingId: sessionId, reason: reason)
+            } else if let info {
                 // Decided once, on arrival: Unfinished stays up while the rest is transcribed.
                 if info.partial {
                     TranscriptionFailedView(meetingId: sessionId, initialInfo: info)
@@ -94,6 +99,14 @@ struct ProcessingScreen: View {
                 }
             } else {
                 Theme.background.ignoresSafeArea()
+            }
+        }
+        // The waiting ended (the upload began, or the take went to the phone): read the take again.
+        .onChange(of: cloudWaiting.reasons[sessionId]) { next in
+            guard next == nil else { return }
+            Task {
+                guard let core = try? await RecordingCore.shared.core() else { return }
+                info = try? await core.processingInfo(meetingId: sessionId)
             }
         }
     }
@@ -335,5 +348,48 @@ private struct TranscriptionFailedView: View {
         OutcomeActions.current.markOpened(meetingId)
         SessionTabRequest.next = tab
         router.push(.session(id: meetingId))
+    }
+}
+
+// MARK: - Waiting for Skjald Cloud
+
+/// A take Skjald Cloud could not write up yet (Cloud only, decided 11 Oct 2026): the recording stays on the phone and
+/// is sent by itself as soon as it can be. Says why, in the words Home's row uses, and offers the phone instead. It
+/// never says Unfinished and has no "Try again": there is nothing for the person to retry.
+private struct CloudWaitingView: View {
+    let meetingId: String
+    let reason: CloudWaitReason
+    @EnvironmentObject private var router: AppRouter
+    @ObservedObject private var controller = CloudWaitingController.shared
+    @State private var problem: String?
+
+    var body: some View {
+        let page = CloudWaitCopy.page(reason, device: RecordingDevice.now)
+        ProcessingPage(eyebrow: page.eyebrow, title: page.title, message: page.message, problem: problem) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    GlassTextButton(label: "Back to Home") { router.popToRoot() }
+                        .fixedSize(horizontal: true, vertical: false)
+                    if let label = page.planButton {
+                        SunsetTextButton(label: label) { router.presentedSheet = .paywall }
+                    }
+                }
+                // The phone instead: starts the model download through the usual background session.
+                Button {
+                    Task { problem = await controller.writeUpOnPhone(meetingId) }
+                } label: {
+                    Text(CloudWaitCopy.downloadAction(size: controller.downloadSize))
+                        .font(Theme.body(15, weight: .semibold))
+                        .foregroundStyle(Theme.foreground)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, 22).padding(.vertical, 14)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .recordingGlass(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                        .opacity(controller.movingToPhone.contains(meetingId) ? 0.5 : 1)
+                }
+                .buttonStyle(PressScaleStyle(scale: 0.98))
+                .disabled(controller.movingToPhone.contains(meetingId))
+            }
+        }
     }
 }

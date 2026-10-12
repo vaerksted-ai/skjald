@@ -24,12 +24,16 @@ struct TimelineEntry {
     /// "FROM MAC" and how VoiceOver says it, for a meeting that came from another device through sync. nil for a
     /// meeting made on this one, and always nil while sync is off.
     var fromDevice: (text: String, spoken: String)? = nil
+    /// Why the take waits for Skjald Cloud (`CloudWaitReason.rawValue`), or nil. Shown in place of the state
+    /// while nothing is being written.
+    var waitingReason: String? = nil
 }
 
 extension TimelineEntry: Equatable {
     static func == (a: TimelineEntry, b: TimelineEntry) -> Bool {
         a.id == b.id && a.title == b.title && a.startedAt == b.startedAt && a.status == b.status && a.duration == b.duration
             && a.source == b.source && a.state == b.state && a.processedOn == b.processedOn && a.lastSentTo == b.lastSentTo
+            && a.waitingReason == b.waitingReason
             && a.fromDevice?.text == b.fromDevice?.text && a.fromDevice?.spoken == b.fromDevice?.spoken
     }
 }
@@ -63,8 +67,25 @@ struct SessionRowMeta: Equatable {
             parts.append(Part(text: "CLOUD", tone: .dim, spoken: "in Skjald Cloud"))
         }
         if let from = entry.fromDevice { parts.append(Part(text: from.text, tone: .dim, spoken: from.spoken)) }
-        if let state = Self.state(entry) { parts.append(state) }
+        if let waiting = Self.waiting(entry) {
+            parts.append(waiting)
+        } else if let state = Self.state(entry) {
+            parts.append(state)
+        }
         self.parts = parts
+        self.waits = Self.waiting(entry) != nil
+    }
+
+    /// True when the state part is "waiting for Skjald Cloud": a longer sentence that may wrap.
+    private(set) var waits = false
+
+    /// A take waiting for Cloud says why, unless it is being written right now (then WRITING is the truth).
+    static func waiting(_ entry: TimelineEntry) -> Part? {
+        guard let word = entry.waitingReason, entry.state != "writing", entry.state != "ready", entry.state != "sent" else { return nil }
+        let reason = CloudWaitReason(word: word)
+        return Part(text: CloudWaitCopy.rowState(reason).uppercased(),
+                    tone: CloudWaitCopy.needsAttention(reason) ? .pink : .dim,
+                    spoken: CloudWaitCopy.spoken(reason))
     }
 
     /// WRITE-UP READY cyan, WRITING and UNFINISHED pink, SENT TO {name} and IMPORTED dim; nil for no state.

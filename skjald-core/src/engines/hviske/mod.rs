@@ -280,8 +280,62 @@ mod engine {
                     uncertain_start: None,
                     uncertain_end: None,
                     language: Some(LANGUAGE.to_string()),
+                    engine: None,
                 }]),
             }
+        }
+    }
+
+    impl crate::engines::routing::SpeechEngine for HviskeEngine {
+        fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<LiveLine>, String> {
+            Transcriber::transcribe(self, samples, language)
+        }
+        fn unload(&self) -> bool {
+            HviskeEngine::unload(self)
+        }
+        fn is_loaded(&self) -> bool {
+            HviskeEngine::is_loaded(self)
+        }
+        fn load(&self) -> Result<(), String> {
+            self.ensure_loaded().map_err(|e| e.to_string())
+        }
+    }
+
+    impl crate::engines::routing::SegmentEngine for HviskeEngine {
+        fn read_segments(
+            &self,
+            segments: &[crate::engines::routing::Segment],
+            _language: Option<&str>,
+            progress: &mut dyn FnMut(usize, usize, f64) -> bool,
+        ) -> Result<Vec<crate::engines::routing::SegmentLine>, String> {
+            let total = segments.len();
+            let mut out = Vec::new();
+            for (i, segment) in segments.iter().enumerate() {
+                if !progress(i, total, (segment.end_ms - segment.start_ms) / 1000.0) {
+                    return Err("Cancelled".to_string());
+                }
+                if segment.samples.len() < 1_600 {
+                    continue;
+                }
+                match self.transcribe_samples(&segment.samples) {
+                    Ok(Some(text)) => out.push(crate::engines::routing::SegmentLine {
+                        text,
+                        start_ms: segment.start_ms,
+                        end_ms: segment.end_ms,
+                        confidence: None,
+                        uncertain_word: None,
+                        uncertain_start: None,
+                        uncertain_end: None,
+                    }),
+                    Ok(None) => {}
+                    // One bad segment does not lose the file.
+                    Err(e) => log::warn!("Skipping a segment hviske could not transcribe: {e}"),
+                }
+            }
+            Ok(out)
+        }
+        fn unload(&self) -> bool {
+            HviskeEngine::unload(self)
         }
     }
 

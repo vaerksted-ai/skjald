@@ -88,6 +88,15 @@ enum RecordingFaceRules {
 /// The app transcribes live on the phone in every mode (it does not arm the core's Cloud-only recording),
 /// so what differs is the write-up: `skjald-core/src/cloud/jobs.rs` `route_write` sends a transcript's text
 /// to Cloud (`CloudRewrite`), or the audio when the take has no lines (`CloudJob`).
+enum RecordingRules {
+    /// Whether the next take is only recorded and goes to Skjald Cloud (or waits for it) instead of being heard here:
+    /// Cloud only always (no model is needed), Cloud when no speech model is on the phone. Cloud with a model here
+    /// keeps its live transcript and is written up from the text.
+    static func recordsOnlyForCloud(chosen: String, modelPresent: Bool) -> Bool {
+        chosen == "cloud_only" || (chosen == "cloud" && !modelPresent)
+    }
+}
+
 enum WritePlace: Equatable {
     /// The model on this device.
     case device
@@ -95,11 +104,13 @@ enum WritePlace: Equatable {
     case cloud
     /// "Ask each time" and this meeting has not been answered yet.
     case undecided
+    /// Cloud only, and Cloud cannot be reached or used right now: the recording is kept and sent when it can be.
+    case waitingForCloud
 
     /// `meetingChoice` is the answer stored on one meeting (`true` is Cloud); nil when there is none or
     /// there is no meeting yet (during the take). Cloud that is not connected is the device, as in the core.
     static func resolve(chosen: String, effective: String, available: Bool, meetingChoice: Bool? = nil) -> WritePlace {
-        guard available else { return .device }
+        guard available else { return chosen == "cloud_only" ? .waitingForCloud : .device }
         if chosen == "ask" {
             guard let meetingChoice else { return .undecided }
             return meetingChoice ? .cloud : .device
@@ -114,6 +125,7 @@ enum WritePlace: Equatable {
         case .device: return "on device"
         case .cloud: return "write-up in Cloud"
         case .undecided: return "on device for now"
+        case .waitingForCloud: return "waiting for Skjald Cloud"
         }
     }
 
@@ -122,7 +134,7 @@ enum WritePlace: Equatable {
         switch self {
         case .device: return "on this \(device)"
         case .cloud: return "in Skjald Cloud"
-        case .undecided: return nil
+        case .undecided, .waitingForCloud: return nil
         }
     }
 }
@@ -142,20 +154,13 @@ enum MeetingLanguage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// With Danish speech recognition (hviske) on, the meeting is read as Danish whatever is chosen here: it reads
-    /// Danish only, so the other languages are not offered and Danish is where the meeting starts.
-    static func startsAs(danishOnly: Bool, spoken: String = "auto") -> MeetingLanguage {
-        if danishOnly { return .da }
-        // Settings > Language: the language people speak in meetings is where each recording starts.
-        return MeetingLanguage(rawValue: spoken) ?? .auto
+    /// Settings > Language: the language people speak in meetings is where each recording starts. (Danish speech
+    /// recognition no longer forces the meeting to Danish: the language picks the engine, see `SpeechRoute`.)
+    static func startsAs(spoken: String = "auto") -> MeetingLanguage {
+        MeetingLanguage(rawValue: spoken) ?? .auto
     }
 
-    func isAvailable(danishOnly: Bool) -> Bool { !danishOnly || self == .da }
-
-    static let danishOnlyFooter = "Danish speech recognition is on, so everything is read as Danish. Turn it off in Settings > General > Language to choose another language."
-
-    func sub(heard: [String], danishOnly: Bool = false) -> String {
-        if danishOnly { return self == .da ? "Everything is read as Danish." : "Not used while Danish speech recognition is on." }
+    func sub(heard: [String]) -> String {
         switch self {
         case .auto:
             return heard.isEmpty ? "Follows whoever speaks." : "Follows whoever speaks. Now hearing \(MeetingLanguage.names(heard))."
@@ -166,6 +171,9 @@ enum MeetingLanguage: String, CaseIterable, Identifiable {
     }
 
     static let footer = "Applies from now on. What was already said keeps its language. The outcome language is set in Settings."
+
+    /// Under the menu when Parakeet is the speech engine: it never takes a language.
+    static let parakeetFooter = "Parakeet always detects the language by itself, so this choice does not change how it is read."
 
     private static let known = ["da": "Danish", "en": "English", "de": "German"]
 
@@ -180,6 +188,42 @@ enum MeetingLanguage: String, CaseIterable, Identifiable {
     static func shown(choice: MeetingLanguage, heard: [String]) -> [String] {
         choice == .auto ? heard : [choice.rawValue]
     }
+}
+
+// MARK: - Who reads the meeting
+
+/// Which speech engine reads a meeting, as the small mono label on the recording screen says it. The rule itself is the
+/// core's (`skjald-core/src/engines/routing.rs`, `enginesRoutePreview`); this is the same wording, so the label can be drawn
+/// before the core has answered and the harness can check it.
+enum SpeechRoute {
+    /// "DA · hviske", "EN · Whisper", "AUTO · Whisper". Parakeet always says AUTO, since it ignores the language.
+    /// `engine` is the core's provider key or its display name.
+    static func label(language: MeetingLanguage, engine: String) -> String {
+        switch engine.lowercased() {
+        case "parakeet": return "AUTO · Parakeet"
+        case "hviske": return "DA · hviske"
+        default: return "\(language == .auto ? "AUTO" : language.rawValue.uppercased()) · Whisper"
+        }
+    }
+
+    /// For VoiceOver: "Read in Danish by hviske", "Language detected automatically, read by Whisper".
+    static func spoken(language: MeetingLanguage, engine: String) -> String {
+        let name: String
+        switch engine.lowercased() {
+        case "parakeet": return "Language detected automatically, read by Parakeet"
+        case "hviske": return "Read in Danish by hviske"
+        default: name = "Whisper"
+        }
+        switch language {
+        case .auto: return "Language detected automatically, read by \(name)"
+        case .da: return "Read in Danish by \(name)"
+        case .en: return "Read in English by \(name)"
+        case .de: return "Read in German by \(name)"
+        }
+    }
+
+    /// Whether the engine is Parakeet, which takes no language (the menu then shows `MeetingLanguage.parakeetFooter`).
+    static func ignoresLanguage(engine: String) -> Bool { engine.lowercased() == "parakeet" }
 }
 
 // MARK: - Getting ready

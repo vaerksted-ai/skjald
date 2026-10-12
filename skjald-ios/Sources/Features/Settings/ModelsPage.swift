@@ -53,7 +53,7 @@ struct ModelsPage: View {
             }
             if let message = noSpaceMessage { noSpaceCard(message) }
             SettingsIntro(text: "A download goes on if you lock the phone or leave the app. Larger models read better and need more memory.")
-            SettingsCard(title: "Transcriber", description: "Turns speech into text. Whisper reads many languages; hviske reads Danish only, and better.") {
+            SettingsCard(title: "Transcriber", description: "Turns speech into text. Danish meetings use hviske when it is on this \(SettingsCopy.deviceWord); other languages use Whisper.") {
                 ForEach(speech) { row($0) }
             }
             SettingsCard(title: "Writer", description: "Writes the outcome and answers Ask. On this \(SettingsCopy.deviceWord), the smaller ones are the safe choice.") {
@@ -408,6 +408,11 @@ struct ModelsPage: View {
         guard let core = try? await model.core() else { return }
         let chosenWriter = await core.builtinChosenModel()
         let saved = await core.enginesSavedChoice()
+        let hviskeOn = await core.enginesHviskeForDanish()
+        let hviskeInstalled = core.enginesCapabilities().hviske && core.enginesHviskeStatus().installed
+        // With hviske on the phone, Whisper reads everything that is not Danish: recommend the model for that too, sized for this
+        // phone's memory (the same rule as for an English phone).
+        let otherLanguages = recommendedModelsForLanguage(ramMib: deviceMib, language: "en")
         let recommendation = recommendedModelsForLanguage(ramMib: deviceMib, language: OnboardingModel.phoneLanguage)
         wifiOnly = core.modelsWifiOnly()
         downloader.wifiOnly = wifiOnly
@@ -432,17 +437,18 @@ struct ModelsPage: View {
             var present = inUse
             if case .missing = state {} else { present = true }
             guard Self.offered.contains(r.name) || present else { continue }
+            let forOthers = hviskeInstalled && r.provider == otherLanguages.transcriptProvider && r.name == otherLanguages.transcriptModel
             out.append(Item(kind: .speech, provider: r.provider, name: r.name,
                             title: Self.title(provider: r.provider, name: r.name, fallback: r.displayName),
-                            blurb: Self.blurb(provider: r.provider, name: r.name), sizeMb: Int(r.sizeMb), state: state, inUse: inUse,
-                            recommended: r.provider == recommendation.transcriptProvider && r.name == recommendation.transcriptModel,
+                            blurb: forOthers ? "for the other languages" : Self.blurb(provider: r.provider, name: r.name), sizeMb: Int(r.sizeMb), state: state, inUse: inUse,
+                            recommended: forOthers || (r.provider == recommendation.transcriptProvider && r.name == recommendation.transcriptModel),
                             minRamMib: modelMinRamMib(provider: r.provider, name: r.name)))
         }
         if core.enginesCapabilities().hviske {
             let h = core.enginesHviskeStatus()
             let state: Item.State = hviskeDownload.downloading ? .downloading(hviskeDownload.percent) : (h.installed ? .available : .missing)
-            out.append(Item(kind: .hviske, provider: "hviske", name: h.model, title: "Hviske", blurb: "Danish only, and better", sizeMb: 740,
-                            state: state, inUse: saved?.provider == "hviske", recommended: false, minRamMib: nil))
+            out.append(Item(kind: .hviske, provider: "hviske", name: h.model, title: "Hviske", blurb: "reads Danish meetings, and better", sizeMb: 740,
+                            state: state, inUse: hviskeOn && h.installed, recommended: false, minRamMib: nil))
         }
         // The one in use first, then what is on the phone, then the rest.
         func rank(_ i: Item) -> Int {

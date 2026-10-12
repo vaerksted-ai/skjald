@@ -145,6 +145,10 @@ pub async fn effective(pool: &SqlitePool) -> ProcessOn {
 
 /// Where this meeting's audio goes: [`resolve_for_meeting`] with its stored answer.
 pub async fn effective_for_meeting(pool: &SqlitePool, meeting_id: &str) -> ProcessOn {
+    // "Write it up on the phone instead" (`waiting::write_up_on_phone`) takes this meeting out of Cloud.
+    if super::waiting::on_phone(pool, meeting_id).await {
+        return ProcessOn::Device;
+    }
     resolve_for_meeting(load(pool).await, super::run::is_configured(pool).await, meeting_choice(pool, meeting_id).await)
 }
 

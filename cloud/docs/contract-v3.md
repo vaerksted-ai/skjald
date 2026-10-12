@@ -80,6 +80,17 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
   `speakers: [{id: "S1", seconds, embedding: number[], embeddingModel: "nemo_en_titanet_small"}]` (one averaged embedding per speaker, L2-normalised).
   A speaker with under 1.5 s of speech has `embedding: []` (nothing to match, as in the app). A line gets the speaker with the largest time overlap. The device matches embeddings with its own voice prints and names speakers; **voice prints never leave the device**.
 
+## Which engine transcribed (optional field, additive)
+`GET /v1/jobs/{id}/result` may carry `transcription: {engine: "hviske" | "provider" | "mixed", model: string | null}`. It is present only for a
+job that went through the Danish engine (hviske on the service's own host, dormant behind `HVISKE_CLOUD_ENABLED`; `cloud/src/hviske.ts`), and absent
+for every other job, so an app that does not know the field ignores it and an unchanged service answers exactly as before. `hviske`: every chunk was
+transcribed on our host and none was sent to OpenRouter's speech-to-text; `provider`: hviske was tried and every chunk fell back to the general
+provider; `mixed`: some of each. The app should say "Danish transcription by hviske on our server" only for `hviske`, and "by a provider" otherwise.
+The outcome step is unchanged and always uses the chat model through OpenRouter. The field is stored as `jobs.transcribed_by` (no content; it
+survives the 24 h purge like `jobs.model`).
+
+LICENCE: design partners only (CC BY-NC weights cleared by syv.ai for named design partners; not for general subscribers).
+
 ## Outcomes without audio
 `POST /v1/outcomes` `{transcript: [{start, speaker, text}], language?, summaryLanguage?}` -> `{outcome}` (same shape as a job's). Does not consume words; limited to
 `OUTCOME_REWRITES_PER_DAY` (20) per account and `MAX_OUTCOME_WORDS` (60,000) per call. The transcript text is sent: the privacy copy for Cloud already covers it.
