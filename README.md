@@ -44,8 +44,6 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 - [Installation](#installation)
 - [Key Features in Action](#key-features-in-action)
 - [System Architecture](#system-architecture)
-- [For Developers](#for-developers)
-- [Contributing](#contributing)
 - [License](#license)
 
 </details>
@@ -90,19 +88,6 @@ What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/
 2. Open the downloaded `.dmg` file
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
-
-### 📱 **iPhone and iPad**
-
-The native app is built from source for now (no store release is claimed here). You need Rust with the `aarch64-apple-ios` target, the full Xcode app, `xcodegen` and CMake:
-
-```bash
-git clone https://github.com/vaerksted-ai/skjald
-cd skjald/skjald-ios
-./scripts/build-core.sh debug device     # the Rust core and the Swift bindings
-xcodegen generate                         # the Xcode project is generated, not tracked
-```
-
-Then open the generated project, pick your signing team, and run. A free Apple ID is enough for a device build. [CLAUDE.md](CLAUDE.md) has the details.
 
 ### 🪟 🐧 **Windows and Linux (planned)**
 
@@ -170,16 +155,6 @@ Capture microphone and system audio simultaneously with intelligent ducking and 
 Both apps sit on one Rust core (`skjald-core/`). The Mac app is built with [Tauri](https://tauri.app/): a Rust backend and a Next.js frontend in `frontend/`. The iPhone and iPad app is SwiftUI in `skjald-ios/`, reaching the same core through the `skjald-ffi/` bindings. The optional Skjald Cloud service is `cloud/`, and the landing page is `site/`.
 
 For more details, see the [Architecture documentation](docs/architecture.md).
-
-## For Developers
-
-If you want to contribute to Skjald or build the desktop app from source, you'll need to have Rust and Node.js installed (for the iPhone and iPad app, see above). For detailed build instructions, please see the [Building from Source guide](docs/BUILDING.md).
-
-## Contributing
-
-We welcome contributions from the community! If you have any questions or suggestions, please open an issue or submit a pull request. Please follow the established project structure and guidelines. For more details, refer to the [CONTRIBUTING.md](CONTRIBUTING.md) file.
-
-Thanks for all the contributions. Our community is what makes this project possible.
 
 ## License
 
