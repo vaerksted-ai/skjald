@@ -662,6 +662,44 @@ jobs:
           releaseId: ${{ inputs.release-id }}
           args: ${{ inputs.build-args }} ${{ steps.build-features.outputs.features }} ${{ steps.windows-portability.outputs.args }}
 
+      - name: Print chip, version and minimum macOS of the built DMG
+        if: contains(inputs.platform, 'macos')
+        shell: bash
+        run: |
+          # Mounts the DMG and reads the app inside it, so the log shows what a user gets.
+          # Fails if there is no DMG or no app binary: a release without them has drifted.
+          set -euo pipefail
+          if [[ -n "${{ inputs.target }}" ]]; then
+            BUNDLE_DIR="target/${{ inputs.target }}/${{ steps.build-profile.outputs.profile }}/bundle"
+          else
+            BUNDLE_DIR="target/${{ steps.build-profile.outputs.profile }}/bundle"
+          fi
+          DMG_PATH=$(find "$BUNDLE_DIR/dmg" -name "*.dmg" | head -1)
+          if [[ -z "$DMG_PATH" ]]; then
+            echo "::error::No DMG found under $BUNDLE_DIR/dmg"
+            exit 1
+          fi
+          MOUNT_DIR=$(mktemp -d)
+          hdiutil attach "$DMG_PATH" -nobrowse -readonly -mountpoint "$MOUNT_DIR" > /dev/null
+          trap 'hdiutil detach "$MOUNT_DIR" -quiet || true' EXIT
+          APP_PATH=$(find "$MOUNT_DIR" -maxdepth 1 -name "*.app" | head -1)
+          if [[ -z "$APP_PATH" ]]; then
+            echo "::error::No .app found inside $DMG_PATH"
+            exit 1
+          fi
+          PLIST="$APP_PATH/Contents/Info.plist"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PLIST")
+          APP_BINARY="$APP_PATH/Contents/MacOS/$EXECUTABLE"
+          ARCHS=$(lipo -archs "$APP_BINARY")
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")
+          MIN_MACOS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$PLIST" 2>/dev/null || echo "<not set>")
+          echo "DMG: $(basename "$DMG_PATH")"
+          echo "App binary: $EXECUTABLE"
+          echo "Chip(s) (lipo -archs): $ARCHS"
+          echo "File: $(file -b "$APP_BINARY")"
+          echo "Version (CFBundleShortVersionString): $VERSION"
+          echo "Minimum macOS (LSMinimumSystemVersion): $MIN_MACOS"
+
       - name: Upload artifacts (macOS)
         if: inputs.upload-artifacts && contains(inputs.platform, 'macos')
         uses: actions/upload-artifact@v4
