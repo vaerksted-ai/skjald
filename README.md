@@ -6,8 +6,8 @@
         <br>
         <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
-    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
-    <a href="https://downloads.vaerksted.ai"><img src="https://img.shields.io/badge/Available_on-macOS-white" alt="Available on macOS"></a>
+    <a href="https://downloads.vaerksted.ai/Skjald-latest.dmg"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
+    <a href="https://downloads.vaerksted.ai/Skjald-latest.dmg"><img src="https://img.shields.io/badge/Available_on-macOS-white" alt="Available on macOS"></a>
     <br>
     <h3>
     <br>
@@ -84,7 +84,7 @@ What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/
 
 ### 🍎 **macOS**
 
-1. Download the latest Mac app from [downloads.vaerksted.ai](https://downloads.vaerksted.ai)
+1. Download the latest Mac app from [downloads.vaerksted.ai](https://downloads.vaerksted.ai/Skjald-latest.dmg)
 2. Open the downloaded `.dmg` file
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
