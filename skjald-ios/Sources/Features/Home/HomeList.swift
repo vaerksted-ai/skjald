@@ -111,9 +111,14 @@ private struct UpcomingRow: View {
         Text(event.title)
             .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
             .foregroundStyle(Theme.foreground)
-            .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The date, on the right like a session row's.
+    private func whenText(_ text: String, color: Color) -> some View {
+        Text(text).font(Theme.mono(12)).foregroundStyle(color).fixedSize()
     }
 
     private func metaText(_ text: String, color: Color) -> some View {
@@ -126,11 +131,7 @@ private struct UpcomingRow: View {
 
     /// Starts within 15 minutes, or already going on.
     private var soonRow: some View {
-        HStack(alignment: .center, spacing: 14) {
-            // An event that has started says NOW instead of the time it started.
-            Text(ongoing ? "NOW" : time)
-                .font(Theme.mono(12)).foregroundStyle(Theme.pink)
-                .frame(minWidth: 44, alignment: .leading)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 titleText
                 let meta = UpcomingMeta.text(start: event.start, now: model.now, ongoing: ongoing, provider: provider)
@@ -151,6 +152,8 @@ private struct UpcomingRow: View {
             if model.recording == nil {
                 PinkRecordChip(action: record).fixedSize()
             }
+            // An event that has started says NOW instead of the time it started.
+            whenText(ongoing ? "NOW" : time, color: Theme.pink)
         }
         .padding(.vertical, 14)
         .overlay(alignment: .top) { Rule() }
@@ -160,10 +163,9 @@ private struct UpcomingRow: View {
     /// Later today: tap for the prepare sheet.
     private var laterRow: some View {
         Button { preparing = true } label: {
-            HStack(spacing: 14) {
-                Text(time).font(Theme.mono(12)).foregroundStyle(Theme.muted)
-                    .frame(minWidth: 44, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 titleText
+                whenText(time, color: Theme.dim)
                 Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2.2).foregroundStyle(Theme.dim)
                     .rotationEffect(.degrees(180))
             }
@@ -179,7 +181,7 @@ private struct UpcomingRow: View {
     }
 }
 
-/// A past session: the title (up to two lines) and when, over one mono meta line that never wraps.
+/// A past session: the title (one line) and when, over one mono meta line that never wraps.
 private struct SessionRow: View {
     let entry: TimelineEntry
     let when: String
@@ -199,7 +201,7 @@ private struct SessionRow: View {
                     Text(entry.title)
                         .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
                         .foregroundStyle(Theme.foreground)
-                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 1)
                         .lineSpacing(1.6)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)

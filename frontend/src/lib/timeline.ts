@@ -101,12 +101,17 @@ function monthLabel(d: Date, now: Date): string {
   return d.getFullYear() === now.getFullYear() ? format(d, 'MMMM') : format(d, 'MMMM yyyy');
 }
 
-/** The row's right-aligned date: the time today, the weekday this week, else "9 Jul". */
+/**
+ * The row's right-aligned date, one format for past and upcoming rows: the time today, "Tue 09:30"
+ * within a week either side, else "9 Jul" ("9 Jul 10:00" ahead, where the time matters). It is
+ * the same string a past row and a "Coming up" row show, so the two read alike.
+ */
 export function rowWhen(start: Date, now: Date): string {
   const today = startOfDay(now);
-  if (start >= today) return format(start, 'HH:mm');
-  if (start >= subDays(today, 7)) return format(start, 'EEE');
-  return start.getFullYear() === now.getFullYear() ? format(start, 'd MMM') : format(start, 'd MMM yyyy');
+  if (start >= today && start < addDays(today, 1)) return format(start, 'HH:mm');
+  if (start >= subDays(today, 7) && start < addDays(today, 7)) return format(start, 'EEE HH:mm');
+  const day = start.getFullYear() === now.getFullYear() ? format(start, 'd MMM') : format(start, 'd MMM yyyy');
+  return start > now ? `${day} ${format(start, 'HH:mm')}` : day;
 }
 
 /** `sessions` newest first, as `api_get_timeline` returns them. */
@@ -163,7 +168,7 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
         kind: 'upcoming',
         key: `up-${event.key}`,
         event,
-        time: format(event.start, 'EEE HH:mm'),
+        time: rowWhen(event.start, now),
         soon: false,
       });
     }
