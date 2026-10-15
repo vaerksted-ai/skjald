@@ -296,7 +296,7 @@ const SLIVER_MAX_SHARE: f32 = 0.10;
 /// most similar one by embedding when the sliver has one, else the one whose
 /// speech is nearest in time. Does nothing if no cluster is substantial, so a
 /// recording of only short utterances keeps its speakers.
-fn absorb_sliver_clusters(
+pub fn absorb_sliver_clusters(
     segments: Vec<(f32, f32, i32)>,
     cluster_embeddings: HashMap<i32, Vec<f32>>,
 ) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
