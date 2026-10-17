@@ -1,19 +1,22 @@
 # Skjald
 
-> Skjald records, transcribes and writes up meetings on your own device. Nothing is uploaded unless you opt in to Skjald Cloud. No bot joins calls and no account is needed. Skjald is pre-release and not ready for production use yet.
+> Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.
 
 ## Key facts
-- Platforms: iPhone, iPad, Mac, Apple Watch (records and stores audio; iPhone or cloud writes it up). Windows and Linux are planned and not available yet.
-- Privacy: recording, transcription and write-up run locally; cloud processing uploads audio only when switched on
-- Output: decisions, to dos and who spoke; send by mail, PDF, Word or a webhook
-- Pricing: free on device; Personal Cloud (100 000 cloud words, coming soon); Business (larger cloud allowance, coming soon); Enterprise on request
+- On Mac, Skjald records mic and system audio and captures Zoom, Teams and Meet calls.
+- Business is coming soon.
 
-## Pages
-- https://skjald.app/ (English)
-- https://skjald.app/da/ (Dansk)
-- https://skjald.app/compare/ (Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow)
-- https://skjald.app/privacy.html (Privacy policy)
-- https://skjald.app/support.html (Support)
+## English
+- [Skjald: AI meeting notes, written on your device](https://skjald.app/): Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.
+- [Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow compared](https://skjald.app/compare/): Prices and free plan limits for Skjald, Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow side by side.
+
+## Dansk
+- [Skjald: mødereferat skrevet på din enhed](https://skjald.app/da/): Skjald optager, transskriberer og skriver mødereferatet op på din enhed. Ingen bot og ingen konto. Eksterne tjenester kun, hvis du vælger dem.
+
+## Shared
+- [Skjald Privacy Policy](https://skjald.app/privacy): The Skjald privacy policy.
+- [Skjald Support](https://skjald.app/support): How to reach us and answers to common questions about Skjald.
+- [Skjald release log](https://skjald.app/changelog): What changed in each version of Skjald, newest first.
 
 ## Contact
 skjald@vaerksted.ai
