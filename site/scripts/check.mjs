@@ -13,15 +13,6 @@ import {
 const PRIVACY_LINE =
   'Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.';
 
-// TEMPORARY. The en and da homes still carry banned claims until the structure task rewrites
-// their wording. That task deletes these two entries in its PR (a test below fails if an entry
-// is no longer needed, so it cannot be forgotten).
-const CLAIMS_ALLOWLIST = ['index.html', 'da/index.html'];
-
-// TEMPORARY. These pages have no canonical tag yet. The structure task adds them and deletes
-// these entries in its PR (a test below fails if an entry is no longer needed).
-const CANONICAL_ALLOWLIST = ['/privacy', '/support', '/changelog'];
-
 // Banned claims with their da and sv forms. Matched case-insensitively on whole words.
 const BANNED = [
   ['Used by', ['Used by', 'Brugt af', 'Använd av']],
@@ -161,7 +152,6 @@ for (const p of withFile) {
     const mustBeNoindex = p.status !== 'live' || UNLISTED_TYPES.includes(p.type) || p.noindex === true;
     assert.equal(i.noindex, mustBeNoindex, mustBeNoindex ? 'must carry noindex' : 'must not carry noindex');
     if (mustBeNoindex) return;
-    if (i.canonicals.length === 0 && CANONICAL_ALLOWLIST.includes(p.path)) return;
     assert.deepEqual(i.canonicals, [pageUrl(p.path)], 'canonical must be the page own absolute URL');
   });
 
@@ -277,22 +267,8 @@ test('claims linter: no banned claim on any page or in llms.txt', () => {
   const failures = [];
   const files = withFile.map((p) => infos.get(p.path).file).concat('llms.txt');
   for (const rel of files) {
-    if (CLAIMS_ALLOWLIST.includes(rel)) continue;
     const found = hits(claimsScope(rel));
     if (found.length) failures.push(`${rel}: ${found.join(', ')}`);
   }
   assert.deepEqual(failures, []);
-});
-
-test('claims allowlist: every entry is still needed (delete entries once the wording is fixed)', () => {
-  for (const rel of CLAIMS_ALLOWLIST) {
-    assert.ok(hits(claimsScope(rel)).length > 0, `${rel} has no banned claim left, remove it from CLAIMS_ALLOWLIST`);
-  }
-});
-
-test('canonical allowlist: every entry is still needed (delete entries once the tag is added)', () => {
-  for (const path of CANONICAL_ALLOWLIST) {
-    const i = infos.get(path);
-    assert.ok(i && i.canonicals.length === 0, `${path} now has a canonical, remove it from CANONICAL_ALLOWLIST`);
-  }
 });
