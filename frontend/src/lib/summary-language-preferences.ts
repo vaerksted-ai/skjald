@@ -216,13 +216,32 @@ export async function detectTranscriptSummaryLanguage(
  * Summary language), else the language detected from its transcript (cached per
  * meeting), else null to let the model follow the transcript.
  */
-export async function resolveSummaryLanguage(meetingId: string, transcriptTexts: string[]): Promise<string | null> {
+/**
+ * The language the transcriber read the meeting in, when it was exactly one. Several codes means auto-detect
+ * heard a mix (often noise read as other languages), which says nothing reliable about the meeting.
+ */
+export function singleTranscribedLanguage(transcribed: readonly string[] | undefined): string | null {
+  if (!transcribed || transcribed.length !== 1) return null;
+  return normaliseLanguageCode(transcribed[0]);
+}
+
+/**
+ * Order: the person's choice for this meeting, then the language the transcriber used (if one), then the
+ * cached detection, then detection from the transcript text.
+ */
+export async function resolveSummaryLanguage(
+  meetingId: string,
+  transcriptTexts: string[],
+  transcribedLanguages?: readonly string[],
+): Promise<string | null> {
   try {
     const perMeeting = await readMeetingSummaryLanguage(meetingId);
     if (perMeeting.language) return perMeeting.language;
   } catch (err) {
     console.warn('Failed to load meeting summary language:', err);
   }
+  const transcribed = singleTranscribedLanguage(transcribedLanguages);
+  if (transcribed) return transcribed;
   try {
     const cachedDetected = await readCachedDetectedSummaryLanguage(meetingId);
     if (cachedDetected) return cachedDetected;

@@ -87,6 +87,15 @@ struct TimelineRow {
     sent: bool,
     processed_on: Option<String>,
     last_sent_to: Option<String>,
+    /// `meetings.transcription_language`: "da", or "da,en" when auto-detect heard several.
+    transcription_language: Option<String>,
+}
+
+/// The codes in `meetings.transcription_language`, in the order they were heard; empty when not known.
+fn spoken_languages(stored: Option<&str>) -> Vec<String> {
+    stored
+        .map(|s| s.split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 /// Picks the Home row's status word. "Writing…" while the transcript or the
@@ -166,7 +175,8 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                     WHERE d.meeting_id = m.id AND d.status = 'success'
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                     ORDER BY d.delivered_at DESC, d.updated_at DESC
-                    LIMIT 1) AS last_sent_to
+                    LIMIT 1) AS last_sent_to,
+                m.transcription_language
          FROM meetings m
          LEFT JOIN summary_processes sp ON sp.meeting_id = m.id
          WHERE (?1 IS NULL OR m.id = ?1)",
@@ -195,7 +205,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                     started_at: start.to_rfc3339(),
                     ended_at: end.map(|e| e.to_rfc3339()),
                     duration,
-                    languages: vec![],
+                    languages: spoken_languages(row.transcription_language.as_deref()),
                     tag: row.tag,
                     status,
                     source: row.source,
@@ -231,6 +241,7 @@ mod tests {
             sent: false,
             processed_on: None,
             last_sent_to: None,
+            transcription_language: None,
         }
     }
 
@@ -332,6 +343,25 @@ mod tests {
             .execute(pool)
             .await
             .unwrap();
+    }
+
+    #[test]
+    fn spoken_languages_reads_the_stored_codes() {
+        assert_eq!(spoken_languages(None), Vec::<String>::new());
+        assert_eq!(spoken_languages(Some("")), Vec::<String>::new());
+        assert_eq!(spoken_languages(Some("da")), vec!["da"]);
+        assert_eq!(spoken_languages(Some("da, EN")), vec!["da", "en"]);
+    }
+
+    #[tokio::test]
+    async fn the_row_carries_the_language_the_engine_read_the_meeting_in() {
+        let pool = crate::test_support::test_pool().await;
+        meeting(&pool, "a", "recording").await;
+        meeting(&pool, "b", "recording").await;
+        sqlx::query("UPDATE meetings SET transcription_language = 'da' WHERE id = 'a'").execute(&pool).await.unwrap();
+        let t = load_timeline(&pool).await.unwrap();
+        assert_eq!(t.iter().find(|s| s.id == "a").unwrap().languages, vec!["da"]);
+        assert!(t.iter().find(|s| s.id == "b").unwrap().languages.is_empty());
     }
 
     #[tokio::test]

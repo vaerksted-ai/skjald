@@ -156,6 +156,7 @@ export const sessionService = {
       summaryLanguage = await resolveSummaryLanguage(
         meetingId,
         session.lines.map((l) => l.text),
+        session.languages,
       );
     } catch (err) {
       console.warn('Summary language unavailable; the model follows the transcript:', err);
