@@ -16,6 +16,38 @@ use tauri::{AppHandle, Manager, Runtime};
 
 static RECORDING_LANGUAGE: Mutex<Option<String>> = Mutex::new(None);
 
+/// Languages the engine read this recording in, in the order first heard (at most `MAX_HEARD`), for
+/// `meetings.transcription_language`. Cleared when a recording starts.
+static HEARD_LANGUAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const MAX_HEARD: usize = 3;
+
+/// Notes the language a chunk was read in (a code such as "da"). Repeats and blanks are ignored.
+pub fn note_heard_language(code: &str) {
+    let code = code.trim().to_lowercase();
+    if code.is_empty() {
+        return;
+    }
+    if let Ok(mut heard) = HEARD_LANGUAGES.lock() {
+        if !heard.contains(&code) && heard.len() < MAX_HEARD {
+            heard.push(code);
+        }
+    }
+}
+
+/// What to store as the meeting's `transcription_language`: the codes heard, comma separated
+/// ("da,en"), else the language the person chose for the meeting when it was a real one.
+pub fn transcription_language_for_save() -> Option<String> {
+    let heard = HEARD_LANGUAGES.lock().ok().map(|h| h.clone()).unwrap_or_default();
+    language_record(&heard, recording_language().as_deref())
+}
+
+fn language_record(heard: &[String], chosen: Option<&str>) -> Option<String> {
+    if !heard.is_empty() {
+        return Some(heard.join(","));
+    }
+    chosen.filter(|c| !matches!(*c, "" | "auto" | "auto-translate")).map(str::to_string)
+}
+
 /// Language codes the in-meeting menu offers. Anything else is refused.
 const ALLOWED: &[&str] = &["auto", "da", "en", "de"];
 
@@ -30,6 +62,9 @@ pub fn recording_language() -> Option<String> {
 pub fn reset_recording_language() {
     if let Ok(mut l) = RECORDING_LANGUAGE.lock() {
         *l = None;
+    }
+    if let Ok(mut h) = HEARD_LANGUAGES.lock() {
+        h.clear();
     }
 }
 
@@ -95,4 +130,23 @@ fn recordings_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
 #[tauri::command]
 pub async fn recording_storage_status<R: Runtime>(app: AppHandle<R>) -> Result<StorageStatus, String> {
     Ok(StorageStatus { free_bytes: free_bytes_at(&recordings_dir(&app)) })
+}
+
+
+#[cfg(test)]
+mod heard_language_tests {
+    use super::*;
+
+    #[test]
+    fn the_codes_heard_win_over_the_chosen_language() {
+        assert_eq!(language_record(&["da".into(), "en".into()], Some("de")).as_deref(), Some("da,en"));
+    }
+
+    #[test]
+    fn with_nothing_heard_only_a_real_choice_is_stored() {
+        assert_eq!(language_record(&[], Some("da")).as_deref(), Some("da"));
+        assert_eq!(language_record(&[], Some("auto")), None);
+        assert_eq!(language_record(&[], Some("auto-translate")), None);
+        assert_eq!(language_record(&[], None), None);
+    }
 }
