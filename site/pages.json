@@ -21,7 +21,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-14"
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/da/",
@@ -36,7 +36,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-14"
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/sv/",
@@ -46,12 +46,12 @@
       "title": "Skjald: mötesanteckningar skrivna på din enhet",
       "description": "Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.",
       "target_term": "mötesanteckningar",
-      "status": "draft",
-      "native_review": "",
+      "status": "review",
+      "native_review": "agent read",
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": ""
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/guides/",
@@ -219,7 +219,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-12"
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/support",
@@ -234,7 +234,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-13"
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/changelog",
@@ -249,7 +249,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-12"
+      "lastmod": "2026-10-17"
     },
     {
       "path": "/thanks",
