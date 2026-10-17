@@ -260,6 +260,14 @@ fn calculate_gpu_layers(
 
 /// Get default GPU layer count with smart detection
 fn get_default_gpu_layers(model_path: &PathBuf, context_size: u32) -> u32 {
+    // An Intel Mac's GPU (AMD Radeon / Intel UHD) cannot run llama.cpp's Metal kernels correctly: a
+    // built-in write-up came back as "@@@@@@@@@@" or failed with `llama_decode() failed`, at any context
+    // size. The Metal path also guessed the GPU could use 60% of system RAM, which only holds on Apple
+    // silicon. Intel Macs run on the CPU.
+    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        eprintln!("Intel Mac: Metal is not used for the outcome model, running on the CPU");
+        return 0;
+    }
     let vram = detect_vram_gb();
     // TODO: Use actual model metadata instead of heuristics
     // Heuristic: Estimate total layers based on file size
