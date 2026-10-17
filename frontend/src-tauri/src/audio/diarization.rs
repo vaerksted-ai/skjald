@@ -12,8 +12,8 @@ use super::voiceprint;
 // The pure rules (matching a voice, merging over-segmented clusters, assigning lines, naming new
 // voices) moved to skjald-core, where the native app shares them.
 pub use skjald_core::engines::diarization::{
-    assign_speakers_to_transcripts, find_best_voice_match, label_and_persist_clusters, merge_similar_clusters,
-    INTRA_MEETING_MERGE_THRESHOLD,
+    absorb_sliver_clusters, assign_speakers_to_transcripts, find_best_voice_match, label_and_persist_clusters,
+    merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
 };
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
@@ -499,6 +499,9 @@ async fn run_offline_clustering(
             }
 
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
+            // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
+            // nearest real speaker, as the native app does.
+            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
 
             Ok((segments, cluster_embeddings))
         },
