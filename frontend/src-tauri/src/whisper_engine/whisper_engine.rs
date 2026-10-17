@@ -30,6 +30,8 @@ pub struct ScoredTranscript {
     /// From the model's own token probabilities; `None` when it wrote no word.
     pub confidence: Option<LineConfidence>,
     pub is_partial: bool,
+    /// The language whisper read the chunk in (a code such as "da"); `None` when it wrote no word.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,7 +449,7 @@ impl WhisperEngine {
     ) -> Result<ScoredTranscript> {
         let aborted = || abort.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed));
         if aborted() {
-            return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true });
+            return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true, language: None });
         }
 
         let ctx_lock = self.current_context.read().await;
@@ -533,7 +535,7 @@ impl WhisperEngine {
             let mut state = ctx.create_state()?;
             if let Err(e) = state.full(params, &audio_data) {
                 if aborted() {
-                    return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true });
+                    return Ok(ScoredTranscript { text: String::new(), confidence: None, is_partial: true, language: None });
                 }
                 return Err(e.into());
             }
@@ -594,7 +596,13 @@ impl WhisperEngine {
             summarize(&scored_tokens, &cleaned_result)
         };
 
-        Ok(ScoredTranscript { text: cleaned_result, confidence, is_partial })
+        let language = if cleaned_result.is_empty() {
+            None
+        } else {
+            state.full_lang_id_from_state().ok().and_then(|id| whisper_rs::get_lang_str(id).map(str::to_string))
+        };
+
+        Ok(ScoredTranscript { text: cleaned_result, confidence, is_partial, language })
     }
 
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>, language: Option<String>, initial_prompt: Option<String>) -> Result<String> {

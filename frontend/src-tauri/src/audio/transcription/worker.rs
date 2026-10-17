@@ -874,6 +874,10 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                         scored.is_partial
                     );
 
+                    if let Some(code) = scored.language.as_deref() {
+                        crate::recording_health::note_heard_language(code);
+                    }
+
                     Ok((cleaned_text, scored.confidence, scored.is_partial))
                 }
                 Err(e) => {
@@ -959,6 +963,11 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
                     let cleaned_text = result.text.trim().to_string();
                     if cleaned_text.is_empty() {
                         return Ok((String::new(), result.line_confidence, result.is_partial));
+                    }
+
+                    // hviske reads Danish only, whatever the language setting says.
+                    if provider.provider_name() == "hviske" {
+                        crate::recording_health::note_heard_language("da");
                     }
 
                     let confidence_str = match result.confidence {
