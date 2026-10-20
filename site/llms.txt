@@ -14,7 +14,10 @@
 - [Skjald: mødereferat skrevet på din enhed](https://skjald.app/da/): Skjald optager, transskriberer og skriver mødereferatet op på din enhed. Ingen bot og ingen konto. Eksterne tjenester kun, hvis du vælger dem.
 
 ## Svenska
+- [Mötesprotokoll mall](https://skjald.app/sv/motesprotokoll-mall/): Kopiera en färdig mall för mötesprotokoll och följ fem steg till ett protokoll som folk läser. Skjald transkriberar på din enhet som standard.
+- [Mötesanteckningar](https://skjald.app/sv/motesanteckningar/): Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.
 - [Skjald: mötesanteckningar skrivna på din enhet](https://skjald.app/sv/): Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.
+- [Guider](https://skjald.app/sv/guider/): Korta guider från Skjald med mallar du kan kopiera.
 
 ## Shared
 - [Skjald Privacy Policy](https://skjald.app/privacy): The Skjald privacy policy.

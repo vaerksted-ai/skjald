@@ -1,0 +1,84 @@
+{
+  "titleTag": "Mötesanteckningar: mall och fem steg | Skjald",
+  "description": "Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.",
+  "breadcrumb": [
+    "Skjald",
+    "Guider",
+    "Mötesanteckningar"
+  ],
+  "eyebrow": "Mall",
+  "h1": "Mötesanteckningar",
+  "lede": "Kopiera mallen för mötesanteckningar, fyll i den under mötet och skicka anteckningarna samma dag. Här finns också fem steg till anteckningar som folk faktiskt använder.",
+  "card": {
+    "title": "Mall för mötesanteckningar",
+    "button": "Kopiera mallen",
+    "buttonDone": "Kopierad",
+    "statusOk": "Mallen ligger i ditt urklipp.",
+    "statusError": "Det gick inte att kopiera. Markera texten och tryck Cmd+C eller Ctrl+C.",
+    "rows": [
+      [
+        "Syfte",
+        "[Varför mötet hålls, en mening]"
+      ],
+      [
+        "Anteckningar",
+        "[Det viktigaste som sades, i punktform]"
+      ],
+      [
+        "Beslut",
+        "[Vad som beslutades]"
+      ],
+      [
+        "Uppgifter",
+        "[Vem gör vad, senast när]"
+      ]
+    ]
+  },
+  "howto": {
+    "h2": "Så skriver du bra mötesanteckningar",
+    "steps": [
+      [
+        "Skriv syftet först.",
+        "En mening om varför mötet hålls. Då vet alla vad anteckningarna ska svara på."
+      ],
+      [
+        "Anteckna det som påverkar något, inte allt.",
+        "Punkter räcker. Skriv ner det som ändrar något, inte varje ord."
+      ],
+      [
+        "Skilj beslut från diskussion.",
+        "Markera tydligt vad som är beslutat. Det är det första folk letar efter efteråt."
+      ],
+      [
+        "Ge varje uppgift en ansvarig och ett datum.",
+        "Ett namn och en deadline per uppgift, annars händer ingenting."
+      ],
+      [
+        "Skicka dem samma dag och spara dem på ett ställe.",
+        "Skicka medan mötet är färskt och lägg dem där alla hittar dem, till exempel i mötesinbjudan eller en delad mapp."
+      ]
+    ]
+  },
+  "answer": {
+    "eyebrow": "Från ljud till text",
+    "h2": "Skjald transkriberar svenska möten på din egen enhet.",
+    "body": "Skjald transkriberar på din enhet som standard. Ditt ljud och din text lämnar den bara om du slår på Skjald Cloud eller väljer en extern AI-leverantör. Cloud raderar resultat inom 24 timmar.",
+    "bullets": [
+      "Spelar in mikrofon och systemljud på Mac",
+      "Fångar ljudet från samtal på din Mac",
+      "AI-mötesanteckningar: Skjald transkriberar mötet åt dig"
+    ],
+    "cta": "Få åtkomst",
+    "macLink": "Hämta för Mac (förhandsversion, endast Intel)",
+    "macNote": "macOS 14.2 eller senare. Endast Intel-Mac. Förhandsversion: Skjald är inte redo för produktion än.",
+    "planned": [
+      "Windows och Linux är planerade. ",
+      "Skriv till oss",
+      " om du vill ha dem."
+    ],
+    "plannedSubject": "Windows och Linux"
+  },
+  "more": {
+    "h2": "Fler guider"
+  }
+}
