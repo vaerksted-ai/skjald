@@ -207,8 +207,14 @@ pub fn sync_configure(device_name: String, platform: String, app_version: String
     });
 }
 
-fn history(choice: &str) -> Result<HistoryChoice, SyncFfiError> {
-    HistoryChoice::parse(choice).ok_or_else(|| SyncFfiError::Sync { code: "bad_request".into(), message: "history is new, 30d or all".into() })
+/// The wider choices (`30d`, `all`) are unreachable unless the host switched the history options on
+/// (`sync_set_history_options`, off by default): a meeting recorded before sync was turned on never leaves.
+async fn history(engine: &Engine, choice: &str) -> Result<HistoryChoice, SyncFfiError> {
+    let parsed = HistoryChoice::parse(choice).ok_or_else(|| SyncFfiError::Sync { code: "bad_request".into(), message: "history is new, 30d or all".into() })?;
+    if parsed != HistoryChoice::NewOnly && !engine.history_options().await {
+        return Err(SyncFfiError::from(skjald_core::sync::error::SyncError::HistoryDisabled));
+    }
+    Ok(parsed)
 }
 
 impl SkjaldCore {
@@ -300,7 +306,7 @@ impl SkjaldCore {
     pub async fn sync_enable(&self, history_choice: String, wifi_only_backfill: bool, recovery_code: Option<String>) -> Result<SyncEnableResult, SyncFfiError> {
         let engine = self.sync_engine()?;
         let outcome = engine
-            .enable(EnableOptions { history: history(&history_choice)?, wifi_only_backfill, recovery_code })
+            .enable(EnableOptions { history: history(&engine, &history_choice).await?, wifi_only_backfill, recovery_code })
             .await?;
         Ok(match outcome {
             EnableOutcome::Enabled { new_recovery_code } => SyncEnableResult { enabled: true, needs_recovery_code: false, new_recovery_code },
@@ -403,13 +409,21 @@ impl SkjaldCore {
 
     /// How many meetings, and how many hours, a history choice (`new`, `30d`, `all`) would upload.
     pub async fn sync_history_preview(&self, history_choice: String) -> Result<SyncHistoryPreview, SyncFfiError> {
-        let (meetings, hours) = self.sync_engine()?.history_preview(history(&history_choice)?).await?;
+        let engine = self.sync_engine()?;
+        let (meetings, hours) = engine.history_preview(history(&engine, &history_choice).await?).await?;
         Ok(SyncHistoryPreview { meetings: meetings.max(0) as u64, hours })
     }
 
     /// Widens the history window (never narrows it). The next run uploads what it now covers.
     pub async fn sync_extend_history(&self, history_choice: String) -> Result<(), SyncFfiError> {
-        Ok(self.sync_engine()?.extend_history(history(&history_choice)?).await?)
+        let engine = self.sync_engine()?;
+        Ok(engine.extend_history(history(&engine, &history_choice).await?).await?)
+    }
+
+    /// Allows (or forbids again) the wider history choices. Off by default and off in every shipped build;
+    /// the host calls it at launch with its `syncHistory` flag.
+    pub async fn sync_set_history_options(&self, enabled: bool) -> Result<(), SyncFfiError> {
+        Ok(self.sync_engine()?.set_history_options(enabled).await?)
     }
 
     /// The texts a note had before a concurrent edit on another device replaced it.

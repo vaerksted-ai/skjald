@@ -63,6 +63,7 @@ async fn note(pool: &SqlitePool, t: &str) {
 }
 
 async fn on(d: &Dev, code: Option<&str>) -> Option<String> {
+    d.engine.set_history_options(true).await.unwrap(); // the old behaviour; the strict default has its own tests
     let opts = EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: false, recovery_code: code.map(str::to_string) };
     match d.engine.enable(opts).await.unwrap() {
         EnableOutcome::Enabled { new_recovery_code } => new_recovery_code,
@@ -513,4 +514,65 @@ async fn running_the_same_pull_twice_changes_nothing() {
     run(&b).await;
     run(&a).await;
     assert_eq!(snap(b.pool.clone()).await, before);
+}
+
+// ---- Meetings recorded before sync was turned on never leave the device (counsel) ----------------------
+
+async fn on_strict(d: &Dev, code: Option<&str>, history: HistoryChoice) -> Option<String> {
+    let opts = EnableOptions { history, wifi_only_backfill: false, recovery_code: code.map(str::to_string) };
+    match d.engine.enable(opts).await.unwrap() {
+        EnableOutcome::Enabled { new_recovery_code } => new_recovery_code,
+        EnableOutcome::NeedsRecoveryCode => panic!("needs a recovery code"),
+    }
+}
+
+#[tokio::test]
+async fn a_meeting_from_before_enabling_never_leaves_the_device_even_when_wider_history_is_asked_for() {
+    let svc = MemoryService::new();
+    let a = dev(&svc, "a").await;
+    let b = dev(&svc, "b").await;
+    seed(&a.pool, "meeting-old", "Before sync").await;
+    // `Everything` is asked for and the history options are off (the default): it is NewOnly.
+    let code = on_strict(&a, None, HistoryChoice::Everything).await.unwrap();
+    assert_eq!(a.engine.status().await.unwrap().history.as_deref(), Some("new"));
+    run(&a).await;
+    assert_eq!(svc.object_count(), 0, "nothing of the old meeting was sent: {}", svc.object_count());
+    // Nor does a later edit of it, by any write path, or the weekly full look.
+    x(&a.pool, "UPDATE meetings SET title = 'Edited later' WHERE id = 'meeting-old'").await;
+    crate::database::repositories::meeting::MeetingsRepository::update_meeting_title(&a.pool, "meeting-old", "Renamed").await.unwrap();
+    {
+        let mut c = a.pool.acquire().await.unwrap();
+        super::dirty::mark_all(&mut c).await.unwrap();
+    }
+    run(&a).await;
+    run(&a).await;
+    assert_eq!(svc.object_count(), 0);
+
+    // A meeting recorded afterwards syncs; the old one still stays.
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    seed(&a.pool, "meeting-new", "After sync").await;
+    run(&a).await;
+    assert!(svc.has("meeting-new").is_some());
+    assert!(svc.has("meeting-old").is_none() && svc.has("meeting-old/outcome").is_none());
+    on_strict(&b, Some(&code), HistoryChoice::NewOnly).await;
+    run(&b).await;
+    assert_eq!(count(&b.pool, "SELECT COUNT(*) FROM meetings").await, 1);
+    assert_eq!(count(&b.pool, "SELECT COUNT(*) FROM meetings WHERE id = 'meeting-old'").await, 0);
+}
+
+#[tokio::test]
+async fn the_wider_history_choices_are_refused_until_their_flag_is_on() {
+    let svc = MemoryService::new();
+    let a = dev(&svc, "a").await;
+    assert_eq!(a.engine.history_preview(HistoryChoice::Last30Days).await, Err(SyncError::HistoryDisabled));
+    assert!(a.engine.history_preview(HistoryChoice::NewOnly).await.is_ok());
+    on_strict(&a, None, HistoryChoice::NewOnly).await;
+    assert_eq!(a.engine.extend_history(HistoryChoice::Everything).await, Err(SyncError::HistoryDisabled));
+    assert_eq!(SyncError::HistoryDisabled.code(), "history_disabled");
+    // With the flag on the old behaviour is back: the older meeting is uploaded.
+    a.engine.set_history_options(true).await.unwrap();
+    seed(&a.pool, "meeting-old", "Before sync").await;
+    a.engine.extend_history(HistoryChoice::Everything).await.unwrap();
+    run(&a).await;
+    assert!(svc.has("meeting-old").is_some());
 }

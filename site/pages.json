@@ -3,7 +3,7 @@
   "llms": {
     "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.",
     "key_facts": [
-      "On Mac, Skjald records mic and system audio and captures Zoom, Teams and Meet calls.",
+      "On Mac, Skjald records mic and system audio from the call app you use.",
       "Business is coming soon."
     ]
   },

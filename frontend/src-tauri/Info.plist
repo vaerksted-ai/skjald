@@ -66,6 +66,13 @@
     -->
     <key>CFBundleDisplayName</key>
     <string>Skjald</string>
+    <!--
+      The Mac menu bar's app menu is titled from CFBundleName, which Tauri fills from productName
+      ("skjald", kept lowercase so the .app, the binary and the build paths do not change). Setting it
+      here, merged over the generated one, capitalises only what the person sees.
+    -->
+    <key>CFBundleName</key>
+    <string>Skjald</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <!--

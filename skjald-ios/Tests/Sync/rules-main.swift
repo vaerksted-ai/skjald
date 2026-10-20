@@ -91,7 +91,7 @@ check(SyncHistory.detail(meetings: 9, hours: 3, choice: .new) == "Meetings you r
 
 // MARK: Setup flow
 var setup = SyncSetup()
-check(setup.step == .explain && setup.history == .last30 && setup.wifiOnly, "defaults: last 30 days, Wi-Fi only for history")
+check(setup.step == .explain && setup.history == .new && setup.wifiOnly, "defaults: only meetings recorded from now on")
 setup.goToHistory(); check(setup.step == .history, "explain to history")
 setup.back(); check(setup.step == .explain, "back")
 setup.goToHistory(); setup.enableStarted(); check(setup.step == .working && !setup.canDismissByGesture, "working cannot be pulled away")

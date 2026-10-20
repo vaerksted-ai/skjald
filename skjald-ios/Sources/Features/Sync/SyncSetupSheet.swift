@@ -134,7 +134,13 @@ struct SyncSetupSheet: View {
 
     private var history: some View {
         VStack(alignment: .leading, spacing: 14) {
-            heading("Sync past meetings?")
+            heading(SettingsFlags.syncHistory ? "Sync past meetings?" : "Which meetings sync")
+            if !SettingsFlags.syncHistory {
+                paragraph("Only meetings you record from now on are synced. What is already on this \(SettingsCopy.deviceWord) stays here.")
+                failureLine
+                primary("Turn on sync") { Task { await enable(code: nil) } }
+                secondary("Back") { flow.back() }
+            } else {
             paragraph("New meetings always sync. Choose how much of what is already on this \(SettingsCopy.deviceWord) goes with them. You can add more later, never by surprise.")
             RadioListRows(
                 label: "Past meetings to sync",
@@ -149,6 +155,7 @@ struct SyncSetupSheet: View {
             failureLine
             primary("Turn on sync") { Task { await enable(code: nil) } }
             secondary("Back") { flow.back() }
+            }
         }
     }
 

@@ -144,8 +144,10 @@ bytes):
 ## 5. What the server (and an attacker holding only server data) can and cannot see
 
 Cannot: the content of any record (titles, tags, outcomes, ticks, notes, transcript text), the data key, the
-recovery code. The server is never given the key; the wrapped key blob, if it is ever stored there, is
-ciphertext under a key derived from a 128-bit code.
+recovery code. The server is never given the key. **It does hold one blob derived from it**: the data key wrapped
+under the recovery code (section 4), kept on the service as the account's keyring. That blob is ciphertext under
+a key derived from a 128-bit code; see "The server copy of the wrapped key" below, which is **pending counsel
+(legal brief item 32)**.
 
 Can see (and counsel should read this list as the privacy statement's truth):
 
@@ -169,10 +171,39 @@ Limits of the guarantee:
   all data encrypted under that key. Rotation (on demand) re-encrypts for the future but cannot recall
   ciphertext a server has already stored under the old key, and anyone who kept the old ciphertext and the old
   key can still read it.
-* The recovery code is 128 bits; its strength is the strength of the wrapped key if the wrapped blob is
-  stored on the server (design OPEN K1). **K1 decision here: do not store it on the server in v1** (the
-  module only creates and opens the blob; the person keeps it as a saved file or does not keep it). Counsel
-  should confirm the alternative before it is revisited.
+* **The server copy of the wrapped key (OPEN K1, decided by the owner: KEEP; pending counsel, brief item 32).**
+  An earlier version of this document said "do not store it on the server in v1". That is not what the code
+  does and the owner has decided to keep what the code does. Exactly:
+  * *Where.* The engine sends the 102-byte blob of section 4 to the service with `PUT /v1/sync/keyring`
+    (`{keyringVersion, wrappedKeyBlobs: [{keyId, wrapped: base64}]}`) when the first device turns sync on
+    (`Engine::enable`) and again whenever the person makes a new recovery code (`create_recovery_code`, which
+    replaces the keyring and so ends the old code). The service keeps it in the account's sync state
+    (`sync_state.keyring`). A new device reads it with `GET /v1/sync/keyring` and opens it with the typed
+    recovery code. Devices on one Apple ID get the key from iCloud Keychain and never need it.
+  * *What the server can do with it.* Store, return it to any device of the account, hand it to anyone who
+    obtains the account's access (or compels the operator), and try to guess codes against it offline. It cannot
+    read data from it without the code, and cannot alter it undetected (the AEAD binds the blob to the account,
+    its parameters, salt and key id).
+  * *How strong it is.* Exactly the strength of the code: 128 random bits (about 3.4e38 possibilities) through
+    Argon2id (m = 32 MiB, t = 3, p = 1, stored in the blob). Brute force over 2^128 is not feasible with any
+    KDF cost; the KDF is defence in depth against a code that turns out to have less entropy than intended
+    (a mistyped or low-quality random source). A person who writes the code somewhere an attacker can also read
+    it has given away the key together with this blob.
+  * *Who it serves.* A person who lost every device and the Keychain but kept the code. Without the server
+    copy they would lose everything even with the code written down; with it, the code alone is enough.
+  * *Deletion.* "Delete my synced copy" and account deletion erase the keyring with the rest of the account's
+    sync state; a new code replaces it.
+  * *Pending counsel.* Counsel is asked (SYNC_LEGAL_BRIEF items 30 and 32) whether storing a
+    recovery-code-wrapped key keeps the position that the service cannot read the data. Until they answer, the
+    privacy wording must say the service stores an encrypted copy of the key that only the recovery code opens.
+  * *Removal path, if the server copy is dropped.* Behaviour changes in four places: `Engine::enable` and
+    `create_recovery_code` stop calling `put_keyring` and instead return the blob for the host to offer as a
+    saved file (the module already produces it and can open it); a new device without Keychain asks for the
+    code **and** the file instead of the code alone (`restore_key` reads the blob from the file, not
+    `get_keyring`); `Engine::restore_with_code` and the "needs recovery code" decision (`get_keyring` returning
+    something) have to learn "account has data but no keyring"; and the service drops `PUT/GET /v1/sync/keyring`
+    (`wrappedKeyBlobs`). Nothing in the record format or the wrap format changes. The cost is the case above: a
+    person who loses every device and the Keychain and has the code but not the file loses their synced data.
 * Key loss: all devices, the Keychain and the code gone means the data is unrecoverable. By design.
 * Zeroization is best effort: key and plaintext buffers owned by this module are cleared on drop;
   copies the operating system, the allocator, swap or a dependency make internally may not be.

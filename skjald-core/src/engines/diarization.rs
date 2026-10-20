@@ -292,11 +292,17 @@ pub fn merge_similar_clusters(
 const SLIVER_MAX_SECONDS: f32 = 3.0;
 const SLIVER_MAX_SHARE: f32 = 0.10;
 
+/// Most speakers one recording keeps. The rest, ranked by speech time, are folded into the
+/// nearest of these as well. A long recording of unclear audio came back with 135 speakers (the
+/// biggest four held most of the speech, the rest were a tail of a few lines each), and the
+/// sliver rule alone cannot catch clusters that are short only next to two hours.
+pub const MAX_SPEAKERS: usize = 10;
+
 /// Folds sliver clusters (see `SLIVER_MAX_SECONDS`) into a real speaker: the
 /// most similar one by embedding when the sliver has one, else the one whose
 /// speech is nearest in time. Does nothing if no cluster is substantial, so a
 /// recording of only short utterances keeps its speakers.
-fn absorb_sliver_clusters(
+pub fn absorb_sliver_clusters(
     segments: Vec<(f32, f32, i32)>,
     cluster_embeddings: HashMap<i32, Vec<f32>>,
 ) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
@@ -311,10 +317,15 @@ fn absorb_sliver_clusters(
     if total <= 0.0 {
         return (segments, cluster_embeddings);
     }
+    // Clusters past the cap, least speech first out. Ties go to the lower id so the result is stable.
+    let mut ranked: Vec<(i32, f32)> = durations.iter().map(|(c, d)| (*c, *d)).collect();
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    let over_cap: HashSet<i32> = ranked.iter().skip(MAX_SPEAKERS).map(|(c, _)| *c).collect();
     let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS && d / total < SLIVER_MAX_SHARE;
+    let folds = |c: i32, d: f32| is_sliver(d) || over_cap.contains(&c);
     let majors: Vec<i32> = durations
         .iter()
-        .filter(|(_, d)| !is_sliver(**d))
+        .filter(|(c, d)| !folds(**c, **d))
         .map(|(c, _)| *c)
         .collect();
     if majors.is_empty() {
@@ -323,7 +334,7 @@ fn absorb_sliver_clusters(
 
     let mut remap: HashMap<i32, i32> = HashMap::new();
     for (&cluster, &d) in &durations {
-        if !is_sliver(d) {
+        if !folds(cluster, d) {
             continue;
         }
         let by_embedding = cluster_embeddings.get(&cluster).and_then(|e| {
@@ -898,6 +909,30 @@ mod tests {
         let (segs, emb) = absorb_sliver_clusters(segments, HashMap::new());
         assert!(segs.iter().all(|(_, _, s)| *s == 0));
         assert!(emb.is_empty());
+    }
+
+    #[test]
+    fn test_absorb_caps_the_speakers_and_folds_the_tail_into_the_nearest_big_one() {
+        // 12 clusters of about 100 s each, back to back: none is a sliver, so only the cap can fold the last two.
+        let mut segments: Vec<(f32, f32, i32)> = Vec::new();
+        for c in 0..12 {
+            let start = c as f32 * 100.0;
+            // Cluster c gets 100 s - c, so the order by speech time is 0, 1, 2 ...
+            segments.push((start, start + 100.0 - c as f32, c));
+        }
+        let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
+        let kept: HashSet<i32> = segs.iter().map(|s| s.2).collect();
+        assert_eq!(kept.len(), MAX_SPEAKERS, "no more than the cap survive");
+        assert!(kept.iter().all(|c| *c < MAX_SPEAKERS as i32), "the ones with most speech survive");
+        // Cluster 10 starts at 1000 s: the nearest kept cluster by start is 9 (starts at 900 s).
+        assert!(segs.iter().any(|s| (s.0 - 1000.0).abs() < 0.1 && s.2 == 9));
+    }
+
+    #[test]
+    fn test_absorb_leaves_a_normal_meeting_alone() {
+        let segments = vec![(0.0f32, 600.0f32, 0i32), (600.0, 900.0, 1), (900.0, 1000.0, 2), (1000.0, 1040.0, 3)];
+        let (segs, _) = absorb_sliver_clusters(segments.clone(), HashMap::new());
+        assert_eq!(segs, segments, "four real speakers, none a sliver, under the cap");
     }
 
     #[test]

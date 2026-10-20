@@ -89,10 +89,13 @@ const row = (id) => rows.find((r) => r.session.id === id);
 assert.equal(row('b').unfinished, true);
 assert.equal(row('a').unfinished, false);
 assert.equal(row('a').when, '13:30');
-assert.equal(row('c').when, 'Mon');
-assert.equal(row('d').when, 'Fri');
+assert.equal(row('c').when, 'Mon 08:45');
+assert.equal(row('d').when, 'Fri 11:00');
 assert.equal(row('e').when, '17 Jul');
 assert.equal(rowWhen(new Date('2025-12-30T10:00:00Z'), now), '30 Dec 2025');
+// Past and upcoming share one format: weekday + time within a week, the day beyond it.
+assert.equal(rowWhen(new Date('2026-07-31T09:00:00Z'), now), 'Fri 09:00');
+assert.equal(rowWhen(new Date('2026-08-06T09:00:00Z'), now), '6 Aug 09:00');
 
 assert.equal(sessionMeta(sessions[0]), '13:30 · 48 min · DA, EN · Roadmap · Sent');
 

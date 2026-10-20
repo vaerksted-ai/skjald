@@ -705,8 +705,9 @@ fn delete_sites_are_pinned() {
         ("src/calendar/store.rs", 1),
         // Retention sweep: deliberately NOT journaled (decision 5; becomes an eviction later).
         ("src/settings/retention.rs", 2),
-        // Re-transcribe: owned by another change (generation bump, design 3.1); not journaled here.
-        ("src/whisper/rest.rs", 1),
+        // Re-transcribe (`replace_transcript`): the delete is followed, in the same transaction, by
+        // `sync::generation::after_replace` (tombstones, new generation, new chunks and corrections).
+        ("src/whisper/carry_over.rs", 1),
         // A take that starts waiting for Skjald Cloud drops the "being written" placeholder its upload attempt
         // made (a PENDING row with no result); no outcome, no person's data, so it needs no journal call.
         ("src/cloud/waiting.rs", 1),
@@ -715,6 +716,76 @@ fn delete_sites_are_pinned() {
     .map(|(k, v)| (k.to_string(), *v))
     .collect();
     assert_eq!(found, expected, "a DELETE FROM a synced table appeared, moved or went away");
+}
+
+// ---- Transcribing again (sync::generation) -----------------------------------------------------------
+
+fn new_rows() -> Vec<crate::whisper::carry_over::Row> {
+    ["Maja Bergman said ship it", "Lock the scope", "One more line"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| crate::whisper::carry_over::Row {
+            id: format!("new-{i}"),
+            text: t.to_string(),
+            timestamp: "00:00".into(),
+            start: i as f64 * 3.0,
+            end: i as f64 * 3.0 + 2.0,
+            confidence: None,
+            uncertain_word: None,
+            uncertain_start: None,
+            uncertain_end: None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn off_transcribing_again_touches_exactly_what_it_always_touched() {
+    let pool = test_pool().await;
+    seed(&pool).await;
+    let before = snapshot(&pool).await;
+    crate::whisper::carry_over::replace_transcript(&pool, "m1", 30.0, &new_rows()).await.unwrap();
+    let after = snapshot(&pool).await;
+    // The tables the carry-over and the replacement write, and nothing else; in particular no sync table.
+    let touched = changed(&before, &after);
+    assert!(touched.is_subset(&set(&["transcripts", "transcript_edits", "transcript_edits_detached", "quotes", "meetings"])), "{touched:?}");
+    assert!(touched.iter().all(|t| !t.starts_with("sync_")), "{touched:?}");
+    assert_dormant(&before, &after);
+    for t in ["sync_lines_gen", "sync_retired_lines", "sync_dirty"] {
+        assert!(after[t].is_empty(), "{t}");
+    }
+    assert_eq!(after["transcripts"].len(), 3 + 1, "three new lines and the other session's one");
+    let triggers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'sync%'").fetch_one(&pool).await.unwrap();
+    assert_eq!(triggers, 0, "no trigger exists while sync is off");
+}
+
+#[tokio::test]
+async fn on_transcribing_again_for_a_meeting_the_service_does_not_know_only_starts_a_generation() {
+    let pool = test_pool().await;
+    seed(&pool).await;
+    enable_for_test(&pool).await;
+    crate::whisper::carry_over::replace_transcript(&pool, "m1", 30.0, &new_rows()).await.unwrap();
+    assert!(journal(&pool).await.is_empty(), "nothing was ever sent for it: nothing to tombstone or send now");
+    let gen: Vec<String> = sqlx::query_scalar("SELECT meeting_id FROM sync_lines_gen").fetch_all(&pool).await.unwrap();
+    assert_eq!(gen, vec!["m1".to_string()]);
+    let retired: Vec<String> = sqlx::query_scalar("SELECT line_id FROM sync_retired_lines ORDER BY line_id").fetch_all(&pool).await.unwrap();
+    assert_eq!(retired, vec!["l1".to_string(), "l2".to_string()]);
+}
+
+#[tokio::test]
+async fn on_transcribing_again_tombstones_what_the_service_holds_and_queues_the_new_transcript() {
+    let pool = test_pool().await;
+    seed(&pool).await;
+    enable_for_test(&pool).await;
+    for (kind, id) in [("meeting", "m1"), ("lines", "m1/lines/0"), ("edits", "m1/edits/l2")] {
+        x(&pool, &format!("INSERT INTO sync_remote (kind, object_id, hlc, deleted, seq) VALUES ('{kind}', '{id}', '0001760000000-00000-aaaaaaaa', 0, 1)")).await;
+    }
+    crate::whisper::carry_over::replace_transcript(&pool, "m1", 30.0, &new_rows()).await.unwrap();
+    let j = journal(&pool).await;
+    assert_eq!(j.len(), 4, "{j:?}");
+    assert!(j.contains(&("lines".into(), "m1/lines/0".into(), "delete".into())));
+    assert!(j.contains(&("edits".into(), "m1/edits/l2".into(), "delete".into())));
+    assert!(j.contains(&("meeting".into(), "m1".into(), "upsert".into())));
+    assert!(j.iter().any(|(k, id, op)| k == "lines" && id.starts_with("m1/lines/g") && id.ends_with("/0") && op == "upsert"), "{j:?}");
 }
 
 // ---- The migration, on a database that already holds data ------------------------------------
@@ -729,7 +800,7 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
 
     const THIS: i64 = 20261012010000;
     let previous: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version < THIS).cloned().collect();
-    assert!(previous.len() + 2 == crate::MIGRATOR.iter().count(), "the foundation and the engine migration are the newest two");
+    assert!(previous.len() + 3 == crate::MIGRATOR.iter().count(), "the foundation, the engine and the scale migration are the newest three");
     let before_schema = Migrator { migrations: Cow::Owned(previous), ignore_missing: false, locking: true, no_tx: false };
 
     let dir = tempfile::tempdir().unwrap();

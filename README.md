@@ -89,6 +89,8 @@ What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
 
+The Mac download is an Intel build today. An Apple silicon version is coming; until then, Apple silicon Macs run it through Rosetta.
+
 ### 🪟 🐧 **Windows and Linux (planned)**
 
 There are no Windows or Linux apps yet, and no installer or support for them. We plan to support them. If you are a developer and want to try the desktop code on your own machine, see the [Building from Source guide](docs/BUILDING.md). That is unsupported and may not work.

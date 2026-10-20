@@ -12,6 +12,7 @@
 
 use super::apply::{apply_inbox, ApplyConfig, ApplyReport};
 use super::crypto::{self, DataKey, KeyStore, ObjectContext, RecoveryCode};
+use super::dirty::{self, Dirty};
 use super::doc::{base_of, differs, stamp, Doc};
 use super::error::SyncError;
 use super::hlc::Hlc;
@@ -22,7 +23,9 @@ use super::transport::*;
 use super::{is_enabled, ENABLED_KEY};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Records in one push (the service takes 100; a smaller batch keeps a retry cheap).
 pub const PUSH_BATCH: usize = 50;
@@ -94,7 +97,7 @@ pub struct EnableOptions {
 
 impl Default for EnableOptions {
     fn default() -> Self {
-        EnableOptions { history: HistoryChoice::Last30Days, wifi_only_backfill: true, recovery_code: None }
+        EnableOptions { history: HistoryChoice::NewOnly, wifi_only_backfill: true, recovery_code: None }
     }
 }
 
@@ -112,6 +115,34 @@ pub struct RunOptions {
     pub metered: bool,
 }
 
+/// How the reconcile pass gives way to the rest of the app.
+#[derive(Debug, Clone, Copy)]
+pub struct ReconcileLimits {
+    /// Meetings looked at per batch. A batch is read without holding a write lock, then written in one
+    /// short transaction.
+    pub meetings_per_batch: usize,
+    /// Rest between batches, so a recording or a tap that wants to write is not queued behind a long run.
+    pub pause: Duration,
+}
+
+impl Default for ReconcileLimits {
+    fn default() -> Self {
+        ReconcileLimits { meetings_per_batch: 4, pause: Duration::from_millis(2) }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReconcileStats {
+    pub meetings: usize,
+    pub batches: usize,
+    pub journaled: usize,
+    /// Stopped early (by [`Engine::interrupt`] or a batch limit); the rest is still marked.
+    pub interrupted: bool,
+    /// The longest a write transaction of the pass was open, in milliseconds.
+    pub longest_write_ms: u64,
+    pub total_ms: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunReport {
     pub pulled: usize,
@@ -119,12 +150,19 @@ pub struct RunReport {
     pub superseded: usize,
     pub held_back_by_cap: usize,
     pub journaled_by_reconcile: usize,
+    /// Meetings the reconcile pass looked at, and in how many batches (each batch is one short write
+    /// transaction; between batches the engine gives way).
+    pub reconcile_meetings: usize,
+    pub reconcile_batches: usize,
     pub snapshots: usize,
     pub apply: ApplyReport,
     /// Why the run stopped early, if it did. Nothing was deleted.
     pub error: Option<SyncError>,
     /// Another run was already going.
     pub busy: bool,
+    /// [`Engine::interrupt`] stopped the run between two batches. Nothing is lost: the marks that were
+    /// not reached are still there.
+    pub interrupted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -155,11 +193,39 @@ pub struct Engine {
     keys: Arc<dyn KeyStore>,
     cfg: EngineConfig,
     run_lock: tokio::sync::Mutex<()>,
+    limits: ReconcileLimits,
+    stop: AtomicBool,
 }
 
 impl Engine {
     pub fn new(pool: SqlitePool, transport: Arc<dyn Transport>, keys: Arc<dyn KeyStore>, cfg: EngineConfig) -> Self {
-        Engine { pool, transport, keys, cfg, run_lock: tokio::sync::Mutex::new(()) }
+        Engine { pool, transport, keys, cfg, run_lock: tokio::sync::Mutex::new(()), limits: ReconcileLimits::default(), stop: AtomicBool::new(false) }
+    }
+
+    /// Whether the wider history choices may be used (the host's second, off-by-default flag; see
+    /// `SettingsFlags.syncHistory`). Off, a meeting that existed when sync was turned on never leaves the device.
+    pub async fn set_history_options(&self, on: bool) -> Result<(), SyncError> {
+        let mut c = self.pool.acquire().await?;
+        store::set(&mut c, store::HISTORY_OPTIONS_KEY, if on { "true" } else { "false" }).await?;
+        Ok(())
+    }
+
+    pub async fn history_options(&self) -> bool {
+        match self.pool.acquire().await {
+            Ok(mut c) => history_options_on(&mut c).await,
+            Err(_) => false,
+        }
+    }
+
+    pub fn with_reconcile_limits(mut self, limits: ReconcileLimits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Asks the run in flight to stop at the next batch boundary (the app is going to the background,
+    /// a recording wants the disk). Safe at any time; the next run starts where this one stopped.
+    pub fn interrupt(&self) {
+        self.stop.store(true, Ordering::SeqCst);
     }
 
     pub fn pool(&self) -> &SqlitePool {
@@ -217,6 +283,8 @@ impl Engine {
 
         let now = chrono::Utc::now();
         let mut conn = self.pool.acquire().await?;
+        // Only meetings recorded from now on sync, unless the history options were switched on.
+        let opts = EnableOptions { history: if history_options_on(&mut conn).await { opts.history } else { HistoryChoice::NewOnly }, ..opts };
         // Turning sync on again keeps the earlier (wider) history window.
         let wanted = opts.history.cutoff(now);
         let cutoff = match store::get(&mut conn, store::CUTOFF_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()) {
@@ -234,6 +302,8 @@ impl Engine {
         store::clear(&mut conn, store::PAUSED_KEY).await?;
         store::clear(&mut conn, store::LAST_ERROR_KEY).await?;
         super::write_setting(&mut conn, ENABLED_KEY, "true").await?;
+        // From here on, writes mark what they change; everything already there is marked for the first look.
+        dirty::install(&mut conn).await?;
         Ok(EnableOutcome::Enabled { new_recovery_code: new_code })
     }
 
@@ -301,6 +371,9 @@ impl Engine {
     /// Widens (never narrows) the history window: meetings from before the first choice start to sync.
     pub async fn extend_history(&self, choice: HistoryChoice) -> Result<(), SyncError> {
         let mut c = self.pool.acquire().await?;
+        if choice != HistoryChoice::NewOnly && !history_options_on(&mut c).await {
+            return Err(SyncError::HistoryDisabled);
+        }
         let wanted = choice.cutoff(chrono::Utc::now());
         let keep = match store::get(&mut c, store::CUTOFF_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()) {
             Some(old) if old.with_timezone(&chrono::Utc) < wanted => old.with_timezone(&chrono::Utc),
@@ -308,12 +381,17 @@ impl Engine {
         };
         store::set(&mut c, store::CUTOFF_KEY, &keep.to_rfc3339()).await?;
         store::set(&mut c, store::HISTORY_KEY, choice.as_str()).await?;
+        // Meetings the window used to leave out must be looked at now.
+        dirty::mark_all(&mut c).await?;
         Ok(())
     }
 
     /// How many meetings, and how many hours of them, a history choice would upload (for the question).
     pub async fn history_preview(&self, choice: HistoryChoice) -> Result<(i64, f64), SyncError> {
         let mut c = self.pool.acquire().await?;
+        if choice != HistoryChoice::NewOnly && !history_options_on(&mut c).await {
+            return Err(SyncError::HistoryDisabled);
+        }
         let cutoff = choice.cutoff(chrono::Utc::now());
         let ids = eligible_meetings(&mut c, Some(cutoff)).await?;
         let mut seconds = 0i64;
@@ -332,9 +410,12 @@ impl Engine {
             report.busy = true;
             return report;
         };
+        self.stop.store(false, Ordering::SeqCst);
         if let Err(e) = self.run_inner(opts, &mut report).await {
             self.note_error(&e).await;
             report.error = Some(e);
+        } else if report.interrupted {
+            // Not a completed sync: leave "last synced" alone.
         } else {
             let mut c = match self.pool.acquire().await {
                 Ok(c) => c,
@@ -370,6 +451,7 @@ impl Engine {
 
     async fn stop_after_erase(&self, c: &mut SqliteConnection) -> Result<(), sqlx::Error> {
         super::write_setting(c, ENABLED_KEY, "false").await?;
+        dirty::uninstall(c).await?;
         clear_remote_knowledge(c).await
     }
 
@@ -400,7 +482,10 @@ impl Engine {
         // What changed here without a write path saying so is journaled BEFORE anything is pulled, so
         // its clock is no later than this run (a pulled delete cannot look older than an edit that was
         // really made before it).
-        self.reconcile(report).await?;
+        if self.reconcile(report).await?.interrupted {
+            report.interrupted = true;
+            return Ok(());
+        }
 
         // Reading is allowed while frozen; writing is not, so pull first and report the freeze after.
         self.pull_all(&device, report).await?;
@@ -412,7 +497,10 @@ impl Engine {
 
         // Someone else got there first on some object: take their version, merge, and send again.
         for _ in 0..MAX_ROUNDS {
-            self.reconcile(report).await?;
+            if self.reconcile(report).await?.interrupted {
+                report.interrupted = true;
+                return Ok(());
+            }
             let outcome = self.push_all(&device, &account, &key, opts, report).await?;
             if !outcome.superseded {
                 break;
@@ -485,51 +573,126 @@ impl Engine {
 
     /// Journals what changed in the local rows without a write path saying so (new recordings, imports,
     /// the Watch, anything added later) and gives every tag its stable id. This is also the first
-    /// enable's backfill: it covers the meetings inside the history window. Returns how many objects
-    /// it journaled.
-    async fn reconcile(&self, report: &mut RunReport) -> Result<usize, SyncError> {
-        let mut conn = self.pool.acquire().await?;
-        let cutoff = store::get(&mut conn, store::CUTOFF_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()).map(|c| c.with_timezone(&chrono::Utc));
-        let enabled_at = store::get(&mut conn, store::ENABLED_AT_KEY).await?.and_then(|c| chrono::DateTime::parse_from_rfc3339(&c).ok()).map(|c| c.with_timezone(&chrono::Utc));
-        let mut count = 0;
+    /// enable's backfill: it covers the meetings inside the history window.
+    ///
+    /// **Incremental and bounded.** Only the parts of meetings that the triggers in [`dirty`] marked are
+    /// read, a few meetings at a time: each batch is read without any write lock and then journaled in
+    /// one short transaction that also clears the marks it looked at (a mark that a write bumped
+    /// meanwhile stays). The engine rests between batches and checks [`Engine::interrupt`], so it can
+    /// be stopped at any point and resumed: what was not reached is still marked.
+    async fn reconcile(&self, report: &mut RunReport) -> Result<ReconcileStats, SyncError> {
+        let stats = self.reconcile_pass(None).await?;
+        report.journaled_by_reconcile += stats.journaled;
+        report.reconcile_meetings += stats.meetings;
+        report.reconcile_batches += stats.batches;
+        Ok(stats)
+    }
 
-        // Tags.
-        let tags: Vec<String> = sqlx::query_scalar("SELECT name FROM tags").fetch_all(&mut *conn).await?;
-        for name in tags {
-            if let Some(id) = journal::ensure_tag_id(&mut conn, &name).await? {
-                if let Some(addr) = Address::parse("tag", &id) {
-                    count += reconcile_object(&mut conn, &addr, false).await? as usize;
+    async fn write_batch(&self, plans: &[(Dirty, Vec<PlanItem>)]) -> Result<usize, SyncError> {
+        let mut journaled = 0;
+        let mut tx = self.pool.begin().await?;
+        for (d, items) in plans {
+            for item in items {
+                if write_plan_item(&mut tx, item).await? {
+                    journaled += 1;
+                }
+            }
+            dirty::clear(&mut tx, d).await?;
+        }
+        tx.commit().await?;
+        Ok(journaled)
+    }
+
+    /// One reconcile pass over what is marked. `max_batches` limits it (for tests and for a host that
+    /// wants to spend a little time); the pass reports `interrupted` then.
+    pub async fn reconcile_pass(&self, max_batches: Option<usize>) -> Result<ReconcileStats, SyncError> {
+        let started = Instant::now();
+        let mut stats = ReconcileStats::default();
+        let (cutoff, enabled_at) = {
+            let mut conn = self.pool.acquire().await?;
+            dirty::install(&mut conn).await?;
+            // The weekly full look: a net under the triggers, in the same bounded batches.
+            let swept = store::get(&mut conn, store::LAST_SWEEP_KEY).await?.and_then(|c| parse_time(&c));
+            let now = chrono::Utc::now();
+            match swept {
+                None => store::set(&mut conn, store::LAST_SWEEP_KEY, &now.to_rfc3339()).await?,
+                Some(t) if now - t > chrono::Duration::days(dirty::SWEEP_EVERY_DAYS) => {
+                    dirty::mark_all(&mut conn).await?;
+                    store::set(&mut conn, store::LAST_SWEEP_KEY, &now.to_rfc3339()).await?;
+                }
+                _ => {}
+            }
+            let cutoff = window_cutoff(&mut conn).await?;
+            let enabled_at = store::get(&mut conn, store::ENABLED_AT_KEY).await?.and_then(|c| parse_time(&c));
+            (cutoff, enabled_at)
+        };
+
+        // Tags: few, and they are not part of any meeting.
+        {
+            let mut conn = self.pool.acquire().await?;
+            let tags: Vec<String> = sqlx::query_scalar("SELECT name FROM tags").fetch_all(&mut *conn).await?;
+            for name in tags {
+                if let Some(id) = journal::ensure_tag_id(&mut conn, &name).await? {
+                    if let Some(addr) = Address::parse("tag", &id) {
+                        stats.journaled += reconcile_object(&mut conn, &addr, false).await? as usize;
+                    }
                 }
             }
         }
 
-        // Meetings inside the window, and any meeting the service already knows.
-        let known: Vec<String> = sqlx::query_scalar("SELECT object_id FROM sync_remote WHERE kind = 'meeting' AND deleted = 0").fetch_all(&mut *conn).await?;
-        let mut ids = eligible_meetings(&mut conn, cutoff).await?;
-        for k in known {
-            if !ids.contains(&k) {
-                let exists = sqlx::query_scalar::<_, i64>("SELECT 1 FROM meetings WHERE id = ?").bind(&k).fetch_optional(&mut *conn).await?.is_some();
-                if exists {
-                    ids.push(k);
-                }
+        let mut after = String::new();
+        loop {
+            if self.stop.load(Ordering::SeqCst) || max_batches.is_some_and(|m| stats.batches >= m) {
+                stats.interrupted = true;
+                break;
             }
-        }
-        for id in ids {
-            let state = store::meeting_state(&mut conn, &id).await?;
-            if matches!(state.as_deref(), Some(store::STATE_EVICTED) | Some(store::STATE_DELETED_ELSEWHERE)) {
-                continue;
-            }
-            // Meetings that existed before sync was turned on are the backfill.
-            let created: Option<String> = sqlx::query_scalar("SELECT created_at FROM meetings WHERE id = ?").bind(&id).fetch_optional(&mut *conn).await?;
-            let backfill = match (created.as_deref().and_then(parse_time), enabled_at) {
-                (Some(c), Some(e)) => c < e,
-                _ => false,
+            let batch = {
+                let mut conn = self.pool.acquire().await?;
+                dirty::take(&mut conn, &after, self.limits.meetings_per_batch.max(1)).await?
             };
-            let never_sent = store::remote_get(&mut conn, "meeting", &id).await?.is_none();
-            count += reconcile_meeting(&mut conn, &id, backfill && never_sent).await?;
+            let Some(last) = batch.last() else { break };
+            after = last.meeting_id.clone();
+
+            // Read: no write lock held.
+            let mut plans: Vec<(Dirty, Vec<PlanItem>)> = Vec::with_capacity(batch.len());
+            for d in batch {
+                let items = {
+                    let mut conn = self.pool.acquire().await?;
+                    plan_meeting(&mut conn, &d, cutoff, enabled_at).await?
+                };
+                plans.push((d, items));
+                tokio::task::yield_now().await;
+            }
+
+            // Write: one short transaction for the batch. A busy database (a recording holding the write lock
+            // longer than the connection waits) is waited out, not an error: the marks stay until it commits.
+            let wrote = Instant::now();
+            let mut attempt = 0;
+            loop {
+                match self.write_batch(&plans).await {
+                    Ok(n) => {
+                        stats.journaled += n;
+                        stats.meetings += plans.len();
+                        break;
+                    }
+                    Err(SyncError::Db(m)) if attempt < 8 && (m.contains("locked") || m.contains("busy")) => {
+                        attempt += 1;
+                        tokio::time::sleep(Duration::from_millis(50 * attempt)).await;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            stats.longest_write_ms = stats.longest_write_ms.max(wrote.elapsed().as_millis() as u64);
+            stats.batches += 1;
+
+            // Give way.
+            tokio::task::yield_now().await;
+            if !self.limits.pause.is_zero() {
+                tokio::time::sleep(self.limits.pause).await;
+            }
         }
-        report.journaled_by_reconcile += count;
-        Ok(count)
+        stats.total_ms = started.elapsed().as_millis() as u64;
+        Ok(stats)
     }
 
     // ---- Push ------------------------------------------------------------------------------
@@ -546,11 +709,16 @@ impl Engine {
         };
         let mut batch: Vec<(PushChange, Sent)> = Vec::new();
         let mut bytes = 0usize;
+        let window = {
+            let mut c = self.pool.acquire().await?;
+            Window { cutoff: window_cutoff(&mut c).await?, history_on: history_options_on(&mut c).await, memo: Default::default() }
+        };
+        let mut window = window;
         for entry in entries {
             if entry.attempts >= MAX_ATTEMPTS {
                 continue;
             }
-            match self.prepare(&entry, account, key, report).await? {
+            match self.prepare(&entry, account, key, report, &mut window).await? {
                 Prepared::Send(change, sent) => {
                     bytes += change.ciphertext.len();
                     batch.push((change, sent));
@@ -614,7 +782,7 @@ impl Engine {
         Ok(())
     }
 
-    async fn prepare(&self, entry: &JournalEntry, account: &str, key: &DataKey, report: &mut RunReport) -> Result<Prepared, SyncError> {
+    async fn prepare(&self, entry: &JournalEntry, account: &str, key: &DataKey, report: &mut RunReport, window: &mut Window) -> Result<Prepared, SyncError> {
         let mut conn = self.pool.acquire().await?;
         let c = &mut *conn;
         let Some(addr) = Address::parse(&entry.kind, &entry.object_id) else { return clear_entry(c, entry).await };
@@ -625,6 +793,11 @@ impl Engine {
             match store::meeting_state(c, m).await?.as_deref() {
                 Some(store::STATE_EVICTED) | Some(store::STATE_DELETED_ELSEWHERE) => return clear_entry(c, entry).await,
                 _ => {}
+            }
+            // Whatever queued it (a rename of an old meeting included): a meeting from before sync was turned
+            // on is not sent, unless the service already holds it.
+            if entry.op == Op::Upsert && !meeting_may_sync(c, m, window).await? {
+                return clear_entry(c, entry).await;
             }
             if entry.op == Op::Upsert && !self.admit(c, m).await? {
                 report.held_back_by_cap += 1;
@@ -715,11 +888,10 @@ impl Engine {
                 store::base_store(conn, &s.kind, &s.object_id, &base_of(doc)).await?;
                 if let Some(addr) = Address::parse(&s.kind, &s.object_id) {
                     if let (Sub::Lines(n), Some(m)) = (&addr.sub, &addr.meeting_id) {
+                      if addr.gen == super::generation::current(conn, m).await? {
                         let ids: Vec<String> = doc.field("lines").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|l| l.get("id").and_then(|i| i.as_str()).map(str::to_string)).collect()).unwrap_or_default();
-                        sqlx::query("DELETE FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(m).bind(*n as i64).execute(&mut *conn).await?;
-                        for id in ids {
-                            sqlx::query("INSERT OR REPLACE INTO sync_chunk_lines (meeting_id, chunk, line_id) VALUES (?, ?, ?)").bind(m).bind(*n as i64).bind(id).execute(&mut *conn).await?;
-                        }
+                        store::chunk_lines_replace(conn, m, *n, &ids).await?;
+                      }
                     }
                     if addr.sub == Sub::Meeting {
                         store::set_meeting_state(conn, &s.object_id, store::STATE_SYNCED, s.meeting_duration).await?;
@@ -758,6 +930,8 @@ impl Engine {
         let mut c = self.pool.acquire().await?;
         super::write_setting(&mut c, ENABLED_KEY, "false").await?;
         sqlx::query("DELETE FROM sync_journal").execute(&mut *c).await?;
+        // Sync off means no trigger and no mark: a database that does not sync pays nothing.
+        dirty::uninstall(&mut c).await?;
         if delete_synced_copy {
             clear_remote_knowledge(&mut c).await?;
         }
@@ -887,14 +1061,59 @@ async fn clear_remote_knowledge(c: &mut SqliteConnection) -> Result<(), sqlx::Er
         "DELETE FROM sync_meetings",
         "DELETE FROM sync_tag_alias",
         "DELETE FROM sync_journal",
+        "DELETE FROM sync_lines_gen",
+        "DELETE FROM sync_retired_lines",
     ] {
         sqlx::query(sql).execute(&mut *c).await?;
     }
+    store::clear(c, store::LAST_SWEEP_KEY).await?;
     store::clear(c, store::CURSOR_KEY).await
 }
 
-/// Journals one object if its rows say something the base does not and it is not queued already.
-async fn reconcile_object(conn: &mut SqliteConnection, addr: &Address, backfill: bool) -> Result<bool, SyncError> {
+async fn history_options_on(c: &mut SqliteConnection) -> bool {
+    matches!(store::get(c, store::HISTORY_OPTIONS_KEY).await, Ok(Some(v)) if v == "true")
+}
+
+/// Meetings created before this never leave the device. With the history options off it is never earlier
+/// than the moment sync was turned on, whatever an earlier choice stored.
+async fn window_cutoff(c: &mut SqliteConnection) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
+    let stored = store::get(c, store::CUTOFF_KEY).await?.and_then(|v| parse_time(&v));
+    if history_options_on(c).await {
+        return Ok(stored);
+    }
+    let enabled = store::get(c, store::ENABLED_AT_KEY).await?.and_then(|v| parse_time(&v)).unwrap_or_else(chrono::Utc::now);
+    Ok(Some(stored.map_or(enabled, |s| s.max(enabled))))
+}
+
+/// The history window as read once for a push, and what was decided per meeting.
+struct Window {
+    cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    history_on: bool,
+    memo: std::collections::HashMap<String, bool>,
+}
+
+/// Whether this meeting is inside the history window, or already known to the service.
+async fn meeting_may_sync(c: &mut SqliteConnection, meeting: &str, w: &mut Window) -> Result<bool, SyncError> {
+    if let Some(v) = w.memo.get(meeting) {
+        return Ok(*v);
+    }
+    let allowed = if store::remote_get(c, "meeting", meeting).await?.is_some_and(|r| !r.deleted) {
+        true
+    } else {
+        match sqlx::query_scalar::<_, String>("SELECT created_at FROM meetings WHERE id = ?").bind(meeting).fetch_optional(&mut *c).await? {
+            None => true, // nothing local to protect; the entry is handled as before
+            Some(created) => match (parse_time(&created), w.cutoff) {
+                (Some(t), Some(cut)) => t >= cut,
+                _ => w.history_on,
+            },
+        }
+    };
+    w.memo.insert(meeting.to_string(), allowed);
+    Ok(allowed)
+}
+
+/// Whether an object's rows say something the base does not and it is not queued already.
+async fn object_needs_journal(conn: &mut SqliteConnection, addr: &Address) -> Result<bool, SyncError> {
     let dirty = sqlx::query_scalar::<_, i64>("SELECT dirty FROM sync_journal WHERE kind = ? AND object_id = ?")
         .bind(addr.kind.as_str())
         .bind(&addr.object_id)
@@ -911,71 +1130,159 @@ async fn reconcile_object(conn: &mut SqliteConnection, addr: &Address, backfill:
     }
     let Some(local) = objects::read_local(conn, addr).await? else { return Ok(false) };
     let base = store::base_load(conn, addr.kind.as_str(), &addr.object_id).await?;
-    if !differs(&local, &base) {
-        return Ok(false);
-    }
-    if backfill {
-        journal::record_backfill(conn, addr.kind, &addr.object_id).await?;
-    } else {
-        journal::record_reconciled(conn, addr.kind, &addr.object_id).await?;
-    }
-    Ok(true)
+    Ok(differs(&local, &base))
 }
 
-/// Reconciles every object a meeting has, plus transcript chunks that shrank away.
-async fn reconcile_meeting(conn: &mut SqliteConnection, meeting: &str, backfill: bool) -> Result<usize, SyncError> {
-    let exists = sqlx::query_scalar::<_, i64>("SELECT 1 FROM meetings WHERE id = ?").bind(meeting).fetch_optional(&mut *conn).await?.is_some();
-    if !exists {
-        return Ok(0);
+/// Journals one object if its rows say something the base does not and it is not queued already.
+async fn reconcile_object(conn: &mut SqliteConnection, addr: &Address, backfill: bool) -> Result<bool, SyncError> {
+    if !object_needs_journal(conn, addr).await? {
+        return Ok(false);
     }
+    write_plan_item(conn, &PlanItem::Upsert { addr: addr.clone(), backfill }).await
+}
+
+/// What the reconcile pass decided to journal for a meeting.
+#[derive(Debug, Clone)]
+enum PlanItem {
+    Upsert { addr: Address, backfill: bool },
+    Delete { kind: ObjectKind, object_id: String },
+}
+
+/// Writes one planned journal row. Checked again here because the plan was made without a lock: an
+/// object that got queued meanwhile is left alone.
+async fn write_plan_item(conn: &mut SqliteConnection, item: &PlanItem) -> Result<bool, SyncError> {
+    match item {
+        PlanItem::Upsert { addr, backfill } => {
+            let queued = sqlx::query_scalar::<_, i64>("SELECT dirty FROM sync_journal WHERE kind = ? AND object_id = ?")
+                .bind(addr.kind.as_str())
+                .bind(&addr.object_id)
+                .fetch_optional(&mut *conn)
+                .await?
+                .unwrap_or(0)
+                == 1;
+            if queued {
+                return Ok(false);
+            }
+            if *backfill {
+                journal::record_backfill(conn, addr.kind, &addr.object_id).await?;
+            } else {
+                journal::record_reconciled(conn, addr.kind, &addr.object_id).await?;
+            }
+            Ok(true)
+        }
+        PlanItem::Delete { kind, object_id } => {
+            let queued = journal::get_entry(conn, kind.as_str(), object_id).await?.is_some_and(|e| e.op == Op::Delete);
+            if queued {
+                return Ok(false);
+            }
+            journal::record_delete(conn, *kind, object_id).await?;
+            Ok(true)
+        }
+    }
+}
+
+/// Reads one meeting's marked parts and decides what to journal. Writes nothing the person would notice.
+async fn plan_meeting(
+    conn: &mut SqliteConnection,
+    d: &Dirty,
+    cutoff: Option<chrono::DateTime<chrono::Utc>>,
+    enabled_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<Vec<PlanItem>, SyncError> {
+    let meeting = d.meeting_id.as_str();
+    let Some(created) = sqlx::query_scalar::<_, String>("SELECT created_at FROM meetings WHERE id = ?").bind(meeting).fetch_optional(&mut *conn).await? else {
+        return Ok(vec![]); // gone (deleted, evicted): nothing to say
+    };
+    if matches!(store::meeting_state(conn, meeting).await?.as_deref(), Some(store::STATE_EVICTED) | Some(store::STATE_DELETED_ELSEWHERE)) {
+        return Ok(vec![]);
+    }
+    // Inside the window, or a meeting the service already knows.
+    let remote = store::remote_get(conn, "meeting", meeting).await?;
+    let in_window = match (parse_time(&created), cutoff) {
+        (Some(c), Some(cut)) => c >= cut,
+        // A created time that cannot be read counts as inside only where history is on: otherwise it might
+        // be a meeting from before sync was turned on, and that never leaves the device.
+        _ => history_options_on(conn).await,
+    };
+    if !in_window && !remote.as_ref().is_some_and(|r| !r.deleted) {
+        return Ok(vec![]);
+    }
+    // Meetings that existed before sync was turned on are the backfill.
+    let backfill = match (parse_time(&created), enabled_at) {
+        (Some(c), Some(e)) => c < e,
+        _ => false,
+    } && remote.is_none();
+
     let mut addrs: Vec<Address> = Vec::new();
     let mut push = |kind: &str, id: String| {
         if let Some(a) = Address::parse(kind, &id) {
             addrs.push(a);
         }
     };
-    push("meeting", meeting.to_string());
-    push("outcome", journal::ids::outcome(meeting));
-    push("ticks", journal::ids::ticks(meeting));
-    push("markers", journal::ids::markers(meeting));
-    push("gaps", journal::ids::gaps(meeting));
-    let chunks = objects::chunk_count(conn, meeting).await?;
-    for n in 0..chunks {
-        push("lines", journal::ids::lines(meeting, n));
+    if d.has("meeting") {
+        push("meeting", meeting.to_string());
     }
-    let edits: Vec<String> = sqlx::query_scalar("SELECT line_id FROM transcript_edits WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
-    for l in edits {
-        push("edits", journal::ids::edits(meeting, &l));
+    if d.has("outcome") {
+        push("outcome", journal::ids::outcome(meeting));
     }
-    let typed: Vec<String> = sqlx::query_scalar("SELECT id FROM meeting_typed_notes WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
-    for t in typed {
-        push("typed", journal::ids::typed(meeting, &t));
+    if d.has("ticks") {
+        push("ticks", journal::ids::ticks(meeting));
     }
-    let quotes: Vec<String> = sqlx::query_scalar("SELECT id FROM quotes WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
-    for q in quotes {
-        push("quotes", journal::ids::quote(meeting, &q));
+    if d.has("markers") {
+        push("markers", journal::ids::markers(meeting));
     }
-    let mut count = 0;
-    for addr in addrs {
-        if reconcile_object(conn, &addr, backfill).await? {
-            count += 1;
+    if d.has("gaps") {
+        push("gaps", journal::ids::gaps(meeting));
+    }
+    let gen = super::generation::current(conn, meeting).await?;
+    let mut chunks = 0;
+    if d.has("lines") {
+        let lines = objects::line_count(conn, meeting).await?;
+        chunks = super::generation::chunks_for(lines, gen.as_ref());
+        for n in 0..chunks {
+            push("lines", journal::ids::lines_gen(meeting, gen.as_ref(), n));
         }
     }
-    // A transcript that got shorter (it was transcribed again): the chunks past its end are gone.
-    let held: Vec<String> = sqlx::query_scalar("SELECT object_id FROM sync_remote WHERE kind = 'lines' AND deleted = 0 AND object_id LIKE ?1 || '/lines/%'")
-        .bind(meeting)
-        .fetch_all(&mut *conn)
-        .await?;
-    for object_id in held {
-        if let Some(Address { sub: Sub::Lines(n), .. }) = Address::parse("lines", &object_id) {
-            if n >= chunks {
-                let queued = journal::get_entry(conn, "lines", &object_id).await?.is_some_and(|e| e.op == Op::Delete);
-                if !queued {
-                    journal::record_delete(conn, ObjectKind::Lines, &object_id).await?;
-                    count += 1;
+    if d.has("edits") {
+        let edits: Vec<String> = sqlx::query_scalar("SELECT line_id FROM transcript_edits WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
+        for l in edits {
+            push("edits", journal::ids::edits(meeting, &l));
+        }
+    }
+    if d.has("typed") {
+        let typed: Vec<String> = sqlx::query_scalar("SELECT id FROM meeting_typed_notes WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
+        for t in typed {
+            push("typed", journal::ids::typed(meeting, &t));
+        }
+    }
+    if d.has("quotes") {
+        let quotes: Vec<String> = sqlx::query_scalar("SELECT id FROM quotes WHERE meeting_id = ?").bind(meeting).fetch_all(&mut *conn).await?;
+        for q in quotes {
+            push("quotes", journal::ids::quote(meeting, &q));
+        }
+    }
+    let mut items = Vec::new();
+    for addr in addrs {
+        if object_needs_journal(conn, &addr).await? {
+            items.push(PlanItem::Upsert { addr, backfill });
+        }
+    }
+    if d.has("lines") {
+        // A transcript that got shorter, or was transcribed again: the chunks the service holds that this
+        // device's transcript no longer has are gone.
+        let held: Vec<String> = sqlx::query_scalar("SELECT object_id FROM sync_remote WHERE kind = 'lines' AND deleted = 0 AND object_id LIKE ?1 || '/lines/%'")
+            .bind(meeting)
+            .fetch_all(&mut *conn)
+            .await?;
+        for object_id in held {
+            if let Some(Address { sub: Sub::Lines(n), gen: g, .. }) = Address::parse("lines", &object_id) {
+                if g != gen || n >= chunks {
+                    let queued = journal::get_entry(conn, "lines", &object_id).await?.is_some_and(|e| e.op == Op::Delete);
+                    if !queued {
+                        items.push(PlanItem::Delete { kind: ObjectKind::Lines, object_id });
+                    }
                 }
             }
         }
     }
-    Ok(count)
+    Ok(items)
 }

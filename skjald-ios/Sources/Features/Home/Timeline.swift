@@ -134,7 +134,7 @@ enum UpcomingMeta {
     }
 }
 
-/// A calendar event later today.
+/// A calendar event: later today, or (under "Coming up") on a later day.
 struct UpcomingEvent: Equatable, Identifiable {
     var id: String
     var key: String
@@ -186,6 +186,8 @@ enum TimelineBuilder {
     static let defaultEventLength: TimeInterval = 60 * 60
     /// How many month groups sit below Last week before the rest is "Earlier".
     static let monthGroups = 3
+    /// How many meetings from later days "Coming up" lists.
+    static let comingUpLimit = 4
 
     private static func formatter(_ pattern: String, calendar: Calendar) -> DateFormatter {
         let f = DateFormatter()
@@ -210,15 +212,20 @@ enum TimelineBuilder {
         formatter("HH:mm", calendar: calendar).string(from: date)
     }
 
-    /// The row's right-aligned date: the time today, the weekday this week, else "9 Jul".
+    /// The row's right-aligned date, one format for past and upcoming rows: the time today, "Tue 09:30"
+    /// within a week either side, else "9 Jul" ("9 Jul 10:00" ahead, where the time matters).
     static func rowWhen(_ start: Date, now: Date, calendar: Calendar = .current) -> String {
         let today = calendar.startOfDay(for: now)
-        if start >= today { return clock(start, calendar: calendar) }
-        if let weekAgo = calendar.date(byAdding: .day, value: -7, to: today), start >= weekAgo {
-            return formatter("EEE", calendar: calendar).string(from: start)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        if start >= today && start < tomorrow { return clock(start, calendar: calendar) }
+        if let weekAgo = calendar.date(byAdding: .day, value: -7, to: today),
+           let weekAhead = calendar.date(byAdding: .day, value: 7, to: today),
+           start >= weekAgo && start < weekAhead {
+            return formatter("EEE HH:mm", calendar: calendar).string(from: start)
         }
         let sameYear = calendar.component(.year, from: start) == calendar.component(.year, from: now)
-        return formatter(sameYear ? "d MMM" : "d MMM yyyy", calendar: calendar).string(from: start)
+        let day = formatter(sameYear ? "d MMM" : "d MMM yyyy", calendar: calendar).string(from: start)
+        return start > now ? "\(day) \(clock(start, calendar: calendar))" : day
     }
 
     /// `sessions` newest first, as the core returns them.
@@ -258,6 +265,14 @@ enum TimelineBuilder {
             .filter { ($0.start > now && calendar.isDate($0.start, inSameDayAs: now)) || isOngoing($0) }
             .sorted { $0.start < $1.start }
 
+        // Meetings on later days, so Home is not blank on an evening with nothing left today. The next few
+        // only, under their own heading right after Today.
+        let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: today) ?? today
+        let comingUp = upcoming
+            .filter { $0.start >= tomorrowStart }
+            .sorted { $0.start < $1.start }
+            .prefix(comingUpLimit)
+
         var layout: [(key: String, label: String, foldable: Bool)] = [
             ("today", "Today", false), ("yesterday", "Yesterday", false), ("lastweek", "Last week", false),
         ]
@@ -265,11 +280,23 @@ enum TimelineBuilder {
         layout.append(("earlier", "Earlier", true))
 
         var items: [TimelineItem] = []
+        func pushComingUp() {
+            if comingUp.isEmpty { return }
+            items.append(.group(TimelineGroup(key: "comingup", label: "Coming up", count: nil, foldable: false, folded: false)))
+            for event in comingUp {
+                items.append(.upcoming(
+                    key: "up-\(event.key)", event: event, time: rowWhen(event.start, now: now, calendar: calendar),
+                    soon: false, ongoing: false))
+            }
+        }
         for (key, label, foldable) in layout {
             let list = buckets[key] ?? []
             let isToday = key == "today"
             // Today is also where the upcoming events live; the rest are omitted when empty.
-            if list.isEmpty && !(isToday && !upcomingToday.isEmpty) { continue }
+            if list.isEmpty && !(isToday && !upcomingToday.isEmpty) {
+                if isToday { pushComingUp() }
+                continue
+            }
             let folded = foldable && !unfolded.contains(key)
             items.append(.group(TimelineGroup(key: key, label: label, count: isToday ? nil : list.count, foldable: foldable, folded: folded)))
             if isToday {
@@ -285,6 +312,7 @@ enum TimelineBuilder {
                     key: "s-\(s.id)", entry: s, when: rowWhen(s.startedAt, now: now, calendar: calendar),
                     unfinished: s.status == "partial", fromWatch: s.status == "watch"))
             }
+            if isToday { pushComingUp() }
         }
         return items
     }

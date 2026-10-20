@@ -101,12 +101,7 @@ export function HomeList({
           }
           case 'upcoming':
             return (
-              <div key={item.key} className={`flex items-center gap-[14px] border-t border-rule ${rowPad}`}>
-                <span
-                  className={`${item.time.length > 5 ? 'w-[76px]' : 'w-11'} shrink-0 whitespace-nowrap font-mono text-[12px] text-ink-muted`}
-                >
-                  {item.time}
-                </span>
+              <div key={item.key} className={`flex items-baseline gap-3 border-t border-rule ${rowPad}`}>
                 <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
                   {item.event.title}
                 </span>
@@ -135,6 +130,9 @@ export function HomeList({
                     Record
                   </button>
                 )}
+                <span className={`shrink-0 font-mono text-[12px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}>
+                  {item.time}
+                </span>
               </div>
             );
           case 'session': {
@@ -149,26 +147,25 @@ export function HomeList({
                   selected ? 'text-cyan' : 'text-fg'
                 }`}
               >
-                <span className={`min-w-0 flex-1 font-semibold leading-[1.3] ${title}`}>
+                <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
-                  {(isWatchSource(item.session.source) || item.fromWatch) && (
-                    // v5.1: the session came from the Watch. 12 px minimum (accessibility).
-                    <span className="ml-2 inline-block rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[12px] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
-                      Watch
-                    </span>
-                  )}
-                  {item.unfinished && (
-                    <span className="font-mono text-[12px] font-normal uppercase tracking-[0.08em] text-pink">
-                      {' '}
-                      · unfinished
-                    </span>
-                  )}
                 </span>
+                {(isWatchSource(item.session.source) || item.fromWatch) && (
+                  // v5.1: the session came from the Watch. 12 px minimum (accessibility).
+                  <span className="inline-block shrink-0 rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[12px] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
+                    Watch
+                  </span>
+                )}
+                {item.unfinished && (
+                  // A dot, not a word: the row stays on one line. The word is for screen readers.
+                  <span aria-hidden className="h-[7px] w-[7px] shrink-0 self-center rounded-full bg-pink" />
+                )}
                 <span
                   className={`shrink-0 font-mono text-[12px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
                 >
                   {item.when}
                 </span>
+                {item.unfinished && <span className="sr-only">, unfinished</span>}
               </button>
             );
           }

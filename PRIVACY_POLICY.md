@@ -1,6 +1,6 @@
 # Skjald Privacy Policy
 
-*Last updated: 11 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
+*Last updated: 19 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
 
 Skjald is a meeting recorder that works on your own device. By default, recording, transcription and the write-up of each meeting happen on the device and nothing is sent to us. If you subscribe to the optional Skjald Cloud plan and choose Cloud for a meeting, that meeting's audio is uploaded to be processed (see Skjald Cloud below). You do not need an account to use Skjald on your device. Skjald Cloud does need one: an email address or Sign in with Apple.
 
@@ -54,8 +54,8 @@ You can turn each of these off in system Settings. Skjald keeps working without 
   - when a meeting or recording starts, stops or is deleted, with an internal meeting ID, how long it ran, and counts of transcript segments and words;
   - which features you use, which settings you change and the value you chose, which transcription and summary models and providers you pick, and the kind of microphone and audio device in use, never its name;
   - the length of a custom summary prompt, never its text;
-  - your app version, your operating system and its version, written as the browser-style description of your Mac, and the day of the week and hour of use;
-  - the error message the app shows when a summary, a connection or an audio import fails. That text is written by the app or by the AI provider you chose, and it can contain more than we intend.
+  - your app version, the name of your operating system (for example macOS) without its version, your Mac's chip type (Apple silicon or Intel), and the day of the week and hour of use;
+  - that a summary, a connection, a transcription or an audio import failed, as a yes or no or a fixed code. The text of the error message is not sent.
 
   It never includes audio, transcripts, summaries, meeting titles, file names or paths, attendee names or anything from your calendar. Turn it off at any time.
 
@@ -99,5 +99,3 @@ If this policy changes in a way that matters, we will say so in the release note
 ## Contact
 
 Questions about privacy: **magnus@vaerksted.com**
-
-Skjald is open source: <https://github.com/vaerksted-ai/skjald>

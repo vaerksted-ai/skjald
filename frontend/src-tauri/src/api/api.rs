@@ -1131,6 +1131,9 @@ pub async fn api_save_transcript<R: Runtime>(
             // Why the live transcriber stopped early, if it did (Transcription failed screen).
             crate::record_flow::failure::persist_pending(pool, &meeting_id).await;
 
+            // Which engine and language read this take, for the write-up's language and the processing record.
+            record_speech(pool, &meeting_id).await;
+
             // The calendar event this take was started for (reminder Record, Home "Today").
             if let Some(link) = crate::audio::recording_extras::take_calendar_event() {
                 if let Err(e) = link.store(pool, &meeting_id).await {
@@ -1819,4 +1822,21 @@ mod diarization_sync_outcome_tests {
             serde_json::from_str(&receiver.captured()[0].body).unwrap();
         assert_eq!(body["diarization_status"], "failed");
     }
+}
+
+
+/// Stores which speech engine and language read a saved take (`meetings.transcription_engines`,
+/// `transcription_language`), as the native app does. Best effort: the words are already saved.
+async fn record_speech(pool: &sqlx::SqlitePool, meeting_id: &str) {
+    let engine = SettingsRepository::get_transcript_config(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|c| c.provider)
+        .filter(|p| !p.is_empty());
+    let record = skjald_core::recording::save::SpeechRecord {
+        engines: engine.into_iter().collect(),
+        language: crate::recording_health::transcription_language_for_save(),
+    };
+    skjald_core::recording::save::store_speech_record(pool, meeting_id, &record).await;
 }

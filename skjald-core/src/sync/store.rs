@@ -23,6 +23,10 @@ pub const LAST_SYNCED_KEY: &str = "sync_last_synced_at";
 pub const LAST_ERROR_KEY: &str = "sync_last_error";
 pub const PAUSED_KEY: &str = "sync_paused";
 pub const HOURS_CAP_KEY: &str = "sync_hours_cap";
+/// `"true"` only when the wider history choices (last 30 days, everything) may be used. Off by default: counsel
+/// has not approved syncing what was recorded before the person turned sync on.
+pub const HISTORY_OPTIONS_KEY: &str = "sync_history_options";
+pub const LAST_SWEEP_KEY: &str = "sync_last_sweep";
 
 pub async fn get(conn: &mut SqliteConnection, key: &str) -> Result<Option<String>, sqlx::Error> {
     Ok(read_setting(conn, key).await?.filter(|v| !v.is_empty()))
@@ -209,6 +213,19 @@ pub async fn inbox_all(conn: &mut SqliteConnection) -> Result<Vec<InboxRow>, sql
         .await
 }
 
+/// What is waiting, without the ciphertext: enough to group it by meeting and fetch it a meeting at a time.
+pub async fn inbox_index(conn: &mut SqliteConnection) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT kind, object_id FROM sync_inbox ORDER BY seq, kind, object_id").fetch_all(conn).await
+}
+
+pub async fn inbox_row(conn: &mut SqliteConnection, kind: &str, object_id: &str) -> Result<Option<InboxRow>, sqlx::Error> {
+    sqlx::query_as("SELECT kind, object_id, hlc, deleted, ciphertext, seq, state, note FROM sync_inbox WHERE kind = ? AND object_id = ?")
+        .bind(kind)
+        .bind(object_id)
+        .fetch_optional(conn)
+        .await
+}
+
 pub async fn inbox_remove(conn: &mut SqliteConnection, kind: &str, object_id: &str, hlc: &str) -> Result<(), sqlx::Error> {
     // Only the version that was applied: a newer one that arrived meanwhile stays.
     sqlx::query("DELETE FROM sync_inbox WHERE kind = ? AND object_id = ? AND hlc = ?")
@@ -311,11 +328,30 @@ pub async fn forget_meeting(conn: &mut SqliteConnection, meeting_id: &str, keep_
         "DELETE FROM sync_base WHERE object_id = ?1 OR object_id LIKE ?1 || '/%'",
         "DELETE FROM sync_chunk_lines WHERE meeting_id = ?1",
         "DELETE FROM sync_other_versions WHERE meeting_id = ?1",
+        "DELETE FROM sync_lines_gen WHERE meeting_id = ?1",
+        "DELETE FROM sync_retired_lines WHERE meeting_id = ?1",
     ] {
         sqlx::query(sql).bind(meeting_id).execute(&mut *conn).await?;
     }
     if !keep_remote {
         sqlx::query("DELETE FROM sync_remote WHERE object_id = ?1 OR object_id LIKE ?1 || '/%'").bind(meeting_id).execute(&mut *conn).await?;
     }
+    Ok(())
+}
+
+/// Replaces the line ids recorded for chunk `chunk` of a meeting with `ids`, in two statements however many
+/// lines there are (a chunk is about 200).
+pub async fn chunk_lines_replace(conn: &mut SqliteConnection, meeting_id: &str, chunk: usize, ids: &[String]) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM sync_chunk_lines WHERE meeting_id = ? AND chunk = ?").bind(meeting_id).bind(chunk as i64).execute(&mut *conn).await?;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    sqlx::query("INSERT OR REPLACE INTO sync_chunk_lines (meeting_id, chunk, line_id) SELECT ?1, ?2, value FROM json_each(?3)")
+        .bind(meeting_id)
+        .bind(chunk as i64)
+        .bind(json)
+        .execute(conn)
+        .await?;
     Ok(())
 }
