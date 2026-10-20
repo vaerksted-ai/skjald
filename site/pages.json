@@ -21,7 +21,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-17"
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/da/",
@@ -36,7 +36,7 @@
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-17"
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/sv/",
@@ -46,12 +46,12 @@
       "title": "Skjald: mötesanteckningar skrivna på din enhet",
       "description": "Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.",
       "target_term": "mötesanteckningar",
-      "status": "review",
+      "status": "live",
       "native_review": "agent read",
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-17"
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/guides/",
@@ -59,15 +59,14 @@
       "type": "hub",
       "source": "generated",
       "title": "Guides",
-      "description": "",
+      "description": "Short guides from Skjald, with templates you can copy.",
       "target_term": "none",
-      "status": "draft",
+      "status": "live",
       "native_review": "",
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": "",
-      "noindex": true
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/da/guides/",
@@ -75,14 +74,14 @@
       "type": "hub",
       "source": "generated",
       "title": "Guides",
-      "description": "",
+      "description": "Korte guides fra Skjald med skabeloner, du kan kopiere.",
       "target_term": "none",
-      "status": "review",
+      "status": "live",
       "native_review": "",
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": ""
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/sv/guider/",
@@ -90,14 +89,14 @@
       "type": "hub",
       "source": "generated",
       "title": "Guider",
-      "description": "",
+      "description": "Korta guider från Skjald med mallar du kan kopiera.",
       "target_term": "none",
-      "status": "draft",
+      "status": "live",
       "native_review": "",
       "claims_checked": false,
       "related": [],
       "featured": false,
-      "lastmod": ""
+      "lastmod": "2026-10-20"
     },
     {
       "path": "/da/moedereferat-skabelon/",

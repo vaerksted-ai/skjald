@@ -31,7 +31,9 @@
   ],
   "hub": {
     "eyebrow": "Guides",
-    "titleTag": "Guides | Skjald"
+    "titleTag": "Guides | Skjald",
+    "empty": "Ingen guides endnu."
   },
-  "moreHomeLabel": "Skjalds forside"
+  "moreHomeLabel": "Skjalds forside",
+  "homeGuidesAll": "Alle guides"
 }

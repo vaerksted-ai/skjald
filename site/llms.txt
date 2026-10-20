@@ -13,6 +13,9 @@
 ## Dansk
 - [Skjald: mødereferat skrevet på din enhed](https://skjald.app/da/): Skjald optager, transskriberer og skriver mødereferatet op på din enhed. Ingen bot og ingen konto. Eksterne tjenester kun, hvis du vælger dem.
 
+## Svenska
+- [Skjald: mötesanteckningar skrivna på din enhet](https://skjald.app/sv/): Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.
+
 ## Shared
 - [Skjald Privacy Policy](https://skjald.app/privacy): The Skjald privacy policy.
 - [Skjald Support](https://skjald.app/support): How to reach us and answers to common questions about Skjald.
