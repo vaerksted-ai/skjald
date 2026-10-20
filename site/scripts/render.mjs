@@ -140,6 +140,28 @@ ${sibs.map((s) => `<li><a href="${s.path}"><h3>${esc(s.title)}</h3><span class="
 </ul>
 </section>`
     : '';
+  // The worked example and the FAQ are optional: a page without approved copy for them leaves the keys out.
+  const example = c.example
+    ? `<section aria-labelledby="example">
+<h2 id="example">${esc(c.example.h2)}</h2>
+<p class="example-intro serif">${esc(c.example.intro)}</p>
+<div class="card"><div class="rows">
+${rows(c.example.rows)}
+</div></div>
+</section>
+
+`
+    : '';
+  const faq = c.faq
+    ? `<section aria-labelledby="faq">
+<h2 id="faq">${esc(c.faq.h2)}</h2>
+<div class="faq">
+${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}</p></div>`).join('\n')}
+</div>
+</section>
+
+`
+    : '';
 
   const jsonld = {
     '@context': 'https://schema.org',
@@ -189,22 +211,7 @@ ${c.howto.steps.map(([s, t]) => `<li><span><strong>${esc(s)}</strong>${esc(t)}</
 </ol>
 </section>
 
-<section aria-labelledby="example">
-<h2 id="example">${esc(c.example.h2)}</h2>
-<p class="example-intro serif">${esc(c.example.intro)}</p>
-<div class="card"><div class="rows">
-${rows(c.example.rows)}
-</div></div>
-</section>
-
-<section aria-labelledby="faq">
-<h2 id="faq">${esc(c.faq.h2)}</h2>
-<div class="faq">
-${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}</p></div>`).join('\n')}
-</div>
-</section>
-
-<section class="answer" id="access" aria-labelledby="answer">
+${example}${faq}<section class="answer" id="access" aria-labelledby="answer">
 <div class="mono">${esc(a.eyebrow)}</div>
 <h2 id="answer">${esc(a.h2)}</h2>
 <p class="body serif">${esc(a.body)}</p>
