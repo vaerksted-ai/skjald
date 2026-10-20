@@ -1,0 +1,37 @@
+{
+  "navCta": "Få adgang",
+  "breadcrumbLabel": "Brødkrumme",
+  "footerBrand": "Skjald · et Værksted-produkt",
+  "footerLinks": [
+    [
+      "Guides",
+      "/da/guides/",
+      false
+    ],
+    [
+      "Sammenlign",
+      "/compare/",
+      true
+    ],
+    [
+      "Release log",
+      "/changelog",
+      true
+    ],
+    [
+      "Privatliv",
+      "/privacy",
+      true
+    ],
+    [
+      "Support",
+      "/support",
+      true
+    ]
+  ],
+  "hub": {
+    "eyebrow": "Guides",
+    "titleTag": "Guides | Skjald"
+  },
+  "moreHomeLabel": "Skjalds forside"
+}

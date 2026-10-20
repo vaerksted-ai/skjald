@@ -8,6 +8,7 @@ import {
   SITE_DIR, ORIGIN, GUIDES_START, GUIDES_END, UNLISTED_TYPES,
   loadManifest, validateManifest, alternatesFor, buildSitemap, buildLlms, pageFile, pageUrl, isLive,
 } from './build.mjs';
+import { generatedFiles } from './render.mjs';
 
 // The one privacy sentence allowed anywhere (CPO line, verbatim).
 const PRIVACY_LINE =
@@ -222,6 +223,12 @@ for (const g of pages.filter((q) => isLive(q) && q.type === 'guide')) {
         `${src.path} does not link to ${g.path}`,
       );
     }
+  });
+}
+
+for (const g of generatedFiles(manifest)) {
+  test(`${g.path}: the page file equals the generated output (run: node site/scripts/build.mjs)`, () => {
+    assert.equal(read(g.file), g.html);
   });
 }
 

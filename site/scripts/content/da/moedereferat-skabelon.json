@@ -1,0 +1,158 @@
+{
+  "titleTag": "Mødereferat skabelon: kopiér og udfyld | Skjald",
+  "description": "Kopiér en færdig skabelon til mødereferat, og følg fem trin til et godt referat af et møde. Skjald transskriberer på din enhed som standard.",
+  "breadcrumb": [
+    "Skjald",
+    "Guides",
+    "Mødereferat skabelon"
+  ],
+  "eyebrow": "Skabelon",
+  "h1": "Mødereferat skabelon",
+  "lede": "Her er en skabelon til mødereferat, som du kan kopiere med ét klik. Udfyld den under mødet, og send referatet samme dag. Nedenfor står også fem trin til et referat, som andre rent faktisk læser.",
+  "card": {
+    "title": "Skabelon til mødereferat",
+    "button": "Kopiér skabelonen",
+    "buttonDone": "Kopieret",
+    "statusOk": "Skabelonen ligger i din udklipsholder.",
+    "statusError": "Kunne ikke kopiere. Markér teksten, og tryk Cmd+C eller Ctrl+C.",
+    "rows": [
+      [
+        "Møde",
+        "[Titel]"
+      ],
+      [
+        "Dato og tid",
+        "[Dato, klokkeslæt]"
+      ],
+      [
+        "Deltagere",
+        "[Navne]"
+      ],
+      [
+        "Afbud",
+        "[Navne]"
+      ],
+      [
+        "Dagsorden",
+        "[1. Punkt  2. Punkt]"
+      ],
+      [
+        "Beslutninger",
+        "[Hvad blev besluttet]"
+      ],
+      [
+        "Aftaler",
+        "[Hvem gør hvad, senest hvornår]"
+      ],
+      [
+        "Næste møde",
+        "[Dato]"
+      ]
+    ]
+  },
+  "howto": {
+    "h2": "Sådan skriver du et godt mødereferat",
+    "steps": [
+      [
+        "Start med de faste oplysninger.",
+        "Titel, dato og deltagere står øverst, så referatet kan findes igen."
+      ],
+      [
+        "Notér beslutninger, ikke hele samtalen.",
+        "Skriv, hvad der blev besluttet, og hvorfor. Resten er støj."
+      ],
+      [
+        "Giv hver aftale en ejer og en dato.",
+        "Hver aftale har ét navn og én frist, ellers sker der ikke noget."
+      ],
+      [
+        "Send referatet samme dag.",
+        "Jo før det sendes, jo før kan de andre nå at rette fejl."
+      ],
+      [
+        "Gem det ét sted.",
+        "Læg det, hvor alle kan finde det, fx i mødeinvitationen eller en delt mappe."
+      ]
+    ]
+  },
+  "example": {
+    "h2": "Eksempel på et udfyldt mødereferat",
+    "intro": "Sådan kan skabelonen se ud, når den er udfyldt. Læg mærke til, at beslutningen og aftalerne står hver for sig.",
+    "rows": [
+      [
+        "Møde",
+        "Ugentligt projektmøde"
+      ],
+      [
+        "Dato og tid",
+        "Mandag 19. oktober, kl. 9.00 til 9.45"
+      ],
+      [
+        "Deltagere",
+        "Mette, Jonas, Sara og Anders"
+      ],
+      [
+        "Afbud",
+        "Camilla"
+      ],
+      [
+        "Dagsorden",
+        "1. Status på lanceringen  2. Budget for november"
+      ],
+      [
+        "Beslutninger",
+        "Lanceringen udskydes en uge, fordi testen ikke er færdig. Budgettet for november er uændret."
+      ],
+      [
+        "Aftaler",
+        "Mette sender tilbuddet til kunden senest fredag 23. oktober. Jonas melder tilbage om testen senest torsdag 22. oktober."
+      ],
+      [
+        "Næste møde",
+        "Mandag 26. oktober, kl. 9.00"
+      ]
+    ]
+  },
+  "faq": {
+    "h2": "Ofte stillede spørgsmål",
+    "items": [
+      [
+        "Hvad skal der stå i et mødereferat?",
+        "Et mødereferat skal som minimum rumme mødets titel, dato og tid, deltagere og afbud, dagsordenen, de beslutninger der blev truffet, aftalerne med en ansvarlig og en frist samt datoen for næste møde. Det er de otte felter i skabelonen ovenfor. Alt andet er valgfrit."
+      ],
+      [
+        "Kan jeg bruge skabelonen i Word eller Excel?",
+        "Ja. Knappen kopierer skabelonen som almindelig tekst, så du kan sætte den ind i Word, Excel, en mail eller en mødeinvitation og udfylde den dér. Du behøver ikke hente en fil. Der følger ingen skrifttyper, farver eller tabeller med, så teksten tager udseendet fra det dokument, du sætter den ind i. Hver linje i skabelonen bliver til en linje hos dig, og du kan formatere den bagefter."
+      ],
+      [
+        "Hvornår skal et mødereferat sendes?",
+        "Helst samme dag. Jo før referatet er ude, jo før kan deltagerne rette fejl, mens de stadig husker mødet, og jo før kan aftalerne komme i gang. Dagen efter er stadig fint, hvis mødet sluttede sent. Venter du længere, bliver fejl sværere at rette, og aftalerne har ligget stille imens. Skriv i mødeinvitationen, hvornår referatet sendes, fx \"senest kl. 12 dagen efter\"."
+      ],
+      [
+        "Hvad er forskellen på en beslutning og en aftale?",
+        "En beslutning er det, mødet blev enige om, fx at lanceringen udskydes en uge. En aftale er en opgave med én ansvarlig og én frist, fx at Mette sender tilbuddet senest fredag 23. oktober. Skriv begge dele, men hold dem adskilt, så ingen skal lede efter, hvem der skal gøre hvad."
+      ]
+    ]
+  },
+  "answer": {
+    "eyebrow": "Slip for at skrive det selv",
+    "h2": "Lad Skjald skrive referatet på din enhed.",
+    "body": "Skjald transskriberer på din enhed som standard. Din lyd og tekst forlader den kun, hvis du slår Skjald Cloud til eller vælger en ekstern AI-udbyder. Cloud sletter resultater inden for 24 timer.",
+    "bullets": [
+      "Optager mikrofon og systemlyd på Mac",
+      "Optager lyden fra online møder på din Mac, uanset mødeapp. Ingen bot i opkaldet"
+    ],
+    "cta": "Få adgang",
+    "macLink": "Hent til Mac (forhåndsversion, kun Intel)",
+    "macNote": "Forhåndsversion til macOS 14.2 eller nyere, kun Intel. Ikke klar til produktion.",
+    "planned": [
+      "Windows og Linux er planlagt. ",
+      "Skriv til os",
+      ", hvis du vil have dem."
+    ],
+    "plannedSubject": "Windows og Linux"
+  },
+  "more": {
+    "h2": "Flere guides"
+  }
+}
