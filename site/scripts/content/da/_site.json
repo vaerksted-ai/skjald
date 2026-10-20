@@ -1,0 +1,38 @@
+{
+  "navCta": "Få adgang",
+  "footerBrand": "Skjald · et Værksted-produkt",
+  "footerLinks": [
+    [
+      "Guides",
+      "/da/guides/",
+      false
+    ],
+    [
+      "Sammenlign",
+      "/compare/",
+      true
+    ],
+    [
+      "Release log",
+      "/changelog",
+      true
+    ],
+    [
+      "Privatliv",
+      "/privacy",
+      true
+    ],
+    [
+      "Support",
+      "/support",
+      true
+    ]
+  ],
+  "hub": {
+    "eyebrow": "Guides",
+    "titleTag": "Guides | Skjald",
+    "empty": "Ingen guides endnu."
+  },
+  "moreHomeLabel": "Skjalds forside",
+  "homeGuidesAll": "Alle guides"
+}

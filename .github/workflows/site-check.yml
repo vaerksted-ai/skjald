@@ -1,0 +1,38 @@
+name: "Site checks"
+
+# Checks the static site in site/: manifest, canonicals, hreflang, links, the generated
+# sitemap.xml and llms.txt, and the claims linter. No packages to install.
+
+on:
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/site-check.yml"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/site-check.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  site-check:
+    name: Site checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run site checks
+        run: node --test site/scripts/check.mjs

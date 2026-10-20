@@ -1,19 +1,30 @@
 # Skjald
 
-> Skjald records, transcribes and writes up meetings on your own device. Nothing is uploaded unless you opt in to Skjald Cloud. No bot joins calls and no account is needed. Skjald is pre-release and not ready for production use yet.
+> Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.
 
 ## Key facts
-- Platforms: iPhone, iPad, Mac, Apple Watch (records and stores audio; iPhone or cloud writes it up). Windows and Linux are planned and not available yet.
-- Privacy: recording, transcription and write-up run locally; cloud processing uploads audio only when switched on
-- Output: decisions, to dos and who spoke; send by mail, PDF, Word or a webhook
-- Pricing: free on device; Personal Cloud (100 000 cloud words, coming soon); Business (larger cloud allowance, coming soon); Enterprise on request
+- On Mac, Skjald records mic and system audio from the call app you use.
+- Business is coming soon.
 
-## Pages
-- https://skjald.app/ (English)
-- https://skjald.app/da/ (Dansk)
-- https://skjald.app/compare/ (Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow)
-- https://skjald.app/privacy.html (Privacy policy)
-- https://skjald.app/support.html (Support)
+## English
+- [Skjald: AI meeting notes, written on your device](https://skjald.app/): Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.
+- [Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow compared](https://skjald.app/compare/): Prices and free plan limits for Skjald, Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow side by side.
+
+## Dansk
+- [Mødereferat skabelon](https://skjald.app/da/moedereferat-skabelon/): Kopiér en færdig skabelon til mødereferat, og følg fem trin til et godt referat af et møde. Skjald transskriberer på din enhed som standard.
+- [Skjald: mødereferat skrevet på din enhed](https://skjald.app/da/): Skjald optager, transskriberer og skriver mødereferatet op på din enhed. Ingen bot og ingen konto. Eksterne tjenester kun, hvis du vælger dem.
+- [Guides](https://skjald.app/da/guides/): Korte guides fra Skjald med skabeloner, du kan kopiere.
+
+## Svenska
+- [Mötesprotokoll mall](https://skjald.app/sv/motesprotokoll-mall/): Kopiera en färdig mall för mötesprotokoll och följ fem steg till ett protokoll som folk läser. Skjald transkriberar på din enhet som standard.
+- [Mötesanteckningar](https://skjald.app/sv/motesanteckningar/): Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.
+- [Skjald: mötesanteckningar skrivna på din enhet](https://skjald.app/sv/): Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.
+- [Guider](https://skjald.app/sv/guider/): Korta guider från Skjald med mallar du kan kopiera.
+
+## Shared
+- [Skjald Privacy Policy](https://skjald.app/privacy): The Skjald privacy policy.
+- [Skjald Support](https://skjald.app/support): How to reach us and answers to common questions about Skjald.
+- [Skjald release log](https://skjald.app/changelog): What changed in each version of Skjald, newest first.
 
 ## Contact
 skjald@vaerksted.ai

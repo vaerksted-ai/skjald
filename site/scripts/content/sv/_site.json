@@ -1,0 +1,38 @@
+{
+  "navCta": "Få åtkomst",
+  "footerBrand": "Skjald · en Værksted-produkt",
+  "footerLinks": [
+    [
+      "Guider",
+      "/sv/guider/",
+      false
+    ],
+    [
+      "Jämför",
+      "/compare/",
+      true
+    ],
+    [
+      "Release log",
+      "/changelog",
+      true
+    ],
+    [
+      "Integritet",
+      "/privacy",
+      true
+    ],
+    [
+      "Support",
+      "/support",
+      true
+    ]
+  ],
+  "hub": {
+    "eyebrow": "Guider",
+    "titleTag": "Guider | Skjald",
+    "empty": "Inga guider ännu."
+  },
+  "homeGuidesAll": "Alla guider",
+  "moreHomeLabel": "Skjalds startsida"
+}
