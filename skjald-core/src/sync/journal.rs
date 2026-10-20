@@ -92,6 +92,13 @@ pub mod ids {
     pub fn lines(meeting_id: &str, chunk: usize) -> String {
         format!("{meeting_id}/lines/{chunk}")
     }
+    /// A chunk of a later transcript generation carries the clock it began at (sync::generation).
+    pub fn lines_gen(meeting_id: &str, gen: Option<&super::super::hlc::Hlc>, chunk: usize) -> String {
+        match gen {
+            Some(g) => format!("{meeting_id}/lines/g{g}/{chunk}"),
+            None => lines(meeting_id, chunk),
+        }
+    }
     pub fn edits(meeting_id: &str, line_id: &str) -> String {
         format!("{meeting_id}/edits/{line_id}")
     }
@@ -386,8 +393,20 @@ pub async fn record_meeting_deleted(conn: &mut SqliteConnection, meeting_id: &st
         del(ObjectKind::Markers, ids::markers(meeting_id)),
         del(ObjectKind::Gaps, ids::gaps(meeting_id)),
     ];
-    for chunk in 0..chunk_count(lines) {
-        all.push(del(ObjectKind::Lines, ids::lines(meeting_id, chunk)));
+    // The chunks of the generation this device is on, and any the service holds (of an older one too).
+    let mut chunk_ids: Vec<String> = super::generation::chunk_ids(conn, meeting_id, lines).await?;
+    let held: Vec<String> = sqlx::query_scalar("SELECT object_id FROM sync_remote WHERE kind = 'lines' AND deleted = 0 AND object_id LIKE ?1 || '/lines/%'")
+        .bind(meeting_id)
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default();
+    for id in held {
+        if !chunk_ids.contains(&id) {
+            chunk_ids.push(id);
+        }
+    }
+    for id in chunk_ids {
+        all.push(del(ObjectKind::Lines, id));
     }
     for line in edits {
         all.push(del(ObjectKind::Edits, ids::edits(meeting_id, &line)));
@@ -418,8 +437,9 @@ pub async fn record_meeting_all(conn: &mut SqliteConnection, meeting_id: &str, b
         (ObjectKind::Markers, ids::markers(meeting_id)),
         (ObjectKind::Gaps, ids::gaps(meeting_id)),
     ];
-    for chunk in 0..chunk_count(line_count(conn, meeting_id).await) {
-        items.push((ObjectKind::Lines, ids::lines(meeting_id, chunk)));
+    let lines = line_count(conn, meeting_id).await;
+    for id in super::generation::chunk_ids(conn, meeting_id, lines).await? {
+        items.push((ObjectKind::Lines, id));
     }
     for line in strings(conn, "SELECT line_id FROM transcript_edits WHERE meeting_id = ?", meeting_id).await {
         items.push((ObjectKind::Edits, ids::edits(meeting_id, &line)));
@@ -474,11 +494,12 @@ pub async fn record_session_text_rewritten(conn: &mut SqliteConnection, meeting_
     record_upsert(conn, ObjectKind::Outcome, &ids::outcome(meeting_id)).await?;
     record_upsert(conn, ObjectKind::Notes, &ids::notes(meeting_id)).await?;
     record_upsert(conn, ObjectKind::Ticks, &ids::ticks(meeting_id)).await?;
-    for chunk in 0..chunk_count(now_lines) {
-        record_upsert(conn, ObjectKind::Lines, &ids::lines(meeting_id, chunk)).await?;
+    let gen = super::generation::current(conn, meeting_id).await?;
+    for chunk in 0..super::generation::chunks_for(now_lines, gen.as_ref()) {
+        record_upsert(conn, ObjectKind::Lines, &ids::lines_gen(meeting_id, gen.as_ref(), chunk)).await?;
     }
-    for chunk in chunk_count(now_lines)..chunk_count(old_lines) {
-        record_delete(conn, ObjectKind::Lines, &ids::lines(meeting_id, chunk)).await?;
+    for chunk in super::generation::chunks_for(now_lines, gen.as_ref())..super::generation::chunks_for(old_lines, gen.as_ref()) {
+        record_delete(conn, ObjectKind::Lines, &ids::lines_gen(meeting_id, gen.as_ref(), chunk)).await?;
     }
     for line in strings(conn, "SELECT line_id FROM transcript_edits WHERE meeting_id = ?", meeting_id).await {
         record_upsert(conn, ObjectKind::Edits, &ids::edits(meeting_id, &line)).await?;
@@ -522,8 +543,9 @@ pub async fn record_speaker_renamed(conn: &mut SqliteConnection, speaker_id: &st
     .fetch_all(&mut *conn)
     .await?;
     for m in meetings {
-        for chunk in 0..chunk_count(line_count(conn, &m).await) {
-            record_upsert(conn, ObjectKind::Lines, &ids::lines(&m, chunk)).await?;
+        let lines = line_count(conn, &m).await;
+        for id in super::generation::chunk_ids(conn, &m, lines).await? {
+            record_upsert(conn, ObjectKind::Lines, &id).await?;
         }
         for line in strings(conn, "SELECT line_id FROM transcript_edits WHERE meeting_id = ? AND speaker_id IS NOT NULL", &m).await {
             record_upsert(conn, ObjectKind::Edits, &ids::edits(&m, &line)).await?;

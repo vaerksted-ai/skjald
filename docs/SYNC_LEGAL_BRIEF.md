@@ -190,8 +190,9 @@ Questions:
     content.
 30. Are there law-enforcement obligations (interception, retention, traceability) that apply to a service of this kind
     in the host's country, in the owner's country, and in the EU? Is there any duty to build a way to decrypt?
-    Intended answer: none, and the owner will not build one (the data key is never on the server; the code-wrapped
-    key is offline-guessable only against a 128-bit code, contract OPEN K1). Counsel to confirm that even **storing a
+    Intended answer: none, and the owner will not build one (the data key is never on the server in the clear; the
+    code-wrapped key IS stored on the server, offline-guessable only against a 128-bit code, contract OPEN K1: the owner
+    decided to keep it, see docs/SYNC_CRYPTO.md section 5). Counsel to confirm that even **storing a
     recovery-code-wrapped data key** keeps the position that we cannot read the data.
 31. What is the owner's duty when the service receives an order and can only give metadata (sizes, times, device
     names, deletes)? Should the policy list that metadata as what could be given?

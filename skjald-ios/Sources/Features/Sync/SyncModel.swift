@@ -67,6 +67,8 @@ final class SyncModel: ObservableObject {
             platform: UIDevice.current.userInterfaceIdiom == .pad ? "ipados" : "ios",
             appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
             recordingsRoots: [dataRoot.appendingPathComponent("skjald-recordings", isDirectory: true).path])
+        // The core refuses the wider history choices unless this is on (off by default).
+        Task { try? await core.syncSetHistoryOptions(enabled: SettingsFlags.syncHistory) }
         eventsTask = Task { [weak self] in
             for await event in CoreEvents.shared.stream() {
                 // A finished take, import, outcome or recovered recording is something new to send.
@@ -211,7 +213,8 @@ final class SyncModel: ObservableObject {
     func enable(history: SyncHistory, wifiOnly: Bool, recoveryCode: String?) async throws -> SyncEnableResult {
         let core = try await requireCore()
         do {
-            let result = try await core.syncEnable(historyChoice: history.rawValue, wifiOnlyBackfill: wifiOnly, recoveryCode: recoveryCode)
+            // Without `SettingsFlags.syncHistory` only meetings recorded from now on sync, whatever was asked.
+            let result = try await core.syncEnable(historyChoice: (SettingsFlags.syncHistory ? history : .new).rawValue, wifiOnlyBackfill: wifiOnly, recoveryCode: recoveryCode)
             if result.newRecoveryCode != nil { setCodeUnconfirmed(true) }
             await refresh()
             if result.enabled { trigger(.manual) }

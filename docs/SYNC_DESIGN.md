@@ -244,7 +244,8 @@ key.
   get it. Not verifiable here: Personal Team and a real iCloud account needed.
 - **Recovery code:** 128-bit random, shown once at enabling as 8 groups of 4 base32 characters, with "write this down
   or save it in your password manager". `wrapKey = Argon2id(code, salt)`; `wrapped = AEAD(wrapKey, ADK)`; the wrapped
-  blob goes to the server (contract section 13, OPEN K1) and, optionally, also exportable as a file.
+  blob goes to the server (contract section 13, OPEN K1: **the owner decided to keep it**; pending counsel, brief item 32;
+  exactly what that means and the removal path are in SYNC_CRYPTO.md section 5) and, optionally, also exportable as a file.
 - **New device (same Apple ID):** gets the ADK from iCloud Keychain, verifies it by decrypting a **key check record**
   (`kind: meeting`, a fixed object `account/keycheck`).
 - **New device (no iCloud Keychain, e.g. Windows):** asks for the recovery code, fetches the wrapped blob, unwraps.
@@ -271,7 +272,12 @@ key.
    consent wording once counsel signs off).
 2. Require an account and an active Cloud plan (Personal or Business; all plans sync, there is no trial). Hosting is in the EU (contract-v4 decision 7). Show the storage allowance ("86 of 200 hours stored") next to the processing allowance, and in the history question show how many hours the choice adds. Register the device (`POST /v1/devices`).
 3. Generate ADK, store in Keychain, show recovery code, confirm.
-4. **History question, once:** "Sync past meetings?" Options: New meetings only / New plus last 30 days (default) /
+4. **History: only meetings recorded after sync was turned on** (counsel's stricter default, replacing the question below).
+   The enable time is stored and the reconcile pass, the backfill and the push all refuse a meeting created before it,
+   whatever journaled it (a rename of an old meeting included); `last 30 days` and `everything` exist in the core but are
+   refused (`history_disabled`) unless the second, off-by-default flag is on (`Engine::set_history_options`,
+   `sync_set_history_options`, Swift `SettingsFlags.syncHistory`). The text of the original proposal follows.
+   Original: "Sync past meetings?" Options: New meetings only / New plus last 30 days (default) /
    Everything. Show count and size estimate ("84 meetings, about 12 MB"). The choice is stored
    (`sync_state.history_choice`) and can be extended later from Settings, never silently.
 5. Backfill: stop adding meetings when the plan's hour cap (contract-v4 section 7.1) would be exceeded; the rest stay `local`, with the count of hours over. For each chosen meeting, journal all its objects in dependency order (`meeting`, `lines`, `edits`, `outcome`,

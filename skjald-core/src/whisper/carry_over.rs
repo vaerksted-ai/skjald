@@ -162,6 +162,15 @@ pub async fn snapshot(conn: &mut SqliteConnection, meeting_id: &str) -> Result<S
     Ok(Snapshot { lines, quotes })
 }
 
+/// What [`restore_into`] did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Restored {
+    /// Corrections parked in `transcript_edits_detached`.
+    pub detached: usize,
+    /// New line ids that now carry a correction this call wrote (sync journals exactly these).
+    pub carried: Vec<String>,
+}
+
 /// Puts corrections, speaker assignments and quote links onto the new rows (already inserted),
 /// and parks what cannot follow. Returns how many corrections were detached.
 pub async fn restore(
@@ -170,9 +179,23 @@ pub async fn restore(
     snap: &Snapshot,
     new: &[NewLine],
 ) -> Result<usize, sqlx::Error> {
+    Ok(restore_into(conn, meeting_id, snap, new, false).await?.detached)
+}
+
+/// [`restore`] with a choice about a new line that already has a correction. `keep_existing` is for a
+/// device that received a re-transcription made elsewhere (docs/SYNC_DESIGN.md 3.1): a correction that
+/// arrived with the new lines is somebody's later word and stays; the one carried from the old lines
+/// is parked instead of overwriting it (when they say the same thing nothing is parked).
+pub async fn restore_into(
+    conn: &mut SqliteConnection,
+    meeting_id: &str,
+    snap: &Snapshot,
+    new: &[NewLine],
+    keep_existing: bool,
+) -> Result<Restored, sqlx::Error> {
     let matched = match_lines(&snap.lines, new);
     let now = chrono::Utc::now().to_rfc3339();
-    let mut detached = 0;
+    let mut out = Restored::default();
 
     for (i, old) in snap.lines.iter().enumerate() {
         let target = matched.get(&i).map(|j| &new[*j]);
@@ -194,26 +217,47 @@ pub async fn restore(
         };
         // A speaker part that equals the voice the new line already has is no correction.
         let keep_speaker = keep_speaker.filter(|s| old.speaker_id.as_deref() != Some(s.as_str()));
+        let mut park_reason: Option<&str> = None;
 
         if let Some(n) = target {
             if keep_text.is_some() || keep_speaker.is_some() {
-                sqlx::query(
-                    "INSERT OR REPLACE INTO transcript_edits (meeting_id, line_id, text, speaker_id, created_at)
-                     VALUES (?, ?, ?, ?, ?)",
-                )
-                .bind(meeting_id)
-                .bind(&n.id)
-                .bind(&keep_text)
-                .bind(&keep_speaker)
-                .bind(&edit.created_at)
-                .execute(&mut *conn)
-                .await?;
+                let existing: Option<(Option<String>, Option<String>)> = if keep_existing {
+                    sqlx::query_as("SELECT text, speaker_id FROM transcript_edits WHERE meeting_id = ? AND line_id = ?")
+                        .bind(meeting_id)
+                        .bind(&n.id)
+                        .fetch_optional(&mut *conn)
+                        .await?
+                } else {
+                    None
+                };
+                match existing {
+                    Some(e) if e == (keep_text.clone(), keep_speaker.clone()) => {} // the same correction is already there
+                    Some(_) => park_reason = Some("edited_elsewhere"),
+                    None => {
+                        sqlx::query(
+                            "INSERT OR REPLACE INTO transcript_edits (meeting_id, line_id, text, speaker_id, created_at)
+                             VALUES (?, ?, ?, ?, ?)",
+                        )
+                        .bind(meeting_id)
+                        .bind(&n.id)
+                        .bind(&keep_text)
+                        .bind(&keep_speaker)
+                        .bind(&edit.created_at)
+                        .execute(&mut *conn)
+                        .await?;
+                        out.carried.push(n.id.clone());
+                    }
+                }
             }
         }
 
         // Anything of the correction's text that was not kept is parked, whole.
-        if edit.text.is_some() && keep_text.is_none() || target.is_none() {
-            let reason = if target.is_none() { "no_match" } else { "text_changed" };
+        let reason = match park_reason {
+            Some(r) => Some(r),
+            None if edit.text.is_some() && keep_text.is_none() || target.is_none() => Some(if target.is_none() { "no_match" } else { "text_changed" }),
+            None => None,
+        };
+        if let Some(reason) = reason {
             sqlx::query(
                 "INSERT OR REPLACE INTO transcript_edits_detached
                     (meeting_id, old_line_id, original_text, line_start, line_end, line_speaker_id, text,
@@ -233,7 +277,7 @@ pub async fn restore(
             .bind(&now)
             .execute(&mut *conn)
             .await?;
-            detached += 1;
+            out.detached += 1;
         }
     }
 
@@ -242,7 +286,80 @@ pub async fn restore(
         let Some(n) = by_old.get(old_line.as_str()).and_then(|i| matched.get(i)).map(|j| &new[*j]) else { continue };
         sqlx::query("UPDATE quotes SET line_id = ? WHERE id = ?").bind(&n.id).bind(quote_id).execute(&mut *conn).await?;
     }
-    Ok(detached)
+    Ok(out)
+}
+
+// ---- Replacing a transcript -------------------------------------------------------------------
+
+/// One line of a new transcript.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub id: String,
+    pub text: String,
+    pub timestamp: String,
+    pub start: f64,
+    pub end: f64,
+    pub confidence: Option<f32>,
+    pub uncertain_word: Option<String>,
+    pub uncertain_start: Option<u32>,
+    pub uncertain_end: Option<u32>,
+}
+
+pub async fn insert_rows(tx: &mut SqliteConnection, meeting_id: &str, rows: &[Row]) -> Result<(), String> {
+    for r in rows {
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
+                                      confidence, uncertain_word, uncertain_start, uncertain_end)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&r.id)
+        .bind(meeting_id)
+        .bind(&r.text)
+        .bind(&r.timestamp)
+        .bind(r.start)
+        .bind(r.end)
+        .bind(r.end - r.start)
+        .bind(r.confidence)
+        .bind(&r.uncertain_word)
+        .bind(r.uncertain_start)
+        .bind(r.uncertain_end)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to insert transcript: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Replaces every line of the session with `rows` in one transaction (so a failure keeps the old
+/// transcript) and marks the whole recording as covered. This is `whisper::rest::replace_lines` without
+/// the engine types, so it compiles (and is tested) without whisper.
+///
+/// New line ids would orphan corrections, speaker assignments and quote links: they are read first and
+/// what still fits moves onto the new lines ([`restore`]); the rest is parked, never dropped. **With sync
+/// on, the same transaction tells the sync engine** ([`crate::sync::generation::after_replace`]): the
+/// replaced chunks and corrections are tombstoned, the new ones queued, and the transcript gets a new
+/// generation. With sync off that is one `SELECT` and nothing else.
+pub async fn replace_transcript(pool: &SqlitePool, meeting_id: &str, audio_duration: f64, rows: &[Row]) -> Result<usize, String> {
+    let mut tx = pool.begin().await.map_err(|e| format!("Failed to start transaction: {e}"))?;
+    let snapshot = snapshot(&mut tx, meeting_id).await.map_err(|e| format!("Failed to read the corrections: {e}"))?;
+    sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to delete existing transcripts: {e}"))?;
+    insert_rows(&mut tx, meeting_id, rows).await?;
+    let new_lines: Vec<NewLine> = rows.iter().map(|r| NewLine { id: r.id.clone(), text: r.text.clone(), start: r.start, end: r.end }).collect();
+    restore(&mut tx, meeting_id, &snapshot, &new_lines).await.map_err(|e| format!("Failed to keep the corrections: {e}"))?;
+    sqlx::query("UPDATE meetings SET transcription_error = NULL, transcription_covered_until = ? WHERE id = ?")
+        .bind(audio_duration)
+        .bind(meeting_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to record the coverage: {e}"))?;
+    let old_ids: Vec<String> = snapshot.lines.iter().map(|l| l.id.clone()).collect();
+    crate::sync::generation::after_replace(&mut tx, meeting_id, &old_ids).await.map_err(|e| format!("Failed to queue the new transcript for sync: {e}"))?;
+    tx.commit().await.map_err(|e| format!("Failed to commit transaction: {e}"))?;
+    Ok(rows.len())
 }
 
 /// The corrections of a session that a re-transcription could not move, oldest first.
