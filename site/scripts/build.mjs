@@ -1,10 +1,11 @@
-// Generates site/sitemap.xml and site/llms.txt from site/pages.json.
+// Generates site/sitemap.xml, site/llms.txt and the generated pages from site/pages.json.
 //   node site/scripts/build.mjs
 // Node 20, no packages. The output is committed; never edit it by hand.
 // check.mjs imports the functions below and compares them with the committed files.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { generatedFiles } from './render.mjs';
 
 export const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const ORIGIN = 'https://skjald.app';
@@ -172,7 +173,12 @@ function main() {
   }
   writeFileSync(join(SITE_DIR, 'sitemap.xml'), buildSitemap(m));
   writeFileSync(join(SITE_DIR, 'llms.txt'), buildLlms(m));
-  console.log('wrote site/sitemap.xml and site/llms.txt');
+  const pages = generatedFiles(m);
+  for (const f of pages) {
+    mkdirSync(dirname(join(SITE_DIR, f.file)), { recursive: true });
+    writeFileSync(join(SITE_DIR, f.file), f.html);
+  }
+  console.log(`wrote site/sitemap.xml, site/llms.txt and ${pages.length} generated page(s)`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
