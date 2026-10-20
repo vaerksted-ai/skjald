@@ -4,12 +4,13 @@
 // Node 20, no packages. check.mjs compares the committed files with this output.
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { SITE_DIR, ORIGIN, pageUrl, pageFile, alternatesFor, isLive } from './build.mjs';
+import {
+  SITE_DIR, ORIGIN, GUIDES_START, GUIDES_END, pageUrl, pageFile, alternatesFor, isLive, isNoindex, homeOf, liveGuides, langLinks,
+} from './build.mjs';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const readJson = (rel) => JSON.parse(readFileSync(join(SITE_DIR, 'scripts', 'content', rel), 'utf8'));
 const slugOf = (path) => path.split('/').filter(Boolean).pop();
-const homeOf = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
 const hubOf = (m, lang) => m.pages.find((q) => q.type === 'hub' && q.lang === lang);
 
 const ICON =
@@ -20,7 +21,7 @@ const LOCALE = { da: 'da_DK', sv: 'sv_SE', en: 'en_US' };
 
 function head(p, m, { titleTag, description, ogType, jsonld }) {
   const url = pageUrl(p.path);
-  const noindex = !isLive(p) || p.noindex === true;
+  const noindex = isNoindex(p, m.pages);
   const alts = alternatesFor(p, m.pages)
     .map((a) => `<link rel="alternate" hreflang="${a.hreflang}" href="${esc(a.href)}">`)
     .join('\n');
@@ -52,21 +53,27 @@ function head(p, m, { titleTag, description, ogType, jsonld }) {
     .join('\n');
 }
 
-function nav(p, site) {
+function nav(p, m, site) {
+  const pills = langLinks(p, m.pages)
+    .map((l) => `<a href="${l.href}" hreflang="${l.lang}" lang="${l.lang}"${l.current ? ' aria-current="page"' : ''}>${l.lang.toUpperCase()}</a>`)
+    .join('');
   return `<header class="nav">
 <a class="brand" href="${homeOf(p.lang)}"><span class="logo" aria-hidden="true"><i style="height:10.5px"></i><i style="height:17.8px"></i><i style="height:10.5px"></i></span><b>Skjald</b></a>
-<div class="nav-r"><div class="pills"><a href="/" hreflang="en" lang="en">EN</a><a href="${homeOf(p.lang)}" hreflang="${p.lang}" lang="${p.lang}" aria-current="page">${p.lang.toUpperCase()}</a></div><a class="pill-btn" href="#access">${esc(site.navCta)}</a></div>
+<div class="nav-r"><div class="pills">${pills}</div><a class="pill-btn" href="#access">${esc(site.navCta)}</a></div>
 </header>`;
 }
 
-function footer(p, site) {
+function footer(p, m, site) {
+  const switcher = langLinks(p, m.pages)
+    .map((l) => `<a href="${l.href}" lang="${l.lang}" hreflang="${l.lang}"${l.current ? ' aria-current="page"' : ''}>${l.name}</a>`)
+    .join('');
   const links = site.footerLinks
     .map(([label, href, en]) => (en ? `<a href="${href}" lang="en">${esc(label)} <small>(EN)</small></a>` : `<a href="${href}">${esc(label)}</a>`))
     .concat('<a href="https://vaerksted.ai">vaerksted.ai</a>')
     .join('');
   return `<footer>
 <span>${esc(site.footerBrand)}</span>
-<div class="f-r"><nav aria-label="Footer">${links}</nav><nav aria-label="Language"><a href="/" lang="en" hreflang="en">English</a><a href="${homeOf(p.lang)}" lang="${p.lang}" hreflang="${p.lang}" aria-current="page">Dansk</a></nav></div>
+<div class="f-r"><nav aria-label="Footer">${links}</nav><nav aria-label="Language">${switcher}</nav></div>
 </footer>`;
 }
 
@@ -90,9 +97,9 @@ ${head(p, m, headOpts)}
 <div class="page">
 <div class="glow"></div>
 <div class="wrap">
-${nav(p, site)}
+${nav(p, m, site)}
 ${body}
-${footer(p, site)}
+${footer(p, m, site)}
 </div>
 </div>
 </body>
@@ -218,13 +225,12 @@ ${more}
 
 function renderHub(p, m) {
   const site = readJson(`${p.lang}/_site.json`);
-  const guides = m.pages.filter((q) => q.type === 'guide' && q.lang === p.lang && isLive(q));
-  const ordered = [...guides.filter((g) => g.featured), ...guides.filter((g) => !g.featured)];
-  const cards = ordered.length
+  const guides = liveGuides(m.pages, p.lang);
+  const cards = guides.length
     ? `<ul class="more-list">
-${ordered.map((g) => `<li><a href="${g.path}"><h3>${esc(g.title)}</h3><span class="d">${esc(g.description)}</span></a></li>`).join('\n')}
+${guides.map((g) => `<li><a href="${g.path}"><h3>${esc(g.title)}</h3><span class="d">${esc(g.description)}</span></a></li>`).join('\n')}
 </ul>`
-    : '';
+    : `<p class="lede serif">${esc(site.hub.empty)}</p>`;
   const body = `<main class="col">
 <div class="hero">
 <div class="mono pink">${esc(site.hub.eyebrow)}</div>
@@ -233,6 +239,39 @@ ${ordered.map((g) => `<li><a href="${g.path}"><h3>${esc(g.title)}</h3><span clas
 ${cards}
 </main>`;
   return shell(p, m, site, body, { titleTag: site.hub.titleTag, description: p.description, ogType: 'website' });
+}
+
+// The guides section on a home, between the guides markers. Empty at zero live guides.
+function homeGuidesBlock(p, m) {
+  const guides = liveGuides(m.pages, p.lang);
+  if (!guides.length) return '';
+  const site = readJson(`${p.lang}/_site.json`);
+  const hub = hubOf(m, p.lang);
+  const mono = "font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF";
+  const card = 'display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6';
+  return `<div style="display:flex;flex-direction:column;gap:28px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
+<div style="${mono}">${esc(site.hub.eyebrow)}</div>
+<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
+${guides.map((g) => `<li><a href="${g.path}" style="${card}"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">${esc(g.title)}</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">${esc(g.description)}</span></a></li>`).join('\n')}
+</ul>
+<a href="${hub.path}" style="font-size:15px">${esc(site.homeGuidesAll)}</a>
+</div>
+`;
+}
+
+// The live homes with the guides block rewritten between the markers: [{ path, file, html }].
+export function homeFiles(m) {
+  return m.pages
+    .filter((p) => p.type === 'home' && p.source === 'static' && isLive(p))
+    .map((p) => {
+      const file = pageFile(p.path);
+      const html = readFileSync(join(SITE_DIR, file), 'utf8');
+      const a = html.indexOf(GUIDES_START);
+      const z = html.indexOf(GUIDES_END);
+      if (a < 0 || z < a) throw new Error(`${file}: guides markers missing or out of order`);
+      const block = homeGuidesBlock(p, m);
+      return { path: p.path, file, html: html.slice(0, a) + GUIDES_START + '\n' + block + html.slice(z) };
+    });
 }
 
 // Every generated page that is past draft and has copy: [{ path, file, html }].

@@ -7,8 +7,9 @@ import { join } from 'node:path';
 import {
   SITE_DIR, ORIGIN, GUIDES_START, GUIDES_END, UNLISTED_TYPES,
   loadManifest, validateManifest, alternatesFor, buildSitemap, buildLlms, pageFile, pageUrl, isLive,
+  isNoindex, liveGuides, langLinks, homeOf,
 } from './build.mjs';
-import { generatedFiles } from './render.mjs';
+import { generatedFiles, homeFiles } from './render.mjs';
 
 // The one privacy sentence allowed anywhere (CPO line, verbatim).
 const PRIVACY_LINE =
@@ -150,7 +151,7 @@ for (const p of withFile) {
   });
 
   test(`${p.path}: robots and canonical`, () => {
-    const mustBeNoindex = p.status !== 'live' || UNLISTED_TYPES.includes(p.type) || p.noindex === true;
+    const mustBeNoindex = isNoindex(p, pages);
     assert.equal(i.noindex, mustBeNoindex, mustBeNoindex ? 'must carry noindex' : 'must not carry noindex');
     if (mustBeNoindex) return;
     assert.deepEqual(i.canonicals, [pageUrl(p.path)], 'canonical must be the page own absolute URL');
@@ -278,4 +279,67 @@ test('claims linter: no banned claim on any page or in llms.txt', () => {
     if (found.length) failures.push(`${rel}: ${found.join(', ')}`);
   }
   assert.deepEqual(failures, []);
+});
+
+// Header toggle and footer: same links on every page that has them, in the IA spec order.
+const hubPath = (lang) => pages.find((q) => q.type === 'hub' && q.lang === lang).path;
+const hrefsIn = (html, re) => tagsOf((html.match(re) || [''])[0], 'a');
+for (const p of withFile.filter((q) => ['home', 'hub', 'guide'].includes(q.type))) {
+  const { html } = infos.get(p.path);
+  const resolve = (href) => new URL(href, pageUrl(p.path)).pathname;
+
+  test(`${p.path}: footer has Guides first, the shared links, and a language switcher`, () => {
+    const links = hrefsIn(html, /<nav aria-label="Footer"[\s\S]*?<\/nav>/i).map((a) => a.href);
+    const expected = [hubPath(p.lang), '/compare/', '/changelog', '/privacy', '/support', 'https://vaerksted.ai'];
+    assert.deepEqual(links, expected);
+  });
+
+  test(`${p.path}: language switcher and header toggle list en, da, sv and resolve to a real page`, () => {
+    const want = langLinks(p, pages);
+    for (const [name, re] of [['footer', /<nav aria-label="Language"[\s\S]*?<\/nav>/i], ['header', /<div[^>]*>(?:<a [^>]*hreflang[^>]*>(?:EN|DA|SV)<\/a>){3}<\/div>/]]) {
+      const got = hrefsIn(html, re);
+      assert.deepEqual(got.map((a) => a.hreflang), want.map((l) => l.lang), `${name} languages`);
+      assert.deepEqual(got.map((a) => resolve(a.href)), want.map((l) => l.href), `${name} targets`);
+      assert.deepEqual(got.filter((a) => 'aria-current' in a).map((a) => a.hreflang), [p.lang], `${name} aria-current`);
+      for (const l of want) assert.ok(resolvesToFile(l.href), `${l.href} does not resolve to a file`);
+    }
+  });
+}
+
+test('a hub is noindex and out of the sitemap until its language has a live guide', () => {
+  const sitemap = read('sitemap.xml');
+  for (const h of pages.filter((q) => q.type === 'hub')) {
+    const has = liveGuides(pages, h.lang).length > 0;
+    assert.equal(isNoindex(h, pages), !has, `${h.path} noindex`);
+    assert.equal(sitemap.includes(`<loc>${pageUrl(h.path)}</loc>`), has, `${h.path} in sitemap`);
+    assert.ok(fileExists(pageFile(h.path)), `${h.path} must exist`);
+  }
+});
+
+test('every live guide has its copy file, so the generator renders it', () => {
+  const rendered = new Set(generatedFiles(manifest).map((f) => f.path));
+  for (const g of pages.filter((q) => isLive(q) && q.type === 'guide')) {
+    assert.ok(rendered.has(g.path), `${g.path} is live but the generator did not render it (missing scripts/content copy file?)`);
+  }
+});
+
+for (const f of homeFiles(manifest)) {
+  test(`${f.path}: the guides block equals the generated output (run: node site/scripts/build.mjs)`, () => {
+    assert.equal(read(f.file), f.html);
+  });
+}
+
+test('the one contact address is used, and the dead vaerksted.com address appears nowhere in site/', () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(join(SITE_DIR, dir))) {
+      const rel = dir ? `${dir}/${name}` : name;
+      if (statSync(join(SITE_DIR, rel)).isDirectory()) walk(rel);
+      else if (/\.(html|txt|xml|json)$/.test(name) && /vaerksted\.com/i.test(read(rel))) found.push(rel);
+    }
+  };
+  walk('');
+  assert.deepEqual(found, []);
+  assert.ok(read('support.html').includes(manifest.contact), 'support page must show the manifest contact');
+  assert.ok(read('privacy.html').includes(manifest.contact), 'privacy page must show the manifest contact');
 });

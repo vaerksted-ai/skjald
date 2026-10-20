@@ -5,14 +5,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { generatedFiles } from './render.mjs';
+import { generatedFiles, homeFiles } from './render.mjs';
 
 export const SITE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const ORIGIN = 'https://skjald.app';
 
-// Marker contract for the guides block on the three homes. The structure task inserts the
-// block between these two comments; the render step (template task) rewrites only what
-// sits between them.
+// Marker contract for the guides block on the three homes. The block sits between these two
+// comments; the generator rewrites only what is between them, and leaves them empty at zero guides.
 export const GUIDES_START = '<!-- guides:start -->';
 export const GUIDES_END = '<!-- guides:end -->';
 
@@ -25,7 +24,7 @@ export const UNLISTED_TYPES = ['thanks', 'error'];
 // One English copy shared by all languages, listed under "Shared" in llms.txt.
 export const SHARED_TYPES = ['privacy', 'support', 'changelog'];
 
-const LANG_NAMES = { en: 'English', da: 'Dansk', sv: 'Svenska' };
+export const LANG_NAMES = { en: 'English', da: 'Dansk', sv: 'Svenska' };
 const REQUIRED_KEYS = [
   'path', 'lang', 'type', 'source', 'title', 'description', 'target_term', 'status',
   'native_review', 'claims_checked', 'related', 'featured', 'lastmod',
@@ -46,7 +45,25 @@ export function pageFile(path) {
 }
 
 export const isLive = (p) => p.status === 'live';
-export const isIndexable = (p) => isLive(p) && !UNLISTED_TYPES.includes(p.type) && !p.noindex;
+export const homeOf = (lang) => (lang === 'en' ? '/' : `/${lang}/`);
+// Live guides in one language, featured first, then manifest order. Hubs and homes list these.
+export const liveGuides = (pages, lang) => {
+  const g = pages.filter((q) => q.type === 'guide' && q.lang === lang && isLive(q));
+  return [...g.filter((q) => q.featured), ...g.filter((q) => !q.featured)];
+};
+// A hub with no live guide is noindex and stays out of the sitemap; it flips on the day its first guide is live.
+export const isNoindex = (p, pages) =>
+  !isLive(p) || UNLISTED_TYPES.includes(p.type) || p.noindex === true || (p.type === 'hub' && !liveGuides(pages, p.lang).length);
+export const isIndexable = (p, pages) => !isNoindex(p, pages);
+
+// The three language links for a page: its live twin, else that language's home. Never a missing page.
+export function langLinks(p, pages) {
+  return LANGS.map((lang) => {
+    if (lang === p.lang) return { lang, name: LANG_NAMES[lang], href: p.path, current: true };
+    const twin = p.twin && pages.find((q) => q.path === p.twin && q.lang === lang && isLive(q));
+    return { lang, name: LANG_NAMES[lang], href: twin ? twin.path : homeOf(lang), current: false };
+  });
+}
 
 export function validateManifest(m) {
   const errors = [];
@@ -134,7 +151,7 @@ export function buildSitemap(m) {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
   ];
-  for (const p of m.pages.filter(isIndexable)) {
+  for (const p of m.pages.filter((q) => isIndexable(q, m.pages))) {
     const alternates = alternatesFor(p, m.pages)
       .map((a) => `<xhtml:link rel="alternate" hreflang="${a.hreflang}" href="${esc(a.href)}"/>`)
       .join('');
@@ -146,7 +163,7 @@ export function buildSitemap(m) {
 
 export function buildLlms(m) {
   const out = ['# Skjald', '', `> ${m.llms.summary}`, '', '## Key facts', ...m.llms.key_facts.map((f) => `- ${f}`), ''];
-  const listed = m.pages.filter(isIndexable);
+  const listed = m.pages.filter((q) => isIndexable(q, m.pages));
   // Hub order: featured first, then manifest order.
   const ordered = [...listed.filter((p) => p.featured), ...listed.filter((p) => !p.featured)];
   const sections = [
@@ -173,7 +190,7 @@ function main() {
   }
   writeFileSync(join(SITE_DIR, 'sitemap.xml'), buildSitemap(m));
   writeFileSync(join(SITE_DIR, 'llms.txt'), buildLlms(m));
-  const pages = generatedFiles(m);
+  const pages = [...generatedFiles(m), ...homeFiles(m)];
   for (const f of pages) {
     mkdirSync(dirname(join(SITE_DIR, f.file)), { recursive: true });
     writeFileSync(join(SITE_DIR, f.file), f.html);
