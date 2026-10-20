@@ -77,16 +77,6 @@ function footer(p, m, site) {
 </footer>`;
 }
 
-function crumbs(p, m, c, site) {
-  const hub = hubOf(m, p.lang);
-  const [a, b, last] = c.breadcrumb;
-  return `<nav class="crumbs" aria-label="${esc(site.breadcrumbLabel)}"><ol>
-<li><a href="${homeOf(p.lang)}">${esc(a)}</a></li>
-<li><a href="${hub.path}">${esc(b)}</a></li>
-<li aria-current="page">${esc(last)}</li>
-</ol></nav>`;
-}
-
 function shell(p, m, site, body, headOpts) {
   return `<!DOCTYPE html>
 <html lang="${p.lang}">
@@ -136,6 +126,7 @@ function renderGuide(p, m) {
 <h2 id="more">${esc(c.more.h2)}</h2>
 <ul class="more-list">
 <li><a href="${homeOf(p.lang)}"><h3>${esc(site.moreHomeLabel)}</h3></a></li>
+<li><a href="${hub.path}"><h3>${esc(site.homeGuidesAll)}</h3></a></li>
 ${sibs.map((s) => `<li><a href="${s.path}"><h3>${esc(s.title)}</h3><span class="d">${esc(s.description)}</span></a></li>`).join('\n')}
 </ul>
 </section>`
@@ -185,8 +176,7 @@ ${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}
     ],
   };
 
-  const body = `${crumbs(p, m, c, site)}
-<main class="col">
+  const body = `<main class="col">
 <div class="hero">
 <div class="mono pink">${esc(c.eyebrow)}</div>
 <h1>${esc(c.h1)}</h1>
