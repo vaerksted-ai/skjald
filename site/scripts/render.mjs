@@ -165,14 +165,6 @@ ${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}
         mainEntityOfPage: url,
         publisher: { '@type': 'Organization', name: 'Værksted', url: 'https://vaerksted.ai' },
       },
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: c.breadcrumb[0], item: pageUrl(homeOf(p.lang)) },
-          { '@type': 'ListItem', position: 2, name: c.breadcrumb[1], item: pageUrl(hub.path) },
-          { '@type': 'ListItem', position: 3, name: c.breadcrumb[2], item: url },
-        ],
-      },
     ],
   };
 
