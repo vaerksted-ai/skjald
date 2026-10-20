@@ -106,7 +106,7 @@
       "title": "Mødereferat skabelon",
       "description": "Kopiér en færdig skabelon til mødereferat, og følg fem trin til et godt referat af et møde. Skjald transskriberer på din enhed som standard.",
       "target_term": "mødereferat skabelon",
-      "status": "review",
+      "status": "live",
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/sv/motesprotokoll-mall/",
