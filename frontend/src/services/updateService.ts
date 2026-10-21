@@ -1,135 +1,122 @@
 /**
  * Update Service
  *
- * Handles automatic software updates using Tauri updater plugin.
- * Provides update checking, downloading, and installation functionality.
+ * Checks for a new version, downloads it in the background and keeps it ready,
+ * so the person only has to restart. The state is an external store
+ * (subscribe / getState) that the provider reads.
  */
 
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
-import { getVersion } from '@tauri-apps/api/app';
+import { INITIAL_UPDATE_STATE, UpdateState } from '@/lib/updateState';
 
-export interface UpdateInfo {
-  available: boolean;
-  currentVersion: string;
-  version?: string;
-  date?: string;
-  body?: string;
-  downloadUrl?: string;
-}
+export type CheckResult = 'ready' | 'downloading' | 'up-to-date' | 'error';
 
-export interface UpdateProgress {
-  downloaded: number;
-  total: number;
-  percentage: number;
-}
+/** A non-forced check within this time of the last one is skipped. */
+const MIN_CHECK_GAP_MS = 3 * 60 * 60 * 1000;
 
-/**
- * Update Service
- * Singleton service for managing app updates
- */
 export class UpdateService {
-  private updateCheckInProgress = false;
+  private state: UpdateState = INITIAL_UPDATE_STATE;
+  private listeners = new Set<() => void>();
+  private update: Update | null = null;
+  private busy = false;
   private lastCheckTime: number | null = null;
-  private readonly CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+  getState = (): UpdateState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private set(next: UpdateState) {
+    this.state = next;
+    this.listeners.forEach((l) => l());
+  }
 
   /**
-   * Check for available updates
-   * @param force Force check even if recently checked
-   * @returns Promise with update information
+   * Look for an update and, if there is one, start downloading it at once.
+   * Resolves when the check is done; the download carries on afterwards and is
+   * followed through the state. Nothing is installed here.
    */
-  async checkForUpdates(force = false): Promise<UpdateInfo> {
-    // Prevent concurrent update checks
-    if (this.updateCheckInProgress) {
-      throw new Error('Update check already in progress');
+  async checkForUpdates(force = false): Promise<CheckResult> {
+    const { phase } = this.state;
+    if (phase === 'ready') return 'ready';
+    if (phase === 'downloading') return 'downloading';
+    if (this.busy) return 'up-to-date';
+    if (!force && this.lastCheckTime && Date.now() - this.lastCheckTime < MIN_CHECK_GAP_MS) {
+      return 'up-to-date';
     }
 
-    // Skip if checked recently (unless forced)
-    if (!force && this.lastCheckTime) {
-      const timeSinceLastCheck = Date.now() - this.lastCheckTime;
-      if (timeSinceLastCheck < this.CHECK_INTERVAL_MS) {
-        console.log('Skipping update check - checked recently');
-        return {
-          available: false,
-          currentVersion: await getVersion(),
-        };
-      }
-    }
-
-    this.updateCheckInProgress = true;
+    this.busy = true;
     this.lastCheckTime = Date.now();
-
+    this.set({ ...INITIAL_UPDATE_STATE, phase: 'checking' });
     try {
-      const currentVersion = await getVersion();
-      const update = await check();
-
-      if (update?.available) {
-        return {
-          available: true,
-          currentVersion,
-          version: update.version,
-          date: update.date,
-          body: update.body,
-        };
+      const found = await check();
+      if (!found?.available) {
+        this.update = null;
+        this.set(INITIAL_UPDATE_STATE);
+        return 'up-to-date';
       }
-
-      return {
-        available: false,
-        currentVersion,
-      };
+      this.update = found;
+      this.set({ ...INITIAL_UPDATE_STATE, phase: 'downloading', version: found.version, body: found.body });
     } catch (error) {
       console.error('Failed to check for updates:', error);
-      throw error;
+      this.set({ ...INITIAL_UPDATE_STATE, phase: 'error', error: messageOf(error) });
+      return 'error';
     } finally {
-      this.updateCheckInProgress = false;
+      this.busy = false;
+    }
+
+    void this.download();
+    return 'downloading';
+  }
+
+  /** Download the update found by the last check. Also what Retry does. */
+  async download(): Promise<void> {
+    const update = this.update;
+    if (!update || this.busy) return;
+    this.busy = true;
+    const { version, body } = this.state;
+    this.set({ ...INITIAL_UPDATE_STATE, phase: 'downloading', version, body });
+    let downloaded = 0;
+    let total = 0;
+    try {
+      await update.download((event) => {
+        if (event.event === 'Started') {
+          total = event.data.contentLength ?? 0;
+        } else if (event.event === 'Progress') {
+          downloaded += event.data.chunkLength;
+        } else {
+          return;
+        }
+        this.set({ ...this.state, downloaded, total });
+      });
+      this.set({ ...this.state, phase: 'ready', downloaded: total, total });
+    } catch (error) {
+      console.error('Failed to download update:', error);
+      this.set({ ...this.state, phase: 'error', error: messageOf(error) });
+    } finally {
+      this.busy = false;
     }
   }
 
-  /**
-   * Download and install the available update
-   * @param update The update object from checkForUpdates
-   * @param onProgress Optional progress callback
-   * @returns Promise that resolves when download completes
-   */
-  async downloadAndInstall(
-    update: Update,
-    onProgress?: (progress: UpdateProgress) => void
-  ): Promise<void> {
+  /** Install the downloaded update and relaunch. Only valid in `ready`. */
+  async restart(): Promise<void> {
+    if (this.state.phase !== 'ready' || !this.update) return;
     try {
-      // Download the update
-      await update.download();
-
-      // Notify progress if callback provided
-      if (onProgress) {
-        onProgress({ downloaded: 100, total: 100, percentage: 100 });
-      }
-
-      // Install and relaunch
-      await update.install();
-      await relaunch();
+      await this.update.install();
     } catch (error) {
-      console.error('Failed to download/install update:', error);
+      console.error('Failed to install update:', error);
+      this.set({ ...this.state, phase: 'error', error: messageOf(error) });
       throw error;
     }
+    await relaunch();
   }
+}
 
-  /**
-   * Get the current app version
-   * @returns Promise with version string
-   */
-  async getCurrentVersion(): Promise<string> {
-    return getVersion();
-  }
-
-  /**
-   * Check if an update check was performed recently
-   * @returns true if checked within the interval
-   */
-  wasCheckedRecently(): boolean {
-    if (!this.lastCheckTime) return false;
-    const timeSinceLastCheck = Date.now() - this.lastCheckTime;
-    return timeSinceLastCheck < this.CHECK_INTERVAL_MS;
-  }
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 // Export singleton instance

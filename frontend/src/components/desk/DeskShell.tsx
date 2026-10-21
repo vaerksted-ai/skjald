@@ -3,6 +3,9 @@
 import React, { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
+import { AlertCircle, Loader2, RefreshCw } from 'lucide-react';
+import { useUpdateCheckContext } from '@/components/UpdateCheckProvider';
+import { updateChip } from '@/lib/updateState';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { recordingSession } from '@/lib/recordingSession';
 import { useRecordingClock } from '@/components/ios/recording/recordingUi';
@@ -145,7 +148,44 @@ function useDeskShortcuts(searchRef: React.RefObject<HTMLInputElement>) {
  * window. No shortcut hints: ⌘R is on the Record pill, the rest are unlabelled.
  */
 function MacTitleBar() {
-  return <div data-tauri-drag-region className="relative z-40 h-12 shrink-0 select-none" />;
+  return (
+    <div data-tauri-drag-region className="relative z-40 flex h-12 shrink-0 select-none items-center justify-end px-4">
+      <UpdateChip />
+    </div>
+  );
+}
+
+/**
+ * The update, in the title bar: downloading (it happens in the background),
+ * then "Restart to update". Restart is held while a recording runs.
+ */
+function UpdateChip() {
+  const { state, restart, retry } = useUpdateCheckContext();
+  const { isRecording } = useRecordingState();
+  const chip = updateChip(state, isRecording);
+  if (!chip) return null;
+  const ready = chip.action === 'restart' && !chip.disabled;
+  return (
+    <button
+      type="button"
+      title={chip.hint}
+      aria-label={`${chip.label}. ${chip.hint}`}
+      disabled={chip.disabled}
+      onClick={() => void (chip.action === 'restart' ? restart() : retry())}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default ${
+        ready ? 'bg-sunset text-on-sunset' : 'glass text-lede'
+      }`}
+    >
+      {chip.action === 'restart' ? (
+        <RefreshCw aria-hidden className="h-3.5 w-3.5" />
+      ) : chip.action === 'none' ? (
+        <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+      ) : (
+        <AlertCircle aria-hidden className="h-3.5 w-3.5" />
+      )}
+      {chip.label}
+    </button>
+  );
 }
 
 /**
