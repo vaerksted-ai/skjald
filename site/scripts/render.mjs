@@ -9,6 +9,8 @@ import {
 } from './build.mjs';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Turns [label](/path/) into a link to a page on this site, after escaping. Used only where a copy file writes that markup.
+const inline = (s) => esc(s).replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, '<a href="$2">$1</a>');
 const readJson = (rel) => JSON.parse(readFileSync(join(SITE_DIR, 'scripts', 'content', rel), 'utf8'));
 const slugOf = (path) => path.split('/').filter(Boolean).pop();
 const hubOf = (m, lang) => m.pages.find((q) => q.type === 'hub' && q.lang === lang);
@@ -147,26 +149,74 @@ ${rows(c.example.rows)}
     ? `<section aria-labelledby="faq">
 <h2 id="faq">${esc(c.faq.h2)}</h2>
 <div class="faq">
-${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}</p></div>`).join('\n')}
+${c.faq.items.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${inline(t)}</p></div>`).join('\n')}
 </div>
 </section>
 
 `
     : '';
+  // Optional blocks, used only by a guide whose copy file has the keys: extra sections, a key takeaways list,
+  // a privacy link, a line under the privacy text and under the bullets, FAQPage markup, and the answer before the FAQ.
+  const sections = (c.sections || [])
+    .map(
+      (s) => `<section aria-labelledby="${esc(s.id)}">
+<h2 id="${esc(s.id)}">${esc(s.h2)}</h2>
+${s.paragraphs.map((t) => `<p class="serif">${inline(t)}</p>`).join('\n')}
+</section>
 
-  const jsonld = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'Article',
-        headline: c.h1,
-        inLanguage: p.lang,
-        dateModified: p.lastmod,
-        mainEntityOfPage: url,
-        publisher: { '@type': 'Organization', name: 'Værksted', url: 'https://vaerksted.ai' },
-      },
-    ],
-  };
+`,
+    )
+    .join('');
+  const takeaways = c.keyTakeaways
+    ? `<section aria-labelledby="takeaways">
+<h2 id="takeaways">${esc(c.keyTakeaways.h2)}</h2>
+<ul class="bullets">
+${c.keyTakeaways.items.map((t) => `<li>${esc(t)}</li>`).join('\n')}
+</ul>
+</section>
+
+`
+    : '';
+  const privacyLink = a.privacyLink ? `\n<p class="note"><a href="${esc(a.privacyLink.href)}" lang="en">${esc(a.privacyLink.label)}</a></p>` : '';
+  const answerLine = a.line ? `\n<p class="body serif">${esc(a.line)}</p>` : '';
+  const bulletsNote = a.bulletsNote ? `\n<p class="note">${esc(a.bulletsNote)}</p>` : '';
+  const answer = `<section class="answer" id="access" aria-labelledby="answer">
+<div class="mono">${esc(a.eyebrow)}</div>
+<h2 id="answer">${esc(a.h2)}</h2>
+<p class="body serif">${esc(a.body)}</p>${privacyLink}${answerLine}
+<ul class="bullets">
+${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
+</ul>${bulletsNote}
+<div class="ctas"><a class="cta" href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" data-cta="download">${esc(a.macLink)}</a></div>
+<p class="note">${esc(a.macNote)}</p>
+<p class="note">${esc(a.planned[0])}<a href="${esc(mail)}?subject=${encodeURIComponent(a.plannedSubject)}" data-cta="email">${esc(a.planned[1])}</a>${esc(a.planned[2])}</p>
+</section>
+
+`;
+  const tail = c.answerBeforeFaq ? answer + faq : faq + answer;
+
+  const graph = [
+    {
+      '@type': 'Article',
+      headline: c.h1,
+      inLanguage: p.lang,
+      dateModified: p.lastmod,
+      mainEntityOfPage: url,
+      publisher: { '@type': 'Organization', name: 'Værksted', url: 'https://vaerksted.ai' },
+    },
+  ];
+  if (c.faq && c.faqSchema) {
+    graph.push({
+      '@type': 'FAQPage',
+      inLanguage: p.lang,
+      mainEntity: c.faq.items.map(([q, t]) => ({
+        '@type': 'Question',
+        name: q,
+        acceptedAnswer: { '@type': 'Answer', text: t.replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, '$1') },
+      })),
+    });
+  }
+  const jsonld = { '@context': 'https://schema.org', '@graph': graph };
 
   const body = `<main class="col">
 <div class="hero">
@@ -193,19 +243,7 @@ ${c.howto.steps.map(([s, t]) => `<li><span><strong>${esc(s)}</strong>${esc(t)}</
 </ol>
 </section>
 
-${example}${faq}<section class="answer" id="access" aria-labelledby="answer">
-<div class="mono">${esc(a.eyebrow)}</div>
-<h2 id="answer">${esc(a.h2)}</h2>
-<p class="body serif">${esc(a.body)}</p>
-<ul class="bullets">
-${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
-</ul>
-<div class="ctas"><a class="cta" href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" data-cta="download">${esc(a.macLink)}</a></div>
-<p class="note">${esc(a.macNote)}</p>
-<p class="note">${esc(a.planned[0])}<a href="${esc(mail)}?subject=${encodeURIComponent(a.plannedSubject)}" data-cta="email">${esc(a.planned[1])}</a>${esc(a.planned[2])}</p>
-</section>
-
-${more}
+${example}${sections}${takeaways}${tail}${more}
 </main>
 <script>${COPY_SCRIPT}</script>`;
 

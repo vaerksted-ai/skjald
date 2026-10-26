@@ -126,9 +126,9 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/da/moedereferat-skabelon/",
-      "related": ["/sv/motesanteckningar/"],
+      "related": ["/sv/motesanteckningar/", "/sv/dagordning-mall/"],
       "featured": true,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-10-26"
     },
     {
       "path": "/sv/motesanteckningar/",
@@ -141,9 +141,24 @@
       "status": "live",
       "native_review": "agent read",
       "claims_checked": true,
-      "related": ["/sv/motesprotokoll-mall/"],
+      "related": ["/sv/motesprotokoll-mall/", "/sv/dagordning-mall/"],
       "featured": true,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-10-26"
+    },
+    {
+      "path": "/sv/dagordning-mall/",
+      "lang": "sv",
+      "type": "guide",
+      "source": "generated",
+      "title": "Dagordning mall",
+      "description": "Kopiera en färdig mall för dagordning med tid, ansvarig och önskat beslut per punkt, och följ fem steg till ett möte som leder till beslut.",
+      "target_term": "dagordning mall",
+      "status": "live",
+      "native_review": "agent read",
+      "claims_checked": true,
+      "related": ["/sv/motesprotokoll-mall/", "/sv/motesanteckningar/"],
+      "featured": false,
+      "lastmod": "2026-10-26"
     },
     {
       "path": "/da/ai-moedereferat/",

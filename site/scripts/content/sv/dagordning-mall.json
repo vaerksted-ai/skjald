@@ -1,0 +1,183 @@
+{
+  "titleTag": "Dagordning mall: kopiera och fyll i | Skjald",
+  "description": "Kopiera en färdig mall för dagordning med tid, ansvarig och önskat beslut per punkt, och följ fem steg till ett möte som leder till beslut.",
+  "breadcrumb": [
+    "Skjald",
+    "Guider",
+    "Dagordning mall"
+  ],
+  "eyebrow": "Mall",
+  "h1": "Dagordning mall",
+  "lede": "En dagordning är listan över vad mötet ska ta upp, i vilken ordning och med hur mycket tid. Den här mallen lägger till ansvarig och önskat beslut för varje punkt. Kopiera den med ett klick, fyll i och skicka ut den två dagar före mötet.",
+  "card": {
+    "title": "Mall för dagordning",
+    "button": "Kopiera mallen",
+    "buttonDone": "Kopierad",
+    "statusOk": "Mallen ligger i ditt urklipp.",
+    "statusError": "Det gick inte att kopiera. Markera texten och tryck Cmd+C eller Ctrl+C.",
+    "rows": [
+      [
+        "Möte",
+        "[Titel]"
+      ],
+      [
+        "Datum och tid",
+        "[Datum, klockslag]"
+      ],
+      [
+        "Plats eller länk",
+        "[Rum eller länk]"
+      ],
+      [
+        "Deltagare",
+        "[Namn]"
+      ],
+      [
+        "Syfte",
+        "[Vad mötet ska leda till, en mening]"
+      ],
+      [
+        "Punkter",
+        "[1. Punkt, minuter, ansvarig, information eller beslut  2. Punkt, minuter, ansvarig, information eller beslut]"
+      ],
+      [
+        "Nästa möte",
+        "[Datum]"
+      ]
+    ]
+  },
+  "howto": {
+    "h2": "Så skriver du en bra dagordning",
+    "steps": [
+      [
+        "Skriv syftet först.",
+        "En mening om vad mötet ska leda till, till exempel \"Bestämma om sidan kan lanseras 12 november\". Går det inte att skriva den meningen kan mötet kanske vara ett mejl."
+      ],
+      [
+        "Formulera punkterna som frågor.",
+        "\"Status\" säger inte vad någon ska göra. \"Vad är klart på sidorna?\" gör det. Skriv också om punkten är information, diskussion eller beslut."
+      ],
+      [
+        "Sätt tid och ansvarig på varje punkt.",
+        "Tiderna ska summera till mötets längd. Den som äger punkten förbereder den och håller tiden."
+      ],
+      [
+        "Skicka ut dagordningen två dagar före.",
+        "Då hinner deltagarna läsa underlag och tänka igenom besluten. För ett kort, återkommande möte räcker dagen innan."
+      ],
+      [
+        "Lämna plats för beslut.",
+        "Lägg de viktigaste besluten tidigt och avsluta med fem minuter för nästa steg. Annars tar mötet slut mitt i den fråga som var anledningen till att ni sågs."
+      ]
+    ]
+  },
+  "example": {
+    "h2": "Så ser en ifylld dagordning ut",
+    "intro": "Så här kan mallen se ut för ett kort projektmöte på 45 minuter. Projektet och namnen är påhittade. Lägg märke till tre saker. Syftet är en enda mening som går att svara ja eller nej på. Alla fyra punkter är frågor, så deltagarna ser vad som väntas av dem, och varje punkt är märkt som information eller beslut. Tiderna summerar till 45 minuter, och sista raden på fem minuter är reserverad för vem som gör vad, så att mötet inte tar slut mitt i en fråga.",
+    "rows": [
+      [
+        "Möte",
+        "Veckomöte, projekt Ny hemsida"
+      ],
+      [
+        "Datum och tid",
+        "29 oktober, 09.00 till 09.45"
+      ],
+      [
+        "Plats eller länk",
+        "Rum Fyren eller videolänken i inbjudan"
+      ],
+      [
+        "Deltagare",
+        "Maja Ek (projektledare), Karim Aziz (utvecklare), Elin Ström (text)"
+      ],
+      [
+        "Syfte",
+        "Bestämma om sidan kan lanseras 12 november."
+      ],
+      [
+        "Punkter",
+        "1. Vad är klart på sidorna? 10 min, Karim, information  2. Vilka texter saknas, och vilka sidor skjuter vi på? 15 min, Elin, beslut  3. Kan vi lansera 12 november? 15 min, Maja, beslut  4. Vad gör var och en före torsdag? 5 min, Maja, beslut"
+      ],
+      [
+        "Nästa möte",
+        "5 november, 09.00"
+      ]
+    ]
+  },
+  "sections": [
+    {
+      "id": "fore-under-efter",
+      "h2": "Före, under och efter mötet",
+      "paragraphs": [
+        "Före mötet: skicka dagordningen med underlag bifogat, och skriv i inbjudan vad du behöver att deltagarna har läst. Ett underlag på en sida läses. Ett på tio sidor läses inte.",
+        "Under mötet: håll tiden per punkt. När tiden för en punkt är slut, fråga om det finns ett beslut eller om punkten ska flyttas till nästa möte. Att flytta en punkt öppet är bättre än att låta den dra över och ta tid från nästa.",
+        "Efter mötet: dagordningens punkter blir rubrikerna i protokollet, så att dokumenten hänger ihop. Mall och fem steg för protokollet finns i [Mötesprotokoll mall](/sv/motesprotokoll-mall/). Behöver du något lösare än ett protokoll, till exempel för ett möte där ingen behöver skriva under, finns [Mötesanteckningar](/sv/motesanteckningar/).",
+        "Mallen räcker för de flesta arbetsgrupper och projektmöten. Ett styrelsemöte eller årsmöte kan ha fasta punkter enligt stadgarna. Läs dem först och lägg till de raderna överst i mallen."
+      ]
+    }
+  ],
+  "keyTakeaways": {
+    "h2": "Det här tar du med dig",
+    "items": [
+      "Skriv syftet som en mening och formulera punkterna som frågor.",
+      "Sätt tid och ansvarig på varje punkt, och markera vilka som kräver beslut.",
+      "Skicka ut dagordningen två dagar före mötet, med underlag bifogat.",
+      "Dagordningens punkter blir rubrikerna i protokollet efteråt."
+    ]
+  },
+  "answerBeforeFaq": true,
+  "faqSchema": true,
+  "answer": {
+    "eyebrow": "Från ljud till text",
+    "h2": "Skjald transkriberar svenska möten på din egen enhet.",
+    "body": "Skjald transkriberar på din enhet som standard. Ditt ljud och din text lämnar den bara om du slår på Skjald Cloud eller väljer en extern AI-leverantör. Cloud raderar resultat inom 24 timmar.",
+    "privacyLink": {
+      "label": "Läs integritetspolicyn (på engelska)",
+      "href": "/privacy"
+    },
+    "line": "Använd texten från mötet som underlag när du skriver protokollet.",
+    "bullets": [
+      "Spelar in mikrofon och systemljud på Mac",
+      "Fångar ljudet från samtal på din Mac"
+    ],
+    "bulletsNote": "Första gången du spelar in ber Macen om tillstånd för systemljud.",
+    "cta": "Få åtkomst",
+    "macLink": "Hämta för Mac (förhandsversion, endast Intel)",
+    "macNote": "macOS 14.2 eller senare. Endast Intel-Mac. Förhandsversion: Skjald är inte redo för produktion än.",
+    "planned": [
+      "Windows och Linux är planerade. ",
+      "Skriv till oss",
+      " om du vill ha dem."
+    ],
+    "plannedSubject": "Windows och Linux"
+  },
+  "faq": {
+    "h2": "Vanliga frågor",
+    "items": [
+      [
+        "Vad ska en dagordning innehålla?",
+        "En dagordning ska visa mötets syfte, tid och plats eller länk och vilka som är kallade. Därefter kommer punkterna i den ordning de tas upp. För varje punkt behövs tid, ansvarig och om den är information, diskussion eller beslut. Avsluta med datum för nästa möte."
+      ],
+      [
+        "Hur lång ska en dagordning vara?",
+        "Så kort att mötet hinner med den. Tre till sex punkter räcker oftast för ett möte på 30 till 60 minuter. Har du fler punkter än så, dela mötet eller flytta ren information till ett utskick före mötet. En punkt utan tid och ansvarig brukar bli för lång."
+      ],
+      [
+        "När ska dagordningen skickas ut?",
+        "Helst två dagar före mötet, så att deltagarna hinner läsa underlag och tänka igenom besluten. Är mötet kort och återkommande räcker det att skicka den dagen innan. Skickas den först när mötet börjar fungerar den som en checklista och inte som förberedelse, och besluten skjuts lätt till nästa gång."
+      ],
+      [
+        "Vad är skillnaden mellan dagordning och mötesprotokoll?",
+        "Dagordningen skrivs före mötet och säger vad ni ska ta upp. Protokollet skrivs under och efter mötet och säger vad som faktiskt beslutades, vem som gör vad och till när. Använd dagordningens punkter som rubriker i protokollet. Mallen för det finns i [Mötesprotokoll mall](/sv/motesprotokoll-mall/)."
+      ],
+      [
+        "Kan jag använda mallen i Word eller Google Dokument?",
+        "Ja. Klicka på Kopiera mallen och klistra in texten i Word, Google Dokument, en kalenderinbjudan, ett mejl eller ett anteckningsprogram. Det finns ingen fil att ladda ner, och mallen är vanlig text som du ändrar fritt. Ta bort rader du inte behöver och lägg till egna, till exempel Bilagor."
+      ]
+    ]
+  },
+  "more": {
+    "h2": "Fler guider"
+  }
+}
