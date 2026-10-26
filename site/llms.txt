@@ -20,6 +20,7 @@
 - [Mötesanteckningar](https://skjald.app/sv/motesanteckningar/): Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.
 - [Skjald: mötesanteckningar skrivna på din enhet](https://skjald.app/sv/): Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.
 - [Guider](https://skjald.app/sv/guider/): Korta guider från Skjald med mallar du kan kopiera.
+- [Dagordning mall](https://skjald.app/sv/dagordning-mall/): Kopiera en färdig mall för dagordning med tid, ansvarig och önskat beslut per punkt, och följ fem steg till ett möte som leder till beslut.
 
 ## Shared
 - [Skjald Privacy Policy](https://skjald.app/privacy): The Skjald privacy policy.
