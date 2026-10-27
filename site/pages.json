@@ -110,9 +110,25 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/sv/motesprotokoll-mall/",
-      "related": ["/da/ai-moedereferat/"],
+      "related": ["/da/dagsorden-skabelon/", "/da/ai-moedereferat/"],
       "featured": true,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-10-27"
+    },
+    {
+      "path": "/da/dagsorden-skabelon/",
+      "lang": "da",
+      "type": "guide",
+      "source": "generated",
+      "title": "Dagsorden skabelon",
+      "description": "Kopiér en dagsorden skabelon med tid, ansvarlig og ønsket beslutning pr. punkt. Skjald transskriberer på din enhed som standard.",
+      "target_term": "dagsorden skabelon",
+      "status": "live",
+      "native_review": "agent read",
+      "claims_checked": true,
+      "twin": "/sv/dagordning-mall/",
+      "related": ["/da/moedereferat-skabelon/"],
+      "featured": false,
+      "lastmod": "2026-10-27"
     },
     {
       "path": "/sv/motesprotokoll-mall/",
@@ -156,9 +172,10 @@
       "status": "live",
       "native_review": "agent read",
       "claims_checked": true,
+      "twin": "/da/dagsorden-skabelon/",
       "related": ["/sv/motesprotokoll-mall/", "/sv/motesanteckningar/"],
       "featured": false,
-      "lastmod": "2026-10-26"
+      "lastmod": "2026-10-27"
     },
     {
       "path": "/da/ai-moedereferat/",
