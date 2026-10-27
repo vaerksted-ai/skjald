@@ -302,6 +302,11 @@ pub async fn fail(res: Response) -> CloudError {
     }
 }
 
+/// 404 and 410 on a job route both mean the service no longer has the job.
+fn is_job_gone(status: StatusCode) -> bool {
+    status == StatusCode::NOT_FOUND || status == StatusCode::GONE
+}
+
 pub fn network(e: reqwest::Error) -> CloudError {
     CloudError::Service(format!("Could not reach Skjald Cloud: {e}"))
 }
@@ -314,6 +319,9 @@ impl CloudProcessor for HttpCloudProcessor {
 
     async fn status(&self, job: &JobHandle) -> Result<JobStatus, CloudError> {
         let res = self.authed(self.client.get(self.url(&format!("/v1/jobs/{}", job.job_id)))).send().await.map_err(network)?;
+        if is_job_gone(res.status()) {
+            return Err(CloudError::JobGone);
+        }
         if !res.status().is_success() {
             return Err(self.fail(res).await);
         }
@@ -322,6 +330,9 @@ impl CloudProcessor for HttpCloudProcessor {
 
     async fn result(&self, job: &JobHandle) -> Result<JobResult, CloudError> {
         let res = self.authed(self.client.get(self.url(&format!("/v1/jobs/{}/result", job.job_id)))).send().await.map_err(network)?;
+        if is_job_gone(res.status()) {
+            return Err(CloudError::JobGone);
+        }
         if !res.status().is_success() {
             return Err(self.fail(res).await);
         }
@@ -616,6 +627,16 @@ mod tests {
         assert_eq!(submit(u).await, Err(CloudError::QuotaExceeded));
         let u = serve_refusing(426, json!({"error":"old","code":"upgrade_required","minVersion":"0.5.0","platform":"ios"}), None).await;
         assert_eq!(submit(u).await, Err(CloudError::UpgradeRequired { min_version: Some("0.5.0".into()) }));
+    }
+
+    #[tokio::test]
+    async fn a_404_on_a_job_is_a_job_gone_and_not_a_service_error() {
+        let u = serve_refusing(402, json!({"error":"x"}), None).await;
+        let p = HttpCloudProcessor::new(u, "tok");
+        let job = JobHandle { job_id: "j1".into() };
+        assert_eq!(p.status(&job).await.err(), Some(CloudError::JobGone));
+        assert!(matches!(p.result(&job).await, Err(CloudError::JobGone)));
+        assert!(!matches!(CloudError::JobGone, CloudError::Service(_)), "the poll loop must not ride it out for fifteen minutes");
     }
 
     struct Counting(Arc<Mutex<usize>>);

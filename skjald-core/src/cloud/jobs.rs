@@ -32,7 +32,7 @@ use super::processing::{CloudError, CloudProcessor, CloudSpeaker, JobHandle, Job
 use super::client::{run_to_completion, HttpCloudProcessor, STATUS_RETRY_BUDGET};
 use super::seams::{self, Adopted};
 use super::speakers::{self, SpeakerLine};
-use super::store::{append_lines, rewrite_transcripts_json};
+use super::store::{append_lines, replace_all_lines, rewrite_transcripts_json};
 use crate::database::repositories::dictionary::DictionaryRepository;
 use crate::database::repositories::recording_extras::RecordingExtrasRepository;
 use crate::database::repositories::summary::SummaryProcessesRepository;
@@ -242,11 +242,8 @@ pub fn is_unreachable(error: &CloudError) -> bool {
 }
 
 /// True when the service says it has no such job any more (404, or 410 after its retention).
-/// `cloud_client::fail` keeps only the service's own text (or `HTTP <status>`), so this reads that.
 pub fn is_gone(error: &CloudError) -> bool {
-    let CloudError::Service(m) = error else { return false };
-    let m = m.to_lowercase();
-    ["http 404", "http 410", "no such job", "not found", "gone", "expired", "no longer"].iter().any(|p| m.contains(p))
+    matches!(error, CloudError::JobGone)
 }
 
 /// What `api_write_outcome` does for a meeting in cloud mode.
@@ -711,6 +708,100 @@ pub async fn start_job(
         }
     });
     Ok(true)
+}
+
+/// "Transcribe again" in the cloud: sends the whole recording, then replaces the transcript (corrections
+/// follow the lines that still fit) and writes a fresh outcome. Unlike [`start_job`] it keeps no
+/// `cloud_jobs` row, so a job the app was away for is not resumed as "the rest" and appended; and a
+/// failure leaves the old transcript and outcome as they were. `Ok(false)` when a job is running.
+pub async fn start_retranscribe(
+    env: &JobEnv,
+    pool: &SqlitePool,
+    meeting_id: &str,
+    language: Option<String>,
+) -> Result<bool, String> {
+    let pool = pool.clone();
+    let processor = super::run::processor_for_meeting(&pool, meeting_id)
+        .await
+        .ok_or_else(|| "Skjald Cloud is not connected.".to_string())?;
+    let coverage = partial::load_coverage(&pool, meeting_id).await?;
+    let folder = coverage.folder.clone().ok_or_else(|| "This session has no saved audio.".to_string())?;
+    let audio_path = crate::audio_files::find_audio_file(&folder).map_err(|_| "This session has no saved audio.".to_string())?;
+    let Some(guard) = FlightGuard::begin(meeting_id) else { return Ok(false) };
+
+    let started_at = chrono::Utc::now();
+    SummaryProcessesRepository::create_or_reset_process(&pool, meeting_id, started_at)
+        .await
+        .map_err(|e| format!("Could not start the outcome: {e}"))?;
+
+    let env = env.clone();
+    let meeting_id = meeting_id.to_string();
+    tokio::spawn(async move {
+        let cancel = guard.cancel_flag();
+        let _guard = guard;
+        let outcome = tokio::select! {
+            r = run_retranscribe(&env, &pool, &processor, &meeting_id, &folder, &audio_path, language, cancel.clone()) => r,
+            _ = wait_for_cancel(cancel.clone()) => Err(CANCELLED_REASON.to_string()),
+        };
+        if let Err(reason) = outcome {
+            let reason = if cancel.load(Ordering::SeqCst) { CANCELLED_REASON.to_string() } else { reason };
+            log::warn!("Cloud retranscription of {} failed: {}", meeting_id, reason);
+            // The old transcript is still there, so the meeting is not marked failed; only this run is.
+            let _ = SummaryProcessesRepository::update_process_failed(&pool, &meeting_id, started_at, &reason).await;
+            env.emit_failed(&meeting_id, &reason);
+            emit_retranscription_error(&env, &meeting_id, &reason);
+        }
+    });
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_retranscribe(
+    env: &JobEnv,
+    pool: &SqlitePool,
+    processor: &HttpCloudProcessor,
+    meeting_id: &str,
+    folder: &Path,
+    audio_path: &Path,
+    language: Option<String>,
+    cancel: Arc<AtomicBool>,
+) -> Result<(), String> {
+    emit_progress(env, meeting_id, "transcribing", 10, "Sending the audio to Skjald Cloud...");
+    let vocabulary = DictionaryRepository::top_terms(pool, VOCABULARY_LIMIT).await.unwrap_or_default();
+    let language = language_for_job(language.or_else(seams::language_preference));
+    let watch = is_watch(pool, meeting_id).await;
+    let input = JobInput { audio_path, language: language.as_deref(), watch, summary_language: None, vocabulary, markers_ms: Vec::new() };
+    let progress_env = env.clone();
+    let progress_id = meeting_id.to_string();
+    let out = run_job(processor, &input, None, flag_cancelled(&cancel), POLL_EVERY, move |done, total| {
+        let pct = if total > 0.0 { 10 + ((done / total).min(1.0) * 70.0) as u32 } else { 10 };
+        emit_progress(&progress_env, &progress_id, "transcribing", pct, "Skjald Cloud is writing it up...");
+    })
+    .await
+    .map_err(|e| failure_reason(&e))?;
+    if out.lines.is_empty() {
+        return Err("No speech detected in audio file".to_string());
+    }
+
+    emit_progress(env, meeting_id, "saving", 80, "Saving transcripts...");
+    let count = replace_all_lines(pool, meeting_id, out.duration_seconds, out.lines.clone()).await?;
+    let remember = crate::settings::store::remember_voices(&env.host().app_data_dir());
+    // The new lines have no speakers yet: the cloud's voices, matched with the prints on this device.
+    if let Err(e) = speakers::apply(pool, remember, meeting_id, &out.speaker_lines, &out.speakers).await {
+        log::warn!("Could not store the cloud speakers for {}: {}", meeting_id, e);
+    }
+    rewrite_transcripts_json(pool, meeting_id, folder).await;
+    crate::meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
+    emit_progress(env, meeting_id, "complete", 100, "Transcription complete");
+    env.host().emit(
+        RETRANSCRIPTION_COMPLETE,
+        json!({
+            "meeting_id": meeting_id, "meetingId": meeting_id, "segments_count": count,
+            "duration_seconds": out.duration_seconds, "language": language, "mode": "full",
+        }),
+    );
+    env.hooks.transcription_completed(pool, meeting_id).await;
+    super::run::store_outcome(&env.outcome, pool, meeting_id, &out.outcome).await
 }
 
 async fn wait_for_cancel(flag: Arc<AtomicBool>) {
@@ -1207,8 +1298,10 @@ mod tests {
 
     #[test]
     fn gone_and_unreachable_are_told_from_other_errors() {
-        for m in ["HTTP 404", "HTTP 410", "No such job", "Job expired", "Gone", "result not found"] {
-            assert!(is_gone(&CloudError::Service(m.into())), "{m}");
+        assert!(is_gone(&CloudError::JobGone));
+        // Words in a service message that happen to read like "gone" are not a missing job.
+        for m in ["HTTP 404", "Your words are gone", "Token expired", "result not found"] {
+            assert!(!is_gone(&CloudError::Service(m.into())), "{m}");
         }
         assert!(!is_gone(&CloudError::Service("Failed: OpenRouter 500".into())));
         assert!(!is_gone(&CloudError::SignInRequired));
