@@ -1,0 +1,82 @@
+{
+  "titleTag": "Dagsorden skabelon: kopiér og udfyld | Skjald",
+  "description": "Kopiér en dagsorden skabelon med tid, ansvarlig og ønsket beslutning pr. punkt. Skjald transskriberer på din enhed som standard.",
+  "breadcrumb": [
+    "Skjald",
+    "Guides",
+    "Dagsorden skabelon"
+  ],
+  "eyebrow": "Skabelon",
+  "h1": "Dagsorden skabelon",
+  "lede": "Her er en dagsorden skabelon, du kan kopiere med ét klik. Hvert punkt har tid, ansvarlig og den beslutning, mødet skal nå frem til. Send den to dage før mødet, så deltagerne kan forberede sig. Nedenfor står fem trin og et udfyldt eksempel.",
+  "card": {
+    "title": "Skabelon til dagsorden",
+    "button": "Kopiér skabelonen",
+    "buttonDone": "Kopieret",
+    "statusOk": "Skabelonen ligger i din udklipsholder.",
+    "statusError": "Kunne ikke kopiere. Markér teksten, og tryk Cmd+C eller Ctrl+C.",
+    "rows": [
+      ["Møde", "[Titel]"],
+      ["Dato og tid", "[Dato, klokkeslæt til klokkeslæt]"],
+      ["Sted eller link", "[Lokale eller link]"],
+      ["Deltagere", "[Navne]"],
+      ["Formål", "[Hvad skal mødet nå, i én sætning]"],
+      ["Punkter", "[1. Spørgsmål (minutter, ansvarlig): ønsket beslutning  2. Spørgsmål (minutter, ansvarlig): ønsket beslutning  3. Spørgsmål (minutter, ansvarlig): ønsket beslutning]"],
+      ["Næste møde", "[Dato]"]
+    ]
+  },
+  "howto": {
+    "h2": "Sådan skriver du en god dagsorden",
+    "steps": [
+      ["Skriv ét formål øverst.", "Formulér, hvad mødet skal nå, i én sætning, fx \"Beslutte, om lanceringen holder datoen\". Kan du ikke skrive den sætning, er mødet ikke klar til at blive indkaldt."],
+      ["Formulér punkterne som spørgsmål.", "\"Budget\" er et emne. \"Godkender vi budgettet for november?\" er et spørgsmål, og det kan mødet svare på."],
+      ["Giv hvert punkt en tid og en ansvarlig.", "Læg tiderne sammen. Passer summen ikke til mødets længde, fjerner du et punkt i stedet for at overskride tiden."],
+      ["Send dagsordenen to dage før.", "Så kan deltagerne læse med, forberede sig og sige til, hvis noget mangler. En dagsorden, der kommer samme morgen, bliver ikke læst."],
+      ["Skriv den ønskede beslutning ved hvert punkt.", "Så ved alle, om et punkt skal give en beslutning, en afklaring eller bare en orientering. Til et statusmøde skriver du \"orientering\". Hold de sidste fem minutter til opgaver og næste skridt."]
+    ]
+  },
+  "example": {
+    "h2": "Eksempel på en udfyldt dagsorden",
+    "intro": "Sådan kan skabelonen se ud, når den er udfyldt. Læg mærke til, at hvert punkt er et spørgsmål med en ønsket beslutning.",
+    "rows": [
+      ["Møde", "Ugentligt projektmøde"],
+      ["Dato og tid", "Mandag 2. november, kl. 9.00 til 9.45"],
+      ["Sted eller link", "Mødelokale 2"],
+      ["Deltagere", "Mette, Jonas, Sara og Anders"],
+      ["Formål", "Beslutte, om lanceringen holder datoen, og fordele opgaverne for november."],
+      ["Punkter", "1. Er testen færdig til fredag 6. november? (10 min, Jonas): orientering  2. Holder vi lanceringsdatoen, eller udskyder vi en uge? (15 min, Mette): beslutning  3. Godkender vi budgettet for november? (15 min, Sara): beslutning  4. Hvem gør hvad inden næste møde? (5 min, Anders): aftaler"],
+      ["Næste møde", "Mandag 9. november, kl. 9.00"]
+    ]
+  },
+  "faq": {
+    "h2": "Ofte stillede spørgsmål",
+    "items": [
+      ["Hvad er en dagsorden?", "En dagsorden er listen over de punkter, et møde skal behandle, i den rækkefølge de tages op. En god dagsorden siger også, hvorfor mødet holdes, hvor lang tid hvert punkt får, hvem der har ordet, og hvad mødet skal beslutte. Den sendes til deltagerne før mødet, så alle ved, hvad de skal forberede."],
+      ["Hvad skal der stå i en dagsorden?", "Som minimum mødets titel, dato og tid, sted eller link, deltagere og et formål. Derefter punkterne, hver med en tid, en ansvarlig og den ønskede beslutning, og til sidst datoen for næste møde. Det er felterne i skabelonen ovenfor. Har mødet faste punkter, fx i en forening, står de øverst."],
+      ["Kan jeg bruge skabelonen i Word eller Excel?", "Ja. Knappen kopierer skabelonen som almindelig tekst, så du kan sætte den ind i Word, Excel, en mail eller en mødeinvitation og udfylde den dér. Du behøver ikke hente en fil. Der følger ingen skrifttyper, farver eller tabeller med, så teksten tager udseendet fra det dokument, du sætter den ind i, og du kan formatere den bagefter."],
+      ["Hvornår skal dagsordenen sendes?", "Senest to dage før mødet. Så kan deltagerne læse den, forberede sig og tilføje det, der mangler. Er mødet kort og fast, kan dagen før være nok. Sendes den først samme morgen, bliver punkterne ikke forberedt, og mødet bruger tiden på at forklare, hvad det handler om. Skriv også tidspunktet for udsendelsen i invitationen."],
+      ["Hedder det dagsorden eller dagsordenen?", "Begge er korrekte. \"Dagsorden\" er ubestemt form: en dagsorden. \"Dagsordenen\" er bestemt form: dagsordenen til mandagens møde. I en overskrift eller en skabelon bruger du typisk \"dagsorden\", og i en sætning om et bestemt møde skriver du \"dagsordenen\"."]
+    ]
+  },
+  "answer": {
+    "eyebrow": "Efter mødet",
+    "h2": "Lad Skjald skrive referatet på din enhed.",
+    "body": "Skjald transskriberer på din enhed som standard. Din lyd og tekst forlader den kun, hvis du slår Skjald Cloud til eller vælger en ekstern AI-udbyder. Cloud sletter resultater inden for 24 timer.",
+    "bullets": [
+      "Optager mikrofon og systemlyd på din Mac",
+      "Ingen bot i opkaldet"
+    ],
+    "cta": "Få adgang",
+    "macLink": "Hent til Mac (forhåndsversion, kun Intel)",
+    "macNote": "Forhåndsversion til macOS 14.2 eller nyere, kun Intel. Ikke klar til produktion.",
+    "planned": [
+      "Windows og Linux er planlagt. ",
+      "Skriv til os",
+      ", hvis du vil have dem."
+    ],
+    "plannedSubject": "Windows og Linux"
+  },
+  "more": {
+    "h2": "Flere guides"
+  }
+}
