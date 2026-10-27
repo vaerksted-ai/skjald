@@ -58,6 +58,7 @@
       ["Hedder det dagsorden eller dagsordenen?", "Begge er korrekte. \"Dagsorden\" er ubestemt form: en dagsorden. \"Dagsordenen\" er bestemt form: dagsordenen til mandagens møde. I en overskrift eller en skabelon bruger du typisk \"dagsorden\", og i en sætning om et bestemt møde skriver du \"dagsordenen\"."]
     ]
   },
+  "faqSchema": true,
   "answer": {
     "eyebrow": "Efter mødet",
     "h2": "Lad Skjald skrive referatet på din enhed.",

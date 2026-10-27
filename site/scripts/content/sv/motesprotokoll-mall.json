@@ -138,6 +138,7 @@
       ]
     ]
   },
+  "faqSchema": true,
   "answer": {
     "eyebrow": "Från ljud till text",
     "h2": "Skjald transkriberar svenska möten på din egen enhet.",
