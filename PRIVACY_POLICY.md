@@ -98,4 +98,4 @@ If this policy changes in a way that matters, we will say so in the release note
 
 ## Contact
 
-Questions about privacy: **magnus@vaerksted.com**
+Questions about privacy: **skjald@vaerksted.ai**
