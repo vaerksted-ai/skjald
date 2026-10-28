@@ -13,12 +13,15 @@ pub fn install<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()
 
     let name = app.package_info().name.clone();
     let about = AboutMetadata { name: Some(name.clone()), ..Default::default() };
+    let check_updates =
+        MenuItem::with_id(app, "skjald-check-updates", "Check for Updates…", true, None::<&str>)?;
     let app_menu = Submenu::with_items(
         app,
         &name,
         true,
         &[
             &PredefinedMenuItem::about(app, None, Some(about))?,
+            &check_updates,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::services(app, None)?,
             &PredefinedMenuItem::separator(app)?,
@@ -61,6 +64,16 @@ pub fn install<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()
         if event.id() == "skjald-minimize" {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.minimize();
+            }
+        } else if event.id() == "skjald-check-updates" {
+            // Same event the tray's "Check for Updates" raises; UpdateCheckProvider forces a check.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+                let _ = window.eval(
+                    "window.dispatchEvent(new CustomEvent('check-updates-from-tray'))",
+                );
             }
         }
     });
