@@ -14,7 +14,16 @@ export interface CallAudioPermission {
   status: CallAudioStatus;
 }
 
+/** The microphone as the system holds it. Windows and Linux have no such gate and say `authorized`. */
+export type MicrophoneStatus = 'authorized' | 'denied' | 'not_determined';
+
 export const permissionService = {
+  /** Reads the microphone permission without asking for it. */
+  getMicrophone: () => invoke<MicrophoneStatus>('get_microphone_permission'),
+
+  /** Shows the system prompt the first time; resolves to whether the microphone is usable. */
+  requestMicrophone: () => invoke<boolean>('trigger_microphone_permission'),
+
   getCallAudio: () => invoke<CallAudioPermission>('api_get_call_audio_permission'),
 
   /**

@@ -38,6 +38,7 @@ describe('settingsRows', () => {
       { key: 'general', label: 'General', section: 'Recording' },
       { key: 'calendar', label: 'Meetings', section: 'Recording' },
       { key: 'notifications', label: 'Notifications', section: 'Recording' },
+      { key: 'permissions', label: 'Permissions', section: 'Recording' },
       { key: 'destinations', label: 'Send to', section: 'Connections' },
       { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
       { key: 'privacy', label: 'Privacy', section: 'Data' },
@@ -50,6 +51,7 @@ describe('settingsRows', () => {
       'general',
       'calendar',
       'notifications',
+      'permissions',
       'destinations',
       'privacy',
       'models',
@@ -58,7 +60,7 @@ describe('settingsRows', () => {
 
   test('sections group rows under the mono headings in order', () => {
     expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
-      ['Recording', ['general', 'calendar', 'notifications']],
+      ['Recording', ['general', 'calendar', 'notifications', 'permissions']],
       ['Connections', ['destinations', 'cloud']],
       ['Data', ['privacy']],
       ['Devices', ['developer']],
@@ -105,10 +107,6 @@ describe('labels and titles', () => {
     expect(settingsCrumb('language')).toBe('General › Language');
   });
 
-  test('Process on is a page of Skjald Cloud', () => {
-    expect(settingsParentOf('processOn')).toBe('cloud');
-    expect(settingsGroupOf('processOn')).toBe('cloud');
-  });
 
   test('sub-pages belong to Privacy and read as the prototype has them', () => {
     for (const sub of ['erase', 'record'] as const) {
@@ -135,8 +133,6 @@ describe('the Privacy tools flag', () => {
   test('gates only erase and record', () => {
     expect(isSettingsPageAvailable('erase', NO_TOOLS)).toBe(false);
     expect(isSettingsPageAvailable('record', NO_TOOLS)).toBe(false);
-    expect(isSettingsPageAvailable('processOn', NO_CLOUD)).toBe(false);
-    expect(isSettingsPageAvailable('processOn', ON)).toBe(true);
     expect(isSettingsPageAvailable('erase', ON)).toBe(true);
     expect(isSettingsPageAvailable('record', ON)).toBe(true);
     expect(isSettingsPageAvailable('privacy', NO_TOOLS)).toBe(true);

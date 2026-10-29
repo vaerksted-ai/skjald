@@ -6,9 +6,7 @@ import { cloudService, errorMessage, type CloudStatusController } from '@/servic
 import {
   cloudConnectionLine,
   deleteAccountNotice,
-  subscriptionLine,
   tierWordsLine,
-  trialLine,
   usageFraction,
   usageNote,
   usageValue,
@@ -36,14 +34,12 @@ export function CloudUsageRows({
   const { status } = cloud;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const trial = trialLine(status?.trialWordsLeft);
 
   if (!status || !status.signedIn) {
     return <CloudSignInRows cloud={cloud} device={device} />;
   }
 
   const beta = status.tokenKind === 'static';
-  const renewal = subscriptionLine(status.subscription);
 
   const signOut = async () => {
     setBusy(true);
@@ -75,9 +71,8 @@ export function CloudUsageRows({
   return (
     <>
       {!beta && <ValueRow title="Account" value={status.account?.email ?? 'Signed in with Apple'} />}
-      <ValueRow title="Plan" value={cloudConnectionLine(status)} />
+      {(beta || status.stale) && <ValueRow title="Status" value={cloudConnectionLine(status)} />}
       {tierWordsLine(status.tier) && <ValueRow title="Included" value={tierWordsLine(status.tier) ?? ''} />}
-      {renewal && <ValueRow title="Subscription" value={renewal} />}
       {status.usage && (
         <MeterRow
           title="Words used this month"
@@ -87,7 +82,6 @@ export function CloudUsageRows({
           fraction={usageFraction(status.usage)}
         />
       )}
-      {trial && <ValueRow title="Free trial" value={trial} />}
       <ButtonRow
         title="Sign out"
         description="Processing goes back to this device until you sign in again. Your plan stays with your account."

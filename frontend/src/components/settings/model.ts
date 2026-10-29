@@ -4,7 +4,7 @@ import type { PlanState } from '@/services/planState';
 
 /**
  * The Settings model (design handoff v5.1): grouped rows, identical on iPhone, iPad and Mac.
- * Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud behind a
+ * Recording (General, Meetings, Notifications, Permissions), Connections (Send to, Skjald Cloud behind a
  * flag), Data (Privacy), and on desktop Devices (Developer: model choice, dictation, the
  * local API, raw webhooks and the recording devices). Only the layout differs
  * (components/desk/DeskSettings, components/ios/IosSettingsScreen). Everything here is pure
@@ -15,6 +15,7 @@ export type SettingsGroupKey =
   | 'general'
   | 'calendar'
   | 'notifications'
+  | 'permissions'
   | 'destinations'
   | 'cloud'
   | 'privacy'
@@ -26,7 +27,7 @@ export type SettingsGroupKey =
  * Sub-pages open from Privacy's rows and show a back link to it. They are the two pages that
  * are long enough to be their own screens in the prototype ("Remove a person" and the record).
  */
-export type SettingsSubKey = 'language' | 'processOn' | 'erase' | 'record';
+export type SettingsSubKey = 'language' | 'erase' | 'record';
 
 export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 
@@ -88,7 +89,9 @@ export type SettingsFeature =
   /** The Call audio row that records the other side of a call. */
   | 'callAudio'
   /** The Call audio row that explains why the other side cannot be recorded. */
-  | 'callAudioUnavailable';
+  | 'callAudioUnavailable'
+  /** The Permissions row: the microphone and call audio. Windows and Linux have no such gate. */
+  | 'permissions';
 
 const DESKTOP: readonly DeviceKind[] = ['mac', 'other'];
 const TOUCH: readonly DeviceKind[] = ['iphone', 'ipad'];
@@ -102,6 +105,7 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   models: TOUCH,
   callAudio: DESKTOP,
   callAudioUnavailable: TOUCH,
+  permissions: ['mac', 'iphone', 'ipad'],
 };
 
 export function settingsFeature(feature: SettingsFeature, device: DeviceKind): boolean {
@@ -129,6 +133,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'general', section: 'Recording', label: 'General' },
   { key: 'calendar', section: 'Recording', label: 'Meetings' },
   { key: 'notifications', section: 'Recording', label: 'Notifications' },
+  { key: 'permissions', section: 'Recording', label: 'Permissions', feature: 'permissions' },
   { key: 'destinations', section: 'Connections', label: 'Send to' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
@@ -146,7 +151,6 @@ interface SubPageDef {
 
 const SUB_PAGES: readonly SubPageDef[] = [
   { key: 'language', parent: 'general', label: 'Language' },
-  { key: 'processOn', parent: 'cloud', label: 'Process on', flag: 'skjaldCloud' },
   { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
   { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
 ];
