@@ -19,7 +19,6 @@ check(PlanLogic.plan(from: [other]) == .free, "another product is not ours")
 check(SkjaldTier.personal.productID == "3002" && SkjaldTier.business.productID == "3003", "product ids as in App Store Connect")
 check(SkjaldTier.tier(forProduct: "3003") == .business && SkjaldTier.tier(forProduct: "nope") == nil, "product id to tier")
 check(SkjaldTier.business.rank > SkjaldTier.personal.rank, "Business ranks above Personal")
-check(SkjaldTier.personal.caveat == nil && SkjaldTier.business.caveat != nil, "only Business says what is not built")
 check(SkjaldTier.personal.name == "Personal Cloud" && SkjaldTier.business.name == "Business", "names as in App Store Connect")
 let plan = PlanLogic.plan(from: [other, cloud], timeZone: utc)
 check(plan.kind == .personal && plan.renewsOn == "2026-11-04" && plan.autoRenews, "Personal with its renewal day")
@@ -61,7 +60,7 @@ check(!PlanLogic.isEntitlementConflict("The service could not be reached"), "off
 check(!PlanLogic.isEntitlementConflict(nil), "nil")
 
 // The sheet's plan cards: hours come from one config, prices from the store
-check(PlanLogic.hoursLabel(.personal) == "10 H / MONTH" && PlanLogic.hoursLabel(.business) == "40 H / MONTH", "allowance in hours")
+check(PlanLogic.hoursLabel(.personal) == "10 H / MONTH" && PlanLogic.hoursLabel(.business) == "30 H / MONTH", "allowance in hours")
 check(PlanLogic.cardSpoken(.personal, price: "49,00 kr.") == "Personal Cloud, 49,00 kr., 10 hours a month", "card read aloud")
 check(PlanLogic.cardSpoken(.business, price: nil).contains("not for sale yet"), "no price says so")
 check(PlanLogic.continueTitle(signedIn: false, failed: false) == "Continue with Apple", "signed out signs in first")
@@ -73,7 +72,7 @@ check(PlanLogic.continueLine(price: nil, signedIn: false) == "This plan is not f
 check(PlanLogic.sheetPoints.count == 3 && PlanLogic.sheetPoints[1] == "Audio deleted after transcription, results expire in 24 h", "the ruled points take the retention from the config")
 let allCopy = (PlanLogic.sheetPoints + [PlanLogic.sheetTitle, PlanLogic.continueLine(price: "1 kr", signedIn: false)]).joined().lowercased()
 check(!allCopy.contains("trial") && !allCopy.contains("free for") && !allCopy.contains("!"), "no trial and no exclamation marks")
-check(PlanConfig.hours(for: .personal) == 10 && PlanConfig.hours(for: .business) == 40 && PlanConfig.wordsPerAudioMinute == 150, "placeholders from DECISIONS")
+check(PlanConfig.hours(for: .personal) == 10 && PlanConfig.hours(for: .business) == 30 && PlanConfig.wordsPerAudioMinute == 150, "hours rounded down from the service tiers")
 check(PlanConfig.retentionHours == 24 && PlanConfig.suggestMinMinutes == 45, "retention and suggestion threshold")
 
 // Allowance: the service counts words, people see hours

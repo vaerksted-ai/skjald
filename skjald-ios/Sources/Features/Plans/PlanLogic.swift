@@ -36,14 +36,6 @@ enum SkjaldTier: String, CaseIterable, Equatable {
         }
     }
 
-    /// What is not built yet, said where it is sold. Nil: nothing to warn about.
-    var caveat: String? {
-        switch self {
-        case .personal: return nil
-        case .business: return "Not available yet: meetings shared with a team, participant records, remote call capture and usability tests."
-        }
-    }
-
     /// Higher is more: Business includes what Personal does.
     var rank: Int { self == .personal ? 1 : 2 }
 

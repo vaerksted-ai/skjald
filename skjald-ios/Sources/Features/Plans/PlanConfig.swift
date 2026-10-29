@@ -9,10 +9,11 @@ import Foundation
 enum PlanConfig {
     /// Hours of audio each tier includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
     /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`].
-    // TODO(product): `plans.personal.hours` is 10 h / month in the mocks, not confirmed.
+    // Rounded down from what the service grants at 150 words a minute, so the sheet never promises more than
+    // the tier covers: personal 100 000 words (11.1 h), business 300 000 words (33.3 h) (`tiers` in cloud/).
+    // If the words per tier change in the service, change these with them.
     static let personalHours = 10
-    // TODO(product): `plans.business.hours` is 40 h / month in the mocks, not confirmed.
-    static let businessHours = 40
+    static let businessHours = 30
 
     /// How many words one minute of audio counts as, the same number the service uses for its tiers
     /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
