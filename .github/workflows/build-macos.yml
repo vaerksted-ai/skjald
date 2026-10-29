@@ -184,6 +184,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # License validation RSA public key (embedded at build time)
           SKJALD_RSA_PUBLIC_KEY: ${{ secrets.SKJALD_RSA_PUBLIC_KEY }}
+          # Calendar sign-in keys, compiled into the app by frontend/src-tauri/build.rs
+          SKJALD_GOOGLE_CLIENT_ID: ${{ secrets.SKJALD_GOOGLE_CLIENT_ID }}
+          SKJALD_GOOGLE_CLIENT_SECRET: ${{ secrets.SKJALD_GOOGLE_CLIENT_SECRET }}
+          SKJALD_MICROSOFT_CLIENT_ID: ${{ secrets.SKJALD_MICROSOFT_CLIENT_ID }}
           # Supabase configuration (for online license verification)
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -203,6 +207,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # License validation RSA public key (embedded at build time)
           SKJALD_RSA_PUBLIC_KEY: ${{ secrets.SKJALD_RSA_PUBLIC_KEY }}
+          # Calendar sign-in keys, compiled into the app by frontend/src-tauri/build.rs
+          SKJALD_GOOGLE_CLIENT_ID: ${{ secrets.SKJALD_GOOGLE_CLIENT_ID }}
+          SKJALD_GOOGLE_CLIENT_SECRET: ${{ secrets.SKJALD_GOOGLE_CLIENT_SECRET }}
+          SKJALD_MICROSOFT_CLIENT_ID: ${{ secrets.SKJALD_MICROSOFT_CLIENT_ID }}
           # Supabase configuration (for online license verification)
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}

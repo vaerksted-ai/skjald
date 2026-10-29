@@ -1,5 +1,7 @@
 pub mod client;
 pub mod commands;
+#[cfg(not(target_os = "ios"))]
+pub mod credentials;
 pub mod microsoft_client;
 pub mod microsoft_commands;
 pub mod microsoft_oauth;

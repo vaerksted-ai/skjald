@@ -35,15 +35,33 @@ reads event titles, times, and attendees — it never writes to the calendar.
 
 ## 3. Environment variables
 
-The app reads these at runtime (not compiled in, not stored in app settings) when
-connecting or refreshing a token:
+The app needs these when
+connecting or refreshing a token (they are not stored in app settings):
 
 | Variable | Value |
 |---|---|
 | `SKJALD_GOOGLE_CLIENT_ID` | OAuth client ID from step 1 |
 | `SKJALD_GOOGLE_CLIENT_SECRET` | OAuth client secret from step 1 |
 
-Both must be set in the environment the Tauri app is launched from. Windows PowerShell example:
+For `pnpm tauri:dev` or `cargo run` the app reads the variables from the environment it is
+launched from. **A release build must have them compiled in**, because an app opened from Finder
+or the Start menu has no shell environment. `frontend/src-tauri/build.rs` bakes them in at build
+time, from the build environment (CI secrets) or from the gitignored file
+`frontend/src-tauri/desktop-secrets.env`:
+
+```
+SKJALD_GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+SKJALD_GOOGLE_CLIENT_SECRET=<secret>
+SKJALD_MICROSOFT_CLIENT_ID=<application (client) id>
+```
+
+The build log prints one line per key saying whether it was set (never the value). After
+creating or editing the file, run `touch frontend/src-tauri/build.rs` so the next build picks it up.
+CI reads repo secrets with the same three names (`build.yml`, `build-macos.yml`, `build-windows.yml`).
+Google's desktop secret ends up inside the app: Google treats it as non-confidential for installed
+apps, and the sign-in uses PKCE. iPhone builds use `ios-secrets.env` instead (see below).
+
+For a dev run, set both in the environment the app is launched from. Windows PowerShell example:
 
 ```powershell
 $env:SKJALD_GOOGLE_CLIENT_ID = "your-client-id.apps.googleusercontent.com"

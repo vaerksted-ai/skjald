@@ -40,12 +40,30 @@ token at all.
 
 ## 3. Environment variable
 
-The app reads this at runtime (not compiled in, not stored in app settings) when connecting or
-refreshing a token:
+The app needs this when connecting or
+refreshing a token (it is not stored in app settings):
 
 | Variable | Value |
 |---|---|
 | `SKJALD_MICROSOFT_CLIENT_ID` | Application (client) ID from step 1 |
+
+For `pnpm tauri:dev` or `cargo run` the app reads the variables from the environment it is
+launched from. **A release build must have them compiled in**, because an app opened from Finder
+or the Start menu has no shell environment. `frontend/src-tauri/build.rs` bakes them in at build
+time, from the build environment (CI secrets) or from the gitignored file
+`frontend/src-tauri/desktop-secrets.env`:
+
+```
+SKJALD_GOOGLE_CLIENT_ID=<id>.apps.googleusercontent.com
+SKJALD_GOOGLE_CLIENT_SECRET=<secret>
+SKJALD_MICROSOFT_CLIENT_ID=<application (client) id>
+```
+
+The build log prints one line per key saying whether it was set (never the value). After
+creating or editing the file, run `touch frontend/src-tauri/build.rs` so the next build picks it up.
+CI reads repo secrets with the same three names (`build.yml`, `build-macos.yml`, `build-windows.yml`).
+Google's desktop secret ends up inside the app: Google treats it as non-confidential for installed
+apps, and the sign-in uses PKCE. iPhone builds use `ios-secrets.env` instead (see below).
 
 Unlike Google, there is no client secret to set — public clients don't have one. Windows
 PowerShell example:

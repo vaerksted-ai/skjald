@@ -132,8 +132,7 @@ async fn connect_google_calendar_flow<R: Runtime>(
 
     #[cfg(not(target_os = "ios"))]
     let (client_id, code, redirect_uri) = {
-        let client_id =
-            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?;
+        let client_id = crate::calendar::credentials::google_client_id().ok_or_else(missing_client_id)?;
 
         let (port, callback_rx, listener_handle) = spawn_callback_listener(csrf_state.clone())
             .await
@@ -155,7 +154,7 @@ async fn connect_google_calendar_flow<R: Runtime>(
     let client_secret: Option<String> = None;
     #[cfg(not(target_os = "ios"))]
     let client_secret: Option<String> =
-        Some(std::env::var("SKJALD_GOOGLE_CLIENT_SECRET").map_err(|_| missing_client_secret())?);
+        Some(crate::calendar::credentials::google_client_secret().ok_or_else(missing_client_secret)?);
 
     let tokens = exchange_code_for_tokens(
         &client_id,
@@ -302,11 +301,8 @@ async fn get_valid_access_token(
             (crate::calendar::oauth::ios_client_id()?, None);
         #[cfg(not(target_os = "ios"))]
         let (client_id, client_secret): (String, Option<String>) = (
-            std::env::var("SKJALD_GOOGLE_CLIENT_ID").map_err(|_| missing_client_id())?,
-            Some(
-                std::env::var("SKJALD_GOOGLE_CLIENT_SECRET")
-                    .map_err(|_| missing_client_secret())?,
-            ),
+            crate::calendar::credentials::google_client_id().ok_or_else(missing_client_id)?,
+            Some(crate::calendar::credentials::google_client_secret().ok_or_else(missing_client_secret)?),
         );
 
         let tokens =
