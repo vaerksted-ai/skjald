@@ -21,7 +21,6 @@ import {
   formatKr,
   formatWords,
   nextCycleStart,
-  CLOUD_NOT_AVAILABLE_NOTE,
   PAYWALL_LEGAL_LINKS,
   paywallEyebrow,
   paywallFootnote,
@@ -184,7 +183,7 @@ describe('plan copy', () => {
 
   test('the offer says what stays free', () => {
     expect(cloudFreeNote('phone')).toBe(
-      'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.',
+      'Free stays free: unlimited recording, transcription and outcomes on this phone. Audio stays here unless you choose Cloud for a meeting.',
     );
     expect(CLOUD_CANCEL_NOTE).toBe('Cancel any time. You are back on Free with nothing lost.');
   });
@@ -193,8 +192,7 @@ describe('plan copy', () => {
     expect(PAYWALL_FREE_ROWS).toEqual(['Unlimited recording and transcription', 'Outcomes, Ask and export', 'No account']);
     expect(PAYWALL_CLOUD_ROWS).toEqual([
       'Everything in Free',
-      'Sync between iPhone, iPad and Mac',
-      'A larger model for hard audio',
+      'Cloud processing instead of the device',
       `100${NNBSP}000 words a month`,
     ]);
   });
@@ -296,16 +294,10 @@ describe('cancelling', () => {
   });
 });
 
-test('the honest line about what does not exist yet', () => {
-  expect(CLOUD_NOT_AVAILABLE_NOTE).toBe('Sync and the larger model are not available yet.');
-});
-
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
     expect(PLAN_CARD_POINTS).toEqual([
       `100${NNBSP}000 cloud words a month`,
-      'A larger model for hard audio',
-      'Sync between iPhone, iPad, Mac and Watch',
       'Cloud processing instead of the device',
     ]);
     expect(PLAN_BILLING_NOTE).toBe(

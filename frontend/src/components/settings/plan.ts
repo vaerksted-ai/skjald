@@ -168,8 +168,6 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
   `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
-  'A larger model for hard audio',
-  'Sync between iPhone, iPad, Mac and Watch',
   'Cloud processing instead of the device',
 ];
 
@@ -179,7 +177,7 @@ export const PLAN_BILLING_NOTE =
   'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.';
 export const PLAN_CONFIRMING = 'Confirming with the App Store…';
 export const PLAN_ACTIVE_NOTE =
-  'Cloud processing, the larger model and sync are now available in Settings. Past 100 000 words, processing goes back to the device. Nothing is billed extra.';
+  'Cloud processing is now available in Settings. Past 100 000 words, processing goes back to the device. Nothing is billed extra.';
 export const PLAN_TEAM_LABEL = 'Team and Enterprise';
 /** PLACEHOLDER on a reserved domain, like the legal URLs below: the owner supplies the real page. */
 export const PLAN_TEAM_URL = 'https://example.invalid/TODO-skjald-team-and-enterprise';
@@ -218,7 +216,7 @@ export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 
 
 /** What stays free, said under the points; names the device ("phone", "iPad", "Mac"). */
 export function cloudFreeNote(deviceWord: string): string {
-  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.`;
+  return `Free stays free: unlimited recording, transcription and outcomes on this ${deviceWord}. Audio stays here unless you choose Cloud for a meeting.`;
 }
 
 /** Under the Start button. */
@@ -244,8 +242,7 @@ export const PAYWALL_FREE_ROWS: readonly string[] = [
 
 export const PAYWALL_CLOUD_ROWS: readonly string[] = [
   'Everything in Free',
-  'Sync between iPhone, iPad and Mac',
-  'A larger model for hard audio',
+  'Cloud processing instead of the device',
   `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
 ];
 
@@ -254,13 +251,6 @@ export function paywallFootnote(deviceName: string): string {
   return `Cancel any time and you are back on Free with nothing lost. Audio stays on this ${deviceName} unless you choose Cloud for a meeting.`;
 }
 
-/**
- * The App Store service is purchase plumbing only: sync, the larger model and
- * word metering do not exist yet. Shown under the cloud switches, on the offer
- * card and on the paywall while that is true.
- * COPY PENDING PRODUCT SIGN-OFF.
- */
-export const CLOUD_NOT_AVAILABLE_NOTE = 'Sync and the larger model are not available yet.';
 
 /*
  * LEGAL COPY PENDING SIGN-OFF, and the two URLs below are PLACEHOLDERS on a

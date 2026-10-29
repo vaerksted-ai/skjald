@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { trialLine } from '@/lib/cloudState';
 import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CloudDevPanel } from './CloudDevPanel';
@@ -86,7 +87,7 @@ export function CloudPage() {
                     {cancel?.note && <span className="mt-1 block">{cancel.note}</span>}
                   </>
                 ) : (
-                  CLOUD_PAGE_COPY.planOff
+                  (trialLine(cloud.status?.trialWordsLeft) ?? CLOUD_PAGE_COPY.planOff)
                 )
               }
               actionLabel={onCloud ? (cancel?.label ?? 'Cancel plan') : 'Start'}

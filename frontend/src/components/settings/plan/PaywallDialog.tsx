@@ -8,7 +8,6 @@ import { deskReducedTransparency } from '@/components/desk/deskUi';
 import { settingsDeviceName } from '../model';
 import { useSettingsDevice } from '../nav';
 import {
-  CLOUD_NOT_AVAILABLE_NOTE,
   CLOUD_WORDS_INCLUDED,
   PAYWALL_LEGAL_LINKS,
   PLAN_ACTIVE_NOTE,
@@ -147,7 +146,6 @@ export function PaywallDialog({
                 </div>
               </div>
               <p className="text-[13.5px] leading-[1.5] text-ink-muted">{PLAN_ACTIVE_NOTE}</p>
-              {appStore && <p className="text-[13px] leading-[1.5] text-pink">{CLOUD_NOT_AVAILABLE_NOTE}</p>}
               <button
                 type="button"
                 onClick={() => void onManage()}
@@ -183,7 +181,6 @@ export function PaywallDialog({
                   </li>
                 ))}
               </ul>
-              {appStore && <p className="mt-2 text-[13px] leading-[1.5] text-pink">{CLOUD_NOT_AVAILABLE_NOTE}</p>}
               <button
                 type="button"
                 onClick={() => void start()}
