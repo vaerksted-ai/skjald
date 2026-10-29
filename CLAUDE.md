@@ -523,8 +523,9 @@ extending it:
   `CloudPushTokenProvider`, `cloud_set_client_version`, `cloud_set_uploader`). Sign in with Apple and the StoreKit
   signed transaction are plain arguments (`cloud_sign_in_apple`, `cloud_register_entitlement`). The core's own flows
   route to the cloud when it is chosen and connected: `outcome::write_outcome`, `importing`, `recording::session`
-  (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. **Not ported to the core:**
-  cloud "transcribe again" (retranscribe) and the "stop in the background" deferral of recording.
+  (`RecordingEngine::set_cloud_mode`, `cloud_arm_recording`) and the FFI `transcribe_rest`. Cloud "transcribe again" is in the core
+  (`cloud::jobs::start_retranscribe`, routed by the FFI `retranscribe`; keeps no `cloud_jobs` row, replaces the lines through
+  `store::replace_all_lines` so corrections follow). **Not ported to the core:** the "stop in the background" deferral of recording.
 - **Process on: Device / Cloud** (`src-tauri/src/cloud_processing.rs`, `cloud_client.rs`, `cloud_account.rs`,
   `cloud_run.rs`, `cloud_outcomes.rs`, `record_flow/cloud_process.rs`, `audio/cloud_speakers.rs`,
   `cloud_upload_ios.rs`, `cloud_apple_ios.rs`, `cloud_push_ios.rs`; UI in `services/cloudService.ts`,
@@ -562,7 +563,7 @@ extending it:
     (`NEXT_PUBLIC_SKJALD_CLOUD_DEV=1`); `SKJALD_CLOUD_URL` is compile-time and does not reach the Xcode build, so on
     iPhone type the address into the panel.
   - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
-    account is deleted (Apple requires it); `JobGone` is detected from error text; marketing copy still says Cloud
+    account is deleted (Apple requires it); `CloudError::JobGone` comes from a 404/410 on a job route; marketing copy still says Cloud
     "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
 - **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
   - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;

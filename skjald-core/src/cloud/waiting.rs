@@ -89,7 +89,7 @@ impl WaitReason {
             CloudError::Capacity | CloudError::RateLimited { .. } => WaitReason::Server,
             CloudError::Service(_) if jobs::is_unreachable(error) => WaitReason::Offline,
             CloudError::Service(_) => WaitReason::Server,
-            CloudError::UpgradeRequired { .. } => WaitReason::Unknown,
+            CloudError::UpgradeRequired { .. } | CloudError::JobGone => WaitReason::Unknown,
         })
     }
 }

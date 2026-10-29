@@ -325,6 +325,9 @@ pub enum CloudError {
     /// The job was cancelled here or on another device, or the service no longer has it.
     #[error("Cancelled")]
     Cancelled,
+    /// 404 or 410 on a job: the service has no such job (never had it, or its 24 hours are over).
+    #[error("Skjald Cloud no longer has this recording's result.")]
+    JobGone,
     #[error("The cloud service answered with an error: {0}")]
     Service(String),
     /// 402 `no_plan`: the free trial's words are used and there is no subscription.

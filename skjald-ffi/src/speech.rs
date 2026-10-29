@@ -346,6 +346,18 @@ impl SkjaldCore {
     /// `retranscription-complete` (`mode: "full"`) and `retranscription-error` events. `language`
     /// is a code ("da"), or none for automatic.
     pub async fn retranscribe(&self, meeting_id: String, language: Option<String>) -> Result<(), SkjaldError> {
+        // Skjald Cloud (chosen and connected) transcribes it, so no speech engine is needed on the device.
+        if skjald_core::cloud::run::processor_for_meeting(&self.pool, &meeting_id).await.is_some() {
+            if self.recording().state().is_recording {
+                return Err(SkjaldError::from_display("Stop the recording before transcribing again."));
+            }
+            let env = skjald_core::cloud::jobs::JobEnv::new(crate::outcome::outcome_env(self));
+            return match skjald_core::cloud::jobs::start_retranscribe(&env, &self.pool, &meeting_id, language).await {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(SkjaldError::from_display("Another transcription is already running")),
+                Err(message) => Err(SkjaldError::Failed { message }),
+            };
+        }
         enabled::retranscribe(self, meeting_id, language).await
     }
 
