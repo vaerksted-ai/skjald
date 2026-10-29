@@ -33,6 +33,7 @@ fn main() {
     // forbids spawning subprocesses, so a bundled ffmpeg executable is unusable there and
     // the download would fetch a macOS binary that can never run on the target anyway.
     if target_os != "ios" {
+        forward_calendar_keys();
         ffmpeg::ensure_ffmpeg_binary();
     } else {
         println!("cargo:warning=⏭️  iOS target: skipping FFmpeg sidecar (no subprocess support)");
@@ -112,5 +113,51 @@ fn detect_and_report_gpu_capabilities() {
     if !cfg!(feature = "cuda") && !cfg!(feature = "vulkan") && !cfg!(feature = "hipblas") && !cfg!(feature = "openblas") && target_os != "macos" && target_os != "ios" {
         println!("cargo:warning=📊 Performance: CPU-only builds are significantly slower than GPU/BLAS builds");
         println!("cargo:warning=📚 See README.md for GPU/BLAS setup instructions");
+    }
+}
+
+/// Names of the calendar sign-in keys the desktop app compiles in (see src/calendar/credentials.rs).
+const CALENDAR_KEYS: [&str; 3] = [
+    "SKJALD_GOOGLE_CLIENT_ID",
+    "SKJALD_GOOGLE_CLIENT_SECRET",
+    "SKJALD_MICROSOFT_CLIENT_ID",
+];
+
+/// Where a hand-made build keeps the calendar keys: `KEY=value` lines, gitignored.
+const CALENDAR_KEYS_FILE: &str = "desktop-secrets.env";
+
+/// Bakes the calendar sign-in keys into the app so a build opened from Finder or the Start menu
+/// has them. Each key comes from the build environment (CI secrets), else from
+/// `desktop-secrets.env`. Only whether a key is present is printed, never its value. Skipped on
+/// iOS, which has its own `ios-secrets.env` path.
+fn forward_calendar_keys() {
+    let from_file = std::fs::read_to_string(CALENDAR_KEYS_FILE).unwrap_or_default();
+    let file_values: std::collections::HashMap<&str, &str> = from_file
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("export ").or(Some(line.trim())))
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(k, v)| (k.trim(), v.trim().trim_matches(|c: char| c == '"' || c == '\'')))
+        .collect();
+
+    for key in CALENDAR_KEYS {
+        println!("cargo:rerun-if-env-changed={key}");
+        let value = std::env::var(key)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| file_values.get(key).filter(|v| !v.is_empty()).map(|v| v.to_string()));
+        match value {
+            Some(value) => {
+                println!("cargo:rustc-env={key}={value}");
+                println!("cargo:warning=🔑 calendar keys: {key} is set");
+            }
+            None => println!("cargo:warning=⚠️  calendar keys: {key} is NOT set (calendar sign-in will fail unless it is in the environment at run time)"),
+        }
+    }
+    // Only when the file exists: cargo treats a missing rerun-if-changed path as always stale.
+    // After creating or editing the file, run `touch build.rs` so the next build picks it up.
+    if std::path::Path::new(CALENDAR_KEYS_FILE).exists() {
+        println!("cargo:rerun-if-changed={CALENDAR_KEYS_FILE}");
     }
 }

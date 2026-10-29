@@ -112,3 +112,6 @@ frontend/src-tauri/gen/apple/skjald_iOS/Info.plist
 .playwright-mcp/
 # Claude Code subagent worktrees
 .claude/worktrees/
+
+# Calendar sign-in keys for hand-made desktop builds (read by frontend/src-tauri/build.rs)
+frontend/src-tauri/desktop-secrets.env

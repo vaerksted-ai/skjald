@@ -94,13 +94,14 @@ async fn connect_microsoft_calendar_flow<R: Runtime>(
     app: &AppHandle<R>,
     state: &State<'_, AppState>,
 ) -> Result<String, String> {
-    // `std::env::var` reads the process's runtime environment, which an iOS app launched by
-    // springboard/devicectl never has -- see the `ios_client_id` doc comment.
+    // Desktop: compiled in by build.rs, run-time environment as the fallback (see
+    // calendar/credentials.rs). An iOS app launched by springboard/devicectl has no environment
+    // at all -- see the `ios_client_id` doc comment.
     #[cfg(target_os = "ios")]
     let client_id = crate::calendar::microsoft_oauth::ios_client_id()?;
     #[cfg(not(target_os = "ios"))]
     let client_id =
-        std::env::var("SKJALD_MICROSOFT_CLIENT_ID").map_err(|_| missing_client_id())?;
+        crate::calendar::credentials::microsoft_client_id().ok_or_else(missing_client_id)?;
 
     let pkce = generate_pkce_pair();
     let csrf_state = generate_csrf_state();
@@ -287,7 +288,7 @@ async fn get_valid_access_token(
         let client_id = crate::calendar::microsoft_oauth::ios_client_id()?;
         #[cfg(not(target_os = "ios"))]
         let client_id =
-            std::env::var("SKJALD_MICROSOFT_CLIENT_ID").map_err(|_| missing_client_id())?;
+            crate::calendar::credentials::microsoft_client_id().ok_or_else(missing_client_id)?;
 
         let tokens = refresh_access_token(&client_id, &connection.refresh_token).await?;
         let expires_at = Utc::now() + ChronoDuration::seconds(tokens.expires_in);
