@@ -68,7 +68,7 @@ export function outcomeLanguageOptions(
 }
 
 /**
- * The grey value of General's "Spoken in" row: "Auto" while transcription follows whoever
+ * The grey value of General's "Meeting language" row: "Auto" while transcription follows whoever
  * speaks (the config's `auto`), else the language's name ("Danish").
  */
 export function spokenLanguageValue(selected: string): string {

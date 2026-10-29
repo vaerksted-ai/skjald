@@ -62,8 +62,7 @@ describe('welcome copy', () => {
 
   test('iPhone and iPad never promise a call', () => {
     for (const device of ['iphone', 'ipad'] as const) {
-      // The field name `callAudio` is not copy; iPhone and iPad have no such screen (it is null).
-      expect(JSON.stringify(welcomeCopy(device), (key, value) => (key === 'callAudio' ? undefined : value))).not.toMatch(/call/i);
+      expect(JSON.stringify(welcomeCopy(device))).not.toMatch(/call/i);
     }
   });
 
@@ -75,20 +74,16 @@ describe('welcome copy', () => {
     }
   });
 
-  test("the microphone screen is the prototype's, and only the Mac has the system audio screen", () => {
-    const { microphone } = welcomeCopy('iphone');
-    expect(microphone.title).toBe('Skjald needs the microphone.');
-    expect(microphone.allow).toBe('Allow microphone');
-    expect(microphone.points.map((p) => p.text)).toEqual([
-      'Microphone, only while recording',
-      'No account, no upload',
-      'You can revoke it in Settings',
-    ]);
+  test('the permissions checklist always has the microphone row, and only the Mac a system audio row', () => {
+    const { permissions } = welcomeCopy('iphone');
+    expect(permissions.mine).toBe('Transcribe my voice');
+    expect(permissions.allowMicrophone).toBe('Allow microphone');
     // Not screen recording: the permission is System Audio Recording, and only the Mac asks for it.
     expect(JSON.stringify(welcomeCopy('mac'))).not.toMatch(/screen recording/i);
-    expect(welcomeCopy('mac').callAudio?.allow).toBe('Allow system audio');
-    expect(welcomeCopy('iphone').callAudio).toBeNull();
-    expect(welcomeCopy('other').callAudio).toBeNull();
+    expect(welcomeCopy('mac').permissions.others).toBe('Transcribe other people\u2019s voices');
+    expect(welcomeCopy('mac').permissions.allowSystemAudio).toBe('Allow system audio');
+    expect(welcomeCopy('iphone').permissions.others).toBeNull();
+    expect(welcomeCopy('other').permissions.others).toBeNull();
   });
 });
 
@@ -257,16 +252,11 @@ describe('first run progress and copy fixes', () => {
     expect(welcomeProgress('calendar').step).toBe(3);
     expect(welcomeProgress('notifications').step).toBe(4);
     expect(welcomeProgress('intro', true)).toEqual({ step: 1, of: 5, label: 'Step 1 of 5' });
-    // The Mac has one more screen, for hearing calls.
-    expect(welcomeProgress('callAudio', false, true)).toEqual({ step: 3, of: 5, label: 'Step 3 of 5' });
-    expect(welcomeProgress('notifications', false, true).of).toBe(5);
-    expect(welcomeProgress('watch', true, true)).toEqual({ step: 6, of: 6, label: 'Step 6 of 6' });
     expect(welcomeProgress('watch', true)).toEqual({ step: 5, of: 5, label: 'Step 5 of 5' });
   });
 
   test('uploads and the microphone permission are said as designed', () => {
     expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
-    expect(welcomeCopy('iphone').microphone.body).toStartWith('That is the one permission Skjald needs to record. ');
   });
 
   test('the calendar step offers only Google and Outlook', () => {

@@ -571,7 +571,7 @@ export function SegmentedControl<T extends string>({
 
 /**
  * A list of choices, one selected, each a row with a pink radio on the right (prototype
- * "Outcome written in"). A radio group, so arrow keys move and Tab enters once.
+ * "Notes written in"). A radio group, so arrow keys move and Tab enters once.
  */
 export function RadioListRows({
   label,

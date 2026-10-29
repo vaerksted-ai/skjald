@@ -221,7 +221,7 @@ export function NotificationCards() {
 }
 
 /**
- * Settings > General: Theme, the two language rows (Spoken in and Outcome written in, both open the
+ * Settings > General: Theme, the two language rows (Meeting language and Notes written in, both open the
  * Language page), the Announce switch, and on desktop what starts and shows Skjald.
  *
  * - "Start faster", desktop only: "Open at login" follows the OS's real login-item state.
@@ -322,8 +322,8 @@ export function GeneralPage() {
       <ThemeCard />
 
       <SettingsCard>
-        <ValueRow title="Spoken in" value={spokenLanguageValue(selectedLanguage)} onPress={() => open('language')} />
-        <ValueRow title="Outcome written in" value={summary.language} onPress={() => open('language')} />
+        <ValueRow title="Meeting language" value={spokenLanguageValue(selectedLanguage)} onPress={() => open('language')} />
+        <ValueRow title="Notes written in" value={summary.language} onPress={() => open('language')} />
         <AnnounceRow />
       </SettingsCard>
       <SettingsNote className="-mt-3 mb-6">Off, Record starts at once and no announcement is shown.</SettingsNote>
