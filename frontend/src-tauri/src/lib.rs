@@ -386,6 +386,25 @@ async fn trigger_microphone_permission() -> Result<bool, String> {
         .map_err(|e| format!("Failed to trigger microphone permission: {}", e))
 }
 
+/// The microphone permission as the system holds it, without asking: `authorized`, `denied`
+/// (refused or restricted) or `not_determined`. Windows and Linux have no such gate, so they
+/// answer `authorized`.
+#[tauri::command]
+fn get_microphone_permission() -> String {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        use cidre::av;
+        return match av::CaptureDevice::authorization_status_for_media_type(av::MediaType::audio()) {
+            Ok(av::AuthorizationStatus::Authorized) => "authorized",
+            Ok(av::AuthorizationStatus::NotDetermined) => "not_determined",
+            _ => "denied",
+        }
+        .to_string();
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    "authorized".to_string()
+}
+
 #[tauri::command]
 async fn start_recording_with_devices<R: Runtime>(
     app: AppHandle<R>,
@@ -965,6 +984,7 @@ pub fn run() {
             whisper_engine::parallel_commands::test_parallel_processing_setup,
             get_audio_devices,
             trigger_microphone_permission,
+            get_microphone_permission,
             start_notification_system,
             start_recording_with_devices,
             start_recording_with_devices_and_meeting,

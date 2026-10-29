@@ -38,6 +38,7 @@ describe('settingsRows', () => {
       { key: 'general', label: 'General', section: 'Recording' },
       { key: 'calendar', label: 'Meetings', section: 'Recording' },
       { key: 'notifications', label: 'Notifications', section: 'Recording' },
+      { key: 'permissions', label: 'Permissions', section: 'Recording' },
       { key: 'destinations', label: 'Send to', section: 'Connections' },
       { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
       { key: 'privacy', label: 'Privacy', section: 'Data' },
@@ -50,6 +51,7 @@ describe('settingsRows', () => {
       'general',
       'calendar',
       'notifications',
+      'permissions',
       'destinations',
       'privacy',
       'models',
@@ -58,7 +60,7 @@ describe('settingsRows', () => {
 
   test('sections group rows under the mono headings in order', () => {
     expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
-      ['Recording', ['general', 'calendar', 'notifications']],
+      ['Recording', ['general', 'calendar', 'notifications', 'permissions']],
       ['Connections', ['destinations', 'cloud']],
       ['Data', ['privacy']],
       ['Devices', ['developer']],
