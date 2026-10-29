@@ -165,15 +165,6 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
   return `${pricePerMonth(price)}${day ? ` · renews ${day}` : ''}`;
 }
 
-/** The five points of the offer on the Skjald Cloud page (prototype `cloudPoints`). */
-export const CLOUD_POINTS: readonly string[] = [
-  'Process on our cloud instead of the device',
-  'Sync outcomes and transcripts between iPhone, iPad and Mac',
-  'A larger model for hard audio',
-  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
-  'Cancel any time, nothing lost',
-];
-
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
   `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
@@ -213,11 +204,8 @@ export function activeHeadline(renewsOn: string | null, autoRenews: boolean, pri
 /** Cloud page cloud rows (prototype `Skjald Cloud` section). */
 export const CLOUD_PAGE_COPY = {
   planTitle: 'Skjald Cloud',
+  signedOut: 'Process recordings on our servers instead of this device. Your plan and words belong to your Skjald account.',
   planOff: 'Not started.',
-  modelTitle: 'Larger model for hard audio',
-  modelNote: 'Used when the recording is noisy.',
-  syncTitle: 'Sync outcomes and transcripts',
-  syncNote: 'iPhone, iPad, Mac and Watch.',
   wordsTitle: 'Words processed this month',
   cloudNote:
     'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',

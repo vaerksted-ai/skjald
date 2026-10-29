@@ -15,7 +15,6 @@ import {
   capCopy,
   cancelAction,
   CLOUD_CANCEL_NOTE,
-  CLOUD_POINTS,
   cloudFreeNote,
   costOfExtraWords,
   formatCycleDay,
@@ -183,14 +182,7 @@ describe('plan copy', () => {
     expect(renewalLine('2026-08-01', true, '49 kr')).toBe('49 kr a month · renews 1 August');
   });
 
-  test('the offer is one price, five points, and says what stays free', () => {
-    expect(CLOUD_POINTS).toEqual([
-      'Process on our cloud instead of the device',
-      'Sync outcomes and transcripts between iPhone, iPad and Mac',
-      'A larger model for hard audio',
-      `100${NNBSP}000 words a month`,
-      'Cancel any time, nothing lost',
-    ]);
+  test('the offer says what stays free', () => {
     expect(cloudFreeNote('phone')).toBe(
       'Free stays free: unlimited recording, transcription and outcomes on this phone. Cloud syncs text between your devices. Audio stays here unless you choose Cloud for a meeting.',
     );

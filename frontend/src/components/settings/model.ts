@@ -26,7 +26,7 @@ export type SettingsGroupKey =
  * Sub-pages open from Privacy's rows and show a back link to it. They are the two pages that
  * are long enough to be their own screens in the prototype ("Remove a person" and the record).
  */
-export type SettingsSubKey = 'language' | 'processOn' | 'erase' | 'record';
+export type SettingsSubKey = 'language' | 'erase' | 'record';
 
 export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 
@@ -146,7 +146,6 @@ interface SubPageDef {
 
 const SUB_PAGES: readonly SubPageDef[] = [
   { key: 'language', parent: 'general', label: 'Language' },
-  { key: 'processOn', parent: 'cloud', label: 'Process on', flag: 'skjaldCloud' },
   { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
   { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
 ];

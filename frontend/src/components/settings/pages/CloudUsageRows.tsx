@@ -6,7 +6,6 @@ import { cloudService, errorMessage, type CloudStatusController } from '@/servic
 import {
   cloudConnectionLine,
   deleteAccountNotice,
-  subscriptionLine,
   tierWordsLine,
   trialLine,
   usageFraction,
@@ -43,7 +42,6 @@ export function CloudUsageRows({
   }
 
   const beta = status.tokenKind === 'static';
-  const renewal = subscriptionLine(status.subscription);
 
   const signOut = async () => {
     setBusy(true);
@@ -77,7 +75,6 @@ export function CloudUsageRows({
       {!beta && <ValueRow title="Account" value={status.account?.email ?? 'Signed in with Apple'} />}
       <ValueRow title="Plan" value={cloudConnectionLine(status)} />
       {tierWordsLine(status.tier) && <ValueRow title="Included" value={tierWordsLine(status.tier) ?? ''} />}
-      {renewal && <ValueRow title="Subscription" value={renewal} />}
       {status.usage && (
         <MeterRow
           title="Words used this month"

@@ -105,10 +105,6 @@ describe('labels and titles', () => {
     expect(settingsCrumb('language')).toBe('General › Language');
   });
 
-  test('Process on is a page of Skjald Cloud', () => {
-    expect(settingsParentOf('processOn')).toBe('cloud');
-    expect(settingsGroupOf('processOn')).toBe('cloud');
-  });
 
   test('sub-pages belong to Privacy and read as the prototype has them', () => {
     for (const sub of ['erase', 'record'] as const) {
@@ -135,8 +131,6 @@ describe('the Privacy tools flag', () => {
   test('gates only erase and record', () => {
     expect(isSettingsPageAvailable('erase', NO_TOOLS)).toBe(false);
     expect(isSettingsPageAvailable('record', NO_TOOLS)).toBe(false);
-    expect(isSettingsPageAvailable('processOn', NO_CLOUD)).toBe(false);
-    expect(isSettingsPageAvailable('processOn', ON)).toBe(true);
     expect(isSettingsPageAvailable('erase', ON)).toBe(true);
     expect(isSettingsPageAvailable('record', ON)).toBe(true);
     expect(isSettingsPageAvailable('privacy', NO_TOOLS)).toBe(true);

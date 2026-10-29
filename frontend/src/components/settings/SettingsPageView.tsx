@@ -12,7 +12,6 @@ import { LanguagePage } from './pages/LanguagePage';
 import { ModelsPage } from './pages/ModelsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PrivacyPage } from './pages/PrivacyPage';
-import { ProcessOnPage } from './pages/ProcessOnPage';
 import { ProcessingRecordPage } from './pages/ProcessingRecordPage';
 import { SettingsPage } from './rows';
 import { settingsTitle, type SettingsKey } from './model';
@@ -26,7 +25,6 @@ const PAGES: Record<SettingsKey, ComponentType> = {
   notifications: NotificationsPage,
   privacy: PrivacyPage,
   cloud: CloudPage,
-  processOn: ProcessOnPage,
   models: ModelsPage,
   developer: DeveloperPage,
   erase: ErasePage,
