@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { MicOff } from 'lucide-react';
+import { Check, Mic, MicOff, Volume2 } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
@@ -8,7 +8,7 @@ import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView
 import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
 import { microsoftCalendarService } from '@/services/microsoftCalendarService';
-import { permissionService } from '@/services/permissionService';
+import { permissionService, type CallAudioPermission } from '@/services/permissionService';
 import { watchService } from '@/services/watchService';
 import { showWatchSection } from '@/lib/watch';
 import { toast } from 'sonner';
@@ -22,13 +22,13 @@ import {
 } from '../shared';
 
 /**
- * Step 1, three screens (README v5.1): what Skjald is (Continue), the microphone
- * (Allow microphone), then a reminder before each meeting (Turn on reminders). "Not now" on either goes on to the model download without recording. A
+ * Step 1 (README v5.1): what Skjald is (Continue), one permissions checklist (my voice, and on a Mac
+ * other people's voices), the calendar, then a reminder before each meeting (Turn on reminders). "Not now" on either goes on to the model download without recording. A
  * refusal shows the plain explanation instead, with the way back and a way on without recording
  * (the models are still needed to write up imported audio).
  *
- * Only the microphone is asked for here. The Mac's System Audio Recording permission is asked on
- * the first Record, from the sidebar's permission card, not in onboarding (README section 5).
+ * Continue unlocks once the microphone is allowed. Call audio is optional: if it is left off, the
+ * sidebar's permission card still offers it on the first Record.
  */
 export function WelcomeStep({ device }: { device: DeviceKind }) {
   const { permissions, setPermissionStatus, setPermissionsSkipped, goNext } = useOnboarding();
@@ -48,6 +48,18 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   const view = welcomeView(permissions.microphone, false);
   // The Mac can record the other side of a call, which macOS gates behind its own permission.
   const hearsCalls = device === 'mac';
+  const [callAudio, setCallAudio] = useState<CallAudioPermission | null>(null);
+  useEffect(() => {
+    if (!hearsCalls) return;
+    let cancelled = false;
+    permissionService
+      .getCallAudio()
+      .then((status) => !cancelled && setCallAudio(status))
+      .catch((error) => console.error('[Onboarding] System audio status failed:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [hearsCalls]);
 
   const askMicrophone = useCallback(async (): Promise<boolean> => {
     let granted: boolean | null = null;
@@ -66,12 +78,12 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     asking.current = true;
     setBusy(true);
     try {
-      if (await askMicrophone()) setStage(hearsCalls ? 'callAudio' : 'calendar');
+      await askMicrophone();
     } finally {
       asking.current = false;
       setBusy(false);
     }
-  }, [askMicrophone, goNext, hearsCalls]);
+  }, [askMicrophone]);
 
   // Coming back from System Settings: look again. Only after a real refusal; before Skjald has
   // asked, a look would raise the system prompt out of nowhere.
@@ -182,40 +194,62 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   }
 
   const copy = welcomeCopy(device);
-  const onMicrophone = stage === 'microphone';
-  const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired, hearsCalls)} />;
-  if (stage === 'callAudio' && copy.callAudio) {
-    // Either answer moves on: a refusal leaves the permission card in the sidebar for later.
+  const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired)} />;
+  if (stage === 'microphone') {
+    const { permissions: p } = copy;
+    const micOn = permissions.microphone === 'authorized';
+    const callsOn = callAudio?.status === 'granted';
     const askCallAudio = async () => {
       setBusy(true);
       try {
-        await permissionService.requestCallAudio();
+        setCallAudio(await permissionService.requestCallAudio());
       } catch (error) {
         console.error('[Onboarding] System audio request failed:', error);
       } finally {
         setBusy(false);
-        setStage('calendar');
       }
     };
+    const row = (label: string, on: boolean, action: string, ask: () => void, icon: React.ReactNode) => (
+      <li className="flex items-center justify-between gap-4 px-4 py-4">
+        <span className="flex items-center gap-3 text-[16px] text-fg">
+          <span aria-hidden className="text-dim">{icon}</span>
+          {label}
+        </span>
+        {on ? (
+          <span className="glass inline-flex items-center gap-1.5 px-3.5 py-2 text-[14px] font-semibold text-cyan">
+            <Check aria-hidden className="h-4 w-4" strokeWidth={2.2} />
+            {p.enabled}
+          </span>
+        ) : (
+          <button type="button" onClick={ask} disabled={busy} aria-busy={busy} className={SECONDARY_BUTTON}>
+            {action}
+          </button>
+        )}
+      </li>
+    );
     return (
       <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
         {progress}
         <Logo size={56} />
-        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.callAudio.title}</h1>
-        <p className={FIRST_RUN_BODY}>{copy.callAudio.body}</p>
-        <ul className="mt-1.5">
-          {copy.callAudio.points.map((point) => (
-            <li key={point.n} className={FIRST_RUN_POINT}>
-              <span className={FIRST_RUN_POINT_NUMBER}>{point.n}</span>
-              <span>{point.text}</span>
-            </li>
-          ))}
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{p.title}</h1>
+        <p className={FIRST_RUN_BODY}>{p.body}</p>
+        <ul className="glass !rounded-card divide-y divide-glass-edge">
+          {row(p.mine, micOn, p.allowMicrophone, () => void allow(), <Mic aria-hidden className="h-5 w-5" />)}
+          {p.others !== null &&
+            callAudio?.supported !== false &&
+            row(p.others, callsOn, p.allowSystemAudio, () => void askCallAudio(), <Volume2 aria-hidden className="h-5 w-5" />)}
         </ul>
-        <div className="mt-1.5 flex gap-2.5">
-          <button type="button" onClick={() => void askCallAudio()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
-            {copy.callAudio.allow}
+        <p className="text-[13px] leading-[1.5] text-dim">{p.footnote}</p>
+        <div className="flex gap-2.5">
+          <button
+            type="button"
+            onClick={() => setStage('calendar')}
+            disabled={busy || !micOn}
+            className={`${PRIMARY_BUTTON} flex-1`}
+          >
+            {copy.next}
           </button>
-          <button type="button" onClick={() => setStage('calendar')} disabled={busy} className={SECONDARY_BUTTON}>
+          <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
             {copy.notNow}
           </button>
         </div>
@@ -308,9 +342,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
       </div>
     );
   }
-  const screen = onMicrophone
-    ? { title: copy.microphone.title, body: copy.microphone.body, points: copy.microphone.points }
-    : { title: copy.title, body: copy.body, points: copy.points };
+  const screen = { title: copy.title, body: copy.body, points: copy.points };
 
   return (
     <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
@@ -327,15 +359,9 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         ))}
       </ul>
       <div className="mt-1.5 flex gap-2.5">
-        {onMicrophone ? (
-          <button type="button" onClick={() => void allow()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
-            {copy.microphone.allow}
-          </button>
-        ) : (
-          <button type="button" onClick={() => setStage('microphone')} className={`${PRIMARY_BUTTON} flex-1`}>
-            {copy.next}
-          </button>
-        )}
+        <button type="button" onClick={() => setStage('microphone')} className={`${PRIMARY_BUTTON} flex-1`}>
+          {copy.next}
+        </button>
         <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
           {copy.notNow}
         </button>

@@ -26,10 +26,10 @@ const CHIP =
   'press glass relative px-3.5 py-2 text-[14px] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
- * Settings > Language (prototype `lang`): the language spoken in meetings, the language the
- * outcome is written in, and the words it should know.
+ * Settings > Language (prototype `lang`): the meeting language, the language the notes are
+ * written in, and the words it should know. (There is no app language: the UI is English.)
  *
- * "Spoken in" is the transcription language every recording starts with (`primaryLanguage`,
+ * "Meeting language" is the transcription language every recording starts with (`primaryLanguage`,
  * synced to the core by `setSelectedLanguage`); the recording screen's menu still overrides it
  * for one meeting. Auto decides per chunk, which on a small on-device model turns a short
  * Danish line into Icelandic or Japanese, so a person who mostly speaks one language should
@@ -127,11 +127,11 @@ export function LanguagePage() {
 
   return (
     <>
-      <SettingsIntro>Pick the language you speak in meetings and the one the outcome is written in.</SettingsIntro>
+      <SettingsIntro>Set the language your meetings are usually held in, and the language the notes are written in.</SettingsIntro>
 
-      <SettingsCard title="Spoken in">
+      <SettingsCard title="Meeting language">
         <RadioListRows
-          label="Spoken in"
+          label="Meeting language"
           options={MEETING_LANGUAGES.map((option) => ({
             value: option.id,
             label: option.label,
@@ -141,14 +141,14 @@ export function LanguagePage() {
           onValueChange={setSelectedLanguage}
         />
         <SettingsNote className="mt-3">
-          Auto-detect can mistake a short line for another language. If you mostly speak one, pick it. You can still
-          change it for one meeting from the recording screen.
+          Every new recording starts in this language. Auto-detect can mistake a short line for another language, so if
+          your meetings are mostly in one, pick it. You can change it for a single meeting from the recording screen.
         </SettingsNote>
       </SettingsCard>
 
-      <SettingsCard title="Outcome written in" className="mt-2">
+      <SettingsCard title="Notes written in" className="mt-2">
         <RadioListRows
-          label="Outcome written in"
+          label="Notes written in"
           options={options}
           value={chips.value}
           onValueChange={(value) => {
@@ -199,7 +199,7 @@ export function LanguagePage() {
       <OptionDialog
         open={pickingOther}
         onOpenChange={setPickingOther}
-        title="Outcome written in"
+        title="Notes written in"
         options={LANGUAGE_OPTIONS.map((option) => ({ value: option.code, label: option.label }))}
         selected={pinned ? [pinned] : []}
         onChange={setPinned}
