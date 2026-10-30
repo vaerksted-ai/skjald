@@ -10,8 +10,9 @@ import SwiftUI
 /// leaves everything as it was; a failed purchase leaves the person signed in with the reason inline and a retry;
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
-/// Both plans are sold (DECISIONS.md, settled 11 Oct), and Business keeps its "not available yet" caveat as a
-/// dim line, never pink.
+/// Both plans are sold (DECISIONS.md, settled 11 Oct). They differ only in the hours a month: nothing that is
+/// not built is listed on either card, so there is no caveat line. Do not add a feature to Business here until
+/// it exists.
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -44,12 +45,6 @@ struct PlanSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     points.padding(.top, 18)
                     cards.padding(.top, 18)
-                    if let caveat = picked.caveat {
-                        Text(caveat)
-                            .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 10)
-                    }
                     disclosure.padding(.top, 18)
                 }
                 .padding(.horizontal, 28)

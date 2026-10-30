@@ -10,10 +10,10 @@
 #   the phone passes `-sdk iphoneos`, which forces every target onto the iOS SDK, and WatchKit does
 #   not exist there. Instead a script phase on SkjaldNative runs its own `xcodebuild -sdk watchos`
 #   and copies the result into the bundle's Watch/ folder. It is a no-op unless SKJALD_EMBED_WATCH
-#   is YES, which it now is: the watch app ships in the TestFlight builds for design partners.
-#   Recording with the wrist down is still unproven (docs/DEVICE_TESTING.md, the 30 to 60 minute
-#   test): it is tested through TestFlight, because a development-signed watch app needs Developer
-#   Mode on the watch, and that is not always possible. If it fails, set this back to NO.
+#   is YES. It is NO for the first App Store submission: recording with the wrist down is still
+#   unproven (docs/DEVICE_TESTING.md, the 30 to 60 minute test). Set it to YES (and run
+#   `xcodegen generate`) once that test passes; a development-signed watch app needs Developer
+#   Mode on the watch, so the test can also run through TestFlight with it temporarily YES.
 #
 # The signing team is not here (see project.yml). Info.plists and entitlements are generated from
 # the `info:` / `entitlements:` blocks below and are gitignored.
@@ -22,7 +22,7 @@ targets:
   SkjaldNative:
     settings:
       base:
-        SKJALD_EMBED_WATCH: "YES"
+        SKJALD_EMBED_WATCH: "NO"
     postBuildScripts:
       - name: Build and embed the watch app
         basedOnDependencyAnalysis: false
