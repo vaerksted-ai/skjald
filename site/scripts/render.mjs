@@ -17,6 +17,12 @@ const hubOf = (m, lang) => m.pages.find((q) => q.type === 'hub' && q.lang === la
 
 const ICON =
   "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='50' fill='%23FF4FA3'/%3E%3Crect x='38' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3Crect x='47' y='32' width='6' height='36' rx='3' fill='%23fff'/%3E%3Crect x='56' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3C/svg%3E";
+// Cookieless PostHog (memory persistence, no autocapture, no recording) + cta_click on [data-cta].
+export const POSTHOG_SNIPPET = `<script>
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,disable_session_recording:true,defaults:'2025-05-24'});
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
+</script>`;
 const FONTS =
   'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&family=JetBrains+Mono:wght@400;500&display=swap';
 const LOCALE = { da: 'da_DK', sv: 'sv_SE', en: 'en_US' };
@@ -50,6 +56,7 @@ function head(p, m, { titleTag, description, ogType, jsonld }) {
     `<link href="${FONTS}" rel="stylesheet">`,
     '<link rel="stylesheet" href="/assets/seo.css">',
     jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld)}</script>` : '',
+    POSTHOG_SNIPPET,
   ]
     .filter(Boolean)
     .join('\n');
