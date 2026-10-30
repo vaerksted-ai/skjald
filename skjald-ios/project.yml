@@ -8,6 +8,10 @@ include:
 # frontend/ is separate and unchanged.
 #
 # Generate the project with:   xcodegen generate     (the .xcodeproj is not tracked)
+# On a CLEAN checkout build the Rust core FIRST (scripts/build-core.sh release device), then run xcodegen:
+# Sources/Generated/skjald_ffi.swift is gitignored and made by build-core.sh, and xcodegen only includes the
+# files that exist when it runs. Generated first, the project omits it and the build fails with
+# "cannot find type 'SkjaldCore' in scope".
 # The signing team is deliberately NOT here. Pass it per build, as the Tauri iOS build does:
 #   xcodebuild ... DEVELOPMENT_TEAM=$APPLE_DEVELOPMENT_TEAM -allowProvisioningUpdates
 
