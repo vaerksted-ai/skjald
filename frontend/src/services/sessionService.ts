@@ -61,6 +61,8 @@ export interface SessionView {
   outcome: {
     status: 'completed' | 'pending' | 'failed' | 'cancelled' | 'none' | string;
     summary: string;
+    /** The summary as topic groups with stamped bullets; empty when the write-up is a paragraph. */
+    sections?: { heading: string | null; items: OutcomeItem[] }[];
     decisions: OutcomeItem[];
     actions: OutcomeItem[];
     error: string | null;

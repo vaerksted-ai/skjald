@@ -18,7 +18,7 @@ import {
   talkLabel,
   voiceTone,
 } from './outcomeView';
-import { speakerInitial } from './sessionFormat';
+import { formatMoment, speakerInitial } from './sessionFormat';
 import { RenameVoiceDialog } from './SpeakerDialog';
 import { ME_SPEAKER_ID, nameSuggestions, singleGuest } from './speakerNames';
 
@@ -407,6 +407,26 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
 // The outcome
 // ---------------------------------------------------------------------------
 
+/** "21:14": where this was said. Opens the transcript there; nothing when the write-up gave no moment. */
+function StampChip({ t, onJumpTo }: { t: number | null; onJumpTo: (t: number) => void }) {
+  if (t === null || t < 0) return null;
+  const at = formatMoment(t);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onJumpTo(t);
+      }}
+      aria-label={`Hear this at ${at}`}
+      className="press ml-1.5 inline-flex min-h-5 items-center rounded-md px-1.5 align-baseline font-mono text-[12px] text-dim hover:bg-hover hover:text-cyan"
+    >
+      {at}
+    </button>
+  );
+}
+
+
 /**
  * The Outcome tab (design handoff v5): the date line, the title, the lede Skjald wrote in
  * serif, Decided (ruled items), To do (tap to tick), Who spoke (tap to name), and one
@@ -513,6 +533,7 @@ export function OutcomeTab({
       {outcome.decisions.map((d, i) => (
         <div key={i} className="border-t border-rule py-2.5 text-pretty text-[14px] leading-[1.5] text-fg">
           {d.text}
+          <StampChip t={d.t} onJumpTo={onJumpTo} />
         </div>
       ))}
     </section>
@@ -524,32 +545,36 @@ export function OutcomeTab({
       {outcome.actions.map((a, i) => {
         const isDone = done.includes(i);
         return (
-          <button
-            key={i}
-            type="button"
-            role="checkbox"
-            aria-checked={isDone}
-            onClick={() => toggle(i)}
-            className="flex min-h-10 w-full items-start gap-2.5 border-t border-rule py-2.5 text-left hover:bg-hover"
-          >
-            <span
-              className={cn(
-                'mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] text-on-sunset transition-colors',
-                isDone ? 'border-pink bg-pink' : 'border-fg/30',
-              )}
+          <div key={i} className="flex min-h-10 items-start border-t border-rule hover:bg-hover">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={isDone}
+              onClick={() => toggle(i)}
+              className="flex min-h-10 flex-1 items-start gap-2.5 py-2.5 text-left"
             >
-              {isDone && <Check aria-hidden className="h-[11px] w-[11px]" strokeWidth={3} />}
+              <span
+                className={cn(
+                  'mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] text-on-sunset transition-colors',
+                  isDone ? 'border-pink bg-pink' : 'border-fg/30',
+                )}
+              >
+                {isDone && <Check aria-hidden className="h-[11px] w-[11px]" strokeWidth={3} />}
+              </span>
+              <span
+                className={cn(
+                  'flex-1 text-pretty text-[14px] leading-[1.5]',
+                  isDone ? 'text-dim line-through' : 'text-fg',
+                )}
+              >
+                {a.text}
+              </span>
+            </button>
+            <span className="flex shrink-0 items-center gap-1 py-2.5 pl-2 text-[13px] leading-[1.5] text-dim">
+              {a.owner && <span>{a.owner}</span>}
+              <StampChip t={a.t} onJumpTo={onJumpTo} />
             </span>
-            <span
-              className={cn(
-                'flex-1 text-pretty text-[14px] leading-[1.5]',
-                isDone ? 'text-dim line-through' : 'text-fg',
-              )}
-            >
-              {a.text}
-              {a.owner && <span className="text-dim"> · {a.owner}</span>}
-            </span>
-          </button>
+          </div>
         );
       })}
     </section>
@@ -609,7 +634,26 @@ export function OutcomeTab({
               Writing it up again failed{outcome.error ? `: ${outcome.error}` : ''}. This is the earlier write-up.
             </p>
           )}
-          {outcome.summary && (
+          {outcome.sections && outcome.sections.length > 0 ? (
+            <div className="mt-6 space-y-6">
+              {outcome.sections.map((g, gi) => (
+                <section key={gi}>
+                  {g.heading && <h2 className="text-[14px] font-semibold leading-[1.4] text-fg">{g.heading}</h2>}
+                  <ul className={cn('space-y-1.5', g.heading && 'mt-2')}>
+                    {g.items.map((it, ii) => (
+                      <li key={ii} className="flex gap-2.5 text-pretty text-[14px] leading-[1.6] text-lede">
+                        <span aria-hidden className="mt-[0.68em] h-1 w-1 shrink-0 rounded-full bg-dim" />
+                        <span>
+                          {it.text}
+                          <StampChip t={it.t} onJumpTo={onJumpTo} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          ) : outcome.summary && (
             <p
               className="mt-6 whitespace-pre-line text-pretty font-serif text-[16px] leading-[1.6] text-lede"
             >
