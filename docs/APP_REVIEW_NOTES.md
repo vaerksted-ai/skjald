@@ -29,7 +29,7 @@ you to fill in or confirm; nothing here has been checked against a live review b
   transcription ends; the result is deleted after pickup or 24 hours. Device is the default.
 - Personal and Business differ only in the hours a month (10 and 30). Neither lists a feature that is not built.
 
-**Contact:** [your name], [phone number with country code], skjald@vaerksted.ai
+**Contact:** Sebastian Krumhausen, [phone number with country code], sebastian@meshfirm.com
 **Privacy policy:** https://skjald.app/privacy
 **Support:** https://skjald.app/support
 **Terms:** Apple's standard licence agreement [unless a Terms page is published]. Say so in the App Store description.
