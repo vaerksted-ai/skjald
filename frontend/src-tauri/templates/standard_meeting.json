@@ -4,8 +4,9 @@
   "sections": [
     {
       "title": "Summary",
-      "instruction": "Write one paragraph of 3-5 sentences: what the meeting was about, the main conclusions reached, and what happens next. Be specific (names, numbers, outcomes), not generic",
-      "format": "paragraph"
+      "instruction": "Group the meeting into 2-5 topics in the order they came up. Start each topic with a line `### Topic title` (2-5 words, a noun phrase, no colon), then 2-4 bullets under it. Each bullet is one short sentence of fact (who, what, numbers, outcome), no filler, and ends with the transcript timestamp where it was said, as [mm:ss]. Do not write an introduction or a closing paragraph",
+      "format": "list",
+      "item_format": "- One short sentence. [mm:ss]"
     },
     {
       "title": "Key Decisions",

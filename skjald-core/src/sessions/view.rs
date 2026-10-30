@@ -30,10 +30,19 @@ pub struct OutcomeItem {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SummaryGroup {
+    pub heading: Option<String>,
+    pub items: Vec<OutcomeItem>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionOutcome {
     /// Summary status: "completed", "pending", "failed", "cancelled", or "none".
     pub status: String,
     pub summary: String,
+    /// The summary as topic groups with stamped bullets; empty when it is a paragraph.
+    pub sections: Vec<SummaryGroup>,
     pub decisions: Vec<OutcomeItem>,
     pub actions: Vec<OutcomeItem>,
     pub error: Option<String>,
@@ -153,6 +162,11 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
     let outcome = SessionOutcome {
         status,
         summary: content.summary,
+        sections: content
+            .sections
+            .into_iter()
+            .map(|g| SummaryGroup { heading: g.heading, items: items(g.bullets) })
+            .collect(),
         decisions: items(content.decisions),
         actions: with_owners(items(content.actions)),
         error: process.and_then(|p| p.error),

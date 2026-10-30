@@ -9,8 +9,18 @@ use sqlx::SqlitePool;
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct OutcomeContent {
     pub summary: String,
+    /// The summary as topic groups with short bullets, when the model wrote it that way (`### Topic`
+    /// then list items). Empty for a paragraph summary, which `summary` carries alone.
+    pub sections: Vec<SummarySection>,
     pub decisions: Vec<String>,
     pub actions: Vec<String>,
+}
+
+/// One topic of a grouped summary: an optional heading and its bullets (each may end in a `[mm:ss]` stamp).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SummarySection {
+    pub heading: Option<String>,
+    pub bullets: Vec<String>,
 }
 
 /// Loads the written outcome for a meeting, or `None` if none exists yet.
@@ -62,7 +72,16 @@ pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
     });
     let mut positional = 0usize;
 
+    // `### Topic` inside the summary groups its bullets; it does not end the summary section.
+    let mut grouped: Vec<SummarySection> = vec![];
+
     for line in markdown.lines() {
+        if section == Section::Summary && line.trim_start().starts_with("###") {
+            if let Some(title) = heading_title(line) {
+                grouped.push(SummarySection { heading: Some(title), bullets: vec![] });
+                continue;
+            }
+        }
         if let Some(title) = heading_title(line) {
             let t = title.to_lowercase();
             let is_doc_title = line.trim_start().starts_with("# ") && section == Section::Preamble;
@@ -85,20 +104,34 @@ pub fn parse_outcome_markdown(markdown: &str) -> OutcomeContent {
         }
         match section {
             Section::Preamble => preamble_lines.push(line),
-            Section::Summary => summary_lines.push(line),
+            Section::Summary => {
+                summary_lines.push(line);
+                if let Some(text) = list_item_text(line) {
+                    if grouped.is_empty() {
+                        grouped.push(SummarySection::default());
+                    }
+                    grouped.last_mut().unwrap().bullets.push(text);
+                }
+            }
             Section::Decisions => out.decisions.extend(list_item_text(line)),
             Section::Actions => out.actions.extend(list_item_text(line)),
             Section::Other => {}
         }
     }
 
-    let chosen = if summary_lines.iter().any(|l| !l.trim().is_empty()) {
-        summary_lines
-    } else {
-        preamble_lines
-    };
+    let summary_was_chosen = summary_lines.iter().any(|l| !l.trim().is_empty());
+    let chosen = if summary_was_chosen { summary_lines } else { preamble_lines };
+    // Grouped only when the model really wrote a list: a paragraph summary stays a paragraph.
+    let wrote_list = chosen.iter().any(|l| {
+        let t = l.trim_start();
+        ["- ", "* ", "+ ", "\u{2022} "].iter().any(|m| t.starts_with(m))
+    });
+    if wrote_list && summary_was_chosen {
+        out.sections = grouped.into_iter().filter(|g| !g.bullets.is_empty()).collect();
+    }
     out.summary = chosen
         .iter()
+        .filter(|l| !l.trim_start().starts_with("###"))
         .map(|l| strip_inline(l.trim()))
         .collect::<Vec<_>>()
         .join("\n")
@@ -346,6 +379,26 @@ mod tests {
         assert_eq!(o.summary, "En kort samtale.");
         assert_eq!(o.decisions, vec!["Vi starter nu"]);
         assert_eq!(o.actions.len(), 1);
+    }
+
+    #[test]
+    fn a_grouped_summary_keeps_its_topics_and_stamps() {
+        let o = parse_outcome_markdown(
+            "## Summary\n### Direction\n- Build a venture studio around AI agents. [02:10]\n- Buy small firms rather than start new ones. [05:41]\n### Targets\n- Accounting and legal first.\n\n## Key Decisions\n- Acquire, not build\n## Action Items\n- [ ] **List targets** \u{2014} Owner: Sebastian\n",
+        );
+        assert_eq!(o.sections.len(), 2);
+        assert_eq!(o.sections[0].heading.as_deref(), Some("Direction"));
+        assert_eq!(o.sections[0].bullets.len(), 2);
+        assert_eq!(split_timestamp(&o.sections[0].bullets[1]).0, Some(341.0));
+        assert_eq!(o.sections[1].bullets, vec!["Accounting and legal first."]);
+        assert_eq!(o.decisions, vec!["Acquire, not build"]);
+        assert_eq!(o.actions.len(), 1, "a topic heading does not end the summary or swallow the lists");
+        assert!(!o.summary.contains("###"));
+    }
+
+    #[test]
+    fn a_paragraph_summary_has_no_sections() {
+        assert!(parse_outcome_markdown(MD).sections.is_empty());
     }
 
     #[test]
