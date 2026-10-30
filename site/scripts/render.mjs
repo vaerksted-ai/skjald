@@ -41,7 +41,7 @@ function head(p, m, { titleTag, description, ogType, jsonld }) {
     `<meta property="og:title" content="${esc(titleTag)}">`,
     description ? `<meta property="og:description" content="${esc(description)}">` : '',
     `<meta property="og:url" content="${esc(url)}">`,
-    `<meta property="og:image" content="${ORIGIN}/assets/shot-outcome.png">`,
+    `<meta property="og:image" content="${ORIGIN}/assets/og-image-skjald.png">`,
     '<meta name="twitter:card" content="summary_large_image">',
     '<meta name="theme-color" content="#0E0D1C">',
     `<link rel="icon" href="${ICON}">`,
