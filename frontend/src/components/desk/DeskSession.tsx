@@ -1,11 +1,15 @@
 'use client';
 
 import React from 'react';
+import { Copy } from 'lucide-react';
 import { AskBar } from '@/components/session/AskBar';
 import { GlassTab, GlassTabs } from '@/components/session/GlassTabs';
 import { SessionMenu } from '@/components/session/SessionMenu';
 import { SessionOverlays, SessionPane } from '@/components/session/SessionBody';
 import { SharePopover } from '@/components/session/SharePopover';
+import { sendToast } from '@/components/session/sendToast';
+import { COPY_TOAST } from '@/components/session/shareState';
+import { copyOutcome } from '@/components/session/useShare';
 import { type SessionTab, useSessionScreen } from '@/components/session/useSessionScreen';
 import { DESK_EVENTS, useDeskEvent, useDeskKind } from './deskUi';
 
@@ -62,6 +66,21 @@ export function DeskSession({
       <div className="scroll-edge-top absolute inset-x-0 top-0 z-30 flex h-[74px] items-center gap-2.5 px-10">
         <GlassTabs variant="desk" label="Session" items={TABS} value={tab} onValueChange={screen.changeTab} />
         <span className="flex-1" />
+        {tab === 'outcome' && (
+          <button
+            type="button"
+            title="Copy the summary"
+            aria-label="Copy the summary"
+            onClick={() =>
+              copyOutcome(meetingId)
+                .then(() => sendToast(COPY_TOAST))
+                .catch(() => sendToast('Could not copy', 'problem'))
+            }
+            className="glass press flex h-11 w-11 shrink-0 items-center justify-center text-fg"
+          >
+            <Copy aria-hidden className="h-[17px] w-[17px]" strokeWidth={2} />
+          </button>
+        )}
         <SharePopover
           meetingId={meetingId}
           open={screen.share.open}
@@ -95,7 +114,7 @@ export function DeskSession({
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex justify-center px-10 pb-[150px] pt-[104px]">
-          <div className="min-w-0 max-w-[680px] flex-1">
+          <div className="min-w-0 max-w-[720px] flex-1">
             <SessionPane screen={screen} session={session} desk />
           </div>
         </div>

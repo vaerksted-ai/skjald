@@ -159,6 +159,21 @@ describe('outcomeText', () => {
     );
   });
 
+  test('keeps topic groups as headings with bullets', () => {
+    const grouped = {
+      ...session,
+      outcome: {
+        ...session.outcome,
+        decisions: [],
+        actions: [],
+        sections: [{ heading: 'Direction', items: [{ t: 130, text: 'Build a studio.' }, { t: null, text: 'Buy, not build.' }] }],
+      },
+    } as unknown as SessionView;
+    expect(outcomeText(grouped)).toBe(
+      ['Price holds if we ship in two parts', 'Sunday 27 September · 52 min', '', 'Direction', '- Build a studio.', '- Buy, not build.'].join('\n'),
+    );
+  });
+
   test('leaves out what there is not', () => {
     const bare = { ...session, outcome: { ...session.outcome, summary: '', decisions: [], actions: [] } } as SessionView;
     expect(outcomeText(bare)).toBe('Price holds if we ship in two parts\nSunday 27 September · 52 min');
