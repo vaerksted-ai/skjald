@@ -41,7 +41,7 @@ Skjald reads your calendar only if you allow it, and only to remind you before a
 
 You can turn each of these off in system Settings. Skjald keeps working without the optional ones.
 
-## What can leave your device, and only because you chose it
+## What can leave your device, and when
 
 - **Send.** When you send an outcome by Mail, PDF, Word or a webhook, it goes where you send it. A webhook is a web address you enter yourself; what happens there is up to its owner.
 - **Google or Outlook calendar** (iPhone, iPad and Mac). If you connect one, Skjald reads events from that provider with your permission. The connection tokens are stored on your device. Disconnecting deletes them. Google's or Microsoft's own privacy policy applies to their side.
