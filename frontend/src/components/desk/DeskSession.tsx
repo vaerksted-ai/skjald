@@ -10,7 +10,7 @@ import { type SessionTab, useSessionScreen } from '@/components/session/useSessi
 import { DESK_EVENTS, useDeskEvent, useDeskKind } from './deskUi';
 
 const TABS: GlassTab<SessionTab>[] = [
-  { key: 'outcome', label: 'Outcome' },
+  { key: 'outcome', label: 'Summary' },
   { key: 'transcript', label: 'Transcript' },
   { key: 'notes', label: 'Notes' },
 ];
@@ -86,6 +86,7 @@ export function DeskSession({
           onAddRecording={screen.attachRecording}
           onWriteAgain={screen.writeOutcome}
           onReprocess={screen.reprocess}
+          onFindSpeakers={screen.findSpeakers}
           onRename={screen.startRename}
           onTag={() => screen.setTagOpen(true)}
           onDelete={screen.deleteMeeting}

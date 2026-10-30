@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
+import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
 import { cn } from '@/lib/utils';
-import { type LineSuggestions, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
+import { type CalendarLinkSuggestion, type LineSuggestions, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
 import { applyChoice } from './lineCorrection';
 import {
   doubtPrompt,
@@ -14,11 +15,12 @@ import {
   outcomeWhen,
   pickDoubt,
   shareLabel,
+  talkLabel,
   voiceTone,
 } from './outcomeView';
 import { speakerInitial } from './sessionFormat';
 import { RenameVoiceDialog } from './SpeakerDialog';
-import { ME_SPEAKER_ID, nameSuggestions, type SpeakerGuess, singleGuest, speakerGuessPrompt } from './speakerNames';
+import { ME_SPEAKER_ID, nameSuggestions, singleGuest } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
 
@@ -92,43 +94,76 @@ function useDeclinedGuess(meetingId: string) {
 }
 
 /**
- * The inline "did you mean" card for a voice: only asked when the meeting has two speakers and
- * the invite names exactly one other person. A question, never applied by itself.
+ * "Was this {meeting}?": offered when the recording was not started from a calendar event but its
+ * time fits one. Linking brings the invite along (it names the speakers); dismissing is remembered.
  */
-function SpeakerGuessCard({
-  guess,
-  onYes,
-  onNo,
-}: {
-  guess: SpeakerGuess;
-  onYes: () => Promise<void>;
-  onNo: () => void;
-}) {
+function LinkMeetingCard({ meetingId, linked, onLinked }: { meetingId: string; linked: boolean; onLinked: () => void }) {
+  const key = `skjald.calendar-link-dismissed.${meetingId}`;
+  const [suggestion, setSuggestion] = useState<CalendarLinkSuggestion | null>(null);
   const [busy, setBusy] = useState(false);
-  const { question, reason } = speakerGuessPrompt(guess);
+
+  useEffect(() => {
+    setSuggestion(null);
+    if (linked) return;
+    try {
+      if (localStorage.getItem(key)) return;
+    } catch {
+      // Storage unavailable: asked again next visit.
+    }
+    let cancelled = false;
+    sessionService
+      .suggestCalendarLink(meetingId)
+      .then((s) => !cancelled && setSuggestion(s))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [meetingId, linked, key]);
+
+  if (!suggestion) return null;
+  const dismiss = () => {
+    try {
+      localStorage.setItem(key, suggestion.id);
+    } catch {
+      // Stays dismissed for this visit.
+    }
+    setSuggestion(null);
+  };
+  const link = async () => {
+    setBusy(true);
+    try {
+      await sessionService.linkCalendarEvent(meetingId, suggestion);
+      setSuggestion(null);
+      onLinked();
+    } catch (e) {
+      toast.error('Could not link the meeting', { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const when = format(new Date(suggestion.start), 'HH:mm');
   return (
-    <div className="glass mt-5 animate-fade rounded-[18px] px-[18px] py-4">
-      <p className="text-[16px] font-semibold leading-[1.35] text-fg">{question}</p>
-      <p className="mt-1 text-[14px] leading-[1.5] text-ink-muted">{reason}</p>
+    <div className="glass mt-5 animate-fade rounded-[14px] px-4 py-3">
+      <p className="text-[14px] font-semibold leading-[1.35] text-fg">Was this {suggestion.title}?</p>
+      <p className="mt-1 text-[13px] leading-[1.5] text-ink-muted">
+        It was on your calendar at {when}. Linking it adds the invite, so I can name the people who spoke.
+      </p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         <button
           type="button"
           disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void onYes().finally(() => setBusy(false));
-          }}
+          onClick={() => void link()}
           className="press min-h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset disabled:opacity-50"
         >
-          Yes
+          Link it
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={onNo}
+          onClick={dismiss}
           className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[22px] text-[14px] font-semibold text-fg disabled:opacity-50"
         >
-          No
+          Not this
         </button>
       </div>
     </div>
@@ -139,6 +174,7 @@ function WhoSpoke({
   meetingId,
   attendees,
   speakers,
+  duration,
   onChanged,
   reloadKey,
 }: {
@@ -147,6 +183,8 @@ function WhoSpoke({
   attendees: readonly string[];
   /** The session's speakers, the person recording among them. */
   speakers: readonly { id: string; name: string }[];
+  /** The meeting's length in seconds, to say how long each voice spoke. */
+  duration: number | null;
   onChanged: () => void;
   /** Changes when the session was reloaded, so a rename elsewhere shows here. */
   reloadKey: unknown;
@@ -180,6 +218,37 @@ function WhoSpoke({
   const [declined, setDeclined] = useDeclinedGuess(meetingId);
   const guess = useMemo(() => singleGuest(speakers, voices, attendees), [speakers, voices, attendees]);
 
+  // Two voices and one other person on the invite: that voice is named for them, with a way back.
+  // Once per voice (`tried`), and never again for a name the person took away (`declined`).
+  const tried = useRef<string | null>(null);
+  useEffect(() => {
+    if (!guess || declined === guess.name || tried.current === guess.voiceId) return;
+    tried.current = guess.voiceId;
+    const { voiceId, name } = guess;
+    void (async () => {
+      try {
+        await sessionService.nameVoice(voiceId, name);
+        await reload();
+        onChanged();
+        toast(`Named the other voice ${name}, from the invite`, {
+          action: {
+            label: 'Not them',
+            onClick: () => {
+              setDeclined(name);
+              sessionService
+                .nameVoice(voiceId, '')
+                .then(() => reload())
+                .then(onChanged)
+                .catch(() => {});
+            },
+          },
+        });
+      } catch {
+        // Left unnamed: the chips still let the person name it.
+      }
+    })();
+  }, [guess, declined]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const save = async (voice: SessionVoice, name: string) => {
     try {
       await sessionService.nameVoice(voice.id, name);
@@ -192,28 +261,41 @@ function WhoSpoke({
     }
   };
 
-  if (voices.length === 0) return null;
+  // No voices stored (diarization has not run, or it found none): the invite still says who was there.
+  if (voices.length === 0) {
+    if (attendees.length === 0) return null;
+    return (
+      <>
+        <div aria-label="Invited" className="flex flex-wrap gap-1.5">
+          {attendees.map((name) => (
+            <span key={name} className="glass flex min-h-7 items-center px-3 py-0.5 text-[13px] font-medium text-fg">
+              {name}
+            </span>
+          ))}
+        </div>
+      </>
+    );
+  }
   return (
     <>
-      <h2 className={cn(sectionLabel, 'mt-8')}>Who spoke</h2>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div aria-label="Who spoke" className="flex flex-wrap gap-1.5">
         {voices.map((v, i) => {
           const body = (
             <>
               <span
                 aria-hidden
                 className={cn(
-                  'flex h-[22px] w-[22px] items-center justify-center rounded-full text-[12px] font-semibold text-on-sunset',
+                  'flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-semibold text-on-sunset',
                   voiceTone(i),
                 )}
               >
                 {speakerInitial(v.name, v.named)}
               </span>
               {v.name}
-              <span className="font-normal text-dim">{shareLabel(v.share)}</span>
+              <span className="text-[12px] font-normal text-dim">{shareLabel(v.share)}</span>
             </>
           );
-          const style = 'glass relative flex min-h-[38px] items-center gap-2 py-1.5 pl-2 pr-3.5 text-[14px] font-semibold text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
+          const style = 'glass relative flex min-h-7 items-center gap-1.5 py-0.5 pl-1.5 pr-3 text-[13px] font-medium text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
           return v.id === ME_SPEAKER_ID ? (
             <span key={v.id} className={style}>
               {body}
@@ -223,7 +305,7 @@ function WhoSpoke({
               key={v.id}
               type="button"
               onClick={() => setRenaming(v)}
-              aria-label={`${v.name}, ${shareLabel(v.share)} of the talk. Rename`}
+              aria-label={`${v.name}, ${talkLabel(v.share, duration)} of the talk. Rename`}
               className={cn(style, 'press hover:border-cyan')}
             >
               {body}
@@ -231,16 +313,6 @@ function WhoSpoke({
           );
         })}
       </div>
-      {guess && declined !== guess.name && (
-        <SpeakerGuessCard
-          guess={guess}
-          onYes={async () => {
-            const voice = voices.find((v) => v.id === guess.voiceId);
-            if (voice) await save(voice, guess.name);
-          }}
-          onNo={() => setDeclined(guess.name)}
-        />
-      )}
       <RenameVoiceDialog
         voice={renaming}
         guesses={renaming ? nameSuggestions(offered, voices, renaming.id) : []}
@@ -307,13 +379,13 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
   };
 
   if (fixedWith) {
-    return <p className="mt-7 animate-fade font-serif text-[16px] italic text-cyan">{fixedConfirmation(fixedWith)}</p>;
+    return <p className="mt-7 animate-fade font-serif text-[14px] italic text-cyan">{fixedConfirmation(fixedWith)}</p>;
   }
   const options = suggestions?.options ?? [];
   if (!doubt || options.length === 0) return null;
   return (
-    <div className="glass mt-7 animate-fade rounded-[18px] px-[18px] py-4">
-      <p className="text-[14px] leading-[1.5] text-ink-muted">{doubtPrompt(doubt)}</p>
+    <div className="glass mt-7 animate-fade rounded-[14px] px-4 py-3">
+      <p className="text-[13px] leading-[1.5] text-ink-muted">{doubtPrompt(doubt)}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {options.map((option) => (
           <button
@@ -338,8 +410,8 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
 /**
  * The Outcome tab (design handoff v5): the date line, the title, the lede Skjald wrote in
  * serif, Decided (ruled items), To do (tap to tick), Who spoke (tap to name), and one
- * inline "did you mean" card. `desk` is the iPad/Mac size: a 44 px title, and Decided
- * beside To do.
+ * inline "did you mean" card. `desk` is the iPad/Mac size: a 28 px title (24 px on the
+ * phone); the people who spoke sit above it, and Decided and To do stack.
  */
 /** The meeting's title: tap to rename. Enter or leaving the field saves; Escape keeps the old one. */
 function EditableTitle({
@@ -436,10 +508,10 @@ export function OutcomeTab({
   const writing = outcome.status === 'pending';
 
   const decided = outcome.decisions.length > 0 && (
-    <section className={desk ? undefined : 'mt-9'}>
+    <section className="mt-8">
       <h2 className={sectionLabel}>Decided</h2>
       {outcome.decisions.map((d, i) => (
-        <div key={i} className="border-t border-rule py-3.5 text-pretty text-[16px] leading-[1.45] text-fg">
+        <div key={i} className="border-t border-rule py-2.5 text-pretty text-[14px] leading-[1.5] text-fg">
           {d.text}
         </div>
       ))}
@@ -447,7 +519,7 @@ export function OutcomeTab({
   );
 
   const todo = outcome.actions.length > 0 && (
-    <section className={desk ? undefined : 'mt-8'}>
+    <section className="mt-8">
       <h2 className={sectionLabel}>To do</h2>
       {outcome.actions.map((a, i) => {
         const isDone = done.includes(i);
@@ -458,11 +530,11 @@ export function OutcomeTab({
             role="checkbox"
             aria-checked={isDone}
             onClick={() => toggle(i)}
-            className="flex min-h-11 w-full items-start gap-3 border-t border-rule py-3.5 text-left hover:bg-hover"
+            className="flex min-h-10 w-full items-start gap-2.5 border-t border-rule py-2.5 text-left hover:bg-hover"
           >
             <span
               className={cn(
-                'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] text-on-sunset transition-colors',
+                'mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] text-on-sunset transition-colors',
                 isDone ? 'border-pink bg-pink' : 'border-fg/30',
               )}
             >
@@ -470,7 +542,7 @@ export function OutcomeTab({
             </span>
             <span
               className={cn(
-                'flex-1 text-pretty text-[16px] leading-[1.45]',
+                'flex-1 text-pretty text-[14px] leading-[1.5]',
                 isDone ? 'text-dim line-through' : 'text-fg',
               )}
             >
@@ -485,9 +557,14 @@ export function OutcomeTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">
-        {outcomeWhen(session.startedAt, session.duration)}
-      </div>
+      <WhoSpoke
+        meetingId={session.id}
+        attendees={session.calendarEvent?.attendees ?? NO_ATTENDEES}
+        speakers={session.speakers}
+        duration={session.duration}
+        onChanged={onChanged}
+        reloadKey={session}
+      />
       <EditableTitle
         title={session.title}
         editing={renaming}
@@ -495,13 +572,18 @@ export function OutcomeTab({
         onSave={onRename}
         className={cn(
           'text-pretty font-bold text-fg',
-          desk ? 'mt-3.5 text-[44px] leading-[1.05] tracking-[-0.04em]' : 'mt-3 text-[32px] leading-[1.1] tracking-[-0.035em]',
+          desk ? 'mt-4 text-[28px] leading-[1.2] tracking-[-0.025em]' : 'mt-3 text-[24px] leading-[1.2] tracking-[-0.02em]',
         )}
       />
+      <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.1em] text-dim">
+        {outcomeWhen(session.startedAt, session.duration)}
+      </div>
+
+      <LinkMeetingCard meetingId={session.id} linked={!!session.calendarEvent} onLinked={onChanged} />
 
       {!hasContent ? (
         <div className="mt-6">
-          <p role={writing ? 'status' : undefined} className={cn('font-serif italic leading-[1.5] text-lede', desk ? 'text-[21px]' : 'text-[19px]')}>
+          <p role={writing ? 'status' : undefined} className="font-serif text-[16px] italic leading-[1.5] text-lede">
             {writing
               ? 'Writing it up…'
               : outcome.status === 'failed'
@@ -529,36 +611,20 @@ export function OutcomeTab({
           )}
           {outcome.summary && (
             <p
-              className={cn(
-                'mt-6 whitespace-pre-line text-pretty font-serif leading-[1.5] text-lede',
-                desk ? 'text-[21px]' : 'text-[19px]',
-              )}
+              className="mt-6 whitespace-pre-line text-pretty font-serif text-[16px] leading-[1.6] text-lede"
             >
               {outcome.summary}
             </p>
           )}
-          {desk ? (
-            (decided || todo) && <div className="mt-11 grid grid-cols-2 items-start gap-10">{decided}{todo}</div>
-          ) : (
-            <>
-              {decided}
-              {todo}
-            </>
-          )}
+          {decided}
+          {todo}
         </>
       )}
 
-      <WhoSpoke
-        meetingId={session.id}
-        attendees={session.calendarEvent?.attendees ?? NO_ATTENDEES}
-        speakers={session.speakers}
-        onChanged={onChanged}
-        reloadKey={session}
-      />
       <DoubtCard session={session} onChanged={onChanged} />
 
       {consent && (
-        <p className="mt-9 text-[13px] leading-[1.5] text-dim">
+        <p className="mt-8 text-[12px] leading-[1.5] text-dim">
           Consent: announced · {consentWordingFor(consent.region).label || consent.region}.
         </p>
       )}

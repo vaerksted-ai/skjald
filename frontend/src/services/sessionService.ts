@@ -38,6 +38,17 @@ export interface LineSuggestions {
   options: string[];
 }
 
+/** A calendar event whose time fits a recording that was not started from it. */
+export interface CalendarLinkSuggestion {
+  id: string;
+  source: 'apple' | 'google' | 'microsoft';
+  title: string;
+  start: string;
+  end: string;
+  /** The other attendees' names (the person themself is not in it). */
+  attendees: string[];
+}
+
 export interface SessionView {
   id: string;
   title: string;
@@ -185,6 +196,16 @@ export const sessionService = {
   getVoices: (meetingId: string) => invoke<SessionVoice[]>('api_get_session_voices', { meetingId }),
   /** Names a voice in every session it appears in; an empty name clears it. Resolves to the stored name. */
   nameVoice: (speakerId: string, name: string) => invoke<string>('api_name_voice', { speakerId, name }),
+  /** The calendar event that fits when this was recorded (Apple, Google, Outlook), for "Was this …?". Null when none. */
+  suggestCalendarLink: (meetingId: string) =>
+    invoke<CalendarLinkSuggestion | null>('api_suggest_calendar_link', { meetingId }),
+  linkCalendarEvent: (meetingId: string, suggestion: CalendarLinkSuggestion) =>
+    invoke<void>('api_link_calendar_event', {
+      meetingId,
+      id: suggestion.id,
+      source: suggestion.source,
+      attendees: suggestion.attendees,
+    }),
   /** First names of this session's calendar invite (Google and Microsoft), for "Name Mette". */
   attendeeGuesses: async (meetingId: string): Promise<string[]> => {
     const settled = await Promise.allSettled([

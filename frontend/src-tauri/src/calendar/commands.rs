@@ -289,7 +289,7 @@ pub async fn api_get_calendar_attendee_suggestions(
 /// Returns a valid (non-expired) access token for `connection`, refreshing
 /// and persisting a new one first if it's within `TOKEN_REFRESH_MARGIN_SECS`
 /// of expiring.
-async fn get_valid_access_token(
+pub(crate) async fn get_valid_access_token(
     pool: &SqlitePool,
     connection: GoogleCalendarConnection,
 ) -> Result<String, String> {

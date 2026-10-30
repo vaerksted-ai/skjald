@@ -135,6 +135,7 @@ pub async fn start_retranscription<R: Runtime>(
                     "full",
                 ),
             );
+            restore_speakers_if_missing(&app, &res.meeting_id).await;
         }
         Err(e) => {
             let _ = app.emit(
@@ -149,6 +150,26 @@ pub async fn start_retranscription<R: Runtime>(
 
 /// Moved to `skjald-core` (the Processing screen needs it too).
 pub(crate) use skjald_core::audio_files::find_audio_file;
+
+/// New lines that no old line matched have no speaker. When any line has none and the voices can be
+/// worked out on this device, listen to the recording again instead of leaving the transcript
+/// unlabelled.
+async fn restore_speakers_if_missing<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    if !super::diarization::is_diarization_models_ready() {
+        return;
+    }
+    let Some(state) = app.try_state::<AppState>() else { return };
+    let missing: Result<(i64,), _> =
+        sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ? AND speaker_id IS NULL")
+            .bind(meeting_id)
+            .fetch_one(state.db_manager.pool())
+            .await;
+    if matches!(missing, Ok((n,)) if n > 0) {
+        if let Err(e) = super::diarization::start_diarization(app.clone(), meeting_id.to_string()).await {
+            warn!("Could not start speaker identification after re-transcribing {}: {}", meeting_id, e);
+        }
+    }
+}
 
 /// Internal function to run retranscription
 async fn run_retranscription<R: Runtime>(
@@ -361,43 +382,31 @@ async fn save_retranscription<R: Runtime>(
         .try_state::<AppState>()
         .ok_or_else(|| anyhow!("App state not available"))?;
 
-    // Wrap delete+insert+update in a transaction to prevent data loss
-    let pool = app_state.db_manager.pool();
-    let mut conn = pool.acquire().await.map_err(|e| anyhow!("DB error: {}", e))?;
-    let mut tx = sqlx::Connection::begin(&mut *conn)
-        .await
-        .map_err(|e| anyhow!("Failed to start transaction: {}", e))?;
-
-    sqlx::query("DELETE FROM transcripts WHERE meeting_id = ?")
-        .bind(&meeting_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| anyhow!("Failed to delete existing transcripts: {}", e))?;
-
-    for segment in &segments {
-        sqlx::query(
-            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration,
-                                      confidence, uncertain_word, uncertain_start, uncertain_end)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        )
-        .bind(&segment.id)
-        .bind(&meeting_id)
-        .bind(&segment.text)
-        .bind(&segment.timestamp)
-        .bind(segment.audio_start_time)
-        .bind(segment.audio_end_time)
-        .bind(segment.duration)
-        .bind(segment.confidence)
-        .bind(&segment.uncertain_word)
-        .bind(segment.uncertain_start)
-        .bind(segment.uncertain_end)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| anyhow!("Failed to insert transcript: {}", e))?;
-    }
-
-    tx.commit().await
-        .map_err(|e| anyhow!("Failed to commit transaction: {}", e))?;
+    // The core replaces the lines in one transaction and carries speaker assignments,
+    // corrections and quote links onto the new lines that cover the same time. A bare
+    // DELETE + INSERT here used to leave a re-transcribed meeting with no speakers.
+    let rows: Vec<skjald_core::whisper::carry_over::Row> = segments
+        .iter()
+        .map(|s| skjald_core::whisper::carry_over::Row {
+            id: s.id.clone(),
+            text: s.text.clone(),
+            timestamp: s.timestamp.clone(),
+            start: s.audio_start_time.unwrap_or(0.0),
+            end: s.audio_end_time.unwrap_or(0.0),
+            confidence: s.confidence,
+            uncertain_word: s.uncertain_word.clone(),
+            uncertain_start: s.uncertain_start,
+            uncertain_end: s.uncertain_end,
+        })
+        .collect();
+    skjald_core::whisper::carry_over::replace_transcript(
+        app_state.db_manager.pool(),
+        &meeting_id,
+        duration_seconds,
+        &rows,
+    )
+    .await
+    .map_err(|e| anyhow!("{e}"))?;
 
     info!(
         "Updated {} transcripts for meeting {} in transaction",

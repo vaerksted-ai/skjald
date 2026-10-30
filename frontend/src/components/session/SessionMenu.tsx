@@ -30,6 +30,7 @@ export function SessionMenu({
   onAddRecording,
   onWriteAgain,
   onReprocess,
+  onFindSpeakers,
   onRename,
   onTag,
   onDelete,
@@ -45,6 +46,8 @@ export function SessionMenu({
   onWriteAgain: () => void;
   /** Transcribe the recording again, then write it up again. Needs the recording. */
   onReprocess: () => void;
+  /** Work out who is speaking from the recording and label the lines. Needs the recording. */
+  onFindSpeakers: () => void;
   onRename: () => void;
   onTag: () => void;
   onDelete: () => void;
@@ -73,6 +76,11 @@ export function SessionMenu({
           {hasRecording && (
             <DropdownMenuPrimitive.Item disabled={busy} onSelect={onReprocess} className={item}>
               Transcribe and write up again
+            </DropdownMenuPrimitive.Item>
+          )}
+          {hasRecording && (
+            <DropdownMenuPrimitive.Item disabled={busy} onSelect={onFindSpeakers} className={item}>
+              Find who spoke
             </DropdownMenuPrimitive.Item>
           )}
           <DropdownMenuPrimitive.Item onSelect={onRename} className={item}>

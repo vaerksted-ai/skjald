@@ -224,12 +224,22 @@ pub struct AppleEvent {
 /// switched off or the permission is not given. Shared by the command and the Mac reminder poller.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 pub async fn upcoming<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Result<Vec<AppleEvent>, String> {
+    let now = chrono::Utc::now();
+    let events = between(app, now.timestamp_millis(), (now + chrono::Duration::days(WINDOW_DAYS)).timestamp_millis(), limit).await?;
+    // Skip what is already over (an event that started earlier today and ended).
+    Ok(events
+        .into_iter()
+        .filter(|e| chrono::DateTime::parse_from_rfc3339(&e.end).map(|end| end > now).unwrap_or(true))
+        .collect())
+}
+
+/// The timed events on the device's calendars overlapping `[from_ms, to_ms]` (Unix milliseconds),
+/// past or future, soonest first. Empty when the use is switched off or the permission is not given.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub async fn between<R: Runtime>(app: &AppHandle<R>, from_ms: i64, to_ms: i64, limit: usize) -> Result<Vec<AppleEvent>, String> {
     if !enabled(app) {
         return Ok(Vec::new());
     }
-    let now = chrono::Utc::now();
-    let from_ms = now.timestamp_millis();
-    let to_ms = (now + chrono::Duration::days(WINDOW_DAYS)).timestamp_millis();
     let limit = limit.min(200);
     let chosen = overrides(app);
 
@@ -271,11 +281,7 @@ pub async fn upcoming<R: Runtime>(app: &AppHandle<R>, limit: usize) -> Result<Ve
             })
             .collect();
 
-    // Skip what is already over (an event that started earlier today and ended).
-    Ok(events
-        .into_iter()
-        .filter(|e| chrono::DateTime::parse_from_rfc3339(&e.end).map(|end| end > now).unwrap_or(true))
-        .collect())
+    Ok(events)
 }
 
 /// The next `limit` timed events on the device's calendars, soonest first, in the shape of the

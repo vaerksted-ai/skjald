@@ -127,7 +127,28 @@ export interface RecordableEvent {
   source?: EventSource;
   summary: string;
   start: string;
+  end?: string;
   attendees: string[];
+}
+
+/** A meeting that began up to this long ago, or starts within `EARLY_MS`, is the one being recorded. */
+const EARLY_MS = 10 * 60_000;
+const ALL_DAY_MS = 20 * 60 * 60_000;
+
+/**
+ * The calendar event a Record pressed by hand most likely belongs to: running now or starting within
+ * ten minutes, never an all-day entry, and with several the one that started last. Null when none.
+ */
+export function pickEventForNow(events: readonly RecordableEvent[], now: number = Date.now()): RecordableEvent | null {
+  let best: { event: RecordableEvent; start: number } | null = null;
+  for (const event of events) {
+    const start = Date.parse(event.start);
+    const end = event.end ? Date.parse(event.end) : NaN;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (end - start >= ALL_DAY_MS || end <= now || start > now + EARLY_MS) continue;
+    if (!best || start > best.start) best = { event, start };
+  }
+  return best?.event ?? null;
 }
 
 /** The Home "Today" row's Record: the same target a reminder would carry. */

@@ -122,3 +122,12 @@ console.log('timeline: all assertions passed');
   assert.ok(withToday.filter((i) => i.kind === 'upcoming').every((i) => !i.soon));
   console.log('coming up ok');
 }
+
+// An event that started a minute ago and is still running stays in Today with its Record pill;
+// one that is over does not.
+{
+  const running = { key: 'r', title: 'Running', start: new Date(now.getTime() - 60_000), end: new Date(now.getTime() + 30 * 60_000) };
+  const over = { key: 'o', title: 'Over', start: new Date(now.getTime() - 3_600_000), end: new Date(now.getTime() - 60_000) };
+  const rows = buildTimeline({ sessions: [], upcoming: [running, over], now, unfolded: [] }).filter((i) => i.kind === 'upcoming');
+  assert.deepEqual(rows.map((i) => `${i.event.title}:${i.soon}`), ['Running:true']);
+}
