@@ -3,6 +3,7 @@ import type { CloudStatus } from '@/lib/cloudState';
 import { cloudService, errorMessage } from './cloudService';
 import type { CloudFeature, PlanService, PlanState } from './planService';
 import { FREE_PLAN } from './planState';
+import { DEFAULT_CLOUD_TIER, offersWithCardPrices, offersWithoutPrices, type CardPrice } from '@/lib/cloudTiers';
 import { localDay, readPrefs, writePrefs, type CloudPrefs } from './storeKitPlanService';
 
 /**
@@ -62,12 +63,21 @@ export const cardPlanService: PlanService = {
   // The price is the service's own (49 kr, VAT included): `priceLabel` quotes it.
   getOffer: async () => null,
 
-  startCloud: async () => {
+  // The service reads each price from Stripe (VAT included); if it cannot, the plans are listed without one.
+  getOffers: async () => {
+    try {
+      return offersWithCardPrices(await invoke<CardPrice[]>('api_cloud_prices'));
+    } catch {
+      return offersWithoutPrices();
+    }
+  },
+
+  startCloud: async (tier) => {
     const status = await cloudService.status().catch(() => null);
     if (!status?.signedIn) return { outcome: 'sign_in_required', plan: FREE_PLAN };
     if (status.tier) return { outcome: 'started', plan: planFromStatus(status, readPrefs()) };
     try {
-      await invoke('api_cloud_checkout', { tier: 'personal' });
+      await invoke('api_cloud_checkout', { tier: tier ?? DEFAULT_CLOUD_TIER });
     } catch (error) {
       throw new Error(errorMessage(error));
     }

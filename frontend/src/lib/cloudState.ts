@@ -133,9 +133,17 @@ export function subscriptionIsLive(subscription: CloudSubscription | null | unde
   return !!subscription && ['active', 'grace', 'billing_retry'].includes(subscription.status);
 }
 
-/** On a paid tier right now. */
+/** The tier of accounts billed outside the stores (the service puts a whole email domain on it): no subscription. */
+export const ENTERPRISE_TIER_ID = 'enterprise';
+
+/** On Enterprise: billed by the organisation, not through the App Store or a card. */
+export function isEnterprise(status: CloudStatus | null | undefined): boolean {
+  return !!status && status.signedIn && status.tier?.id === ENTERPRISE_TIER_ID;
+}
+
+/** On a paid tier right now: a live subscription, or Enterprise (which has none). */
 export function hasCloudPlan(status: CloudStatus | null | undefined): boolean {
-  return !!status && status.signedIn && !!status.tier && subscriptionIsLive(status.subscription);
+  return !!status && status.signedIn && !!status.tier && (subscriptionIsLive(status.subscription) || isEnterprise(status));
 }
 
 /** Whether Cloud can be used now: a plan, words left in the trial, or a beta key. */

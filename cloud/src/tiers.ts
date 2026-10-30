@@ -92,9 +92,35 @@ export interface Standing {
   trialWordsLeft: number | null;
 }
 
+/** The tier tag for accounts billed outside the stores (see ENTERPRISE_EMAIL_DOMAINS). */
+export const ENTERPRISE_TIER_ID = "enterprise";
+
+/** Whether this address belongs to an Enterprise domain (exact domain, case-insensitive; not a lookalike suffix). */
+export function isEnterpriseEmail(cfg: Pick<Config, "ENTERPRISE_EMAIL_DOMAINS">, email: string | null | undefined): boolean {
+  const at = email ? email.lastIndexOf("@") : -1;
+  if (at < 0) return false;
+  const domain = email!.slice(at + 1).trim().toLowerCase();
+  return cfg.ENTERPRISE_EMAIL_DOMAINS.split(",").some((d) => d.trim().toLowerCase() === domain && domain !== "");
+}
+
 /** Words that count against an account right now: this is the one place the rule lives. */
 export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
   const tiers = await loadTiers(pool);
+  const enterprise = tiers.get(ENTERPRISE_TIER_ID);
+  if (enterprise) {
+    const who = await pool.query("SELECT email FROM accounts WHERE id = $1", [accountId]);
+    if (isEnterpriseEmail(cfg, who.rows[0]?.email)) {
+      // No subscription: a calendar month in UTC, counting every word (trial or not) the account used in it.
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const used = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND counted_at >= $2 AND counted_at < $3", [accountId, start, end]);
+      const reserved = await pool.query(
+        "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
+        [accountId, excludeJobId ?? null],
+      );
+      return { mode: "plan", tier: enterprise, subscription: null, limitWords: enterprise.wordsPerPeriod, usedWords: Number(used.rows[0].n), reservedWords: Number(reserved.rows[0].n), periodStart: start, periodEnd: end, trialWordsLeft: null };
+    }
+  }
   const { rows } = await pool.query(`SELECT ${SUB_COLUMNS} FROM subscriptions WHERE account_id = $1`, [accountId]);
   const subs = rows.map(subFromRow);
   const live = subs

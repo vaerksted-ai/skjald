@@ -37,6 +37,8 @@ const Env = z.object({
   // true: take the client IP from the first X-Forwarded-For entry. Only behind a proxy that overwrites the header.
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   // Mixed into the stored hash of a client IP (per-IP install limit). Set it in production.
+  // Comma-separated email domains whose accounts are on the Enterprise tier: no store subscription, billed outside the app.
+  ENTERPRISE_EMAIL_DOMAINS: z.string().default("meshfirm.com"),
   IP_HASH_SALT: z.string().default("skjald-cloud"),
   // Stripe, the way a Mac (or any non-App-Store) install buys a plan. Unset STRIPE_SECRET_KEY: the checkout and portal
   // routes answer 503. The webhook needs STRIPE_WEBHOOK_SECRET (the endpoint's signing secret, whsec_...).

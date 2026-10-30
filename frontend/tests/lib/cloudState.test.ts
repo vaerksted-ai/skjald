@@ -11,6 +11,7 @@ import {
   classifyAuthError,
   classifyCloudError,
   cloudConnectionLine,
+  isEnterprise,
   cloudDevLine,
   cloudFailureCopy,
   deleteAccountNotice,
@@ -105,6 +106,17 @@ describe('words wording', () => {
     expect(tierWordsLine(tier)).toBe('100,000 words a month');
     expect(tierWordsLine(null)).toBeNull();
     expect(tierWordsLine({ wordsPerPeriod: 0 })).toBeNull();
+  });
+  test('Enterprise is a plan with no subscription, and is billed outside the app', () => {
+    const enterprise: CloudStatus = { ...signedIn, tier: { id: 'enterprise', name: 'Enterprise', wordsPerPeriod: 5_000_000 }, subscription: null };
+    expect(isEnterprise(enterprise)).toBe(true);
+    expect(hasCloudPlan(enterprise)).toBe(true);
+    expect(canUseCloud(enterprise)).toBe(true);
+    expect(cloudConnectionLine(enterprise)).toBe('Enterprise plan');
+    // A tier with no subscription is not a plan unless it is Enterprise, and signed out is neither.
+    expect(hasCloudPlan({ ...enterprise, tier: { id: 'personal', name: 'Personal Cloud', wordsPerPeriod: 100000 } })).toBe(false);
+    expect(isEnterprise({ ...enterprise, signedIn: false })).toBe(false);
+    expect(isEnterprise(null)).toBe(false);
   });
   test('connection line', () => {
     expect(cloudConnectionLine(null)).toBe('Not signed in');

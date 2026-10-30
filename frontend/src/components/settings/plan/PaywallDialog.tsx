@@ -118,7 +118,7 @@ export function PaywallDialog({
             <Dialog.Title className="font-mono text-eyebrow uppercase text-dim">
               {active ? `${PLAN_CARD_EYEBROW} · Active` : PLAN_CARD_EYEBROW}
             </Dialog.Title>
-            <PlanPreviewLabel />
+            {!appStore && !card && <PlanPreviewLabel />}
           </div>
 
           {busy && !active ? (

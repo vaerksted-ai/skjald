@@ -1,43 +1,60 @@
 'use client';
 
 import { useState } from 'react';
-import { trialLine } from '@/lib/cloudState';
+import { toast } from 'sonner';
+import { hasCloudPlan, isEnterprise, trialLine } from '@/lib/cloudState';
+import { upgradeOffers, type TierOffer } from '@/lib/cloudTiers';
 import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CloudDevPanel } from './CloudDevPanel';
 import { CloudSignInRows } from './CloudSignInRows';
-import { CloudUsageRows } from './CloudUsageRows';
+import { CloudAccountRow, CloudDeleteRow, CloudUsageMeter } from './CloudUsageRows';
 import { ProcessOnChoice } from './ProcessOnChoice';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
-import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { ButtonRow, MeterRow, SettingsCard, SettingsNote } from '../rows';
+import { usePlan } from '../plan/PlanProvider';
+import { ButtonRow, SettingsCard, SettingsNote } from '../rows';
 import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
-import { CLOUD_PAGE_COPY, cancelAction, renewalLine, restoreNotice, wordsMeterCopy } from '../plan';
+import {
+  CLOUD_BENEFITS,
+  CLOUD_PAGE_COPY,
+  cancelAction,
+  formatWords,
+  purchaseNotice,
+  renewalLine,
+  restoreNotice,
+} from '../plan';
 
 /**
- * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. One page, top to bottom:
- * - Signed out: the sign-in rows and nothing else (the plan, the words and Process on belong to the account).
- * - Signed in: Process on (Device / Cloud), the plan (Start opens the plan card; on Cloud, Cancel plan
- *   or, through the App Store, Manage in iOS Settings), the account with its words, Restore purchases.
- * Free keeps everything on the device, and nothing here gates a local feature. "Restore purchases"
- * stays in both states (App Review requires it). Past the included words processing goes back to the
- * device and nothing extra is billed, so there is no cap switch. Sync and the larger model do not
- * exist, so the page does not offer them.
+ * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. Top to bottom:
+ * - Signed out: sign in, then what Cloud is and the plans (choosing one asks you to sign in first).
+ * - Signed in: who you are, your plan and Sign out; Process on (Device / Cloud); then, on a plan, the words used
+ *   this month, an upgrade to a bigger plan and Manage plan, or, without one, what Cloud is and the plans.
+ * - Enterprise (a whole email domain, billed by the organisation) has no plan to buy, upgrade or cancel here.
+ * Last: Restore purchases (App Review requires it) and deleting the cloud account. Free keeps everything on the
+ * device, and nothing here gates a local feature. Usage is in words, which is what the service counts.
  */
 export function CloudPage() {
   const { device } = useSettingsNav();
-  const { plan, billing, price, cancelCloud, restorePurchases } = usePlan();
-  const paywall = usePaywall();
+  const { plan, billing, price, offers, startCloud, cancelCloud, restorePurchases } = usePlan();
   const cloud = useCloudStatus(SETTINGS_FLAGS.skjaldCloud);
   const [cancelling, setCancelling] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
+  const [buying, setBuying] = useState<string | null>(null);
   const deviceName = settingsDeviceName(device);
   const appStore = billing === 'app-store';
   // A plan bought through a store or by card is managed on that store's or Stripe's page; only the stand-in cancels locally.
   const managedElsewhere = appStore || billing === 'card';
-  const onCloud = plan?.plan === 'cloud';
+
+  if (!SETTINGS_FLAGS.skjaldCloud) return null;
+  if (cloud.status === null) return <CloudDevPanel cloud={cloud} />;
+
+  const signedIn = cloud.status.signedIn;
+  const enterprise = isEnterprise(cloud.status);
+  const onPlan = hasCloudPlan(cloud.status) || plan?.plan === 'cloud';
+  const cancel = plan?.plan === 'cloud' && billing ? cancelAction(billing, plan.autoRenews) : null;
+  const upgrades = upgradeOffers(offers, cloud.status.tier?.id);
 
   const restore = async () => {
     if (!restorePurchases) return;
@@ -47,14 +64,60 @@ export function CloudPage() {
     setRestoring(false);
   };
 
-  if (!SETTINGS_FLAGS.skjaldCloud) return null;
+  const choose = async (offer: TierOffer) => {
+    if (!signedIn) {
+      toast(purchaseNotice('sign_in_required', billing ?? 'app-store'));
+      return;
+    }
+    // A card plan is changed on Stripe's page; the App Store changes it when the bigger product is bought.
+    if (onPlan && billing === 'card') {
+      void cancelCloud();
+      return;
+    }
+    setBuying(offer.tier);
+    const result = await startCloud(offer.tier);
+    setBuying(null);
+    const notice = purchaseNotice(result, billing ?? 'app-store');
+    if (notice) toast(notice);
+  };
 
-  const signedIn = cloud.status?.signedIn === true;
-  const cancel = plan?.plan === 'cloud' && billing ? cancelAction(billing, plan.autoRenews) : null;
-  const meter =
-    plan?.plan === 'cloud'
-      ? wordsMeterCopy(plan.wordsUsedThisCycle ?? 0, plan.capAtLimit, plan.renewsOn, deviceName)
-      : null;
+  const tierRows = (list: readonly TierOffer[], action: string) =>
+    list.map((offer) => (
+      <ButtonRow
+        key={offer.tier}
+        title={offer.name}
+        description={`${formatWords(offer.words)} words a month${offer.displayPrice ? ` · ${offer.displayPrice} a month` : ''}`}
+        actionLabel={buying === offer.tier ? 'Working…' : action}
+        disabled={buying !== null}
+        onAction={() => void choose(offer)}
+      />
+    ));
+
+  const benefits = (
+    <ul className="mb-6 divide-y divide-rule border-y border-rule">
+      {CLOUD_BENEFITS.map((point) => (
+        <li key={point} className="flex items-baseline gap-3 py-[13px] text-[15px] leading-[1.45] text-fg">
+          <span aria-hidden className="relative -top-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
+          <span>{point}</span>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const plans = (
+    <SettingsCard
+      title="Plans"
+      description={trialLine(cloud.status.trialWordsLeft) ?? undefined}
+    >
+      {offers.length > 0 ? (
+        tierRows(offers, signedIn ? 'Choose' : 'Sign in to choose')
+      ) : (
+        <SettingsNote>
+          {billing === 'local' ? 'Plans are not connected in this build.' : 'Plans are not available right now. Try again in a moment.'}
+        </SettingsNote>
+      )}
+    </SettingsCard>
+  );
 
   const restoreRow = restorePurchases && (
     <ButtonRow
@@ -68,45 +131,62 @@ export function CloudPage() {
 
   return (
     <>
-      <PlanPreviewLabel className="mb-3" />
+      {billing === 'local' && <PlanPreviewLabel className="mb-3" />}
+
       {!signedIn ? (
-        <SettingsCard title="Sign in to use Cloud" description={CLOUD_PAGE_COPY.signedOut}>
-          <CloudSignInRows cloud={cloud} device={device} />
-          {restoreRow}
-        </SettingsCard>
+        <>
+          <SettingsCard title="Sign in to use Cloud" description={CLOUD_PAGE_COPY.signedOut}>
+            <CloudSignInRows cloud={cloud} device={device} />
+          </SettingsCard>
+          {benefits}
+          {plans}
+          {restoreRow && <SettingsCard>{restoreRow}</SettingsCard>}
+        </>
       ) : (
         <>
-          <ProcessOnChoice />
           <SettingsCard>
-            <ButtonRow
-              title={CLOUD_PAGE_COPY.planTitle}
-              description={
-                plan?.plan === 'cloud' ? (
-                  <>
-                    {renewalLine(plan.renewsOn, plan.autoRenews, price)}
-                    {cancel?.note && <span className="mt-1 block">{cancel.note}</span>}
-                  </>
-                ) : (
-                  (trialLine(cloud.status?.trialWordsLeft) ?? CLOUD_PAGE_COPY.planOff)
-                )
-              }
-              actionLabel={onCloud ? (cancel?.label ?? 'Cancel plan') : 'Start'}
-              disabled={plan === null}
-              onAction={() => {
-                if (onCloud) return managedElsewhere ? void cancelCloud() : setCancelling(true);
-                paywall.open('plan');
-              }}
-            />
-            {meter && (
-              <MeterRow
-                title={CLOUD_PAGE_COPY.wordsTitle}
-                nearLimitDescription={meter.nearLimitDescription}
-                value={meter.value}
-                fraction={meter.fraction}
-              />
-            )}
-            <CloudUsageRows cloud={cloud} device={device} />
+            <CloudAccountRow cloud={cloud} />
+          </SettingsCard>
+
+          <ProcessOnChoice />
+
+          {onPlan ? (
+            <>
+              <SettingsCard>
+                <CloudUsageMeter cloud={cloud} />
+              </SettingsCard>
+              {!enterprise && upgrades.length > 0 && <SettingsCard title="Upgrade">{tierRows(upgrades, 'Upgrade')}</SettingsCard>}
+              {!enterprise && (
+                <SettingsCard>
+                  <ButtonRow
+                    title="Manage plan"
+                    description={
+                      plan?.plan === 'cloud' ? (
+                        <>
+                          {renewalLine(plan.renewsOn, plan.autoRenews, price)}
+                          {cancel?.note && <span className="mt-1 block">{cancel.note}</span>}
+                        </>
+                      ) : (
+                        'Change or cancel your plan.'
+                      )
+                    }
+                    actionLabel={cancel?.label ?? 'Cancel plan'}
+                    disabled={plan === null}
+                    onAction={() => (managedElsewhere ? void cancelCloud() : setCancelling(true))}
+                  />
+                </SettingsCard>
+              )}
+            </>
+          ) : (
+            <>
+              {benefits}
+              {plans}
+            </>
+          )}
+
+          <SettingsCard>
             {restoreRow}
+            <CloudDeleteRow cloud={cloud} />
           </SettingsCard>
         </>
       )}
@@ -115,7 +195,7 @@ export function CloudPage() {
 
       <SettingsNote>{CLOUD_PAGE_COPY.cloudNote}</SettingsNote>
 
-      {!appStore && (
+      {!managedElsewhere && (
         <ConfirmDialog
           open={cancelling}
           onOpenChange={setCancelling}

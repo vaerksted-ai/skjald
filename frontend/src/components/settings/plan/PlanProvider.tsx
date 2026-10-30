@@ -11,7 +11,9 @@ import {
   type PlanService,
   type PlanState,
 } from '@/services/planService';
-import { isEntitlementConflict } from '@/lib/cloudState';
+import type { TierOffer } from '@/lib/cloudTiers';
+import { hasCloudPlan, isEntitlementConflict } from '@/lib/cloudState';
+import { cloudService } from '@/services/cloudService';
 import { SETTINGS_FLAGS } from '../model';
 import { processOnService } from '@/services/processOnService';
 import { priceLabel, shouldResetProcessOn, type PaywallSource, type StartResult } from '../plan';
@@ -30,8 +32,10 @@ export interface PlanController {
   billing: BillingKind | null;
   /** The price to quote (`priceLabel`); null while unknown. Through the App Store it is the store's own string. */
   price: string | null;
-  /** How the attempt ended; the plan itself updates by `plan`. */
-  startCloud: () => Promise<StartResult>;
+  /** The plans on sale (empty until the store answers, or when it has none). */
+  offers: TierOffer[];
+  /** How the attempt ended; the plan itself updates by `plan`. `tier`: the plan to buy, the first when omitted. */
+  startCloud: (tier?: string) => Promise<StartResult>;
   /** Through the App Store this opens Apple's subscription management. Resolves to whether the service accepted it. */
   cancelCloud: () => Promise<boolean>;
   /** Null where nothing can be restored (only the App Store service can). Resolves to the plan afterwards, or `failed`. */
@@ -57,6 +61,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const service = useMemo<PlanService | null>(() => planServiceFor(SETTINGS_FLAGS, planEnvironmentNow()), []);
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [offer, setOffer] = useState<CloudOffer | null>(null);
+  const [offers, setOffers] = useState<TierOffer[]>([]);
   const [paywall, setPaywall] = useState<{ open: boolean; source: PaywallSource }>({ open: false, source: 'plan' });
 
   const refresh = useCallback(() => {
@@ -73,6 +78,10 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       .getOffer()
       .then(setOffer)
       .catch((error: unknown) => console.error('[plan] could not read the offer', error));
+    service
+      .getOffers()
+      .then(setOffers)
+      .catch((error: unknown) => console.error('[plan] could not read the plans', error));
   }, [service]);
 
   useEffect(() => {
@@ -102,9 +111,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   // chosen without it. The card itself switches to its active state when the plan turns on.
   useEffect(() => {
     if (!service || plan === null || plan.plan === 'cloud') return;
-    processOnService
-      .get()
-      .then((setting) => (shouldResetProcessOn(plan, setting.chosen) ? processOnService.set('device') : null))
+    // Enterprise is billed outside the store, so a store plan of Free does not mean no plan.
+    cloudService
+      .status()
+      .then((status) => (hasCloudPlan(status) ? null : processOnService.get()))
+      .then((setting) => (setting && shouldResetProcessOn(plan, setting.chosen) ? processOnService.set('device') : null))
       .catch((error: unknown) => console.error('[plan] could not reset Process on', error));
   }, [service, plan]);
 
@@ -122,11 +133,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     [service],
   );
 
-  const startCloud = useCallback(async (): Promise<StartResult> => {
+  const startCloud = useCallback(async (tier?: string): Promise<StartResult> => {
     // Only the paywall calls this, and it does not exist with the flag off.
     if (!service) return 'cancelled';
     try {
-      const { outcome, plan: next } = await service.startCloud();
+      const { outcome, plan: next } = await service.startCloud(tier);
       setPlan(next);
       return outcome;
     } catch (error) {
@@ -157,13 +168,14 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       plan,
       billing: service?.billing ?? null,
       price: service ? priceLabel(service.billing, offer) : null,
+      offers,
       startCloud,
       cancelCloud: () => run((s) => s.cancelCloud()),
       restorePurchases,
       setFeature: (key, on) => run((s) => s.setFeature(key, on)),
       setCapAtLimit: (on) => run((s) => s.setCapAtLimit(on)),
     }),
-    [plan, offer, service, startCloud, restorePurchases, run],
+    [plan, offer, offers, service, startCloud, restorePurchases, run],
   );
 
   const paywallController = useMemo<PaywallController>(

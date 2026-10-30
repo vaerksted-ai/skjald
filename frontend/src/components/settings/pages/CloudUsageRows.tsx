@@ -6,40 +6,34 @@ import { cloudService, errorMessage, type CloudStatusController } from '@/servic
 import {
   cloudConnectionLine,
   deleteAccountNotice,
-  tierWordsLine,
+  isEnterprise,
+  subscriptionLine,
   usageFraction,
   usageNote,
   usageValue,
 } from '@/lib/cloudState';
-import type { DeviceKind } from '@/hooks/usePlatform';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { ButtonRow, MeterRow, ValueRow } from '../rows';
-import { CloudSignInRows } from './CloudSignInRows';
+import { ButtonRow, MeterRow } from '../rows';
 
 /**
- * The cloud service's side of Settings > Skjald Cloud. Signed out: the sign-in rows. Signed in:
- * the account (email, plan, words used this month as a bar, free words left, renewal), "Sign
- * out", and "Delete my cloud account and data" (the service's copy; recordings and sessions on
- * this device stay). Rows only: the caller puts them in a card.
+ * The signed-in pieces of Settings > Skjald Cloud, one export each so the page places them: who is signed in
+ * with Sign out (the top of the page), the words used this month, and deleting the cloud account (the bottom).
+ * Rows only: the caller puts them in a card.
  */
-export function CloudUsageRows({
-  cloud,
-  device,
-  onSignedOut,
-}: {
-  cloud: CloudStatusController;
-  device: DeviceKind;
-  onSignedOut?: () => void;
-}) {
+
+/** "Personal Cloud · renews on 1 August", "Enterprise · billed by your organisation", "Free trial", "Beta key". */
+export function accountPlanLine(status: NonNullable<CloudStatusController['status']>): string {
+  if (isEnterprise(status)) return 'Enterprise · billed by your organisation';
+  const renewal = subscriptionLine(status.subscription);
+  const line = cloudConnectionLine(status);
+  return renewal && status.tier ? `${status.tier.name} · ${renewal}` : line;
+}
+
+/** Who is signed in, which plan they are on, and Sign out. */
+export function CloudAccountRow({ cloud, onSignedOut }: { cloud: CloudStatusController; onSignedOut?: () => void }) {
   const { status } = cloud;
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  if (!status || !status.signedIn) {
-    return <CloudSignInRows cloud={cloud} device={device} />;
-  }
-
-  const beta = status.tokenKind === 'static';
+  if (!status?.signedIn) return null;
 
   const signOut = async () => {
     setBusy(true);
@@ -53,6 +47,39 @@ export function CloudUsageRows({
       setBusy(false);
     }
   };
+
+  return (
+    <ButtonRow
+      title={status.tokenKind === 'static' ? 'Beta key' : (status.account?.email ?? 'Signed in with Apple')}
+      description={accountPlanLine(status)}
+      actionLabel="Sign out"
+      disabled={busy}
+      onAction={() => void signOut()}
+    />
+  );
+}
+
+/** Words used this month; nothing until the service has reported usage. */
+export function CloudUsageMeter({ cloud }: { cloud: CloudStatusController }) {
+  const usage = cloud.status?.usage;
+  if (!usage) return null;
+  return (
+    <MeterRow
+      title="Words used this month"
+      description={usageNote(usage)}
+      nearLimitDescription={usageNote(usage)}
+      value={usageValue(usage)}
+      fraction={usageFraction(usage)}
+    />
+  );
+}
+
+/** Erases the service's copy; not offered for a beta key (it has no account). */
+export function CloudDeleteRow({ cloud, onSignedOut }: { cloud: CloudStatusController; onSignedOut?: () => void }) {
+  const { status } = cloud;
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!status?.signedIn || status.tokenKind === 'static') return null;
 
   const deleteAccount = async () => {
     setBusy(true);
@@ -70,35 +97,14 @@ export function CloudUsageRows({
 
   return (
     <>
-      {!beta && <ValueRow title="Account" value={status.account?.email ?? 'Signed in with Apple'} />}
-      {(beta || status.stale) && <ValueRow title="Status" value={cloudConnectionLine(status)} />}
-      {tierWordsLine(status.tier) && <ValueRow title="Included" value={tierWordsLine(status.tier) ?? ''} />}
-      {status.usage && (
-        <MeterRow
-          title="Words used this month"
-          description={usageNote(status.usage)}
-          nearLimitDescription={usageNote(status.usage)}
-          value={usageValue(status.usage)}
-          fraction={usageFraction(status.usage)}
-        />
-      )}
       <ButtonRow
-        title="Sign out"
-        description="Processing goes back to this device until you sign in again. Your plan stays with your account."
-        actionLabel="Sign out"
+        title="Delete my cloud account and data"
+        description="Erases your account and what the cloud holds for it. Nothing on this device is lost. Cancel an App Store subscription in iOS Settings."
+        actionLabel={busy ? 'Deleting…' : 'Delete'}
+        variant="destructive"
         disabled={busy}
-        onAction={() => void signOut()}
+        onAction={() => setConfirming(true)}
       />
-      {!beta && (
-        <ButtonRow
-          title="Delete my cloud account and data"
-          description="Erases your account and everything the cloud holds for it. Recordings and sessions on this device stay. It does not cancel an App Store subscription: do that in iOS Settings."
-          actionLabel={busy ? 'Deleting…' : 'Delete'}
-          variant="destructive"
-          disabled={busy}
-          onAction={() => setConfirming(true)}
-        />
-      )}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
