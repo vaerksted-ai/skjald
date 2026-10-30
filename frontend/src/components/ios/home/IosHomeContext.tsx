@@ -154,6 +154,7 @@ export function IosHomeProvider({ children }: { children: React.ReactNode }) {
         key: `${e.start}-${i}`,
         title: e.summary,
         start: new Date(e.start),
+        end: new Date(e.end),
         id: e.id,
         source: e.source,
         attendees: e.attendees,

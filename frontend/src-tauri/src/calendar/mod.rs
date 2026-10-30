@@ -1,5 +1,6 @@
 pub mod client;
 pub mod commands;
+pub mod link;
 #[cfg(not(target_os = "ios"))]
 pub mod credentials;
 pub mod microsoft_client;

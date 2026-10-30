@@ -38,7 +38,8 @@ export function ReprocessDialog({
       <h2 className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em] text-fg">Transcribe again</h2>
       <p className="mt-2 text-[13.5px] leading-[1.5] text-lede">
         The recording is transcribed from the start and the write-up is written again. The new transcript replaces the
-        old one, so corrections and speaker names are lost.
+        old one. Corrections and speaker names stay on the lines that cover the same moment; use "Find who spoke" for
+        the rest.
       </p>
       <label htmlFor={selectId} className="block pb-2 pt-[18px] font-mono text-eyebrow uppercase text-ink-muted">
         Language spoken

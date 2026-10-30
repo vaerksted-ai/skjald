@@ -32,6 +32,8 @@ export interface UpcomingEvent {
   key: string;
   title: string;
   start: Date;
+  /** When it ends; an event still running stays in Today so Record can still be pressed for it. */
+  end?: Date;
   /** The calendar event's id and source (what Record links the session to). */
   id?: string;
   source?: EventSource;
@@ -62,6 +64,13 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   writing: 'Writing…',
   new: 'New',
 };
+
+/** Started, not over, and not an all-day entry. */
+function isRunning(e: UpcomingEvent, now: Date): boolean {
+  if (!e.end) return false;
+  const length = e.end.getTime() - e.start.getTime();
+  return e.start <= now && e.end > now && length < 20 * 60 * 60 * 1000;
+}
 
 /** An upcoming row gets the Record pill when the event starts within this. */
 export const SOON_MS = 15 * 60 * 1000;
@@ -141,7 +150,7 @@ export function buildTimeline({ sessions, upcoming, now, unfolded }: BuildTimeli
   }
 
   const upcomingToday = upcoming
-    .filter((e) => e.start > now && isSameDay(e.start, now))
+    .filter((e) => isSameDay(e.start, now) && (e.start > now || isRunning(e, now)))
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 
   // Meetings on later days, so Home is not blank on an evening with nothing left today. The next few

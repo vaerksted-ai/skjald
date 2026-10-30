@@ -1271,6 +1271,8 @@ pub fn run() {
             calendar::commands::api_connect_google_calendar,
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
+            calendar::link::api_suggest_calendar_link,
+            calendar::link::api_link_calendar_event,
             calendar::commands::api_get_upcoming_calendar_events,
             eventkit::eventkit_status,
             eventkit::eventkit_connect,

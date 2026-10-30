@@ -67,6 +67,17 @@ export function shareLabel(share: number): string {
   return `${Math.round(Math.min(1, Math.max(0, share)) * 100)}%`;
 }
 
+/**
+ * "18 min · 41%": how long someone spoke, from their share of the talk and the meeting's length.
+ * Under a minute reads "<1 min"; without a length it is the share alone.
+ */
+export function talkLabel(share: number, duration: number | null): string {
+  const percent = shareLabel(share);
+  if (!duration || duration <= 0) return percent;
+  const minutes = (Math.min(1, Math.max(0, share)) * duration) / 60;
+  return `${minutes < 1 ? '<1' : Math.round(minutes)} min · ${percent}`;
+}
+
 /** The dot colour on a "Who spoke" chip, by talk order: pink, cyan, then the sunset gradient. */
 export const VOICE_TONES = ['bg-pink', 'bg-[#7A4BFF]', 'bg-cyan'] as const;
 export function voiceTone(index: number): (typeof VOICE_TONES)[number] {

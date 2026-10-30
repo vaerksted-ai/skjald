@@ -10,6 +10,7 @@ import {
   outcomeWhen,
   pickDoubt,
   shareLabel,
+  talkLabel,
   voiceTone,
 } from '../../src/components/session/outcomeView';
 import { gapLength, transcriptRows } from '../../src/components/session/transcriptRows';
@@ -191,5 +192,15 @@ describe('transcriptRows', () => {
     expect(gapLength(40)).toBe('40 s');
     expect(gapLength(120)).toBe('2 min');
     expect(gapLength(100)).toBe('1 min 40');
+  });
+});
+
+describe('talkLabel', () => {
+  test('minutes from the share and the meeting length', () => {
+    expect(talkLabel(0.41, 2670)).toBe('18 min · 41%');
+  });
+  test('under a minute, and no length', () => {
+    expect(talkLabel(0.01, 2670)).toBe('<1 min · 1%');
+    expect(talkLabel(0.42, null)).toBe('42%');
   });
 });

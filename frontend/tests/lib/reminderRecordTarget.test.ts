@@ -11,6 +11,7 @@ import {
   capAttendees,
   nextRecordingTarget,
   parseReminderExtra,
+  pickEventForNow,
   recordingStartOptions,
   targetFromEvent,
 } from '../../src/lib/reminderRecordTarget';
@@ -207,5 +208,30 @@ describe('the Record tap that launched the app', () => {
     expect(freshPendingAction(stored({ at: 'x' }), now)).toBeNull();
     expect(freshPendingAction(null, now)).toBeNull();
     expect(freshPendingAction({}, now)).toBeNull();
+  });
+});
+
+describe('Record pressed by hand picks the meeting on the calendar now', () => {
+  const at = (iso: string) => Date.parse(iso);
+  const ev = (summary: string, start: string, end: string) => ({ summary, start, end, attendees: ['Hanna'] });
+  const now = at('2026-10-28T13:05:00Z');
+
+  test('a meeting that started five minutes ago, or starts in ten, counts', () => {
+    expect(pickEventForNow([ev('Running', '2026-10-28T13:00:00Z', '2026-10-28T13:45:00Z')], now)?.summary).toBe('Running');
+    expect(pickEventForNow([ev('Soon', '2026-10-28T13:15:00Z', '2026-10-28T14:00:00Z')], now)?.summary).toBe('Soon');
+  });
+
+  test('over, too far ahead and all-day entries do not', () => {
+    expect(pickEventForNow([ev('Over', '2026-10-28T12:00:00Z', '2026-10-28T13:00:00Z')], now)).toBeNull();
+    expect(pickEventForNow([ev('Later', '2026-10-28T13:30:00Z', '2026-10-28T14:00:00Z')], now)).toBeNull();
+    expect(pickEventForNow([ev('Holiday', '2026-10-28T00:00:00Z', '2026-10-29T00:00:00Z')], now)).toBeNull();
+  });
+
+  test('with two, the one that started last wins', () => {
+    const picked = pickEventForNow(
+      [ev('Early', '2026-10-28T12:30:00Z', '2026-10-28T13:30:00Z'), ev('Later', '2026-10-28T13:00:00Z', '2026-10-28T13:45:00Z')],
+      now,
+    );
+    expect(picked?.summary).toBe('Later');
   });
 });

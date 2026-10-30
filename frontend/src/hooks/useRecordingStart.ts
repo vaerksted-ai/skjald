@@ -7,7 +7,8 @@ import { useRecordingState, RecordingStatus } from '@/contexts/RecordingStateCon
 import { recordingService } from '@/services/recordingService';
 import Analytics from '@/lib/analytics';
 import { generateDefaultMeetingTitle } from '@/lib/utils';
-import { nextRecordingTarget, recordingStartOptions, type RecordingStartOptions } from '@/lib/reminderRecordTarget';
+import { fetchUpcomingEvents } from '@/services/calendarEvents';
+import { nextRecordingTarget, pickEventForNow, recordingStartOptions, targetFromEvent, type RecordingStartOptions } from '@/lib/reminderRecordTarget';
 import { recordingSession } from '@/lib/recordingSession';
 import {
   getProviderCommands,
@@ -72,8 +73,24 @@ export function useRecordingStart(
   // behind: the take is titled after it, linked to it, and its attendees start the consent list.
   // Taken once, here, because the start may run after a navigation or the app finishing launching.
   // Must run before the STARTING status, which begins the take (`recordingSession.begin`).
-  const resolveStart = useCallback((): RecordingStartOptions => {
-    const options = recordingStartOptions(nextRecordingTarget.take(), generateMeetingTitle());
+  // A Record pressed by hand has no event: the one on the calendar right now is linked instead (its
+  // attendees name the speakers), but the take keeps its own title.
+  const resolveStart = useCallback(async (): Promise<RecordingStartOptions> => {
+    const fallbackTitle = generateMeetingTitle();
+    let target = nextRecordingTarget.take();
+    if (!target) {
+      try {
+        const events = await Promise.race([
+          fetchUpcomingEvents(8),
+          new Promise<never[]>((resolve) => setTimeout(() => resolve([]), 1500)),
+        ]);
+        const event = pickEventForNow(events);
+        if (event) target = { ...targetFromEvent(event), title: fallbackTitle };
+      } catch {
+        /* no calendar: an unlinked take */
+      }
+    }
+    const options = recordingStartOptions(target, fallbackTitle);
     recordingSession.setCalendarEvent(options.calendarEvent, options.attendees);
     return options;
   }, [generateMeetingTitle]);
@@ -166,7 +183,7 @@ export function useRecordingStart(
 
       console.log('Transcription provider ready - setting up meeting title and state');
 
-      const startOptions = resolveStart();
+      const startOptions = await resolveStart();
       const randomTitle = startOptions.title;
       setMeetingTitle(randomTitle);
 
@@ -271,7 +288,7 @@ export function useRecordingStart(
           // Start the actual backend recording
           try {
             // Meeting title (the calendar event's, if Record came from one)
-            const startOptions = resolveStart();
+            const startOptions = await resolveStart();
             const generatedMeetingTitle = startOptions.title;
 
             // Set STARTING status before initiating backend recording
@@ -373,7 +390,7 @@ export function useRecordingStart(
 
       try {
         // Meeting title (the calendar event's, if Record came from one)
-        const startOptions = resolveStart();
+        const startOptions = await resolveStart();
         const generatedMeetingTitle = startOptions.title;
 
         // Set STARTING status before initiating backend recording
