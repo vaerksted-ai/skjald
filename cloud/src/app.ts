@@ -24,7 +24,7 @@ import { registerOutcomeRoutes } from "./routes/outcomes.js";
 import { registerDeviceRoutes } from "./routes/devices.js";
 import { registerModelRoutes } from "./routes/models.js";
 import { registerSyncRoutes } from "./routes/sync.js";
-import { registerStripeBillingRoutes, registerStripeWebhookRoute } from "./routes/stripe.js";
+import { registerStripeBillingRoutes, registerStripePricesRoute, registerStripeWebhookRoute } from "./routes/stripe.js";
 import { StripeClient } from "./stripe.js";
 import { readyHandler } from "./ready.js";
 import { clientVersionMiddleware } from "./middleware/clientVersion.js";
@@ -150,6 +150,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
   registerAuthRoutes(app, ctx);
   registerAppleNotificationRoutes(app, ctx);
   registerStripeWebhookRoute(app, ctx);
+  registerStripePricesRoute(app, ctx);
 
   app.use("/v1/*", authMiddleware(pool, cfg, now));
 

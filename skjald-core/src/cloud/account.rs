@@ -357,6 +357,30 @@ pub async fn checkout_url(pool: &SqlitePool, tier: &str) -> Result<String, Cloud
     page_url(res).await
 }
 
+/// What a card plan costs, as the service reads it from Stripe: `amount` in the currency's smallest unit, VAT included.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardPrice {
+    pub tier: String,
+    pub amount: i64,
+    pub currency: String,
+    pub interval: String,
+}
+
+/// `GET /v1/billing/prices`: the card prices, so the plan list can show them. Needs no sign-in. An error here only means the
+/// list is shown without prices.
+pub async fn card_prices(pool: &SqlitePool) -> Result<Vec<CardPrice>, CloudError> {
+    let res = send(pool, Method::GET, "/v1/billing/prices", None, false).await?;
+    if !res.status().is_success() {
+        return Err(fail(res).await);
+    }
+    #[derive(Deserialize)]
+    struct Prices {
+        prices: Vec<CardPrice>,
+    }
+    Ok(res.json::<Prices>().await.map_err(network)?.prices)
+}
+
 /// `POST /v1/billing/portal`: the address of Stripe's page for managing the card subscription (cancel, change card,
 /// invoices). 404 from the service when the plan was not bought by card.
 pub async fn portal_url(pool: &SqlitePool) -> Result<String, CloudError> {

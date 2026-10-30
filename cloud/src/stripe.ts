@@ -206,6 +206,18 @@ export class StripeClient {
     return id;
   }
 
+  /** What a plan costs now: the amount in the currency's smallest unit (VAT included), as Stripe has it. */
+  async priceForLookupKey(lookupKey: string): Promise<StripePrice> {
+    const r = await this.call<{ data: Array<{ unit_amount: number | null; currency: string; recurring?: { interval?: string } | null }> }>("GET", "/v1/prices", {
+      "lookup_keys[]": lookupKey,
+      active: "true",
+      limit: "1",
+    });
+    const p = r.data[0];
+    if (!p || p.unit_amount == null) throw new StripeError(`No active Stripe price with the lookup key ${lookupKey}`, 404);
+    return { amount: p.unit_amount, currency: p.currency, interval: p.recurring?.interval ?? "month" };
+  }
+
   /**
    * A subscription Checkout. Danish VAT is Stripe Tax's job: the prices are VAT-inclusive, the address is collected, and a business
    * can enter its VAT number (reverse charge). `customer_update` is what lets Stripe Tax save the address on an existing customer.
@@ -238,6 +250,14 @@ export class StripeClient {
   async deleteCustomer(customerId: string): Promise<void> {
     await this.call("DELETE", `/v1/customers/${encodeURIComponent(customerId)}`);
   }
+}
+
+export interface StripePrice {
+  /** In the currency's smallest unit (øre, cents). */
+  amount: number;
+  /** Lower-case ISO code, as Stripe writes it. */
+  currency: string;
+  interval: string;
 }
 
 export class StripeError extends Error {

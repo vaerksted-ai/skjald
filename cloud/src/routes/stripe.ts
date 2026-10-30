@@ -33,6 +33,32 @@ export function registerStripeWebhookRoute(app: App, ctx: Ctx): void {
 }
 
 /** POST /v1/billing/checkout {tier} and POST /v1/billing/portal: each answers {url} to open in the browser. After the auth middleware. */
+/**
+ * GET /v1/billing/prices (public, so the signed-out page can show them): what each card plan costs, read from Stripe so
+ * the app never holds a price of its own. Cached for ten minutes; a Stripe failure is a 502 and the app shows plans without prices.
+ */
+export function registerStripePricesRoute(app: App, ctx: Ctx): void {
+  const TTL_MS = 10 * 60 * 1000;
+  let cached: { at: number; prices: Array<{ tier: string; amount: number; currency: string; interval: string }> } | null = null;
+
+  app.get("/v1/billing/prices", async (c) => {
+    if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
+    const now = ctx.now().getTime();
+    if (cached && now - cached.at < TTL_MS) return c.json({ prices: cached.prices }, 200);
+    try {
+      const stripe = ctx.stripe;
+      const prices = await Promise.all(
+        Object.entries(priceTiers(ctx.cfg)).map(async ([lookupKey, tier]) => ({ tier, ...(await stripe.priceForLookupKey(lookupKey)) })),
+      );
+      cached = { at: now, prices };
+      return c.json({ prices }, 200);
+    } catch (e) {
+      if (e instanceof StripeError) return c.json({ error: "Prices are not available right now." }, 502);
+      throw e;
+    }
+  });
+}
+
 export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
   const { pool, cfg } = ctx;
 

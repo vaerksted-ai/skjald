@@ -84,6 +84,12 @@ pub async fn api_cloud_checkout<R: Runtime>(app: AppHandle<R>, state: State<'_, 
     crate::api::open_external_url(app, url).await
 }
 
+/// The card prices for the plan list (public on the service, so it works signed out).
+#[tauri::command]
+pub async fn api_cloud_prices(state: State<'_, AppState>) -> Result<Vec<CardPrice>, String> {
+    card_prices(state.db_manager.pool()).await.map_err(|e| e.to_string())
+}
+
 /// Opens Stripe's page for managing the card subscription (cancel, change card, invoices) in the browser.
 #[tauri::command]
 pub async fn api_cloud_portal<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> Result<(), String> {

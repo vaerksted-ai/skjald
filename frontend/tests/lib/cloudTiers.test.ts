@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   CLOUD_PRODUCT_IDS,
   CLOUD_PRODUCTS,
+  formatCardPrice,
   offersFromStore,
+  offersWithCardPrices,
   offersWithoutPrices,
   productForTier,
   upgradeOffers,
@@ -50,5 +52,19 @@ describe('cloud tiers', () => {
     const business = [{ productId: '3003', expiresAt: '2026-12-01T00:00:00Z', willRenew: true }];
     expect(planFromEntitlements(business as never, CLOUD_PRODUCT_IDS, prefs).plan).toBe('cloud');
     expect(planFromEntitlements([{ productId: 'other', willRenew: true }] as never, CLOUD_PRODUCT_IDS, prefs).plan).toBe('free');
+  });
+});
+
+describe('card prices', () => {
+  test('formats Stripe minor units in the currency', () => {
+    expect(formatCardPrice({ tier: 'personal', amount: 4900, currency: 'dkk', interval: 'month' }, 'da-DK')).toMatch(/^49\s?kr/);
+    expect(formatCardPrice({ tier: 'personal', amount: 900, currency: 'usd', interval: 'month' }, 'en-US')).toBe('$9');
+    expect(formatCardPrice({ tier: 'personal', amount: 949, currency: 'usd', interval: 'month' }, 'en-US')).toBe('$9.49');
+    expect(formatCardPrice({ tier: 'personal', amount: 1000, currency: 'jpy', interval: 'month' }, 'en-US')).toMatch(/1,000/);
+  });
+
+  test('prices the plans the service knows and leaves the rest without one', () => {
+    const offers = offersWithCardPrices([{ tier: 'business', amount: 14900, currency: 'dkk', interval: 'month' }], 'da-DK');
+    expect(offers.map((o) => [o.tier, o.displayPrice === null])).toEqual([['personal', true], ['business', false]]);
   });
 });

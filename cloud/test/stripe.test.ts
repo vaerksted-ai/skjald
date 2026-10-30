@@ -167,6 +167,7 @@ describe("the routes", () => {
     createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
     createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
     deleteCustomer: async (c: string) => void calls.push(`delete:${c}`),
+    priceForLookupKey: async (k: string) => (calls.push(`amount:${k}`), { amount: k.includes("business") ? 14900 : 4900, currency: "dkk", interval: "month" }),
   } as unknown as StripeClient;
   const app = () => createApp(pool, cfg, { stripe: fakeStripe, now: () => new Date(NOW) });
   const hdr = (token?: string) => ({ "content-type": "application/json", "x-skjald-client": "mac/0.4.3", ...(token ? { authorization: `Bearer ${token}` } : {}) });
@@ -185,6 +186,20 @@ describe("the routes", () => {
     const me = await (await app().request("/v1/me", { headers: hdr(token) })).json();
     expect(me.tier.id).toBe("personal");
     expect(me.subscription).toMatchObject({ status: "active", willRenew: true, source: "stripe" });
+  });
+
+  it("lists the card prices without a sign-in, read from Stripe once and then kept", async () => {
+    calls.length = 0;
+    const one = app();
+    const first = await one.request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
+    expect(first.status).toBe(200);
+    expect((await first.json()).prices).toEqual([
+      { tier: "personal", amount: 4900, currency: "dkk", interval: "month" },
+      { tier: "business", amount: 14900, currency: "dkk", interval: "month" },
+    ]);
+    const n = calls.length;
+    await one.request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
+    expect(calls.length).toBe(n); // the second answer came from the cache
   });
 
   it("starts a checkout for a signed-in account: one Stripe customer, kept, and the price found by its lookup key", async () => {

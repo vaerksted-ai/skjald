@@ -56,3 +56,27 @@ export function upgradeOffers(offers: readonly TierOffer[], currentTier: string 
   const current = CLOUD_PRODUCTS.find((p) => p.tier === currentTier)?.rank ?? 0;
   return offers.filter((o) => o.rank > current);
 }
+
+/** A card price as the service reports it: `amount` in the currency's smallest unit (øre, cents), VAT included. */
+export interface CardPrice {
+  tier: string;
+  amount: number;
+  currency: string;
+  interval: string;
+}
+
+/** "49,00 kr." / "$9.00": the amount in the currency's own style. Stripe amounts are in minor units, so 2 decimals except zero-decimal currencies. */
+export function formatCardPrice(price: CardPrice, locale?: string): string {
+  const currency = price.currency.toUpperCase();
+  const digits = new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  const major = price.amount / 10 ** digits;
+  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: major % 1 === 0 ? 0 : digits }).format(major);
+}
+
+/** Every plan, priced from the service's card prices; a plan the service did not price is listed without one. */
+export function offersWithCardPrices(prices: readonly CardPrice[], locale?: string): TierOffer[] {
+  return CLOUD_PRODUCTS.map((p) => {
+    const found = prices.find((c) => c.tier === p.tier && c.interval === 'month');
+    return { ...p, displayPrice: found ? formatCardPrice(found, locale) : null };
+  });
+}
