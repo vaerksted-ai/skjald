@@ -2,7 +2,8 @@ import { Outcome, type ResultLine } from "./types.js";
 import type { OpenRouter } from "./openrouter.js";
 
 const SYSTEM = `You write the outcome of a meeting from its transcript.
-Return only JSON: {"summary": string, "decisions": [{"t": number|null, "text": string}], "actions": [{"t": number|null, "text": string, "owner": string|null}]}.
+Return only JSON: {"sections": [{"heading": string, "items": [{"t": number|null, "text": string}]}], "decisions": [{"t": number|null, "text": string}], "actions": [{"t": number|null, "text": string, "owner": string|null}]}.
+"sections" is the summary: 2-5 topics in the order they came up. "heading" is 2-5 words, a noun phrase. Each topic has 2-4 items, each one short sentence of fact (who, what, numbers, outcome), no filler, no introduction or closing remark.
 "t" is the second in the recording the item refers to, taken from the [mm:ss] stamps. Use null when unsure.
 "owner" is who the task is for, only when the transcript says so.
 Do not invent decisions or tasks. Empty arrays are fine. Write in the requested language; if none, in the language of the transcript.`;
@@ -26,7 +27,14 @@ export function parseOutcome(raw: string): Outcome {
       if (typeof o.text !== "string" || !o.text.trim()) return [];
       return [{ t: typeof o.t === "number" ? o.t : null, text: o.text.trim(), owner: withOwner && typeof o.owner === "string" ? o.owner : null }];
     });
-  return Outcome.parse({ summary: String(json.summary ?? "").trim(), decisions: items(json.decisions, false), actions: items(json.actions, true) });
+  const sections = (Array.isArray(json.sections) ? json.sections : []).flatMap((g) => {
+    const o = g as Record<string, unknown>;
+    const list = items(o?.items, false).map(({ t, text }) => ({ t, text }));
+    return list.length ? [{ heading: String(o.heading ?? "").trim(), items: list }] : [];
+  });
+  // `summary` stays a flat paragraph (the topics' sentences) for clients that do not read `sections`.
+  const summary = sections.length ? sections.flatMap((g) => g.items.map((i) => i.text)).join(" ") : String(json.summary ?? "").trim();
+  return Outcome.parse({ summary, ...(sections.length ? { sections } : {}), decisions: items(json.decisions, false), actions: items(json.actions, true) });
 }
 
 export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string, signal?: AbortSignal): Promise<{ outcome: Outcome; costUsd: number }> {

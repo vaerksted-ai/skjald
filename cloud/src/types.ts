@@ -41,8 +41,15 @@ export const OutcomeItem = z.object({
   text: z.string(),
   owner: z.string().nullable(),
 });
+// A topic of the summary: a short heading and bullets, each with the moment it was said. Optional and additive
+// (contract v3): `summary` stays, flat, for clients that do not read it.
+export const OutcomeSection = z.object({
+  heading: z.string(),
+  items: z.array(z.object({ t: z.number().nullable(), text: z.string() })),
+});
 export const Outcome = z.object({
   summary: z.string(),
+  sections: z.array(OutcomeSection).optional(),
   decisions: z.array(OutcomeItem),
   actions: z.array(OutcomeItem),
 });

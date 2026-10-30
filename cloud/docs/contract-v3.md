@@ -91,6 +91,10 @@ survives the 24 h purge like `jobs.model`).
 
 LICENCE: design partners only (CC BY-NC weights cleared by syv.ai for named design partners; not for general subscribers).
 
+## Outcome `sections` (additive, optional)
+`outcome.sections` is `[{heading, items: [{t, text}]}]`: the summary as 2-5 topics with short bullets and the moment each was said. Absent when the model did not group.
+`outcome.summary` is always present and flat (the bullets' sentences joined), so a client that does not read `sections` is unaffected.
+
 ## Outcomes without audio
 `POST /v1/outcomes` `{transcript: [{start, speaker, text}], language?, summaryLanguage?}` -> `{outcome}` (same shape as a job's). Does not consume words; limited to
 `OUTCOME_REWRITES_PER_DAY` (20) per account and `MAX_OUTCOME_WORDS` (60,000) per call. The transcript text is sent: the privacy copy for Cloud already covers it.
