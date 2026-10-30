@@ -1,6 +1,6 @@
 # Skjald Privacy Policy
 
-*Last updated: 19 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
+*Last updated: 30 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
 
 Skjald is a meeting recorder that works on your own device. By default, recording, transcription and the write-up of each meeting happen on the device and nothing is sent to us. If you subscribe to the optional Skjald Cloud plan and choose Cloud for a meeting, that meeting's audio is uploaded to be processed (see Skjald Cloud below). You do not need an account to use Skjald on your device. Skjald Cloud does need one: an email address or Sign in with Apple.
 
@@ -41,7 +41,7 @@ Skjald reads your calendar only if you allow it, and only to remind you before a
 
 You can turn each of these off in system Settings. Skjald keeps working without the optional ones.
 
-## What can leave your device, and only because you chose it
+## What can leave your device, and when
 
 - **Send.** When you send an outcome by Mail, PDF, Word or a webhook, it goes where you send it. A webhook is a web address you enter yourself; what happens there is up to its owner.
 - **Google or Outlook calendar** (iPhone, iPad and Mac). If you connect one, Skjald reads events from that provider with your permission. The connection tokens are stored on your device. Disconnecting deletes them. Google's or Microsoft's own privacy policy applies to their side.
@@ -58,6 +58,7 @@ You can turn each of these off in system Settings. Skjald keeps working without 
   - that a summary, a connection, a transcription or an audio import failed, as a yes or no or a fixed code. The text of the error message is not sent.
 
   It never includes audio, transcripts, summaries, meeting titles, file names or paths, attendee names or anything from your calendar. Turn it off at any time.
+- **This website.** The Skjald website counts visits and clicks on its main buttons (Get access, email, download) using PostHog, hosted in the EU. It uses no cookies, stores nothing on your device, does not record your screen or what you type, and cannot link one visit to the next. It sees the page you opened, the page that sent you (for example a Google search), your browser type, which button you clicked, and your country. Your IP address is not stored. It is never linked to your name or email. This is separate from the Mac app analytics above, which stays off unless you turn it on.
 
 ## Skjald Cloud (optional, paid, off by default)
 
