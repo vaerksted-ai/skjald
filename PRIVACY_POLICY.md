@@ -1,6 +1,6 @@
 # Skjald Privacy Policy
 
-*Last updated: 19 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
+*Last updated: 30 October 2026. Applies to Skjald for iPhone, iPad and Mac.*
 
 Skjald is a meeting recorder that works on your own device. By default, recording, transcription and the write-up of each meeting happen on the device and nothing is sent to us. If you subscribe to the optional Skjald Cloud plan and choose Cloud for a meeting, that meeting's audio is uploaded to be processed (see Skjald Cloud below). You do not need an account to use Skjald on your device. Skjald Cloud does need one: an email address or Sign in with Apple.
 
@@ -58,6 +58,7 @@ You can turn each of these off in system Settings. Skjald keeps working without 
   - that a summary, a connection, a transcription or an audio import failed, as a yes or no or a fixed code. The text of the error message is not sent.
 
   It never includes audio, transcripts, summaries, meeting titles, file names or paths, attendee names or anything from your calendar. Turn it off at any time.
+- **This website.** The Skjald website counts visits and clicks on its main buttons (Get access, email, download) using PostHog, hosted in the EU. It uses no cookies, stores nothing on your device, does not record your screen or what you type, and cannot link one visit to the next. It sees the page you opened, the page that sent you (for example a Google search), your browser type, which button you clicked, and your country. Your IP address is not stored. It is never linked to your name or email. This is separate from the Mac app analytics above, which stays off unless you turn it on.
 
 ## Skjald Cloud (optional, paid, off by default)
 
