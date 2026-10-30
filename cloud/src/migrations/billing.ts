@@ -105,4 +105,12 @@ CREATE TABLE stripe_events (
   received_at timestamptz NOT NULL DEFAULT now()
 );`,
   },
+  {
+    version: 203,
+    name: "enterprise_tier",
+    // Enterprise is not bought through a store: an account whose email domain is in ENTERPRISE_EMAIL_DOMAINS is on it
+    // (billed outside the app, by invoice). The word limit is a PLACEHOLDER the owner will change (an UPDATE is enough).
+    sql: `
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('enterprise', 'Enterprise', 5000000, 4);`,
+  },
 ];

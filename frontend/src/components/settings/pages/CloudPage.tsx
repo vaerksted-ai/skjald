@@ -1,19 +1,24 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
-import { trialLine } from '@/lib/cloudState';
-import { useCloudStatus } from '@/services/cloudService';
-import { ConfirmDialog } from '../ConfirmDialog';
-import { CloudDevPanel } from './CloudDevPanel';
-import { CloudSignInRows } from './CloudSignInRows';
-import { CloudUsageRows } from './CloudUsageRows';
-import { ProcessOnChoice } from './ProcessOnChoice';
-import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
-import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { ButtonRow, SettingsCard, SettingsNote } from '../rows';
-import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
-import { useSettingsNav } from '../nav';
-import { CLOUD_PAGE_COPY, cancelAction, renewalLine, restoreNotice } from '../plan';
+import { useState } from "react";
+import { isEnterprise, trialLine } from "@/lib/cloudState";
+import { useCloudStatus } from "@/services/cloudService";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { CloudDevPanel } from "./CloudDevPanel";
+import { CloudSignInRows } from "./CloudSignInRows";
+import { CloudUsageRows } from "./CloudUsageRows";
+import { ProcessOnChoice } from "./ProcessOnChoice";
+import { PlanPreviewLabel } from "../plan/PlanPreviewLabel";
+import { usePaywall, usePlan } from "../plan/PlanProvider";
+import { ButtonRow, SettingsCard, SettingsNote, ValueRow } from "../rows";
+import { SETTINGS_FLAGS, settingsDeviceName } from "../model";
+import { useSettingsNav } from "../nav";
+import {
+  CLOUD_PAGE_COPY,
+  cancelAction,
+  renewalLine,
+  restoreNotice,
+} from "../plan";
 
 /**
  * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. One page, top to bottom:
@@ -34,10 +39,10 @@ export function CloudPage() {
   const [restoring, setRestoring] = useState(false);
   const [restoreResult, setRestoreResult] = useState<string | null>(null);
   const deviceName = settingsDeviceName(device);
-  const appStore = billing === 'app-store';
+  const appStore = billing === "app-store";
   // A plan bought through a store or by card is managed on that store's or Stripe's page; only the stand-in cancels locally.
-  const managedElsewhere = appStore || billing === 'card';
-  const onCloud = plan?.plan === 'cloud';
+  const managedElsewhere = appStore || billing === "card";
+  const onCloud = plan?.plan === "cloud";
 
   const restore = async () => {
     if (!restorePurchases) return;
@@ -50,13 +55,19 @@ export function CloudPage() {
   if (!SETTINGS_FLAGS.skjaldCloud) return null;
 
   const signedIn = cloud.status?.signedIn === true;
-  const cancel = plan?.plan === 'cloud' && billing ? cancelAction(billing, plan.autoRenews) : null;
+  const cancel =
+    plan?.plan === "cloud" && billing
+      ? cancelAction(billing, plan.autoRenews)
+      : null;
 
   const restoreRow = restorePurchases && (
     <ButtonRow
       title="Restore purchases"
-      description={restoreResult ?? 'Subscribed with this Apple ID on another device? Get Skjald Cloud back here.'}
-      actionLabel={restoring ? 'Restoring…' : 'Restore'}
+      description={
+        restoreResult ??
+        "Subscribed with this Apple ID on another device? Get Skjald Cloud back here."
+      }
+      actionLabel={restoring ? "Restoring…" : "Restore"}
       disabled={restoring}
       onAction={() => void restore()}
     />
@@ -64,9 +75,12 @@ export function CloudPage() {
 
   return (
     <>
-      <PlanPreviewLabel className="mb-3" />
+      {billing === "local" && <PlanPreviewLabel className="mb-3" />}
       {!signedIn ? (
-        <SettingsCard title="Sign in to use Cloud" description={CLOUD_PAGE_COPY.signedOut}>
+        <SettingsCard
+          title="Sign in to use Cloud"
+          description={CLOUD_PAGE_COPY.signedOut}
+        >
           <CloudSignInRows cloud={cloud} device={device} />
           {restoreRow}
         </SettingsCard>
@@ -74,25 +88,40 @@ export function CloudPage() {
         <>
           <ProcessOnChoice />
           <SettingsCard>
-            <ButtonRow
-              title={CLOUD_PAGE_COPY.planTitle}
-              description={
-                plan?.plan === 'cloud' ? (
-                  <>
-                    {renewalLine(plan.renewsOn, plan.autoRenews, price)}
-                    {cancel?.note && <span className="mt-1 block">{cancel.note}</span>}
-                  </>
-                ) : (
-                  (trialLine(cloud.status?.trialWordsLeft) ?? CLOUD_PAGE_COPY.planOff)
-                )
-              }
-              actionLabel={onCloud ? (cancel?.label ?? 'Cancel plan') : 'Start'}
-              disabled={plan === null}
-              onAction={() => {
-                if (onCloud) return managedElsewhere ? void cancelCloud() : setCancelling(true);
-                paywall.open('plan');
-              }}
-            />
+            {isEnterprise(cloud.status) ? (
+              <ValueRow
+                title={CLOUD_PAGE_COPY.planTitle}
+                value="Enterprise · billed by your organisation"
+              />
+            ) : (
+              <ButtonRow
+                title={CLOUD_PAGE_COPY.planTitle}
+                description={
+                  plan?.plan === "cloud" ? (
+                    <>
+                      {renewalLine(plan.renewsOn, plan.autoRenews, price)}
+                      {cancel?.note && (
+                        <span className="mt-1 block">{cancel.note}</span>
+                      )}
+                    </>
+                  ) : (
+                    (trialLine(cloud.status?.trialWordsLeft) ??
+                    CLOUD_PAGE_COPY.planOff)
+                  )
+                }
+                actionLabel={
+                  onCloud ? (cancel?.label ?? "Cancel plan") : "Start"
+                }
+                disabled={plan === null}
+                onAction={() => {
+                  if (onCloud)
+                    return managedElsewhere
+                      ? void cancelCloud()
+                      : setCancelling(true);
+                  paywall.open("plan");
+                }}
+              />
+            )}
             <CloudUsageRows cloud={cloud} device={device} />
             {restoreRow}
           </SettingsCard>

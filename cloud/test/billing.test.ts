@@ -201,6 +201,7 @@ describe("migrations", () => {
       { id: "personal", words_per_period: 100000, rank: 1 },
       { id: "business", words_per_period: 300000, rank: 2 },
       { id: "pro", words_per_period: 1000000, rank: 3 },
+      { id: "enterprise", words_per_period: 5000000, rank: 4 },
     ]);
   });
 });

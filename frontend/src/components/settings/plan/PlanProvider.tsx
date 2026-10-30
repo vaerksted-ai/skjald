@@ -11,7 +11,8 @@ import {
   type PlanService,
   type PlanState,
 } from '@/services/planService';
-import { isEntitlementConflict } from '@/lib/cloudState';
+import { hasCloudPlan, isEntitlementConflict } from '@/lib/cloudState';
+import { cloudService } from '@/services/cloudService';
 import { SETTINGS_FLAGS } from '../model';
 import { processOnService } from '@/services/processOnService';
 import { priceLabel, shouldResetProcessOn, type PaywallSource, type StartResult } from '../plan';
@@ -102,9 +103,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   // chosen without it. The card itself switches to its active state when the plan turns on.
   useEffect(() => {
     if (!service || plan === null || plan.plan === 'cloud') return;
-    processOnService
-      .get()
-      .then((setting) => (shouldResetProcessOn(plan, setting.chosen) ? processOnService.set('device') : null))
+    // Enterprise is billed outside the store, so a store plan of Free does not mean no plan.
+    cloudService
+      .status()
+      .then((status) => (hasCloudPlan(status) ? null : processOnService.get()))
+      .then((setting) => (setting && shouldResetProcessOn(plan, setting.chosen) ? processOnService.set('device') : null))
       .catch((error: unknown) => console.error('[plan] could not reset Process on', error));
   }, [service, plan]);
 

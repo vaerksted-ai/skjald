@@ -52,6 +52,7 @@ describe("migration 201, naming the paid tiers after the products", () => {
       { id: "personal", name: "Personal Cloud", words_per_period: 100000, rank: 1 },
       { id: "business", name: "Business", words_per_period: 300000, rank: 2 },
       { id: "pro", name: "Pro", words_per_period: 1000000, rank: 3 },
+      { id: "enterprise", name: "Enterprise", words_per_period: 5000000, rank: 4 },
     ]);
 
     const subs = await pool.query("SELECT original_transaction_id AS orig, tier_id FROM subscriptions ORDER BY original_transaction_id");
