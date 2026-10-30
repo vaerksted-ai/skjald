@@ -10,10 +10,10 @@ import { CloudUsageRows } from './CloudUsageRows';
 import { ProcessOnChoice } from './ProcessOnChoice';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
 import { usePaywall, usePlan } from '../plan/PlanProvider';
-import { ButtonRow, MeterRow, SettingsCard, SettingsNote } from '../rows';
+import { ButtonRow, SettingsCard, SettingsNote } from '../rows';
 import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
-import { CLOUD_PAGE_COPY, cancelAction, renewalLine, restoreNotice, wordsMeterCopy } from '../plan';
+import { CLOUD_PAGE_COPY, cancelAction, renewalLine, restoreNotice } from '../plan';
 
 /**
  * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. One page, top to bottom:
@@ -51,10 +51,6 @@ export function CloudPage() {
 
   const signedIn = cloud.status?.signedIn === true;
   const cancel = plan?.plan === 'cloud' && billing ? cancelAction(billing, plan.autoRenews) : null;
-  const meter =
-    plan?.plan === 'cloud'
-      ? wordsMeterCopy(plan.wordsUsedThisCycle ?? 0, plan.capAtLimit, plan.renewsOn, deviceName)
-      : null;
 
   const restoreRow = restorePurchases && (
     <ButtonRow
@@ -97,14 +93,6 @@ export function CloudPage() {
                 paywall.open('plan');
               }}
             />
-            {meter && (
-              <MeterRow
-                title={CLOUD_PAGE_COPY.wordsTitle}
-                nearLimitDescription={meter.nearLimitDescription}
-                value={meter.value}
-                fraction={meter.fraction}
-              />
-            )}
             <CloudUsageRows cloud={cloud} device={device} />
             {restoreRow}
           </SettingsCard>

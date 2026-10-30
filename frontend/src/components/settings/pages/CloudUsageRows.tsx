@@ -6,7 +6,6 @@ import { cloudService, errorMessage, type CloudStatusController } from '@/servic
 import {
   cloudConnectionLine,
   deleteAccountNotice,
-  tierWordsLine,
   usageFraction,
   usageNote,
   usageValue,
@@ -70,9 +69,7 @@ export function CloudUsageRows({
 
   return (
     <>
-      {!beta && <ValueRow title="Account" value={status.account?.email ?? 'Signed in with Apple'} />}
       {(beta || status.stale) && <ValueRow title="Status" value={cloudConnectionLine(status)} />}
-      {tierWordsLine(status.tier) && <ValueRow title="Included" value={tierWordsLine(status.tier) ?? ''} />}
       {status.usage && (
         <MeterRow
           title="Words used this month"
@@ -83,8 +80,8 @@ export function CloudUsageRows({
         />
       )}
       <ButtonRow
-        title="Sign out"
-        description="Processing goes back to this device until you sign in again. Your plan stays with your account."
+        title={beta ? 'Beta key' : (status.account?.email ?? 'Signed in with Apple')}
+        description="Signing out sends processing back to this device. Your plan stays with your account."
         actionLabel="Sign out"
         disabled={busy}
         onAction={() => void signOut()}
@@ -92,7 +89,7 @@ export function CloudUsageRows({
       {!beta && (
         <ButtonRow
           title="Delete my cloud account and data"
-          description="Erases your account and everything the cloud holds for it. Recordings and sessions on this device stay. It does not cancel an App Store subscription: do that in iOS Settings."
+          description="Erases your account and what the cloud holds for it. Nothing on this device is lost. Cancel an App Store subscription in iOS Settings."
           actionLabel={busy ? 'Deleting…' : 'Delete'}
           variant="destructive"
           disabled={busy}
