@@ -2,6 +2,7 @@ import { nextCycleStart } from '@/components/settings/plan';
 import type { SettingsFlags } from '@/components/settings/model';
 import { deviceKindNow, type DeviceKind } from '@/hooks/usePlatform';
 import { FREE_PLAN, type CloudFeature, type PlanKind, type PlanState } from './planState';
+import { offersWithoutPrices, type TierOffer } from '@/lib/cloudTiers';
 import { cardPlanService } from './cardPlanService';
 import { storeKitPlanService } from './storeKitPlanService';
 
@@ -58,8 +59,10 @@ export interface PlanService {
   getPlan(): Promise<PlanState>;
   /** The store's offer; null when there is no store (the dev stand-in) or it cannot be reached. */
   getOffer(): Promise<CloudOffer | null>;
-  /** Free to Cloud, with both cloud features on. */
-  startCloud(): Promise<{ outcome: StartOutcome; plan: PlanState }>;
+  /** The plans on sale, in rank order. The store's own prices where it has them. A plan the store does not have is left out. */
+  getOffers(): Promise<TierOffer[]>;
+  /** Free to Cloud, on the named tier (the first plan when none is named), with both cloud features on. */
+  startCloud(tier?: string): Promise<{ outcome: StartOutcome; plan: PlanState }>;
   /**
    * Cloud to Free. Nothing on the device is touched. Through the App Store this
    * cannot be done in the app: it opens the system's subscription management
@@ -122,6 +125,8 @@ const localDevPlanService: PlanService = {
   getPlan: async () => read(),
 
   getOffer: async () => null,
+
+  getOffers: async () => offersWithoutPrices(),
 
   startCloud: async () => ({
     outcome: 'started',

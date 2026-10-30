@@ -2,6 +2,7 @@ import type { CloudFeature, PlanService, PlanState, StartOutcome } from './planS
 import { entitlementErrorCopy, isEntitlementConflict, purchaseTokenFor } from '@/lib/cloudState';
 import { cloudService, errorMessage } from './cloudService';
 import { FREE_PLAN } from './planState';
+import { CLOUD_PRODUCT_IDS, productForTier, offersFromStore } from '@/lib/cloudTiers';
 import { storeKitService, type PurchaseState, type StoreEntitlement } from './storeKitService';
 
 /**
@@ -53,10 +54,11 @@ export function localDay(iso: string | undefined): string | null {
  */
 export function planFromEntitlements(
   entitlements: readonly StoreEntitlement[],
-  productId: string,
+  productId: string | readonly string[],
   prefs: CloudPrefs,
 ): PlanState {
-  const entitlement = entitlements.find((e) => e.productId === productId);
+  const ids = typeof productId === 'string' ? [productId] : productId;
+  const entitlement = entitlements.find((e) => ids.includes(e.productId));
   if (!entitlement) return FREE_PLAN;
   return {
     plan: 'cloud',
@@ -151,7 +153,7 @@ function unavailable(): Error {
 async function currentPlan(): Promise<PlanState> {
   const entitlements = await storeKitService.entitlements();
   if (!entitlements) throw unavailable();
-  return planFromEntitlements(entitlements.active, SKJALD_CLOUD_PRODUCT_ID, readPrefs());
+  return planFromEntitlements(entitlements.active, CLOUD_PRODUCT_IDS, readPrefs());
 }
 
 export const storeKitPlanService: PlanService = {
@@ -170,11 +172,22 @@ export const storeKitPlanService: PlanService = {
     }
   },
 
-  startCloud: async () => {
+  getOffers: async () => {
+    try {
+      return offersFromStore((await storeKitService.products([...CLOUD_PRODUCT_IDS])) ?? []);
+    } catch (error) {
+      console.warn('[plan] could not read the plans from the App Store', error);
+      return [];
+    }
+  },
+
+  startCloud: async (tier) => {
+    const product = productForTier(tier);
+    if (!product) throw new Error(`Unknown plan: ${tier}`);
     // A purchase is tied to the account (appAccountToken): nobody signed in, nothing is bought.
     const token = await accountToken();
     if (!token) return { outcome: 'sign_in_required', plan: await currentPlan() };
-    const purchase = await storeKitService.purchase(SKJALD_CLOUD_PRODUCT_ID, token);
+    const purchase = await storeKitService.purchase(product.productId, token);
     if (!purchase) throw unavailable();
     let outcome = startOutcomeFor(purchase.state);
     if (purchase.state === 'success') {
@@ -194,11 +207,11 @@ export const storeKitPlanService: PlanService = {
   restorePurchases: async () => {
     const entitlements = await storeKitService.restore();
     if (!entitlements) throw unavailable();
-    const active = entitlements.active.find((e) => e.productId === SKJALD_CLOUD_PRODUCT_ID);
+    const active = entitlements.active.find((e) => CLOUD_PRODUCT_IDS.includes(e.productId));
     if (active && (await registerCloudEntitlement(active.signedTransaction)) === 'conflict') {
       throw new Error(entitlementErrorCopy('409'));
     }
-    return planFromEntitlements(entitlements.active, SKJALD_CLOUD_PRODUCT_ID, readPrefs());
+    return planFromEntitlements(entitlements.active, CLOUD_PRODUCT_IDS, readPrefs());
   },
 
   onChange: (handler) => storeKitService.onEvent(handler),

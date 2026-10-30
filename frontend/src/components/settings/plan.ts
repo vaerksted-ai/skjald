@@ -165,6 +165,14 @@ export function renewalLine(renewsOn: string | null, autoRenews: boolean, price:
   return `${pricePerMonth(price)}${day ? ` · renews ${day}` : ''}`;
 }
 
+/** What Cloud is, said once on the Skjald Cloud page for someone who is not on a plan. */
+export const CLOUD_BENEFITS: readonly string[] = [
+  'Process recordings on our servers instead of this device',
+  'One plan for all your devices, tied to your account',
+  'Audio is deleted as soon as it has been transcribed',
+  'Processing on this device stays free, with or without Cloud',
+];
+
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
   `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
@@ -201,10 +209,7 @@ export function activeHeadline(renewsOn: string | null, autoRenews: boolean, pri
 
 /** Cloud page cloud rows (prototype `Skjald Cloud` section). */
 export const CLOUD_PAGE_COPY = {
-  planTitle: 'Skjald Cloud',
   signedOut: 'Process recordings on our servers instead of this device. Your plan and words belong to your Skjald account.',
-  planOff: 'Not started.',
-  wordsTitle: 'Words processed this month',
   cloudNote:
     'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',
 } as const;

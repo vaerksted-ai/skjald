@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { canUseCloud } from '@/lib/cloudState';
 import { cloudDevEnabled, cloudService, errorMessage } from '@/services/cloudService';
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
-import { usePaywall, usePlan } from '../plan/PlanProvider';
+import { usePlan } from '../plan/PlanProvider';
 import { RadioListRows } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
@@ -13,13 +13,12 @@ import { useSettingsNav } from '../nav';
 /**
  * The Device / Cloud choice on Settings > Skjald Cloud, shown once signed in (the page puts the
  * sign-in rows first). Device is the default. Cloud is saved when there is a plan, a trial or a beta
- * key; otherwise the plan card opens. A failed save leaves the radio where it was and says so.
+ * key; otherwise it says to choose a plan on the page. A failed save leaves the radio where it was and says so.
  * Nothing is uploaded from here.
  */
 export function ProcessOnChoice() {
   const { device } = useSettingsNav();
   const { plan } = usePlan();
-  const paywall = usePaywall();
   const [setting, setSetting] = useState<ProcessOnSetting | null>(null);
   const [checking, setChecking] = useState(false);
   const deviceName = settingsDeviceName(device);
@@ -43,7 +42,7 @@ export function ProcessOnChoice() {
         try {
           const status = await cloudService.status();
           if (!(onCloudPlan || canUseCloud(status) || cloudDevEnabled())) {
-            paywall.open('plan');
+            toast('Choose a plan first', { description: 'Cloud needs a plan or free words. The plans are below.' });
             return;
           }
         } catch (error) {
@@ -63,7 +62,7 @@ export function ProcessOnChoice() {
         });
       }
     },
-    [onCloudPlan, paywall],
+    [onCloudPlan],
   );
 
   return (
