@@ -169,11 +169,33 @@ fn items(v: &Value, key: &str, with_owner: bool) -> String {
     out
 }
 
+/// The summary's topic groups as markdown, or `None` for a paragraph summary (an older service, or a
+/// model that did not group).
+fn topics(outcome: &Value) -> Option<String> {
+    let mut out = String::new();
+    for group in outcome.get("sections").and_then(Value::as_array).into_iter().flatten() {
+        let body = items(group, "items", false);
+        if body.is_empty() {
+            continue;
+        }
+        let heading = group.get("heading").and_then(Value::as_str).map(str::trim).unwrap_or("");
+        if !heading.is_empty() {
+            out.push_str(&format!("### {heading}\n"));
+        }
+        out.push_str(&body);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// The outcome in the `standard_meeting` template's shape, which `parse_outcome_markdown` splits
 /// into summary, decisions and actions.
 pub fn outcome_to_markdown(outcome: &Value) -> String {
     let summary = outcome.get("summary").and_then(Value::as_str).unwrap_or("").trim();
-    let mut md = format!("## Summary\n{summary}\n");
+    let mut md = match topics(outcome) {
+        // Topic groups: `### Topic` and stamped bullets, which `parse_outcome_markdown` keeps as sections.
+        Some(topics) => format!("## Summary\n{topics}"),
+        None => format!("## Summary\n{summary}\n"),
+    };
     let decisions = items(outcome, "decisions", false);
     if !decisions.is_empty() {
         md.push_str(&format!("\n## Key Decisions\n{decisions}"));
@@ -293,6 +315,25 @@ mod tests {
         assert_eq!((task.as_str(), owner.as_deref()), ("Send the deck", Some("Anna")));
         let (_, rest) = split_timestamp(&parsed.actions[1]);
         assert_eq!(split_owner(&rest).1, None);
+    }
+
+    #[test]
+    fn topic_groups_come_back_as_sections_with_their_moments() {
+        let md = outcome_to_markdown(&json!({
+            "summary": "Flat.",
+            "sections": [
+                {"heading": "Direction", "items": [{"t": 130.0, "text": "Build a studio."}, {"t": null, "text": "Buy, not build."}]},
+                {"heading": "Targets", "items": [{"t": 341.0, "text": "Accounting first."}]},
+            ],
+            "decisions": [{"t": 754.0, "text": "Acquire", "owner": null}],
+            "actions": [],
+        }));
+        let parsed = parse_outcome_markdown(&md);
+        assert_eq!(parsed.sections.len(), 2);
+        assert_eq!(parsed.sections[0].heading.as_deref(), Some("Direction"));
+        assert_eq!(split_timestamp(&parsed.sections[0].bullets[0]), (Some(130.0), "Build a studio.".into()));
+        assert_eq!(split_timestamp(&parsed.sections[1].bullets[0]).0, Some(341.0));
+        assert_eq!(parsed.decisions.len(), 1, "the lists after the topics are still read");
     }
 
     #[test]

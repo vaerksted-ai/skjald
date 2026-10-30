@@ -38,6 +38,26 @@ const lines = [
 ];
 
 describe("POST /v1/outcomes", () => {
+  it("returns topic groups and derives the flat summary from them", async () => {
+    const { parseOutcome } = await import("../src/outcome.js");
+    const o = parseOutcome(
+      JSON.stringify({
+        sections: [
+          { heading: " Direction ", items: [{ t: 130, text: "Build a studio." }, { t: null, text: "Buy, not build." }, { text: " " }] },
+          { heading: "Empty", items: [] },
+        ],
+        decisions: [],
+        actions: [],
+      }),
+    );
+    expect(o.sections).toEqual([{ heading: "Direction", items: [{ t: 130, text: "Build a studio." }, { t: null, text: "Buy, not build." }] }]);
+    expect(o.summary).toBe("Build a studio. Buy, not build.");
+    // A model that ignores the grouping still gives a paragraph, and no `sections` key.
+    const flat = parseOutcome(JSON.stringify({ summary: "Short.", decisions: [], actions: [] }));
+    expect(flat.summary).toBe("Short.");
+    expect("sections" in flat).toBe(false);
+  });
+
   it("writes an outcome in a job's shape and renders speakers into the prompt", async () => {
     sent.length = 0;
     const res = await post({ transcript: lines, summaryLanguage: "da" });
