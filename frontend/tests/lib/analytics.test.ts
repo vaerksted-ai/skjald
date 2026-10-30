@@ -16,7 +16,7 @@ describe('summary generation analytics', () => {
     invokeMock.mockClear();
 
     await Analytics.trackSummaryGenerationCompleted('ollama', 'model', true, 1.999);
-    await Analytics.trackSummaryGenerationCompleted('ollama', 'model', false, undefined, 'cancelled');
+    await Analytics.trackSummaryGenerationCompleted('ollama', 'model', false);
 
     expect(invokeMock.mock.calls).toEqual([
       [
@@ -26,7 +26,6 @@ describe('summary generation analytics', () => {
           modelName: 'model',
           success: true,
           durationSeconds: 1,
-          errorMessage: undefined,
         },
       ],
       [
@@ -36,7 +35,6 @@ describe('summary generation analytics', () => {
           modelName: 'model',
           success: false,
           durationSeconds: undefined,
-          errorMessage: 'cancelled',
         },
       ],
     ]);
