@@ -15,8 +15,9 @@ you to fill in or confirm; nothing here has been checked against a live review b
 
 **Why the app asks for these**
 - Microphone: recording the meeting.
-- Calendar (optional): reminders before a meeting and names for the people in it. Read-only, on the device.
-  [To see it: add an event starting in 10 minutes, then Settings > Meetings.]
+- Calendar (optional): reminders before a meeting and names for the people in it. Read-only, on the device,
+  through Apple Calendar only in this version (there is no Google or Outlook sign-in).
+  To see it: add an event starting in 10 minutes in the Calendar app, then Settings > Meetings > Apple Calendar.
 - Notifications (optional): meeting reminders and "Your meeting is ready".
 - Background modes: `audio` keeps a recording going with the screen locked; `fetch` refreshes meeting
   reminders; `remote-notification` tells the app a Cloud job has finished.
