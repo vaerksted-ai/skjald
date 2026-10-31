@@ -88,7 +88,12 @@ export function voiceTone(index: number): (typeof VOICE_TONES)[number] {
 export function outcomeText(session: SessionView, done: readonly number[] = []): string {
   const { outcome } = session;
   const parts: string[] = [session.title, outcomeWhen(session.startedAt, session.duration)];
-  if (outcome.summary.trim()) parts.push('', outcome.summary.trim());
+  if (outcome.sections?.length) {
+    // Topic groups keep their shape: a heading, then its bullets.
+    for (const g of outcome.sections) parts.push('', ...(g.heading ? [g.heading] : []), ...g.items.map((i) => `- ${i.text}`));
+  } else if (outcome.summary.trim()) {
+    parts.push('', outcome.summary.trim());
+  }
   if (outcome.decisions.length > 0) {
     parts.push('', 'Decided', ...outcome.decisions.map((d) => `- ${d.text}`));
   }

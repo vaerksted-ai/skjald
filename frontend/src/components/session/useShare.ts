@@ -20,7 +20,7 @@ function messageOf(error: unknown): string {
 }
 
 /** The outcome on the clipboard, as plain text. */
-async function copyOutcome(meetingId: string) {
+export async function copyOutcome(meetingId: string) {
   const session = await sessionService.getSession(meetingId);
   let done: number[] = [];
   try {
