@@ -146,9 +146,9 @@ describe('the Privacy tools flag', () => {
 });
 
 describe('Skjald Cloud flag', () => {
-  test('is off by default: there is no Skjald Cloud service', () => {
-    expect(ENABLE_SKJALD_CLOUD).toBe(false);
-    expect(SETTINGS_FLAGS.skjaldCloud).toBe(false);
+  test('is always on', () => {
+    expect(ENABLE_SKJALD_CLOUD).toBe(true);
+    expect(SETTINGS_FLAGS.skjaldCloud).toBe(true);
   });
 
   test('the page does not exist while it is off', () => {
