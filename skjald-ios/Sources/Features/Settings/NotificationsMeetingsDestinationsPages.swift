@@ -108,8 +108,10 @@ struct MeetingsPage: View {
                     actionLabel: working ? "Working…" : needsSettings ? "Open Settings" : connected ? "Turn off" : (state == .notDetermined ? "Allow" : "Turn on"),
                     disabled: working
                 ) { Task { await act() } }
-                CalendarProviderRow(provider: .google, model: providers)
-                CalendarProviderRow(provider: .microsoft, model: providers)
+                if SettingsFlags.googleOutlookCalendars {
+                    CalendarProviderRow(provider: .google, model: providers)
+                    CalendarProviderRow(provider: .microsoft, model: providers)
+                }
             }
             if connected && !calendars.isEmpty { calendarsCard }
         }

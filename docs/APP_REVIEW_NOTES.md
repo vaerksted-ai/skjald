@@ -15,8 +15,9 @@ you to fill in or confirm; nothing here has been checked against a live review b
 
 **Why the app asks for these**
 - Microphone: recording the meeting.
-- Calendar (optional): reminders before a meeting and names for the people in it. Read-only, on the device.
-  [To see it: add an event starting in 10 minutes, then Settings > Meetings.]
+- Calendar (optional): reminders before a meeting and names for the people in it. Read-only, on the device,
+  through Apple Calendar only in this version (there is no Google or Outlook sign-in).
+  To see it: add an event starting in 10 minutes in the Calendar app, then Settings > Meetings > Apple Calendar.
 - Notifications (optional): meeting reminders and "Your meeting is ready".
 - Background modes: `audio` keeps a recording going with the screen locked; `fetch` refreshes meeting
   reminders; `remote-notification` tells the app a Cloud job has finished.
@@ -29,9 +30,9 @@ you to fill in or confirm; nothing here has been checked against a live review b
   transcription ends; the result is deleted after pickup or 24 hours. Device is the default.
 - Personal and Business differ only in the hours a month (10 and 30). Neither lists a feature that is not built.
 
-**Contact:** [name, phone, email]
-**Privacy policy:** https://skjald.vaerksted.ai/privacy.html
-**Support:** https://skjald.vaerksted.ai/support.html
+**Contact:** Sebastian Krumhausen, +45 40 85 06 43, sebastian@meshfirm.com
+**Privacy policy:** https://skjald.app/privacy
+**Support:** https://skjald.app/support
 **Terms:** Apple's standard licence agreement [unless a Terms page is published]. Say so in the App Store description.
 
 ---

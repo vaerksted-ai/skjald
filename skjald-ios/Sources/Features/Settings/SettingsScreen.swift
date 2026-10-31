@@ -13,6 +13,12 @@ enum SettingsFlags {
     /// key store and the background task. **Off, none of it exists**: no row, screen, tag or background work, and the
     /// core is never asked about sync. The owner turns it on after counsel has signed off the privacy wording.
     static let sync = false
+    /// The Google and Outlook connect rows (Settings > Meetings and Home's Connect calendar sheet). **Off for the first
+    /// App Store build**: Google's consent screen is in Testing (only 2 test users can connect, and the calendar scope
+    /// needs Google's verification) and no Microsoft app registration exists yet, so the rows would fail for Apple's
+    /// reviewers and every customer. Apple Calendar is unaffected. Turn on once Google is verified and the Microsoft
+    /// registration (redirect `skjald://oauth/microsoft`) exists, with both client IDs in the build.
+    static let googleOutlookCalendars = false
     /// The "past meetings" options of sync (last 30 days, everything) and the Wi-Fi switch for them. **Off, a meeting
     /// recorded before sync was turned on never leaves the device**: the sheet says so and offers no choice, and the
     /// core refuses the wider choices even if asked (`SyncFfiError` `history_disabled`). Counsel has not approved
