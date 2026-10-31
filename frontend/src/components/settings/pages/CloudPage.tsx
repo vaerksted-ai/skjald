@@ -26,7 +26,7 @@ import {
 } from '../plan';
 
 /**
- * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. Top to bottom:
+ * Settings > Skjald Cloud. Top to bottom:
  * - Signed out: sign in, then what Cloud is and the plans (choosing one asks you to sign in first).
  * - Signed in: who you are, your plan and Sign out; Process on (Device / Cloud); then, on a plan, the words used
  *   this month, an upgrade to a bigger plan and Manage plan, or, without one, what Cloud is and the plans.

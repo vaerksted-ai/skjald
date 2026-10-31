@@ -41,12 +41,11 @@ export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
 export const ENABLE_PRIVACY_TOOLS = true;
 
 /**
- * Skjald Cloud (the offer, the paywall, the plan card, the cloud switches). Off by default and
- * inert while off: the row is not in the list. Skjald Cloud has no backend, so turning it on
- * today shows the offer against a local stand-in or the App Store plumbing (services/planService).
- * Set NEXT_PUBLIC_SKJALD_CLOUD=1 to try it locally.
+ * Skjald Cloud (the offer, the paywall, the plan card, the cloud switches). Always on: the
+ * row is in the list in every build. Cloud still takes effect only when chosen and connected
+ * (see `cloud_processing.rs`), so Device stays the default for processing.
  */
-export const ENABLE_SKJALD_CLOUD = process.env.NEXT_PUBLIC_SKJALD_CLOUD === '1';
+export const ENABLE_SKJALD_CLOUD = true;
 
 export interface SettingsFlags {
   privacyTools: boolean;
