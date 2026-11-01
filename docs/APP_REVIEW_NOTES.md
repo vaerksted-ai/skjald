@@ -10,7 +10,7 @@ you to fill in or confirm; nothing here has been checked against a live review b
 **Recording (no account needed)**
 1. Open the app and finish the first-run steps. Tap Allow on the microphone prompt.
 2. Tap the Record button, speak for 20 seconds, tap Stop. The app transcribes and writes the meeting up on
-   the device. A one-time model download happens on first run (Wi-Fi recommended). [Size of the download: ___]
+   the device. A one-time model download happens on first run (Wi-Fi recommended). The download is about 1.2 GB on a 3 to 4 GB phone and up to about 3.2 GB on an 8 GB phone (the speech model plus the writing model); the app shows the exact size first.
 3. iPhone records the microphone only: the room, not other apps or calls.
 
 **Why the app asks for these**
