@@ -289,11 +289,14 @@ struct RecordingConsentWording: Equatable {
         .text: "I’m recording this meeting. If I send it to Skjald Cloud, the transcript text (not the audio) is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up.",
     ]
 
-    /// Whether the region's own sentence is dropped for a Cloud meeting. It still says the recording "stays on my
-    /// machine" in Danish, German and French, which is false for Cloud, but those texts cannot be rewritten until
-    /// counsel and a native speaker have read new ones. Open question with the CPO; flip this to hide it. (Hiding it
-    /// in Germany also drops "Ist das für alle in Ordnung?".)
-    static let hidesRegionTextForCloud = false
+    /// Whether the region's own sentence is dropped for a Cloud meeting. It says the recording "stays on my
+    /// machine" in every region (Danish, German and French, and the English fallback), which is false for Cloud,
+    /// and those texts cannot be rewritten until counsel and a native speaker have read new ones. The CPO ruled on
+    /// 2026-11-01: hide it, so the English Cloud line stands alone. Set to false to show both again. (Hiding it in
+    /// Germany also drops "Ist das für alle in Ordnung?"; the agree-first gate itself is separate and untouched.)
+    /// The card's language becomes English with it, so the consent record matches what was shown. Same switch as
+    /// `HIDE_REGION_TEXT_FOR_CLOUD` in frontend/src/lib/consentWording.ts.
+    static let hidesRegionTextForCloud = true
 
     private static let wordings: [String: (label: String, language: String, text: String)] = [
         "DK": ("Danmark", "da", "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine."),
@@ -306,7 +309,7 @@ struct RecordingConsentWording: Equatable {
     static func `for`(region: String, cloud: CloudSend? = nil) -> RecordingConsentWording {
         var wording = regionWording(region)
         if let cloud {
-            if hidesRegionTextForCloud { wording = RecordingConsentWording(region: wording.region, label: wording.label, language: wording.language, text: "") }
+            if hidesRegionTextForCloud { wording = RecordingConsentWording(region: wording.region, label: wording.label, language: "en", text: "") }
             wording.cloudLine = cloudLines[cloud]
         }
         return wording
