@@ -10,10 +10,10 @@
 #   the phone passes `-sdk iphoneos`, which forces every target onto the iOS SDK, and WatchKit does
 #   not exist there. Instead a script phase on SkjaldNative runs its own `xcodebuild -sdk watchos`
 #   and copies the result into the bundle's Watch/ folder. It is a no-op unless SKJALD_EMBED_WATCH
-#   is YES. It is NO for the first App Store submission: recording with the wrist down is still
-#   unproven (docs/DEVICE_TESTING.md, the 30 to 60 minute test). Set it to YES (and run
-#   `xcodegen generate`) once that test passes; a development-signed watch app needs Developer
-#   Mode on the watch, so the test can also run through TestFlight with it temporarily YES.
+#   is YES. It is YES for the first App Store submission by the founder's decision (2026-11-01), although
+#   recording with the wrist down is still UNPROVEN (docs/DEVICE_TESTING.md, the 30 to 60 minute test).
+#   If that test fails, set it to NO and run `xcodegen generate` before the next build; a development-signed
+#   watch app needs Developer Mode on the watch, so the test can run through TestFlight.
 #
 # The signing team is not here (see project.yml). Info.plists and entitlements are generated from
 # the `info:` / `entitlements:` blocks below and are gitignored.
@@ -22,7 +22,7 @@ targets:
   SkjaldNative:
     settings:
       base:
-        SKJALD_EMBED_WATCH: "NO"
+        SKJALD_EMBED_WATCH: "YES"
     postBuildScripts:
       - name: Build and embed the watch app
         basedOnDependencyAnalysis: false
@@ -42,7 +42,7 @@ targets:
             /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
             -configuration "${CONFIGURATION:?}" \
             CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
-            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261030}" MARKETING_VERSION="${MARKETING_VERSION:-1.0}" \
+            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261031}" MARKETING_VERSION="${MARKETING_VERSION:-1.0}" \
             $SIGNING build
           DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
           rm -rf "$DEST"
@@ -92,7 +92,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "4"
         PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "20261030"
+        CURRENT_PROJECT_VERSION: "20261031"
         SKIP_INSTALL: YES
         SDKROOT: watchos
     dependencies:
@@ -128,7 +128,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.watchkitapp.widget
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "20261030"
+        CURRENT_PROJECT_VERSION: "20261031"
         SKIP_INSTALL: YES
         SWIFT_VERSION: "5.0"
         SDKROOT: watchos
