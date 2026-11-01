@@ -95,6 +95,16 @@ enum RecordingRules {
     static func recordsOnlyForCloud(chosen: String, modelPresent: Bool) -> Bool {
         chosen == "cloud_only" || (chosen == "cloud" && !modelPresent)
     }
+
+    /// What leaves the phone when the take goes to Skjald Cloud, for the announcement; nil when nothing does.
+    /// The audio goes when the take is only recorded (`recordsOnly`) or has no speech model here to make lines
+    /// (`route_write`'s `CloudJob`); otherwise the live transcript is written up from its text. An undecided
+    /// "Ask each time" and a Cloud that is waiting to be reachable both count as going: the announcement's
+    /// line is a conditional ("If I send it to Skjald Cloud"), so it is never untrue.
+    static func cloudSend(place: WritePlace, recordsOnly: Bool, modelPresent: Bool) -> CloudSend? {
+        if place == .device { return nil }
+        return recordsOnly || !modelPresent ? .audio : .text
+    }
 }
 
 enum WritePlace: Equatable {
@@ -253,12 +263,40 @@ struct ConsentParticipantState: Equatable, Identifiable {
     var id: String { name.lowercased() }
 }
 
+/// What leaves the phone when a meeting goes to Skjald Cloud: the audio, or (a transcript exists) only its text.
+enum CloudSend: Equatable {
+    case audio, text
+}
+
 /// LEGAL COPY (pending sign-off, as on the web): quoted from the v4 prototype, never edited or translated here.
 struct RecordingConsentWording: Equatable {
     let region: String
     let label: String
     let language: String
     let text: String
+    /// English line added under `text` when the meeting goes to Skjald Cloud; nil for a device meeting.
+    var cloudLine: String?
+
+    /// Everything the card says, as one string: what the consent record keeps.
+    var announced: String { [text, cloudLine].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n\n") }
+
+    // PENDING LEGAL SIGN-OFF: `audio` is the draft in docs/COUNSEL_BRIEF_APP_STORE.md section 3, quoted exactly.
+    // `text` is that draft with "the audio is uploaded" changed to say only the transcript text goes (the
+    // transcript-only path, same section); counsel has not read it. English only until counsel and a native
+    // speaker have read Danish, German and French. Verbatim with frontend/src/lib/consentWording.ts.
+    private static let cloudLines: [CloudSend: String] = [
+        .audio: "I’m recording this meeting. If I send it to Skjald Cloud, the audio is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up.",
+        .text: "I’m recording this meeting. If I send it to Skjald Cloud, the transcript text (not the audio) is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up.",
+    ]
+
+    /// Whether the region's own sentence is dropped for a Cloud meeting. It says the recording "stays on my
+    /// machine" in every region (Danish, German and French, and the English fallback), which is false for Cloud,
+    /// and those texts cannot be rewritten until counsel and a native speaker have read new ones. The CPO ruled on
+    /// 2026-11-01: hide it, so the English Cloud line stands alone. Set to false to show both again. (Hiding it in
+    /// Germany also drops "Ist das für alle in Ordnung?"; the agree-first gate itself is separate and untouched.)
+    /// The card's language becomes English with it, so the consent record matches what was shown. Same switch as
+    /// `HIDE_REGION_TEXT_FOR_CLOUD` in frontend/src/lib/consentWording.ts.
+    static let hidesRegionTextForCloud = true
 
     private static let wordings: [String: (label: String, language: String, text: String)] = [
         "DK": ("Danmark", "da", "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine."),
@@ -267,7 +305,17 @@ struct RecordingConsentWording: Equatable {
     ]
     private static let fallbackText = "I’m recording this meeting. The recording and the notes stay on my machine."
 
-    static func `for`(region: String) -> RecordingConsentWording {
+    /// `cloud` is what leaves the phone when this meeting goes to Skjald Cloud; nil (a device meeting) is today's wording.
+    static func `for`(region: String, cloud: CloudSend? = nil) -> RecordingConsentWording {
+        var wording = regionWording(region)
+        if let cloud {
+            if hidesRegionTextForCloud { wording = RecordingConsentWording(region: wording.region, label: wording.label, language: "en", text: "") }
+            wording.cloudLine = cloudLines[cloud]
+        }
+        return wording
+    }
+
+    private static func regionWording(_ region: String) -> RecordingConsentWording {
         if let known = wordings[region] {
             return RecordingConsentWording(region: region, label: known.label, language: known.language, text: known.text)
         }
