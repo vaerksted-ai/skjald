@@ -164,13 +164,6 @@ struct PollConfigureArgs {
     client_header: String,
 }
 
-impl<R: Runtime> RecordingSession<R> {
-    /// Blocks the calling thread until the next native event.
-    pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
-        self.0.run_mobile_plugin::<SessionEvent>("nextEvent", ())
-    }
-
-    pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CloudStartArgs {
@@ -234,6 +227,13 @@ struct CloudListReply {
     entries: Vec<CloudUploadState>,
 }
 
+impl<R: Runtime> RecordingSession<R> {
+    /// Blocks the calling thread until the next native event.
+    pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
+        self.0.run_mobile_plugin::<SessionEvent>("nextEvent", ())
+    }
+
+    pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
         self.0
             .run_mobile_plugin::<Empty>("startActivity", StartActivityArgs { started_at_ms, title })
             .map(|_| ())
@@ -385,14 +385,14 @@ impl<R: Runtime, T: Manager<R>> RecordingSessionExt<R> for T {
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("recording-session")
         .setup(|app, api| {
+            #[cfg(target_os = "ios")]
+            unsafe {
+                skjald_cloud_upload_install();
+                skjald_cloud_push_install();
+            }
             let handle = api.register_ios_plugin(init_plugin_recording_session)?;
             app.manage(RecordingSession(handle));
             Ok(())
         })
         .build()
 }
-            #[cfg(target_os = "ios")]
-            unsafe {
-                skjald_cloud_upload_install();
-                skjald_cloud_push_install();
-            }
