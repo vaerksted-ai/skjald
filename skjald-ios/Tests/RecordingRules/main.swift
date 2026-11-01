@@ -246,9 +246,11 @@ expect(Activation.message(.retry, device: "phone"), nil, "retry has no message")
 expect(Activation.message(.other, device: "phone"), nil, "other has no message")
 expect(Double(Activation.backgroundRetries) * Activation.retryDelay, 2.0, "two seconds for the app to come forward")
 
-// Consent announcement: a Cloud meeting adds one English line, a device meeting is today's wording.
+// Consent announcement: a Cloud meeting shows one English line, a device meeting is today's wording.
 let audioLine = "I’m recording this meeting. If I send it to Skjald Cloud, the audio is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up."
 let textLine = "I’m recording this meeting. If I send it to Skjald Cloud, the transcript text (not the audio) is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up."
+// The CPO's ruling (2026-11-01): the region sentence ("stays on my machine") is hidden for a Cloud meeting by default.
+expect(RecordingConsentWording.hidesRegionTextForCloud, true, "the region sentence is hidden for Cloud by default")
 for region in ["DK", "DE", "FR", "SE"] {
     let device = RecordingConsentWording.for(region: region)
     expect(RecordingConsentWording.for(region: region, cloud: nil), device, "\(region): a device meeting is today's wording")
@@ -256,11 +258,11 @@ for region in ["DK", "DE", "FR", "SE"] {
     expect(device.announced, device.text, "\(region): the record keeps today's text for a device meeting")
     for (send, line) in [(CloudSend.audio, audioLine), (CloudSend.text, textLine)] {
         let cloud = RecordingConsentWording.for(region: region, cloud: send)
-        expect(cloud.text, device.text, "\(region) \(send): the region text is untouched")
+        expect(cloud.text, "", "\(region) \(send): the region sentence is hidden")
         expect(cloud.label, device.label, "\(region) \(send): the label is untouched")
-        expect(cloud.language, device.language, "\(region) \(send): the language is untouched")
+        expect(cloud.language, "en", "\(region) \(send): the card is English")
         expect(cloud.cloudLine, line, "\(region) \(send): the English line")
-        expect(cloud.announced, "\(device.text)\n\n\(line)", "\(region) \(send): the record keeps both lines")
+        expect(cloud.announced, line, "\(region) \(send): the record keeps the English line that was shown")
     }
 }
 expect(RecordingConsentWording.for(region: "DK").text, "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine.", "DK text unchanged")
