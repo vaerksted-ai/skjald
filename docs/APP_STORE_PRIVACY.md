@@ -114,10 +114,11 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 ## Decisions for the first submission
 
 - **Label B** (Cloud on, no analytics): submit "Data Linked to You" as in the table above.
-- **The Apple Watch app is not in the first App Store build** (`SKJALD_EMBED_WATCH` is `NO` in `skjald-ios/watch.yml`).
-  Wrist-down recording is not proven on a real watch. It has no HealthKit, and uses the microphone with the
-  `audio` background mode. Turn the switch to `YES` and run `xcodegen generate` after the test passes, and
-  re-check this file and the reviewer notes then.
+- **The Apple Watch app IS in the first App Store build** (`SKJALD_EMBED_WATCH` is `YES` in `skjald-ios/watch.yml`),
+  by the founder's decision on 2026-11-01. Wrist-down recording is **not proven** on a real watch (the 30 to 60
+  minute test in `docs/DEVICE_TESTING.md` section 7). It has no HealthKit, and uses the microphone with the
+  `audio` background mode. If the test fails, set the switch to `NO` and run `xcodegen generate` before the next
+  build. The watch targets carry their own privacy manifests (see the table above).
 
 ## Before you press Submit
 

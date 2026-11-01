@@ -30,6 +30,10 @@ you to fill in or confirm; nothing here has been checked against a live review b
   transcription ends; the result is deleted after pickup or 24 hours. Device is the default.
 - Personal and Business differ only in the hours a month (10 and 30). Neither lists a feature that is not built.
 
+**Apple Watch**
+A companion that records on the wrist and sends the audio to the iPhone. It needs a paired Apple Watch to try.
+Start a recording on the watch, stop it, and the meeting appears on the iPhone. No HealthKit.
+
 **Contact:** Sebastian Krumhausen, +45 40 85 06 43, sebastian@meshfirm.com
 **Privacy policy:** https://skjald.app/privacy
 **Support:** https://skjald.app/support

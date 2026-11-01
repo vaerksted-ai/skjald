@@ -26,6 +26,11 @@ until the account is deleted. Voice prints (named speakers) never leave the devi
    chooses the wording by region only; it does not know whether the meeting will go to Cloud. In Germany the same
    screen gates recording on everyone agreeing, so a participant may agree to something untrue. Marked
    "LEGAL COPY (pending sign-off)" in code. The DK/DE/FR texts were never written or reviewed by a native speaker.
+   **Status 2026-11-01 (PR #237):** for a Cloud meeting the iPhone and Mac now show only an English Cloud line (the
+   draft in section 3, with a transcript-only variant) and hide the region sentence, so the untrue sentence is no
+   longer shown for Cloud. Device meetings still say "stays on my machine", which is true for them. Still open:
+   counsel has not read the English line, and Danish, German and French versions need a native speaker. In Germany
+   hiding the region sentence also drops "Ist das für alle in Ordnung?"; the agree-first gate itself is untouched.
 2. **The public privacy policy states "pending legal sign-off"** in its Skjald Cloud section
    (`site/privacy.html`). It is live. Decide whether that sentence stays after review.
 3. **The policy describes only the audio upload.** The app also has a path that sends **only the transcript**
