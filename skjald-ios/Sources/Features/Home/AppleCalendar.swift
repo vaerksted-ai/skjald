@@ -26,6 +26,14 @@ enum AppleCalendarPreferences {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
+    /// The core is where Settings saves both choices; the readers below are synchronous, so they read this copy.
+    /// Call it whenever a core is at hand (Settings after a change, Home before it reads events).
+    static func mirror(from core: SkjaldCore) {
+        enabled = core.appleCalendarEnabled()
+        let map = Dictionary(core.appleCalendarOverrides().map { ($0.id, $0.included) }, uniquingKeysWith: { _, last in last })
+        if let data = try? JSONEncoder().encode(map) { UserDefaults.standard.set(data, forKey: overridesKey) }
+    }
+
     static var selection: AppleCalendarSelection {
         guard let data = UserDefaults.standard.data(forKey: overridesKey),
               let map = try? JSONDecoder().decode([String: Bool].self, from: data) else { return AppleCalendarSelection() }
