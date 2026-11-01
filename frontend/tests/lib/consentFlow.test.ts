@@ -141,14 +141,28 @@ describe('buildConsentRecord', () => {
     });
   });
 
-  test('a Cloud meeting records the Cloud line with the region text', () => {
+  test('a Cloud meeting records the English Cloud line that was shown, in English', () => {
     const record = buildConsentRecord({
       announcedAt,
       wording: consentWordingFor('DK', 'audio'),
       strict: false,
       participants: [],
     });
-    expect(record.wording).toBe(`${consentWordingFor('DK').text}\n\n${consentWordingFor('DK', 'audio').cloudLine}`);
+    expect(record.wording).toBe(consentWordingFor('DK', 'audio').cloudLine ?? '');
+    expect(record.language).toBe('en');
+    expect(record.region).toBe('DK');
+  });
+
+  test('a Cloud meeting where everyone must agree still records who agreed', () => {
+    const agreed = ['Mette'].reduce(toggleParticipant, people('Mette'));
+    const record = buildConsentRecord({
+      announcedAt,
+      wording: consentWordingFor('DE', 'audio'),
+      strict: true,
+      participants: agreed,
+    });
+    expect(record.strict).toBe(true);
+    expect(record.participants).toEqual([{ name: 'Mette', agreed: true }]);
   });
 
   test('elsewhere it keeps no participants', () => {
