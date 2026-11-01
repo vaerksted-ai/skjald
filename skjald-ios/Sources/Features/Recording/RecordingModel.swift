@@ -239,16 +239,12 @@ final class RecordingModel: ObservableObject {
             }
             diagNote(category: "recording", message: "started, speech engine \(readerEngine) (\(readerLabel)), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
-            let processOn = await core.cloudProcessOn()
-            writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
-            // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
-            // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
-            // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
-            let engines = core.enginesStatus()
-            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
-            let modelHere = onnxEngine || attached?.modelPresent == true
-            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: modelHere)
-            cloudSend = RecordingRules.cloudSend(place: writePlace, recordsOnly: recordOnly, modelPresent: modelHere)
+            // Where the write-up happens and what leaves the phone (the announcement says it). One lookup, shared with
+            // the Watch participant card.
+            let take = await CloudTake.read(core: core, speechModelPresent: attached?.modelPresent == true)
+            writePlace = take.writePlace
+            cloudSend = take.cloudSend
+            let recordOnly = take.recordsOnly
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
