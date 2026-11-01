@@ -3,7 +3,7 @@
  * announcement"): who has to agree, when Confirm is allowed and what it says,
  * and the consent record that is kept with the session.
  */
-import type { ConsentWording } from './consentWording';
+import { announcedText, type ConsentWording } from './consentWording';
 import type { ConsentParticipant, ConsentRecord } from './recordingSession';
 
 const key = (name: string) => name.toLocaleLowerCase();
@@ -118,7 +118,7 @@ export function buildConsentRecord(input: {
     announcedAt,
     region: wording.region,
     language: wording.language,
-    wording: wording.text,
+    wording: announcedText(wording),
     strict,
     participants: strict ? participants.map(({ name, agreed }) => ({ name, agreed })) : [],
   };

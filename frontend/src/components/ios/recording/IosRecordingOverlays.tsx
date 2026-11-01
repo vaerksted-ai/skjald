@@ -64,6 +64,11 @@ export function IosConsentView({
         <p lang={wording.language} className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[28px]' : 'text-[36px]'}`}>
           {wording.text}
         </p>
+        {wording.cloudLine && (
+          <p lang="en" className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[20px]' : 'text-[24px]'}`}>
+            {wording.cloudLine}
+          </p>
+        )}
         <p className={`leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[14px]' : 'text-[15px]'}`}>
           {ruleLine(region, strict)}
         </p>

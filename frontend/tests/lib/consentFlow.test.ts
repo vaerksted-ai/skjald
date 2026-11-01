@@ -141,6 +141,16 @@ describe('buildConsentRecord', () => {
     });
   });
 
+  test('a Cloud meeting records the Cloud line with the region text', () => {
+    const record = buildConsentRecord({
+      announcedAt,
+      wording: consentWordingFor('DK', 'audio'),
+      strict: false,
+      participants: [],
+    });
+    expect(record.wording).toBe(`${consentWordingFor('DK').text}\n\n${consentWordingFor('DK', 'audio').cloudLine}`);
+  });
+
   test('elsewhere it keeps no participants', () => {
     const record = buildConsentRecord({
       announcedAt,

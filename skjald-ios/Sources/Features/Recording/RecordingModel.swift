@@ -109,6 +109,8 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var meetingLanguage: MeetingLanguage = .auto
     /// Where this take's write-up will be made, read from the core when the take starts.
     @Published private(set) var writePlace: WritePlace = .device
+    /// What leaves the phone when this take goes to Skjald Cloud, which the announcement says; nil when nothing does.
+    @Published private(set) var cloudSend: CloudSend?
     /// Who reads this meeting now: the core's route for the meeting language ("localWhisper", "hviske", "parakeet"), its
     /// small label ("DA · hviske") and, when the preferred engine is not available, why. Follows the language menu and, in
     /// auto-detect, what Whisper has heard.
@@ -183,7 +185,7 @@ final class RecordingModel: ObservableObject {
         return state?.latestLine ?? ""
     }
 
-    var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region) } }
+    var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region, cloud: cloudSend) } }
     var strict: Bool { consentSettings?.strict ?? false }
     /// The recording is live and the hold is known: Not now and Record can act.
     var consentReady: Bool { phase == .live && held != nil }
@@ -244,7 +246,9 @@ final class RecordingModel: ObservableObject {
             // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
             let engines = core.enginesStatus()
             let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
-            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
+            let modelHere = onnxEngine || attached?.modelPresent == true
+            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: modelHere)
+            cloudSend = RecordingRules.cloudSend(place: writePlace, recordsOnly: recordOnly, modelPresent: modelHere)
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
@@ -615,7 +619,7 @@ final class RecordingModel: ObservableObject {
             announcedAt: ISO8601DateFormatter().string(from: Date()),
             region: wording.region,
             language: wording.language,
-            wording: wording.text,
+            wording: wording.announced,
             strict: settings.strict,
             participants: settings.strict ? participants.map { ConsentParticipantRecord(name: $0.name, agreed: $0.agreed) } : []
         ))

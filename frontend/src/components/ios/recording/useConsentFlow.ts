@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
 import { announcementRequired, buildConsentRecord, confirmState, nextRegion } from '@/lib/consentFlow';
-import { consentWordingFor } from '@/lib/consentWording';
+import { cloudSendFor, consentWordingFor, type CloudSend } from '@/lib/consentWording';
 import { recordingSession, useRecordingSession } from '@/lib/recordingSession';
 import { consentService, type ConsentSettings } from '@/services/consentService';
+import { processOnService } from '@/services/processOnService';
 
 /**
  * The announcement screen's behaviour, shared by the phone and the iPad/Mac screens: which
@@ -42,7 +43,28 @@ export function useConsentFlow(discardRecording: () => Promise<void>) {
 
   const region = settings?.region;
   const strict = settings?.strict ?? false;
-  const wording = useMemo(() => (region === undefined ? null : consentWordingFor(region)), [region]);
+
+  // Whether this take goes to Skjald Cloud, which the announcement has to say. Undefined until known: the
+  // card waits for it, so it never shows "stays on my machine" for a meeting that does not.
+  const [cloud, setCloud] = useState<CloudSend | null | undefined>(undefined);
+  useEffect(() => {
+    if (!session.consentPending) return;
+    let live = true;
+    processOnService
+      .get()
+      .then((setting) => live && setCloud(cloudSendFor(setting)))
+      // Unknown: the line is a conditional ("If I send it to Skjald Cloud"), so it is the safe one to show.
+      .catch(() => live && setCloud('audio'));
+    return () => {
+      live = false;
+      setCloud(undefined);
+    };
+  }, [session.consentPending]);
+
+  const wording = useMemo(
+    () => (region === undefined || cloud === undefined ? null : consentWordingFor(region, cloud)),
+    [region, cloud],
+  );
 
   const pending = (isRecording || starting) && session.consentPending && settings !== null;
 

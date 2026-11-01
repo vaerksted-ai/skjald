@@ -246,4 +246,34 @@ expect(Activation.message(.retry, device: "phone"), nil, "retry has no message")
 expect(Activation.message(.other, device: "phone"), nil, "other has no message")
 expect(Double(Activation.backgroundRetries) * Activation.retryDelay, 2.0, "two seconds for the app to come forward")
 
+// Consent announcement: a Cloud meeting adds one English line, a device meeting is today's wording.
+let audioLine = "I’m recording this meeting. If I send it to Skjald Cloud, the audio is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up."
+let textLine = "I’m recording this meeting. If I send it to Skjald Cloud, the transcript text (not the audio) is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up."
+for region in ["DK", "DE", "FR", "SE"] {
+    let device = RecordingConsentWording.for(region: region)
+    expect(RecordingConsentWording.for(region: region, cloud: nil), device, "\(region): a device meeting is today's wording")
+    expect(device.cloudLine, nil, "\(region): no Cloud line on a device meeting")
+    expect(device.announced, device.text, "\(region): the record keeps today's text for a device meeting")
+    for (send, line) in [(CloudSend.audio, audioLine), (CloudSend.text, textLine)] {
+        let cloud = RecordingConsentWording.for(region: region, cloud: send)
+        expect(cloud.text, device.text, "\(region) \(send): the region text is untouched")
+        expect(cloud.label, device.label, "\(region) \(send): the label is untouched")
+        expect(cloud.language, device.language, "\(region) \(send): the language is untouched")
+        expect(cloud.cloudLine, line, "\(region) \(send): the English line")
+        expect(cloud.announced, "\(device.text)\n\n\(line)", "\(region) \(send): the record keeps both lines")
+    }
+}
+expect(RecordingConsentWording.for(region: "DK").text, "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine.", "DK text unchanged")
+expect(RecordingConsentWording.for(region: "SE").language, "en", "English fallback")
+
+// What leaves the phone, by where the write-up happens.
+expect(RecordingRules.cloudSend(place: .device, recordsOnly: false, modelPresent: true), nil, "device: nothing leaves")
+expect(RecordingRules.cloudSend(place: .device, recordsOnly: true, modelPresent: false), nil, "Cloud not connected is the device")
+expect(RecordingRules.cloudSend(place: .cloud, recordsOnly: true, modelPresent: true), .audio, "Cloud only: the audio")
+expect(RecordingRules.cloudSend(place: .cloud, recordsOnly: true, modelPresent: false), .audio, "Cloud without a model here: the audio")
+expect(RecordingRules.cloudSend(place: .cloud, recordsOnly: false, modelPresent: true), .text, "Cloud with a model here: only the text")
+expect(RecordingRules.cloudSend(place: .waitingForCloud, recordsOnly: true, modelPresent: false), .audio, "waiting for Cloud: the audio")
+expect(RecordingRules.cloudSend(place: .undecided, recordsOnly: false, modelPresent: true), .text, "Ask each time with a model: the text")
+expect(RecordingRules.cloudSend(place: .undecided, recordsOnly: false, modelPresent: false), .audio, "Ask each time with no model: the audio")
+
 if failures == 0 { print("recording rules: all checks passed") } else { print("\(failures) FAILED"); exit(1) }
