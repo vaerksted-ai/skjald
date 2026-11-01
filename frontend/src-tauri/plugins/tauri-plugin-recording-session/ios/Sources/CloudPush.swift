@@ -46,14 +46,16 @@ final class SkjaldCloudPush {
       }
       NSLog("[skjald-cloud-push] added \(name): \(class_addMethod(cls, sel, imp, types))")
     }
+    // The three callbacks are C function pointers, so they may capture nothing. A bare `shared` in
+    // a static method is `Self.shared`, which captures the metatype; name the type instead.
     let didRegister: @convention(c) (AnyObject, Selector, AnyObject, NSData) -> Void = { _, _, _, token in
-      shared.store(token: SkjaldCloudLogic.hex(token as Data))
+      SkjaldCloudPush.shared.store(token: SkjaldCloudLogic.hex(token as Data))
     }
     let didFail: @convention(c) (AnyObject, Selector, AnyObject, NSError) -> Void = { _, _, _, error in
       NSLog("[skjald-cloud-push] registration failed: \(error.localizedDescription)")
     }
     let didReceive: @convention(c) (AnyObject, Selector, AnyObject, NSDictionary, AnyObject) -> Void = { _, _, _, userInfo, handler in
-      shared.handle(userInfo: userInfo as? [AnyHashable: Any] ?? [:], handler: handler)
+      SkjaldCloudPush.shared.handle(userInfo: userInfo as? [AnyHashable: Any] ?? [:], handler: handler)
     }
     add("application:didRegisterForRemoteNotificationsWithDeviceToken:", unsafeBitCast(didRegister, to: IMP.self), "v@:@@")
     add("application:didFailToRegisterForRemoteNotificationsWithError:", unsafeBitCast(didFail, to: IMP.self), "v@:@@")
