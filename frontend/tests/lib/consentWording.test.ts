@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { announcedText, cloudSendFor, consentWordingFor } from '../../src/lib/consentWording';
+import { announcedText, cloudSendFor, consentWordingFor, HIDE_REGION_TEXT_FOR_CLOUD } from '../../src/lib/consentWording';
 import { heardLanguagesLabel, languageAutonym } from '../../src/lib/heardLanguages';
 
 describe('consentWordingFor', () => {
@@ -41,19 +41,24 @@ describe('consentWordingFor, a Cloud meeting', () => {
     }
   });
 
-  test('adds the English line and leaves the region text and label untouched', () => {
+  test('the region sentence is hidden for a Cloud meeting by default (CPO ruling, 2026-11-01)', () => {
+    expect(HIDE_REGION_TEXT_FOR_CLOUD).toBe(true);
+  });
+
+  test('shows the English line alone: the region text is dropped, the label stays, the language is English', () => {
     for (const region of regions) {
       const device = consentWordingFor(region);
-      const audio = consentWordingFor(region, 'audio');
-      expect(audio).toEqual({ ...device, cloudLine: AUDIO_LINE });
-      expect(consentWordingFor(region, 'text')).toEqual({ ...device, cloudLine: TEXT_LINE });
+      expect(consentWordingFor(region, 'audio')).toEqual({ ...device, text: '', language: 'en', cloudLine: AUDIO_LINE });
+      expect(consentWordingFor(region, 'text')).toEqual({ ...device, text: '', language: 'en', cloudLine: TEXT_LINE });
     }
   });
 
-  test('the consent record keeps both lines, or just today’s text for a device meeting', () => {
+  test('the consent record keeps what was shown: the English line for Cloud, today’s text for a device meeting', () => {
     expect(announcedText(consentWordingFor('DK'))).toBe(consentWordingFor('DK').text);
-    expect(announcedText(consentWordingFor('DK', 'audio'))).toBe(`${consentWordingFor('DK').text}\n\n${AUDIO_LINE}`);
-    expect(announcedText(consentWordingFor('SE', 'text'))).toBe(`${consentWordingFor('SE').text}\n\n${TEXT_LINE}`);
+    expect(announcedText(consentWordingFor('DK', 'audio'))).toBe(AUDIO_LINE);
+    expect(announcedText(consentWordingFor('DE', 'audio'))).toBe(AUDIO_LINE);
+    expect(announcedText(consentWordingFor('FR', 'text'))).toBe(TEXT_LINE);
+    expect(announcedText(consentWordingFor('SE', 'text'))).toBe(TEXT_LINE);
   });
 });
 

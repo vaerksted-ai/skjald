@@ -63,12 +63,14 @@ const CLOUD_LINES: Record<CloudSend, string> = {
 };
 
 /**
- * Whether the region's own sentence is dropped from the card for a Cloud meeting. It still says the
- * recording "stays on my machine" in Danish, German and French, which is false for Cloud, but those
- * texts cannot be rewritten until counsel and a native speaker have read new ones. Open question with the
- * CPO; flip this to hide it. (Hiding it in Germany also drops "Ist das für alle in Ordnung?".)
+ * Whether the region's own sentence is dropped from the card for a Cloud meeting. It says the recording
+ * "stays on my machine" in every region (Danish, German and French, and the English fallback), which is false
+ * for Cloud, and those texts cannot be rewritten until counsel and a native speaker have read new ones. The
+ * CPO ruled on 2026-11-01: hide it, so the English Cloud line stands alone. Set to false to show both again.
+ * (Hiding it in Germany also drops "Ist das für alle in Ordnung?"; the agree-first gate itself is separate
+ * and untouched.) The card's language becomes English with it, so the consent record matches what was shown.
  */
-const HIDE_REGION_TEXT_FOR_CLOUD = false;
+export const HIDE_REGION_TEXT_FOR_CLOUD = true;
 
 /** The device region ("DK"), from the webview locale (which follows the OS). */
 export function deviceRegion(): string {
@@ -108,7 +110,9 @@ export function announcedText(wording: ConsentWording): string {
 export function consentWordingFor(region: string, cloud: CloudSend | null = null): ConsentWording {
   const base = regionWording(region);
   if (!cloud) return base;
-  return { ...base, text: HIDE_REGION_TEXT_FOR_CLOUD ? '' : base.text, cloudLine: CLOUD_LINES[cloud] };
+  const cloudLine = CLOUD_LINES[cloud];
+  if (HIDE_REGION_TEXT_FOR_CLOUD) return { ...base, text: '', language: 'en', cloudLine };
+  return { ...base, cloudLine };
 }
 
 function regionWording(region: string): ConsentWording {
