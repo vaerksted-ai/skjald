@@ -217,13 +217,15 @@ struct WatchConsentCard: View {
 
     /// The card's state to the core (which keeps the list so the recording's consent record names who
     /// agreed and answers with the tally) and on to the watch. The wording is what the card showed
-    /// (`announced`: the Cloud line too), and nothing is sent before the card has any to show.
+    /// (`announced`: the Cloud line too) and `language` the language it was shown in (English for a Cloud
+    /// meeting), so the consent record keeps both. Nothing is sent before the card has any to show.
     private func report() async {
         guard let id = state.consentRequestId, let wording = shownWording, let core = try? await store.coreHandle() else { return }
         let tally = core.watchConsentProgress(
             requestId: id,
             participants: state.people.map { WatchCardPerson(name: $0.name, agreed: $0.agreed) },
-            wording: wording.announced)
+            wording: wording.announced,
+            language: wording.language)
         WatchConnection.shared.sendConsentProgress(requestId: id, agreed: Int(tally.agreed), total: Int(tally.total))
     }
 }

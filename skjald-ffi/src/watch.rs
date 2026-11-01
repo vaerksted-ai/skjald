@@ -182,17 +182,24 @@ impl SkjaldCore {
     }
 
     /// The participant card's state for the watch's request. Stores the list so the recording's
-    /// consent record can name who agreed, and returns the tally to send back.
+    /// consent record can name who agreed, and returns the tally to send back. `wording` is what
+    /// the card showed and `language` the language it was shown in (English for a Cloud meeting);
+    /// the consent record keeps both.
     pub fn watch_consent_progress(
         &self,
         request_id: String,
         participants: Vec<WatchCardPerson>,
         wording: Option<String>,
+        language: Option<String>,
     ) -> WatchConsentTally {
         let people: Vec<ConsentParticipant> =
             participants.into_iter().map(|p| ConsentParticipant { name: p.name, agreed: p.agreed }).collect();
         let (agreed, total) = watch::consent_tally(&people);
-        watch::remember_card(&request_id, watch::Card { participants: people, wording: wording.unwrap_or_default() });
+        watch::remember_card_with_language(
+            &request_id,
+            watch::Card { participants: people, wording: wording.unwrap_or_default() },
+            language,
+        );
         WatchConsentTally { agreed, total }
     }
 
