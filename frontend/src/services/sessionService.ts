@@ -198,6 +198,8 @@ export const sessionService = {
   getVoices: (meetingId: string) => invoke<SessionVoice[]>('api_get_session_voices', { meetingId }),
   /** Names a voice in every session it appears in; an empty name clears it. Resolves to the stored name. */
   nameVoice: (speakerId: string, name: string) => invoke<string>('api_name_voice', { speakerId, name }),
+  /** The full name on this computer's account, to offer as the person's own name. Null when unknown. */
+  systemUserName: () => invoke<string | null>('api_system_user_name').catch(() => null),
   /** Every named or unnamed voice across sessions (the saved people), most talk first. */
   listVoices: () => invoke<SessionVoice[]>('api_list_voices'),
   /** "This is a person I have already saved": every line of `speakerId` here goes to the saved voice, and their voice print learns from it. */

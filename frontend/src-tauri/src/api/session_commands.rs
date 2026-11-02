@@ -258,6 +258,23 @@ pub async fn api_name_voice<R: tauri::Runtime>(
     Ok(named)
 }
 
+/// The full name on this computer's account ("Sebastian Krumhausen"), offered as the person's own name
+/// the first time they say a voice is theirs. None when it cannot be read.
+#[tauri::command]
+pub fn api_system_user_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("id")
+        .arg("-F")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    #[cfg(all(not(target_os = "macos"), not(target_os = "ios")))]
+    let name = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok();
+    #[cfg(target_os = "ios")]
+    let name: Option<String> = None;
+    name.filter(|n| !n.is_empty())
+}
+
 /// "This is a person I have already saved": moves every line of `speaker_id` in this meeting to the saved
 /// voice `known_speaker_id`, so there is one person and not a second voice with the same name, then
 /// adds this meeting's sample to that person's voice print in the background.

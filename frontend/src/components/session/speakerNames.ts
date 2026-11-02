@@ -168,9 +168,14 @@ export function buildPeople(args: {
   meetingVoices: readonly PickerVoice[];
   savedVoices: readonly PickerVoice[];
   attendees: readonly string[] | null | undefined;
+  /** The name the person gave as their own. */
   myName: string | null;
+  /** Their computer account's name, offered until they have given one. */
+  suggestedMyName?: string | null;
 }): Person[] {
-  const { currentId, meetingVoices, savedVoices, attendees, myName } = args;
+  const { currentId, meetingVoices, savedVoices, attendees } = args;
+  const myName = args.myName ?? (args.suggestedMyName?.trim() || null);
+  const confirmed = args.myName !== null;
   const key = (n: string) => n.trim().toLowerCase();
   const seen = new Set<string>();
   const out: Person[] = [];
@@ -188,7 +193,12 @@ export function buildPeople(args: {
 
   if (myName) {
     if (!(current?.named && same(current.name, myName))) {
-      add({ name: myName, speakerId: stored.find((v) => same(v.name, myName))?.id ?? null, kind: 'me', detail: 'You' });
+      add({
+        name: myName,
+        speakerId: stored.find((v) => same(v.name, myName))?.id ?? null,
+        kind: 'me',
+        detail: confirmed ? 'You' : 'From this Mac',
+      });
     }
   } else {
     add({ name: 'Me', speakerId: null, kind: 'me', detail: 'Add your name' });

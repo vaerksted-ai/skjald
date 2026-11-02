@@ -36,11 +36,13 @@ export function SpeakerPicker({
 }) {
   const [saved, setSaved] = useState<SessionVoice[]>([]);
   const [myName, setMyNameState] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState<string | null>(null);
   const voiceId = voice?.id ?? null;
   useEffect(() => {
     if (!voiceId) return;
     let cancelled = false;
     setMyNameState(getMyName());
+    sessionService.systemUserName().then((n) => !cancelled && setSuggested(n));
     sessionService
       .listVoices()
       .then((v) => !cancelled && setSaved(v))
@@ -51,8 +53,8 @@ export function SpeakerPicker({
   }, [voiceId]);
 
   const people = useMemo(
-    () => buildPeople({ currentId: voice?.id ?? null, meetingVoices, savedVoices: saved, attendees, myName }),
-    [voice?.id, meetingVoices, saved, attendees, myName],
+    () => buildPeople({ currentId: voice?.id ?? null, meetingVoices, savedVoices: saved, attendees, myName, suggestedMyName: suggested }),
+    [voice?.id, meetingVoices, saved, attendees, myName, suggested],
   );
 
   const finish = async (work: () => Promise<unknown>, failure: string) => {
@@ -97,7 +99,11 @@ export function SpeakerPicker({
       canName={voice?.id !== ME_SPEAKER_ID}
       onHear={onHear}
       onClose={onClose}
-      onPick={(p: Person, everyLine) => apply(p, everyLine)}
+      onPick={(p: Person, everyLine) => {
+        // Choosing "Me" is how the app learns the name.
+        if (p.kind === 'me') setMyName(p.name);
+        return apply(p, everyLine);
+      }}
       onNew={(name, everyLine, asMe) => {
         if (asMe) setMyName(name);
         return apply({ name, speakerId: null }, everyLine);

@@ -1195,6 +1195,7 @@ pub fn run() {
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
             api::session_commands::api_assign_known_voice,
+            api::session_commands::api_system_user_name,
             hviske_engine::hviske_status,
             hviske_download::hviske_download_start,
             hviske_download::hviske_download_cancel,

@@ -57,7 +57,12 @@ export function PickSpeakerDialog({
   }, [voice?.id, canName]);
 
   const typed = query.trim();
-  const shown = useMemo(() => filterPeople(people, query), [people, query]);
+  const shown = useMemo(() => {
+    const found = filterPeople(people, query);
+    // "Me" stays at the top whatever is typed: typing your own name is how you look for it.
+    const me = people.find((p) => p.kind === 'me');
+    return me && !found.includes(me) ? [me, ...found] : found;
+  }, [people, query]);
   const exact = people.find((p) => p.name.trim().toLowerCase() === typed.toLowerCase());
   const scopeEvery = !hasLine || (canName && everyLine);
 
@@ -166,6 +171,18 @@ export function PickSpeakerDialog({
                   >
                     <span className="flex-1 truncate text-[15px] font-semibold text-cyan">Add “{typed}”</span>
                     <span className="shrink-0 text-[12.5px] text-dim">New person</span>
+                  </button>
+                )}
+                {typed && !exact && (
+                  <button
+                    type="button"
+                    role="listitem"
+                    disabled={busy}
+                    onClick={() => void run(() => onNew(typed, scopeEvery, true))}
+                    className="press flex min-h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left hover:bg-hover disabled:opacity-50"
+                  >
+                    <span className="flex-1 truncate text-[15px] font-semibold text-cyan">“{typed}” is me</span>
+                    <span className="shrink-0 text-[12.5px] text-dim">Saves your name</span>
                   </button>
                 )}
                 {shown.length === 0 && !typed && <p className="py-3 text-[13.5px] text-dim">No one saved yet. Type a name.</p>}

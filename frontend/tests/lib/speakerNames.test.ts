@@ -158,6 +158,13 @@ describe('buildPeople (the picker list)', () => {
     expect(without[0]).toMatchObject({ kind: 'me', name: 'Me', speakerId: null, detail: 'Add your name' });
   });
 
+  it('offers the computer account name as "me" until the person gives one', () => {
+    const people = buildPeople({ ...base, suggestedMyName: 'Sebastian Krumhausen', meetingVoices: [], savedVoices: [] });
+    expect(people[0]).toMatchObject({ kind: 'me', name: 'Sebastian Krumhausen', detail: 'From this Mac' });
+    const given = buildPeople({ ...base, myName: 'Sebastian', suggestedMyName: 'Sebastian Krumhausen', meetingVoices: [], savedVoices: [] });
+    expect(given[0]).toMatchObject({ name: 'Sebastian', detail: 'You' });
+  });
+
   it('leaves out the voice being edited and its own name, and the placeholders among the saved', () => {
     const people = buildPeople({
       ...base,
