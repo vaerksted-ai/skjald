@@ -97,7 +97,6 @@ export function IosSessionScreen({
                   onAddRecording={screen.attachRecording}
                   onWriteAgain={screen.writeOutcome}
                   onReprocess={screen.reprocess}
-                  onFindSpeakers={screen.findSpeakers}
                   onRename={screen.startRename}
                   onTag={() => screen.setTagOpen(true)}
                   onDelete={screen.deleteMeeting}

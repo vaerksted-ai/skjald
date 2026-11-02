@@ -284,13 +284,17 @@ pub fn merge_similar_clusters(
     (segments, merged_embeddings)
 }
 
-/// A cluster with less speech than this (seconds) *and* less than
-/// `SLIVER_MAX_SHARE` of all speech is treated as noise, not a participant:
-/// a cough, a chair, a breath or a few mis-clustered syllables. It is folded
-/// into the nearest real speaker. A one-person recording used to come back as
-/// "95% / 2% / 2%" because these slivers were kept as speakers of their own.
+/// A cluster is treated as noise, not a participant, and folded into the nearest real speaker, when
+/// it has under `SLIVER_MAX_SECONDS` of speech (a cough, a chair, a breath, a few mis-clustered
+/// syllables), or under `SLIVER_MAX_SHARE` of all speech *and* under `SLIVER_TAIL_SECONDS`.
+/// A one-person recording used to come back as "95% / 2% / 2%". The second rule exists because a
+/// real 27-minute two-person call came back with nine speakers: the two people held 44% each and
+/// seven clusters of 9-31 s (1-2.4%) were kept, since each was over 3 s. Their voice prints were
+/// no help (similarity to the two real voices ran up to 0.59), so only speech time can tell. The
+/// 45 s ceiling keeps a person who really joined in on a long recording.
 const SLIVER_MAX_SECONDS: f32 = 3.0;
-const SLIVER_MAX_SHARE: f32 = 0.10;
+const SLIVER_MAX_SHARE: f32 = 0.03;
+const SLIVER_TAIL_SECONDS: f32 = 45.0;
 
 /// Most speakers one recording keeps. The rest, ranked by speech time, are folded into the
 /// nearest of these as well. A long recording of unclear audio came back with 135 speakers (the
@@ -321,7 +325,7 @@ pub fn absorb_sliver_clusters(
     let mut ranked: Vec<(i32, f32)> = durations.iter().map(|(c, d)| (*c, *d)).collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let over_cap: HashSet<i32> = ranked.iter().skip(MAX_SPEAKERS).map(|(c, _)| *c).collect();
-    let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS && d / total < SLIVER_MAX_SHARE;
+    let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS || (d < SLIVER_TAIL_SECONDS && d / total < SLIVER_MAX_SHARE);
     let folds = |c: i32, d: f32| is_sliver(d) || over_cap.contains(&c);
     let majors: Vec<i32> = durations
         .iter()
@@ -933,6 +937,26 @@ mod tests {
         let segments = vec![(0.0f32, 600.0f32, 0i32), (600.0, 900.0, 1), (900.0, 1000.0, 2), (1000.0, 1040.0, 3)];
         let (segs, _) = absorb_sliver_clusters(segments.clone(), HashMap::new());
         assert_eq!(segs, segments, "four real speakers, none a sliver, under the cap");
+    }
+
+    #[test]
+    fn test_absorb_folds_the_tail_of_short_clusters_in_a_two_person_call() {
+        // Two people of ~560 s each, and eight clusters of 9-31 s (the shape of a real 27-minute call).
+        let mut segments = vec![(0.0f32, 560.0f32, 0i32), (560.0, 1120.0, 1)];
+        for (i, d) in [31.0f32, 31.0, 18.0, 17.0, 17.0, 13.0, 9.0, 9.0].iter().enumerate() {
+            let start = 1120.0 + i as f32 * 40.0;
+            segments.push((start, start + d, 2 + i as i32));
+        }
+        let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
+        let kept: HashSet<i32> = segs.iter().map(|s| s.2).collect();
+        assert_eq!(kept, HashSet::from([0, 1]), "only the two people remain");
+    }
+
+    #[test]
+    fn test_absorb_keeps_a_third_person_who_really_spoke() {
+        let segments = vec![(0.0f32, 500.0f32, 0i32), (500.0, 900.0, 1), (900.0, 1000.0, 2)];
+        let (segs, _) = absorb_sliver_clusters(segments.clone(), HashMap::new());
+        assert_eq!(segs, segments);
     }
 
     #[test]

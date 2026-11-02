@@ -19,8 +19,8 @@ import {
   voiceTone,
 } from './outcomeView';
 import { formatMoment, speakerInitial } from './sessionFormat';
-import { RenameVoiceDialog } from './SpeakerDialog';
-import { ME_SPEAKER_ID, nameSuggestions, singleGuest } from './speakerNames';
+import { SpeakerPicker } from './SpeakerPicker';
+import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoice } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
 
@@ -276,6 +276,8 @@ function WhoSpoke({
       </>
     );
   }
+  const unplaced = unplacedInvitees(voices, attendees);
+  const question = whichVoice(voices, attendees);
   return (
     <>
       <div aria-label="Who spoke" className="flex flex-wrap gap-1.5">
@@ -313,11 +315,39 @@ function WhoSpoke({
           );
         })}
       </div>
-      <RenameVoiceDialog
+      {question && declined !== question.name && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-lede">
+          <span>Which voice is {question.name}?</span>
+          {question.voices.map((v) => (
+            <button key={v.id} type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void save(v, question.name)}>
+              {v.name}
+            </button>
+          ))}
+          <button type="button" className="press px-2 text-dim" onClick={() => setDeclined(question.name)}>
+            Not now
+          </button>
+        </div>
+      )}
+      {unplaced.length > 0 && (
+        <div aria-label="Invited" className="flex flex-wrap items-center gap-1.5 text-[12px] text-dim">
+          <span>Invited</span>
+          {unplaced.map((name) => (
+            <span key={name} className="text-[13px] text-lede">
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
+      <SpeakerPicker
+        meetingId={meetingId}
         voice={renaming}
-        guesses={renaming ? nameSuggestions(offered, voices, renaming.id) : []}
+        meetingVoices={voices}
+        attendees={offered}
         onClose={() => setRenaming(null)}
-        onSave={save}
+        onChanged={async () => {
+          await reload();
+          onChanged();
+        }}
       />
     </>
   );

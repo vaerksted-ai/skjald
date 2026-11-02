@@ -177,7 +177,13 @@ export function TranscriptTab({
       )}
 
       {audio.available && (
-        <div className="mt-4 flex items-center gap-3">
+        // Stays under the header while the transcript scrolls, so a line far down can still be paused.
+        <div
+          className={cn(
+            'glass sticky z-20 mt-4 flex items-center gap-3 rounded-[18px] px-3 py-2',
+            desk ? 'top-[78px]' : 'top-[calc(var(--ios-header-h,0px)+6px)]',
+          )}
+        >
           <button
             type="button"
             onClick={audio.toggle}

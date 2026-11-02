@@ -8,7 +8,7 @@ import { IosSheet } from '../ios/IosSheet';
 import { usePresentation } from '../ios/presentation';
 
 /**
- * "Transcribe and write up again": which language was spoken, then go. The language also picks the
+ * "Reprocess": which language was spoken, then go. The language also picks the
  * engine (Danish goes to hviske when it is installed), and the sheet says which one will run. The
  * choice is for this run only; it does not change the language the person records in.
  */
@@ -34,12 +34,12 @@ export function ReprocessDialog({
   }, [open, initialLanguage]);
 
   return (
-    <IosSheet open={open} onClose={onCancel} label="Transcribe again" width={440}>
-      <h2 className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em] text-fg">Transcribe again</h2>
+    <IosSheet open={open} onClose={onCancel} label="Reprocess" width={440}>
+      <h2 className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em] text-fg">Reprocess</h2>
       <p className="mt-2 text-[13.5px] leading-[1.5] text-lede">
-        The recording is transcribed from the start and the write-up is written again. The new transcript replaces the
-        old one. Corrections and speaker names stay on the lines that cover the same moment; use "Find who spoke" for
-        the rest.
+        The recording is transcribed from the start, who spoke is worked out again, and the write-up is written again.
+        The new transcript replaces the old one. Corrections stay on the lines that cover the same moment; a voice you
+        named is recognised again, the others are named again.
       </p>
       <label htmlFor={selectId} className="block pb-2 pt-[18px] font-mono text-eyebrow uppercase text-ink-muted">
         Language spoken
@@ -79,7 +79,7 @@ export function ReprocessDialog({
             onSheet && 'flex-[1.4]',
           )}
         >
-          Transcribe again
+          Reprocess
         </button>
       </div>
     </IosSheet>

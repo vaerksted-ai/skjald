@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useIosHome } from '@/components/ios/home/IosHomeContext';
@@ -171,43 +170,6 @@ export function useSessionScreen({
     }
   };
 
-  /**
-   * Listens to the recording again for who is speaking and puts the voices on the lines. Meant for a
-   * session that has none (it was transcribed again, or identifying them failed); a voice you named
-   * before is recognised again.
-   */
-  const findSpeakers = async () => {
-    if (!session?.audioPath || reprocessing) return;
-    const toastId = `speakers-${meetingId}`;
-    const text = 'Finding who spoke…';
-    setReprocessing(text);
-    toast.loading(text, { id: toastId });
-    const unlisten: Array<() => void> = [];
-    const finish = () => {
-      unlisten.splice(0).forEach((fn) => fn());
-      setReprocessing(null);
-    };
-    unlisten.push(
-      await listen<{ meeting_id: string }>('diarization-complete', async (e) => {
-        if (e.payload.meeting_id !== meetingId) return;
-        finish();
-        toast.success('Found who spoke', { id: toastId });
-        await load();
-      }),
-      await listen<{ meeting_id: string; error: string }>('diarization-error', (e) => {
-        if (e.payload.meeting_id !== meetingId) return;
-        finish();
-        toast.error('Could not tell who spoke', { id: toastId, description: e.payload.error });
-      }),
-    );
-    try {
-      await invoke('start_diarization', { meetingId });
-    } catch (e) {
-      finish();
-      toast.error('Could not tell who spoke', { id: toastId, description: message(e) });
-    }
-  };
-
   // While the outcome is being written, pick it up when it lands.
   useEffect(() => {
     if (session?.outcome.status !== 'pending') return;
@@ -371,7 +333,6 @@ export function useSessionScreen({
     refreshHome,
     writeOutcome,
     reprocess,
-    findSpeakers,
     reprocessing,
     reprocessOpen,
     setReprocessOpen,

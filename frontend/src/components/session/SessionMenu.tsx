@@ -18,7 +18,7 @@ export function folderLabel(kind: ReturnType<typeof deviceKindNow>): string | nu
 
 /**
  * The header's overflow menu (design handoff v5): "Write it up again" (the outcome format is fixed, so there is no template or language choice
- * here) and "Transcribe and write up again" (the whole recording, when it is still on the device), Show in
+ * here) and "Reprocess" (transcribe, find who spoke and write up the whole recording, when it is still on the device), Show in
  * Finder on the desktop, and the meeting's own housekeeping: its tag, and deleting it.
  */
 export function SessionMenu({
@@ -30,7 +30,6 @@ export function SessionMenu({
   onAddRecording,
   onWriteAgain,
   onReprocess,
-  onFindSpeakers,
   onRename,
   onTag,
   onDelete,
@@ -44,10 +43,8 @@ export function SessionMenu({
   hasRecording: boolean;
   onAddRecording: () => void;
   onWriteAgain: () => void;
-  /** Transcribe the recording again, then write it up again. Needs the recording. */
+  /** Transcribe the recording again, find who spoke, then write it up again. Needs the recording. */
   onReprocess: () => void;
-  /** Work out who is speaking from the recording and label the lines. Needs the recording. */
-  onFindSpeakers: () => void;
   onRename: () => void;
   onTag: () => void;
   onDelete: () => void;
@@ -75,12 +72,7 @@ export function SessionMenu({
           </DropdownMenuPrimitive.Item>
           {hasRecording && (
             <DropdownMenuPrimitive.Item disabled={busy} onSelect={onReprocess} className={item}>
-              Transcribe and write up again
-            </DropdownMenuPrimitive.Item>
-          )}
-          {hasRecording && (
-            <DropdownMenuPrimitive.Item disabled={busy} onSelect={onFindSpeakers} className={item}>
-              Find who spoke
+              Reprocess
             </DropdownMenuPrimitive.Item>
           )}
           <DropdownMenuPrimitive.Item onSelect={onRename} className={item}>
