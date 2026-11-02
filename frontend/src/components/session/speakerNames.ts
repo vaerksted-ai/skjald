@@ -98,3 +98,37 @@ export function speakerGuessPrompt(guess: SpeakerGuess): { question: string; rea
     reason: `I heard two voices, and ${guess.name} is the only other person on the invite. I cannot tell from the voice, so I am asking.`,
   };
 }
+
+/**
+ * The invite's names no voice carries yet. They stay on screen beside the voices, so a name that
+ * was shown while the voices were still being found does not vanish when they arrive.
+ */
+export function unplacedInvitees(
+  voices: readonly NamedVoice[],
+  attendees: readonly string[] | null | undefined,
+): string[] {
+  return inviteNames(attendees).filter((n) => !voices.some((v) => v.named && same(v.name, n)));
+}
+
+/** "Which voice is {name}?" with the two voices to pick from. */
+export interface WhichVoice<V extends NamedVoice = NamedVoice> {
+  name: string;
+  voices: V[];
+}
+
+/**
+ * For a recording with no separate "me" track (in person, or one mixed track): exactly two voices,
+ * neither named, and exactly one other person on the invite. Which voice is which cannot be told
+ * from the audio, so the person is asked; nothing is named until they pick. `singleGuest` is the
+ * case where the recording person's own voice is known and no question is needed.
+ */
+export function whichVoice<V extends NamedVoice>(
+  voices: readonly V[],
+  attendees: readonly string[] | null | undefined,
+): WhichVoice<V> | null {
+  if (voices.some((v) => v.id === ME_SPEAKER_ID)) return null;
+  if (voices.length !== 2 || voices.some((v) => v.named)) return null;
+  const guests = inviteNames(attendees);
+  if (guests.length !== 1) return null;
+  return { name: guests[0], voices: [...voices] };
+}

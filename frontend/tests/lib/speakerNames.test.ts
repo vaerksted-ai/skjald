@@ -5,6 +5,8 @@ import {
   MAX_NAME_SUGGESTIONS,
   nameSuggestions,
   singleGuest,
+  unplacedInvitees,
+  whichVoice,
   speakerGuessPrompt,
 } from '../../src/components/session/speakerNames';
 
@@ -97,5 +99,27 @@ describe('speakerGuessPrompt', () => {
     expect(question).toBe('Is this Mette?');
     expect(reason).toContain('cannot tell from the voice');
     expect(question + reason).not.toContain('!');
+  });
+});
+
+describe('unplacedInvitees', () => {
+  it('keeps an invitee no voice carries and drops one that is placed', () => {
+    const vs = [voice('a', 'Speaker 1', false), voice('b', 'Hanna Zoon', true)];
+    expect(unplacedInvitees(vs, ['Hanna Zoon', 'Mette'])).toEqual(['Mette']);
+    expect(unplacedInvitees([voice('a', 'Speaker 1', false)], ['Hanna Zoon'])).toEqual(['Hanna Zoon']);
+  });
+});
+
+describe('whichVoice (two voices, no me track)', () => {
+  const two = [voice('a', 'Speaker 1', false), voice('b', 'Speaker 2', false)];
+  it('asks when there are two unnamed voices and one invitee', () => {
+    expect(whichVoice(two, ['Hanna Zoon'])).toEqual({ name: 'Hanna Zoon', voices: two });
+  });
+  it('does not ask with a me voice, other counts, a named voice or no single invitee', () => {
+    expect(whichVoice([voice(ME_SPEAKER_ID, 'Me', true), voice('a', 'Speaker 1', false)], ['Hanna'])).toBeNull();
+    expect(whichVoice([...two, voice('c', 'Speaker 3', false)], ['Hanna'])).toBeNull();
+    expect(whichVoice([voice('a', 'Karin', true), voice('b', 'Speaker 2', false)], ['Hanna'])).toBeNull();
+    expect(whichVoice(two, ['Hanna', 'Jonas'])).toBeNull();
+    expect(whichVoice(two, [])).toBeNull();
   });
 });
