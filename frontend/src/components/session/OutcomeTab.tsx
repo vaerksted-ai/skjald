@@ -314,6 +314,19 @@ function WhoSpoke({
             </button>
           );
         })}
+        {unplaced.map((name) => (
+          <span
+            key={`invited-${name}`}
+            title="On the invite, not heard in the recording yet"
+            className="glass flex min-h-7 items-center gap-1.5 border-dashed py-0.5 pl-1.5 pr-3 text-[13px] font-medium text-lede"
+          >
+            <span aria-hidden className="flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white/10 text-[10px] font-semibold text-dim">
+              {speakerInitial(name, true)}
+            </span>
+            {name}
+            <span className="text-[12px] font-normal text-dim">invited</span>
+          </span>
+        ))}
       </div>
       {question && declined !== question.name && (
         <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-lede">
@@ -326,16 +339,6 @@ function WhoSpoke({
           <button type="button" className="press px-2 text-dim" onClick={() => setDeclined(question.name)}>
             Not now
           </button>
-        </div>
-      )}
-      {unplaced.length > 0 && (
-        <div aria-label="Invited" className="flex flex-wrap items-center gap-1.5 text-[12px] text-dim">
-          <span>Invited</span>
-          {unplaced.map((name) => (
-            <span key={name} className="text-[13px] text-lede">
-              {name}
-            </span>
-          ))}
         </div>
       )}
       <SpeakerPicker

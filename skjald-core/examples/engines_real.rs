@@ -65,7 +65,7 @@ async fn wait_for_diarization(pool: &sqlx::SqlitePool, meeting_id: &str) -> (Str
         if status != "pending" && status != "running" {
             return (status, started.elapsed().as_secs_f64());
         }
-        if started.elapsed().as_secs() > 300 {
+        if started.elapsed().as_secs() > 1500 {
             return (format!("timeout ({status})"), started.elapsed().as_secs_f64());
         }
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
