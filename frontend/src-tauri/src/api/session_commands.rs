@@ -243,8 +243,39 @@ pub async fn api_list_voices(state: State<'_, AppState>) -> Result<Vec<Voice>, S
 /// Names a voice everywhere it appears. An empty name clears it back to a
 /// placeholder ("Speaker 3").
 #[tauri::command]
-pub async fn api_name_voice(state: State<'_, AppState>, speaker_id: String, name: String) -> Result<String, String> {
-    skjald_core::sessions::name_voice(state.db_manager.pool(), &speaker_id, &name).await
+pub async fn api_name_voice<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    speaker_id: String,
+    name: String,
+) -> Result<String, String> {
+    let named = skjald_core::sessions::name_voice(state.db_manager.pool(), &speaker_id, &name).await?;
+    // A named voice keeps a voice print, so later meetings recognise the person. Naming only renamed
+    // before, which left every named voice without one. A cleared name (a placeholder) has nothing to keep.
+    if !skjald_core::sessions::is_placeholder_name(&named) {
+        enroll_named_voice_in_background(app, state.db_manager.pool().clone(), speaker_id);
+    }
+    Ok(named)
+}
+
+/// Enrols `speaker_id` from the three most recent sessions it speaks in (the rename must not wait for
+/// audio to be decoded). Failures are logged: the name is already saved.
+fn enroll_named_voice_in_background<R: tauri::Runtime>(app: tauri::AppHandle<R>, pool: sqlx::SqlitePool, speaker_id: String) {
+    tauri::async_runtime::spawn(async move {
+        let meetings: Vec<(String,)> = sqlx::query_as(
+            "SELECT t.meeting_id FROM transcripts t JOIN meetings m ON m.id = t.meeting_id
+              WHERE t.speaker_id = ? GROUP BY t.meeting_id ORDER BY m.created_at DESC LIMIT 3",
+        )
+        .bind(&speaker_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
+        for (meeting_id,) in meetings {
+            if let Err(e) = crate::audio::voiceprint::enroll_speaker(app.clone(), meeting_id.clone(), speaker_id.clone()).await {
+                log::warn!("Voice enrolment for {speaker_id} in {meeting_id} failed: {e}");
+            }
+        }
+    });
 }
 
 pub use skjald_core::home::{search_moments, Moment};

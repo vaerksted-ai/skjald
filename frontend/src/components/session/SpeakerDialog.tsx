@@ -4,6 +4,7 @@ import React, { useEffect, useId, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Switch } from '@/components/ui/switch';
 import { useKeyboardInset } from '@/hooks/useKeyboardInset';
+import { getMyName, setMyName } from '@/lib/myName';
 import { cn } from '@/lib/utils';
 import type { SessionVoice } from '@/services/sessionService';
 
@@ -46,17 +47,24 @@ export function RenameVoiceDialog({
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [everyLine, setEveryLine] = useState(true);
+  const [myName, setMyNameState] = useState<string | null>(null);
+  /** The typed name is the person's own: remembered so the next meeting is one tap. */
+  const [isMe, setIsMe] = useState(false);
+  const meId = useId();
   const everyId = useId();
   const keyboard = useKeyboardInset(voice !== null);
   useEffect(() => {
     setDraft(voice?.named ? voice.name : '');
     setBusy(false);
     setEveryLine(canName);
+    setIsMe(false);
+    setMyNameState(getMyName());
   }, [voice, canName]);
 
   const save = async (name: string) => {
     if (!voice || busy) return;
     setBusy(true);
+    if (isMe && name.trim()) setMyName(name);
     await onSave(voice, name.trim());
   };
 
@@ -150,6 +158,21 @@ export function RenameVoiceDialog({
                   </div>
                 </div>
               )}
+              {myName && !(voice?.named && voice.name === myName) && (
+                <div className="mt-4">
+                  <div className={EYEBROW}>This is me</div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void save(myName)}
+                      className="press relative min-h-9 rounded-full border-[0.5px] border-fg/20 px-3 text-[13.5px] font-semibold text-fg before:absolute before:-inset-y-1 before:inset-x-0 before:content-[''] hover:border-cyan hover:text-cyan disabled:opacity-50"
+                    >
+                      Me, {myName}
+                    </button>
+                  </div>
+                </div>
+              )}
               {assignable.length > 0 && <div className={cn(EYEBROW, 'mt-4')}>Or a new name</div>}
               <input
                 type="text"
@@ -166,6 +189,17 @@ export function RenameVoiceDialog({
                   assignable.length > 0 ? 'mt-2' : 'mt-4',
                 )}
               />
+              {!myName && (
+                <label htmlFor={meId} className="mt-3 flex min-h-11 cursor-pointer items-center gap-3">
+                  <span className="flex-1">
+                    <span className="block text-[14px] font-semibold text-fg">This is me</span>
+                    <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-dim">
+                      Remembers this name as yours, and your voice, so the next meeting knows you.
+                    </span>
+                  </span>
+                  <Switch id={meId} size="md" checked={isMe} onCheckedChange={setIsMe} />
+                </label>
+              )}
             </>
           )}
           <div className="mt-5 flex items-center gap-2.5">

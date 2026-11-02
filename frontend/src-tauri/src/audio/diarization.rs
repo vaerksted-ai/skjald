@@ -729,6 +729,14 @@ async fn run_diarization_inner<R: Runtime>(
     Ok(cluster_order.len())
 }
 
+/// Runs diarization for `meeting_id` and waits for it. For a caller that needs the speakers in place
+/// before it goes on (reprocessing, which writes the outcome next). Err when another job holds the
+/// single-flight guard or the job fails.
+pub(crate) async fn run_diarization_now<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<()> {
+    let guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
+    run_diarization(app.clone(), meeting_id.to_string(), guard).await
+}
+
 // Tauri commands
 
 /// Acquires the single-flight guard atomically before returning, so the
