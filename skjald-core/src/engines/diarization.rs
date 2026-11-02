@@ -433,6 +433,21 @@ async fn persist_cluster_embedding_sample(
     }
 }
 
+/// One person is one cluster in a meeting. When several clusters match the same saved voice (a voice
+/// print built from a mixed-up cluster matches both sides of a call), only the closest keeps the
+/// name; the others become new voices instead of being labelled as that person. A real call came
+/// back with the other participant's lines all under the recording person's name.
+fn claim_one_cluster_per_voice(matches: HashMap<i32, (&Speaker, f32)>) -> HashMap<i32, (&Speaker, f32)> {
+    let mut best: HashMap<&str, (i32, f32)> = HashMap::new();
+    for (cluster, (speaker, score)) in &matches {
+        let entry = best.entry(speaker.id.as_str()).or_insert((*cluster, *score));
+        if *score > entry.1 || (*score == entry.1 && *cluster < entry.0) {
+            *entry = (*cluster, *score);
+        }
+    }
+    matches.into_iter().filter(|(cluster, (speaker, _))| best.get(speaker.id.as_str()).map(|b| b.0) == Some(*cluster)).collect()
+}
+
 /// Assigns a stable "Speaker N" (or matched-existing-speaker) id to each cluster in `segments`, in
 /// first-appearance order (whoever speaks first is "Speaker 1"). A cluster that matches an enrolled
 /// voice print takes that person's speaker row (and is reinforced with a new sample).
@@ -457,14 +472,16 @@ pub async fn label_and_persist_clusters(
     // Pre-resolve which clusters match an already-known speaker. The generic "Speaker N" numbering
     // handed to genuinely new clusters must skip any name already claimed by a matched speaker in
     // this same run, or an old enrolled "Speaker 3" and a brand-new cluster could both be "Speaker 3".
-    let matches: HashMap<i32, (&Speaker, f32)> = cluster_order
-        .iter()
-        .filter_map(|cluster| {
-            let embedding = cluster_embeddings.get(cluster)?;
-            let (speaker, score) = find_best_voice_match(embedding, enrolled)?;
-            Some((*cluster, (speaker, score)))
-        })
-        .collect();
+    let matches = claim_one_cluster_per_voice(
+        cluster_order
+            .iter()
+            .filter_map(|cluster| {
+                let embedding = cluster_embeddings.get(cluster)?;
+                let (speaker, score) = find_best_voice_match(embedding, enrolled)?;
+                Some((*cluster, (speaker, score)))
+            })
+            .collect(),
+    );
     let mut used_names: HashSet<String> = matches.values().map(|(speaker, _)| speaker.display_name.clone()).collect();
 
     let mut speaker_ids: HashMap<i32, String> = HashMap::new();
@@ -950,6 +967,21 @@ mod tests {
         let (segs, _) = absorb_sliver_clusters(segments, HashMap::new());
         let kept: HashSet<i32> = segs.iter().map(|s| s.2).collect();
         assert_eq!(kept, HashSet::from([0, 1]), "only the two people remain");
+    }
+
+    #[test]
+    fn test_one_saved_voice_claims_only_one_cluster() {
+        let now = chrono::Utc::now();
+        let me = Speaker { id: "me".into(), display_name: "Me".into(), voiceprint: None, embedding_model: None, created_at: now, updated_at: now };
+        let other = Speaker { id: "o".into(), display_name: "O".into(), voiceprint: None, embedding_model: None, created_at: now, updated_at: now };
+        let mut matches: HashMap<i32, (&Speaker, f32)> = HashMap::new();
+        matches.insert(0, (&me, 0.80));
+        matches.insert(1, (&me, 0.77));
+        matches.insert(2, (&other, 0.76));
+        let kept = claim_one_cluster_per_voice(matches);
+        assert_eq!(kept.len(), 2);
+        assert!(kept.contains_key(&0) && kept.contains_key(&2));
+        assert!(!kept.contains_key(&1));
     }
 
     #[test]
