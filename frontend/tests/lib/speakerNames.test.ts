@@ -5,6 +5,9 @@ import {
   MAX_NAME_SUGGESTIONS,
   nameSuggestions,
   singleGuest,
+  buildPeople,
+  filterPeople,
+  planPick,
   unplacedInvitees,
   whichVoice,
   speakerGuessPrompt,
@@ -121,5 +124,73 @@ describe('whichVoice (two voices, no me track)', () => {
     expect(whichVoice([voice('a', 'Karin', true), voice('b', 'Speaker 2', false)], ['Hanna'])).toBeNull();
     expect(whichVoice(two, ['Hanna', 'Jonas'])).toBeNull();
     expect(whichVoice(two, [])).toBeNull();
+  });
+});
+
+describe('buildPeople (the picker list)', () => {
+  const v = (id: string, name: string, named = true, sessions = 1) => ({ id, name, named, sessions });
+  const base = { currentId: 'cur', attendees: [] as string[], myName: null as string | null };
+
+  it('lists you first, then this meeting, the invite, then saved people, each name once', () => {
+    const people = buildPeople({
+      ...base,
+      myName: 'Sebastian',
+      attendees: ['Hanna Zoon', 'Jonas'],
+      meetingVoices: [v('cur', 'Speaker 1', false), v('m2', 'Speaker 2', false)],
+      savedVoices: [v('s1', 'Lars', true, 3), v('s2', 'Hanna Zoon', true, 2), v('cur', 'Speaker 1', false)],
+    });
+    expect(people.map((p) => [p.kind, p.name])).toEqual([
+      ['me', 'Sebastian'],
+      ['meeting', 'Speaker 2'],
+      ['invite', 'Hanna Zoon'],
+      ['invite', 'Jonas'],
+      ['saved', 'Lars'],
+    ]);
+    expect(people.find((p) => p.name === 'Hanna Zoon')?.speakerId).toBe('s2'); // the stored voice, not a new one
+    expect(people.find((p) => p.name === 'Jonas')?.speakerId).toBeNull();
+    expect(people.find((p) => p.name === 'Lars')?.detail).toBe('3 meetings');
+  });
+
+  it('finds your stored voice by your name, and offers "Me" to add a name when there is none', () => {
+    const withName = buildPeople({ ...base, myName: 'Sebastian', meetingVoices: [], savedVoices: [v('me1', 'Sebastian')] });
+    expect(withName[0]).toMatchObject({ kind: 'me', speakerId: 'me1' });
+    const without = buildPeople({ ...base, meetingVoices: [], savedVoices: [] });
+    expect(without[0]).toMatchObject({ kind: 'me', name: 'Me', speakerId: null, detail: 'Add your name' });
+  });
+
+  it('leaves out the voice being edited and its own name, and the placeholders among the saved', () => {
+    const people = buildPeople({
+      ...base,
+      currentId: 'h',
+      meetingVoices: [v('h', 'Hanna Zoon')],
+      savedVoices: [v('h', 'Hanna Zoon'), v('x', 'Speaker 7', false), v('y', 'Speaker 8', true)],
+      attendees: ['Hanna Zoon'],
+      myName: 'Sebastian',
+    });
+    expect(people.map((p) => p.name)).toEqual(['Sebastian']);
+  });
+});
+
+describe('filterPeople', () => {
+  it('keeps names that contain what was typed', () => {
+    const ps = [
+      { name: 'Hanna Zoon', speakerId: 'a', kind: 'saved' as const, detail: '' },
+      { name: 'Lars', speakerId: 'b', kind: 'saved' as const, detail: '' },
+    ];
+    expect(filterPeople(ps, 'han').map((p) => p.name)).toEqual(['Hanna Zoon']);
+    expect(filterPeople(ps, '  ')).toHaveLength(2);
+  });
+});
+
+describe('planPick', () => {
+  it('assigns to a saved person, merges into an unnamed voice, names when nobody is stored', () => {
+    expect(planPick({ name: 'Lars', speakerId: 's' }, { voiceId: 'v', everyLine: true })).toEqual({ type: 'assign', knownId: 's' });
+    expect(planPick({ name: 'Speaker 2', speakerId: 'm' }, { voiceId: 'v', everyLine: true })).toEqual({ type: 'merge', name: 'Speaker 2' });
+    expect(planPick({ name: 'Jonas', speakerId: null }, { voiceId: 'v', everyLine: true })).toEqual({ type: 'name', name: 'Jonas' });
+  });
+  it('moves only the line when asked, and does nothing for the same voice', () => {
+    expect(planPick({ name: 'Lars', speakerId: 's' }, { voiceId: 'v', everyLine: false })).toEqual({ type: 'line', speakerId: 's' });
+    expect(planPick({ name: 'Jonas', speakerId: null }, { voiceId: 'v', everyLine: false })).toEqual({ type: 'lineNamed', name: 'Jonas' });
+    expect(planPick({ name: 'Lars', speakerId: 'v' }, { voiceId: 'v', everyLine: true })).toBeNull();
   });
 });

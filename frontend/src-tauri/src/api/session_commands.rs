@@ -258,6 +258,26 @@ pub async fn api_name_voice<R: tauri::Runtime>(
     Ok(named)
 }
 
+/// "This is a person I have already saved": moves every line of `speaker_id` in this meeting to the saved
+/// voice `known_speaker_id`, so there is one person and not a second voice with the same name, then
+/// adds this meeting's sample to that person's voice print in the background.
+#[tauri::command]
+pub async fn api_assign_known_voice<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    meeting_id: String,
+    speaker_id: String,
+    known_speaker_id: String,
+) -> Result<(), String> {
+    skjald_core::sessions::assign_to_known_voice(state.db_manager.pool(), &meeting_id, &speaker_id, &known_speaker_id).await?;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::audio::voiceprint::enroll_speaker(app, meeting_id.clone(), known_speaker_id.clone()).await {
+            log::warn!("Voice enrolment for {known_speaker_id} in {meeting_id} failed: {e}");
+        }
+    });
+    Ok(())
+}
+
 /// Enrols `speaker_id` from the three most recent sessions it speaks in (the rename must not wait for
 /// audio to be decoded). Failures are logged: the name is already saved.
 fn enroll_named_voice_in_background<R: tauri::Runtime>(app: tauri::AppHandle<R>, pool: sqlx::SqlitePool, speaker_id: String) {

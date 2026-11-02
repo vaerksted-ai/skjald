@@ -19,7 +19,7 @@ import {
   voiceTone,
 } from './outcomeView';
 import { formatMoment, speakerInitial } from './sessionFormat';
-import { RenameVoiceDialog } from './SpeakerDialog';
+import { SpeakerPicker } from './SpeakerPicker';
 import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoice } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
@@ -338,11 +338,16 @@ function WhoSpoke({
           ))}
         </div>
       )}
-      <RenameVoiceDialog
+      <SpeakerPicker
+        meetingId={meetingId}
         voice={renaming}
-        guesses={renaming ? nameSuggestions(offered, voices, renaming.id) : []}
+        meetingVoices={voices}
+        attendees={offered}
         onClose={() => setRenaming(null)}
-        onSave={save}
+        onChanged={async () => {
+          await reload();
+          onChanged();
+        }}
       />
     </>
   );
