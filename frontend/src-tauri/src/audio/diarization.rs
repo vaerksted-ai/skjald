@@ -425,7 +425,7 @@ async fn run_offline_clustering(
                 },
                 clustering: FastClusteringConfig {
                     num_clusters: -1,
-                    threshold: 0.5,
+                    threshold: skjald_core::engines::diarization::CLUSTERING_THRESHOLD,
                 },
                 ..Default::default()
             };

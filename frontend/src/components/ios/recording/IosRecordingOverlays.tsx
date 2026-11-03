@@ -236,6 +236,15 @@ export function IosRecordingNotes({
     listEnd.current?.scrollIntoView({ block: 'end' });
   }, [notes.length]);
 
+  // Escape hides the notes, wherever the focus is (the field is focused on opening).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const commit = () => {
     if (!draft.trim()) return;
     onAdd(draft);
@@ -248,9 +257,19 @@ export function IosRecordingNotes({
       className="glass-sheet absolute inset-x-0 bottom-0 z-30 flex max-h-[58%] animate-sheet flex-col rounded-b-none rounded-t-sheet border-b-0 px-7 pt-2 text-fg motion-reduce:animate-none"
       style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 24px)' }}
     >
-      <button type="button" onClick={onClose} aria-label="Hide notes" className="mx-auto flex h-11 w-full items-center justify-center">
-        <span className="h-[5px] w-[38px] rounded-full bg-dim/50" />
-      </button>
+      <div className="relative">
+        <button type="button" onClick={onClose} aria-label="Hide notes" className="mx-auto flex h-11 w-full items-center justify-center">
+          <span className="h-[5px] w-[38px] rounded-full bg-dim/50" />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close notes"
+          className="press absolute right-0 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-dim hover:text-fg"
+        >
+          <X aria-hidden className="h-4 w-4" strokeWidth={2.2} />
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {notes.map((n, i) => (
           <div key={i} className="flex items-baseline gap-3 border-b border-fg/10 py-2.5">

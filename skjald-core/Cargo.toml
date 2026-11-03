@@ -132,3 +132,8 @@ optional = true
 [[example]]
 name = "engines_real"
 required-features = ["parakeet", "diarization"]
+
+# Sweeps the diarization clustering threshold over one recording.
+[[example]]
+name = "diar_sweep"
+required-features = ["diarization"]

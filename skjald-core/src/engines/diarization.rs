@@ -52,6 +52,12 @@ pub fn model_urls() -> Vec<String> {
 /// ~0.71 cosine similarity -- just under the cross-meeting 0.75 threshold.
 pub const INTRA_MEETING_MERGE_THRESHOLD: f32 = 0.6;
 
+/// sherpa-onnx's agglomerative clustering threshold: how far apart two voices may be and still share a
+/// cluster. At 0.5 a 28-minute two-person call came back as 106 clusters (130 on another), which
+/// the later merge could not reunite because short clusters give noisy voice prints. At 0.85 the
+/// same recordings gave 24-44 clusters whose big ones fell into exactly the two people (similarity
+/// 0.84-0.95 within a person, 0.07-0.30 between).
+pub const CLUSTERING_THRESHOLD: f32 = 0.85;
 pub const SEGMENTATION_DIR_NAME: &str = "sherpa-onnx-pyannote-segmentation-3-0";
 pub const SEGMENTATION_MODEL_FILE: &str = "model.onnx";
 pub const EMBEDDING_MODEL_FILE: &str = "nemo_en_titanet_small.onnx";
@@ -767,7 +773,7 @@ mod offline {
                     ..Default::default()
                 },
                 embedding: SpeakerEmbeddingExtractorConfig { model: Some(embed_model_path.to_string_lossy().into_owned()), ..Default::default() },
-                clustering: FastClusteringConfig { num_clusters: -1, threshold: 0.5 },
+                clustering: FastClusteringConfig { num_clusters: -1, threshold: CLUSTERING_THRESHOLD },
                 ..Default::default()
             };
 
