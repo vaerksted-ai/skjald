@@ -733,7 +733,19 @@ async fn run_diarization_inner<R: Runtime>(
 /// before it goes on (reprocessing, which writes the outcome next). Err when another job holds the
 /// single-flight guard or the job fails.
 pub(crate) async fn run_diarization_now<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<()> {
-    let guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
+    // Another job (the one a save starts, or an earlier attempt) may hold the single-flight guard.
+    // Reprocessing must not carry on with the old voices, so it waits its turn, up to half an hour.
+    let mut waited = std::time::Duration::ZERO;
+    let guard = loop {
+        match DiarizationGuard::acquire() {
+            Ok(guard) => break guard,
+            Err(e) if waited >= std::time::Duration::from_secs(30 * 60) => return Err(anyhow!(e)),
+            Err(_) => {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                waited += std::time::Duration::from_secs(2);
+            }
+        }
+    };
     run_diarization(app.clone(), meeting_id.to_string(), guard).await
 }
 

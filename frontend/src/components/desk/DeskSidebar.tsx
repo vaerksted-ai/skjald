@@ -88,7 +88,9 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
     'inline-flex min-h-11 items-center text-[12.5px] font-semibold text-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
   return (
-    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 pb-0.5 pt-2.5">
+    // A solid page layer under the tint: the card sits over the list, which must not show through the text.
+    <div className="mb-2.5 rounded-[14px] bg-page">
+    <div role="status" className="rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 pb-0.5 pt-2.5">
       <div className="text-[13.5px] font-semibold text-ink">
         {noMic ? 'No microphone available' : 'Calls will not be recorded'}
       </div>
@@ -118,6 +120,7 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
           Recheck
         </button>
       </div>
+    </div>
     </div>
   );
 }
