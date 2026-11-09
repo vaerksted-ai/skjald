@@ -66,20 +66,20 @@ export function TranscriptRecovery({ isOpen, onClose, recoverableMeetings, onRec
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="glass-sheet max-w-[400px] gap-0 rounded-[22px] border-border p-6">
         <div className="font-mono text-eyebrow uppercase text-signal">Recovered</div>
-        <DialogTitle className="mt-3 text-[22px] font-bold tracking-[-0.02em] text-fg">
+        <DialogTitle className="mt-3 text-[1.375rem] font-bold tracking-[-0.02em] text-fg">
           Your recording was recovered
         </DialogTitle>
-        <DialogDescription className="mt-2 text-[15px] leading-[1.5] text-muted">
+        <DialogDescription className="mt-2 text-[0.9375rem] leading-[1.5] text-muted">
           {`Skjald closed unexpectedly during ${meeting.title}. The first ${savedMinutes(meeting)} minutes were saved.`}
           {more > 0 && ` ${more} more ${more === 1 ? 'is' : 'are'} waiting.`}
         </DialogDescription>
-        {error && <p className="mt-3 text-[14px] text-signal">{error}</p>}
+        {error && <p className="mt-3 text-[0.875rem] text-signal">{error}</p>}
         <div className="mt-5 flex gap-2.5">
           <button
             type="button"
             onClick={writeItUp}
             disabled={busy !== null}
-            className="press h-11 flex-1 rounded-full bg-sunset text-[14px] font-semibold text-on-sunset disabled:opacity-50"
+            className="press h-11 flex-1 rounded-full bg-sunset text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
           >
             {busy === 'write' ? 'Writing it up…' : 'Write it up'}
           </button>
@@ -87,7 +87,7 @@ export function TranscriptRecovery({ isOpen, onClose, recoverableMeetings, onRec
             type="button"
             onClick={discard}
             disabled={busy !== null}
-            className="press h-11 flex-1 rounded-full border border-border text-[14px] font-semibold text-fg disabled:opacity-50"
+            className="press h-11 flex-1 rounded-full border border-border text-[0.875rem] font-semibold text-fg disabled:opacity-50"
           >
             Discard
           </button>

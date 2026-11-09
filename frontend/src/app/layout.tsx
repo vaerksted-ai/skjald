@@ -15,6 +15,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { ThemeProvider } from '@/components/ThemeProvider'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme'
+import { DYNAMIC_TYPE_BOOT_SCRIPT } from '@/lib/dynamicType'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { RecordingStateProvider } from '@/contexts/RecordingStateContext'
 import { OllamaDownloadProvider } from '@/contexts/OllamaDownloadContext'
@@ -280,13 +281,13 @@ function MainAppShell({ children }: { children: React.ReactNode }) {
           classNames: {
             toast:
               'glass-sheet pointer-events-auto flex w-full items-start gap-3 !rounded-2xl border-[0.5px] border-border px-4 py-3.5 text-fg shadow-lg',
-            title: 'text-[15px] font-semibold leading-snug text-fg',
-            description: 'mt-0.5 text-[13.5px] leading-snug text-muted',
+            title: 'text-[0.9375rem] font-semibold leading-snug text-fg',
+            description: 'mt-0.5 text-[0.8438rem] leading-snug text-muted',
             icon: 'mt-0.5 shrink-0',
             error: '!border-pink/60 [&_[data-icon]]:text-pink',
             success: '[&_[data-icon]]:text-cyan',
-            actionButton: 'rounded-full bg-sunset px-3 py-1.5 text-[13px] font-medium text-on-sunset',
-            cancelButton: 'rounded-full border-[0.5px] border-border px-3 py-1.5 text-[13px] text-fg',
+            actionButton: 'rounded-full bg-sunset px-3 py-1.5 text-[0.8125rem] font-medium text-on-sunset',
+            cancelButton: 'rounded-full border-[0.5px] border-border px-3 py-1.5 text-[0.8125rem] text-fg',
           },
         }}
       />
@@ -307,6 +308,7 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: DYNAMIC_TYPE_BOOT_SCRIPT }} />
       </head>
       <body
         className={`font-sans antialiased${

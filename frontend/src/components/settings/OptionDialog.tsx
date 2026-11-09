@@ -58,7 +58,7 @@ export function OptionDialog({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search"
           aria-label={`Search ${title}`}
-          className="mb-2 h-11 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[16px] text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-2 h-11 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[1rem] text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       )}
       <div
@@ -67,7 +67,7 @@ export function OptionDialog({
         aria-multiselectable={multiple || undefined}
         className="max-h-[min(52vh,420px)] overflow-y-auto"
       >
-        {shown.length === 0 && <p className="px-1 py-3 text-[14px] text-ink-secondary">Nothing matches.</p>}
+        {shown.length === 0 && <p className="px-1 py-3 text-[0.875rem] text-ink-secondary">Nothing matches.</p>}
         {shown.map((option) => {
           const on = selected.includes(option.value);
           return (
@@ -86,11 +86,11 @@ export function OptionDialog({
               )}
             >
               <span className="min-w-0 flex-1">
-                <span className={cn('block text-[15px]', on ? 'font-semibold text-ink' : 'text-ink')}>
+                <span className={cn('block text-[0.9375rem]', on ? 'font-semibold text-ink' : 'text-ink')}>
                   {option.label}
                 </span>
                 {option.note && (
-                  <span className="mt-0.5 block text-[12.5px] leading-[1.4] text-ink-secondary">{option.note}</span>
+                  <span className="mt-0.5 block text-[0.7812rem] leading-[1.4] text-ink-secondary">{option.note}</span>
                 )}
               </span>
               {on && <Check aria-hidden className="h-4 w-4 shrink-0 text-accent" strokeWidth={2.4} />}
@@ -102,7 +102,7 @@ export function OptionDialog({
         <button
           type="button"
           onClick={() => onOpenChange(false)}
-          className="mt-4 h-12 w-full rounded-field bg-ink text-[15.5px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="mt-4 h-12 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           Done
         </button>

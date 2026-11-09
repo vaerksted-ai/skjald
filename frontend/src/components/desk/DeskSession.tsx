@@ -55,7 +55,7 @@ export function DeskSession({
 
   if (!session) {
     return (
-      <div className="flex flex-1 items-center justify-center px-8 text-center text-[15px] text-ink-muted">
+      <div className="flex flex-1 items-center justify-center px-8 text-center text-[0.9375rem] text-ink-muted">
         {screen.error ?? ''}
       </div>
     );
@@ -91,7 +91,7 @@ export function DeskSession({
           <button
             type="button"
             title={mac ? 'Send (⇧⌘S)' : 'Send'}
-            className="press h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset shadow-pill"
+            className="press h-11 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset shadow-pill"
           >
             Send
           </button>

@@ -64,7 +64,7 @@ export function IosTopNav() {
             <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={1.9} />
           </button>
         )}
-        <span className="min-w-0 truncate text-[16px] font-semibold tracking-[-0.015em] text-ink">{title}</span>
+        <span className="min-w-0 truncate text-[1rem] font-semibold tracking-[-0.015em] text-ink">{title}</span>
       </div>
     </header>
   );

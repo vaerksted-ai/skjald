@@ -13,10 +13,10 @@ import type { TimelineSession } from '@/lib/timeline';
 const SCRIM = 'fixed inset-0 z-50 grid place-items-center bg-scrim px-6 data-[state=open]:animate-fade';
 const CARD =
   'glass relative w-full max-w-[400px] rounded-[22px] bg-glass-sheet px-5 pb-[18px] pt-[22px] text-ink outline-none data-[state=open]:animate-rise';
-const TITLE = 'text-[20px] font-bold leading-[1.2] tracking-[-0.025em] text-ink';
-const BODY = 'mt-2.5 text-[14.5px] leading-normal text-ink-secondary';
+const TITLE = 'text-[1.25rem] font-bold leading-[1.2] tracking-[-0.025em] text-ink';
+const BODY = 'mt-2.5 text-[0.9062rem] leading-normal text-ink-secondary';
 const BUTTON =
-  'press min-h-11 flex-1 rounded-[13px] p-[13px] text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+  'press min-h-11 flex-1 rounded-[13px] p-[13px] text-[0.9375rem] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 const OUTLINE_BUTTON = `${BUTTON} border-[1.5px] border-hairline text-ink hover:border-ink-muted`;
 
 /**
@@ -86,7 +86,7 @@ export function HoldPickerDialog({
                       onClick={() => onHold(s.id)}
                       className="flex min-h-11 w-full flex-col items-start rounded-[10px] px-2 py-2.5 text-left transition-colors hover:bg-lift/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="w-full truncate text-[14.5px] font-semibold text-ink">{s.title}</span>
+                      <span className="w-full truncate text-[0.9062rem] font-semibold text-ink">{s.title}</span>
                       <span className="mt-0.5 font-mono text-meta uppercase text-ink-muted">
                         {format(new Date(s.startedAt), 'd MMMM yyyy')}
                       </span>

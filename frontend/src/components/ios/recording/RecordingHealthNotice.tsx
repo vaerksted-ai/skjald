@@ -25,13 +25,13 @@ export function RecordingHealthNotice({
       className="mx-7 mb-4 animate-rise rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 on-sunset-glass motion-safe:[animation-duration:.3s]"
     >
       <div className="font-mono text-eyebrow uppercase tracking-[0.1em] text-on-sunset/90">{notice.tag}</div>
-      <div className="mt-1 text-[17px] font-bold">{notice.title}</div>
-      <p className="mt-1 text-[14px] leading-[1.45] [text-wrap:pretty]">{notice.body}</p>
+      <div className="mt-1 text-[1.0625rem] font-bold">{notice.title}</div>
+      <p className="mt-1 text-[0.875rem] leading-[1.45] [text-wrap:pretty]">{notice.body}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
           onClick={onPrimary}
-          className="min-h-11 rounded-full bg-on-sunset px-4 text-[14px] font-semibold text-pink"
+          className="min-h-11 rounded-full bg-on-sunset px-4 text-[0.875rem] font-semibold text-pink"
         >
           {notice.primary}
         </button>
@@ -39,7 +39,7 @@ export function RecordingHealthNotice({
           <button
             type="button"
             onClick={onSecondary}
-            className="min-h-11 rounded-full border-[0.5px] border-on-sunset/40 bg-on-sunset/[0.14] px-4 text-[14px] font-semibold"
+            className="min-h-11 rounded-full border-[0.5px] border-on-sunset/40 bg-on-sunset/[0.14] px-4 text-[0.875rem] font-semibold"
           >
             {notice.secondary}
           </button>

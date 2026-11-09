@@ -61,18 +61,18 @@ export function IosConsentView({
         <div id="consent-title" className="font-mono text-eyebrow uppercase text-pink">
           Say it out loud, then press Record
         </div>
-        <p lang={wording.language} className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[28px]' : 'text-[36px]'}`}>
+        <p lang={wording.language} className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[1.75rem]' : 'text-[2.25rem]'}`}>
           {wording.text}
         </p>
         {wording.cloudLine && (
-          <p lang="en" className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[20px]' : 'text-[24px]'}`}>
+          <p lang="en" className={`font-serif leading-[1.3] [text-wrap:pretty] ${phone ? 'text-[1.25rem]' : 'text-[1.5rem]'}`}>
             {wording.cloudLine}
           </p>
         )}
-        <p className={`leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[14px]' : 'text-[15px]'}`}>
+        <p className={`leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[0.875rem]' : 'text-[0.9375rem]'}`}>
           {ruleLine(region, strict)}
         </p>
-        {warning && <p className="text-[13px] leading-[1.45] text-pink [text-wrap:pretty]">{warning}</p>}
+        {warning && <p className="text-[0.8125rem] leading-[1.45] text-pink [text-wrap:pretty]">{warning}</p>}
 
         {strict && (
           <>
@@ -89,7 +89,7 @@ export function IosConsentView({
                       type="button"
                       aria-pressed={p.agreed}
                       onClick={() => recordingSession.toggleParticipant(p.name)}
-                      className="relative flex items-center gap-2 rounded-full py-[9px] pl-2.5 pr-2 text-[14px] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
+                      className="relative flex items-center gap-2 rounded-full py-[9px] pl-2.5 pr-2 text-[0.875rem] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']"
                     >
                       <span
                         aria-hidden
@@ -125,7 +125,7 @@ export function IosConsentView({
                   enterKeyHint="done"
                   aria-label="Add someone"
                   placeholder="Add someone"
-                  className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim"
+                  className="min-w-0 flex-1 bg-transparent text-[1rem] text-fg outline-none placeholder:text-dim"
                 />
               </div>
               <button
@@ -147,7 +147,7 @@ export function IosConsentView({
             onClick={() => {
               if (ready) onDiscard();
             }}
-            className={`glass h-14 px-[22px] text-[15px] font-semibold text-fg ${ready ? '' : 'opacity-50'}`}
+            className={`glass h-14 px-[22px] text-[0.9375rem] font-semibold text-fg ${ready ? '' : 'opacity-50'}`}
           >
             Not now
           </button>
@@ -157,7 +157,7 @@ export function IosConsentView({
             onClick={() => {
               if (ready && confirm.enabled) onConfirm();
             }}
-            className={`h-14 flex-1 rounded-full text-[16px] font-semibold transition-transform active:scale-[0.98] ${
+            className={`h-14 flex-1 rounded-full text-[1rem] font-semibold transition-transform active:scale-[0.98] ${
               ready && confirm.enabled ? 'bg-sunset text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
             }`}
           >
@@ -167,7 +167,7 @@ export function IosConsentView({
         <button
           type="button"
           onClick={onCycleRegion}
-          className="-my-1.5 min-h-11 self-start text-[13px] text-dim"
+          className="-my-1.5 min-h-11 self-start text-[0.8125rem] text-dim"
         >
           {jurisdictionLine(region)}
         </button>
@@ -206,11 +206,11 @@ export function IosInterruptionNotice({
       role="alert"
       className="mx-7 mb-4 flex animate-rise items-center gap-3 rounded-[20px] border-[0.5px] border-on-sunset/35 bg-on-sunset/[0.14] px-[18px] py-4 on-sunset-glass motion-safe:[animation-duration:.3s]"
     >
-      <span className="flex-1 text-[14px] leading-[1.45] [text-wrap:pretty]">{notice.text}</span>
+      <span className="flex-1 text-[0.875rem] leading-[1.45] [text-wrap:pretty]">{notice.text}</span>
       <button
         type="button"
         onClick={onPrimary}
-        className="min-h-11 shrink-0 rounded-full bg-on-sunset px-3.5 text-[14px] font-semibold text-pink"
+        className="min-h-11 shrink-0 rounded-full bg-on-sunset px-3.5 text-[0.875rem] font-semibold text-pink"
       >
         {notice.primary}
       </button>
@@ -259,8 +259,8 @@ export function IosRecordingNotes({
       <div className="min-h-0 flex-1 overflow-auto">
         {notes.map((n, i) => (
           <div key={i} className="flex items-baseline gap-3 border-b border-fg/10 py-2.5">
-            <span className="shrink-0 font-mono text-[12px] text-cyan">{formatClock(n.t)}</span>
-            <span className="flex-1 text-[15px] leading-[1.4]">{n.text}</span>
+            <span className="shrink-0 font-mono text-[0.75rem] text-cyan">{formatClock(n.t)}</span>
+            <span className="flex-1 text-[0.9375rem] leading-[1.4]">{n.text}</span>
           </div>
         ))}
         <div ref={listEnd} />
@@ -277,7 +277,7 @@ export function IosRecordingNotes({
             placeholder={`Note at ${formatClock(seconds)}`}
             aria-label="Note"
             autoFocus
-            className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim"
+            className="min-w-0 flex-1 bg-transparent text-[1rem] text-fg outline-none placeholder:text-dim"
           />
         </div>
         <button

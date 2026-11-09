@@ -43,14 +43,14 @@ export function HomeSearchField({
           placeholder={placeholder}
           aria-label={placeholder}
           className={`min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-dim ${
-            compact ? 'text-[15px]' : 'text-[16px]'
+            compact ? 'text-[0.9375rem]' : 'text-[1rem]'
           }`}
         />
       </div>
       <button
         type="button"
         onClick={() => setSearch(null)}
-        className={`min-h-11 shrink-0 px-1 font-semibold text-cyan ${compact ? 'text-[14.5px]' : 'text-[15px]'}`}
+        className={`min-h-11 shrink-0 px-1 font-semibold text-cyan ${compact ? 'text-[0.9062rem]' : 'text-[0.9375rem]'}`}
       >
         Cancel
       </button>

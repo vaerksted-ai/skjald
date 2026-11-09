@@ -42,7 +42,7 @@ export function IosRecordBar() {
             className="press flex min-h-11 items-center gap-3 rounded-full"
           >
             <span className={`h-2 w-2 shrink-0 rounded-full ${isPaused ? 'bg-warning' : 'animate-blip bg-signal'}`} />
-            <span className="font-mono text-[15px] tabular-nums text-fg">
+            <span className="font-mono text-[0.9375rem] tabular-nums text-fg">
               {formatDuration(Math.floor(activeDuration ?? 0))}
             </span>
           </button>
@@ -88,7 +88,7 @@ export function IosRecordBar() {
           handleRecordingToggle();
         }}
         aria-label="Record"
-        className="pointer-events-auto flex h-12 animate-glow items-center justify-center gap-2 rounded-full bg-sunset px-6 text-[16px] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
+        className="pointer-events-auto flex h-12 animate-glow items-center justify-center gap-2 rounded-full bg-sunset px-6 text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.96]"
       >
         <span aria-hidden className="h-2 w-2 rounded-full bg-on-sunset" />
         <span>Record</span>

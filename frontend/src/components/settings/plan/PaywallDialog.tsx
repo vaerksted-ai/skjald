@@ -34,7 +34,7 @@ function openExternal(url: string, label: string) {
   invoke('open_external_url', { url }).catch((error) => console.error(`Failed to open ${label}:`, error));
 }
 
-const LINK = 'min-h-11 text-[13px] text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const LINK = 'min-h-11 text-[0.8125rem] text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
  * The plan and purchase card (design v5.1 "Plan and purchase"): one card with three states.
@@ -124,17 +124,17 @@ export function PaywallDialog({
           {busy && !active ? (
             <div role="status" className="flex flex-col items-center gap-4 py-[60px]">
               <span aria-hidden className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#FF8A5B]" />
-              <div className="font-serif text-[20px] italic text-fg">{PLAN_CONFIRMING}</div>
+              <div className="font-serif text-[1.25rem] italic text-fg">{PLAN_CONFIRMING}</div>
             </div>
           ) : active && plan ? (
             <div className="mt-4 flex flex-col gap-4">
-              <div className="text-[24px] font-bold leading-[1.15] tracking-[-0.02em] text-fg">
+              <div className="text-[1.5rem] font-bold leading-[1.15] tracking-[-0.02em] text-fg">
                 {activeHeadline(plan.renewsOn, plan.autoRenews, price)}
               </div>
               <div>
-                <div className="flex items-baseline justify-between text-[14.5px] font-semibold text-fg">
+                <div className="flex items-baseline justify-between text-[0.9062rem] font-semibold text-fg">
                   <span>Words this month</span>
-                  <span className="font-mono text-[12.5px] font-normal text-ink-muted">
+                  <span className="font-mono text-[0.7812rem] font-normal text-ink-muted">
                     {formatWords(words)} of {formatWords(CLOUD_WORDS_INCLUDED)}
                   </span>
                 </div>
@@ -145,11 +145,11 @@ export function PaywallDialog({
                   />
                 </div>
               </div>
-              <p className="text-[13.5px] leading-[1.5] text-ink-muted">{PLAN_ACTIVE_NOTE}</p>
+              <p className="text-[0.8438rem] leading-[1.5] text-ink-muted">{PLAN_ACTIVE_NOTE}</p>
               <button
                 type="button"
                 onClick={() => void onManage()}
-                className="press h-12 rounded-full border-[0.5px] border-rule text-[15px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="press h-12 rounded-full border-[0.5px] border-rule text-[0.9375rem] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {appStore ? 'Manage in iOS Settings' : card ? 'Manage billing' : 'Cancel plan'}
               </button>
@@ -169,14 +169,14 @@ export function PaywallDialog({
           ) : (
             <>
               <div className="mt-4 flex items-baseline gap-2">
-                <span className="text-[44px] font-bold leading-none tracking-[-0.04em] text-fg">
+                <span className="text-[2.75rem] font-bold leading-none tracking-[-0.04em] text-fg">
                   {cardPrice(price)}
                 </span>
-                <span className="text-[14px] text-ink-muted">a month</span>
+                <span className="text-[0.875rem] text-ink-muted">a month</span>
               </div>
               <ul className="mt-[22px] divide-y divide-rule border-t border-rule">
                 {PLAN_CARD_POINTS.map((point) => (
-                  <li key={point} className="py-3 text-[15px] leading-[1.4] text-fg">
+                  <li key={point} className="py-3 text-[0.9375rem] leading-[1.4] text-fg">
                     {point}
                   </li>
                 ))}
@@ -185,13 +185,13 @@ export function PaywallDialog({
                 type="button"
                 onClick={() => void start()}
                 disabled={appStore && price === null}
-                className="press mt-[22px] h-[54px] w-full rounded-full bg-sunset text-[16px] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+                className="press mt-[22px] h-[54px] w-full rounded-full bg-sunset text-[1rem] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
               >
                 {subscribeLabel(price)}
               </button>
-              <p className="mt-4 text-pretty text-[12.5px] leading-[1.5] text-ink-muted">{PLAN_BILLING_NOTE}</p>
+              <p className="mt-4 text-pretty text-[0.7812rem] leading-[1.5] text-ink-muted">{PLAN_BILLING_NOTE}</p>
               {(appStore || card) && (
-                <div className="mt-2 flex flex-col gap-2 text-pretty text-[12px] leading-[1.5] text-dim">
+                <div className="mt-2 flex flex-col gap-2 text-pretty text-[0.75rem] leading-[1.5] text-dim">
                   {(card ? cardDisclosure(price) : subscriptionDisclosure(price === null ? null : price)).map((line) => (
                     <p key={line}>{line}</p>
                   ))}
@@ -217,7 +217,7 @@ export function PaywallDialog({
                 </button>
               </div>
               {notice && (
-                <p role="status" className="mt-2 text-pretty text-[13px] leading-[1.5] text-fg">
+                <p role="status" className="mt-2 text-pretty text-[0.8125rem] leading-[1.5] text-fg">
                   {notice}
                 </p>
               )}
@@ -227,7 +227,7 @@ export function PaywallDialog({
             </>
           )}
           {active && notice && (
-            <p role="status" className="mt-2 text-pretty text-[13px] leading-[1.5] text-fg">
+            <p role="status" className="mt-2 text-pretty text-[0.8125rem] leading-[1.5] text-fg">
               {notice}
             </p>
           )}

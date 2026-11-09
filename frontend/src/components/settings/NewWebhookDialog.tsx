@@ -139,7 +139,7 @@ function NewWebhookForm({
             </RowButton>
           }
         >
-          <div className="mt-2 truncate font-mono text-[12px] text-ink-muted">{maskedSecret(secret)}</div>
+          <div className="mt-2 truncate font-mono text-[0.75rem] text-ink-muted">{maskedSecret(secret)}</div>
         </SettingsRow>
       </SettingsCard>
 
@@ -169,7 +169,7 @@ function NewWebhookForm({
         onClick={runTest}
         disabled={!url.trim() || test.kind === 'busy'}
         className={cn(
-          'flex min-h-12 w-full items-center justify-center gap-2.5 rounded-field border-[1.5px] px-3.5 py-3 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+          'flex min-h-12 w-full items-center justify-center gap-2.5 rounded-field border-[1.5px] px-3.5 py-3 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
           passed ? 'border-accent bg-accent-soft text-accent' : 'border-hairline text-ink hover:border-ink-muted',
         )}
       >
@@ -205,7 +205,7 @@ function NewWebhookForm({
         <button
           type="button"
           onClick={onCancel}
-          className="h-12 shrink-0 rounded-field border-[0.5px] border-ink/20 bg-lift/70 px-5 text-[15px] font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-12 shrink-0 rounded-field border-[0.5px] border-ink/20 bg-lift/70 px-5 text-[0.9375rem] font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Cancel
         </button>
@@ -213,7 +213,7 @@ function NewWebhookForm({
           type="button"
           onClick={save}
           disabled={!canSave}
-          className="h-12 min-w-0 flex-1 rounded-field bg-ink text-[15.5px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:opacity-40"
+          className="h-12 min-w-0 flex-1 rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:opacity-40"
         >
           Save destination
         </button>

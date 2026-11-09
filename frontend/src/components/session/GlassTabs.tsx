@@ -53,7 +53,7 @@ export function GlassTabs<K extends string>({
             value={item.key}
             className={cn(
               // The ::after widens the hit area to 44 px without changing the look.
-              'press relative h-[34px] rounded-full text-[13px] font-semibold text-ink-muted transition-colors after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-[""]',
+              'press relative h-[34px] rounded-full text-[0.8125rem] font-semibold text-ink-muted transition-colors after:absolute after:inset-x-0 after:-inset-y-[5px] after:content-[""]',
               'data-[state=active]:bg-seg-on data-[state=active]:text-ink data-[state=active]:shadow-none',
               phone ? 'min-w-0 flex-1 px-0' : 'px-[18px]',
             )}

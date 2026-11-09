@@ -13,9 +13,9 @@ import { microsoftCalendarService } from '@/services/microsoftCalendarService';
 const DISMISS_KEY = 'skjald.home.calendarOffDismissed';
 const CARD = 'glass animate-fade !rounded-[18px] px-[18px] py-4';
 const PRIMARY =
-  'press h-11 rounded-full bg-sunset px-5 text-[14px] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'press h-11 rounded-full bg-sunset px-5 text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const SECONDARY =
-  'press h-11 rounded-full border-[0.5px] border-rule px-5 text-[14px] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'press h-11 rounded-full border-[0.5px] border-rule px-5 text-[0.875rem] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
  * v5.1 empty states that sit at the top of Home. Calendar off: no calendar is connected, so
@@ -62,8 +62,8 @@ function CalendarOffCard() {
   return (
     <div className={`${CARD} mt-4`}>
       <div className="font-mono text-eyebrow uppercase text-dim">Today</div>
-      <h2 className="mt-1.5 text-[20px] font-bold tracking-[-0.02em] text-fg">{copy.title}</h2>
-      <p className="mt-1.5 font-serif text-[16px] leading-[1.5] text-ink-muted [text-wrap:pretty]">
+      <h2 className="mt-1.5 text-[1.25rem] font-bold tracking-[-0.02em] text-fg">{copy.title}</h2>
+      <p className="mt-1.5 font-serif text-[1rem] leading-[1.5] text-ink-muted [text-wrap:pretty]">
         {copy.body(deviceWordNow())}
       </p>
       <div className="mt-3.5 flex gap-2.5">
@@ -115,8 +115,8 @@ function MicrophoneOffCard() {
   const copy = EMPTY_STATES.microphone;
   return (
     <div role="status" className={`${CARD} mt-4`}>
-      <h2 className="text-[20px] font-bold tracking-[-0.02em] text-fg">{copy.title}</h2>
-      <p className="mt-1.5 font-serif text-[16px] leading-[1.5] text-ink-muted [text-wrap:pretty]">{copy.body}</p>
+      <h2 className="text-[1.25rem] font-bold tracking-[-0.02em] text-fg">{copy.title}</h2>
+      <p className="mt-1.5 font-serif text-[1rem] leading-[1.5] text-ink-muted [text-wrap:pretty]">{copy.body}</p>
       <div className="mt-3.5 flex flex-wrap gap-2.5">
         <button type="button" onClick={openSettings} className={PRIMARY}>
           {copy.action}

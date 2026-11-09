@@ -38,7 +38,7 @@ export function TranscriptDrainStatus({
         <button
           type="button"
           onClick={skip}
-          className="rounded-full border-[0.5px] border-ink/[0.18] bg-lift/60 px-[18px] py-2 text-[13.5px] font-semibold text-ink hover:border-ink/40"
+          className="rounded-full border-[0.5px] border-ink/[0.18] bg-lift/60 px-[18px] py-2 text-[0.8438rem] font-semibold text-ink hover:border-ink/40"
         >
           Skip transcription
         </button>

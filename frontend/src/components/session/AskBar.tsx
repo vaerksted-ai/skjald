@@ -52,7 +52,7 @@ function TypedAnswer({ text, desk }: { text: string; desk: boolean }) {
       </p>
       <p
         aria-hidden
-        className={cn('mt-2 min-h-[52px] font-serif leading-[1.5] text-fg', desk ? 'text-[19px]' : 'text-[17px]')}
+        className={cn('mt-2 min-h-[52px] font-serif leading-[1.5] text-fg', desk ? 'text-[1.1875rem]' : 'text-[1.0625rem]')}
       >
         {shown}
       </p>
@@ -61,7 +61,7 @@ function TypedAnswer({ text, desk }: { text: string; desk: boolean }) {
 }
 
 const chip =
-  'press relative rounded-full border-[0.5px] border-fg/20 px-[11px] py-1.5 font-mono text-[12px] text-fg after:absolute after:-inset-y-2 after:inset-x-0 after:content-[""] hover:border-cyan hover:text-cyan';
+  'press relative rounded-full border-[0.5px] border-fg/20 px-[11px] py-1.5 font-mono text-[0.75rem] text-fg after:absolute after:-inset-y-2 after:inset-x-0 after:content-[""] hover:border-cyan hover:text-cyan';
 
 /**
  * Ask (design handoff v5): a glass bar at the foot of every tab, and above it the
@@ -112,18 +112,18 @@ export function AskBar({
       <div className={cn('mx-auto', desk && 'max-w-[640px]')}>
         {hasCard && (
           <div className="glass-sheet pointer-events-auto mb-2.5 animate-rise rounded-[22px] px-5 py-[18px]">
-            <div className="font-mono text-[12px] uppercase tracking-[0.1em] text-cyan">{ask.question}</div>
+            <div className="font-mono text-[0.75rem] uppercase tracking-[0.1em] text-cyan">{ask.question}</div>
 
             {ask.status === 'loading' && (
-              <p role="status" className="mt-2 min-h-[52px] font-serif text-[17px] italic leading-[1.5] text-ink-muted">
+              <p role="status" className="mt-2 min-h-[52px] font-serif text-[1.0625rem] italic leading-[1.5] text-ink-muted">
                 Reading the transcript…
               </p>
             )}
 
             {ask.status === 'error' && (
               <div role="alert" className="mt-2">
-                <p className="text-[14.5px] leading-[1.5] text-lede">{ask.error}</p>
-                <button type="button" onClick={ask.retry} className={cn(chip, 'mt-3 font-sans text-[13px] font-semibold')}>
+                <p className="text-[0.9062rem] leading-[1.5] text-lede">{ask.error}</p>
+                <button type="button" onClick={ask.retry} className={cn(chip, 'mt-3 font-sans text-[0.8125rem] font-semibold')}>
                   Retry
                 </button>
               </div>
@@ -146,7 +146,7 @@ export function AskBar({
               <button
                 type="button"
                 onClick={ask.close}
-                className="relative ml-auto px-1 text-[13px] text-dim after:absolute after:-inset-2 after:content-[''] hover:text-fg"
+                className="relative ml-auto px-1 text-[0.8125rem] text-dim after:absolute after:-inset-2 after:content-[''] hover:text-fg"
               >
                 Close
               </button>
@@ -155,7 +155,7 @@ export function AskBar({
         )}
 
         {disclosure && (
-          <p className="pointer-events-auto mb-2 px-4 text-[12.5px] leading-[1.4] text-pink">{disclosure}</p>
+          <p className="pointer-events-auto mb-2 px-4 text-[0.7812rem] leading-[1.4] text-pink">{disclosure}</p>
         )}
 
         <div className="glass pointer-events-auto flex h-[54px] items-center gap-2.5 pl-[18px] pr-2">
@@ -168,7 +168,7 @@ export function AskBar({
             }}
             placeholder={askPlaceholder(ask.status === 'answered', meetingId === null)}
             aria-label={meetingId === null ? 'Ask all your meetings' : 'Ask this meeting'}
-            className="min-w-0 flex-1 bg-transparent text-[15.5px] text-fg outline-none placeholder:text-dim"
+            className="min-w-0 flex-1 bg-transparent text-[0.9688rem] text-fg outline-none placeholder:text-dim"
           />
           <button
             type="button"

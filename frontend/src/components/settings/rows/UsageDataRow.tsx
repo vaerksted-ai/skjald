@@ -132,7 +132,7 @@ export function UsageDataRow() {
           description={
             <>
               Share it when you report a problem.
-              <span className="mt-1.5 block break-all font-mono text-[12px] text-ink-muted">{userId}</span>
+              <span className="mt-1.5 block break-all font-mono text-[0.75rem] text-ink-muted">{userId}</span>
             </>
           }
           actionLabel="Copy"

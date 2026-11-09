@@ -72,7 +72,7 @@ export function DestinationsPage() {
       )}
       {destinations && destinations.length === 0 && (
         <div className="mb-6">
-          <div className="text-[17px] font-bold tracking-[-0.01em] text-fg">{NO_DESTINATIONS.title}</div>
+          <div className="text-[1.0625rem] font-bold tracking-[-0.01em] text-fg">{NO_DESTINATIONS.title}</div>
           <SettingsNote className="mt-1.5">{NO_DESTINATIONS.body}</SettingsNote>
         </div>
       )}
@@ -91,7 +91,7 @@ export function DestinationsPage() {
       <button
         type="button"
         onClick={() => setAdding('')}
-        className="glass press h-[50px] w-full text-[15px] font-semibold text-cyan hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="glass press h-[50px] w-full text-[0.9375rem] font-semibold text-cyan hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         Add a webhook
       </button>

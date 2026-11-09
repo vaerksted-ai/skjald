@@ -40,21 +40,21 @@ export function NotesTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Notes · {session.title}</div>
+      <div className="font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim">Notes · {session.title}</div>
       <div className="mt-4 flex flex-col">
         {notes.map((n, i) => (
           <div key={i} className="flex items-start gap-3 border-t border-rule py-3.5">
             <span className={stampClass}>{formatMoment(n.t)}</span>
             <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-              <span className="text-[12.5px] font-semibold text-dim">You</span>
-              <span className={cn('text-pretty leading-[1.5] text-fg', desk ? 'text-[17px]' : 'text-[16px]')}>
+              <span className="text-[0.7812rem] font-semibold text-dim">You</span>
+              <span className={cn('text-pretty leading-[1.5] text-fg', desk ? 'text-[1.0625rem]' : 'text-[1rem]')}>
                 {n.text}
               </span>
             </span>
           </div>
         ))}
         {notes.length === 0 && (
-          <p className="border-t border-rule pt-4 font-serif text-[18px] leading-normal text-lede">
+          <p className="border-t border-rule pt-4 font-serif text-[1.125rem] leading-normal text-lede">
             No notes on this one. Next time, tap the lines icon while recording.
           </p>
         )}
@@ -69,7 +69,7 @@ export function NotesTab({
           }}
           placeholder="Add a note"
           aria-label="Add a note"
-          className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim"
+          className="min-w-0 flex-1 bg-transparent text-[1rem] text-fg outline-none placeholder:text-dim"
         />
         <button
           type="button"

@@ -97,10 +97,10 @@ export function DeleteEverythingDialog({ open, onOpenChange }: { open: boolean; 
             autoCorrect="off"
             spellCheck={false}
             autoFocus
-            className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[16px] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           {error && (
-            <p role="alert" className="mb-3 text-[13px] text-pink">
+            <p role="alert" className="mb-3 text-[0.8125rem] text-pink">
               {error}
             </p>
           )}

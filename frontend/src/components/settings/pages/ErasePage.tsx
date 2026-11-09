@@ -48,7 +48,7 @@ interface SearchState {
 }
 
 const CHIP =
-  'press relative rounded-full border-[0.5px] px-3.5 py-[9px] text-[14px] font-semibold text-fg transition-colors before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'press relative rounded-full border-[0.5px] px-3.5 py-[9px] text-[0.875rem] font-semibold text-fg transition-colors before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
  * Settings > Privacy > Remove a person (prototype `removal`, "Someone asked to be removed").
@@ -209,10 +209,10 @@ export function ErasePage() {
           placeholder="Their name"
           aria-label="Their name"
           disabled={applying}
-          className="mt-3 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[16px] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="mt-3 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
       )}
-      <p aria-live="polite" className="mt-2.5 text-[13px] leading-[1.5] text-ink-muted">
+      <p aria-live="polite" className="mt-2.5 text-[0.8125rem] leading-[1.5] text-ink-muted">
         {resultLine}
       </p>
 
@@ -240,7 +240,7 @@ export function ErasePage() {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-row-title text-fg">{option.label}</span>
-              <span className="mt-[3px] block text-[13.5px] leading-[1.45] text-ink-muted [text-wrap:pretty]">
+              <span className="mt-[3px] block text-[0.8438rem] leading-[1.45] text-ink-muted [text-wrap:pretty]">
                 {option.description}
               </span>
             </span>
@@ -265,7 +265,7 @@ export function ErasePage() {
               title="Done"
               description={receiptSentence(done)}
               control={
-                <span className="flex min-h-11 shrink-0 items-center gap-1.5 text-[13px] font-semibold text-ink-secondary">
+                <span className="flex min-h-11 shrink-0 items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-secondary">
                   <Check aria-hidden className="h-3.5 w-3.5" strokeWidth={2.4} />
                   Receipt saved
                 </span>
@@ -277,13 +277,13 @@ export function ErasePage() {
             type="button"
             disabled={!canApply}
             onClick={() => setConfirming(true)}
-            className="press h-[54px] w-full rounded-full bg-pink text-[16px] font-semibold text-on-sunset transition-opacity hover:bg-pink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
+            className="press h-[54px] w-full rounded-full bg-pink text-[1rem] font-semibold text-on-sunset transition-opacity hover:bg-pink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
           >
             {applyLabel(mode, counts)}
           </button>
         )}
       </div>
-      <p className="mt-3 text-center text-[13px] leading-[1.5] text-dim">{ERASE_APPLY_NOTE}</p>
+      <p className="mt-3 text-center text-[0.8125rem] leading-[1.5] text-dim">{ERASE_APPLY_NOTE}</p>
 
       {receipts.length > 0 && (
         <SettingsCard
@@ -303,7 +303,7 @@ export function ErasePage() {
                     {skipped && <span className="mt-1 block">{skipped}</span>}
                   </>
                 }
-                control={<span className="shrink-0 font-mono text-[12px] text-dim">{receiptWhen(receipt.appliedAt)}</span>}
+                control={<span className="shrink-0 font-mono text-[0.75rem] text-dim">{receiptWhen(receipt.appliedAt)}</span>}
               />
             );
           })}

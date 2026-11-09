@@ -46,7 +46,7 @@ export function SettingsCard({
     <section className={cn('mb-6', className)}>
       {title && <SettingsEyebrow>{title}</SettingsEyebrow>}
       {description && (
-        <p className="pb-2.5 text-[13px] leading-[1.5] text-dim [text-wrap:pretty]">{description}</p>
+        <p className="pb-2.5 text-[0.8125rem] leading-[1.5] text-dim [text-wrap:pretty]">{description}</p>
       )}
       <div className="divide-y divide-rule border-y border-rule">
         {children}
@@ -56,7 +56,7 @@ export function SettingsCard({
 }
 
 const ROW_TITLE = 'text-row-title text-fg';
-const ROW_DESCRIPTION = 'mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]';
+const ROW_DESCRIPTION = 'mt-[3px] text-[0.8125rem] leading-[1.45] text-ink-muted [text-wrap:pretty]';
 
 export interface SettingsRowProps {
   title?: React.ReactNode;
@@ -195,7 +195,7 @@ export function ChipsRow({
             key={option.value}
             value={option.value}
             className={cn(
-              'press relative rounded-full border-[0.5px] px-3.5 py-2 text-[14px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[7px] before:content-[""]',
+              'press relative rounded-full border-[0.5px] px-3.5 py-2 text-[0.875rem] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[7px] before:content-[""]',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
               'border-glass-edge bg-glass text-ink-secondary hover:border-ink-muted',
               'data-[state=checked]:border-pink data-[state=checked]:bg-pink/10 data-[state=checked]:text-fg',
@@ -212,7 +212,7 @@ export function ChipsRow({
 
 /** A right-aligned value (13.5, ink-secondary). */
 function RowValue({ children }: { children: React.ReactNode }) {
-  return <span className="max-w-[220px] shrink-0 text-right text-[13.5px] text-ink-secondary">{children}</span>;
+  return <span className="max-w-[220px] shrink-0 text-right text-[0.8438rem] text-ink-secondary">{children}</span>;
 }
 
 /**
@@ -314,10 +314,10 @@ export function InputRow({
             autoCorrect={mono || type === 'email' ? 'off' : undefined}
             spellCheck={mono ? false : undefined}
             className={cn(
-              'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[13.5px] text-fg placeholder:text-dim',
+              'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[0.8438rem] text-fg placeholder:text-dim',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
-              '[.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[16px]',
-              mono && 'font-mono text-[13px]',
+              '[.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[1rem]',
+              mono && 'font-mono text-[0.8125rem]',
             )}
           />
           {action && (
@@ -354,7 +354,7 @@ export function RowButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'press relative shrink-0 whitespace-nowrap px-[15px] py-[8px] text-[13px] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""]',
+        'press relative shrink-0 whitespace-nowrap px-[15px] py-[8px] text-[0.8125rem] font-semibold transition-colors before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:pointer-events-none disabled:opacity-50',
         variant === 'destructive'
@@ -439,7 +439,7 @@ export function PathRow({
         ) : undefined
       }
     >
-      <div className="mt-2 break-all font-mono text-[12px] leading-[1.45] text-ink-muted">{path}</div>
+      <div className="mt-2 break-all font-mono text-[0.75rem] leading-[1.45] text-ink-muted">{path}</div>
     </SettingsRow>
   );
 }
@@ -488,7 +488,7 @@ export function BackLink({ label, onClick }: { label: string; onClick: () => voi
     <button
       type="button"
       onClick={onClick}
-      className="-mt-2 mb-3 flex min-h-11 items-center gap-1.5 text-[14px] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="-mt-2 mb-3 flex min-h-11 items-center gap-1.5 text-[0.875rem] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ChevronLeft aria-hidden className="h-3.5 w-3.5" strokeWidth={2.2} />
       <span>{label}</span>
@@ -512,7 +512,7 @@ export function SettingsPage({ title, children }: { title: string; children: Rea
 /** The serif lede at the top of a Settings page (prototype: 17 / 1.5, muted). */
 export function SettingsIntro({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <p className={cn('mb-6 font-serif text-[17px] leading-[1.5] text-ink-muted [text-wrap:pretty]', className)}>
+    <p className={cn('mb-6 font-serif text-[1.0625rem] leading-[1.5] text-ink-muted [text-wrap:pretty]', className)}>
       {children}
     </p>
   );
@@ -520,7 +520,7 @@ export function SettingsIntro({ children, className }: { children: React.ReactNo
 
 /** The small note under a group (13 / 1.5, dim). */
 export function SettingsNote({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <p className={cn('mt-3 text-[13px] leading-[1.5] text-dim [text-wrap:pretty]', className)}>{children}</p>;
+  return <p className={cn('mt-3 text-[0.8125rem] leading-[1.5] text-dim [text-wrap:pretty]', className)}>{children}</p>;
 }
 
 /**
@@ -557,7 +557,7 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            'press relative h-9 flex-1 rounded-full text-[13px] font-semibold text-ink-muted transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
+            'press relative h-9 flex-1 rounded-full text-[0.8125rem] font-semibold text-ink-muted transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             'data-[state=checked]:bg-seg-on data-[state=checked]:text-fg disabled:opacity-50',
           )}

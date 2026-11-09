@@ -23,7 +23,7 @@ function describe(error: unknown): string {
 type WordDialog = { kind: 'add' } | { kind: 'edit'; entry: DictionaryEntry } | null;
 
 const CHIP =
-  'press glass relative px-3.5 py-2 text-[14px] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'press glass relative px-3.5 py-2 text-[0.875rem] font-semibold text-fg before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[""] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /**
  * Settings > Language (prototype `lang`): the meeting language, the language the notes are
@@ -170,14 +170,14 @@ export function LanguagePage() {
             <button
               type="button"
               onClick={openAdd}
-              className="press relative rounded-full border-[0.5px] border-dashed border-glass-edge px-3.5 py-2 text-[14px] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="press relative rounded-full border-[0.5px] border-dashed border-glass-edge px-3.5 py-2 text-[0.875rem] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[6px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Add
             </button>
           </div>
         )}
         {loadFailed && terms === null && (
-          <p className="pt-2 text-[13px] text-ink-muted">The words could not be read. Leave Settings and open it again.</p>
+          <p className="pt-2 text-[0.8125rem] text-ink-muted">The words could not be read. Leave Settings and open it again.</p>
         )}
         <SettingsNote className="mt-4">
           Names and product words you fix in a transcript land here on their own.
@@ -221,7 +221,7 @@ export function LanguagePage() {
           placeholder="e.g. Bergman & Co"
           aria-label="Word"
           autoFocus
-          className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[16px] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <div className="flex items-center justify-end gap-2.5">
           {editing && <RowButton onClick={() => void remove(editing)}>Remove</RowButton>}

@@ -10,7 +10,7 @@ import { formatMoment } from './sessionFormat';
 import { transcriptRows } from './transcriptRows';
 
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
-export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[12px] text-cyan';
+export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[0.75rem] text-cyan';
 
 /** At least three lines, four in five of them doubted: a marker on each says nothing. */
 export function mostlyDoubted(lines: readonly Pick<SessionLine, 'edited' | 'lowConfidence'>[]): boolean {
@@ -89,7 +89,7 @@ function TranscriptLine({
         <span className={stampClass}>{line.t !== null ? formatMoment(line.t) : ''}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           {(line.speakerName || marker) && (
-            <span className="text-[12.5px] font-semibold text-dim">
+            <span className="text-[0.7812rem] font-semibold text-dim">
               {line.speakerId && line.speakerName ? (
                 // Its own button, outside the tap and long-press of the line: the name is where
                 // you hear the voice and say who it is.
@@ -117,7 +117,7 @@ function TranscriptLine({
                 onTap();
               }
             }}
-            className={cn('text-pretty text-left leading-[1.5] text-fg', desk ? 'text-[17px]' : 'text-[16px]')}
+            className={cn('text-pretty text-left leading-[1.5] text-fg', desk ? 'text-[1.0625rem]' : 'text-[1rem]')}
           >
             {line.text}
           </button>
@@ -126,7 +126,7 @@ function TranscriptLine({
       <button
         type="button"
         onClick={onEdit}
-        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[12px] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
+        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[0.75rem] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
       >
         {quiet ? 'Edit' : lineAction(line)}
       </button>
@@ -168,10 +168,10 @@ export function TranscriptTab({
 
   return (
     <div className="animate-fade">
-      <div className="font-mono text-[12px] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
+      <div className="font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim">Transcript · {session.title}</div>
 
       {quiet && (
-        <p role="status" className="mt-3 text-[13.5px] leading-normal text-pink">
+        <p role="status" className="mt-3 text-[0.8438rem] leading-normal text-pink">
           Most of this recording was hard to make out. Read it through, or try another transcriber in Settings.
         </p>
       )}
@@ -203,7 +203,7 @@ export function TranscriptTab({
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="flex justify-between font-mono text-[12px] tabular-nums text-dim">
+            <div className="flex justify-between font-mono text-[0.75rem] tabular-nums text-dim">
               <span>{formatMoment(audio.current) || '00:00'}</span>
               <span>{formatMoment(audio.duration) || '00:00'}</span>
             </div>
@@ -215,7 +215,7 @@ export function TranscriptTab({
         {rows.map((row) =>
           row.kind === 'gap' ? (
             <div key={row.key} className="flex items-center gap-2.5 border-t border-rule py-3.5">
-              <span className="font-mono text-[12px] uppercase tracking-[0.1em] text-dim">{row.label}</span>
+              <span className="font-mono text-[0.75rem] uppercase tracking-[0.1em] text-dim">{row.label}</span>
             </div>
           ) : (
             <TranscriptLine
@@ -240,12 +240,12 @@ export function TranscriptTab({
           ),
         )}
         {rows.length === 0 && (
-          <p className="mt-4 font-serif text-[18px] leading-normal text-lede">Nothing was transcribed in this meeting.</p>
+          <p className="mt-4 font-serif text-[1.125rem] leading-normal text-lede">Nothing was transcribed in this meeting.</p>
         )}
       </div>
 
       {rows.length > 0 && (
-        <p className="mt-4 text-[13px] leading-normal text-dim">
+        <p className="mt-4 text-[0.8125rem] leading-normal text-dim">
           {desk ? 'Click a line to hear it. Click a name to say who is speaking. Edit fixes a word.' : 'Tap a line to hear it. Tap a name to say who is speaking. Hold a line to fix a word.'}
         </p>
       )}

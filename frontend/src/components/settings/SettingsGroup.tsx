@@ -19,7 +19,7 @@ export function SettingsGroup({ title, description, children, className }: Setti
     <div className={className}>
       {title && <div className="mono-label pb-2 text-muted-foreground">{title}</div>}
       {description && (
-        <p className="mb-3 font-serif text-[15px] leading-relaxed text-muted-foreground">
+        <p className="mb-3 font-serif text-[0.9375rem] leading-relaxed text-muted-foreground">
           {description}
         </p>
       )}
@@ -59,9 +59,9 @@ export function SettingsRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">{title}</div>
+        <div className="text-[1rem] font-semibold tracking-[-0.01em] text-foreground">{title}</div>
         {description && (
-          <div className="mt-[3px] text-[13.5px] leading-snug text-muted-foreground">{description}</div>
+          <div className="mt-[3px] text-[0.8438rem] leading-snug text-muted-foreground">{description}</div>
         )}
         {children && <div className="mt-2">{children}</div>}
       </div>

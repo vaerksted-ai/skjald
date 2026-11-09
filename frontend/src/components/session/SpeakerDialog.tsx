@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import type { SessionVoice } from '@/services/sessionService';
 import { type Person, filterPeople } from './speakerNames';
 
-const EYEBROW = 'font-mono text-[12px] uppercase tracking-[0.12em] text-dim';
+const EYEBROW = 'font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim';
 
 /**
  * "Who is this?": one list of people (you, the others in this meeting, the invite, everyone saved), a
@@ -90,20 +90,20 @@ export function PickSpeakerDialog({
           className="glass-sheet fixed inset-0 z-[60] m-auto flex h-fit w-[380px] max-w-[calc(100%-32px)] animate-rise flex-col overflow-hidden rounded-[22px] p-6 text-fg outline-none"
         >
           <div className="flex items-baseline justify-between gap-3">
-            <DialogPrimitive.Title className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em]">
+            <DialogPrimitive.Title className="text-[1.3125rem] font-bold leading-[1.2] tracking-[-0.025em]">
               {askingMe ? 'What is your name?' : 'Who is this?'}
             </DialogPrimitive.Title>
             {onHear && !askingMe && (
               <button
                 type="button"
                 onClick={onHear}
-                className="-my-3 min-h-11 shrink-0 rounded-md px-1 text-[13.5px] font-semibold text-cyan transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="-my-3 min-h-11 shrink-0 rounded-md px-1 text-[0.8438rem] font-semibold text-cyan transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Hear it
               </button>
             )}
           </div>
-          <p className="mt-2 text-[14px] leading-[1.5] text-ink-muted">
+          <p className="mt-2 text-[0.875rem] leading-[1.5] text-ink-muted">
             {askingMe
               ? 'Your voice is saved under it, so the next meeting knows you.'
               : voice && !canName
@@ -124,7 +124,7 @@ export function PickSpeakerDialog({
             }}
             placeholder={askingMe ? 'Your name' : 'Search or type a name'}
             aria-label={askingMe ? 'Your name' : 'Search or type a name'}
-            className="mt-4 h-11 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[16px] text-fg outline-none placeholder:text-dim focus:border-cyan"
+            className="mt-4 h-11 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[1rem] text-fg outline-none placeholder:text-dim focus:border-cyan"
           />
 
           {askingMe ? (
@@ -132,7 +132,7 @@ export function PickSpeakerDialog({
               <button
                 type="button"
                 onClick={() => setAskingMe(false)}
-                className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] text-[14px] font-semibold text-fg"
+                className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] text-[0.875rem] font-semibold text-fg"
               >
                 Back
               </button>
@@ -140,7 +140,7 @@ export function PickSpeakerDialog({
                 type="button"
                 disabled={!typed || busy}
                 onClick={() => void run(() => onNew(typed, scopeEvery, true))}
-                className="press min-h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset disabled:opacity-40"
+                className="press min-h-11 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-40"
               >
                 This is me
               </button>
@@ -157,8 +157,8 @@ export function PickSpeakerDialog({
                     onClick={() => pick(p)}
                     className="press flex min-h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left hover:bg-hover disabled:opacity-50"
                   >
-                    <span className="flex-1 truncate text-[15px] font-semibold text-fg">{p.name}</span>
-                    <span className={cn('shrink-0 text-[12.5px]', p.kind === 'me' ? 'text-cyan' : 'text-dim')}>{p.detail}</span>
+                    <span className="flex-1 truncate text-[0.9375rem] font-semibold text-fg">{p.name}</span>
+                    <span className={cn('shrink-0 text-[0.7812rem]', p.kind === 'me' ? 'text-cyan' : 'text-dim')}>{p.detail}</span>
                   </button>
                 ))}
                 {typed && !exact && (
@@ -169,8 +169,8 @@ export function PickSpeakerDialog({
                     onClick={() => void run(() => onNew(typed, scopeEvery, false))}
                     className="press flex min-h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left hover:bg-hover disabled:opacity-50"
                   >
-                    <span className="flex-1 truncate text-[15px] font-semibold text-cyan">Add “{typed}”</span>
-                    <span className="shrink-0 text-[12.5px] text-dim">New person</span>
+                    <span className="flex-1 truncate text-[0.9375rem] font-semibold text-cyan">Add “{typed}”</span>
+                    <span className="shrink-0 text-[0.7812rem] text-dim">New person</span>
                   </button>
                 )}
                 {typed && !exact && (
@@ -181,18 +181,18 @@ export function PickSpeakerDialog({
                     onClick={() => void run(() => onNew(typed, scopeEvery, true))}
                     className="press flex min-h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left hover:bg-hover disabled:opacity-50"
                   >
-                    <span className="flex-1 truncate text-[15px] font-semibold text-cyan">“{typed}” is me</span>
-                    <span className="shrink-0 text-[12.5px] text-dim">Saves your name</span>
+                    <span className="flex-1 truncate text-[0.9375rem] font-semibold text-cyan">“{typed}” is me</span>
+                    <span className="shrink-0 text-[0.7812rem] text-dim">Saves your name</span>
                   </button>
                 )}
-                {shown.length === 0 && !typed && <p className="py-3 text-[13.5px] text-dim">No one saved yet. Type a name.</p>}
+                {shown.length === 0 && !typed && <p className="py-3 text-[0.8438rem] text-dim">No one saved yet. Type a name.</p>}
               </div>
 
               {hasLine && canName && (
                 <label htmlFor={everyId} className="mt-2 flex min-h-11 cursor-pointer items-center gap-3 border-t border-rule pt-2.5">
                   <span className="flex-1">
-                    <span className="block text-[14px] font-semibold text-fg">Every line from this voice</span>
-                    <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-dim">
+                    <span className="block text-[0.875rem] font-semibold text-fg">Every line from this voice</span>
+                    <span className="mt-0.5 block text-[0.7812rem] leading-[1.45] text-dim">
                       {everyLine ? 'Names the whole voice.' : 'Only this line changes.'}
                     </span>
                   </span>
@@ -206,7 +206,7 @@ export function PickSpeakerDialog({
                     type="button"
                     disabled={busy}
                     onClick={() => void run(onClear)}
-                    className="min-h-11 px-1 text-[14px] font-semibold text-dim hover:text-fg"
+                    className="min-h-11 px-1 text-[0.875rem] font-semibold text-dim hover:text-fg"
                   >
                     Clear the name
                   </button>
@@ -215,7 +215,7 @@ export function PickSpeakerDialog({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] text-[14px] font-semibold text-fg"
+                  className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] text-[0.875rem] font-semibold text-fg"
                 >
                   Cancel
                 </button>

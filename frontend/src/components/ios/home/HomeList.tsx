@@ -33,7 +33,7 @@ export function HomeList({
   const { isRecording, isPaused, activeDuration } = useRecordingState();
   const router = useRouter();
   const rowPad = compact ? 'py-3' : 'py-[14px]';
-  const title = compact ? 'text-[15px]' : 'text-[16px]';
+  const title = compact ? 'text-[0.9375rem]' : 'text-[1rem]';
 
   return (
     <div className="shrink-0">
@@ -55,9 +55,9 @@ export function HomeList({
           />
           <span className={`min-w-0 flex-1 font-semibold leading-[1.3] text-fg ${title}`}>
             {isPaused ? 'Paused' : 'Recording'}
-            <span className="font-mono text-[12px] font-normal uppercase tracking-[0.08em] text-pink"> · live</span>
+            <span className="font-mono text-[0.75rem] font-normal uppercase tracking-[0.08em] text-pink"> · live</span>
           </span>
-          <span className="shrink-0 font-mono text-[12px] tabular-nums text-dim">
+          <span className="shrink-0 font-mono text-[0.75rem] tabular-nums text-dim">
             {formatDuration(Math.floor(activeDuration ?? 0))}
           </span>
         </button>
@@ -69,8 +69,8 @@ export function HomeList({
             const pad = index === 0 ? (compact ? 'pt-[34px]' : 'pt-11') : compact ? 'pt-7' : 'pt-[34px]';
             const inner = (
               <>
-                <span className="text-[12px] uppercase tracking-[0.14em] text-dim">{item.label}</span>
-                {item.count !== null && <span className="text-[12px] text-dimmer">{item.count}</span>}
+                <span className="text-[0.75rem] uppercase tracking-[0.14em] text-dim">{item.label}</span>
+                {item.count !== null && <span className="text-[0.75rem] text-dimmer">{item.count}</span>}
                 {item.foldable && (
                   <ChevronDown
                     aria-hidden
@@ -122,7 +122,7 @@ export function HomeList({
                       handleRecordingToggle();
                     }}
                     // 32 px as drawn; the pseudo-element lifts the hit area to 44.
-                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[13px] font-semibold text-pink transition-[background-color,transform] duration-100 active:scale-[0.96] before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
+                    className={`relative flex shrink-0 items-center gap-[7px] rounded-full border-[0.5px] border-pink/55 bg-pink/10 px-3 text-[0.8125rem] font-semibold text-pink transition-[background-color,transform] duration-100 active:scale-[0.96] before:absolute before:-inset-y-2 before:inset-x-0 hover:bg-pink/20 ${
                       compact ? 'h-[30px]' : 'h-8'
                     }`}
                   >
@@ -130,7 +130,7 @@ export function HomeList({
                     Record
                   </button>
                 )}
-                <span className={`shrink-0 font-mono text-[12px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}>
+                <span className={`shrink-0 font-mono text-[0.75rem] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}>
                   {item.time}
                 </span>
               </div>
@@ -152,7 +152,7 @@ export function HomeList({
                 </span>
                 {(isWatchSource(item.session.source) || item.fromWatch) && (
                   // v5.1: the session came from the Watch. 12 px minimum (accessibility).
-                  <span className="inline-block shrink-0 rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[12px] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
+                  <span className="inline-block shrink-0 rounded-full border-[0.5px] border-cyan/35 px-[7px] py-[2px] align-[1px] font-mono text-[0.75rem] font-normal uppercase leading-none tracking-[0.08em] text-cyan">
                     Watch
                   </span>
                 )}
@@ -161,7 +161,7 @@ export function HomeList({
                   <span aria-hidden className="h-[7px] w-[7px] shrink-0 self-center rounded-full bg-pink" />
                 )}
                 <span
-                  className={`shrink-0 font-mono text-[12px] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
+                  className={`shrink-0 font-mono text-[0.75rem] text-dim ${compact ? 'uppercase tracking-[0.12em]' : ''}`}
                 >
                   {item.when}
                 </span>

@@ -505,8 +505,14 @@ extending it:
   `eventIdentifier`; the session's start time tells them apart. Mac: banner with Record / Not now, template menu-bar icon
   (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
   items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
-  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
-  done (the UI is px-based).
+  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type: every font
+  size is **rem** (`text-[0.875rem]`, the named sizes in `tailwind.config.js`, the CSS in `globals.css`; never
+  write `text-[Npx]`, `tests/config/dynamic-type.test.ts` fails). On iPhone/iPad `DYNAMIC_TYPE_BOOT_SCRIPT`
+  (`lib/dynamicType.ts`, run pre-paint and on focus/visibility/pageshow) measures `font: -apple-system-body`
+  (17 px at the default), sets `--dt-scale` (clamped 0.9 to 2) and `html.dynamic-type` makes the root
+  `16px * scale`; desktop and Mac never get the class, so they stay at 16 px. Layout lengths (heights,
+  paddings, icons) stay px, so fixed bars keep their size while text grows. **Unverified on a device**;
+  past 2x text stops growing, and px-sized containers may clip or wrap large text.
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) in the app itself; the service is `cloud/`. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
