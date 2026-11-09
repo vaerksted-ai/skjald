@@ -113,4 +113,27 @@ CREATE TABLE stripe_events (
     sql: `
 INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('enterprise', 'Enterprise', 5000000, 4);`,
   },
+  {
+    version: 204,
+    name: "organizations",
+    // A flat enterprise contract: one organization owns some email domains and one monthly word POOL that every member draws
+    // from (no seats). Billed outside the app, by invoice. `contract_start`/`contract_end` bound it; outside them, or when
+    // `status` is not 'active', members fall back to their own plan or the trial. Members are found by email domain, so there
+    // is no membership table and no invite flow (no SSO either: see docs/ENTERPRISE.md).
+    sql: `
+CREATE TABLE organizations (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name           text NOT NULL,
+  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended')),
+  pool_words     bigint NOT NULL CHECK (pool_words >= 0),
+  contract_start timestamptz NOT NULL DEFAULT now(),
+  contract_end   timestamptz,
+  note           text,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE organization_domains (
+  domain text PRIMARY KEY CHECK (domain = lower(domain) AND domain <> ''),
+  org_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE
+);`,
+  },
 ];

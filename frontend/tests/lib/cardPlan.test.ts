@@ -14,6 +14,7 @@ const status = (over: Partial<CloudStatus> = {}): CloudStatus => ({
   subscription: { status: 'active', expiresAt: '2026-11-05T12:00:00.000Z', willRenew: true },
   usage: { words: 1200, limitWords: 100000, periodStart: '2026-10-05T12:00:00.000Z', periodEnd: '2026-11-05T12:00:00.000Z' },
   trialWordsLeft: null,
+  organization: null,
   appAccountToken: null,
   stale: false,
   error: null,

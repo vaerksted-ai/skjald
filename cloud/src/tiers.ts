@@ -90,6 +90,8 @@ export interface Standing {
   periodEnd: Date | null;
   /** Null on a plan. */
   trialWordsLeft: number | null;
+  /** Set when an organization's contract pays for this account: the pool is shared, `usedWords` counts every member. */
+  organization?: { id: string; name: string; contractEnd: Date | null };
 }
 
 /** The tier tag for accounts billed outside the stores (see ENTERPRISE_EMAIL_DOMAINS). */
@@ -103,21 +105,48 @@ export function isEnterpriseEmail(cfg: Pick<Config, "ENTERPRISE_EMAIL_DOMAINS">,
   return cfg.ENTERPRISE_EMAIL_DOMAINS.split(",").some((d) => d.trim().toLowerCase() === domain && domain !== "");
 }
 
+/** The organization whose live contract covers this email's domain, if any. */
+export async function organizationFor(pool: Pool, email: string | null | undefined, now: Date): Promise<{ id: string; name: string; poolWords: number; contractEnd: Date | null } | null> {
+  const at = email ? email.lastIndexOf("@") : -1;
+  if (at < 0) return null;
+  const { rows } = await pool.query(
+    `SELECT o.id, o.name, o.pool_words, o.contract_end FROM organization_domains d JOIN organizations o ON o.id = d.org_id
+     WHERE d.domain = $1 AND o.status = 'active' AND o.contract_start <= $2 AND (o.contract_end IS NULL OR o.contract_end > $2)`,
+    [email!.slice(at + 1).trim().toLowerCase(), now],
+  );
+  const r = rows[0];
+  return r ? { id: r.id, name: r.name, poolWords: Number(r.pool_words), contractEnd: r.contract_end } : null;
+}
+
+const RESERVED_SQL = "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = ANY($1::uuid[]) AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)";
+
 /** Words that count against an account right now: this is the one place the rule lives. */
 export async function standing(pool: Pool, cfg: Config, accountId: string, now = new Date(), excludeJobId?: string): Promise<Standing> {
   const tiers = await loadTiers(pool);
   const enterprise = tiers.get(ENTERPRISE_TIER_ID);
   if (enterprise) {
     const who = await pool.query("SELECT email FROM accounts WHERE id = $1", [accountId]);
-    if (isEnterpriseEmail(cfg, who.rows[0]?.email)) {
-      // No subscription: a calendar month in UTC, counting every word (trial or not) the account used in it.
-      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const email: string | null = who.rows[0]?.email ?? null;
+    // A calendar month in UTC; every word counts (trial or not). A database contract wins over the env list.
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const org = await organizationFor(pool, email, now);
+    if (org) {
+      // One pool for the whole organization: sum over every account on its domains.
+      const domains = (await pool.query("SELECT domain FROM organization_domains WHERE org_id = $1", [org.id])).rows.map((r) => r.domain as string);
+      const members = (await pool.query("SELECT id FROM accounts WHERE lower(split_part(email,'@',2)) = ANY($1::text[])", [domains])).rows.map((r) => r.id as string);
+      const ids = members.includes(accountId) ? members : [...members, accountId];
+      const used = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = ANY($1::uuid[]) AND counted_at >= $2 AND counted_at < $3", [ids, start, end]);
+      const reserved = await pool.query(RESERVED_SQL, [ids, excludeJobId ?? null]);
+      return {
+        mode: "plan", tier: { ...enterprise, wordsPerPeriod: org.poolWords }, subscription: null, limitWords: org.poolWords, usedWords: Number(used.rows[0].n),
+        reservedWords: Number(reserved.rows[0].n), periodStart: start, periodEnd: end, trialWordsLeft: null,
+        organization: { id: org.id, name: org.name, contractEnd: org.contractEnd },
+      };
+    }
+    if (isEnterpriseEmail(cfg, email)) {
       const used = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND counted_at >= $2 AND counted_at < $3", [accountId, start, end]);
-      const reserved = await pool.query(
-        "SELECT COALESCE(sum(reserved_words),0)::bigint AS n FROM jobs WHERE account_id = $1 AND status IN ('queued','transcribing','writing') AND ($2::uuid IS NULL OR id <> $2)",
-        [accountId, excludeJobId ?? null],
-      );
+      const reserved = await pool.query(RESERVED_SQL, [[accountId], excludeJobId ?? null]);
       return { mode: "plan", tier: enterprise, subscription: null, limitWords: enterprise.wordsPerPeriod, usedWords: Number(used.rows[0].n), reservedWords: Number(reserved.rows[0].n), periodStart: start, periodEnd: end, trialWordsLeft: null };
     }
   }
