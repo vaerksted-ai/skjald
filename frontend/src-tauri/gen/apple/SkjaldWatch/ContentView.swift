@@ -163,8 +163,6 @@ struct RecordingView: View {
         .buttonStyle(.plain).foregroundStyle(Palette.pink)
         .background(Capsule().stroke(Palette.pink, lineWidth: 1))
         .accessibilityLabel("Recording is paused. Continue recording")
-      } else {
-        Text("Saved on watch").font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim)
       }
       Spacer(minLength: 2)
       Button { Task { _ = try? await recorder.stop(); Transfer.shared.sendPending() } } label: {
@@ -252,22 +250,18 @@ struct SendingView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text(Routing.sendingTitle(processOnCloud: transfer.context.processOnCloud)).font(.system(size: 20, weight: .bold)).tracking(-0.4)
-      Text(item.meta).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim).padding(.top, 6)
+      Spacer(minLength: 0)
       Capsule().fill(Palette.track).frame(height: 6)
         .overlay(alignment: .leading) {
           GeometryReader { proxy in
             Capsule().fill(Palette.sunsetAcross).frame(width: proxy.size.width * fraction)
           }
         }
-        .clipShape(Capsule()).padding(.top, 14)
-      HStack {
-        Text("\(megabytes(Int64(Double(item.bytes) * fraction))) of \(megabytes(item.bytes))")
-        Spacer()
-        Text("\(Int(fraction * 100))%")
-      }
-      .font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim).padding(.top, 8)
+        .clipShape(Capsule())
+        .accessibilityElement()
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(Int(fraction * 100)) percent")
       Spacer(minLength: 0)
-      Text("You can lower your wrist. It keeps going.").font(.system(size: 12)).foregroundStyle(Palette.dim)
     }
     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
   }
@@ -299,8 +293,6 @@ struct ReadyView: View {
       Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink)
         .frame(width: 30, height: 30).background(Palette.cyan).clipShape(Circle())
       Text("Ready on iPhone").font(.system(size: 20, weight: .bold)).tracking(-0.4).padding(.top, 10)
-      Text(item.meta).font(.system(size: 12, design: .monospaced)).foregroundStyle(Palette.dim).padding(.top, 6)
-      Text("Write-up finished. Open it on your phone.").font(.system(size: 12)).foregroundStyle(Palette.dim).padding(.top, 8)
       Spacer(minLength: 4)
       Button { transfer.openOnPhone(info) } label: {
         Text("Open on iPhone").font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 44)
