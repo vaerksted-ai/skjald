@@ -253,9 +253,12 @@ describe("Apple's subscription disclosure", () => {
     expect(text).toContain('Settings > Apple ID > Subscriptions');
   });
 
-  test('the paywall links the Terms of Use and the Privacy Policy on skjald.vaerksted.ai', () => {
+  test('the paywall links Apple\'s standard Terms of Use and the Privacy Policy on skjald.app', () => {
     expect(PAYWALL_LEGAL_LINKS.map((l) => l.label)).toEqual(['Terms of Use', 'Privacy Policy']);
-    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url.startsWith('https://skjald.vaerksted.ai/')).toBe(true);
+    const [terms, privacy] = PAYWALL_LEGAL_LINKS;
+    expect(terms.url).toBe('https://www.apple.com/legal/internet-services/itunes/dev/stdeula/');
+    expect(privacy.url).toBe('https://skjald.app/privacy');
+    for (const { url } of PAYWALL_LEGAL_LINKS) expect(url.startsWith('https://')).toBe(true);
   });
 });
 

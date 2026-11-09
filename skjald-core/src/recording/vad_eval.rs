@@ -195,6 +195,7 @@ fn run(mut segmenter: Segmenter, t: &Timeline) -> (Score, Backend) {
 
 #[test]
 fn silero_against_the_energy_gate_on_known_speech() {
+    let _backend = crate::recording::segmenter::test_backend::force_default();
     let dir = tempfile::tempdir().unwrap();
     let mut clips = Vec::new();
     for (i, (voice, text)) in SENTENCES.iter().enumerate() {
@@ -245,6 +246,7 @@ fn silero_against_the_energy_gate_on_known_speech() {
 
 #[test]
 fn a_long_unbroken_stretch_is_cut_at_the_cap_and_loses_nothing() {
+    let _backend = crate::recording::segmenter::test_backend::force_default();
     let dir = tempfile::tempdir().unwrap();
     let Some(clip) = speak(dir.path(), 0, "Samantha", SENTENCES[0].1) else { return };
     // Many sentences back to back with no pause: more than the 25 s cap.

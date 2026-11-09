@@ -258,14 +258,14 @@ export function paywallFootnote(deviceName: string): string {
 
 
 /*
- * LEGAL COPY PENDING SIGN-OFF, and the two URLs below are PLACEHOLDERS on a
- * reserved `.invalid` domain: they open nothing. The owner replaces them with
- * the real Terms of Use (or Apple's standard EULA) and Privacy Policy pages
- * before Skjald Cloud is turned on. Apple requires both to be reachable from
- * the paywall of an app that sells an auto-renewing subscription.
+ * LEGAL COPY PENDING SIGN-OFF. skjald.app has no Terms of Use page (it 404s, and
+ * skjald.vaerksted.ai/terms.html redirects to that 404), so the Terms link is
+ * Apple's standard EULA, which Apple allows for an app that sells an auto-renewing
+ * subscription. Replace it with Skjald's own terms once they are written and
+ * published. The Privacy link is the page the site footer links.
  */
-export const TERMS_OF_USE_URL = 'https://skjald.vaerksted.ai/terms.html';
-export const PRIVACY_POLICY_URL = 'https://skjald.vaerksted.ai/privacy.html';
+export const TERMS_OF_USE_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+export const PRIVACY_POLICY_URL = 'https://skjald.app/privacy';
 
 export const PAYWALL_LEGAL_LINKS: readonly { label: string; url: string }[] = [
   { label: 'Terms of Use', url: TERMS_OF_USE_URL },

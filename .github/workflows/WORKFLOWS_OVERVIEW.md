@@ -281,7 +281,7 @@ All workflows require these secrets to be configured:
 - `APPLE_CERTIFICATE` - Developer ID certificate (base64)
 - `APPLE_CERTIFICATE_PASSWORD` - Certificate password
 - `APPLE_ID` - Apple ID email
-- `APPLE_PASSWORD` - App-specific password
+- `APPLE_PASSWORD` - App-specific password (Tauri reads this one for notarization; `APPLE_ID_PASSWORD` is passed too but unused)
 - `APPLE_TEAM_ID` - Team ID
 - `KEYCHAIN_PASSWORD` - Temporary keychain password
 
@@ -300,6 +300,15 @@ All workflows require these secrets to be configured:
 - `SKJALD_RSA_PUBLIC_KEY` - License validation public key
 - `SUPABASE_URL` - Online license verification
 - `SUPABASE_ANON_KEY` - Supabase anonymous key
+- `SKJALD_GOOGLE_CLIENT_ID`, `SKJALD_GOOGLE_CLIENT_SECRET`, `SKJALD_MICROSOFT_CLIENT_ID` - calendar sign-in keys compiled into the desktop app
+- Repository variable `SKJALD_CLOUD_URL` - Skjald Cloud address compiled into the app (falls back to `https://cloud.skjald.app`)
+
+### iOS TestFlight (`ios-testflight.yml`)
+- `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` - App Store Connect API key (Admin role); the workflow does nothing until all four exist
+- `SKJALD_GOOGLE_IOS_CLIENT_ID`, `SKJALD_MICROSOFT_CLIENT_ID` - optional calendar keys
+
+### Skjald Cloud deploy (`cloud-deploy.yml`)
+- `COOLIFY_URL`, `COOLIFY_TOKEN`, `COOLIFY_RESOURCE_UUID`, `SKJALD_CLOUD_URL`
 
 ---
 
