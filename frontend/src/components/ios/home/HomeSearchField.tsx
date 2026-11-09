@@ -21,7 +21,7 @@ export function HomeSearchField({
     <>
       <div
         className={`flex min-w-0 flex-1 animate-fade items-center gap-[9px] rounded-[12px] border-[0.5px] border-cyan/50 bg-cyan/[0.06] ${
-          compact ? 'h-11 px-3' : 'h-11 px-[13px]'
+          compact ? 'min-h-11 py-2 px-3' : 'min-h-11 py-2 px-[13px]'
         }`}
       >
         <Search aria-hidden className="h-[15px] w-[15px] shrink-0 text-cyan" strokeWidth={2} />

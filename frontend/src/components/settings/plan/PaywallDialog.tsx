@@ -149,7 +149,7 @@ export function PaywallDialog({
               <button
                 type="button"
                 onClick={() => void onManage()}
-                className="press h-12 rounded-full border-[0.5px] border-rule text-[0.9375rem] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="press min-h-12 py-2 rounded-full border-[0.5px] border-rule text-[0.9375rem] font-semibold text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {appStore ? 'Manage in iOS Settings' : card ? 'Manage billing' : 'Cancel plan'}
               </button>
@@ -185,7 +185,7 @@ export function PaywallDialog({
                 type="button"
                 onClick={() => void start()}
                 disabled={appStore && price === null}
-                className="press mt-[22px] h-[54px] w-full rounded-full bg-sunset text-[1rem] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
+                className="press mt-[22px] min-h-[54px] py-2 w-full rounded-full bg-sunset text-[1rem] font-bold text-on-sunset shadow-button-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-50"
               >
                 {subscribeLabel(price)}
               </button>

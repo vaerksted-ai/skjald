@@ -66,7 +66,7 @@ export function DeskSettings({
         <button
           type="button"
           onClick={onClose}
-          className="glass press relative ml-auto h-[34px] px-4 text-[0.8438rem] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="glass press relative ml-auto min-h-[34px] py-1 px-4 text-[0.8438rem] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Done
         </button>

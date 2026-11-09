@@ -58,7 +58,7 @@ export function OptionDialog({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search"
           aria-label={`Search ${title}`}
-          className="mb-2 h-11 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[1rem] text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-2 min-h-11 py-2 w-full rounded-[13px] border-[0.5px] border-ink/[0.16] bg-lift/60 px-3.5 text-[1rem] text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       )}
       <div
@@ -102,7 +102,7 @@ export function OptionDialog({
         <button
           type="button"
           onClick={() => onOpenChange(false)}
-          className="mt-4 h-12 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="mt-4 min-h-12 py-2 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           Done
         </button>

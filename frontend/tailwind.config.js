@@ -1,3 +1,15 @@
+const defaultTheme = require('tailwindcss/defaultTheme');
+
+// Dynamic Type scales the root font-size (lib/dynamicType.ts), which would also scale every rem
+// length. Spacing and sizes (p-4, h-11, gap-2, w-72 ...) are therefore px, so only text grows and
+// layout does not balloon. At the default 16px root every value is identical to Tailwind's rem scale.
+const pxSpacing = Object.fromEntries(
+  Object.entries(defaultTheme.spacing).map(([k, v]) => [
+    k,
+    /rem$/.test(v) ? `${parseFloat(v) * 16}px` : v,
+  ]),
+);
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ['class'],
@@ -22,8 +34,12 @@ module.exports = {
     'bn-block-outer',
     'bn-default-styles',
     'ProseMirror',
+    // Added to <html> by the Dynamic Type boot script (lib/dynamicType.ts), never in source.
+    'dynamic-type',
+    'dt-large',
   ],
   theme: {
+    spacing: pxSpacing,
   	extend: {
   		fontFamily: {
   			sans: [

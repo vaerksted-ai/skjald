@@ -102,7 +102,7 @@ export function HomeList({
           case 'upcoming':
             return (
               <div key={item.key} className={`flex items-baseline gap-3 border-t border-rule ${rowPad}`}>
-                <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
+                <span className={`dt-wrap min-w-0 flex-1 truncate font-semibold leading-[1.3] text-fg ${title}`}>
                   {item.event.title}
                 </span>
                 {item.soon && !isRecording && (
@@ -147,7 +147,7 @@ export function HomeList({
                   selected ? 'text-cyan' : 'text-fg'
                 }`}
               >
-                <span className={`min-w-0 flex-1 truncate font-semibold leading-[1.3] ${title}`}>
+                <span className={`dt-wrap min-w-0 flex-1 truncate font-semibold leading-[1.3] ${title}`}>
                   {item.session.title}
                 </span>
                 {(isWatchSource(item.session.source) || item.fromWatch) && (

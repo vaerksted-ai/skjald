@@ -144,7 +144,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
           type="button"
           disabled={!draft.trim()}
           onClick={() => naming && setName(naming, draft)}
-          className="mt-4 h-12 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover disabled:opacity-40"
+          className="mt-4 min-h-12 py-2 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover disabled:opacity-40"
         >
           Save
         </button>

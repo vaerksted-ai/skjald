@@ -158,7 +158,7 @@ export function AskBar({
           <p className="pointer-events-auto mb-2 px-4 text-[0.7812rem] leading-[1.4] text-pink">{disclosure}</p>
         )}
 
-        <div className="glass pointer-events-auto flex h-[54px] items-center gap-2.5 pl-[18px] pr-2">
+        <div className="glass pointer-events-auto flex min-h-[54px] items-center gap-2.5 pl-[18px] pr-2">
           <input
             type="text"
             value={ask.draft}
@@ -168,7 +168,7 @@ export function AskBar({
             }}
             placeholder={askPlaceholder(ask.status === 'answered', meetingId === null)}
             aria-label={meetingId === null ? 'Ask all your meetings' : 'Ask this meeting'}
-            className="min-w-0 flex-1 bg-transparent text-[0.9688rem] text-fg outline-none placeholder:text-dim"
+            className="min-w-0 flex-1 bg-transparent text-[length:min(0.9688rem,22px)] text-fg outline-none placeholder:text-dim"
           />
           <button
             type="button"

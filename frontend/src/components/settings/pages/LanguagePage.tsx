@@ -221,7 +221,7 @@ export function LanguagePage() {
           placeholder="e.g. Bergman & Co"
           aria-label="Word"
           autoFocus
-          className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mb-4 min-h-11 py-2 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <div className="flex items-center justify-end gap-2.5">
           {editing && <RowButton onClick={() => void remove(editing)}>Remove</RowButton>}

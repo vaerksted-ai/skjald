@@ -209,7 +209,7 @@ export function ErasePage() {
           placeholder="Their name"
           aria-label="Their name"
           disabled={applying}
-          className="mt-3 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="mt-3 min-h-11 py-2 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[1rem] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
         />
       )}
       <p aria-live="polite" className="mt-2.5 text-[0.8125rem] leading-[1.5] text-ink-muted">
@@ -277,7 +277,7 @@ export function ErasePage() {
             type="button"
             disabled={!canApply}
             onClick={() => setConfirming(true)}
-            className="press h-[54px] w-full rounded-full bg-pink text-[1rem] font-semibold text-on-sunset transition-opacity hover:bg-pink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
+            className="press min-h-[54px] py-2 w-full rounded-full bg-pink text-[1rem] font-semibold text-on-sunset transition-opacity hover:bg-pink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-40"
           >
             {applyLabel(mode, counts)}
           </button>

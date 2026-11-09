@@ -94,7 +94,7 @@ export function IosTagPicker({
         <button
           type="button"
           onClick={add}
-          className="h-[46px] rounded-[13px] bg-ink px-4 text-[0.9062rem] font-semibold text-paper active:opacity-90"
+          className="min-h-[46px] py-2 rounded-[13px] bg-ink px-4 text-[0.9062rem] font-semibold text-paper active:opacity-90"
         >
           Add
         </button>

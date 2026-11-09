@@ -212,7 +212,7 @@ export function ChipsRow({
 
 /** A right-aligned value (13.5, ink-secondary). */
 function RowValue({ children }: { children: React.ReactNode }) {
-  return <span className="max-w-[220px] shrink-0 text-right text-[0.8438rem] text-ink-secondary">{children}</span>;
+  return <span className="ml-auto max-w-[220px] shrink-0 text-right text-[0.8438rem] text-ink-secondary">{children}</span>;
 }
 
 /**
@@ -247,11 +247,11 @@ export function ValueRow({
       type="button"
       onClick={onPress}
       className={cn(
-        'flex min-h-11 w-full items-start gap-4 py-[15px] text-left transition-colors hover:text-cyan',
+        'flex min-h-11 w-full flex-wrap items-start gap-x-4 gap-y-1 py-[15px] text-left transition-colors hover:text-cyan',
         className,
       )}
     >
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-[1_1_6rem]">
         <span className={cn('block', ROW_TITLE)}>{title}</span>
         {description && <span className={cn('block', ROW_DESCRIPTION)}>{description}</span>}
       </span>
@@ -314,7 +314,7 @@ export function InputRow({
             autoCorrect={mono || type === 'email' ? 'off' : undefined}
             spellCheck={mono ? false : undefined}
             className={cn(
-              'h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[0.8438rem] text-fg placeholder:text-dim',
+              'min-h-[34px] py-1 min-w-0 flex-1 rounded-[10px] border-[0.5px] border-glass-edge bg-glass px-[11px] text-[0.8438rem] text-fg placeholder:text-dim',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
               '[.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[1rem]',
               mono && 'font-mono text-[0.8125rem]',
@@ -557,7 +557,7 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            'press relative h-9 flex-1 rounded-full text-[0.8125rem] font-semibold text-ink-muted transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
+            'press relative min-h-9 py-1 flex-1 rounded-full text-[0.8125rem] font-semibold text-ink-muted transition-colors before:absolute before:inset-x-0 before:-inset-y-1 before:content-[""]',
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             'data-[state=checked]:bg-seg-on data-[state=checked]:text-fg disabled:opacity-50',
           )}

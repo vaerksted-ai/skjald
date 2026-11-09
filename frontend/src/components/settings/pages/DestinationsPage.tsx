@@ -91,7 +91,7 @@ export function DestinationsPage() {
       <button
         type="button"
         onClick={() => setAdding('')}
-        className="glass press h-[50px] w-full text-[0.9375rem] font-semibold text-cyan hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="glass press min-h-[50px] py-2 w-full text-[0.9375rem] font-semibold text-cyan hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         Add a webhook
       </button>

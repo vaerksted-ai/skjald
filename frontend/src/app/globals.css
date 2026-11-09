@@ -478,6 +478,19 @@
   html.dynamic-type {
     font-size: calc(16px * var(--dt-scale, 1));
   }
+  /* At large sizes (the boot script adds dt-large from 1.3x) a one-line truncated title may use up
+     to three lines, so it is not cut to a few letters. At the default size nothing changes. */
+  html.dt-large .dt-wrap {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow: hidden;
+  }
+  /* A long word at a large size breaks instead of running out of its box. */
+  html.dynamic-type body {
+    overflow-wrap: break-word;
+  }
 
   a,
   button,

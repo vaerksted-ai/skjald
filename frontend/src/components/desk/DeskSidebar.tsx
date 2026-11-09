@@ -291,7 +291,7 @@ export function DeskSidebar({
                   type="button"
                   onClick={handleRecordingToggle}
                   disabled={isStartingRecording || busy}
-                  className="flex h-[54px] flex-1 animate-glow items-center justify-center gap-2.5 rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.97] disabled:opacity-60"
+                  className="flex min-h-[54px] flex-1 animate-glow items-center justify-center gap-2.5 rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.97] disabled:opacity-60"
                 >
                   <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-on-sunset" />
                   <span>Record</span>

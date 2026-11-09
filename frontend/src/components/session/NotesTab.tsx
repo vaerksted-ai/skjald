@@ -59,7 +59,7 @@ export function NotesTab({
           </p>
         )}
       </div>
-      <div className="mt-4 flex h-11 items-center gap-2 border-t border-rule pt-3">
+      <div className="mt-4 flex min-h-11 items-center gap-2 border-t border-rule pt-3">
         <input
           type="text"
           value={draft}

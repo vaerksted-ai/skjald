@@ -205,7 +205,7 @@ function NewWebhookForm({
         <button
           type="button"
           onClick={onCancel}
-          className="h-12 shrink-0 rounded-field border-[0.5px] border-ink/20 bg-lift/70 px-5 text-[0.9375rem] font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-12 py-2 shrink-0 rounded-field border-[0.5px] border-ink/20 bg-lift/70 px-5 text-[0.9375rem] font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Cancel
         </button>
@@ -213,7 +213,7 @@ function NewWebhookForm({
           type="button"
           onClick={save}
           disabled={!canSave}
-          className="h-12 min-w-0 flex-1 rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:opacity-40"
+          className="min-h-12 py-2 min-w-0 flex-1 rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-paper disabled:opacity-40"
         >
           Save destination
         </button>

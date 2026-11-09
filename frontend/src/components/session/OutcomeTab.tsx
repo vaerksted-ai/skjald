@@ -287,7 +287,7 @@ function WhoSpoke({
               <span
                 aria-hidden
                 className={cn(
-                  'flex h-[18px] w-[18px] items-center justify-center rounded-full text-[0.625rem] font-semibold text-on-sunset',
+                  'flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-full text-[0.625rem] font-semibold text-on-sunset',
                   voiceTone(i),
                 )}
               >

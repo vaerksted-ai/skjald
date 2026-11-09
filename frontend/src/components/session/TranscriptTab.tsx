@@ -10,7 +10,7 @@ import { formatMoment } from './sessionFormat';
 import { transcriptRows } from './transcriptRows';
 
 /** The timestamp column shared by the Transcript and Notes tabs: cyan mono, 44 px wide. */
-export const stampClass = 'w-11 shrink-0 pt-[3px] font-mono text-[0.75rem] text-cyan';
+export const stampClass = 'min-w-11 shrink-0 whitespace-nowrap pt-[3px] font-mono text-[0.75rem] text-cyan';
 
 /** At least three lines, four in five of them doubted: a marker on each says nothing. */
 export function mostlyDoubted(lines: readonly Pick<SessionLine, 'edited' | 'lowConfidence'>[]): boolean {
@@ -84,10 +84,10 @@ function TranscriptLine({
         onPointerLeave={cancel}
         onPointerCancel={cancel}
         onContextMenu={(e) => e.preventDefault()}
-        className="flex min-w-0 flex-1 select-none gap-3 text-left [-webkit-touch-callout:none]"
+        className="flex min-w-0 flex-1 select-none flex-wrap gap-x-3 gap-y-1 text-left [-webkit-touch-callout:none]"
       >
         <span className={stampClass}>{line.t !== null ? formatMoment(line.t) : ''}</span>
-        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+        <span className="flex min-w-[min(12rem,100%)] flex-1 flex-col gap-[3px]">
           {(line.speakerName || marker) && (
             <span className="text-[0.7812rem] font-semibold text-dim">
               {line.speakerId && line.speakerName ? (
@@ -126,7 +126,7 @@ function TranscriptLine({
       <button
         type="button"
         onClick={onEdit}
-        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[0.75rem] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
+        className="relative shrink-0 rounded-md px-1.5 py-1 font-mono text-[length:min(0.75rem,15px)] uppercase tracking-[0.08em] text-dim after:absolute after:-inset-x-1 after:-inset-y-3 after:content-[''] hover:text-cyan active:text-cyan"
       >
         {quiet ? 'Edit' : lineAction(line)}
       </button>

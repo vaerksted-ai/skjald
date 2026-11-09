@@ -51,12 +51,19 @@ interface LogoProps {
   className?: string
   /** Drop the glow the large sunset disc carries. */
   flat?: boolean
+  /**
+   * Size the disc and bars in em of the parent's font-size, where 1em = `size` px, so they follow the
+   * text next to them (Dynamic Type). At a 16px root and 1em = size px nothing differs from px.
+   */
+  inEm?: boolean
 }
 
-export function Logo({ size = 32, variant = 'sunset', className, flat = false }: LogoProps) {
+export function Logo({ size = 32, variant = 'sunset', className, flat = false, inEm = false }: LogoProps) {
   const { bar, gap, side, centre } = logoGeometry(size)
+  // 1em is `size` px when inEm, so every length is its px value divided by size.
+  const len = (px: number): number | string => (inEm ? `${px / size}em` : px)
 
-  const disc: CSSProperties = { width: size, height: size, gap }
+  const disc: CSSProperties = { width: len(size), height: len(size), gap: len(gap) }
   let barColor = '#FFFFFF'
   let centreColor = barColor
 
@@ -67,7 +74,7 @@ export function Logo({ size = 32, variant = 'sunset', className, flat = false }:
     disc.background = '#1B1730'
     centreColor = '#FF4FA3'
   } else if (variant === 'outline') {
-    disc.border = `${Math.max(1, size * 0.05)}px solid #F3EEF6`
+    disc.border = `${inEm ? `${Math.max(1, size * 0.05) / size}em` : `${Math.max(1, size * 0.05)}px`} solid #F3EEF6`
     barColor = '#F3EEF6'
     centreColor = barColor
   } else {
@@ -77,8 +84,8 @@ export function Logo({ size = 32, variant = 'sunset', className, flat = false }:
   }
 
   const barStyle = (height: number, color: string): CSSProperties => ({
-    width: bar,
-    height,
+    width: len(bar),
+    height: len(height),
     borderRadius: 999,
     background: color,
   })
@@ -106,12 +113,14 @@ export function wordmarkTracking(size: number): string {
 
 export function Wordmark({ size = 32, variant = 'sunset', className }: LogoProps) {
   return (
-    <span className={`inline-flex items-center ${className ?? ''}`} style={{ gap: size * 0.375 }}>
-      <Logo size={size} variant={variant} flat />
-      <span
-        className="font-sans font-bold leading-none text-fg"
-        style={{ fontSize: size, letterSpacing: wordmarkTracking(size) }}
-      >
+    // The wordmark follows the iOS text size: its font-size is in rem (1em = size px at the default),
+    // capped at 1.5x so the Home header still fits. The disc and the gap are in em of it.
+    <span
+      className={`inline-flex items-center ${className ?? ''}`}
+      style={{ fontSize: `min(${size / 16}rem, ${size * 1.5}px)`, gap: '0.375em' }}
+    >
+      <Logo size={size} variant={variant} flat inEm />
+      <span className="font-sans font-bold leading-none text-fg" style={{ fontSize: '1em', letterSpacing: wordmarkTracking(size) }}>
         Skjald
       </span>
     </span>

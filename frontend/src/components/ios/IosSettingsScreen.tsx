@@ -30,15 +30,15 @@ function SheetHeader({ onUpgrade, onClose }: { onUpgrade: (() => void) | null; o
       .catch(() => setMeetings(null));
   }, []);
   return (
-    <div className="flex items-center gap-3.5 pb-5">
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 pb-5">
       <span
         aria-hidden
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[1.125rem] font-bold text-on-sunset"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[length:min(1.125rem,22px)] font-bold text-on-sunset"
       >
         S
       </span>
-      <div className="min-w-0">
-        <h1 className="text-[1.375rem] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
+      <div className="min-w-[4.25rem] flex-1">
+        <h1 className="text-[length:min(1.375rem,34px)] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
         <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">
           {settingsPlanLine(plan?.plan ?? 'free', meetings)}
         </div>

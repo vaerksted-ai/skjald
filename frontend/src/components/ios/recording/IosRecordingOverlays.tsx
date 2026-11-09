@@ -114,7 +114,7 @@ export function IosConsentView({
               </ul>
             )}
             <div className="flex items-center gap-2">
-              <div className="glass flex h-11 min-w-0 flex-1 items-center px-4">
+              <div className="glass flex min-h-11 min-w-0 flex-1 items-center px-4">
                 <input
                   type="text"
                   value={draft}
@@ -147,7 +147,7 @@ export function IosConsentView({
             onClick={() => {
               if (ready) onDiscard();
             }}
-            className={`glass h-14 px-[22px] text-[0.9375rem] font-semibold text-fg ${ready ? '' : 'opacity-50'}`}
+            className={`glass min-h-14 py-2 px-[22px] text-[0.9375rem] font-semibold text-fg ${ready ? '' : 'opacity-50'}`}
           >
             Not now
           </button>
@@ -157,7 +157,7 @@ export function IosConsentView({
             onClick={() => {
               if (ready && confirm.enabled) onConfirm();
             }}
-            className={`h-14 flex-1 rounded-full text-[1rem] font-semibold transition-transform active:scale-[0.98] ${
+            className={`min-h-14 py-2 flex-1 rounded-full text-[1rem] font-semibold transition-transform active:scale-[0.98] ${
               ready && confirm.enabled ? 'bg-sunset text-on-sunset shadow-pill' : 'cursor-not-allowed bg-fg/[0.08] text-dim'
             }`}
           >
@@ -266,7 +266,7 @@ export function IosRecordingNotes({
         <div ref={listEnd} />
       </div>
       <div className="mt-3.5 flex gap-2">
-        <div className="glass flex h-[50px] min-w-0 flex-1 items-center rounded-[14px] px-4">
+        <div className="glass flex min-h-[50px] min-w-0 flex-1 items-center rounded-[14px] px-4">
           <input
             type="text"
             value={draft}

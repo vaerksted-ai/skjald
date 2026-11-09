@@ -124,7 +124,7 @@ export function PickSpeakerDialog({
             }}
             placeholder={askingMe ? 'Your name' : 'Search or type a name'}
             aria-label={askingMe ? 'Your name' : 'Search or type a name'}
-            className="mt-4 h-11 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[1rem] text-fg outline-none placeholder:text-dim focus:border-cyan"
+            className="mt-4 min-h-11 py-2 w-full rounded-field border-[0.5px] border-fg/20 bg-hover px-3.5 text-[1rem] text-fg outline-none placeholder:text-dim focus:border-cyan"
           />
 
           {askingMe ? (
