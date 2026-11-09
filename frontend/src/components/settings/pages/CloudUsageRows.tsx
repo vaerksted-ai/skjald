@@ -24,6 +24,7 @@ import { DeleteAccountDialog } from './DeleteAccountDialog';
 
 /** "Personal Cloud · renews on 1 August", "Enterprise · billed by your organisation", "Free trial", "Beta key". */
 export function accountPlanLine(status: NonNullable<CloudStatusController['status']>): string {
+  if (status.organization) return `${status.organization.name} · billed by your organisation`;
   if (isEnterprise(status)) return 'Enterprise · billed by your organisation';
   const renewal = subscriptionLine(status.subscription);
   const line = cloudConnectionLine(status);

@@ -78,6 +78,8 @@ export interface CloudStatus {
   subscription: CloudSubscription | null;
   usage: CloudUsage | null;
   trialWordsLeft: number | null;
+  /** The organization whose contract pays for this account (billed by invoice); null for everyone else. */
+  organization: { name: string; contractEnd: string | null } | null;
   /** The UUID the app passes to StoreKit so Apple's transactions are tied to this account. */
   appAccountToken: string | null;
   stale: boolean;

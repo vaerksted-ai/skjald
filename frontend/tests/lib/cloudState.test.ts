@@ -42,6 +42,7 @@ const signedIn: CloudStatus = {
   subscription,
   usage,
   trialWordsLeft: null,
+  organization: null,
   appAccountToken: '11111111-2222-3333-4444-555555555555',
   stale: false,
   error: null,
