@@ -704,9 +704,13 @@ all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the k
 `send_last_requested`, and the core keeps the start/send ones for a minute
 (`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
 App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
-availability-guarded (deployment target stays 16.4). Web: `hooks/useSystemActions.ts`,
-`useWatchConsentRequests.ts`, `useWatchSync.ts` and `components/settings/pages/AppleWatchPage.tsx`
-exist but **must be mounted / registered** (see the branch report).
+availability-guarded (deployment target stays 16.4). Web wiring (all mounted, none duplicated): `useRecordingSessionBridge` (called once by `IosShell` on iPhone or `DeskShell`
+elsewhere, never both) runs `useWatchSync` and `useSystemActions` (start / send-last / ask; stop is the core's) and the
+`watch-open-session` listener; `WatchConsentCard` (mounted once in `app/layout.tsx`) uses `useWatchConsentRequests` for
+`watch-consent-requested|cancelled`. Settings > Apple Watch (`AppleWatchPage`, group `watch` in `settings/model.ts`) needs
+the `appleWatch` flag (from `useSettingsFlags`: `watch_status` says paired, so it is never faked) **and** the iPhone
+(`settingsFeature('appleWatch')`). Off iOS `watch_status` reports nothing paired and the other calls are no-ops.
+WatchConnectivity end to end is **unverified: it needs a paired watch**.
 
 **App icons.** Two separate defects here, and the second masked the first.
 
