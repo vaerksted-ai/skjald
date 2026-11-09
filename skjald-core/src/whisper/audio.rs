@@ -371,6 +371,7 @@ mod tests {
 
     #[test]
     fn speech_is_found_with_its_time_and_silence_is_not() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let mut samples = vec![0.0f32; SAMPLE_RATE as usize * 2];
         samples.extend(tone(3.0, 0.3));
         samples.extend(vec![0.0f32; SAMPLE_RATE as usize * 4]);
@@ -382,6 +383,7 @@ mod tests {
 
     #[test]
     fn a_long_stretch_is_cut_into_pieces_no_longer_than_the_limit() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let samples = tone(70.0, 0.3);
         let found = speech_segments(&samples, |_, _| true).unwrap();
         assert!(found.len() >= 3);

@@ -956,6 +956,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_recording_is_written_transcribed_and_saved() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, host, dir) = engine().await;
         start(&e);
         feed_phrase(&e);
@@ -994,6 +995,7 @@ mod tests {
 
     #[tokio::test]
     async fn transcript_updates_carry_the_tauri_payload() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, host, _dir) = engine().await;
         start(&e);
         feed_phrase(&e);
@@ -1109,6 +1111,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_meeting_language_reaches_the_transcriber_and_is_validated() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, _h, _d) = engine().await;
         start(&e);
         assert!(e.set_language(Some("sv".into())).is_err());
@@ -1165,6 +1168,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_take_that_changes_language_is_read_by_both_engines_and_the_meeting_says_so() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         use crate::engines::routing::{Engine, Router, SpeechEngine};
         let whisper = Arc::new(Reader { provider: "whisper", code: "en", samples: StdMutex::new(Vec::new()) });
         let hviske = Arc::new(Reader { provider: "hviske", code: "da", samples: StdMutex::new(Vec::new()) });
@@ -1213,6 +1217,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_take_read_by_a_plain_transcriber_records_no_engine() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, _h, _d) = engine().await;
         start(&e);
         feed_phrase(&e);
@@ -1229,6 +1234,7 @@ mod tests {
 
     #[tokio::test]
     async fn heard_languages_are_listed_in_order_first_heard() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, _h, _d) = engine().await;
         start(&e);
         feed_phrase(&e);
@@ -1246,6 +1252,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_engine_that_fails_leaves_the_reason_and_the_session_partial() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let (e, host, _d) = engine().await;
         e.set_transcriber(Some(Arc::new(Broken)));
         start(&e);
