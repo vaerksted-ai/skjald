@@ -351,7 +351,7 @@ final class OnboardingModel: ObservableObject {
         if FirstRun.downloadsModels(picked) { startDownloads() }
     }
 
-    /// "Allow microphone" / "Check again": asks the system. Both answers go on to Home (its microphone
+    /// The microphone screen's Continue / "Check again": asks the system. Both answers go on to Home (its microphone
     /// card asks again on Record); only "Check again" on the denied view, with iOS still saying no, stays.
     func allowMicrophone() async {
         guard !asking else { return }
@@ -371,7 +371,7 @@ final class OnboardingModel: ObservableObject {
         await allowMicrophone()
     }
 
-    /// "Later" and "Continue without recording".
+    /// "Continue without recording" (after a refusal).
     func later() { Task { await finish() } }
 
     // MARK: Models

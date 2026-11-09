@@ -30,7 +30,7 @@ equal(welcome.promise, "No account \u{00B7} Nothing uploaded", "the promise line
 equal(welcome.points.map(\.text), ["Record the room", "Read the outcome, ask it anything", "Send it where your work lives"], "intro points")
 check(!welcome.body.contains("Nothing is uploaded"), "the promise is the mono line, not part of the body")
 let allCopy = [welcome.title, welcome.body, welcome.getStarted, welcome.promise, welcome.microphone.title, welcome.microphone.body,
-               welcome.allowMicrophone, welcome.later]
+               welcome.continueLabel]
 check(allCopy.allSatisfy { !$0.contains("Step ") && !$0.contains("Not now") && !$0.contains("!") }, "no step counter, no Not now, no exclamation mark")
 
 // The screens: three, in order; a relaunch returns to the saved one
@@ -82,10 +82,11 @@ equal(FirstRun.staysOnDeniedView(before: .notDetermined, after: .authorized), fa
 equal(FirstRun.staysOnDeniedView(before: .denied, after: .authorized), false, "allowed after Check again goes to Home")
 equal(FirstRun.staysOnDeniedView(before: .denied, after: .denied), true, "Check again with iOS still saying no stays")
 equal(welcome.microphone.title, "One permission: the microphone.", "microphone title")
-equal(welcome.allowMicrophone, "Allow microphone", "allow")
-equal(welcome.later, "Later", "later")
+// App Review 5.1.1(iv): one neutral Continue before the system prompt; no "Allow microphone", no "Later" / "Not now"
+equal(welcome.continueLabel, "Continue", "the microphone screen's one button")
+check(!welcome.continueLabel.lowercased().contains("allow"), "no custom Allow wording before the system prompt")
 equal(FirstRun.deniedCopy(phone, asked: true).actionLabel, "Check again", "asked then denied")
-equal(FirstRun.deniedCopy(phone, asked: false).actionLabel, "Allow microphone", "never asked")
+equal(FirstRun.deniedCopy(phone, asked: false).actionLabel, "Continue", "never asked")
 equal(FirstRun.deniedCopy(phone, asked: true).path, "Settings \u{2192} Skjald \u{2192} Microphone", "settings path")
 equal(FirstRun.deniedCopy(phone, asked: true).skip, "Continue without recording", "the way on without recording")
 

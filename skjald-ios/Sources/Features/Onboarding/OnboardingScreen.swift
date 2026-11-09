@@ -308,17 +308,12 @@ private struct MicrophoneStepView: View {
             screenTitle(copy.microphone.title, size: wide ? 52 : 36)
             serifLine(copy.microphone.body, size: wide ? 21 : 19)
             OnboardingDownloadCard(model: model)
-            HStack(spacing: 10) {
-                Button { Task { await model.allowMicrophone() } } label: {
-                    Text(copy.allowMicrophone).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(OnboardingPrimaryButtonStyle())
-                .disabled(model.busy || model.opening)
-                .accessibilityAddTraits(model.busy ? .updatesFrequently : [])
-                Button(copy.later) { model.later() }
-                    .buttonStyle(OnboardingSecondaryButtonStyle())
-                    .disabled(model.opening)
+            Button { Task { await model.allowMicrophone() } } label: {
+                Text(copy.continueLabel).frame(maxWidth: .infinity)
             }
+            .buttonStyle(OnboardingPrimaryButtonStyle())
+            .disabled(model.busy || model.opening)
+            .accessibilityAddTraits(model.busy ? .updatesFrequently : [])
             .padding(.top, 6)
         }
     }
