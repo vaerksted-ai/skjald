@@ -567,8 +567,8 @@ extending it:
     (`NEXT_PUBLIC_SKJALD_CLOUD_DEV=1`); `SKJALD_CLOUD_URL` is compile-time and does not reach the Xcode build, so on
     iPhone type the address into the panel.
   - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
-    account is deleted (Apple requires it); `CloudError::JobGone` comes from a 404/410 on a job route; marketing copy still says Cloud
-    "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
+    account is deleted (Apple requires it); `CloudError::JobGone` comes from a 404/410 on a job route; the site (index, da, sv) no longer claims
+    sync between devices or a larger model (sync is designed, not built: `docs/CLOUD_PRIVACY.md`); for a Cloud meeting the announcement shows an English Cloud line and hides the region sentence (CPO ruling 2026-11-01, `HIDE_REGION_TEXT_FOR_CLOUD` in `consentWording.ts`), while Device meetings keep the region wording ("stays on my machine"); Danish, German and French Cloud lines wait for counsel and a native speaker.
 - **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
   - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
     results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).
@@ -626,9 +626,10 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   DMG has no payment route and uses the dev stand-in under the flag.
 - Entitlement is StoreKit's on-device JWS verification only; nothing is checked server-side. A
   refund or revocation is seen when StoreKit reports it, i.e. while the app runs.
-- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (a placeholder) and
-  must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
-  placeholders in `components/settings/plan.ts`.
+- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (`3002`, matching
+  `gen/apple/Skjald.storekit`; whether it matches App Store Connect is not verified). The paywall's Terms of Use link in
+  `components/settings/plan.ts` is Apple's standard EULA, because skjald.app has no Terms page (it 404s); replace it
+  once Skjald's own terms are published. The Privacy Policy link is `https://skjald.app/privacy`.
 - **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
   configuration (LOCAL MODIFICATION 9) supplies a 49 DKK monthly product, and Xcode's Debug >
   StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
@@ -746,10 +747,10 @@ squircle mask. Note the command also rewrites `icons/icon.icns` (unreferenced -
 `tauri.conf.json` uses `app_icon.icns`) and creates `icons/android/` and `icons/64x64.png`;
 none of that is wanted here and it was reverted.
 
-*Known issue:* the icons it writes are PNG colour-type 6, so they carry an alpha channel
-even though every pixel is fully opaque. Harmless for development, but **App Store Connect
-rejects app icons with an alpha channel**, so they need flattening to colour-type 2 before
-any submission.
+*Alpha:* `tauri icon` writes PNG colour-type 6 (RGBA), and **App Store Connect rejects app icons with an
+alpha channel**. The iOS AppIcon set in `gen/apple/Assets.xcassets` is now RGB (colour-type 2, from
+`generate-app-icons.mjs`), so that no longer applies to it. The desktop icons in `src-tauri/icons/` (and
+`appearances/desktop-1024.png`) are still RGBA, which is fine for the DMG and Windows/Linux builds.
 
 **Known gotchas when extending this:**
 
