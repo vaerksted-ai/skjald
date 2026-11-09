@@ -413,8 +413,12 @@ extending it:
   while `ENABLE_SKJALD_CLOUD`), Data (Privacy), Devices (Mac, desktop only: what v5 hides, i.e.
   models, audio devices, dictation, local API, raw webhooks). General holds Theme, Outcome language
   (a sub-page, `language`) and Announce before recording; Meetings is the calendar page; Process on
-  (Device / Cloud) is on the Skjald Cloud page itself, shown once signed in (signed out the page is only sign-in). **Account, the Apple Watch section and OAuth connections (Notion,
-  Slack, Maskin) are not built: there is no backend or pairing detection behind them.** iPhone and
+  (Device / Cloud) is on the Skjald Cloud page itself, shown once signed in (signed out the page is only sign-in). **Account** (Connections, `pages/AccountPage.tsx`, behind `ENABLE_SKJALD_CLOUD`, `/settings/account`)
+  reuses the cloud client's rows (`CloudSignInRows`, `CloudAccountRow`, `CloudUsageMeter`, `CloudDeleteRow`): sign-in when
+  signed out; email, plan, words used, Sign out and delete (typed phrase `delete account`, `DeleteAccountDialog`; copy in
+  `account.ts` says deletion does not cancel an App Store subscription and that Sign in with Apple is revoked best effort: the service does it when configured and the sign-in sent the authorization code, else the person removes it in iOS Settings) when
+  signed in. Not built: the Apple Watch section's pairing detection and OAuth connections (Notion,
+  Slack, Maskin), which have no backend. iPhone and
   iPad have no model pickers. `model.ts` is the model (`settingsSections`), `rows.tsx` the flat row
   primitives; iPhone renders a glass sheet -> page, iPad/Mac nav (210 px) + pane. The footer promise
   ("Audio never leaves the phone...") is shown only when the processing record says the outcome

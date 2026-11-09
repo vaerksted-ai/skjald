@@ -40,6 +40,7 @@ describe('settingsRows', () => {
       { key: 'notifications', label: 'Notifications', section: 'Recording' },
       { key: 'permissions', label: 'Permissions', section: 'Recording' },
       { key: 'destinations', label: 'Send to', section: 'Connections' },
+      { key: 'account', label: 'Account', section: 'Connections' },
       { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
       { key: 'privacy', label: 'Privacy', section: 'Data' },
       { key: 'models', label: 'Models', section: 'Devices' },
@@ -61,7 +62,7 @@ describe('settingsRows', () => {
   test('sections group rows under the mono headings in order', () => {
     expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
       ['Recording', ['general', 'calendar', 'notifications', 'permissions']],
-      ['Connections', ['destinations', 'cloud']],
+      ['Connections', ['destinations', 'account', 'cloud']],
       ['Data', ['privacy']],
       ['Devices', ['developer']],
     ]);
@@ -152,6 +153,10 @@ describe('Skjald Cloud flag', () => {
   });
 
   test('the page does not exist while it is off', () => {
+    expect(isSettingsPageAvailable('account', NO_CLOUD)).toBe(false);
+    expect(isSettingsPageAvailable('account', ON)).toBe(true);
+    expect(resolveSettingsKey('account', NO_CLOUD)).toBe(DEFAULT_SETTINGS_KEY);
+    expect(SETTINGS_ROUTE_PAGES['/settings/account']).toBe('account');
     expect(isSettingsPageAvailable('cloud', NO_CLOUD)).toBe(false);
     expect(isSettingsPageAvailable('cloud', ON)).toBe(true);
     expect(resolveSettingsKey('cloud', NO_CLOUD)).toBe(DEFAULT_SETTINGS_KEY);
