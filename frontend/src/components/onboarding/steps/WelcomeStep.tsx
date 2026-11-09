@@ -149,6 +149,20 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     }
   }, []);
 
+  // iPhone and iPad: one Continue that raises the system prompt and goes on whatever the answer (App Review 5.1.1(iv)).
+  // Google and Outlook are connected in Settings > Meetings.
+  const continueFromCalendar = useCallback(async () => {
+    setBusy(true);
+    try {
+      await appleCalendarService.connect();
+    } catch (error) {
+      console.error('[Onboarding] Apple Calendar failed:', error);
+    } finally {
+      setBusy(false);
+      setStage('notifications');
+    }
+  }, []);
+
   const connectCalendar = useCallback(async (which: 'google' | 'outlook') => {
     setBusy(true);
     try {
@@ -251,6 +265,29 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         <p className="text-[13px] leading-[1.5] text-dim">{p.footnote}</p>
         <div className="flex gap-2.5">
           <button type="button" onClick={() => void continueFromMicrophone()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
+            {copy.next}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === 'calendar' && appleSupported && (device === 'iphone' || device === 'ipad')) {
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{copy.calendar.title}</h1>
+        <p className={FIRST_RUN_BODY}>{copy.calendar.body}</p>
+        <ul className="mt-1.5">
+          {copy.calendar.devicePoints.map((point) => (
+            <li key={point.n} className={FIRST_RUN_POINT}>
+              <span className={FIRST_RUN_POINT_NUMBER}>{point.n}</span>
+              <span>{point.text}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-1.5 flex gap-2.5">
+          <button type="button" onClick={() => void continueFromCalendar()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
             {copy.next}
           </button>
         </div>

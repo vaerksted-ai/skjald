@@ -88,7 +88,16 @@ export interface WelcomeCopy {
     footnote: string;
   };
   /** Use the device's own calendars (iOS only), connect Google or Outlook Calendar, or not now. */
-  calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string; apple: string };
+  calendar: {
+    title: string;
+    body: string;
+    points: readonly WelcomePoint[];
+    /** iPhone and iPad: the one-button screen (Continue raises the system prompt; Google and Outlook are in Settings). */
+    devicePoints: readonly WelcomePoint[];
+    google: string;
+    outlook: string;
+    apple: string;
+  };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
   notifications: { title: string; body: string };
   /** Only while a watch is paired; Skjald is installed on it by the Watch app, so there is nothing to allow. */
@@ -134,6 +143,11 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
         { n: '01', text: device === 'iphone' || device === 'ipad' || device === 'mac' ? 'Works with Apple Calendar, Google and Outlook' : 'Works with Google and Outlook' },
         { n: '02', text: 'Uses title, time, place and attendees' },
         { n: '03', text: 'Disconnect any time in Settings' },
+      ],
+      devicePoints: [
+        { n: '01', text: `Uses the calendars on this ${word}` },
+        { n: '02', text: 'Uses title, time, place and attendees' },
+        { n: '03', text: 'Add Google or Outlook, or turn it off, in Settings' },
       ],
       google: 'Connect Google Calendar',
       outlook: 'Connect Outlook Calendar',

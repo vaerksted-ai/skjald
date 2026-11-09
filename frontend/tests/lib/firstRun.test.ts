@@ -261,6 +261,12 @@ describe('first run progress and copy fixes', () => {
     expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
   });
 
+  test('iPhone and iPad calendar screen has no Google/Outlook button text and no Not now (it is one Continue)', () => {
+    const { devicePoints } = welcomeCopy('ipad').calendar;
+    expect(devicePoints[0]!.text).toBe('Uses the calendars on this iPad');
+    expect(JSON.stringify(devicePoints)).not.toMatch(/not now/i);
+  });
+
   test('the calendar step offers only Google and Outlook', () => {
     const calendar = welcomeCopy('iphone').calendar;
     expect(calendar.google).toBe('Connect Google Calendar');
