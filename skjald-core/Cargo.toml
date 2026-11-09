@@ -28,6 +28,11 @@ diarization = ["dep:sherpa-onnx", "dep:tar", "dep:bzip2"]
 # Silero VAD (the model is embedded in the crate, 1.7 MB) as the live and file speech detector, with the
 # energy gate as fallback. Same ONNX Runtime as Parakeet, same crate and revision as the Tauri app.
 vad = ["dep:silero"]
+# App-level database encryption (SQLCipher, see database/encryption.rs and docs/ENCRYPTION.md). Off by default.
+# Turning it on swaps the bundled SQLite that sqlx builds for a bundled SQLCipher with vendored OpenSSL
+# (Cargo unifies libsqlite3-sys features across the whole build, so every crate in that build gets it).
+# SQLCipher with no key set behaves as plain SQLite, so plaintext databases still open.
+encryption = ["dep:libsqlite3-sys"]
 
 [dependencies]
 serde = { workspace = true }
@@ -77,6 +82,9 @@ chacha20poly1305 = "0.10.1"
 argon2 = { version = "0.5.3", features = ["zeroize"] }
 zeroize = "1.8"
 subtle = "2.6"
+
+# Only to switch libsqlite3-sys (the one sqlx links) to SQLCipher; the code never calls it directly.
+libsqlite3-sys = { version = "0.30.1", optional = true, features = ["bundled-sqlcipher-vendored-openssl"] }
 
 [dev-dependencies]
 # Multipart extractor for the Skjald Cloud client tests (cloud/client.rs): a mock service.
