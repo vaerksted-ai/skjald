@@ -27,12 +27,24 @@
 //! samples and then re-reads the index: if the writer lapped it in between, the copy is
 //! discarded and counted as lost. There is no lock; the extension must never block on the app.
 //!
+//! **The capture gate.** The extension runs whenever the person starts a broadcast, including
+//! from Control Centre before any consent is given, so it must not write audio on its own say.
+//! It writes samples only while a second file in the container, the *gate*
+//! (`broadcast-recording.gate`), is open: 12 bytes, magic `SKGT` then the unix milliseconds the
+//! app last stamped it, little-endian. The app stamps it about once a second while (and only
+//! while) its recording is past consent and the persistence hold is released, and deletes it at
+//! stop. The extension counts a gate older than [`GATE_STALE_MS`] as closed, so an app that was
+//! killed or crashed stops the writing within seconds. A separate file (not a header flag)
+//! because the extension truncates and recreates the ring at every broadcast start, which would
+//! wipe a flag the app had already set. Closed means: the extension drops the samples, keeps
+//! the heartbeat, and writes nothing else.
+//!
 //! The Swift writer is `gen/apple/SkjaldBroadcast/BroadcastRingWriter.swift`. Keep both in step;
 //! `scripts/test-broadcast-ring.sh` writes a ring with the Swift code and reads it with this.
 
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const MAGIC: u32 = 0x5242_4B53;
 pub const VERSION: u32 = 1;
@@ -43,6 +55,12 @@ pub const DEFAULT_CAPACITY: u32 = SAMPLE_RATE * 60;
 /// No heartbeat for this long and the broadcast counts as gone, whatever `state` says
 /// (the extension was killed for memory and wrote no goodbye).
 pub const STALE_AFTER_MS: u64 = 3_000;
+
+/// File name of the capture gate, next to the ring in the App Group container.
+pub const GATE_FILE_NAME: &str = "broadcast-recording.gate";
+pub const GATE_MAGIC: &[u8; 4] = b"SKGT";
+/// A gate not stamped for this long is closed (the app is gone).
+pub const GATE_STALE_MS: u64 = 5_000;
 
 const OFF_CAPACITY: u64 = 12;
 const OFF_WRITE_INDEX: u64 = 16;
@@ -276,6 +294,46 @@ impl RingReader {
     }
 }
 
+/// Where the gate lives, given the ring's path.
+pub fn gate_path_for(ring: &Path) -> PathBuf {
+    ring.with_file_name(GATE_FILE_NAME)
+}
+
+/// The app's end of the capture gate (see the module docs). The extension only ever reads it.
+#[derive(Debug, Clone)]
+pub struct CaptureGate {
+    path: PathBuf,
+}
+
+impl CaptureGate {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    /// Opens the gate, or keeps it open: stamps it with `now_ms`. Call about once a second.
+    pub fn stamp(&self, now_ms: u64) -> io::Result<()> {
+        let mut b = Vec::with_capacity(12);
+        b.extend_from_slice(GATE_MAGIC);
+        b.extend_from_slice(&now_ms.to_le_bytes());
+        std::fs::write(&self.path, b)
+    }
+
+    /// Closes the gate. Idempotent.
+    pub fn close(&self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+
+    /// True when the gate is stamped and the stamp is fresh. The extension's rule, in Rust.
+    pub fn is_open(&self, now_ms: u64) -> bool {
+        let Ok(b) = std::fs::read(&self.path) else { return false };
+        if b.len() < 12 || &b[..4] != GATE_MAGIC {
+            return false;
+        }
+        let stamp = u64::from_le_bytes(b[4..12].try_into().unwrap());
+        now_ms.abs_diff(stamp) <= GATE_STALE_MS
+    }
+}
+
 /// The extension's end, in Rust. The real writer is Swift; this one exists so the reader can be
 /// tested, and so a Mac harness can fake a broadcast.
 pub struct RingWriter {
@@ -436,11 +494,81 @@ mod tests {
     }
 
     #[test]
+    fn the_gate_is_closed_until_stamped_and_after_close() {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = CaptureGate::new(gate_path_for(&dir.path().join("ring.pcm")));
+        assert!(gate.path.ends_with(GATE_FILE_NAME));
+        assert!(!gate.is_open(1_000));
+        gate.stamp(1_000).unwrap();
+        assert!(gate.is_open(1_000));
+        assert!(gate.is_open(1_000 + GATE_STALE_MS));
+        // The app died: nobody refreshed the stamp.
+        assert!(!gate.is_open(1_000 + GATE_STALE_MS + 1));
+        gate.stamp(9_000).unwrap();
+        assert!(gate.is_open(9_500));
+        gate.close();
+        assert!(!gate.is_open(9_500));
+        gate.close(); // idempotent
+    }
+
+    #[test]
+    fn a_damaged_gate_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = CaptureGate::new(dir.path().join("g"));
+        std::fs::write(&gate.path, b"SKGT\x01").unwrap();
+        assert!(!gate.is_open(1));
+        std::fs::write(&gate.path, [0u8; 12]).unwrap();
+        assert!(!gate.is_open(0));
+    }
+
+    #[test]
     fn a_foreign_file_is_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x");
         std::fs::write(&path, vec![0u8; 200]).unwrap();
         assert!(RingReader::open(&path).unwrap().is_none());
+    }
+
+    /// Drives the gate for `scripts/test-broadcast-ring.sh`:
+    /// `SKJALD_GATE_ACTION` = `open` | `stale` | `close`, on `SKJALD_BROADCAST_GATE`.
+    #[test]
+    #[ignore]
+    fn gate_action_for_the_swift_harness() {
+        let gate = CaptureGate::new(std::env::var("SKJALD_BROADCAST_GATE").expect("SKJALD_BROADCAST_GATE").into());
+        match std::env::var("SKJALD_GATE_ACTION").expect("SKJALD_GATE_ACTION").as_str() {
+            "open" => gate.stamp(now_ms()).unwrap(),
+            "stale" => gate.stamp(now_ms() - GATE_STALE_MS - 5_000).unwrap(),
+            "close" => gate.close(),
+            other => panic!("unknown action {other}"),
+        }
+    }
+
+    /// Checks what the Swift writer left, after a gate scenario: `SKJALD_EXPECT` = `empty`
+    /// (nothing written) or `ramp` (the 1000 sample ramp).
+    #[test]
+    #[ignore]
+    fn ring_matches_expectation_from_the_swift_harness() {
+        let path = std::env::var("SKJALD_BROADCAST_RING").expect("SKJALD_BROADCAST_RING");
+        let mut r = RingReader::open(Path::new(&path)).unwrap().expect("ring");
+        r.cursor = 0;
+        let h = r.header().unwrap().unwrap();
+        match std::env::var("SKJALD_EXPECT").expect("SKJALD_EXPECT").as_str() {
+            "empty" => {
+                assert_eq!(h.write_index, 0, "the extension wrote with the gate closed");
+                // Not a sample of audio anywhere in the ring body either.
+                let body = std::fs::read(&path).unwrap();
+                assert!(body[HEADER_LEN as usize..].iter().all(|b| *b == 0));
+            }
+            "ramp" => {
+                assert_eq!(h.write_index, 1000);
+                let (s, _) = samples(r.poll().unwrap());
+                let got: Vec<i32> = s.iter().map(|v| (v * 32768.0).round() as i32).collect();
+                assert_eq!(got, (0..1000).collect::<Vec<i32>>());
+            }
+            other => panic!("unknown expectation {other}"),
+        }
+        // The heartbeat is independent of the gate.
+        assert!(h.heartbeat_ms > 0);
     }
 
     /// Reads a ring written by the Swift writer. Run by `scripts/test-broadcast-ring.sh`.

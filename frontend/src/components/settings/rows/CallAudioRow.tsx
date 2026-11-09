@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { callAudioRowState } from '@/lib/recordingSettings';
+import { useCallAudioSupported } from '@/hooks/useCallAudio';
+import { touchCallAudioDescription } from '@/lib/callAudio';
 import { permissionService, type CallAudioPermission } from '@/services/permissionService';
 import { ButtonRow, ValueRow } from '../rows';
 import { settingsFeature } from '../model';
@@ -16,18 +18,14 @@ const OTHER_SIDE = 'The other side of Zoom, Meet or Teams calls.';
  * Settings (refused). That permission is macOS's "System Audio Recording", not Screen
  * Recording: the call is captured with a Core Audio tap. It is read again whenever the window
  * regains focus, because the answer is given in another window. Windows and Linux need no
- * permission, so the row is not there. iPhone and iPad say why the other side cannot be recorded.
+ * permission, so the row is not there. iPhone and iPad say why the other side cannot be recorded, or, in a build with the call-audio
+ * broadcast extension, how to record it.
  */
 export function CallAudioRow() {
   const { device } = useSettingsNav();
+  const broadcast = useCallAudioSupported();
   if (settingsFeature('callAudioUnavailable', device)) {
-    const os = device === 'ipad' ? 'iPadOS' : 'iOS';
-    return (
-      <ValueRow
-        title="Call audio"
-        description={`${os} cannot record the other side of a call. Use the Mac when you need both.`}
-      />
-    );
+    return <ValueRow title="Call audio" description={touchCallAudioDescription(device === 'ipad' ? 'iPadOS' : 'iOS', broadcast)} />;
   }
   return settingsFeature('callAudio', device) ? <DesktopCallAudioRow /> : null;
 }

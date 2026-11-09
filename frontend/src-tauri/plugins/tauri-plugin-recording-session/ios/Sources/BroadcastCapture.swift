@@ -49,39 +49,102 @@ extension RecordingSessionPlugin {
     ])
   }
 
-  /// Shows the system's "Start Broadcast" sheet, preselected to Skjald's extension.
+  /// Shows a small native sheet holding the system's broadcast picker, visibly.
   ///
   /// iOS gives an app no way to start a broadcast by itself: the only entry is
-  /// `RPSystemBroadcastPickerView`, a button the person has to press. Apple's picker has no
-  /// public "present" method, so this adds one off-screen and presses its button in code; this is
-  /// the widely used approach and it still ends in the system sheet where the person must tap
-  /// Start Broadcast, but it is a view hierarchy walk Apple could change (App Review risk and
-  /// fallback: show a visible picker view in the webview's place).
+  /// `RPSystemBroadcastPickerView`, a button the person has to press. The picker has no public
+  /// "present" method, so the earlier version pressed an invisible one in code (a walk of Apple's
+  /// view hierarchy, an App Review risk). This one shows the real picker in a sheet and the
+  /// person taps it: its tap opens the system's own sheet, where they tap Start Broadcast.
   @objc public func broadcastPresentPicker(_ invoke: Invoke) {
     guard SkjaldBroadcastShared.extensionEmbedded, let bundleId = SkjaldBroadcastShared.extensionBundleId else {
       invoke.reject("Call audio is not available in this build")
       return
     }
     DispatchQueue.main.async {
-      guard let host = self.manager.viewController?.view else {
+      guard let host = self.manager.viewController else {
         invoke.reject("Nothing to present the broadcast picker from")
         return
       }
-      let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
-      picker.preferredExtension = bundleId
-      // The microphone is recorded by the app itself; the system sheet's own mic switch would
-      // only confuse.
-      picker.showsMicrophoneButton = false
-      picker.alpha = 0.011
-      host.addSubview(picker)
-      if let button = picker.subviews.compactMap({ $0 as? UIButton }).first {
-        button.sendActions(for: .allTouchEvents)
+      // Present from the top-most controller, so a second tap while the sheet is up does nothing.
+      var top = host
+      while let next = top.presentedViewController { top = next }
+      if top is SkjaldBroadcastPickerSheet {
         invoke.resolve([:])
-      } else {
-        invoke.reject("The system broadcast picker has no button on this iOS version")
+        return
       }
-      // The sheet is the system's now; the helper view can go.
-      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { picker.removeFromSuperview() }
+      top.present(SkjaldBroadcastPickerSheet(extensionBundleId: bundleId), animated: true)
+      invoke.resolve([:])
     }
   }
+}
+
+/// The sheet: a title, a line of plain words, and the system's own picker button, large and in
+/// plain sight. The picker draws the system's broadcast glyph and opens the system sheet itself.
+final class SkjaldBroadcastPickerSheet: UIViewController {
+  private let extensionBundleId: String
+
+  init(extensionBundleId: String) {
+    self.extensionBundleId = extensionBundleId
+    super.init(nibName: nil, bundle: nil)
+    modalPresentationStyle = .pageSheet
+    if let sheet = sheetPresentationController {
+      sheet.detents = [.medium()]
+      sheet.prefersGrabberVisible = true
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .systemBackground
+
+    let title = UILabel()
+    title.text = "Skjald call audio"
+    title.font = .preferredFont(forTextStyle: .title2)
+    title.textAlignment = .center
+
+    let body = UILabel()
+    body.text =
+      "Tap the button below, choose \u{201C}Skjald call audio\u{201D}, then Start Broadcast. "
+      + "Only sound from other apps is kept. Your screen is not recorded."
+    body.font = .preferredFont(forTextStyle: .body)
+    body.textColor = .secondaryLabel
+    body.numberOfLines = 0
+    body.textAlignment = .center
+
+    // The real system picker: visible, user-tappable, 64 pt.
+    let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
+    picker.preferredExtension = extensionBundleId
+    // The microphone is recorded by the app itself; the system sheet's own mic switch would only confuse.
+    picker.showsMicrophoneButton = false
+    picker.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      picker.widthAnchor.constraint(equalToConstant: 64),
+      picker.heightAnchor.constraint(equalToConstant: 64),
+    ])
+
+    let close = UIButton(type: .system)
+    close.setTitle("Close", for: .normal)
+    close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+
+    let stack = UIStackView(arrangedSubviews: [title, body, picker, close])
+    stack.axis = .vertical
+    stack.alignment = .center
+    stack.spacing = 18
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor, constant: 12),
+      stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor, constant: -12),
+      stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+    ])
+
+    // When the person goes to the call app (the broadcast has started) the sheet has done its job.
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(appLeft), name: UIApplication.didEnterBackgroundNotification, object: nil)
+  }
+
+  @objc private func appLeft() { dismiss(animated: false) }
 }

@@ -33,7 +33,8 @@ targets:
     info:
       path: SkjaldBroadcast/Info.plist
       properties:
-        CFBundleDisplayName: Skjald
+        # The name the system sheet lists (and App Review reads): says what it is, not just "Skjald".
+        CFBundleDisplayName: Skjald call audio
         # Must equal the app's version (ITMS-90473). Bump with the others.
         CFBundleShortVersionString: 0.4.3
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

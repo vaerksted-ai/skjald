@@ -10,12 +10,13 @@
 //! `storekit.rs`), so the webview can call it unconditionally.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use log::{info, warn};
 use serde::Serialize;
-use skjald_core::recording::broadcast_ring::{self, Poll, RingReader, SAMPLE_RATE};
+use skjald_core::recording::broadcast_ring::{self, CaptureGate, Poll, RingReader, SAMPLE_RATE};
 use tokio::sync::mpsc;
 
 use super::devices::{AudioDevice, DeviceType as DeviceKind};
@@ -25,6 +26,23 @@ use super::recording_state::{AudioChunk, DeviceType, RecordingState};
 /// The ring file, once the plugin has said the build can capture other apps' audio.
 static RING_PATH: OnceLock<PathBuf> = OnceLock::new();
 
+/// Whether the recording may take call audio onto disk right now: true only past consent (no
+/// persistence hold, or the hold released) and while a recording runs. It decides whether the
+/// capture gate (broadcast_ring.rs) is stamped; with the gate closed the extension writes nothing.
+static CAPTURE_ALLOWED: AtomicBool = AtomicBool::new(false);
+
+/// The recording's start sets this to "no hold armed"; releasing the hold sets it true; discarding
+/// the held take, or stopping, sets it false. Safe to call on every platform (it only sets a flag).
+pub fn allow_capture(allowed: bool) {
+    CAPTURE_ALLOWED.store(allowed, Ordering::SeqCst);
+    if !allowed {
+        // Close at once rather than waiting for the stamp to go stale.
+        if let Some(path) = RING_PATH.get() {
+            CaptureGate::new(broadcast_ring::gate_path_for(path)).close();
+        }
+    }
+}
+
 /// Name of the pseudo-device that stands for the broadcast in the recording pipeline.
 pub const DEVICE_NAME: &str = "Call audio (broadcast)";
 
@@ -33,6 +51,8 @@ const POLL_EVERY: Duration = Duration::from_millis(100);
 /// When the stream is this far behind the clock the gap is filled with silence (the other app
 /// plays nothing, or no broadcast is running), so the mixer keeps getting aligned windows from
 /// both streams and the mic path never waits on a stream that has nothing to say.
+/// The gate is re-stamped this often; the extension treats one older than 5 s as closed.
+const GATE_REFRESH: Duration = Duration::from_secs(1);
 const PAD_AFTER_SAMPLES: i64 = (SAMPLE_RATE as i64) / 2;
 
 /// Called once at startup, on iOS only, with the plugin's `ringPath`.
@@ -69,8 +89,10 @@ impl BroadcastStream {
         // 16 kHz mono: `AudioCapture` resamples to the pipeline's 48 kHz itself.
         let capture = AudioCapture::new(device, state, SAMPLE_RATE, 1, DeviceType::System, recording_sender);
 
+        let gate = CaptureGate::new(broadcast_ring::gate_path_for(&path));
         let task = tokio::spawn(async move {
             let started = Instant::now();
+            let mut last_stamp: Option<Instant> = None;
             let mut emitted: i64 = 0;
             let mut reader: Option<RingReader> = None;
             let mut was_live = false;
@@ -79,6 +101,19 @@ impl BroadcastStream {
 
             loop {
                 tick.tick().await;
+
+                // The capture gate: stamped about once a second while capture is allowed, so a
+                // crash of the app closes it within seconds; removed the moment it is not.
+                if CAPTURE_ALLOWED.load(Ordering::SeqCst) {
+                    if last_stamp.map_or(true, |t| t.elapsed() >= GATE_REFRESH) {
+                        if let Err(e) = gate.stamp(broadcast_ring::now_ms()) {
+                            warn!("call audio: cannot open the capture gate: {}", e);
+                        }
+                        last_stamp = Some(Instant::now());
+                    }
+                } else if last_stamp.take().is_some() {
+                    gate.close();
+                }
 
                 if reader.is_none() {
                     // The file appears with the first broadcast of this install.
@@ -131,15 +166,17 @@ impl BroadcastStream {
     /// indicator does not outlive the meeting.
     pub fn stop(self) {
         self.task.abort();
+        allow_capture(false);
         request_stop();
     }
 }
 
-/// Sets the ring's stop flag (the extension checks it on every buffer and finishes), then, a
+/// Closes the capture gate, sets the ring's stop flag (the extension checks it on every buffer and finishes), then, a
 /// moment later, overwrites what the ring still holds: up to a minute of other people's voices
 /// in plain PCM must not outlive the meeting it was captured for.
 pub fn request_stop() {
     let Some(path) = RING_PATH.get().cloned() else { return };
+    CaptureGate::new(broadcast_ring::gate_path_for(&path)).close();
     if let Ok(Some(reader)) = RingReader::open(&path) {
         if let Err(e) = reader.request_stop() {
             warn!("call audio: could not ask the broadcast to stop: {}", e);
@@ -194,7 +231,8 @@ pub fn init<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             if let Some(path) = info.ring_path {
                 info!("call audio: available, ring at {}", path);
                 let path = PathBuf::from(path);
-                // Whatever an earlier run left (a crash, a force quit) goes now.
+                // Whatever an earlier run left (a crash, a force quit) goes now, gate included.
+                CaptureGate::new(broadcast_ring::gate_path_for(&path)).close();
                 scrub_at(&path);
                 configure(path);
             }
@@ -237,6 +275,16 @@ pub async fn call_audio_start_broadcast<R: tauri::Runtime>(app: tauri::AppHandle
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gate_follows_the_allowed_flag_not_the_stream() {
+        // The flag is process-global: this test only reads what allow_capture does to it.
+        allow_capture(false);
+        assert!(!CAPTURE_ALLOWED.load(Ordering::SeqCst));
+        allow_capture(true);
+        assert!(CAPTURE_ALLOWED.load(Ordering::SeqCst));
+        allow_capture(false);
+    }
 
     #[test]
     fn unsupported_until_configured() {

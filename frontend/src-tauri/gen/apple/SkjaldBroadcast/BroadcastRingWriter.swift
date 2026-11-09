@@ -5,9 +5,33 @@ import Foundation
 /// `skjald-core/src/recording/broadcast_ring.rs`, which reads it; keep the two in step
 /// (`scripts/test-broadcast-ring.sh` writes with this file and reads with that one).
 ///
+/// The writer writes audio only while the app's capture gate is open (`BroadcastCaptureGate`): the
+/// broadcast can be started by the person from Control Centre at any time, including before
+/// Skjald's consent step, and what is on disk must never get ahead of the app's persistence hold.
+///
 /// Foundation only, so it compiles in the extension, in the tests and on a Mac. No locks and no
 /// allocation per call beyond one small buffer: this runs on ReplayKit's delivery queue inside
 /// a process that is killed at about 50 MB.
+/// The extension's end of the capture gate: a 12 byte file, magic `SKGT` then the unix
+/// milliseconds the app last stamped it (little-endian). Open means present, well-formed and
+/// stamped within `staleAfterMs`. The app (`broadcast_ring.rs`, `CaptureGate`) is the only writer.
+struct BroadcastCaptureGate {
+  static let fileName = "broadcast-recording.gate"
+  static let staleAfterMs: UInt64 = 5_000
+  let url: URL
+
+  func isOpen(nowMs: UInt64) -> Bool {
+    let fd = open(url.path, O_RDONLY)
+    guard fd >= 0 else { return false }
+    defer { close(fd) }
+    var bytes = [UInt8](repeating: 0, count: 12)
+    guard pread(fd, &bytes, 12, 0) == 12, Array(bytes[0..<4]) == [0x53, 0x4B, 0x47, 0x54] else { return false }
+    var stamp: UInt64 = 0
+    for i in (0..<8).reversed() { stamp = (stamp << 8) | UInt64(bytes[4 + i]) }
+    return (nowMs > stamp ? nowMs - stamp : stamp - nowMs) <= Self.staleAfterMs
+  }
+}
+
 final class BroadcastRingWriter {
   static let magic: UInt32 = 0x5242_4B53  // "SKBR"
   static let version: UInt32 = 1
@@ -29,10 +53,14 @@ final class BroadcastRingWriter {
   private let capacity: UInt64
   /// Samples written since this broadcast began. The reader sees it as `write_index`.
   private(set) var written: UInt64 = 0
+  private let gate: BroadcastCaptureGate
 
-  /// Creates (or truncates) the ring at `url`, in state `live`. Returns nil when the file cannot
+  /// Creates (or truncates) the ring at `url`, in state `live`, gated by the file at `gate`. Returns nil when the file cannot
   /// be created, which the handler reports as a failed broadcast.
-  init?(url: URL, capacity: UInt32 = BroadcastRingWriter.defaultCapacity, session: UInt64) {
+  init?(
+    url: URL, gate: URL, capacity: UInt32 = BroadcastRingWriter.defaultCapacity, session: UInt64
+  ) {
+    self.gate = BroadcastCaptureGate(url: gate)
     let fd = open(url.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
     guard fd >= 0 else { return nil }
     self.fd = fd
@@ -61,7 +89,15 @@ final class BroadcastRingWriter {
 
   /// Appends samples, then publishes the new write index and a heartbeat. Samples first, index
   /// second: a reader that sees the index sees the samples under it.
-  func append(_ samples: UnsafeBufferPointer<Int16>, nowMs: UInt64) {
+  ///
+  /// With the capture gate closed nothing is written but the heartbeat (so the app can tell the
+  /// broadcast is alive) and the samples are dropped. Returns whether they were written.
+  @discardableResult
+  func append(_ samples: UnsafeBufferPointer<Int16>, nowMs: UInt64) -> Bool {
+    guard gate.isOpen(nowMs: nowMs) else {
+      put64(nowMs, at: Self.offHeartbeat)
+      return false
+    }
     var offset = 0
     while offset < samples.count {
       let start = Int(written % capacity)
@@ -75,6 +111,7 @@ final class BroadcastRingWriter {
     }
     put64(written, at: Self.offWriteIndex)
     put64(nowMs, at: Self.offHeartbeat)
+    return true
   }
 
   /// Publishes a heartbeat without audio (called from a timer thread; a single 8-byte pwrite).
@@ -86,7 +123,7 @@ final class BroadcastRingWriter {
     var left = count
     while left > 0 {
       let n = min(left, piece.count)
-      piece.withUnsafeBufferPointer { append(UnsafeBufferPointer(rebasing: $0[0..<n]), nowMs: nowMs) }
+      _ = piece.withUnsafeBufferPointer { append(UnsafeBufferPointer(rebasing: $0[0..<n]), nowMs: nowMs) }
       left -= n
     }
   }

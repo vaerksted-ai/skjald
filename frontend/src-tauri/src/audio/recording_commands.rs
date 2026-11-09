@@ -174,6 +174,9 @@ pub const HOLD_OVERFLOW_EVENT: &str = "recording-persistence-hold-overflow";
 
 /// Applies an armed hold to a fresh manager (before `start_recording`).
 fn apply_persistence_hold<R: Runtime>(app: &AppHandle<R>, manager: &mut RecordingManager, armed: bool) {
+    // Call audio from the iOS broadcast extension reaches disk (the shared ring) only past consent:
+    // not while a hold is armed, and again once it is released. Set before the streams start.
+    super::ios_broadcast::allow_capture(!armed);
     if !armed {
         return;
     }
@@ -1636,6 +1639,8 @@ pub async fn recording_release_persistence_hold() -> Result<f64, String> {
     };
     let Some(hold) = hold else { return Ok(0.0) };
     let seconds = hold.status().await.buffered_seconds;
+    // Consent given: the broadcast extension may now write call audio.
+    super::ios_broadcast::allow_capture(true);
     let flushed = match saver {
         Some(saver) => hold.release_into(&saver).await,
         None => hold.release_into(&tokio::sync::Mutex::new(super::persistence_gate::NoSink)).await,
@@ -1660,6 +1665,8 @@ pub async fn recording_discard_held() -> Result<(), String> {
         guard.as_ref().and_then(|m| m.hold_handle())
     };
     if let Some(hold) = hold {
+        // The take is thrown away: the extension writes no more call audio.
+        super::ios_broadcast::allow_capture(false);
         hold.discard().await;
         super::recording_extras::discard();
         if let Some(manager) = RECORDING_MANAGER.lock().unwrap().as_mut() {

@@ -74,7 +74,7 @@ export function settingsDeviceName(device: DeviceKind): string {
  * Things a device may not offer. Data, so pages ask `settingsFeature` rather
  * than testing the platform themselves (README constraint 3: dictation, global
  * hotkeys, the menu bar and autostart are desktop-only; iPhone and iPad hear
- * the room only).
+ * the room only, unless the build carries the call-audio extension).
  */
 export type SettingsFeature =
   | 'dictation'

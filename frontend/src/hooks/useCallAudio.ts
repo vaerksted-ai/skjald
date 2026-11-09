@@ -53,3 +53,23 @@ export function useCallAudio(recording: boolean): {
 
   return { status, start };
 }
+
+let supportedRead: Promise<boolean> | null = null;
+
+/**
+ * Whether this build can capture call audio at all (iOS with the broadcast extension). Read once
+ * per launch; false until the answer arrives and in every other build, so copy that depends on it
+ * starts from the conservative wording ("the room only") and changes only when it is true.
+ */
+export function useCallAudioSupported(): boolean {
+  const [supported, setSupported] = useState(false);
+  useEffect(() => {
+    let live = true;
+    supportedRead ??= callAudioService.status().then((s) => s.supported);
+    void supportedRead.then((value) => live && setSupported(value));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return supported;
+}

@@ -7,6 +7,23 @@
  * Copy is a draft: it is not from the design handoff and has had no legal read.
  */
 
+/**
+ * Can Skjald hear the other side of a call on this device? Desktops: yes. iPhone and iPad: only in
+ * a build that carries the broadcast extension, which is what `supported` in `call_audio_status`
+ * reports. Every line of copy that says "the room only" or promises a call asks this first.
+ */
+export function hearsSystemAudio(kind: 'iphone' | 'ipad' | 'mac' | 'other', callAudioSupported: boolean): boolean {
+  if (kind === 'mac' || kind === 'other') return true;
+  return callAudioSupported;
+}
+
+/** The settings row on iPhone and iPad: why the call cannot be recorded, or how it can. */
+export function touchCallAudioDescription(os: 'iOS' | 'iPadOS', callAudioSupported: boolean): string {
+  return callAudioSupported
+    ? 'While recording, tap Capture call audio to also record what other apps play, such as the other side of a call. Ordinary phone and FaceTime calls cannot be captured.'
+    : `${os} cannot record the other side of a call. Use the Mac when you need both.`;
+}
+
 /** What `call_audio_status` answers. `supported` is false off iOS and in a build without the extension. */
 export interface CallAudioStatus {
   supported: boolean;
@@ -54,7 +71,7 @@ export function callAudioView(status: CallAudioStatus, recording: boolean): Call
 
 /** Shown under the button after a tap, while iOS's own sheet is up: what it will ask, in plain words. */
 export const CALL_AUDIO_SHEET_HINT =
-  'Choose Skjald, then Start Broadcast. Only sound from other apps is kept. Your screen is not recorded.';
+  'Tap the broadcast button, choose Skjald call audio, then Start Broadcast. Only sound from other apps is kept. Your screen is not recorded.';
 
 /** How often the status is read while the control is showing. */
 export const CALL_AUDIO_POLL_MS = 2000;

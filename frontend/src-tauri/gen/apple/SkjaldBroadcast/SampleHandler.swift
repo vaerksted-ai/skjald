@@ -16,7 +16,8 @@ import ReplayKit
 /// one buffer, and the ring file is written with `pwrite`, not mapped.
 ///
 /// The extension never decides anything about consent or transcription. It copies samples into
-/// the shared container and says whether it is alive; the app decides what to do with them.
+/// the shared container, only while the app has opened the capture gate, and says whether it is
+/// alive; the app decides what to do with them.
 class SampleHandler: RPBroadcastSampleHandler {
   /// Must equal `SkjaldBroadcastShared.appGroup` in the plugin and the entitlement in project.broadcast.yml.
   static let appGroup = "group.skjald.vaerksted.ai"
@@ -41,7 +42,10 @@ class SampleHandler: RPBroadcastSampleHandler {
       return
     }
     let url = container.appendingPathComponent(Self.ringFileName)
-    guard let ring = BroadcastRingWriter(url: url, session: UInt64.random(in: 1...UInt64.max)) else {
+    // Audio is written only while the app holds this gate open, i.e. while its recording is past
+    // consent (docs/IOS_SYSTEM_AUDIO.md). A broadcast started from Control Centre first writes nothing.
+    let gate = container.appendingPathComponent(BroadcastCaptureGate.fileName)
+    guard let ring = BroadcastRingWriter(url: url, gate: gate, session: UInt64.random(in: 1...UInt64.max)) else {
       finishBroadcastWithError(Self.error(2, "Skjald could not open its audio file."))
       return
     }
@@ -81,7 +85,7 @@ class SampleHandler: RPBroadcastSampleHandler {
 
     let now = Self.nowMs()
     guard let samples = converter.convert(sampleBuffer), !samples.isEmpty else { return }
-    samples.withUnsafeBufferPointer { ring.append($0, nowMs: now) }
+    _ = samples.withUnsafeBufferPointer { ring.append($0, nowMs: now) }
   }
 
   private static func nowMs() -> UInt64 { UInt64(Date().timeIntervalSince1970 * 1000) }

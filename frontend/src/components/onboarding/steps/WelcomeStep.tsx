@@ -4,6 +4,7 @@ import { Check, Mic, MicOff, Volume2 } from 'lucide-react';
 import { Logo } from '@/components/brand/Logo';
 import { useOnboarding } from '@/contexts/OnboardingContext';
 import { deviceWordNow, type DeviceKind } from '@/hooks/usePlatform';
+import { useCallAudioSupported } from '@/hooks/useCallAudio';
 import { deniedCopy, microphoneAnswer, welcomeCopy, welcomeProgress, welcomeView, type WelcomeStage } from '@/lib/firstRun';
 import { appleCalendarProblem, appleCalendarService } from '@/services/appleCalendarService';
 import { calendarService } from '@/services/calendarService';
@@ -49,6 +50,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   const view = welcomeView(permissions.microphone, false);
   // The Mac can record the other side of a call, which macOS gates behind its own permission.
   const hearsCalls = device === 'mac';
+  const callAudioBuild = useCallAudioSupported();
   const [callAudio, setCallAudio] = useState<CallAudioPermission | null>(null);
   useEffect(() => {
     if (!hearsCalls) return;
@@ -216,7 +218,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     );
   }
 
-  const copy = welcomeCopy(device);
+  const copy = welcomeCopy(device, callAudioBuild);
   const progress = <OnboardingProgress {...welcomeProgress(stage, watchPaired)} />;
   if (stage === 'microphone') {
     const { permissions: p } = copy;
