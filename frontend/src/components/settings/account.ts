@@ -20,7 +20,7 @@ export const ACCOUNT_COPY = {
     "The cloud erases your account, your plan's link to it and any meetings it still holds. Processing goes back to this device. Nothing on this device is lost.",
   /** Honest about what deletion does not do (known gaps). */
   deleteNotDone:
-    'Deleting does not cancel an App Store subscription: cancel it in iOS Settings. If you signed in with Apple, Skjald does not yet remove its link from your Apple ID: remove it under Settings > your name > Sign-In & Security > Sign in with Apple.',
+    'Deleting does not cancel an App Store subscription: cancel it in iOS Settings. If you signed in with Apple, Skjald asks Apple to remove the link from your Apple ID when the account is deleted. If that request cannot be made (the service is offline or Apple refuses, or you signed in on an older version of the app), the link stays and the account is still deleted: remove it under Settings > your name > Sign-In & Security > Sign in with Apple.',
 } as const;
 
 /** Description for the typed step of the delete dialog. */

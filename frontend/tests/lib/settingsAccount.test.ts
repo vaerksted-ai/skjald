@@ -22,9 +22,12 @@ describe('delete account phrase', () => {
 });
 
 describe('account copy stays honest', () => {
-  test('says the Apple link and the App Store subscription are not handled by deletion', () => {
+  test('says the App Store subscription is not cancelled and the Apple link is revoked on a best-effort basis', () => {
     expect(ACCOUNT_COPY.deleteNotDone).toContain('does not cancel an App Store subscription');
-    expect(ACCOUNT_COPY.deleteNotDone).toContain('does not yet remove its link from your Apple ID');
+    expect(ACCOUNT_COPY.deleteNotDone).toContain('asks Apple to remove the link');
+    expect(ACCOUNT_COPY.deleteNotDone).toContain('the link stays and the account is still deleted');
+    expect(ACCOUNT_COPY.deleteNotDone).toContain('Sign in with Apple');
+    expect(ACCOUNT_COPY.deleteNotDone).not.toContain('does not yet');
   });
 
   test('promises nothing local is lost, and no sync or larger model', () => {
