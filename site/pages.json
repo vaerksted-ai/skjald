@@ -4,6 +4,8 @@
     "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.",
     "key_facts": [
       "On Mac, Skjald records mic and system audio from the call app you use.",
+      "Using Skjald on your device needs no account and no subscription.",
+      "Skjald Cloud is optional and off by default. It processes through OpenRouter and is not limited to the EU.",
       "Business is coming soon."
     ]
   },
@@ -13,45 +15,45 @@
       "lang": "en",
       "type": "home",
       "source": "static",
-      "title": "Skjald: AI meeting notes, written on your device",
-      "description": "Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.",
+      "title": "Skjald: private AI meeting intelligence, on your device",
+      "description": "Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.",
       "target_term": "brand",
       "status": "live",
       "native_review": "",
-      "claims_checked": false,
+      "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-11-09"
     },
     {
       "path": "/da/",
       "lang": "da",
       "type": "home",
       "source": "static",
-      "title": "Skjald: mødereferat skrevet på din enhed",
-      "description": "Skjald optager, transskriberer og skriver mødereferatet op på din enhed. Ingen bot og ingen konto. Eksterne tjenester kun, hvis du vælger dem.",
+      "title": "Skjald: privat AI til mødereferater, på din enhed",
+      "description": "Dine samtaler. Dine data. Din kontrol. Skjald optager, transskriberer og skriver dine møder op på din enhed som standard. Ingen bot, ingen konto, intet abonnement.",
       "target_term": "mødereferat",
       "status": "live",
       "native_review": "",
-      "claims_checked": false,
+      "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-11-09"
     },
     {
       "path": "/sv/",
       "lang": "sv",
       "type": "home",
       "source": "static",
-      "title": "Skjald: mötesanteckningar skrivna på din enhet",
-      "description": "Skjald spelar in, transkriberar och skriver upp dina mötesanteckningar på din enhet. Ingen bot och inget konto. Externa tjänster bara om du väljer dem.",
+      "title": "Skjald: privat AI för mötesanteckningar, på din enhet",
+      "description": "Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot, inget konto, ingen prenumeration.",
       "target_term": "mötesanteckningar",
       "status": "live",
       "native_review": "agent read",
-      "claims_checked": false,
+      "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-10-20"
+      "lastmod": "2026-11-09"
     },
     {
       "path": "/guides/",

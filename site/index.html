@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skjald: AI meeting notes, written on your device</title>
-<meta name="description" content="Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.">
+<title>Skjald: private AI meeting intelligence, on your device</title>
+<meta name="description" content="Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.">
 <link rel="canonical" href="https://skjald.app/">
 <link rel="alternate" hreflang="en" href="https://skjald.app/">
 <link rel="alternate" hreflang="da" href="https://skjald.app/da/">
@@ -12,11 +12,14 @@
 <link rel="alternate" hreflang="x-default" href="https://skjald.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Skjald">
-<meta property="og:title" content="Skjald: AI meeting notes, written on your device">
-<meta property="og:description" content="Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="Skjald: private AI meeting intelligence, on your device">
+<meta property="og:description" content="Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.">
 <meta property="og:url" content="https://skjald.app/">
 <meta property="og:image" content="https://skjald.app/assets/og-image-skjald.png">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Skjald: private AI meeting intelligence, on your device">
+<meta name="twitter:description" content="Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default.">
 <meta name="theme-color" content="#0E0D1C">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='50' fill='%23FF4FA3'/%3E%3Crect x='38' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3Crect x='47' y='32' width='6' height='36' rx='3' fill='%23fff'/%3E%3Crect x='56' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,10 +29,35 @@
 body{margin:0;background:#0E0D1C}
 a{color:#5CE6FF;text-decoration:none}
 a:hover{color:#FF4FA3}
+a:focus-visible{outline:2px solid #5CE6FF;outline-offset:3px;border-radius:6px}
 @keyframes glow{0%,100%{box-shadow:0 10px 30px rgba(255,79,163,.35)}50%{box-shadow:0 10px 44px rgba(255,79,163,.6)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.pg{background:#0E0D1C;color:#F3EEF6;font-family:'Schibsted Grotesk',sans-serif;min-height:100vh;overflow:hidden;position:relative}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px;position:relative}
+.sec{display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)}
+.head{display:flex;flex-direction:column;gap:14px;max-width:720px}
+.eb{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF}
+.eb.pk{color:#FF4FA3}
+.h2{margin:0;font-size:clamp(30px,4.5vw,52px);font-weight:700;letter-spacing:-0.04em;line-height:1.03;text-wrap:balance}
+.lede{margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:20px;line-height:1.5;color:#D9D3E6;text-wrap:pretty}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:32px 48px}
+.item{display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px}
+.item h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-0.02em;line-height:1.2}
+.item p,.box p{margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty}
+.box{flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:16px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:32px;box-sizing:border-box}
+.box h3{margin:0;font-size:26px;font-weight:600;letter-spacing:-0.03em;line-height:1.1}
+.row{display:flex;flex-wrap:wrap;gap:16px}
+.btn{display:inline-block;background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);color:#fff;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px;white-space:nowrap}
+.btn:hover{color:#fff}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.list li{display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45}
+.list li::before{content:"";width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px}
+.list b{font-weight:600}
+.dim{color:#A9A3BC}
+.quote{margin:0;font-family:'Source Serif 4',Georgia,serif;font-style:italic;font-size:clamp(26px,3.6vw,40px);line-height:1.25;letter-spacing:-0.01em;color:#F3EEF6;max-width:820px;text-wrap:balance}
+@media (max-width:600px){.wrap{padding:0 16px}.box{padding:24px}.sec{padding:56px 0}}
 </style>
-<script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Skjald","applicationCategory":"BusinessApplication","operatingSystem":"macOS","description":"Skjald records, transcribes and writes up your meetings on your device. No bot and no account. Outside services only if you choose them.","url":"https://skjald.app/","publisher":{"@type":"Organization","name":"Værksted","url":"https://vaerksted.ai"},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"DKK"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does my audio leave the device?","acceptedAnswer":{"@type":"Answer","text":"Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider."}},{"@type":"Question","name":"Does a bot join my calls?","acceptedAnswer":{"@type":"Answer","text":"No. Skjald captures audio on your own device, so nobody has to invite it."}},{"@type":"Question","name":"What do I pay for?","acceptedAnswer":{"@type":"Answer","text":"Nothing to use Skjald on your device. Skjald Cloud is coming soon and lets you process a meeting in the cloud when your device is not enough."}},{"@type":"Question","name":"Can someone ask to be removed?","acceptedAnswer":{"@type":"Answer","text":"Yes. You can replace a name, remove their lines or remove their meetings."}}]}]</script>
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Skjald","applicationCategory":"BusinessApplication","operatingSystem":"macOS","slogan":"Intelligence without surrendering control.","description":"Private AI meeting intelligence. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.","url":"https://skjald.app/","publisher":{"@type":"Organization","name":"Mesh Firm ApS","address":{"@type":"PostalAddress","addressCountry":"DK"},"brand":{"@type":"Brand","name":"Værksted","url":"https://vaerksted.ai"}},"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"DKK"}]},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does my audio leave the device?","acceptedAnswer":{"@type":"Answer","text":"Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider."}},{"@type":"Question","name":"Does a bot join my calls?","acceptedAnswer":{"@type":"Answer","text":"No. Skjald captures audio on your own device, so nobody has to invite it."}},{"@type":"Question","name":"Do I need an account?","acceptedAnswer":{"@type":"Answer","text":"Not to use Skjald on your device. Skjald Cloud needs one: an email address or Sign in with Apple."}},{"@type":"Question","name":"What do I pay for?","acceptedAnswer":{"@type":"Answer","text":"Nothing to use Skjald on your device. Skjald Cloud is an optional paid plan for processing a meeting in the cloud. Email us for early access."}},{"@type":"Question","name":"Is Skjald free of American technology?","acceptedAnswer":{"@type":"Answer","text":"No, and we do not claim it is. Skjald runs on Apple devices and uses open models and open-source tools made around the world. What it gives you is control: by default your meetings are processed and kept on your device."}},{"@type":"Question","name":"Can someone ask to be removed?","acceptedAnswer":{"@type":"Answer","text":"Yes. You can replace a name, remove their lines or remove their meetings."}}]}]</script>
 <script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
 posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,disable_session_recording:true,enable_recording_console_log:false,defaults:'2025-05-24'});
@@ -39,136 +67,186 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <body>
 <main>
 
-<div style="background:#0E0D1C;color:#F3EEF6;font-family:'Schibsted Grotesk',sans-serif;min-height:100vh;overflow:hidden;position:relative">
+<div class="pg">
 <div style="position:absolute;top:-260px;right:-200px;width:720px;height:720px;border-radius:999px;background:radial-gradient(circle,rgba(255,79,163,.22),rgba(122,75,255,.10) 45%,transparent 70%);pointer-events:none"></div>
 
-<div style="max-width:1120px;margin:0 auto;padding:0 28px;position:relative">
+<div class="wrap">
 
-<div style="display:flex;align-items:center;justify-content:space-between;padding:28px 0">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:28px 0">
 <div style="display:flex;align-items:center;gap:12px">
 <span style="width:34px;height:34px;border-radius:999px;background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);display:flex;align-items:center;justify-content:center;gap:2.7px"><span style="width:3px;height:10.5px;border-radius:999px;background:#fff"></span><span style="width:3px;height:17.8px;border-radius:999px;background:#fff"></span><span style="width:3px;height:10.5px;border-radius:999px;background:#fff"></span></span>
 <span style="font-size:24px;font-weight:700;letter-spacing:-0.045em">Skjald</span>
 </div>
-<div style="display:flex;align-items:center;gap:16px"><div style="display:flex;align-items:center;border:0.5px solid rgba(243,238,246,.2);border-radius:999px;padding:3px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.1em"><a href="./" hreflang="en" aria-current="page" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:#F3EEF6;color:#0E0D1C">EN</a><a href="da/" hreflang="da" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">DA</a><a href="sv/" hreflang="sv" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">SV</a></div><a href="#access" style="font-size:15px;font-weight:500;white-space:nowrap;color:#F3EEF6;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);border-radius:999px;padding:11px 20px" data-cta="get_access">Get access</a></div>
+<div style="display:flex;align-items:center;gap:16px"><div style="display:flex;align-items:center;border:0.5px solid rgba(243,238,246,.2);border-radius:999px;padding:3px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.1em"><a href="./" hreflang="en" aria-current="page" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:#F3EEF6;color:#0E0D1C">EN</a><a href="da/" hreflang="da" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">DA</a><a href="sv/" hreflang="sv" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">SV</a></div><a href="#access" style="font-size:15px;font-weight:500;white-space:nowrap;color:#F3EEF6;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);border-radius:999px;padding:11px 20px" data-cta="get_access">Take control</a></div>
 </div>
 
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:56px;padding:72px 0 96px">
 <div style="flex:1 1 440px;min-width:0;display:flex;flex-direction:column;gap:28px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">On device by default</div>
-<h1 style="margin:0;font-size:clamp(44px,7vw,84px);font-weight:700;letter-spacing:-0.045em;line-height:.98">Meeting notes, written on your device.</h1>
-<p style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:21px;line-height:1.5;color:#D9D3E6;max-width:520px;text-wrap:pretty">Skjald records, transcribes and writes up what was decided and what to do, with an owner when one was named. On your device by default. Outside services only if you choose them.</p>
+<div class="eb pk">Private AI meeting intelligence</div>
+<h1 style="margin:0;font-size:clamp(44px,7vw,84px);font-weight:700;letter-spacing:-0.045em;line-height:.98">Your conversations. Your data. Your control.</h1>
+<p style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:21px;line-height:1.5;color:#D9D3E6;max-width:540px;text-wrap:pretty">AI meeting intelligence without cloud dependency. Skjald records, transcribes and writes up your meetings on your own device by default. No bot joins the call, and you need no account to use it.</p>
 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">
-<a href="#access" style="background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);color:#fff;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px;animation:glow 3.2s ease-in-out infinite" data-cta="get_access">Get access</a>
-<span style="font-size:14px;color:#A9A3BC">No account to record · Free on your device</span><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" style="font-size:14px" data-cta="download">Mac pre-release, Intel only, not for production</a>
+<a href="#access" class="btn" style="animation:glow 3.2s ease-in-out infinite" data-cta="get_access">Take control</a>
+<span style="font-size:14px;color:#A9A3BC">No account · No subscription on your device</span><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" style="font-size:14px" data-cta="download">Mac pre-release, Intel only, not for production</a>
 </div>
 </div>
 
 <div style="flex:0 0 auto;margin:0 auto;width:320px;max-width:100%"><img src="assets/shot-outcome.png" width="402" height="874" alt="Skjald outcome screen: a meeting summary with decisions, to dos and an ask box" style="display:block;width:100%;height:auto;border-radius:44px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 40px 90px rgba(0,0,0,.5),0 0 80px rgba(255,79,163,.12)"></div>
 </div>
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px;padding:32px 0;border-top:1px solid rgba(243,238,246,.1)"><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">On your device by default</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Recording, transcription and write-up run locally. Cloud is opt in.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">No bot in the call</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Skjald captures audio on your device. Nobody is invited.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">On calls and in the room</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">On a Mac it captures system audio from the call app you use. In the room, record with your iPhone.</div></div></div>
+<div class="grid" style="padding:32px 0;border-top:1px solid rgba(243,238,246,.1);gap:32px"><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">On your device by default</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Recording, transcription and the write-up run locally. Cloud is your choice, never the default.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">No bot in the call</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Skjald captures audio on your device. Nobody is invited.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">Your meetings don’t reach us</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Unless you turn on Skjald Cloud, your recordings and transcripts are not uploaded to us.</div></div></div>
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:48px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1);max-width:900px">
-<div style="display:flex;flex-direction:column;gap:12px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">01 · Press Record</div>
-<div style="font-size:24px;font-weight:600;letter-spacing:-0.02em">One button</div>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Drop a marker or type a note while people talk. Both end up in the write-up with their time.</div>
+<section class="sec" aria-labelledby="problem">
+<div class="head" style="max-width:860px">
+<div class="eb pk">The problem</div>
+<h2 id="problem" class="h2" style="font-size:clamp(34px,5.4vw,64px)">Your meetings shouldn’t become someone else’s data.</h2>
 </div>
-<div style="display:flex;flex-direction:column;gap:12px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">02 · Read the outcome</div>
-<div style="font-size:24px;font-weight:600;letter-spacing:-0.02em">Decided and to do</div>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Every meeting reads the same way. The full transcript is one tap away.</div>
+<div style="display:flex;flex-direction:column;gap:22px;max-width:720px">
+<p class="lede" style="font-size:23px;color:#F3EEF6">A board meeting. A client call. A difficult conversation with a colleague. Many AI meeting tools only start to help once that conversation has been sent to someone else’s servers.</p>
+<p class="lede">There it is processed on their machines, under their terms, and kept for as long as they decide. Somewhere along the way, that became the price of a good summary.</p>
+<p class="lede" style="color:#F3EEF6">There is a better way. AI should give you more control over your information, not less.</p>
 </div>
-<div style="display:flex;flex-direction:column;gap:12px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">03 · Send it on</div>
-<div style="font-size:24px;font-weight:600;letter-spacing:-0.02em">Mail, PDF, Word or a webhook</div>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">One tap sends the recap by mail, as a file, or to a webhook you set up.</div>
+</section>
+
+<section class="sec" aria-labelledby="philosophy">
+<div class="head">
+<div class="eb">Philosophy</div>
+<h2 id="philosophy" class="h2">AI doesn’t have to mean the cloud.</h2>
+<p class="lede">Intelligence without surrendering control. Four principles decide how Skjald is built.</p>
 </div>
+<div class="grid">
+<div class="item"><div class="eb pk">01</div><h3>Independence</h3><p>You shouldn’t need a US cloud provider, or any cloud provider, to understand your own meetings. Skjald does the work on the phone, tablet or computer you already have.</p></div>
+<div class="item"><div class="eb pk">02</div><h3>Ownership</h3><p>Your conversations, recordings and transcripts are yours, not an asset for someone else’s AI business. On your device they never reach us, and Skjald does not use them to train models.</p></div>
+<div class="item"><div class="eb pk">03</div><h3>Control</h3><p>You decide what is recorded, processed, stored, exported or shared. Delete one meeting or everything, choose how long audio is kept, and send only what you choose to send.</p></div>
+<div class="item"><div class="eb pk">04</div><h3>European values</h3><p>Technology that supports Europe’s ambition for digital independence, privacy and technological sovereignty, and gives people a genuine choice.</p></div>
 </div>
+</section>
 
-<div style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)"><div style="display:flex;flex-direction:column;gap:12px;max-width:600px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">What it does</div><h2 style="margin:0;font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Six things it does well.</h2></div>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px 48px;max-width:900px">
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Markers and notes</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Tap the wave to mark a moment. Type notes while people talk. Both carry their time into the write-up.</div></div>
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Ask this meeting</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Ask a question and get an answer with timestamps that jump to the transcript.</div></div>
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Announce before recording</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Read a short notice before you record. Where you record sets the notice, and in Germany the recording waits until everyone has agreed.</div></div>
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Remove a person</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Replace a name, remove their lines or remove their meetings. A processing record keeps a note.</div></div>
-
-
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Reminders before you forget</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Skjald reads your calendar on the device and reminds you five minutes before a meeting. Tap Record from the alert.</div></div>
-<div style="display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:20px;font-weight:600;letter-spacing:-0.02em">Send anywhere</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Mail, PDF, Word, Markdown or a webhook you set up. One tap.</div></div>
-
-</div></div>
-
-<div style="margin:24px 0 72px;border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:56px 40px 0;overflow:hidden;display:flex;flex-direction:column;gap:40px;align-items:center;text-align:center">
-<div style="display:flex;flex-direction:column;gap:12px;max-width:560px;align-items:center"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#fff">The app</div><h2 style="margin:0;font-size:clamp(28px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05;color:#fff">Notes written on your device, for every meeting.</h2></div>
-<div style="display:flex;justify-content:center;align-items:flex-start;gap:24px;width:100%;height:clamp(240px,34vw,400px);overflow:hidden"><img src="assets/shot-home.png" alt="Skjald home, dark" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(-4deg);margin-top:24px"><img src="assets/shot-outcome.png" alt="Skjald outcome" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(0deg);margin-top:0px"><img src="assets/shot-home-light.png" alt="Skjald home, light" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(4deg);margin-top:24px"></div>
+<section class="sec" aria-labelledby="technology">
+<div class="head">
+<div class="eb">Technology</div>
+<h2 id="technology" class="h2">Intelligence that runs where your data lives.</h2>
+<p class="lede">Skjald brings the models to your meetings instead of sending your meetings to the models. The speech and language models are downloaded to your device once and run there.</p>
 </div>
-
-<div id="privacy" style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
-<div style="display:flex;flex-direction:column;gap:16px;max-width:720px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Privacy</div><h2 style="margin:0;font-size:clamp(32px,4.5vw,52px);font-weight:700;letter-spacing:-0.04em;line-height:1.02">On your device by default. Outside services only if you choose them.</h2><div style="font-family:'Source Serif 4',Georgia,serif;font-size:20px;line-height:1.5;color:#D9D3E6;text-wrap:pretty">Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.</div></div>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:32px">
-<div style="display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">01</div><div style="font-size:22px;font-weight:600;letter-spacing:-0.02em">Transcribed on device</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Speech to text runs on your phone or computer.</div></div>
-<div style="display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">02</div><div style="font-size:22px;font-weight:600;letter-spacing:-0.02em">Written up on device</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Skjald writes up what was decided and what to do, with an owner when one was named, locally with a model stored on the device.</div></div>
-<div style="display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">03</div><div style="font-size:22px;font-weight:600;letter-spacing:-0.02em">Cloud is opt in</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Skjald Cloud can process a meeting on our servers when you choose it for that meeting. Switch it on and the audio is uploaded; leave it off and it is not.</div></div>
-<div style="display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">04</div><div style="font-size:22px;font-weight:600;letter-spacing:-0.02em">You set the rules</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty">Announce before recording, choose how long audio is kept, and remove a person from past meetings on request.</div></div>
+<div class="grid">
+<div class="item"><div class="eb pk">01 · Record</div><h3>On the device</h3><p>On iPhone and iPad, Skjald records the microphone: the room, and your side of a call. On a Mac it also captures the audio of the call app you use. No bot joins.</p></div>
+<div class="item"><div class="eb pk">02 · Transcribe</div><h3>Speech to text, locally</h3><p>Open speech models, Whisper and Parakeet, turn the recording into text on your phone or computer.</p></div>
+<div class="item"><div class="eb pk">03 · Write up</div><h3>A model on your device</h3><p>A language model stored on the device, run with llama.cpp, writes what was decided and what to do, with an owner when one was named.</p></div>
+<div class="item"><div class="eb pk">04 · Ask</div><h3>Answers with sources</h3><p>Ask a question about a meeting and get an answer with timestamps that jump to the transcript.</p></div>
 </div>
-<div style="font-size:15px"><a href="/privacy">Read the full privacy policy</a></div></div>
-
-<div style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
-<div style="display:flex;flex-direction:column;gap:12px;max-width:600px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Where you record</div><h2 style="margin:0;font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">In the room or on the call.</h2></div>
-<div style="display:flex;flex-wrap:wrap;gap:16px">
-<div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:16px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:32px;box-sizing:border-box"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">In person</div><div style="font-size:26px;font-weight:600;letter-spacing:-0.03em;line-height:1.1">Put the phone on the table, or start from your wrist.</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#D9D3E6;text-wrap:pretty">The iPhone records the room. The Apple Watch records and stores audio, then sends it to your iPhone when it is in range. Markers and notes carry over.</div><div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:8px"><span style="font-size:15px;font-weight:500;border-radius:999px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);padding:8px 16px">iPhone</span><span style="font-size:15px;font-weight:500;border-radius:999px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);padding:8px 16px">Apple Watch</span><span style="font-size:15px;font-weight:500;border-radius:999px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);padding:8px 16px">iPad</span></div></div>
-<div style="flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:16px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:32px;box-sizing:border-box"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">Online meetings</div><div style="font-size:26px;font-weight:600;letter-spacing:-0.03em;line-height:1.1">Record the call from your Mac.</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#D9D3E6;text-wrap:pretty">Skjald captures system audio on your Mac, from the call app you use. No bot joins the call and no one has to invite it.</div></div>
-</div></div>
-
-<div style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)"><div style="display:flex;flex-direction:column;gap:12px;max-width:600px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Platforms</div><h2 style="margin:0;font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Where Skjald runs.</h2></div>
-<div style="display:flex;flex-direction:column;gap:16px"><div style="display:flex;flex-wrap:wrap;gap:16px"><div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:18px;border-radius:22px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:24px;box-sizing:border-box"><div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:200px"><div style="width:100%;border-radius:12px;overflow:hidden;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 24px 60px rgba(0,0,0,.45)"><div style="height:28px;background:#1E1B34;display:flex;align-items:center;gap:7px;padding-left:12px"><span style="width:11px;height:11px;border-radius:9px;background:#FF5F57"></span><span style="width:11px;height:11px;border-radius:9px;background:#FEBC2E"></span><span style="width:11px;height:11px;border-radius:9px;background:#28C840"></span></div><img src="assets/shot-ipad.png" alt="Skjald on Mac" style="display:block;width:100%;height:auto;"></div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Mac</div><div style="font-size:14.5px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Menu bar icon, ⌘R to record, drop an audio file anywhere to import it.</div></div></div><div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;border-radius:22px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:24px;box-sizing:border-box"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Windows and Linux</div><div style="font-size:14.5px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Planned, not available yet. <a href="mailto:skjald@vaerksted.ai?subject=Skjald%20for%20Windows%20or%20Linux" data-cta="email">Tell us you want them.</a></div></div></div>
-<div style="display:flex;flex-wrap:wrap;gap:16px"><div style="flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:18px;border-radius:22px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:24px;box-sizing:border-box"><div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:200px"><div style="width:100%;border-radius:26px;border:10px solid #2A2644;overflow:hidden;box-sizing:border-box;box-shadow:0 24px 60px rgba(0,0,0,.45)"><img src="assets/shot-ipad.png" alt="Skjald on iPad" style="display:block;width:100%;height:auto;"></div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">iPad</div><div style="font-size:14.5px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Your meetings beside the outcome.</div></div></div><div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:18px;border-radius:22px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:24px;box-sizing:border-box"><div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:200px"><div style="width:190px;max-width:100%"><img src="assets/shot-outcome.png" alt="Skjald on iPhone" style="display:block;width:100%;height:auto;border-radius:30px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 24px 60px rgba(0,0,0,.45)"></div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">iPhone</div><div style="font-size:14.5px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Record, read the outcome, ask, send.</div></div></div><div style="flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:18px;border-radius:22px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:24px;box-sizing:border-box"><div style="flex:1;display:flex;align-items:center;justify-content:center;min-height:200px"><div style="width:168px;height:200px;border-radius:48px;background:#000;border:3px solid #3A2A4A;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;box-shadow:0 24px 60px rgba(0,0,0,.45)"><div style="display:flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;font-size:11px;color:#FF4FA3"><span style="width:7px;height:7px;border-radius:9px;background:#FF4FA3"></span>REC</div><div style="font-family:'JetBrains Mono',monospace;font-size:36px;font-weight:500;color:#fff;letter-spacing:-0.05em">12:48</div><div style="display:flex;gap:5px;align-items:center;height:28px"><span style="width:5px;height:12px;border-radius:9px;background:#FF8A5B"></span><span style="width:5px;height:20px;border-radius:9px;background:#FF4FA3"></span><span style="width:5px;height:28px;border-radius:9px;background:#7A4BFF"></span><span style="width:5px;height:18px;border-radius:9px;background:#FF4FA3"></span><span style="width:5px;height:10px;border-radius:9px;background:#FF8A5B"></span></div><div style="font-size:11px;color:#A9A3BC">Saved on watch</div><div style="background:linear-gradient(135deg,#FF8A5B,#FF4FA3 60%,#7A4BFF);color:#fff;font-weight:600;font-size:13px;border-radius:999px;padding:6px 26px">Stop</div></div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Apple Watch</div><div style="font-size:14.5px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Apple Watch (pre-release, TestFlight): records and sends the audio to your iPhone, which writes it up.</div></div></div></div></div>
-
+<div class="box" style="flex:none;max-width:900px">
+<div class="eb">Check it yourself</div>
+<h3>What can leave your device, and when.</h3>
+<p>Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.</p>
+<ul class="list">
+<li><span><b>Skjald Cloud</b>, only if you turn it on. That meeting’s audio is then uploaded to be processed.</span></li>
+<li><span><b>An outside AI provider</b> (Claude, Groq or OpenRouter), only if you pick one. The text it needs is then sent to that provider, and Skjald tells you when this is on.</span></li>
+<li><span><b>What you send</b>: by mail, as a PDF or Word file, or to a webhook you set up yourself.</span></li>
+<li><span><b>Calendars you connect</b>: with Google or Outlook connected, Skjald reads your events from that provider. It never writes to your calendar.</span></li>
+<li><span><b>Model downloads</b>: the models come once from their public hosts, which see your IP address like any download. No meeting data is involved.</span></li>
+</ul>
+<p>Once the models are on your device, Skjald can write up meetings with no connection, and the app shows where each meeting was processed. <a href="/privacy">Read the full privacy policy</a>.</p>
 </div>
+</section>
 
-<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px;padding:40px 0;border-top:1px solid rgba(243,238,246,.1)"><div style="font-size:clamp(22px,3vw,30px);font-weight:600;letter-spacing:-0.03em">Meeting notes, written on your device.</div><a href="#access" style="background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);color:#fff;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px;white-space:nowrap" data-cta="get_access">Get access</a></div>
+<section class="sec" aria-labelledby="features">
+<div class="head">
+<div class="eb">Features</div>
+<h2 id="features" class="h2">Everything you need. Nothing you need to surrender.</h2>
+</div>
+<div class="grid">
+<div class="item"><h3>Decided and to do</h3><p>Every meeting reads the same way: a summary, the decisions and the to dos. The full transcript is one tap away.</p></div>
+<div class="item"><h3>Markers and notes</h3><p>Tap the wave to mark a moment. Type notes while people talk. Both carry their time into the write-up.</p></div>
+<div class="item"><h3>Announce before recording</h3><p>Read a short notice before you record. Where you record sets the notice, and in Germany the recording waits until everyone has agreed.</p></div>
+<div class="item"><h3>Voices stay with you</h3><p>Name a speaker and Skjald remembers that voice on this device only. Voice prints are never uploaded. Switch it off, or forget them all, in Settings.</p></div>
+<div class="item"><h3>Remove a person</h3><p>Replace a name, remove their lines or remove their meetings. A processing record keeps a note.</p></div>
+<div class="item"><h3>Reminders before you forget</h3><p>Skjald reads your calendar on the device and reminds you before a meeting. Tap Record from the alert.</p></div>
+</div>
+<div style="border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:56px 24px 0;overflow:hidden;display:flex;flex-direction:column;gap:40px;align-items:center;text-align:center">
+<div style="display:flex;flex-direction:column;gap:12px;max-width:560px;align-items:center"><div class="eb" style="color:#fff">The app</div><div style="font-size:clamp(26px,4vw,40px);font-weight:700;letter-spacing:-0.035em;line-height:1.05;color:#fff">On iPhone, iPad and Mac.</div></div>
+<div style="display:flex;justify-content:center;align-items:flex-start;gap:24px;width:100%;height:clamp(240px,34vw,400px);overflow:hidden"><img src="assets/shot-home.png" alt="Skjald home, dark" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(-4deg);margin-top:24px"><img src="assets/shot-outcome.png" alt="Skjald outcome" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5)"><img src="assets/shot-home-light.png" alt="Skjald home, light" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(4deg);margin-top:24px"></div>
+</div>
+<div class="grid" style="gap:24px 32px">
+<div class="item"><h3 style="font-size:18px">Mac</h3><p style="font-size:15.5px">Records meetings and calls, including the call app’s audio. Pre-release, Intel only.</p></div>
+<div class="item"><h3 style="font-size:18px">iPhone and iPad</h3><p style="font-size:15.5px">Record the room, read the outcome, ask, send.</p></div>
+<div class="item"><h3 style="font-size:18px">Apple Watch</h3><p style="font-size:15.5px">Pre-release (TestFlight): records on the wrist and sends the audio to your iPhone, which writes it up.</p></div>
+<div class="item"><h3 style="font-size:18px">Windows and Linux</h3><p style="font-size:15.5px">Planned, not available yet. <a href="mailto:skjald@vaerksted.ai?subject=Skjald%20for%20Windows%20or%20Linux" data-cta="email">Tell us you want them.</a></p></div>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="europe">
+<div class="head" style="max-width:860px">
+<div class="eb">Europe</div>
+<h2 id="europe" class="h2">Europe deserves digital independence.</h2>
+</div>
+<p class="quote">“Europe should own its digital future. That includes the conversations that shape it.”</p>
+<p class="lede" style="max-width:720px">This is not about shutting anyone out. It is about a genuine choice: AI that is useful without asking you to hand over your conversations first. Made in Denmark by Mesh Firm ApS, a Danish company, for people and organisations across Europe.</p>
+<div class="row">
+<div class="box"><div class="eb pk">For individuals</div><h3>Keep private conversations private.</h3><p>Get the benefits of AI, a clear write-up and answers about what was said, without handing over your data. No account, no subscription and no server to set up.</p></div>
+<div class="box"><div class="eb pk">For organisations</div><h3>Meeting intelligence without external cloud dependency.</h3><p>Keep control of confidential conversations on the devices your people already use. Made with law firms, consultancies, finance, the public sector, researchers, healthcare and European companies in mind.</p><p style="margin-top:auto"><a href="mailto:skjald@vaerksted.ai?subject=Skjald%20for%20our%20organisation" style="font-family:'Schibsted Grotesk',sans-serif;font-size:15px;font-weight:500" data-cta="email">Talk to us about your organisation</a></p></div>
+</div>
+<div class="box" style="flex:none;max-width:900px;background:transparent">
+<div class="eb">What we promise today, and what we don’t</div>
+<ul class="list">
+<li><span><b>Today:</b> by default your meetings are recorded, transcribed and written up on your device, and we have no access to them.</span></li>
+<li><span><b>Not claimed:</b> Skjald is not free of non-European technology. It runs on Apple devices and uses open models and open-source tools made around the world. Independence here means control over your data, not every part of the stack.</span></li>
+<li><span><b>Skjald Cloud is optional and not limited to the EU.</b> It processes audio and text through OpenRouter, which passes each request to a model provider it chooses. If a meeting must stay with you, leave Cloud off.</span></li>
+<li><span><b>Our aim:</b> making digital independence practical.</span></li>
+</ul>
+</div>
+</section>
+
+<section class="sec" aria-labelledby="pricing">
+<div class="head" style="max-width:640px">
+<div class="eb">Pricing</div>
+<h2 id="pricing" class="h2">Private AI shouldn’t require a subscription.</h2>
+<p class="lede">Skjald on your device is free, with no account and no cap on meetings. Skjald Cloud is an optional paid plan, for when you want it.</p>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:stretch">
+<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.06);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
+<div class="eb pk">On your device</div>
+<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:48px;font-weight:700;letter-spacing:-0.04em;line-height:1">0 kr</span><span style="font-size:15px;color:#A9A3BC">no subscription</span></div>
+<ul class="list"><li><span>Unlimited recording, transcription and write-ups on your device</span></li><li><span>No account needed</span></li><li><span>Your meetings stay on the device by default</span></li></ul></div>
+<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid #FF4FA3;background:rgba(255,79,163,.08);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
+<div class="eb pk">Skjald Cloud · optional</div>
+<div style="display:flex;align-items:baseline;gap:8px"><a href="mailto:skjald@vaerksted.ai" style="font-size:19px;font-weight:600;letter-spacing:-0.02em" data-cta="email">Email us for early access</a></div>
+<ul class="list"><li><span>Process a meeting in the cloud when your device is not enough</span></li><li><span>Off unless you turn it on, for one meeting or in Settings</span></li><li><span>Audio is deleted when transcription ends; results within 24 hours</span></li></ul></div>
+<div style="display:flex;flex-wrap:wrap;gap:24px;width:100%"><div style="flex:1 1 300px;max-width:440px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;border-top:1px solid rgba(243,238,246,.1);padding-top:16px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Business · coming soon</span><span style="font-size:14.5px;line-height:1.45;color:#A9A3BC">A larger monthly cloud allowance.</span></div><a href="mailto:skjald@vaerksted.ai" style="font-size:15px;font-weight:500;white-space:nowrap" data-cta="email">Get access</a></div><div style="flex:1 1 300px;max-width:440px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;border-top:1px solid rgba(243,238,246,.1);padding-top:16px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Organisations</span><span style="font-size:14.5px;line-height:1.45;color:#A9A3BC">Custom terms and rollout.</span></div><a href="mailto:skjald@vaerksted.ai" style="font-size:15px;font-weight:500;white-space:nowrap" data-cta="email">Talk to us</a></div></div>
+</div>
+</section>
 
 <!-- guides:start -->
 <!-- guides:end -->
 
-<div style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
-<div style="display:flex;flex-direction:column;gap:12px;max-width:560px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Pricing</div>
-<h2 style="margin:0;font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Everything runs locally for free. Cloud is optional.</h2>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:20px;line-height:1.5;color:#D9D3E6;max-width:560px;text-wrap:pretty">No caps. Unlimited meetings and full history.</div>
+<section class="sec" aria-labelledby="questions">
+<div class="head"><div class="eb">Questions</div><h2 id="questions" class="h2" style="font-size:clamp(30px,4vw,44px)">Before you start.</h2></div>
+<div class="grid" style="max-width:900px">
+<div class="item"><h3 style="font-size:19px">Does my audio leave the device?</h3><p>Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider.</p></div>
+<div class="item"><h3 style="font-size:19px">Does a bot join my calls?</h3><p>No. Skjald captures audio on your own device, so nobody has to invite it.</p></div>
+<div class="item"><h3 style="font-size:19px">Do I need an account?</h3><p>Not to use Skjald on your device. Skjald Cloud needs one: an email address or Sign in with Apple.</p></div>
+<div class="item"><h3 style="font-size:19px">What do I pay for?</h3><p>Nothing to use Skjald on your device. Skjald Cloud is an optional paid plan for processing a meeting in the cloud. Email us for early access.</p></div>
+<div class="item"><h3 style="font-size:19px">Is Skjald free of American technology?</h3><p>No, and we do not claim it is. Skjald runs on Apple devices and uses open models and open-source tools made around the world. What it gives you is control: by default your meetings are processed and kept on your device.</p></div>
+<div class="item"><h3 style="font-size:19px">Can someone ask to be removed?</h3><p>Yes. You can replace a name, remove their lines or remove their meetings.</p></div>
 </div>
-<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:stretch">
-<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.06);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">On device and free</div>
-<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:48px;font-weight:700;letter-spacing:-0.04em;line-height:1">0 kr</span><span style="font-size:15px;color:#A9A3BC">always</span></div>
-<div style="display:flex;flex-direction:column"><div style="display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45"><span style="width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px"></span><span>Unlimited recording, transcription and outcomes on your phone</span></div><div style="display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45"><span style="width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px"></span><span>Audio stays on the device by default</span></div></div></div>
-<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid #FF4FA3;background:rgba(255,79,163,.08);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#FF4FA3">Personal Cloud · coming soon</div>
-<div style="display:flex;align-items:baseline;gap:8px"><a href="mailto:skjald@vaerksted.ai" style="font-size:19px;font-weight:600;letter-spacing:-0.02em" data-cta="email">Email us for early access</a></div>
-<div style="display:flex;flex-direction:column"><div style="display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45"><span style="width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px"></span><span>Process a meeting in the cloud when your device is not enough</span></div><div style="display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45"><span style="width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px"></span><span>Results are kept for 24 hours, then deleted from our servers</span></div><div style="display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45"><span style="width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px"></span><span>100 000 cloud words a month, about 11 hours. Then back to on-device, unlimited.</span></div></div></div>
-<div style="display:flex;flex-wrap:wrap;gap:24px"><div style="flex:1 1 300px;max-width:440px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;border-top:1px solid rgba(243,238,246,.1);padding-top:16px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Business · coming soon</span><span style="font-size:14.5px;line-height:1.45;color:#A9A3BC">A larger monthly cloud allowance than Personal Cloud.</span></div><a href="mailto:skjald@vaerksted.ai" style="font-size:15px;font-weight:500;white-space:nowrap" data-cta="email">Get access</a></div><div style="flex:1 1 300px;max-width:440px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;border-top:1px solid rgba(243,238,246,.1);padding-top:16px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Enterprise</span><span style="font-size:14.5px;line-height:1.45;color:#A9A3BC">Custom terms and rollout.</span></div><a href="mailto:skjald@vaerksted.ai" style="font-size:15px;font-weight:500;white-space:nowrap" data-cta="email">Talk to us</a></div></div>
-</div>
-</div>
+</section>
 
-<div style="display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)"><div style="display:flex;flex-direction:column;gap:12px"><div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Questions</div><h2 style="margin:0;font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Before you start.</h2></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:32px 48px;max-width:900px"><div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Does my audio leave the device?</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider.</div></div><div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Does a bot join my calls?</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">No. Skjald captures audio on your own device, so nobody has to invite it.</div></div><div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">What do I pay for?</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Nothing to use Skjald on your device. Skjald Cloud is coming soon and lets you process a meeting in the cloud when your device is not enough.</div></div><div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px"><div style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Can someone ask to be removed?</div><div style="font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.5;color:#A9A3BC;text-wrap:pretty">Yes. You can replace a name, remove their lines or remove their meetings.</div></div></div></div>
-
-<div id="mac" style="margin:24px 0 24px;border-radius:30px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.04);padding:48px 40px;display:flex;flex-direction:column;align-items:flex-start;gap:20px">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Mac</div>
-<h2 style="margin:0;font-size:clamp(28px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Skjald for Mac.</h2>
+<section id="mac" aria-labelledby="mac-h" style="margin:24px 0 24px;border-radius:30px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.04);padding:48px clamp(24px,5vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:20px">
+<div class="eb">Mac</div>
+<h2 id="mac-h" style="margin:0;font-size:clamp(28px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Skjald for Mac.</h2>
 <div style="font-family:'Source Serif 4',Georgia,serif;font-size:19px;line-height:1.5;color:#A9A3BC;max-width:560px">Download the app for macOS. It records meetings and calls on your Mac and transcribes on your Mac by default.</div>
-<a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" style="background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);color:#fff;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px" data-cta="download">Mac pre-release, Intel only, not for production</a>
-<div style="font-size:14px;color:#6F6890">macOS 14.2 or later. Intel Macs only. Pre-release: Skjald is not ready for production use yet.</div>
-</div>
+<a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" class="btn" style="white-space:normal" data-cta="download">Mac pre-release, Intel only, not for production</a>
+<div style="font-size:14px;color:#A9A3BC">macOS 14.2 or later. Intel Macs only. Pre-release: Skjald is not ready for production use yet.</div>
+</section>
 
-<div id="access" style="margin:24px 0 96px;border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:64px 40px;display:flex;flex-direction:column;align-items:flex-start;gap:24px">
-<h2 style="margin:0;font-size:clamp(32px,5vw,56px);font-weight:700;letter-spacing:-0.04em;line-height:1;color:#fff">Skjald is coming to your devices.</h2>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:19px;line-height:1.5;color:#fff;max-width:520px">Write to us and we will send an invitation when your place opens.</div>
-<a href="mailto:skjald@vaerksted.ai" style="background:#fff;color:#B8336E;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px" data-cta="email">Get access</a>
-</div>
+<section id="access" aria-labelledby="access-h" style="margin:24px 0 96px;border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:64px clamp(24px,5vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:24px">
+<h2 id="access-h" style="margin:0;font-size:clamp(32px,5vw,56px);font-weight:700;letter-spacing:-0.04em;line-height:1;color:#fff">Take control of your meetings.</h2>
+<div style="font-family:'Source Serif 4',Georgia,serif;font-size:19px;line-height:1.5;color:#fff;max-width:520px">Skjald is coming to your devices. Write to us and we will send an invitation when your place opens.</div>
+<a href="mailto:skjald@vaerksted.ai" style="background:#fff;color:#B8336E;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px" data-cta="email">Take control</a>
+<div class="eb" style="color:#fff;margin-top:8px">Private AI. European independence.</div>
+</section>
 
-<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:0 0 40px;font-size:14px;color:#6F6890">
-<span>Skjald · a Værksted product</span>
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:0 0 40px;font-size:14px;color:#A9A3BC">
+<span>Skjald · a Værksted product · Mesh Firm ApS, Denmark</span>
 <div style="display:flex;flex-wrap:wrap;gap:12px 32px"><nav aria-label="Footer" style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="/guides/" style="color:#A9A3BC">Guides</a><a href="/compare/" style="color:#A9A3BC">Compare</a><a href="/changelog" style="color:#A9A3BC">Release log</a><a href="/privacy" style="color:#A9A3BC">Privacy</a><a href="/support" style="color:#A9A3BC">Support</a><a href="https://vaerksted.ai" style="color:#A9A3BC">vaerksted.ai</a></nav><nav aria-label="Language" style="display:flex;flex-wrap:wrap;gap:12px 16px"><a href="/" lang="en" hreflang="en" aria-current="page" style="color:#F3EEF6">English</a><a href="/da/" lang="da" hreflang="da" style="color:#A9A3BC">Dansk</a><a href="/sv/" lang="sv" hreflang="sv" style="color:#A9A3BC">Svenska</a></nav></div>
 </div>
 
