@@ -57,9 +57,9 @@ enum FirstRun {
         /// The mono line under it; drawn uppercase.
         let promise: String
         let microphone: Screen
-        let allowMicrophone: String
-        /// Goes to Home like "Allow microphone" does; Home's microphone card asks again on Record.
-        let later: String
+        /// The microphone screen's one button. App Review 5.1.1(iv): before a system permission prompt the button is a
+        /// neutral "Continue" that always leads to the prompt, with no custom "Allow ..." wording and no "Not now" / "Later".
+        let continueLabel: String
     }
 
     /// iPhone and iPad record the room only, so their first point says "the room" and nothing about calls.
@@ -79,8 +79,7 @@ enum FirstRun {
                 title: "One permission: the microphone.",
                 body: "Only while you record. Audio is transcribed on this \(word) and never leaves it unless you choose Skjald Cloud."
             ),
-            allowMicrophone: "Allow microphone",
-            later: "Later"
+            continueLabel: "Continue"
         )
     }
 
@@ -134,7 +133,7 @@ enum FirstRun {
             pathLabel: "Where to turn it on",
             path: "Settings \u{2192} Skjald \u{2192} Microphone",
             actionKind: asked ? .recheck : .ask,
-            actionLabel: asked ? "Check again" : "Allow microphone",
+            actionLabel: asked ? "Check again" : "Continue",
             skip: "Continue without recording"
         )
     }
