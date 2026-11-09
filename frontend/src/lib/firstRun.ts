@@ -83,7 +83,6 @@ export interface WelcomeCopy {
     body: string;
     mine: string;
     others: string | null;
-    allowMicrophone: string;
     allowSystemAudio: string;
     enabled: string;
     footnote: string;
@@ -91,7 +90,7 @@ export interface WelcomeCopy {
   /** Use the device's own calendars (iOS only), connect Google or Outlook Calendar, or not now. */
   calendar: { title: string; body: string; points: readonly WelcomePoint[]; google: string; outlook: string; apple: string };
   /** Asked only after the explanation; Skjald reads the calendar on this device. */
-  notifications: { title: string; body: string; turnOn: string };
+  notifications: { title: string; body: string };
   /** Only while a watch is paired; Skjald is installed on it by the Watch app, so there is nothing to allow. */
   watch: { title: string; body: string; points: readonly WelcomePoint[]; install: string; none: string };
   notNow: string;
@@ -121,7 +120,6 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
       body: `Skjald listens only while you record, and transcribes on this ${word}. Audio never leaves it unless you turn on Skjald Cloud.`,
       mine: 'Transcribe my voice',
       others: device === 'mac' ? 'Transcribe other people\u2019s voices' : null,
-      allowMicrophone: 'Allow microphone',
       allowSystemAudio: 'Allow system audio',
       enabled: 'Enabled',
       footnote:
@@ -144,7 +142,6 @@ export function welcomeCopy(device: DeviceKind): WelcomeCopy {
     notifications: {
       title: 'A reminder before each meeting',
       body: 'Skjald tells you 5 minutes ahead, so you remember to record. It also tells you when a write-up is ready. Nothing is sent anywhere.',
-      turnOn: 'Turn on reminders',
     },
     watch: {
       title: 'Record from your wrist.',
@@ -196,7 +193,7 @@ export function deniedCopy(device: DeviceKind, asked: boolean): DeniedCopy {
         ? 'Settings → Skjald → Microphone'
         : 'Your system settings, under Privacy → Microphone → Skjald';
   const action: DeniedCopy['action'] = !asked
-    ? { kind: 'ask', label: 'Allow microphone' }
+    ? { kind: 'ask', label: 'Continue' }
     : device === 'mac'
       ? { kind: 'open-settings', label: 'Open System Settings' }
       : { kind: 'recheck', label: 'Check again' };

@@ -23,8 +23,9 @@ import {
 
 /**
  * Step 1 (README v5.1): what Skjald is (Continue), one permissions checklist (my voice, and on a Mac
- * other people's voices), the calendar, then a reminder before each meeting (Turn on reminders). "Not now" on either goes on to the model download without recording. A
- * refusal shows the plain explanation instead, with the way back and a way on without recording
+ * other people's voices), the calendar, then a reminder before each meeting. The microphone and reminder screens explain, then have one
+ * neutral Continue that always raises the system prompt and always goes on (App Review 5.1.1(iv): no custom "Allow"
+ * button, no "Not now" before a system prompt). A refusal shows the plain explanation instead, with the way back and a way on without recording
  * (the models are still needed to write up imported audio).
  *
  * Continue unlocks once the microphone is allowed. Call audio is optional: if it is left off, the
@@ -84,6 +85,14 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
       setBusy(false);
     }
   }, [askMicrophone]);
+
+  // The one button on the microphone screen: the system asks (once; iOS shows nothing if it already has an answer)
+  // and the flow goes on whatever the answer. A refusal lands on the plain explanation (`view === 'denied'`).
+  const continueFromMicrophone = useCallback(async () => {
+    if (asking.current) return;
+    if (permissions.microphone !== 'authorized') await allow();
+    setStage('calendar');
+  }, [permissions.microphone, allow]);
 
   // Coming back from System Settings: look again. Only after a real refusal; before Skjald has
   // asked, a look would raise the system prompt out of nowhere.
@@ -209,7 +218,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         setBusy(false);
       }
     };
-    const row = (label: string, on: boolean, action: string, ask: () => void, icon: React.ReactNode) => (
+    const row = (label: string, on: boolean, action: string | null, ask: () => void, icon: React.ReactNode) => (
       <li className="flex items-center justify-between gap-4 px-4 py-4">
         <span className="flex items-center gap-3 text-[16px] text-fg">
           <span aria-hidden className="text-dim">{icon}</span>
@@ -220,11 +229,11 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
             <Check aria-hidden className="h-4 w-4" strokeWidth={2.2} />
             {p.enabled}
           </span>
-        ) : (
+        ) : action ? (
           <button type="button" onClick={ask} disabled={busy} aria-busy={busy} className={SECONDARY_BUTTON}>
             {action}
           </button>
-        )}
+        ) : null}
       </li>
     );
     return (
@@ -234,23 +243,15 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{p.title}</h1>
         <p className={FIRST_RUN_BODY}>{p.body}</p>
         <ul className="glass !rounded-card divide-y divide-glass-edge">
-          {row(p.mine, micOn, p.allowMicrophone, () => void allow(), <Mic aria-hidden className="h-5 w-5" />)}
+          {row(p.mine, micOn, null, () => {}, <Mic aria-hidden className="h-5 w-5" />)}
           {p.others !== null &&
             callAudio?.supported !== false &&
             row(p.others, callsOn, p.allowSystemAudio, () => void askCallAudio(), <Volume2 aria-hidden className="h-5 w-5" />)}
         </ul>
         <p className="text-[13px] leading-[1.5] text-dim">{p.footnote}</p>
         <div className="flex gap-2.5">
-          <button
-            type="button"
-            onClick={() => setStage('calendar')}
-            disabled={busy || !micOn}
-            className={`${PRIMARY_BUTTON} flex-1`}
-          >
+          <button type="button" onClick={() => void continueFromMicrophone()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
             {copy.next}
-          </button>
-          <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
-            {copy.notNow}
           </button>
         </div>
       </div>
@@ -307,10 +308,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         <p className={FIRST_RUN_BODY}>{copy.notifications.body}</p>
         <div className="mt-1.5 flex gap-2.5">
           <button type="button" onClick={() => void turnOnReminders()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
-            {copy.notifications.turnOn}
-          </button>
-          <button type="button" onClick={afterReminders} className={SECONDARY_BUTTON}>
-            {copy.notNow}
+            {copy.next}
           </button>
         </div>
       </div>
@@ -361,9 +359,6 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
       <div className="mt-1.5 flex gap-2.5">
         <button type="button" onClick={() => setStage('microphone')} className={`${PRIMARY_BUTTON} flex-1`}>
           {copy.next}
-        </button>
-        <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
-          {copy.notNow}
         </button>
       </div>
     </div>
