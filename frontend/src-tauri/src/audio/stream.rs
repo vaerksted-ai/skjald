@@ -22,6 +22,9 @@ pub enum StreamBackend {
     CoreAudio {
         task: Option<tokio::task::JoinHandle<()>>,
     },
+    /// Other apps' audio from the ReplayKit broadcast extension (iOS only).
+    #[cfg(target_os = "ios")]
+    IosBroadcast(super::ios_broadcast::BroadcastStream),
 }
 
 // SAFETY: While Stream doesn't implement Send, we ensure it's only accessed
@@ -60,6 +63,14 @@ impl AudioStream {
     ) -> Result<Self> {
         info!("🎵 Stream: Creating audio stream for device: {} with backend: {:?}, device_type: {:?}",
               device.name, backend_type, device_type);
+
+        // iOS has no system-audio device. The system stream there is the broadcast extension's
+        // ring file (ios_broadcast.rs); there is no cpal device behind it.
+        #[cfg(target_os = "ios")]
+        if device_type == DeviceType::System {
+            let stream = super::ios_broadcast::BroadcastStream::start(device.clone(), state, recording_sender)?;
+            return Ok(Self { device, backend: StreamBackend::IosBroadcast(stream) });
+        }
 
         // For system audio devices, use the selected backend
         // For microphone devices, always use CPAL
@@ -330,6 +341,10 @@ impl AudioStream {
                 }
                 info!("Stream paused, now dropping to release callbacks");
                 drop(stream);
+            }
+            #[cfg(target_os = "ios")]
+            StreamBackend::IosBroadcast(stream) => {
+                stream.stop();
             }
             #[cfg(target_os = "macos")]
             StreamBackend::CoreAudio { task } => {

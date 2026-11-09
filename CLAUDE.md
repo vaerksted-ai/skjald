@@ -213,7 +213,7 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 
 | Area | Status |
 |---|---|
-| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
+| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is mic-only unless the build is generated with `SKJALD_BROADCAST=1`** (scaffolded, never run on a device: extension, ring-file hand-off, "Capture call audio" control; `docs/IOS_SYSTEM_AUDIO.md`), so by default it records the user's side of a meeting, not remote participants. |
 | `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds. **`llama-helper` is replaced in-process** (see "On-device outcome model" below); nothing replaces `ffmpeg` yet, so recording needs an in-process mux. |
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
 | Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
@@ -764,8 +764,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards ten hand-edits.
-- **`gen/apple/project.yml` carries ten LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards the hand-edits.
+- **`gen/apple/project.yml` carries thirteen LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -815,6 +815,13 @@ any submission.
      `devicectl`. XcodeGen was not installed when this was added, so the `scheme:` key is
      from its docs and unvalidated; if `xcodegen generate` rejects it, set the file by hand
      under Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration.
+  13. **`SkjaldBroadcast`, the ReplayKit broadcast extension** (other apps' audio; see
+     `docs/IOS_SYSTEM_AUDIO.md`), in its own `project.broadcast.yml` that `project.yml` includes
+     **only with `SKJALD_BROADCAST=1`** at `xcodegen generate`. It adds the extension target, the
+     App Group `group.skjald.vaerksted.ai` on app and extension, and the embed dependency. Off by
+     default because whether a free Personal Team can provision an App Group is unverified and a
+     refused capability breaks signing of the main target too. The always-on part is a weak
+     `ReplayKit.framework` link on the app.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

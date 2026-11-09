@@ -19,6 +19,7 @@ import { RecordingFace, useBluetoothPlaybackNotice, useRecordingClock } from '@/
 import { IosConsentView, IosInterruptionNotice, IosRecordingNotes } from '@/components/ios/recording/IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from '@/components/ios/recording/useRecordingSessionBridge';
 import { RecordingHealthNotice } from '@/components/ios/recording/RecordingHealthNotice';
+import { CallAudioControl } from '@/components/ios/recording/CallAudioControl';
 import { useConsentFlow } from '@/components/ios/recording/useConsentFlow';
 import { useDeskKind } from './deskUi';
 
@@ -110,6 +111,7 @@ export function DeskRecordingScreen() {
         language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
         latestLine={cloudMode ? CLOUD_RECORDING_LINE : transcripts.length ? transcripts[transcripts.length - 1].text : ''}
         playbackNotice={playbackNotice}
+        callAudio={<CallAudioControl recording={isRecording} phone={false} />}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,
           pauseDisabled: isPausing || isResuming || isStopping || session.interruptedAt !== null,

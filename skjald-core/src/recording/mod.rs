@@ -6,9 +6,11 @@
 //! * [`journal`]   markers and notes, journaled as they are made (moved)
 //! * [`session`]   the native recording engine over those pieces
 //! * [`recover`]   a take that never reached Stop (crash recovery)
+//! * [`broadcast_ring`] the iOS broadcast extension's hand-off of other apps' audio (docs/IOS_SYSTEM_AUDIO.md)
 //! * [`compact`]   the WAV replaced by a verified AAC copy after Stop
 //! * [`segmenter`], [`transcribe`], [`wav`], [`save`], [`health`]: its parts
 
+pub mod broadcast_ring;
 pub mod compact;
 pub mod consent;
 pub mod gate;

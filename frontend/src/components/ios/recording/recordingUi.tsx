@@ -172,6 +172,7 @@ export function RecordingFace({
   transport,
   notice,
   playbackNotice,
+  callAudio,
   children,
 }: {
   variant: 'phone' | 'desk';
@@ -198,6 +199,8 @@ export function RecordingFace({
   notice?: React.ReactNode;
   /** One line under the header, e.g. the Bluetooth playback warning. */
   playbackNotice?: string | null;
+  /** The "Capture call audio" control (iOS builds with the broadcast extension); renders itself or nothing. */
+  callAudio?: React.ReactNode;
   /** Overlays inside the ground, such as the notes sheet. */
   children?: React.ReactNode;
 }) {
@@ -284,6 +287,7 @@ export function RecordingFace({
       </div>
 
       {notice}
+      {callAudio}
 
       <div
         className="flex items-center justify-center gap-7 px-7"

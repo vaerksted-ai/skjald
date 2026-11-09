@@ -1,0 +1,62 @@
+# LOCAL MODIFICATION (13th): the ReplayKit broadcast extension that carries other apps' audio
+# (a call's remote participants) to the app. Included by project.yml ONLY when SKJALD_BROADCAST=1
+# (or true) is set at `xcodegen generate` time, like SKJALD_PAID_TEAM. See docs/IOS_SYSTEM_AUDIO.md.
+#
+#   SKJALD_BROADCAST=1 APPLE_DEVELOPMENT_TEAM=XXXXXXXXXX xcodegen generate
+#
+# Why opt-in: the hand-off between the extension and the app is a file in an App Group
+# container, and the App Group is a capability on BOTH App IDs (skjald.vaerksted.ai and
+# skjald.vaerksted.ai.Broadcast). Whether a free Personal Team can provision it is NOT verified
+# (Xcode has refused it on Personal Teams before: "Personal development teams do not support the
+# App Groups capability"; the watch complication's group is in the same state). A failed
+# capability breaks signing of the MAIN target too, so the default project has no extension, no
+# App Group and signs on a free team exactly as before. Without this file the app reports
+# call-audio capture as unavailable and the webview hides the control.
+#
+# Contents: the extension target, the App Group on the app and on the extension, and the app's
+# dependency that embeds the .appex into PlugIns/. (The SkjaldLiveActivity extension is the
+# model; this one differs in having no deployment-target bump: ReplayKit broadcast has been
+# here since iOS 10, so it follows the app's 16.4.)
+targets:
+  skjald_iOS:
+    entitlements:
+      properties:
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai]
+    dependencies:
+      - target: SkjaldBroadcast
+        embed: true
+  SkjaldBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SkjaldBroadcast
+    info:
+      path: SkjaldBroadcast/Info.plist
+      properties:
+        CFBundleDisplayName: Skjald
+        # Must equal the app's version (ITMS-90473). Bump with the others.
+        CFBundleShortVersionString: 0.4.3
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          # Sample buffers (audio and video), not the raw-socket mode.
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: SkjaldBroadcast/SkjaldBroadcast.entitlements
+      properties:
+        com.apple.security.application-groups: [group.skjald.vaerksted.ai]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: skjald.vaerksted.ai.Broadcast
+        DEVELOPMENT_TEAM: ${APPLE_DEVELOPMENT_TEAM}
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+        SWIFT_VERSION: "5.0"
+        # App-extension-safe APIs only; the extension links no UIKit.
+        APPLICATION_EXTENSION_API_ONLY: YES
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+    dependencies:
+      - sdk: ReplayKit.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreMedia.framework

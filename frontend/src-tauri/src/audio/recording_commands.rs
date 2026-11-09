@@ -373,7 +373,16 @@ fn resolve_mic_or_default<R: Runtime>(
 /// ponytail: no cpal enumeration check (unlike the mic helper) — Linux system
 /// devices are Pulse/ALSA monitor *inputs* tagged Output, so output_devices()
 /// would false-negative them. stream.rs still hard-fails on a missing device.
+#[cfg_attr(target_os = "ios", allow(unreachable_code))]
 fn resolve_system_or_default(requested_name: Option<&str>) -> Option<Arc<super::AudioDevice>> {
+    // iOS: no system-audio device exists. Other apps' audio comes from the broadcast extension
+    // when this build has it (the stream idles as silence until the person starts a broadcast);
+    // otherwise recording is mic-only.
+    #[cfg(target_os = "ios")]
+    {
+        let _ = requested_name;
+        return super::ios_broadcast::system_device();
+    }
     if let Some(name) = requested_name {
         match parse_audio_device(name) {
             Ok(device) => {

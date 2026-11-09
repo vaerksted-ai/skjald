@@ -23,6 +23,8 @@ const COMMANDS: &[&str] = &[
     "cloud_poll_configure",
     "haptic",
     "keep_awake",
+    "broadcast_info",
+    "broadcast_present_picker",
 ];
 
 fn main() {
