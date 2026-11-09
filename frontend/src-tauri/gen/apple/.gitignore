@@ -7,3 +7,5 @@ SkjaldWatch/Info.plist
 SkjaldWatch/SkjaldWatch.entitlements
 SkjaldWatchComplication/Info.plist
 SkjaldWatchComplication/SkjaldWatchComplication.entitlements
+SkjaldBroadcast/Info.plist
+SkjaldBroadcast/SkjaldBroadcast.entitlements

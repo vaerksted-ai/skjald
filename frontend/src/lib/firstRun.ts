@@ -3,6 +3,7 @@ import type { PermissionStatus } from '../types/onboarding';
 import type { CallAudioPermission } from '../services/permissionService';
 import { DEFAULT_PARAKEET_MODEL, DEFAULT_WHISPER_MODEL } from '../constants/modelDefaults';
 import { getSummaryModelSizeMb } from './onboarding-summary-model';
+import { hearsSystemAudio } from './callAudio';
 
 /**
  * First run (design handoff v4, "First run"): one screen that says what Skjald is and asks for
@@ -108,12 +109,13 @@ export interface WelcomeCopy {
 /**
  * The prototype's onboarding copy (README section 3): two screens, then the model download.
  * iPhone and iPad record the room only, so their first point says "the room" and nothing about
- * calls (README section 5); desktops may also record a call. The Mac's System Audio Recording
+ * calls (README section 5), unless the build can capture call audio (`callAudioSupported`);
+ * desktops may also record a call. The Mac's System Audio Recording
  * permission is not asked here: it is asked on the first Record, from the sidebar's permission card.
  */
-export function welcomeCopy(device: DeviceKind): WelcomeCopy {
+export function welcomeCopy(device: DeviceKind, callAudioSupported = false): WelcomeCopy {
   const word = firstRunDeviceWord(device);
-  const hearsCalls = device === 'mac' || device === 'other';
+  const hearsCalls = hearsSystemAudio(device, callAudioSupported);
   return {
     eyebrow: 'Skjald',
     title: `Meetings, remembered. On your ${word} only.`,

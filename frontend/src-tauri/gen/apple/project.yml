@@ -2,10 +2,16 @@
 # app target uses the empty skjald_iOS.entitlements, so a FREE Personal Team can sign. With
 # SKJALD_PAID_TEAM=1 the second include replaces it with skjald_iOS.paid.entitlements (Sign in
 # with Apple + push; paid Developer Program only). See docs/DEVICE_TESTING.md section 11.
+# LOCAL MODIFICATION (13th): with SKJALD_BROADCAST=1 the third include adds the ReplayKit
+# broadcast extension (other apps' audio, so remote call participants can be transcribed) and the
+# App Group it needs. Off by default: a free Personal Team may not be able to provision the group.
+# See project.broadcast.yml and docs/IOS_SYSTEM_AUDIO.md.
 include:
   - path: project.free-entitlements.yml
   - path: project.paid-entitlements.yml
     enable: ${SKJALD_PAID_TEAM}
+  - path: project.broadcast.yml
+    enable: ${SKJALD_BROADCAST}
 name: skjald
 options:
   bundleIdPrefix: skjald.vaerksted.ai
@@ -183,6 +189,11 @@ targets:
       - sdk: ActivityKit.framework
         weak: true
       - sdk: AppIntents.framework
+        weak: true
+      # LOCAL MODIFICATION (13th): the plugin's BroadcastCapture.swift presents the system
+      # broadcast picker. ReplayKit is weak so a build without the extension still launches
+      # wherever the framework is missing; the picker is only shown when the extension exists.
+      - sdk: ReplayKit.framework
         weak: true
       - target: SkjaldLiveActivity
         embed: true

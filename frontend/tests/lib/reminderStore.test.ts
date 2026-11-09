@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   REMINDER_BODY_CALL,
+  REMINDER_BODY_CALL_WITH_AUDIO,
   buildReminderStorePayload,
   planReminders,
   type PendingEvent,
@@ -32,6 +33,14 @@ describe('background refresh store payload', () => {
       bodyCall: REMINDER_BODY_CALL,
       bodyRoom: 'No link on the invite, so record the room from here.',
     });
+  });
+
+  test('the call body follows whether the build can capture call audio', () => {
+    expect(buildReminderStorePayload({ leadMinutes: 5, appleEnabled: true, planned: [], callAudio: true }).bodyCall).toBe(
+      REMINDER_BODY_CALL_WITH_AUDIO,
+    );
+    const planned = planReminders([at('2026-10-01T09:00:00Z', { meetingLink: 'https://zoom.us/j/1' })], 10, NOW, undefined, undefined, true);
+    expect(planned[0].body).toBe(REMINDER_BODY_CALL_WITH_AUDIO.replace('{platform}', 'Zoom'));
   });
 
   test('carries the calendar selection for the native task', () => {

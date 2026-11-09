@@ -66,6 +66,17 @@ describe('welcome copy', () => {
     }
   });
 
+  test('iPhone and iPad in a build with call audio may say the call, desktops unchanged', () => {
+    for (const device of ['iphone', 'ipad'] as const) {
+      const copy = welcomeCopy(device, true);
+      expect(copy.points[0].text).toBe('Record the room or a call');
+      expect(copy.body).toContain('in the room or on a call');
+      expect(JSON.stringify(welcomeCopy(device, false))).not.toMatch(/call/i);
+    }
+    // Only the Mac asks for the system audio permission, whatever the phone build carries.
+    expect(welcomeCopy('iphone', true).permissions.others).toBeNull();
+  });
+
   test('desktops may record a call, and say so', () => {
     for (const device of ['mac', 'other'] as const) {
       const copy = welcomeCopy(device);

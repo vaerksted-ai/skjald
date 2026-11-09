@@ -26,6 +26,14 @@ describe('meeting reminder copy (prototype notifications)', () => {
     expect(content.title).toBe('Kunde starts in 5 minutes');
     expect(content.body).toContain('records the room, not the call audio');
   });
+
+  test('in a build with call audio the reminder says how to add the call instead', () => {
+    const content = meetingReminderContent('Kunde', 5, 'https://meet.google.com/abc-defg-hij', true);
+    expect(content.body).not.toContain('not the call audio');
+    expect(content.body).toContain('Capture call audio');
+    // The room-only variant (no link) is true either way.
+    expect(meetingReminderContent('Kunde', 5, null, true).body).toBe('No link on the invite, so record the room from here.');
+  });
 });
 
 describe('notification actions', () => {
