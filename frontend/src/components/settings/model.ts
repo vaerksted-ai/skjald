@@ -90,7 +90,9 @@ export type SettingsFeature =
   /** The Call audio row that explains why the other side cannot be recorded. */
   | 'callAudioUnavailable'
   /** The Permissions row: the microphone and call audio. Windows and Linux have no such gate. */
-  | 'permissions';
+  | 'permissions'
+  /** The Apple Watch row: a watch pairs with an iPhone only (and only shows once `watch_status` says paired). */
+  | 'appleWatch';
 
 const DESKTOP: readonly DeviceKind[] = ['mac', 'other'];
 const TOUCH: readonly DeviceKind[] = ['iphone', 'ipad'];
@@ -105,6 +107,7 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   callAudio: DESKTOP,
   callAudioUnavailable: TOUCH,
   permissions: ['mac', 'iphone', 'ipad'],
+  appleWatch: ['iphone'],
 };
 
 export function settingsFeature(feature: SettingsFeature, device: DeviceKind): boolean {
@@ -136,7 +139,7 @@ const GROUPS: readonly GroupDef[] = [
   { key: 'destinations', section: 'Connections', label: 'Send to' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
-  { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch' },
+  { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch', feature: 'appleWatch' },
   { key: 'models', section: 'Devices', label: 'Models', feature: 'models' },
   { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
