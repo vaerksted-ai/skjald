@@ -211,6 +211,11 @@ for place in [WritePlace.cloud] {
 }
 expect(ProcessingRules.outcomeFailedNote(nil), "The outcome could not be written. The recording and the transcript are kept.", "failed")
 expect(ProcessingRules.outcomeFailedNote("boom"), "The outcome could not be written: boom. The recording and the transcript are kept.", "failed with reason")
+expect(ProcessingRules.waitsForSpeechModel(error: "There is no transcript to write an outcome from yet", modelPresent: false), true, "no transcript and no model waits")
+expect(ProcessingRules.waitsForSpeechModel(error: "There is no transcript to write an outcome from yet", modelPresent: true), false, "no transcript with the model is a real failure")
+expect(ProcessingRules.waitsForSpeechModel(error: "boom", modelPresent: false), false, "another error is not waiting")
+expect(ProcessingRules.waitsForSpeechModel(error: nil, modelPresent: false), false, "no error is not waiting")
+expect(ProcessingRules.waitingForModelNote(device: "iPad"), "Your recording is safe on this iPad. It is written up once the speech model has finished downloading; you can leave the app.", "waiting note")
 expect(ProcessingRules.unfinishedTitle(transcribedUntil: 31 * 60 + 5), "The write-up stopped 31 minutes in. Your recording is whole.", "unfinished")
 expect(ProcessingRules.unfinishedTitle(transcribedUntil: 61), "The write-up stopped 1 minute in. Your recording is whole.", "unfinished singular")
 expect(ProcessingRules.unfinishedTitle(transcribedUntil: 20), "The write-up stopped early. Your recording is whole.", "unfinished early")

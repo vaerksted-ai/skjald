@@ -620,6 +620,18 @@ enum ProcessingRules {
         "The outcome could not be written\(error.map { ": \($0)" } ?? ""). The recording and the transcript are kept."
     }
 
+    /// A take recorded while the speech model is still downloading has no transcript to write from. That is not a
+    /// failure of the outcome: the recording is safe and waits for the model.
+    static func waitsForSpeechModel(error: String?, modelPresent: Bool) -> Bool {
+        !modelPresent && (error?.localizedCaseInsensitiveContains("no transcript") ?? false)
+    }
+
+    static let waitingForModelTitle = "Waiting for the speech model."
+
+    static func waitingForModelNote(device: String) -> String {
+        "Your recording is safe on this \(device). It is written up once the speech model has finished downloading; you can leave the app."
+    }
+
     private static func wholeMinutes(_ seconds: Double?) -> Int? {
         guard let seconds else { return nil }
         let m = Int((seconds / 60).rounded(.down))
