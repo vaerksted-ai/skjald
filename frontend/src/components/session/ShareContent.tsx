@@ -12,7 +12,7 @@ export const shareSurface = 'glass-sheet text-fg outline-none';
 /** The attribute the popover looks for to move focus to the first row (⌘E). */
 export const SHARE_FIRST_ATTR = 'data-share-first';
 
-const rowClass = `press relative flex min-h-11 w-full items-center gap-2.5 rounded-[14px] px-3 py-[11px] text-left text-[14.5px] font-semibold text-fg transition-colors hover:bg-hover active:bg-hover ${focusRing}`;
+const rowClass = `press relative flex min-h-11 w-full items-center gap-2.5 rounded-[14px] px-3 py-[11px] text-left text-[0.9062rem] font-semibold text-fg transition-colors hover:bg-hover active:bg-hover ${focusRing}`;
 
 /**
  * What Send holds (design handoff v5), the same on the iPad/Mac popover and the
@@ -37,7 +37,7 @@ export function ShareContent({
 
   return (
     <div role="group" aria-label="Send to" className="flex flex-col">
-      {rows === null && <div className="px-3 py-3 text-[13px] text-dim">One moment…</div>}
+      {rows === null && <div className="px-3 py-3 text-[0.8125rem] text-dim">One moment…</div>}
       {rows?.map((row, i) => (
         <button
           key={row.key}
@@ -48,7 +48,7 @@ export function ShareContent({
         >
           <span className="min-w-0 flex-1 truncate">{row.label}</span>
           {row.sub && (
-            <span className="max-w-[45%] truncate font-mono text-[12px] tracking-[0.06em] text-dim">{row.sub}</span>
+            <span className="max-w-[45%] truncate font-mono text-[0.75rem] tracking-[0.06em] text-dim">{row.sub}</span>
           )}
         </button>
       ))}

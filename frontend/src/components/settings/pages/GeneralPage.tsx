@@ -169,12 +169,12 @@ export function NotificationCards() {
       {off && (
         <div role="status" className="border-b border-rule py-[15px]">
           <div className="text-row-title text-signal">{off.title}</div>
-          <div className="mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]">{off.body}</div>
+          <div className="mt-[3px] text-[0.8125rem] leading-[1.45] text-ink-muted [text-wrap:pretty]">{off.body}</div>
         </div>
       )}
       <div className="py-[15px]">
         <div className="text-row-title text-fg">Meeting reminders</div>
-        <div className="mb-3 mt-[3px] text-[13px] leading-[1.45] text-ink-muted [text-wrap:pretty]">
+        <div className="mb-3 mt-[3px] text-[0.8125rem] leading-[1.45] text-ink-muted [text-wrap:pretty]">
           Before a calendar meeting, with a Record button. Detection stays on this {deviceName}.
         </div>
         <SegmentedControl

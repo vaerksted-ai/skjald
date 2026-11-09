@@ -11,8 +11,8 @@ export default function Page() {
   return (
     <div className="relative flex h-screen flex-col bg-page">
       <div className="px-5 pt-8">
-        <h1 className="font-serif text-[28px] leading-tight text-fg">Ask</h1>
-        <p className="mt-1.5 text-[14.5px] leading-[1.5] text-lede">Across everything you have kept.</p>
+        <h1 className="font-serif text-[1.75rem] leading-tight text-fg">Ask</h1>
+        <p className="mt-1.5 text-[0.9062rem] leading-[1.5] text-lede">Across everything you have kept.</p>
       </div>
       <AskBar
         meetingId={null}

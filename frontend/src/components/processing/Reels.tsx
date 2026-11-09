@@ -59,7 +59,7 @@ export function Reels({
         role="status"
         aria-live="polite"
         className={`min-h-[76px] text-center font-serif italic leading-[1.4] text-fg [text-wrap:pretty] ${
-          large ? 'text-[30px]' : 'text-[26px]'
+          large ? 'text-[1.875rem]' : 'text-[1.625rem]'
         }`}
       >
         {textOverride ?? text}
@@ -77,7 +77,7 @@ export function ReelsAction({ label, onClick, hint }: { label: string; onClick: 
       type="button"
       onClick={onClick}
       title={hint}
-      className="glass min-h-11 px-5 text-[15px] font-semibold text-fg transition-colors"
+      className="glass min-h-11 px-5 text-[0.9375rem] font-semibold text-fg transition-colors"
     >
       {label}
     </button>

@@ -130,7 +130,7 @@ export function AudioDeviceRow({ role }: { role: DeviceRole }) {
 
   const available = devicesFor(role, devices ?? []);
   const itemClass =
-    'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14.5px] font-semibold text-ink transition-colors hover:bg-lift/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50';
+    'flex min-h-11 w-full items-center gap-3 px-3.5 py-2.5 text-left text-[0.9062rem] font-semibold text-ink transition-colors hover:bg-lift/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50';
 
   return (
     <>
@@ -142,12 +142,12 @@ export function AudioDeviceRow({ role }: { role: DeviceRole }) {
       />
       <SettingsDialog open={open} onOpenChange={setOpen} title={copy.title} description={copy.description}>
         {isRecording && (
-          <p role="status" className="mb-3 rounded-[12px] bg-lift px-3.5 py-2.5 text-[13px] leading-snug text-ink-secondary">
+          <p role="status" className="mb-3 rounded-[12px] bg-lift px-3.5 py-2.5 text-[0.8125rem] leading-snug text-ink-secondary">
             Devices are locked while a recording is running. Stop it to change them.
           </p>
         )}
         {error && (
-          <p role="alert" className="mb-3 text-[13px] leading-snug text-signal">
+          <p role="alert" className="mb-3 text-[0.8125rem] leading-snug text-signal">
             {error}
           </p>
         )}
@@ -173,13 +173,13 @@ export function AudioDeviceRow({ role }: { role: DeviceRole }) {
             </RadioGroup.Item>
           ))}
         </RadioGroup.Root>
-        {devices && available.length === 0 && <p className="mt-2 text-[13px] text-ink-secondary">{copy.none}</p>}
+        {devices && available.length === 0 && <p className="mt-2 text-[0.8125rem] text-ink-secondary">{copy.none}</p>}
         <div className="mt-4 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={refresh}
             disabled={refreshing || isRecording}
-            className="press relative flex min-h-11 items-center gap-2 rounded-[10px] px-2 text-[13.5px] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className="press relative flex min-h-11 items-center gap-2 rounded-[10px] px-2 text-[0.8438rem] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             <RefreshCw aria-hidden className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} strokeWidth={2.2} />
             Refresh
@@ -187,7 +187,7 @@ export function AudioDeviceRow({ role }: { role: DeviceRole }) {
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="press min-h-11 rounded-[12px] bg-ink px-[22px] text-[14px] font-semibold text-paper transition-colors hover:bg-ink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="press min-h-11 rounded-[12px] bg-ink px-[22px] text-[0.875rem] font-semibold text-paper transition-colors hover:bg-ink/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             Done
           </button>

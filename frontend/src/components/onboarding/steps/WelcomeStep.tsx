@@ -200,11 +200,11 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         <span className="glass flex h-[58px] w-[58px] items-center justify-center text-pink">
           <MicOff aria-hidden className="h-6 w-6" strokeWidth={1.8} />
         </span>
-        <h1 className="mt-6 text-[30px] font-bold leading-[1.15] tracking-[-0.03em] [text-wrap:pretty]">{copy.title}</h1>
+        <h1 className="mt-6 text-[1.875rem] font-bold leading-[1.15] tracking-[-0.03em] [text-wrap:pretty]">{copy.title}</h1>
         <p className={`mt-3 ${FIRST_RUN_BODY}`}>{copy.body}</p>
         <div role="note" className="glass mt-[26px] w-full !rounded-card px-4 py-[15px] text-left">
           <div className="font-mono text-eyebrow uppercase text-pink">{copy.pathLabel}</div>
-          <div className="mt-2 text-[15px] leading-[1.5] text-fg">{copy.path}</div>
+          <div className="mt-2 text-[0.9375rem] leading-[1.5] text-fg">{copy.path}</div>
         </div>
         <div className="mt-6 flex flex-wrap justify-center gap-2.5">
           <button type="button" onClick={skip} className={SECONDARY_BUTTON}>
@@ -236,12 +236,12 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     };
     const row = (label: string, on: boolean, action: string | null, ask: () => void, icon: React.ReactNode) => (
       <li className="flex items-center justify-between gap-4 px-4 py-4">
-        <span className="flex items-center gap-3 text-[16px] text-fg">
+        <span className="flex items-center gap-3 text-[1rem] text-fg">
           <span aria-hidden className="text-dim">{icon}</span>
           {label}
         </span>
         {on ? (
-          <span className="glass inline-flex items-center gap-1.5 px-3.5 py-2 text-[14px] font-semibold text-cyan">
+          <span className="glass inline-flex items-center gap-1.5 px-3.5 py-2 text-[0.875rem] font-semibold text-cyan">
             <Check aria-hidden className="h-4 w-4" strokeWidth={2.2} />
             {p.enabled}
           </span>
@@ -264,7 +264,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
             callAudio?.supported !== false &&
             row(p.others, callsOn, p.allowSystemAudio, () => void askCallAudio(), <Volume2 aria-hidden className="h-5 w-5" />)}
         </ul>
-        <p className="text-[13px] leading-[1.5] text-dim">{p.footnote}</p>
+        <p className="text-[0.8125rem] leading-[1.5] text-dim">{p.footnote}</p>
         <div className="flex gap-2.5">
           <button type="button" onClick={() => void continueFromMicrophone()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
             {copy.next}

@@ -56,7 +56,7 @@ export function IosTagPicker({
 
   return (
     <IosSheet open={open} onClose={onClose} label="Tag this session" width={440}>
-      <h2 className="text-[21px] font-bold leading-[1.2] tracking-[-0.025em] text-ink">Tag “{sessionTitle}”</h2>
+      <h2 className="text-[1.3125rem] font-bold leading-[1.2] tracking-[-0.025em] text-ink">Tag “{sessionTitle}”</h2>
       {tags.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
           {tags.map((tag) => {
@@ -67,7 +67,7 @@ export function IosTagPicker({
                 type="button"
                 aria-pressed={on}
                 onClick={() => onPick(on ? null : tag)}
-                className={`min-h-11 rounded-full border-[1.5px] px-[15px] py-[9px] text-[14.5px] font-semibold transition-colors ${
+                className={`min-h-11 rounded-full border-[1.5px] px-[15px] py-[9px] text-[0.9062rem] font-semibold transition-colors ${
                   on ? 'border-ink bg-ink text-paper' : 'border-hairline text-ink-secondary hover:border-ink-muted'
                 }`}
               >
@@ -88,18 +88,18 @@ export function IosTagPicker({
             }}
             placeholder="New tag, e.g. Hiring"
             aria-label="New tag"
-            className="min-w-0 flex-1 bg-transparent text-[15.5px] text-ink outline-none placeholder:text-ink-muted"
+            className="min-w-0 flex-1 bg-transparent text-[0.9688rem] text-ink outline-none placeholder:text-ink-muted"
           />
         </div>
         <button
           type="button"
           onClick={add}
-          className="h-[46px] rounded-[13px] bg-ink px-4 text-[14.5px] font-semibold text-paper active:opacity-90"
+          className="min-h-[46px] py-2 rounded-[13px] bg-ink px-4 text-[0.9062rem] font-semibold text-paper active:opacity-90"
         >
           Add
         </button>
       </div>
-      {rule && <p className="mt-4 text-[14.5px] leading-normal text-ink-secondary">{rule}</p>}
+      {rule && <p className="mt-4 text-[0.9062rem] leading-normal text-ink-secondary">{rule}</p>}
     </IosSheet>
   );
 }

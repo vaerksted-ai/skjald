@@ -122,7 +122,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
           );
         })}
       </SettingsCard>
-      <p className="mb-7 px-0.5 text-[12.5px] leading-[1.45] text-ink-secondary">
+      <p className="mb-7 px-0.5 text-[0.7812rem] leading-[1.45] text-ink-secondary">
         Voice prints stay in the app&apos;s own store and are never part of an export unless you ask for them.
       </p>
 
@@ -144,7 +144,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
           type="button"
           disabled={!draft.trim()}
           onClick={() => naming && setName(naming, draft)}
-          className="mt-4 h-12 w-full rounded-field bg-ink text-[15.5px] font-semibold text-paper transition-colors hover:bg-ink-hover disabled:opacity-40"
+          className="mt-4 min-h-12 py-2 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover disabled:opacity-40"
         >
           Save
         </button>
@@ -160,7 +160,7 @@ export function IosSpeakersScreen({ meetingId, hideDone = false }: { meetingId: 
       <button
         type="button"
         onClick={() => router.back()}
-        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[16px] font-semibold text-paper active:opacity-90"
+        className="mt-6 w-full rounded-field bg-ink p-[17px] text-[1rem] font-semibold text-paper active:opacity-90"
       >
         Done
       </button>

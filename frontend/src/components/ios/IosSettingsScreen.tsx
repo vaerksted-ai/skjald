@@ -30,15 +30,15 @@ function SheetHeader({ onUpgrade, onClose }: { onUpgrade: (() => void) | null; o
       .catch(() => setMeetings(null));
   }, []);
   return (
-    <div className="flex items-center gap-3.5 pb-5">
+    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 pb-5">
       <span
         aria-hidden
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[18px] font-bold text-on-sunset"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sunset text-[length:min(1.125rem,22px)] font-bold text-on-sunset"
       >
         S
       </span>
-      <div className="min-w-0">
-        <h1 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
+      <div className="min-w-[4.25rem] flex-1">
+        <h1 className="text-[length:min(1.375rem,34px)] font-bold leading-[1.1] tracking-[-0.02em] text-fg">Settings</h1>
         <div className="mt-[5px] font-mono text-eyebrow uppercase text-dim">
           {settingsPlanLine(plan?.plan ?? 'free', meetings)}
         </div>
@@ -47,7 +47,7 @@ function SheetHeader({ onUpgrade, onClose }: { onUpgrade: (() => void) | null; o
         <button
           type="button"
           onClick={onUpgrade}
-          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset px-4 text-[14px] font-semibold text-on-sunset shadow-pill"
+          className="press ml-auto min-h-11 shrink-0 rounded-full bg-sunset px-4 text-[0.875rem] font-semibold text-on-sunset shadow-pill"
         >
           Upgrade
         </button>
@@ -203,7 +203,7 @@ export function IosSettingsScreen({
                 >
                   <ChevronLeft aria-hidden className="h-[19px] w-[19px]" strokeWidth={2.2} />
                 </button>
-                <h1 className="min-w-0 flex-1 truncate text-[20px] font-bold tracking-[-0.025em] text-fg">
+                <h1 className="min-w-0 flex-1 truncate text-[1.25rem] font-bold tracking-[-0.025em] text-fg">
                   {settingsTitle(shownPage)}
                 </h1>
               </div>

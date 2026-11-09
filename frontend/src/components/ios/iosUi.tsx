@@ -41,7 +41,7 @@ export function TextField({
         autoCorrect={mono ? 'off' : undefined}
         spellCheck={mono ? false : undefined}
         className={`min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-muted ${
-          mono ? 'font-mono text-[14px]' : 'text-[16px]'
+          mono ? 'font-mono text-[0.875rem]' : 'text-[1rem]'
         }`}
       />
     </div>

@@ -89,14 +89,14 @@ function TierRow({
           disabled={switching !== null}
         />
         {switching && (
-          <div role="status" className="mt-2 font-mono text-[12px] text-dim">
+          <div role="status" className="mt-2 font-mono text-[0.75rem] text-dim">
             Switching to {TIER_LABEL[switching]}…
           </div>
         )}
       </div>
       <ul className="mt-3 space-y-1.5">
         {rows.map(([tier, model]) => (
-          <li key={tier} className="flex items-baseline gap-2 text-[13px] leading-[1.45] text-ink-muted">
+          <li key={tier} className="flex items-baseline gap-2 text-[0.8125rem] leading-[1.45] text-ink-muted">
             <span className="w-[68px] shrink-0 font-semibold text-fg">{TIER_LABEL[tier]}</span>
             <span className="min-w-0 flex-1">
               {model.name} · {tierLine(model, statusOf(model), active === tier)}

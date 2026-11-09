@@ -25,7 +25,7 @@ import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoi
 const NO_ATTENDEES: readonly string[] = [];
 
 /** A section label: pink mono, 10.5 px, 0.12em. */
-export const sectionLabel = 'font-mono text-[12px] uppercase tracking-[0.12em] text-pink';
+export const sectionLabel = 'font-mono text-[0.75rem] uppercase tracking-[0.12em] text-pink';
 
 /** Actions ticked off on this device (a per-device convenience). */
 function useDoneActions(meetingId: string) {
@@ -144,8 +144,8 @@ function LinkMeetingCard({ meetingId, linked, onLinked }: { meetingId: string; l
   const when = format(new Date(suggestion.start), 'HH:mm');
   return (
     <div className="glass mt-5 animate-fade rounded-[14px] px-4 py-3">
-      <p className="text-[14px] font-semibold leading-[1.35] text-fg">Was this {suggestion.title}?</p>
-      <p className="mt-1 text-[13px] leading-[1.5] text-ink-muted">
+      <p className="text-[0.875rem] font-semibold leading-[1.35] text-fg">Was this {suggestion.title}?</p>
+      <p className="mt-1 text-[0.8125rem] leading-[1.5] text-ink-muted">
         It was on your calendar at {when}. Linking it adds the invite, so I can name the people who spoke.
       </p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -153,7 +153,7 @@ function LinkMeetingCard({ meetingId, linked, onLinked }: { meetingId: string; l
           type="button"
           disabled={busy}
           onClick={() => void link()}
-          className="press min-h-11 rounded-full bg-sunset px-[22px] text-[14px] font-semibold text-on-sunset disabled:opacity-50"
+          className="press min-h-11 rounded-full bg-sunset px-[22px] text-[0.875rem] font-semibold text-on-sunset disabled:opacity-50"
         >
           Link it
         </button>
@@ -161,7 +161,7 @@ function LinkMeetingCard({ meetingId, linked, onLinked }: { meetingId: string; l
           type="button"
           disabled={busy}
           onClick={dismiss}
-          className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[22px] text-[14px] font-semibold text-fg disabled:opacity-50"
+          className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[22px] text-[0.875rem] font-semibold text-fg disabled:opacity-50"
         >
           Not this
         </button>
@@ -268,7 +268,7 @@ function WhoSpoke({
       <>
         <div aria-label="Invited" className="flex flex-wrap gap-1.5">
           {attendees.map((name) => (
-            <span key={name} className="glass flex min-h-7 items-center px-3 py-0.5 text-[13px] font-medium text-fg">
+            <span key={name} className="glass flex min-h-7 items-center px-3 py-0.5 text-[0.8125rem] font-medium text-fg">
               {name}
             </span>
           ))}
@@ -287,17 +287,17 @@ function WhoSpoke({
               <span
                 aria-hidden
                 className={cn(
-                  'flex h-[18px] w-[18px] items-center justify-center rounded-full text-[10px] font-semibold text-on-sunset',
+                  'flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-full text-[0.625rem] font-semibold text-on-sunset',
                   voiceTone(i),
                 )}
               >
                 {speakerInitial(v.name, v.named)}
               </span>
               {v.name}
-              <span className="text-[12px] font-normal text-dim">{shareLabel(v.share)}</span>
+              <span className="text-[0.75rem] font-normal text-dim">{shareLabel(v.share)}</span>
             </>
           );
-          const style = 'glass relative flex min-h-7 items-center gap-1.5 py-0.5 pl-1.5 pr-3 text-[13px] font-medium text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
+          const style = 'glass relative flex min-h-7 items-center gap-1.5 py-0.5 pl-1.5 pr-3 text-[0.8125rem] font-medium text-fg after:absolute after:-inset-y-[3px] after:inset-x-0 after:content-[\'\']';
           return v.id === ME_SPEAKER_ID ? (
             <span key={v.id} className={style}>
               {body}
@@ -316,7 +316,7 @@ function WhoSpoke({
         })}
       </div>
       {question && declined !== question.name && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-lede">
+        <div className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
           <span>Which voice is {question.name}?</span>
           {question.voices.map((v) => (
             <button key={v.id} type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void save(v, question.name)}>
@@ -329,10 +329,10 @@ function WhoSpoke({
         </div>
       )}
       {unplaced.length > 0 && (
-        <div aria-label="Invited" className="flex flex-wrap items-center gap-1.5 text-[12px] text-dim">
+        <div aria-label="Invited" className="flex flex-wrap items-center gap-1.5 text-[0.75rem] text-dim">
           <span>Invited</span>
           {unplaced.map((name) => (
-            <span key={name} className="text-[13px] text-lede">
+            <span key={name} className="text-[0.8125rem] text-lede">
               {name}
             </span>
           ))}
@@ -409,13 +409,13 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
   };
 
   if (fixedWith) {
-    return <p className="mt-7 animate-fade font-serif text-[14px] italic text-cyan">{fixedConfirmation(fixedWith)}</p>;
+    return <p className="mt-7 animate-fade font-serif text-[0.875rem] italic text-cyan">{fixedConfirmation(fixedWith)}</p>;
   }
   const options = suggestions?.options ?? [];
   if (!doubt || options.length === 0) return null;
   return (
     <div className="glass mt-7 animate-fade rounded-[14px] px-4 py-3">
-      <p className="text-[13px] leading-[1.5] text-ink-muted">{doubtPrompt(doubt)}</p>
+      <p className="text-[0.8125rem] leading-[1.5] text-ink-muted">{doubtPrompt(doubt)}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {options.map((option) => (
           <button
@@ -423,7 +423,7 @@ function DoubtCard({ session, onChanged }: { session: SessionView; onChanged: ()
             type="button"
             disabled={busy}
             onClick={() => void fix(option)}
-            className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-3.5 text-[14px] font-semibold text-fg hover:border-cyan hover:text-cyan disabled:opacity-50"
+            className="press min-h-11 rounded-full border-[0.5px] border-fg/20 px-3.5 text-[0.875rem] font-semibold text-fg hover:border-cyan hover:text-cyan disabled:opacity-50"
           >
             {option}
           </button>
@@ -449,7 +449,7 @@ function StampChip({ t, onJumpTo }: { t: number | null; onJumpTo: (t: number) =>
         onJumpTo(t);
       }}
       aria-label={`Hear this at ${at}`}
-      className="press ml-1.5 inline-flex min-h-5 items-center rounded-md px-1.5 align-baseline font-mono text-[12px] text-dim hover:bg-hover hover:text-cyan"
+      className="press ml-1.5 inline-flex min-h-5 items-center rounded-md px-1.5 align-baseline font-mono text-[0.75rem] text-dim hover:bg-hover hover:text-cyan"
     >
       {at}
     </button>
@@ -561,7 +561,7 @@ export function OutcomeTab({
     <section className="mt-8">
       <h2 className={sectionLabel}>Decided</h2>
       {outcome.decisions.map((d, i) => (
-        <div key={i} className="border-t border-rule py-2.5 text-pretty text-[14px] leading-[1.5] text-fg">
+        <div key={i} className="border-t border-rule py-2.5 text-pretty text-[0.875rem] leading-[1.5] text-fg">
           {d.text}
           <StampChip t={d.t} onJumpTo={onJumpTo} />
         </div>
@@ -593,14 +593,14 @@ export function OutcomeTab({
               </span>
               <span
                 className={cn(
-                  'flex-1 text-pretty text-[14px] leading-[1.5]',
+                  'flex-1 text-pretty text-[0.875rem] leading-[1.5]',
                   isDone ? 'text-dim line-through' : 'text-fg',
                 )}
               >
                 {a.text}
               </span>
             </button>
-            <span className="flex shrink-0 items-center gap-1 py-2.5 pl-2 text-[13px] leading-[1.5] text-dim">
+            <span className="flex shrink-0 items-center gap-1 py-2.5 pl-2 text-[0.8125rem] leading-[1.5] text-dim">
               {a.owner && <span>{a.owner}</span>}
               <StampChip t={a.t} onJumpTo={onJumpTo} />
             </span>
@@ -627,10 +627,10 @@ export function OutcomeTab({
         onSave={onRename}
         className={cn(
           'text-pretty font-bold text-fg',
-          desk ? 'mt-4 text-[28px] leading-[1.2] tracking-[-0.025em]' : 'mt-3 text-[24px] leading-[1.2] tracking-[-0.02em]',
+          desk ? 'mt-4 text-[1.75rem] leading-[1.2] tracking-[-0.025em]' : 'mt-3 text-[1.5rem] leading-[1.2] tracking-[-0.02em]',
         )}
       />
-      <div className="mt-1.5 font-mono text-[12px] uppercase tracking-[0.1em] text-dim">
+      <div className="mt-1.5 font-mono text-[0.75rem] uppercase tracking-[0.1em] text-dim">
         {outcomeWhen(session.startedAt, session.duration)}
       </div>
 
@@ -638,7 +638,7 @@ export function OutcomeTab({
 
       {!hasContent ? (
         <div className="mt-6">
-          <p role={writing ? 'status' : undefined} className="font-serif text-[16px] italic leading-[1.5] text-lede">
+          <p role={writing ? 'status' : undefined} className="font-serif text-[1rem] italic leading-[1.5] text-lede">
             {writing
               ? 'Writing it up…'
               : outcome.status === 'failed'
@@ -651,7 +651,7 @@ export function OutcomeTab({
             <button
               type="button"
               onClick={onWrite}
-              className="glass press mt-5 min-h-11 px-[18px] text-[14px] font-semibold text-fg"
+              className="glass press mt-5 min-h-11 px-[18px] text-[0.875rem] font-semibold text-fg"
             >
               Write it up
             </button>
@@ -660,7 +660,7 @@ export function OutcomeTab({
       ) : (
         <>
           {outcome.status === 'failed' && (
-            <p className="mt-4 text-[14px] leading-normal text-dim">
+            <p className="mt-4 text-[0.875rem] leading-normal text-dim">
               Writing it up again failed{outcome.error ? `: ${outcome.error}` : ''}. This is the earlier write-up.
             </p>
           )}
@@ -668,10 +668,10 @@ export function OutcomeTab({
             <div className="mt-6 space-y-6">
               {outcome.sections.map((g, gi) => (
                 <section key={gi}>
-                  {g.heading && <h2 className="text-[14px] font-semibold leading-[1.4] text-fg">{g.heading}</h2>}
+                  {g.heading && <h2 className="text-[0.875rem] font-semibold leading-[1.4] text-fg">{g.heading}</h2>}
                   <ul className={cn('space-y-1.5', g.heading && 'mt-2')}>
                     {g.items.map((it, ii) => (
-                      <li key={ii} className="flex gap-2.5 text-pretty text-[14px] leading-[1.6] text-lede">
+                      <li key={ii} className="flex gap-2.5 text-pretty text-[0.875rem] leading-[1.6] text-lede">
                         <span aria-hidden className="mt-[0.68em] h-1 w-1 shrink-0 rounded-full bg-dim" />
                         <span>
                           {it.text}
@@ -685,7 +685,7 @@ export function OutcomeTab({
             </div>
           ) : outcome.summary && (
             <p
-              className="mt-6 whitespace-pre-line text-pretty font-serif text-[16px] leading-[1.6] text-lede"
+              className="mt-6 whitespace-pre-line text-pretty font-serif text-[1rem] leading-[1.6] text-lede"
             >
               {outcome.summary}
             </p>
@@ -698,7 +698,7 @@ export function OutcomeTab({
       <DoubtCard session={session} onChanged={onChanged} />
 
       {consent && (
-        <p className="mt-8 text-[12px] leading-[1.5] text-dim">
+        <p className="mt-8 text-[0.75rem] leading-[1.5] text-dim">
           Consent: announced · {consentWordingFor(consent.region).label || consent.region}.
         </p>
       )}

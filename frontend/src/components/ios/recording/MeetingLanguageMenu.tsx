@@ -73,7 +73,7 @@ export function MeetingLanguageControl({
               phone ? 'right-5 top-[calc(env(safe-area-inset-top)+64px)]' : 'right-6 top-[68px]'
             }`}
           >
-            <div className="px-2.5 pb-1.5 pt-2 text-[14px] font-bold">Language of this meeting</div>
+            <div className="px-2.5 pb-1.5 pt-2 text-[0.875rem] font-bold">Language of this meeting</div>
             {MEETING_LANGUAGES.map((o) => {
               const on = o.id === choice;
               return (
@@ -86,19 +86,19 @@ export function MeetingLanguageControl({
                     onChange(o.id);
                     setOpen(false);
                   }}
-                  className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl p-2.5 text-left text-[15px] font-semibold text-fg ${
+                  className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl p-2.5 text-left text-[0.9375rem] font-semibold text-fg ${
                     on ? 'bg-seg-on' : 'hover:bg-seg-on/60'
                   }`}
                 >
                   <span className="flex-1">
                     <span className="block">{o.label}</span>
-                    <span className="mt-px block text-[12.5px] font-normal leading-[1.35] text-lede">{o.sub(heard)}</span>
+                    <span className="mt-px block text-[0.7812rem] font-normal leading-[1.35] text-lede">{o.sub(heard)}</span>
                   </span>
                   {on && <span className="text-cyan">On</span>}
                 </button>
               );
             })}
-            <div className="px-2.5 pb-2 pt-2 text-[12.5px] leading-[1.4] text-lede">{MEETING_LANGUAGE_FOOTER}</div>
+            <div className="px-2.5 pb-2 pt-2 text-[0.7812rem] leading-[1.4] text-lede">{MEETING_LANGUAGE_FOOTER}</div>
           </div>
         </>
       )}

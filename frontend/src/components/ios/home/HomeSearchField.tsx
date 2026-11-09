@@ -21,7 +21,7 @@ export function HomeSearchField({
     <>
       <div
         className={`flex min-w-0 flex-1 animate-fade items-center gap-[9px] rounded-[12px] border-[0.5px] border-cyan/50 bg-cyan/[0.06] ${
-          compact ? 'h-11 px-3' : 'h-11 px-[13px]'
+          compact ? 'min-h-11 py-2 px-3' : 'min-h-11 py-2 px-[13px]'
         }`}
       >
         <Search aria-hidden className="h-[15px] w-[15px] shrink-0 text-cyan" strokeWidth={2} />
@@ -43,14 +43,14 @@ export function HomeSearchField({
           placeholder={placeholder}
           aria-label={placeholder}
           className={`min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-dim ${
-            compact ? 'text-[15px]' : 'text-[16px]'
+            compact ? 'text-[0.9375rem]' : 'text-[1rem]'
           }`}
         />
       </div>
       <button
         type="button"
         onClick={() => setSearch(null)}
-        className={`min-h-11 shrink-0 px-1 font-semibold text-cyan ${compact ? 'text-[14.5px]' : 'text-[15px]'}`}
+        className={`min-h-11 shrink-0 px-1 font-semibold text-cyan ${compact ? 'text-[0.9062rem]' : 'text-[0.9375rem]'}`}
       >
         Cancel
       </button>

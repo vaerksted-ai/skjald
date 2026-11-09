@@ -277,13 +277,13 @@ export function WebhookSettings() {
               {parseEventTypes(webhook.event_types).map((eventType) => (
                 <span
                   key={eventType}
-                  className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[12px] font-medium text-accent"
+                  className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-[0.75rem] font-medium text-accent"
                 >
                   {formatEventType(eventType)}
                 </span>
               ))}
               {webhook.payload_mode === 'full_content' && (
-                <span className="inline-flex items-center rounded-full bg-signal/10 px-2 py-0.5 text-[12px] font-medium text-signal">
+                <span className="inline-flex items-center rounded-full bg-signal/10 px-2 py-0.5 text-[0.75rem] font-medium text-signal">
                   Full content
                 </span>
               )}

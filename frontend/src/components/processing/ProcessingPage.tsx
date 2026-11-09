@@ -38,14 +38,14 @@ export function ProcessingPage({
       <div className="font-mono text-eyebrow uppercase text-pink">{eyebrow}</div>
       <h1
         className={`font-bold text-fg [text-wrap:pretty] ${
-          phone ? 'text-[28px] leading-[1.15] tracking-[-0.03em]' : 'text-[38px] leading-[1.1] tracking-[-0.035em]'
+          phone ? 'text-[1.75rem] leading-[1.15] tracking-[-0.03em]' : 'text-[2.375rem] leading-[1.1] tracking-[-0.035em]'
         }`}
       >
         {title}
       </h1>
-      <p className={`font-serif leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[17px]' : 'text-[18px]'}`}>{body}</p>
+      <p className={`font-serif leading-[1.5] text-ink-muted [text-wrap:pretty] ${phone ? 'text-[1.0625rem]' : 'text-[1.125rem]'}`}>{body}</p>
       {problem && (
-        <p role="alert" className="text-[14px] leading-[1.45] text-pink">
+        <p role="alert" className="text-[0.875rem] leading-[1.45] text-pink">
           {problem}
         </p>
       )}
@@ -60,7 +60,7 @@ export function GlassButton({ label, onClick }: { label: string; onClick: () => 
     <button
       type="button"
       onClick={onClick}
-      className="glass h-14 px-[22px] text-[15px] font-semibold text-fg transition-transform active:scale-[0.98]"
+      className="glass h-14 px-[22px] text-[0.9375rem] font-semibold text-fg transition-transform active:scale-[0.98]"
     >
       {label}
     </button>
@@ -75,7 +75,7 @@ export function SunsetButton({ label, onClick, disabled }: { label: string; onCl
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`h-14 rounded-full bg-sunset text-[16px] font-semibold text-on-sunset shadow-pill transition-transform active:scale-[0.98] disabled:opacity-50 ${
+      className={`h-14 rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset shadow-pill transition-transform active:scale-[0.98] disabled:opacity-50 ${
         phone ? 'flex-1' : 'px-9'
       }`}
     >

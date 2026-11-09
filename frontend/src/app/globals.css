@@ -472,6 +472,26 @@
     -webkit-text-size-adjust: 100%;
   }
 
+  /* Dynamic Type (lib/dynamicType.ts): all font sizes are rem, so scaling the root scales the
+     text. The boot script adds `dynamic-type` on iPhone/iPad only and sets --dt-scale from the
+     iOS text-size setting, so desktop and Mac keep a 16px root. */
+  html.dynamic-type {
+    font-size: calc(16px * var(--dt-scale, 1));
+  }
+  /* At large sizes (the boot script adds dt-large from 1.3x) a one-line truncated title may use up
+     to three lines, so it is not cut to a few letters. At the default size nothing changes. */
+  html.dt-large .dt-wrap {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow: hidden;
+  }
+  /* A long word at a large size breaks instead of running out of its box. */
+  html.dynamic-type body {
+    overflow-wrap: break-word;
+  }
+
   a,
   button,
   summary,
@@ -731,7 +751,7 @@ html.light[data-reduce-transparency='true'] {
     font-family: var(--font-jetbrains-mono);
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   /* Rounded checkbox styling for Action Items checklist output */
@@ -763,7 +783,7 @@ html.light[data-reduce-transparency='true'] {
      section headings, matching the design mockup's typography. */
   .summary-reading .bn-block-content[data-content-type="paragraph"] {
     font-family: var(--font-source-serif), Georgia, serif !important;
-    font-size: 18px !important;
+    font-size: 1.125rem !important;
     line-height: 1.6 !important;
     color: hsl(var(--foreground) / 0.85) !important;
   }
@@ -772,7 +792,7 @@ html.light[data-reduce-transparency='true'] {
     font-family: var(--font-jetbrains-mono) !important;
     text-transform: uppercase !important;
     letter-spacing: 0.1em !important;
-    font-size: 11px !important;
+    font-size: 0.6875rem !important;
     font-weight: 600 !important;
     color: hsl(var(--muted-foreground)) !important;
     margin-top: 32px !important;
@@ -785,7 +805,7 @@ html.light[data-reduce-transparency='true'] {
     border-top: 0.5px solid var(--rule) !important;
     padding-top: 10px !important;
     padding-bottom: 10px !important;
-    font-size: 15px !important;
+    font-size: 0.9375rem !important;
     line-height: 1.55 !important;
   }
 
@@ -805,7 +825,7 @@ html.light[data-reduce-transparency='true'] {
     border-top: 0.5px solid var(--rule) !important;
     padding-top: 12px !important;
     padding-bottom: 12px !important;
-    font-size: 17px !important;
+    font-size: 1.0625rem !important;
     line-height: 1.7 !important;
   }
 
@@ -813,7 +833,7 @@ html.light[data-reduce-transparency='true'] {
     font-family: var(--font-jetbrains-mono) !important;
     text-transform: uppercase !important;
     letter-spacing: 0.06em !important;
-    font-size: 11px !important;
+    font-size: 0.6875rem !important;
     font-weight: 600 !important;
     color: hsl(var(--muted-foreground)) !important;
     margin-right: 2px !important;
@@ -838,7 +858,7 @@ html.light[data-reduce-transparency='true'] {
     font-family: var(--font-jetbrains-mono);
     text-transform: uppercase;
     letter-spacing: 0.1em;
-    font-size: 10px;
+    font-size: 0.625rem;
   }
 
   /* iPhone shell (components/ios/IosShell): pages render inside a scroll container that

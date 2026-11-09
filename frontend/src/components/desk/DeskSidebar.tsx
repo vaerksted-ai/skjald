@@ -85,14 +85,14 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
     }
   };
   const linkButton =
-    'inline-flex min-h-11 items-center text-[12.5px] font-semibold text-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+    'inline-flex min-h-11 items-center text-[0.7812rem] font-semibold text-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
   return (
     <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 pb-0.5 pt-2.5">
-      <div className="text-[13.5px] font-semibold text-ink">
+      <div className="text-[0.8438rem] font-semibold text-ink">
         {noMic ? 'No microphone available' : 'Calls will not be recorded'}
       </div>
-      <p className="mt-0.5 text-[12.5px] leading-[1.45] text-ink-secondary">
+      <p className="mt-0.5 text-[0.7812rem] leading-[1.45] text-ink-secondary">
         {noMic
           ? `Skjald cannot hear the room. Connect a microphone${kind === 'mac' ? ', or allow Skjald under Privacy › Microphone' : ''}.`
           : systemState === 'allow'
@@ -243,7 +243,7 @@ export function DeskSidebar({
                 aria-hidden
                 className="h-3.5 w-3.5 shrink-0 animate-spinner rounded-full border-[2.2px] border-cyan border-r-transparent"
               />
-              <span className="flex-1 text-[14px] font-semibold text-fg">Saving the session…</span>
+              <span className="flex-1 text-[0.875rem] font-semibold text-fg">Saving the session…</span>
             </button>
           ) : isRecording ? (
             <div className="glass flex min-h-[54px] items-center gap-3 py-1.5 pl-5 pr-2">
@@ -255,7 +255,7 @@ export function DeskSidebar({
                 className="flex min-h-11 flex-1 items-center gap-3 text-left"
               >
                 <BlipDot className="text-signal" pulsing={!isPaused} />
-                <span className="font-mono text-[15px] tabular-nums text-fg">{formatClock(seconds)}</span>
+                <span className="font-mono text-[0.9375rem] tabular-nums text-fg">{formatClock(seconds)}</span>
               </button>
               <button
                 type="button"
@@ -291,11 +291,11 @@ export function DeskSidebar({
                   type="button"
                   onClick={handleRecordingToggle}
                   disabled={isStartingRecording || busy}
-                  className="flex h-[54px] flex-1 animate-glow items-center justify-center gap-2.5 rounded-full bg-sunset text-[16px] font-semibold text-on-sunset transition-transform active:scale-[0.97] disabled:opacity-60"
+                  className="flex min-h-[54px] flex-1 animate-glow items-center justify-center gap-2.5 rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset transition-transform active:scale-[0.97] disabled:opacity-60"
                 >
                   <span aria-hidden className="h-[9px] w-[9px] rounded-full bg-on-sunset" />
                   <span>Record</span>
-                  {mac && <span className="font-mono text-[12px] opacity-70">⌘R</span>}
+                  {mac && <span className="font-mono text-[0.75rem] opacity-70">⌘R</span>}
                 </button>
                 <button
                   type="button"

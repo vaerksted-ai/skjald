@@ -106,7 +106,7 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
 
   return (
     <div className="shrink-0 animate-fade">
-      <div className={`font-mono text-[12px] uppercase tracking-[0.12em] text-dim ${compact ? 'pb-1 pt-[22px]' : 'pb-1.5 pt-7'}`}>
+      <div className={`font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim ${compact ? 'pb-1 pt-[22px]' : 'pb-1.5 pt-7'}`}>
         {resultLine}
       </div>
       {results.map((r) => (
@@ -119,14 +119,14 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
           }`}
         >
           <span className="flex items-baseline gap-2.5">
-            <span className={`flex-1 font-semibold leading-[1.3] ${compact ? 'text-[15px]' : 'text-[16px]'}`}>
+            <span className={`flex-1 font-semibold leading-[1.3] ${compact ? 'text-[0.9375rem]' : 'text-[1rem]'}`}>
               {r.title}
             </span>
-            <span className="shrink-0 font-mono text-[12px] uppercase tracking-[0.12em] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
+            <span className="shrink-0 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim">{rowWhen(new Date(r.startedAt), now)}</span>
           </span>
           {r.hit && (
             <span
-              className={`font-serif leading-[1.4] text-ink-muted ${compact ? 'text-[15px]' : 'text-[16px]'}`}
+              className={`font-serif leading-[1.4] text-ink-muted ${compact ? 'text-[0.9375rem]' : 'text-[1rem]'}`}
             >
               {r.hit}
             </span>
@@ -134,7 +134,7 @@ export function IosSearchResults({ query, compact = false }: { query: string; co
         </button>
       ))}
       {searched && results.length === 0 && (
-        <div className="border-t border-rule py-4 font-serif text-[17px] leading-[1.5] text-ink-muted [text-wrap:pretty]">
+        <div className="border-t border-rule py-4 font-serif text-[1.0625rem] leading-[1.5] text-ink-muted [text-wrap:pretty]">
           Nothing yet. Search looks for the words you type, in every session and every language.
         </div>
       )}

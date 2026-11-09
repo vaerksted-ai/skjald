@@ -21,7 +21,7 @@ export function sendToast(message: string, kind: 'ok' | 'problem' | 'pending' = 
     () => (
       <span
         role="status"
-        className={`animate-rise rounded-full px-[18px] py-2.5 text-[14px] font-semibold ${look}`}
+        className={`animate-rise rounded-full px-[18px] py-2.5 text-[0.875rem] font-semibold ${look}`}
       >
         {message}
       </span>

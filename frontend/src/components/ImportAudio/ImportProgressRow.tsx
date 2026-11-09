@@ -16,16 +16,16 @@ export function ImportProgressRow({ compact = false }: { compact?: boolean }) {
       <div role="status" className="animate-[rise_.4s_ease] border-t border-rule py-[14px]">
         <div className="flex items-center gap-3">
           <span className="min-w-0 flex-1">
-            <span className={`block truncate font-semibold text-fg ${compact ? 'text-[14px]' : 'text-[15px]'}`}>
+            <span className={`block truncate font-semibold text-fg ${compact ? 'text-[0.875rem]' : 'text-[0.9375rem]'}`}>
               Importing {job.name}
             </span>
-            <span className="mt-[3px] block truncate font-mono text-[12px] text-dim">{job.step}</span>
+            <span className="mt-[3px] block truncate font-mono text-[0.75rem] text-dim">{job.step}</span>
           </span>
           <button
             type="button"
             onClick={cancelJob}
             // 30 px as drawn; the pseudo-element lifts the hit area to 44.
-            className="relative h-[30px] shrink-0 rounded-full border-[0.5px] border-border px-3 text-[12.5px] font-semibold text-muted before:absolute before:-inset-y-[7px] before:inset-x-0 hover:text-fg"
+            className="relative h-[30px] shrink-0 rounded-full border-[0.5px] border-border px-3 text-[0.7812rem] font-semibold text-muted before:absolute before:-inset-y-[7px] before:inset-x-0 hover:text-fg"
           >
             Cancel
           </button>
@@ -49,7 +49,7 @@ export function ImportProgressRow({ compact = false }: { compact?: boolean }) {
 
   if (doneLine) {
     return (
-      <p className="animate-[rise_.4s_ease] border-t border-rule py-[14px] font-serif text-[16px] italic text-cyan">
+      <p className="animate-[rise_.4s_ease] border-t border-rule py-[14px] font-serif text-[1rem] italic text-cyan">
         {doneLine}
       </p>
     );

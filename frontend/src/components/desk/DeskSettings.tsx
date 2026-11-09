@@ -61,12 +61,12 @@ export function DeskSettings({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-paper animate-in fade-in duration-200">
       <div className={`${deskToolbar} ${deskReducedTransparency}`}>
-        <div className="text-[15.5px] font-semibold tracking-[-0.015em] text-fg">Settings</div>
-        <div className="font-mono text-[12px] uppercase tracking-[0.1em] text-dim">{settingsCrumb(page)}</div>
+        <div className="text-[0.9688rem] font-semibold tracking-[-0.015em] text-fg">Settings</div>
+        <div className="font-mono text-[0.75rem] uppercase tracking-[0.1em] text-dim">{settingsCrumb(page)}</div>
         <button
           type="button"
           onClick={onClose}
-          className="glass press relative ml-auto h-[34px] px-4 text-[13.5px] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="glass press relative ml-auto min-h-[34px] py-1 px-4 text-[0.8438rem] font-semibold text-cyan before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-cyan/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Done
         </button>
@@ -90,8 +90,8 @@ export function DeskSettings({
                       on ? 'border-glass-edge bg-seg-on shadow-row-selected' : 'border-transparent hover:bg-hover'
                     }`}
                   >
-                    <span className="block text-[14px] font-semibold tracking-[-0.01em] text-fg">{row.label}</span>
-                    {value && <span className="mt-0.5 block text-[12.5px] leading-[1.35] text-ink-muted">{value}</span>}
+                    <span className="block text-[0.875rem] font-semibold tracking-[-0.01em] text-fg">{row.label}</span>
+                    {value && <span className="mt-0.5 block text-[0.7812rem] leading-[1.35] text-ink-muted">{value}</span>}
                   </button>
                 );
               })}

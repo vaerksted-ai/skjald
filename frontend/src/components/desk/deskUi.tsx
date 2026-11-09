@@ -32,7 +32,7 @@ export function useDeskKind(): DeskKind {
 export const deskReducedTransparency =
   "[@media(prefers-reduced-transparency:reduce)]:bg-paper/[0.96] [@media(prefers-reduced-transparency:reduce)]:[backdrop-filter:none] [@media(prefers-contrast:more)]:bg-paper/[0.96] [@media(prefers-contrast:more)]:[backdrop-filter:none] [html[data-reduce-transparency='true']_&]:bg-paper/[0.96] [html[data-reduce-transparency='true']_&]:[backdrop-filter:none]";
 
-export const deskEyebrow = 'font-mono text-[12px] uppercase tracking-[0.14em] text-ink-muted';
+export const deskEyebrow = 'font-mono text-[0.75rem] uppercase tracking-[0.14em] text-ink-muted';
 
 /** The 62 px glass toolbar over the detail pane. */
 export const deskToolbar =

@@ -111,7 +111,7 @@ export function RetentionCards({ after }: { after?: React.ReactNode }) {
           // An older build could delete transcripts too. There is no control for it now, so say
           // it plainly and offer the way back to the prototype's rule.
           <div className="mt-3 flex items-start gap-3">
-            <p className="min-w-0 flex-1 text-[13px] leading-[1.5] text-pink [text-wrap:pretty]">
+            <p className="min-w-0 flex-1 text-[0.8125rem] leading-[1.5] text-pink [text-wrap:pretty]">
               {textScheduleNotice(settings.text)}
             </p>
             <RowButton onClick={() => void apply({ text: 'keep' })}>Keep transcripts</RowButton>

@@ -83,7 +83,7 @@ export function ProcessingRecordPage() {
               key={`${event.at}-${event.kind}-${index}`}
               title={auditSentence(event)}
               control={
-                <span className="shrink-0 pt-px font-mono text-[12px] text-ink-muted">
+                <span className="shrink-0 pt-px font-mono text-[0.75rem] text-ink-muted">
                   {auditTime(event.at, events[0].at)}
                 </span>
               }

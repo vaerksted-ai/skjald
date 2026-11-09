@@ -96,7 +96,7 @@ export function CloudPage() {
   const benefits = (
     <ul className="mb-6 divide-y divide-rule border-y border-rule">
       {CLOUD_BENEFITS.map((point) => (
-        <li key={point} className="flex items-baseline gap-3 py-[13px] text-[15px] leading-[1.45] text-fg">
+        <li key={point} className="flex items-baseline gap-3 py-[13px] text-[0.9375rem] leading-[1.45] text-fg">
           <span aria-hidden className="relative -top-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
           <span>{point}</span>
         </li>

@@ -1,3 +1,15 @@
+const defaultTheme = require('tailwindcss/defaultTheme');
+
+// Dynamic Type scales the root font-size (lib/dynamicType.ts), which would also scale every rem
+// length. Spacing and sizes (p-4, h-11, gap-2, w-72 ...) are therefore px, so only text grows and
+// layout does not balloon. At the default 16px root every value is identical to Tailwind's rem scale.
+const pxSpacing = Object.fromEntries(
+  Object.entries(defaultTheme.spacing).map(([k, v]) => [
+    k,
+    /rem$/.test(v) ? `${parseFloat(v) * 16}px` : v,
+  ]),
+);
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
     darkMode: ['class'],
@@ -22,8 +34,12 @@ module.exports = {
     'bn-block-outer',
     'bn-default-styles',
     'ProseMirror',
+    // Added to <html> by the Dynamic Type boot script (lib/dynamicType.ts), never in source.
+    'dynamic-type',
+    'dt-large',
   ],
   theme: {
+    spacing: pxSpacing,
   	extend: {
   		fontFamily: {
   			sans: [
@@ -126,21 +142,21 @@ module.exports = {
   		},
   		fontSize: {
   			// README "Typography". Eyebrow is mono, UPPERCASE (apply `uppercase font-mono`).
-  			eyebrow: ['12px', { letterSpacing: '0.14em' }],
-  			meta: ['12px', { letterSpacing: '0.06em' }],
-  			'row-title': ['16px', { letterSpacing: '-0.01em', fontWeight: '600' }],
-  			'row-title-sm': ['14.5px', { letterSpacing: '-0.01em', fontWeight: '600' }],
-  			'page-title': ['30px', { letterSpacing: '-0.025em', fontWeight: '700' }],
-  			'session-title': ['34px', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
-  			'session-title-phone': ['28px', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
-  			'dialog-title': ['23px', { letterSpacing: '-0.03em', fontWeight: '700' }],
-  			'dialog-title-lg': ['28px', { letterSpacing: '-0.03em', fontWeight: '700' }],
-  			onboarding: ['52px', { letterSpacing: '-0.04em', fontWeight: '700' }],
-  			'onboarding-phone': ['36px', { letterSpacing: '-0.04em', fontWeight: '700' }],
-  			outcome: ['21px', { lineHeight: '1.5', fontWeight: '400' }],
-  			announcement: ['22px', { lineHeight: '1.4' }],
-  			timer: ['80px', { fontWeight: '600' }],
-  			'timer-phone': ['60px', { fontWeight: '600' }]
+  			eyebrow: ['0.75rem', { letterSpacing: '0.14em' }],
+  			meta: ['0.75rem', { letterSpacing: '0.06em' }],
+  			'row-title': ['1rem', { letterSpacing: '-0.01em', fontWeight: '600' }],
+  			'row-title-sm': ['0.9062rem', { letterSpacing: '-0.01em', fontWeight: '600' }],
+  			'page-title': ['1.875rem', { letterSpacing: '-0.025em', fontWeight: '700' }],
+  			'session-title': ['2.125rem', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
+  			'session-title-phone': ['1.75rem', { letterSpacing: '-0.032em', lineHeight: '1.1', fontWeight: '700' }],
+  			'dialog-title': ['1.4375rem', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			'dialog-title-lg': ['1.75rem', { letterSpacing: '-0.03em', fontWeight: '700' }],
+  			onboarding: ['3.25rem', { letterSpacing: '-0.04em', fontWeight: '700' }],
+  			'onboarding-phone': ['2.25rem', { letterSpacing: '-0.04em', fontWeight: '700' }],
+  			outcome: ['1.3125rem', { lineHeight: '1.5', fontWeight: '400' }],
+  			announcement: ['1.375rem', { lineHeight: '1.4' }],
+  			timer: ['5rem', { fontWeight: '600' }],
+  			'timer-phone': ['3.75rem', { fontWeight: '600' }]
   		},
   		boxShadow: {
   			'button-primary': '0 14px 34px rgba(255,79,163,0.3), inset 0 1px 0 rgba(255,255,255,0.24)',
