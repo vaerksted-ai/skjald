@@ -17,6 +17,7 @@ export type SettingsGroupKey =
   | 'notifications'
   | 'permissions'
   | 'destinations'
+  | 'account'
   | 'cloud'
   | 'privacy'
   | 'watch'
@@ -126,14 +127,15 @@ interface GroupDef {
 }
 
 // v5.1: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud),
-// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account and
-// Apple Watch have no backing yet and are not listed.
+// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account is
+// the cloud client's sign-in, usage and delete, behind the same flag as Skjald Cloud.
 const GROUPS: readonly GroupDef[] = [
   { key: 'general', section: 'Recording', label: 'General' },
   { key: 'calendar', section: 'Recording', label: 'Meetings' },
   { key: 'notifications', section: 'Recording', label: 'Notifications' },
   { key: 'permissions', section: 'Recording', label: 'Permissions', feature: 'permissions' },
   { key: 'destinations', section: 'Connections', label: 'Send to' },
+  { key: 'account', section: 'Connections', label: 'Account', flag: 'skjaldCloud' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
   { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch' },
@@ -320,6 +322,7 @@ export const SETTINGS_ROUTE_PAGES: Readonly<Record<string, SettingsKey>> = {
   '/settings/retention': 'privacy',
   '/settings/privacy': 'privacy',
   '/settings/cloud': 'cloud',
+  '/settings/account': 'account',
 };
 
 function withoutTrailingSlash(pathname: string): string {
