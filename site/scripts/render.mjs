@@ -126,6 +126,7 @@ function renderGuide(p, m) {
   const url = pageUrl(p.path);
   const hub = hubOf(m, p.lang);
   const mail = `mailto:${m.contact}`;
+  const homeDl = `${p.lang === 'en' ? '' : `/${p.lang}`}/#download`;
   const a = c.answer;
   const sibs = liveSiblings(p, m);
 
@@ -194,9 +195,8 @@ ${c.keyTakeaways.items.map((t) => `<li>${esc(t)}</li>`).join('\n')}
 <ul class="bullets">
 ${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
 </ul>${bulletsNote}
-<div class="ctas"><a class="cta" href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" data-cta="download">${esc(a.macLink)}</a></div>
+<div class="ctas"><a class="cta" href="${esc(homeDl)}" data-cta="download">${esc(a.macLink)}</a><a href="${esc(mail)}" data-cta="email">${esc(a.cta)}</a></div>
 <p class="note">${esc(a.macNote)}</p>
-<p class="note">${esc(a.planned[0])}<a href="${esc(mail)}?subject=${encodeURIComponent(a.plannedSubject)}" data-cta="email">${esc(a.planned[1])}</a>${esc(a.planned[2])}</p>
 </section>
 
 `;

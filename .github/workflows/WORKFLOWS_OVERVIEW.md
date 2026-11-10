@@ -136,7 +136,7 @@ This document provides a quick overview of all available CI/CD workflows in this
 - Creates GitHub Release (draft)
 - Version tags from `tauri.conf.json`
 - Uploads release assets
-- **macOS and Windows only** (Linux excluded from production releases)
+- **macOS (Apple Silicon + Intel), Windows and Linux**, triggered by pushing a `v*` tag
 - Auto-generates `latest.json` for Tauri updater
 - **Auto-increment versioning**: If tag exists, auto-increments (e.g., `0.1.1` -> `0.1.1.1` -> `0.1.1.2`, up to `.100`)
 
@@ -160,7 +160,7 @@ This document provides a quick overview of all available CI/CD workflows in this
 - If `v0.1.1.1` exists: creates `v0.1.1.2`
 - Maximum: `v0.1.1.100` (then update `tauri.conf.json`)
 
-**Note:** Linux builds are not included in releases. Use `build-linux.yml` for Linux testing.
+**Note:** Releases now include Linux. `build-linux.yml` is still the place for ad-hoc Linux test builds.
 
 ---
 

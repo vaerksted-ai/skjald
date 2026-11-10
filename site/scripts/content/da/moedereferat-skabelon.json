@@ -143,15 +143,9 @@
       "Optager mikrofon og systemlyd på Mac",
       "Optager lyden fra online møder på din Mac, uanset mødeapp. Ingen bot i opkaldet"
     ],
-    "cta": "Få adgang",
-    "macLink": "Hent til Mac (forhåndsversion, kun Intel)",
-    "macNote": "Forhåndsversion til macOS 14.2 eller nyere, kun Intel. Ikke klar til produktion.",
-    "planned": [
-      "Windows og Linux er planlagt. ",
-      "Skriv til os",
-      ", hvis du vil have dem."
-    ],
-    "plannedSubject": "Windows og Linux"
+    "cta": "Skriv til os",
+    "macLink": "Hent Skjald",
+    "macNote": "Til Mac, Windows og Linux. Du behøver ingen konto."
   },
   "more": {
     "h2": "Flere guides"

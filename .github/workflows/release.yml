@@ -1,6 +1,22 @@
 name: "Release"
 
+# Releases are cut by pushing a version tag:
+#
+#   git tag v0.4.4 && git push origin v0.4.4
+#
+# The tag must match "version" in frontend/src-tauri/tauri.conf.json (the run fails fast if not).
+# Running it by hand from the Actions tab still works and picks the next free version number.
+#
+# One run builds macOS (Apple Silicon + Intel), Windows and Linux, uploads everything to a draft
+# GitHub release, then publishes the release and the auto-update feed (see "publish" below), and in
+# parallel sends the iPhone/iPad app to TestFlight (ios-testflight.yml).
+#
+# The publish job only runs if every desktop build succeeded, so a half-built release stays a draft.
+
 on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
 
 # Prevent duplicate releases
@@ -29,6 +45,20 @@ jobs:
         run: |
           BASE_VERSION=$(grep -o '"version": "[^"]*"' frontend/src-tauri/tauri.conf.json | cut -d'"' -f4)
           echo "Base version from tauri.conf.json: $BASE_VERSION"
+
+          # A pushed tag is the version. It has to agree with the app, or the installers would
+          # carry one number and the release another.
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$BASE_VERSION" ]; then
+              echo "ERROR: tag ${GITHUB_REF_NAME} does not match tauri.conf.json version ${BASE_VERSION}"
+              echo "Bump the version, commit, and tag that commit."
+              exit 1
+            fi
+            echo "Using pushed tag version: $TAG_VERSION"
+            echo "version=$TAG_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           # Fetch all tags
           git fetch --tags
@@ -84,7 +114,6 @@ jobs:
             return data.id
 
   # STEP 2: Build all platforms and upload directly to release
-  # Note: Linux builds are excluded from release (only macOS and Windows)
   build-all-platforms:
     needs: create-release
     permissions:
@@ -96,9 +125,15 @@ jobs:
           - platform: "macos-latest" # for Apple Silicon only (M1 and above)
             args: "--target aarch64-apple-darwin"
             target: "aarch64-apple-darwin"
+          - platform: "macos-15-intel" # Intel Macs. Native runner: the build runs binaries it produces.
+            args: "--target x86_64-apple-darwin"
+            target: "x86_64-apple-darwin"
           - platform: "windows-latest"
             args: ""
             target: "x86_64-pc-windows-msvc"
+          - platform: "ubuntu-22.04" # oldest glibc we ship against; AppImage + deb + rpm
+            args: ""
+            target: "x86_64-unknown-linux-gnu"
 
     uses: ./.github/workflows/build.yml
     with:
@@ -112,9 +147,106 @@ jobs:
       cloud-url: ${{ vars.SKJALD_CLOUD_URL }}
     secrets: inherit
 
-  # STEP 3: Show release summary
-  release-summary:
+  # STEP 3 (parallel): iPhone/iPad app to TestFlight. Inert until its Apple secrets exist, and a
+  # failure here does not hold back the desktop release.
+  ios-testflight:
+    needs: create-release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios-testflight.yml
+    secrets: inherit
+
+  # STEP 4: Publish the GitHub release and the auto-update feed.
+  #
+  # The installed app reads https://downloads.vaerksted.ai/updates/latest.json (tauri.conf.json), a
+  # Cloudflare R2 bucket, not GitHub. This copies every release asset to updates/<version>/ there,
+  # rewrites latest.json to point at those copies, uploads it last (so no app sees a manifest whose
+  # files are missing), and refreshes the Skjald-latest-* files the website links to.
+  #
+  # Needs three repository secrets (the same values the upload-mac-*.sh scripts read from the keychain):
+  #   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT   (https://<account>.r2.cloudflarestorage.com)
+  # Without them the release is still published on GitHub, and the feed step warns and does nothing.
+  publish:
     needs: [create-release, build-all-platforms]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.create-release.outputs.version }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+    steps:
+      - name: Download release assets
+        run: |
+          mkdir -p assets
+          gh release download "v${VERSION}" --repo "${{ github.repository }}" --dir assets
+          ls -la assets
+          test -f assets/latest.json || { echo "ERROR: latest.json missing from the release"; exit 1; }
+
+      - name: Publish update feed to downloads.vaerksted.ai
+        id: feed
+        run: |
+          if [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_ENDPOINT" ]; then
+            echo "::warning::R2_* secrets are not set: installed apps will NOT see this release. Add them and re-run this job."
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BUCKET="skjald-downloads"; BASE="https://downloads.vaerksted.ai"
+          put() { # put <file> <key> <cache-control> <content-type>
+            curl --fail --silent --show-error --aws-sigv4 "aws:amz:auto:s3" \
+              --user "$R2_ACCESS_KEY_ID:$R2_SECRET_ACCESS_KEY" \
+              -H "Cache-Control: $3" -H "Content-Type: $4" -T "$1" "$R2_ENDPOINT/$BUCKET/$2"
+            echo "uploaded $2"
+          }
+
+          cd assets
+          for f in *; do
+            [ "$f" = "latest.json" ] && continue
+            put "$f" "updates/${VERSION}/$f" "public, max-age=31536000, immutable" "application/octet-stream"
+          done
+
+          # Point every platform at the R2 copy of the file GitHub's manifest names.
+          python3 - "$BASE/updates/${VERSION}" <<'PY'
+          import json, sys, os
+          base = sys.argv[1]
+          m = json.load(open("latest.json"))
+          for name, p in m["platforms"].items():
+              fname = os.path.basename(p["url"].split("?")[0])
+              if not os.path.exists(fname):
+                  sys.exit(f"manifest names {fname} for {name}, but it is not in the release")
+              p["url"] = f"{base}/{fname}"
+          json.dump(m, open("latest.r2.json", "w"), indent=2)
+          print("platforms:", ", ".join(sorted(m["platforms"])))
+          PY
+
+          # Stable names the website links to. Each is overwritten on every release (no-cache).
+          #   Skjald-latest.dmg  stays the Intel build: it was the only Mac build when the site and README
+          #   linked to it, it runs on Apple silicon through Rosetta, and old links keep working.
+          latest() { # latest <glob> <stable name> <content-type> [exclude regex]
+            local f
+            f=$(ls $1 2>/dev/null | grep -v -E "${4:-^$}" | head -1 || true)
+            if [ -z "$f" ]; then echo "::warning::no file matching $1 in the release; $2 left as it was"; return; fi
+            put "$f" "$2" "no-cache" "$3"
+          }
+          latest './*aarch64*.dmg' "Skjald-latest-apple-silicon.dmg" "application/x-apple-diskimage"
+          latest './*x64*.dmg' "Skjald-latest-intel.dmg" "application/x-apple-diskimage"
+          latest './*x64*.dmg' "Skjald-latest.dmg" "application/x-apple-diskimage"
+          latest './*setup.exe' "Skjald-latest-windows.exe" "application/vnd.microsoft.portable-executable"
+          latest './*.AppImage' "Skjald-latest-linux.AppImage" "application/octet-stream"
+          latest './*.deb' "Skjald-latest-linux.deb" "application/vnd.debian.binary-package"
+
+          # Last, so the manifest never points at a file that is not there yet.
+          put latest.r2.json "updates/latest.json" "no-cache" "application/json"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub release
+        run: gh release edit "v${VERSION}" --repo "${{ github.repository }}" --draft=false --latest
+
+  # STEP 5: Show release summary
+  release-summary:
+    needs: [create-release, build-all-platforms, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -163,14 +295,14 @@ jobs:
           echo "Release URL: https://github.com/${{ github.repository }}/releases/tag/v${{ needs.create-release.outputs.version }}"
           echo ""
           echo "Uploaded assets (via tauri-action):"
-          echo "  - macOS: DMG installer + app.tar.gz (for updater) + .sig"
+          echo "  - macOS (Apple Silicon + Intel): DMG installer + app.tar.gz (for updater) + .sig"
           echo "  - Windows: MSI + NSIS installers (SIGNED via signCommand) + .sig files"
+          echo "  - Linux: AppImage + deb + rpm"
           echo "  - Updater manifest: latest.json (auto-generated by tauri-action)"
           echo ""
           echo "Next steps:"
-          echo "  1. Review the draft release"
-          echo "  2. Edit release notes if needed"
-          echo "  3. Publish the release when ready"
+          echo "  The release is published and the update feed refreshed (see the publish job)."
+          echo "  Edit the release notes on GitHub if needed."
           echo "============================================"
 
           # Add to GitHub Step Summary
@@ -184,13 +316,13 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Platform | Assets |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| **macOS** | DMG installer, app.tar.gz (updater), .sig |" >> $GITHUB_STEP_SUMMARY
+          echo "| **macOS** (arm64 + x64) | DMG installer, app.tar.gz (updater), .sig |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Linux** | AppImage, deb, rpm |" >> $GITHUB_STEP_SUMMARY
           echo "| **Windows** | MSI installer (SIGNED), NSIS installer (SIGNED), .sig files |" >> $GITHUB_STEP_SUMMARY
           echo "| **Updater** | latest.json manifest (auto-generated by tauri-action) |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Next Steps" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "1. [Review the draft release](https://github.com/${{ github.repository }}/releases/tag/v${{ needs.create-release.outputs.version }})" >> $GITHUB_STEP_SUMMARY
-          echo "2. Edit release notes if needed" >> $GITHUB_STEP_SUMMARY
-          echo "3. Publish the release when ready" >> $GITHUB_STEP_SUMMARY
+          echo "1. The release is already published. [Edit the notes](https://github.com/${{ github.repository }}/releases/tag/v${{ needs.create-release.outputs.version }}) if needed" >> $GITHUB_STEP_SUMMARY
+          echo "2. Check the publish job: a warning there means the update feed was NOT refreshed (missing R2 secrets)" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

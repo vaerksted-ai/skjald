@@ -55,6 +55,7 @@ on:
       - 'frontend/scripts/fetch-ios-onnx-libs.sh'
       - '.github/workflows/ios-testflight.yml'
   workflow_dispatch:
+  workflow_call:
 
 # Never cancel an upload half way; queue back-to-back merges instead.
 concurrency:
