@@ -27,11 +27,11 @@ settings:
   base:
     VERSIONING_SYSTEM: apple-generic
     CURRENT_PROJECT_VERSION: "1"
-    # The Apple Watch app is not in the first App Store submission. HealthKit is gone (it recorded
-    # with a workout session; now `UIBackgroundModes: audio`), but recording with the wrist down has
-    # not been tested on a watch. Set to YES to embed it again once docs/DEVICE_TESTING.md section 7's
-    # 30 to 60 minute wrist-down test passes.
-    SKJALD_EMBED_WATCH: "NO"
+    # The Apple Watch app is embedded from 1.1. HealthKit is gone (recording uses
+    # `UIBackgroundModes: audio`). The 30 to 60 minute wrist-down test in docs/DEVICE_TESTING.md
+    # section 7 has NOT passed yet: run it on a real watch before submitting. Set to NO to leave
+    # the watch out of a build.
+    SKJALD_EMBED_WATCH: "YES"
 # LOCAL MODIFICATION (5th - not produced by `tauri ios init`/`xcodegen`): wires the
 # in-house tauri-plugin-web-auth Swift package (frontend/src-tauri/plugins/tauri-plugin-web-auth/ios)
 # in as a local SPM dependency. Plugin Swift packages are normally auto-discovered by
