@@ -85,14 +85,14 @@ function DownloadToastContent({
       </span>
 
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold leading-tight text-fg">{download.displayName}</p>
+        <p className="truncate text-[0.875rem] font-semibold leading-tight text-fg">{download.displayName}</p>
 
         {hasError ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-pink">{download.error || 'Download failed'}</p>
+          <p className="mt-0.5 text-[0.7812rem] leading-[1.4] text-pink">{download.error || 'Download failed'}</p>
         ) : isComplete ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-muted">Download complete</p>
+          <p className="mt-0.5 text-[0.7812rem] leading-[1.4] text-ink-muted">Download complete</p>
         ) : isCancelled ? (
-          <p className="mt-0.5 text-[12.5px] leading-[1.4] text-ink-muted">Download cancelled</p>
+          <p className="mt-0.5 text-[0.7812rem] leading-[1.4] text-ink-muted">Download cancelled</p>
         ) : (
           <>
             <div

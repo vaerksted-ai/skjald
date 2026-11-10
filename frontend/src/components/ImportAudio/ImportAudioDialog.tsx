@@ -24,7 +24,7 @@ interface ImportAudioDialogProps {
   onComplete?: () => void;
 }
 
-const EYEBROW = 'font-mono text-[12px] uppercase tracking-[0.12em] text-dim';
+const EYEBROW = 'font-mono text-[0.75rem] uppercase tracking-[0.12em] text-dim';
 
 function formatMeta(seconds: number, bytes: number, format: string): string {
   const mb = Math.max(1, Math.round(bytes / (1024 * 1024)));
@@ -157,27 +157,27 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
     <div className={phone ? 'px-2' : ''}>
       {isProcessing ? (
         <>
-          <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">One at a time.</h2>
-          <p className="mt-2.5 font-serif text-[17px] leading-[1.5] text-muted [text-wrap:pretty]">
+          <h2 className="text-[1.75rem] font-bold leading-[1.1] tracking-[-0.03em] text-fg">One at a time.</h2>
+          <p className="mt-2.5 font-serif text-[1.0625rem] leading-[1.5] text-muted [text-wrap:pretty]">
             An import is still running. Its progress is at the top of Home.
           </p>
           <button
             type="button"
             onClick={close}
-            className="mt-6 h-12 w-full rounded-full border-[0.5px] border-border text-[15px] font-medium text-fg"
+            className="mt-6 h-12 w-full rounded-full border-[0.5px] border-border text-[0.9375rem] font-medium text-fg"
           >
             Close
           </button>
         </>
       ) : !picked ? (
         <>
-          <h2 className="text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">Bring a recording.</h2>
-          <p className="mt-2.5 font-serif text-[17px] leading-[1.5] text-muted [text-wrap:pretty]">
+          <h2 className="text-[1.75rem] font-bold leading-[1.1] tracking-[-0.03em] text-fg">Bring a recording.</h2>
+          <p className="mt-2.5 font-serif text-[1.0625rem] leading-[1.5] text-muted [text-wrap:pretty]">
             {cloudMode
               ? `It is sent to Skjald Cloud to be written up, and deleted from there once it is transcribed.`
               : `It is read here on the ${deviceWordNow()} and never uploaded.`}
           </p>
-          {error && <p role="alert" className="mt-3 text-[14.5px] leading-normal text-signal">{error}</p>}
+          {error && <p role="alert" className="mt-3 text-[0.9062rem] leading-normal text-signal">{error}</p>}
           <div className="mt-6 flex flex-col">
             <button
               type="button"
@@ -186,23 +186,23 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
               className="flex min-h-11 w-full items-center gap-3.5 border-t border-rule py-4 text-left text-fg transition-colors hover:text-cyan disabled:opacity-60"
             >
               <span className="flex-1">
-                <span className="block text-[16px] font-semibold">Files</span>
-                <span className="mt-0.5 block text-[13px] text-muted">Audio, video or a transcript</span>
+                <span className="block text-[1rem] font-semibold">Files</span>
+                <span className="mt-0.5 block text-[0.8125rem] text-muted">Audio, video or a transcript</span>
               </span>
               <ChevronRight aria-hidden className="h-3.5 w-3.5 text-dim" strokeWidth={2} />
             </button>
           </div>
           {shareFooterVisible(deviceKindNow()) && (
-            <p className="mt-1 border-t border-rule pt-4 text-[13px] leading-[1.45] text-dim">{SHARE_FOOTER}</p>
+            <p className="mt-1 border-t border-rule pt-4 text-[0.8125rem] leading-[1.45] text-dim">{SHARE_FOOTER}</p>
           )}
         </>
       ) : (
         <div className="animate-fade">
           <p className={`${EYEBROW} !text-cyan`}>Files</p>
-          <h2 className="mt-2.5 truncate text-[28px] font-bold leading-[1.1] tracking-[-0.03em] text-fg">
+          <h2 className="mt-2.5 truncate text-[1.75rem] font-bold leading-[1.1] tracking-[-0.03em] text-fg">
             {fileInfo.filename}
           </h2>
-          <p className="mt-1.5 font-mono text-[12px] text-dim">
+          <p className="mt-1.5 font-mono text-[0.75rem] text-dim">
             {formatMeta(fileInfo.duration_seconds, fileInfo.size_bytes, fileInfo.format)}
           </p>
           <div className="glass mt-[26px] flex h-[50px] items-center !rounded-[14px] px-4">
@@ -212,7 +212,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="What was this meeting?"
-              className="min-w-0 flex-1 bg-transparent text-[16px] text-fg outline-none placeholder:text-dim"
+              className="min-w-0 flex-1 bg-transparent text-[1rem] text-fg outline-none placeholder:text-dim"
             />
           </div>
           <div className="mt-3 flex items-center gap-3">
@@ -226,7 +226,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
               value={date}
               max={todayLocalISO()}
               onChange={(e) => setDate(e.target.value || todayLocalISO())}
-              className="glass min-h-11 flex-1 !rounded-[14px] px-3.5 text-[16px] text-fg"
+              className="glass min-h-11 flex-1 !rounded-[14px] px-3.5 text-[1rem] text-fg"
             />
           </div>
           {tags.length > 0 && (
@@ -239,7 +239,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
                     type="button"
                     aria-pressed={on}
                     onClick={() => setTag(on ? null : t)}
-                    className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[14px] font-semibold ${
+                    className={`min-h-11 rounded-full border-[1.5px] px-3.5 py-2 text-[0.875rem] font-semibold ${
                       on ? 'border-pink bg-pink/15 text-pink' : 'border-border text-lede'
                     }`}
                   >
@@ -255,7 +255,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
                 aria-expanded={showAdvanced}
-                className="flex min-h-11 items-center gap-1.5 text-[14px] font-semibold text-muted hover:text-fg"
+                className="flex min-h-11 items-center gap-1.5 text-[0.875rem] font-semibold text-muted hover:text-fg"
               >
                 Advanced options
                 <ChevronDown
@@ -298,7 +298,7 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
                         </SelectContent>
                       </Select>
                     ) : (
-                      <p className="text-[13px] leading-[1.45] text-muted">
+                      <p className="text-[0.8125rem] leading-[1.45] text-muted">
                         Parakeet always detects the language automatically.
                       </p>
                     )}
@@ -310,14 +310,14 @@ export function ImportAudioDialog({ open, onOpenChange, preselectedFile, onCompl
           <button
             type="button"
             onClick={start}
-            className="press mt-4 h-14 w-full rounded-full bg-sunset text-[16px] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] active:scale-[0.98]"
+            className="press mt-4 h-14 w-full rounded-full bg-sunset text-[1rem] font-semibold text-on-sunset shadow-[0_12px_30px_rgba(255,79,163,0.3)] active:scale-[0.98]"
           >
             {isText ? 'Import transcript' : 'Write it up'}
           </button>
           <button
             type="button"
             onClick={pick}
-            className="mt-1.5 h-11 w-full text-[15px] font-medium text-muted hover:text-fg"
+            className="mt-1.5 h-11 w-full text-[0.9375rem] font-medium text-muted hover:text-fg"
           >
             Pick another
           </button>

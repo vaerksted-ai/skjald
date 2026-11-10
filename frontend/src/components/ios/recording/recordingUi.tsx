@@ -146,7 +146,7 @@ function RoundButton({
     >
       {children}
       {!!badge && (
-        <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-on-sunset px-1.5 text-[12px] font-semibold text-pink">
+        <span className="absolute -right-1 -top-1 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-on-sunset px-1.5 text-[0.75rem] font-semibold text-pink">
           {badge}
         </span>
       )}
@@ -172,6 +172,7 @@ export function RecordingFace({
   transport,
   notice,
   playbackNotice,
+  callAudio,
   children,
 }: {
   variant: 'phone' | 'desk';
@@ -198,6 +199,8 @@ export function RecordingFace({
   notice?: React.ReactNode;
   /** One line under the header, e.g. the Bluetooth playback warning. */
   playbackNotice?: string | null;
+  /** The "Capture call audio" control (iOS builds with the broadcast extension); renders itself or nothing. */
+  callAudio?: React.ReactNode;
   /** Overlays inside the ground, such as the notes sheet. */
   children?: React.ReactNode;
 }) {
@@ -241,7 +244,7 @@ export function RecordingFace({
         />
       </div>
       {playbackNotice && (
-        <p className={`mt-2 text-[13px] leading-[1.4] text-on-sunset/90 ${phone ? 'px-7' : 'px-8'}`}>{playbackNotice}</p>
+        <p className={`mt-2 text-[0.8125rem] leading-[1.4] text-on-sunset/90 ${phone ? 'px-7' : 'px-8'}`}>{playbackNotice}</p>
       )}
 
       <div
@@ -253,7 +256,7 @@ export function RecordingFace({
           role="timer"
           aria-label={`Recorded ${spokenDuration(seconds)}`}
           className={`relative font-mono leading-none tracking-[-0.05em] tabular-nums ${
-            phone ? 'text-[88px]' : 'text-[132px]'
+            phone ? 'text-[5.5rem]' : 'text-[8.25rem]'
           }`}
         >
           <span aria-hidden className="pointer-events-none absolute inset-0 opacity-10">
@@ -276,7 +279,7 @@ export function RecordingFace({
           key={line}
           aria-live="polite"
           className={`animate-fade text-center font-serif leading-[1.45] [text-wrap:pretty] motion-safe:[animation-duration:.5s] ${
-            phone ? 'min-h-[62px] max-w-[320px] text-[21px]' : 'min-h-[72px] max-w-[560px] text-[26px]'
+            phone ? 'min-h-[62px] max-w-[320px] text-[1.3125rem]' : 'min-h-[72px] max-w-[560px] text-[1.625rem]'
           }`}
         >
           {line}
@@ -284,6 +287,7 @@ export function RecordingFace({
       </div>
 
       {notice}
+      {callAudio}
 
       <div
         className="flex items-center justify-center gap-7 px-7"
@@ -305,7 +309,7 @@ export function RecordingFace({
           aria-label="Done"
           onClick={transport.onDone}
           disabled={transport.doneDisabled}
-          className={`h-16 rounded-full bg-on-sunset text-[17px] font-semibold text-pink shadow-[0_16px_40px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.96] disabled:opacity-60 ${
+          className={`h-16 rounded-full bg-on-sunset text-[1.0625rem] font-semibold text-pink shadow-[0_16px_40px_rgba(0,0,0,0.25)] transition-transform active:scale-[0.96] disabled:opacity-60 ${
             phone ? 'px-9' : 'px-10'
           }`}
         >

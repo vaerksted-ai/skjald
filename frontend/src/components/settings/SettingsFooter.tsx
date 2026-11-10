@@ -41,11 +41,11 @@ export function SettingsFooter({
     <div className={className}>
       {/* Until the record is read the promise's room is held, so the sheet does not grow under the finger. */}
       {promise ? (
-        <p className="text-[13px] leading-[1.5] text-ink-muted [text-wrap:pretty]">{promise}</p>
+        <p className="text-[0.8125rem] leading-[1.5] text-ink-muted [text-wrap:pretty]">{promise}</p>
       ) : (
         record === null && <div aria-hidden className="h-[39px]" />
       )}
-      <div className={cn('font-mono text-[12px] uppercase tracking-[0.1em] text-dim', (promise || record === null) && 'mt-3')}>
+      <div className={cn('font-mono text-[0.75rem] uppercase tracking-[0.1em] text-dim', (promise || record === null) && 'mt-3')}>
         {['Skjald', version, OS_NAME[device], 'on-device build'].filter(Boolean).join(' · ')}
       </div>
     </div>

@@ -313,6 +313,7 @@ final class HomeModel: ObservableObject {
         eventsTask = Task { [weak self] in
             guard let self else { return }
             let reader = self.calendar
+            if let core = try? await self.coreProvider?() { AppleCalendarPreferences.mirror(from: core) }
             let appleOn = reader.connected
             // Apple answers at once; the card never flashes while Google and Outlook are still being read.
             if appleOn { self.calendarConnected = true }

@@ -22,12 +22,12 @@ export function EmptyHome({
   return (
     <div className={`flex flex-1 animate-fade flex-col gap-4 ${centered ? 'items-center justify-center p-[60px]' : 'pt-11'}`}>
       <div className={centered ? 'max-w-[420px] text-center' : ''}>
-        <h2 className={`font-bold tracking-[-0.03em] text-fg ${centered ? 'text-[34px]' : 'text-[28px]'}`}>
+        <h2 className={`font-bold tracking-[-0.03em] text-fg ${centered ? 'text-[2.125rem]' : 'text-[1.75rem]'}`}>
           {EMPTY_HOME.title}
         </h2>
         <p
           className={`mt-3 font-serif leading-[1.5] text-lede [text-wrap:pretty] ${
-            centered ? 'text-[21px]' : 'text-[19px]'
+            centered ? 'text-[1.3125rem]' : 'text-[1.1875rem]'
           }`}
         >
           {EMPTY_HOME.body(deviceWordNow())}

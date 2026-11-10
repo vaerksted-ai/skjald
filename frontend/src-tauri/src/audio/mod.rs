@@ -14,6 +14,7 @@ pub mod devices;
 pub mod capture;
 pub mod permissions;
 pub mod call_audio_permission;
+pub mod ios_broadcast;  // iOS: other apps' audio through the ReplayKit broadcast extension
 
 // NEW: Device detection and diagnostics for adaptive buffering
 pub mod device_detection;

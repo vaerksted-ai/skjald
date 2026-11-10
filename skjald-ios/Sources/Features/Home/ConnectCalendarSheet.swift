@@ -29,8 +29,10 @@ struct ConnectCalendarSheet: View {
                 ButtonRow(title: "Apple Calendar", description: "Use the calendars on this \(deviceWordNow())",
                           actionLabel: appleWorking ? "Working\u{2026}" : (home.calendarConnected == true && AppleCalendarPreferences.enabled ? "Connected" : "Connect"),
                           disabled: appleWorking) { Task { await connectApple() } }
-                CalendarProviderRow(provider: .google, model: providers)
-                CalendarProviderRow(provider: .microsoft, model: providers)
+                if SettingsFlags.googleOutlookCalendars {
+                    CalendarProviderRow(provider: .google, model: providers)
+                    CalendarProviderRow(provider: .microsoft, model: providers)
+                }
             }
             Spacer(minLength: 0)
         }

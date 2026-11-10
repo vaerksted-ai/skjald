@@ -131,14 +131,14 @@ function EditLineForm({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[20px] font-bold tracking-[-0.025em] text-ink">
+        <h2 className="text-[1.25rem] font-bold tracking-[-0.025em] text-ink">
           {moment ? `Line at ${moment}` : 'Correct a line'}
         </h2>
         {target.t !== null && (
           <button
             type="button"
             onClick={onHear}
-            className="-my-3 min-h-11 shrink-0 rounded-md px-1 text-[13.5px] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-my-3 min-h-11 shrink-0 rounded-md px-1 text-[0.8438rem] font-semibold text-accent transition-colors hover:text-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Hear it
           </button>
@@ -155,7 +155,7 @@ function EditLineForm({
                 type="button"
                 aria-pressed={sp.id === speakerId}
                 onClick={() => setSpeakerId(sp.id)}
-                className={cn(CHIP, 'px-[13px] py-[7px] text-[13.5px]', chipTone(sp.id === speakerId))}
+                className={cn(CHIP, 'px-[13px] py-[7px] text-[0.8438rem]', chipTone(sp.id === speakerId))}
               >
                 {sp.name}
               </button>
@@ -167,8 +167,8 @@ function EditLineForm({
               className="mt-3.5 flex min-h-11 cursor-pointer items-center gap-3.5 border-y border-hairline py-3"
             >
               <span className="flex-1">
-                <span className="block text-[14.5px] font-semibold text-ink">Every line from this voice</span>
-                <span className="mt-0.5 block text-[12.5px] leading-[1.45] text-ink-secondary">
+                <span className="block text-[0.9062rem] font-semibold text-ink">Every line from this voice</span>
+                <span className="mt-0.5 block text-[0.7812rem] leading-[1.45] text-ink-secondary">
                   {everyLine
                     ? 'Renames this voice everywhere it appears, in every session.'
                     : 'Only this line changes.'}
@@ -182,7 +182,7 @@ function EditLineForm({
 
       {target.lowConfidence && (
         <div className="mb-3.5 mt-4 rounded-[13px] border border-signal/[0.28] bg-signal/5 px-3.5 py-[13px]">
-          <div className="text-[13.5px] leading-[1.45] text-ink [text-wrap:pretty]">
+          <div className="text-[0.8438rem] leading-[1.45] text-ink [text-wrap:pretty]">
             {uncertainNote({
               confidence: target.confidence,
               heard,
@@ -199,7 +199,7 @@ function EditLineForm({
                     type="button"
                     aria-pressed={option === picked}
                     onClick={() => choose(option)}
-                    className={cn(CHIP, 'px-3 py-1.5 text-[13px]', chipTone(option === picked))}
+                    className={cn(CHIP, 'px-3 py-1.5 text-[0.8125rem]', chipTone(option === picked))}
                   >
                     {option}
                   </button>
@@ -209,7 +209,7 @@ function EditLineForm({
                 htmlFor={vocabularyId}
                 className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-ink/10 pt-[11px]"
               >
-                <span className="flex-1 text-[13.5px] text-ink">Add the choice to Vocabulary</span>
+                <span className="flex-1 text-[0.8438rem] text-ink">Add the choice to Vocabulary</span>
                 <Switch
                   id={vocabularyId}
                   size="dialog"
@@ -235,9 +235,9 @@ function EditLineForm({
         }}
         rows={2}
         aria-label="What was said"
-        className="block w-full resize-none rounded-[11px] border-[0.5px] border-ink/[0.16] bg-lift/80 px-3.5 py-2.5 text-[15px] leading-[1.45] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [.ios-shell_&]:text-[16px]"
+        className="block w-full resize-none rounded-[11px] border-[0.5px] border-ink/[0.16] bg-lift/80 px-3.5 py-2.5 text-[0.9375rem] leading-[1.45] text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [.ios-shell_&]:text-[1rem]"
       />
-      <p className="mt-2 text-[12.5px] leading-[1.5] text-ink-muted">
+      <p className="mt-2 text-[0.7812rem] leading-[1.5] text-ink-muted">
         The original stays in the file. Corrections feed the outcome the next time it is written.
       </p>
       <div className={cn('mt-[18px] flex gap-2.5', !onSheet && 'justify-end')}>
@@ -245,7 +245,7 @@ function EditLineForm({
           type="button"
           onClick={onCancel}
           className={cn(
-            'press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] py-[11px] text-[14px] font-semibold text-ink transition-colors hover:bg-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'press min-h-11 rounded-full border-[0.5px] border-fg/20 px-[18px] py-[11px] text-[0.875rem] font-semibold text-ink transition-colors hover:bg-surface/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             onSheet && 'flex-1',
           )}
         >
@@ -255,7 +255,7 @@ function EditLineForm({
           type="button"
           onClick={save}
           className={cn(
-            'press min-h-11 rounded-full bg-sunset px-[22px] py-[11px] text-[14px] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            'press min-h-11 rounded-full bg-sunset px-[22px] py-[11px] text-[0.875rem] font-semibold text-on-sunset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             onSheet && 'flex-[1.4]',
           )}
         >

@@ -13,6 +13,8 @@
 //! - `reactivate_audio_session`: `AVAudioSession.setActive(true)` before
 //!   resuming after an interruption.
 //! - `share_files`: the system share sheet for exported files.
+//! - `broadcast_info` / `broadcast_present_picker`: other apps' audio through the ReplayKit
+//!   broadcast extension (docs/IOS_SYSTEM_AUDIO.md).
 //! - `generate` / `cancel_generate`: the on-device outcome model. Takes the
 //!   llama-helper sidecar's JSON request and returns its JSON response; the
 //!   work is done by the app target's `SkjaldLlamaGenerator` (llama.framework).
@@ -164,13 +166,6 @@ struct PollConfigureArgs {
     client_header: String,
 }
 
-impl<R: Runtime> RecordingSession<R> {
-    /// Blocks the calling thread until the next native event.
-    pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
-        self.0.run_mobile_plugin::<SessionEvent>("nextEvent", ())
-    }
-
-    pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CloudStartArgs {
@@ -228,12 +223,30 @@ pub struct CloudUploadState {
     pub retryable: bool,
 }
 
+/// Whether other apps' audio can be captured in this build (the ReplayKit broadcast extension is
+/// embedded and the App Group container resolves), and where the extension's ring file is.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BroadcastInfo {
+    #[serde(default)]
+    pub available: bool,
+    #[serde(default)]
+    pub ring_path: Option<String>,
+}
+
 #[derive(Deserialize)]
 struct CloudListReply {
     #[serde(default)]
     entries: Vec<CloudUploadState>,
 }
 
+impl<R: Runtime> RecordingSession<R> {
+    /// Blocks the calling thread until the next native event.
+    pub fn next_event(&self) -> Result<SessionEvent, PluginInvokeError> {
+        self.0.run_mobile_plugin::<SessionEvent>("nextEvent", ())
+    }
+
+    pub fn start_activity(&self, started_at_ms: f64, title: String) -> Result<(), PluginInvokeError> {
         self.0
             .run_mobile_plugin::<Empty>("startActivity", StartActivityArgs { started_at_ms, title })
             .map(|_| ())
@@ -361,6 +374,17 @@ struct CloudListReply {
             .map(|_| ())
     }
 
+    /// `available: false` in a build without the broadcast extension or the App Group.
+    pub fn broadcast_info(&self) -> Result<BroadcastInfo, PluginInvokeError> {
+        self.0.run_mobile_plugin::<BroadcastInfo>("broadcastInfo", ())
+    }
+
+    /// Shows the system's "Start Broadcast" sheet for Skjald's extension. The person still has to
+    /// tap Start Broadcast; iOS offers no way around that.
+    pub fn broadcast_present_picker(&self) -> Result<(), PluginInvokeError> {
+        self.0.run_mobile_plugin::<Empty>("broadcastPresentPicker", ()).map(|_| ())
+    }
+
     /// Plays a haptic: `light`, `medium`, `soft`, `selection`, `success`, `warning` or `error`.
     pub fn haptic(&self, kind: String) -> Result<(), PluginInvokeError> {
         self.0.run_mobile_plugin::<Empty>("haptic", HapticArgs { kind }).map(|_| ())
@@ -385,14 +409,14 @@ impl<R: Runtime, T: Manager<R>> RecordingSessionExt<R> for T {
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("recording-session")
         .setup(|app, api| {
+            #[cfg(target_os = "ios")]
+            unsafe {
+                skjald_cloud_upload_install();
+                skjald_cloud_push_install();
+            }
             let handle = api.register_ios_plugin(init_plugin_recording_session)?;
             app.manage(RecordingSession(handle));
             Ok(())
         })
         .build()
 }
-            #[cfg(target_os = "ios")]
-            unsafe {
-                skjald_cloud_upload_install();
-                skjald_cloud_push_install();
-            }

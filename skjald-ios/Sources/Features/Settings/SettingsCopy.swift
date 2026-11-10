@@ -732,7 +732,7 @@ enum SettingsCopy {
     /// Apple requires both to be working links on a subscription's screen (App Review 3.1.2). The Terms are
     /// Apple's standard licence agreement until Skjald has its own; swap the address then.
     static let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    static let privacyURL = URL(string: "https://skjald.vaerksted.ai/privacy.html")!
+    static let privacyURL = URL(string: "https://skjald.app/privacy")!
 
     static func formatWords(_ words: Int) -> String {
         let digits = String(max(0, words))

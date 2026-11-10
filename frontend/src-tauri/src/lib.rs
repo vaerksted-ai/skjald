@@ -579,6 +579,9 @@ pub fn run() {
 
             log::info!("Application setup complete");
 
+            // iOS: other apps' audio (ReplayKit broadcast extension), when this build has it.
+            #[cfg(target_os = "ios")]
+            audio::ios_broadcast::init(_app.handle());
             // iOS: relay call interruptions and Live Activity Stop taps to the webview.
             recording_session::start_event_relay(_app.handle());
             // iOS: the background URLSession uploader needs the app handle (cloud_upload_ios.rs).
@@ -1194,6 +1197,8 @@ pub fn run() {
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
+            api::session_commands::api_assign_known_voice,
+            api::session_commands::api_system_user_name,
             hviske_engine::hviske_status,
             hviske_download::hviske_download_start,
             hviske_download::hviske_download_cancel,
@@ -1205,6 +1210,8 @@ pub fn run() {
             api::ask::api_ask,
             api::api_discard_recording_folder,
             notifications::outcome_ready::set_app_foreground,
+            audio::ios_broadcast::call_audio_status,
+            audio::ios_broadcast::call_audio_start_broadcast,
             recording_session::recording_session_start_activity,
             recording_session::recording_session_update_activity,
             recording_session::ios_haptic,

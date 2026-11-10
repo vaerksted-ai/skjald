@@ -14,6 +14,7 @@ import {
 } from '@/lib/cloudState';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { ButtonRow, MeterRow } from '../rows';
+import { DeleteAccountDialog } from './DeleteAccountDialog';
 
 /**
  * The signed-in pieces of Settings > Skjald Cloud, one export each so the page places them: who is signed in
@@ -23,6 +24,7 @@ import { ButtonRow, MeterRow } from '../rows';
 
 /** "Personal Cloud · renews on 1 August", "Enterprise · billed by your organisation", "Free trial", "Beta key". */
 export function accountPlanLine(status: NonNullable<CloudStatusController['status']>): string {
+  if (status.organization) return `${status.organization.name} · billed by your organisation`;
   if (isEnterprise(status)) return 'Enterprise · billed by your organisation';
   const renewal = subscriptionLine(status.subscription);
   const line = cloudConnectionLine(status);
@@ -75,7 +77,16 @@ export function CloudUsageMeter({ cloud }: { cloud: CloudStatusController }) {
 }
 
 /** Erases the service's copy; not offered for a beta key (it has no account). */
-export function CloudDeleteRow({ cloud, onSignedOut }: { cloud: CloudStatusController; onSignedOut?: () => void }) {
+export function CloudDeleteRow({
+  cloud,
+  onSignedOut,
+  typedConfirmation = false,
+}: {
+  cloud: CloudStatusController;
+  onSignedOut?: () => void;
+  /** Ask for a typed phrase (Settings > Account) instead of a single confirm. */
+  typedConfirmation?: boolean;
+}) {
   const { status } = cloud;
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -105,14 +116,18 @@ export function CloudDeleteRow({ cloud, onSignedOut }: { cloud: CloudStatusContr
         disabled={busy}
         onAction={() => setConfirming(true)}
       />
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title="Delete your cloud account?"
-        body="The cloud erases your account, your plan's link to it and any meetings it still holds. Processing goes back to this device. Nothing on this device is lost."
-        confirmLabel="Delete account and data"
-        onConfirm={() => void deleteAccount()}
-      />
+      {typedConfirmation ? (
+        <DeleteAccountDialog open={confirming} onOpenChange={setConfirming} onConfirm={() => void deleteAccount()} />
+      ) : (
+        <ConfirmDialog
+          open={confirming}
+          onOpenChange={setConfirming}
+          title="Delete your cloud account?"
+          body="The cloud erases your account, your plan's link to it and any meetings it still holds. Processing goes back to this device. Nothing on this device is lost."
+          confirmLabel="Delete account and data"
+          onConfirm={() => void deleteAccount()}
+        />
+      )}
     </>
   );
 }

@@ -162,20 +162,43 @@ pub struct Card {
     pub wording: String,
 }
 
-static CARDS: Mutex<Option<HashMap<String, Card>>> = Mutex::new(None);
+/// A remembered card and the language its wording was shown in, when the host said it.
+struct Remembered {
+    card: Card,
+    language: Option<String>,
+}
+
+static CARDS: Mutex<Option<HashMap<String, Remembered>>> = Mutex::new(None);
 
 pub fn remember_card(request_id: &str, card: Card) {
+    remember_card_with_language(request_id, card, None);
+}
+
+/// Like [`remember_card`], with the language the card's wording was shown in (a Cloud card is
+/// English whatever the region), so the consent record can say what the participants saw.
+pub fn remember_card_with_language(request_id: &str, card: Card, language: Option<String>) {
     let mut guard = CARDS.lock().unwrap_or_else(|p| p.into_inner());
     let map = guard.get_or_insert_with(HashMap::new);
     if map.len() > 32 {
         map.clear(); // cards that never led to a recording; bounded, not precious
     }
-    map.insert(request_id.to_string(), card);
+    map.insert(request_id.to_string(), Remembered { card, language });
 }
 
 pub fn card_for(request_id: &str) -> Option<(Vec<ConsentParticipant>, String)> {
     let guard = CARDS.lock().unwrap_or_else(|p| p.into_inner());
-    guard.as_ref()?.get(request_id).map(|c| (c.participants.clone(), c.wording.clone()))
+    guard.as_ref()?.get(request_id).map(|r| (r.card.participants.clone(), r.card.wording.clone()))
+}
+
+/// What the card showed, when a card with wording was reported for this request id: the wording
+/// and its language (`None` when the host did not say).
+pub fn shown_for(request_id: &str) -> Option<(String, Option<String>)> {
+    let guard = CARDS.lock().unwrap_or_else(|p| p.into_inner());
+    let remembered = guard.as_ref()?.get(request_id)?;
+    if remembered.card.wording.is_empty() {
+        return None;
+    }
+    Some((remembered.card.wording.clone(), remembered.language.clone()))
 }
 
 pub fn forget_card(request_id: &str) {
@@ -300,20 +323,28 @@ pub struct WatchRecording {
     pub announce_line: String,
 }
 
+/// The wording and language the consent record keeps. What the participant card showed wins:
+/// its wording and its language (a Cloud card is English whatever the region). With no card
+/// wording reported, the watch's own line and the language from the consent settings.
+fn recorded_wording(shown: Option<(String, Option<String>)>, watch_line: &str, settings_language: &str) -> (String, String) {
+    match shown {
+        Some((wording, language)) => {
+            let language = language.filter(|l| !l.is_empty()).unwrap_or_else(|| settings_language.to_string());
+            (wording, language)
+        }
+        None => (watch_line.to_string(), settings_language.to_string()),
+    }
+}
+
 /// What was announced and agreed before this recording started on the wrist.
 pub async fn consent_for_recording(pool: &sqlx::SqlitePool, rec: &WatchRecording) -> Option<ConsentRecord> {
     if rec.announced_at_ms <= 0.0 {
         return None;
     }
     let settings = crate::settings::consent::load_settings(pool).await;
-    let card = card_for(&rec.consent_request_id);
-    let wording = if !rec.announce_line.is_empty() {
-        rec.announce_line.clone()
-    } else {
-        card.as_ref().map(|c| c.1.clone()).unwrap_or_default()
-    };
-    let participants = card.map(|c| c.0).unwrap_or_default();
-    build_consent(rec.announced_at_ms, &settings.region, &settings.language, settings.strict, &wording, participants)
+    let (wording, language) = recorded_wording(shown_for(&rec.consent_request_id), &rec.announce_line, &settings.language);
+    let participants = card_for(&rec.consent_request_id).map(|c| c.0).unwrap_or_default();
+    build_consent(rec.announced_at_ms, &settings.region, &language, settings.strict, &wording, participants)
 }
 
 /// Recordings are handled one at a time, so two arriving together cannot both pass the duplicate
@@ -482,6 +513,80 @@ mod tests {
         assert_eq!(card_for("req-1").map(|c| c.1).as_deref(), Some("w"));
         forget_card("req-1");
         assert!(card_for("req-1").is_none());
+    }
+
+    // --- the consent record keeps what the card showed ---
+
+    /// The English line a Cloud meeting's card shows when the audio goes (the iPhone's wording).
+    const CLOUD_LINE: &str = "I’m recording this meeting. If I send it to Skjald Cloud, the audio is uploaded to Skjald’s service and its AI providers, which may be outside the EU, and deleted after it is written up.";
+    const DK_TEXT: &str = "Jeg optager det her møde. Optagelsen og referatet bliver på min maskine.";
+
+    #[test]
+    fn a_cloud_card_gives_the_cloud_line_in_english_not_the_watch_line_or_the_settings_language() {
+        let shown = Some((CLOUD_LINE.to_string(), Some("en".to_string())));
+        let (wording, language) = recorded_wording(shown, DEFAULT_ANNOUNCE_LINE, "da");
+        assert_eq!(wording, CLOUD_LINE);
+        assert_eq!(language, "en");
+    }
+
+    #[test]
+    fn a_device_card_gives_todays_text_and_the_region_language() {
+        let shown = Some((DK_TEXT.to_string(), Some("da".to_string())));
+        let (wording, language) = recorded_wording(shown, DEFAULT_ANNOUNCE_LINE, "da");
+        assert_eq!(wording, DK_TEXT);
+        assert_eq!(language, "da");
+    }
+
+    #[test]
+    fn a_card_that_did_not_say_its_language_keeps_the_settings_language() {
+        let shown = Some((DK_TEXT.to_string(), None));
+        assert_eq!(recorded_wording(shown, DEFAULT_ANNOUNCE_LINE, "da"), (DK_TEXT.to_string(), "da".to_string()));
+        let blank = Some((DK_TEXT.to_string(), Some(String::new())));
+        assert_eq!(recorded_wording(blank, DEFAULT_ANNOUNCE_LINE, "da").1, "da");
+    }
+
+    #[test]
+    fn no_card_falls_back_to_the_watch_line_and_the_settings_language() {
+        let (wording, language) = recorded_wording(None, DEFAULT_ANNOUNCE_LINE, "da");
+        assert_eq!(wording, DEFAULT_ANNOUNCE_LINE);
+        assert_eq!(language, "da");
+    }
+
+    #[tokio::test]
+    async fn the_stored_record_follows_the_card_the_phone_reported() {
+        let pool = crate::test_support::test_pool().await;
+        let settings_language = crate::settings::consent::load_settings(&pool).await.language;
+        let rec = |request_id: &str| WatchRecording {
+            announced_at_ms: 1_759_000_000_000.0,
+            announce_line: DEFAULT_ANNOUNCE_LINE.into(),
+            consent_request_id: request_id.into(),
+            ..Default::default()
+        };
+        let person = || vec![ConsentParticipant { name: "Mette".into(), agreed: true }];
+
+        // A Cloud card: its line and en, with who agreed; not the watch's generic line.
+        remember_card_with_language("req-cloud", Card { participants: person(), wording: CLOUD_LINE.into() }, Some("en".into()));
+        let cloud = consent_for_recording(&pool, &rec("req-cloud")).await.unwrap();
+        assert_eq!(cloud.wording, CLOUD_LINE);
+        assert_eq!(cloud.language, "en");
+        assert_eq!(cloud.participants.len(), 1);
+
+        // A device card: today's text and the region's language.
+        remember_card_with_language("req-device", Card { participants: person(), wording: DK_TEXT.into() }, Some("da".into()));
+        let device = consent_for_recording(&pool, &rec("req-device")).await.unwrap();
+        assert_eq!(device.wording, DK_TEXT);
+        assert_eq!(device.language, "da");
+
+        // A card with no wording (an older host) and no card at all: the watch's line, the settings language.
+        remember_card("req-bare", Card { participants: person(), wording: String::new() });
+        for id in ["req-bare", "req-none"] {
+            let record = consent_for_recording(&pool, &rec(id)).await.unwrap();
+            assert_eq!(record.wording, DEFAULT_ANNOUNCE_LINE, "{id}");
+            assert_eq!(record.language, settings_language, "{id}");
+        }
+        forget_card("req-cloud");
+        forget_card("req-device");
+        forget_card("req-bare");
     }
 
     // --- ingest ordering ---

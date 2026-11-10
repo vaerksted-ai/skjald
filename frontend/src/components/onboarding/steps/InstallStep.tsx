@@ -284,10 +284,10 @@ export function InstallStep({ device }: { device: DeviceKind }) {
   return (
     <div className="w-full max-w-[520px] animate-fade">
       <div className={FIRST_RUN_EYEBROW}>Step 2 of 2</div>
-      <h1 className="mt-[18px] text-[32px] font-bold leading-[1.05] tracking-[-0.035em] [text-wrap:pretty]">
+      <h1 className="mt-[18px] text-[2rem] font-bold leading-[1.05] tracking-[-0.035em] [text-wrap:pretty]">
         {installTitle(phase, device)}
       </h1>
-      <p className={`mt-[18px] ${FIRST_RUN_BODY} !text-[18px]`}>{installBody(phase, device, outcomeStatus)}</p>
+      <p className={`mt-[18px] ${FIRST_RUN_BODY} !text-[1.125rem]`}>{installBody(phase, device, outcomeStatus)}</p>
 
       <div className="mt-[26px]">
         <div
@@ -353,12 +353,12 @@ export function InstallStep({ device }: { device: DeviceKind }) {
       )}
 
       {failure && (
-        <p role="alert" className="mt-4 text-[14px] leading-[1.45] text-pink">
+        <p role="alert" className="mt-4 text-[0.875rem] leading-[1.45] text-pink">
           {failure}
         </p>
       )}
 
-      <p className="mt-4 text-[13px] leading-[1.5] text-dim">{RECORD_MEANWHILE}</p>
+      <p className="mt-4 text-[0.8125rem] leading-[1.5] text-dim">{RECORD_MEANWHILE}</p>
 
       <div className="mt-6">
         <button

@@ -141,6 +141,8 @@ private struct OutcomeProgress: View {
     @State private var error: String?
     @State private var startedAt = Date()
     @State private var place: WritePlace = .device
+    /// The write failed only because the speech model is still downloading (the take has no transcript yet).
+    @State private var waitingForModel = false
     @EnvironmentObject private var store: TimelineStore
 
     /// The outcome is written once per visit; a reload must not start it twice.
@@ -148,7 +150,17 @@ private struct OutcomeProgress: View {
 
     var body: some View {
         ZStack {
-            if outcome == .failed {
+            if outcome == .failed && waitingForModel {
+                ProcessingPage(
+                    eyebrow: "Waiting",
+                    title: ProcessingRules.waitingForModelTitle,
+                    message: ProcessingRules.waitingForModelNote(device: RecordingDevice.now)
+                ) {
+                    GlassTextButton(label: "Open the session") { openSession() }
+                        .fixedSize(horizontal: true, vertical: false)
+                    SunsetTextButton(label: "Try now") { Task { await writeAfterModel() } }
+                }
+            } else if outcome == .failed {
                 ProcessingPage(
                     eyebrow: "Unfinished",
                     title: "The outcome could not be written.",
@@ -202,6 +214,7 @@ private struct OutcomeProgress: View {
                 if event.name == "outcome-failed" {
                     outcome = .failed
                     error = payload.error
+                    await checkWaitingForModel()
                 }
             }
         }
@@ -228,6 +241,7 @@ private struct OutcomeProgress: View {
     private func write() async {
         outcome = .writing
         error = nil
+        waitingForModel = false
         startedAt = Date()
         do {
             try await OutcomeActions.current.writeOutcome(meetingId, nil)
@@ -236,6 +250,34 @@ private struct OutcomeProgress: View {
         } catch {
             outcome = .failed
             self.error = error.skjaldText
+            await checkWaitingForModel()
+        }
+    }
+
+    /// Whether this failure is only "the speech model is not here yet" (the take has no transcript).
+    private func checkWaitingForModel() async {
+        var present = true
+        if let core = try? await store.coreHandle() {
+            present = await SpeechEngine.attach(to: core)?.modelPresent == true
+        }
+        waitingForModel = ProcessingRules.waitsForSpeechModel(error: error, modelPresent: present)
+    }
+
+    /// The model may have arrived since: transcribe the take from its first second, then write the outcome.
+    private func writeAfterModel() async {
+        outcome = .writing
+        error = nil
+        waitingForModel = false
+        startedAt = Date()
+        do {
+            if let core = try? await store.coreHandle() { await SpeechEngine.attach(to: core) }
+            try await OutcomeActions.current.transcribeRest(meetingId)
+            try await OutcomeActions.current.writeOutcome(meetingId, nil)
+            if outcome == .writing { outcome = .written }
+        } catch {
+            outcome = .failed
+            self.error = error.skjaldText
+            await checkWaitingForModel()
         }
     }
 

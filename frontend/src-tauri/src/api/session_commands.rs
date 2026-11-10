@@ -243,8 +243,76 @@ pub async fn api_list_voices(state: State<'_, AppState>) -> Result<Vec<Voice>, S
 /// Names a voice everywhere it appears. An empty name clears it back to a
 /// placeholder ("Speaker 3").
 #[tauri::command]
-pub async fn api_name_voice(state: State<'_, AppState>, speaker_id: String, name: String) -> Result<String, String> {
-    skjald_core::sessions::name_voice(state.db_manager.pool(), &speaker_id, &name).await
+pub async fn api_name_voice<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    speaker_id: String,
+    name: String,
+) -> Result<String, String> {
+    let named = skjald_core::sessions::name_voice(state.db_manager.pool(), &speaker_id, &name).await?;
+    // A named voice keeps a voice print, so later meetings recognise the person. Naming only renamed
+    // before, which left every named voice without one. A cleared name (a placeholder) has nothing to keep.
+    if !skjald_core::sessions::is_placeholder_name(&named) {
+        enroll_named_voice_in_background(app, state.db_manager.pool().clone(), speaker_id);
+    }
+    Ok(named)
+}
+
+/// The full name on this computer's account ("Sebastian Krumhausen"), offered as the person's own name
+/// the first time they say a voice is theirs. None when it cannot be read.
+#[tauri::command]
+pub fn api_system_user_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("id")
+        .arg("-F")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    #[cfg(all(not(target_os = "macos"), not(target_os = "ios")))]
+    let name = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).ok();
+    #[cfg(target_os = "ios")]
+    let name: Option<String> = None;
+    name.filter(|n| !n.is_empty())
+}
+
+/// "This is a person I have already saved": moves every line of `speaker_id` in this meeting to the saved
+/// voice `known_speaker_id`, so there is one person and not a second voice with the same name, then
+/// adds this meeting's sample to that person's voice print in the background.
+#[tauri::command]
+pub async fn api_assign_known_voice<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    state: State<'_, AppState>,
+    meeting_id: String,
+    speaker_id: String,
+    known_speaker_id: String,
+) -> Result<(), String> {
+    skjald_core::sessions::assign_to_known_voice(state.db_manager.pool(), &meeting_id, &speaker_id, &known_speaker_id).await?;
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = crate::audio::voiceprint::enroll_speaker(app, meeting_id.clone(), known_speaker_id.clone()).await {
+            log::warn!("Voice enrolment for {known_speaker_id} in {meeting_id} failed: {e}");
+        }
+    });
+    Ok(())
+}
+
+/// Enrols `speaker_id` from the three most recent sessions it speaks in (the rename must not wait for
+/// audio to be decoded). Failures are logged: the name is already saved.
+fn enroll_named_voice_in_background<R: tauri::Runtime>(app: tauri::AppHandle<R>, pool: sqlx::SqlitePool, speaker_id: String) {
+    tauri::async_runtime::spawn(async move {
+        let meetings: Vec<(String,)> = sqlx::query_as(
+            "SELECT t.meeting_id FROM transcripts t JOIN meetings m ON m.id = t.meeting_id
+              WHERE t.speaker_id = ? GROUP BY t.meeting_id ORDER BY m.created_at DESC LIMIT 3",
+        )
+        .bind(&speaker_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
+        for (meeting_id,) in meetings {
+            if let Err(e) = crate::audio::voiceprint::enroll_speaker(app.clone(), meeting_id.clone(), speaker_id.clone()).await {
+                log::warn!("Voice enrolment for {speaker_id} in {meeting_id} failed: {e}");
+            }
+        }
+    });
 }
 
 pub use skjald_core::home::{search_moments, Moment};

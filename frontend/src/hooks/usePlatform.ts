@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { hearsSystemAudio } from '../lib/callAudio';
 
 export type Platform = 'macos' | 'windows' | 'linux' | 'unknown';
 
@@ -143,8 +144,12 @@ export function deviceWordNow(): string {
   return DEVICE_WORD[deviceKindNow()];
 }
 
-/** iPhone and iPad record the room only; the Mac (and other desktops) also the call. */
-export function hearsSystemAudioNow(): boolean {
-  const kind = deviceKindNow();
-  return kind === 'mac' || kind === 'other';
+/**
+ * Whether Skjald can hear the other side of a call. The Mac (and other desktops) always can.
+ * iPhone and iPad can only in a build that carries the call-audio broadcast extension
+ * (`callAudioSupported`, from `call_audio_status`; docs/IOS_SYSTEM_AUDIO.md), and then only once
+ * the person starts it, so copy that promises the call must still say how.
+ */
+export function hearsSystemAudioNow(callAudioSupported = false): boolean {
+  return hearsSystemAudio(deviceKindNow(), callAudioSupported);
 }

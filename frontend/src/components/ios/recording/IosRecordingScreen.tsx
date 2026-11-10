@@ -20,6 +20,7 @@ import { formatClock, RecordingFace, useBluetoothPlaybackNotice, useRecordingClo
 import { IosConsentView, IosInterruptionNotice, IosRecordingNotes } from './IosRecordingOverlays';
 import { closeInterruption, resumeAfterInterruption } from './useRecordingSessionBridge';
 import { RecordingHealthNotice } from './RecordingHealthNotice';
+import { CallAudioControl } from './CallAudioControl';
 import { useConsentFlow } from './useConsentFlow';
 
 const SAVING_STATES = new Set<RecordingStatus>([
@@ -112,6 +113,7 @@ export function IosRecordingScreen() {
         language={{ choice: meetingLanguage, onChange: setMeetingLanguage, where }}
         latestLine={cloudMode ? CLOUD_RECORDING_LINE : transcripts.length ? transcripts[transcripts.length - 1].text : ''}
         playbackNotice={playbackNotice}
+        callAudio={<CallAudioControl recording={isRecording} phone />}
         transport={{
           onTogglePause: isPaused ? resumeRecording : pauseRecording,
           pauseDisabled: isPausing || isResuming || isStopping || session.interruptedAt !== null,

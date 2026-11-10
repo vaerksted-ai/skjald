@@ -910,7 +910,7 @@ export function ModelSettingsModal({
                     role="combobox"
                     aria-expanded={modelComboboxOpen}
                     aria-label="Model"
-                    className="press relative flex h-[34px] max-w-[220px] shrink-0 items-center gap-2 rounded-[10px] border-[0.5px] border-ink/20 bg-lift/70 px-[13px] text-[13px] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] transition-colors before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-ink/40 hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    className="press relative flex h-[34px] max-w-[220px] shrink-0 items-center gap-2 rounded-[10px] border-[0.5px] border-ink/20 bg-lift/70 px-[13px] text-[0.8125rem] font-semibold text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] transition-colors before:absolute before:inset-x-0 before:-inset-y-[5px] before:content-[''] hover:border-ink/40 hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   >
                     <span className="truncate">{modelConfig.model || 'Choose a model'}</span>
                     <ChevronsUpDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
@@ -987,7 +987,7 @@ export function ModelSettingsModal({
                   autoCapitalize="off"
                   autoCorrect="off"
                   spellCheck={false}
-                  className="h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-ink/20 bg-lift/[0.85] px-[11px] font-mono text-[13px] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:opacity-60 [.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[16px]"
+                  className="h-[34px] min-w-0 flex-1 rounded-[10px] border-[0.5px] border-ink/20 bg-lift/[0.85] px-[11px] font-mono text-[0.8125rem] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring read-only:opacity-60 [.ios-shell_&]:h-[46px] [.ios-shell_&]:rounded-[13px] [.ios-shell_&]:px-3.5 [.ios-shell_&]:text-[1rem]"
                 />
                 {apiKey?.trim() && (
                   <button
@@ -1205,7 +1205,7 @@ export function ModelSettingsModal({
         type="button"
         onClick={handleSave}
         disabled={isDoneDisabled}
-        className="h-12 w-full rounded-field bg-ink text-[15.5px] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-40"
+        className="h-12 w-full rounded-field bg-ink text-[0.9688rem] font-semibold text-paper transition-colors hover:bg-ink-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:opacity-40"
       >
         Save
       </button>

@@ -879,6 +879,7 @@ mod tests {
 
     #[tokio::test]
     async fn audio_import_goes_through_the_engine_and_stores_the_session() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let audio = dir.path().join("memo.m4a");

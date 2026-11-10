@@ -125,6 +125,8 @@ pub async fn start_retranscription<R: Runtime>(
 
     match &result {
         Ok(res) => {
+            // Who spoke is worked out again before the caller goes on to write the outcome.
+            identify_speakers(&app, &res.meeting_id).await;
             let _ = app.emit(
                 events::RETRANSCRIPTION_COMPLETE,
                 events::retranscription_complete_payload(
@@ -135,7 +137,6 @@ pub async fn start_retranscription<R: Runtime>(
                     "full",
                 ),
             );
-            restore_speakers_if_missing(&app, &res.meeting_id).await;
         }
         Err(e) => {
             let _ = app.emit(
@@ -151,23 +152,20 @@ pub async fn start_retranscription<R: Runtime>(
 /// Moved to `skjald-core` (the Processing screen needs it too).
 pub(crate) use skjald_core::audio_files::find_audio_file;
 
-/// New lines that no old line matched have no speaker. When any line has none and the voices can be
-/// worked out on this device, listen to the recording again instead of leaving the transcript
-/// unlabelled.
-async fn restore_speakers_if_missing<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+/// Listens to the recording again for who is speaking and puts the voices on the new lines, so a
+/// reprocessed meeting never keeps the old (or no) speakers. Voices named before are recognised by their
+/// voice prints. Skipped when the voices come from the cloud (they were stored with the transcript) or
+/// when the models are not on the device; a failure is logged and the transcript is kept as it is.
+async fn identify_speakers<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     if !super::diarization::is_diarization_models_ready() {
         return;
     }
     let Some(state) = app.try_state::<AppState>() else { return };
-    let missing: Result<(i64,), _> =
-        sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ? AND speaker_id IS NULL")
-            .bind(meeting_id)
-            .fetch_one(state.db_manager.pool())
-            .await;
-    if matches!(missing, Ok((n,)) if n > 0) {
-        if let Err(e) = super::diarization::start_diarization(app.clone(), meeting_id.to_string()).await {
-            warn!("Could not start speaker identification after re-transcribing {}: {}", meeting_id, e);
-        }
+    if crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_some() {
+        return;
+    }
+    if let Err(e) = super::diarization::run_diarization_now(app, meeting_id).await {
+        warn!("Could not identify the speakers after re-transcribing {}: {}", meeting_id, e);
     }
 }
 

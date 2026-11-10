@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { deviceKindNow } from '@/hooks/usePlatform';
 
 const item =
-  'relative flex min-h-11 cursor-default select-none items-center rounded-[14px] px-3 py-2.5 text-[14.5px] font-semibold text-fg outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover';
+  'relative flex min-h-11 cursor-default select-none items-center rounded-[14px] px-3 py-2.5 text-[0.9062rem] font-semibold text-fg outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover';
 
 /** "Show in Finder" on a Mac, "Open the folder" on another desktop; the iPhone and iPad have no folder to open. */
 export function folderLabel(kind: ReturnType<typeof deviceKindNow>): string | null {
@@ -18,7 +18,7 @@ export function folderLabel(kind: ReturnType<typeof deviceKindNow>): string | nu
 
 /**
  * The header's overflow menu (design handoff v5): "Write it up again" (the outcome format is fixed, so there is no template or language choice
- * here) and "Transcribe and write up again" (the whole recording, when it is still on the device), Show in
+ * here) and "Reprocess" (transcribe, find who spoke and write up the whole recording, when it is still on the device), Show in
  * Finder on the desktop, and the meeting's own housekeeping: its tag, and deleting it.
  */
 export function SessionMenu({
@@ -30,7 +30,6 @@ export function SessionMenu({
   onAddRecording,
   onWriteAgain,
   onReprocess,
-  onFindSpeakers,
   onRename,
   onTag,
   onDelete,
@@ -44,10 +43,8 @@ export function SessionMenu({
   hasRecording: boolean;
   onAddRecording: () => void;
   onWriteAgain: () => void;
-  /** Transcribe the recording again, then write it up again. Needs the recording. */
+  /** Transcribe the recording again, find who spoke, then write it up again. Needs the recording. */
   onReprocess: () => void;
-  /** Work out who is speaking from the recording and label the lines. Needs the recording. */
-  onFindSpeakers: () => void;
   onRename: () => void;
   onTag: () => void;
   onDelete: () => void;
@@ -75,12 +72,7 @@ export function SessionMenu({
           </DropdownMenuPrimitive.Item>
           {hasRecording && (
             <DropdownMenuPrimitive.Item disabled={busy} onSelect={onReprocess} className={item}>
-              Transcribe and write up again
-            </DropdownMenuPrimitive.Item>
-          )}
-          {hasRecording && (
-            <DropdownMenuPrimitive.Item disabled={busy} onSelect={onFindSpeakers} className={item}>
-              Find who spoke
+              Reprocess
             </DropdownMenuPrimitive.Item>
           )}
           <DropdownMenuPrimitive.Item onSelect={onRename} className={item}>
@@ -88,7 +80,7 @@ export function SessionMenu({
           </DropdownMenuPrimitive.Item>
           <DropdownMenuPrimitive.Item onSelect={onTag} className={item}>
             <span className="flex-1">{tag ? 'Change the tag' : 'Tag this meeting'}</span>
-            {tag && <span className="max-w-[45%] truncate font-mono text-[12px] text-dim">{tag}</span>}
+            {tag && <span className="max-w-[45%] truncate font-mono text-[0.75rem] text-dim">{tag}</span>}
           </DropdownMenuPrimitive.Item>
           {!hasRecording && (
             <DropdownMenuPrimitive.Item onSelect={onAddRecording} className={item}>

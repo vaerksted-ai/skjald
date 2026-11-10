@@ -48,7 +48,7 @@ function StatusCard() {
           leaves ? 'bg-pink shadow-[0_0_10px_rgb(var(--pink))]' : 'bg-cyan shadow-[0_0_10px_rgb(var(--cyan))]',
         )}
       />
-      <p className="text-[14.5px] leading-[1.5] text-fg [text-wrap:pretty]">{text}</p>
+      <p className="text-[0.9062rem] leading-[1.5] text-fg [text-wrap:pretty]">{text}</p>
     </div>
   );
 }

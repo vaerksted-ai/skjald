@@ -109,6 +109,8 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var meetingLanguage: MeetingLanguage = .auto
     /// Where this take's write-up will be made, read from the core when the take starts.
     @Published private(set) var writePlace: WritePlace = .device
+    /// What leaves the phone when this take goes to Skjald Cloud, which the announcement says; nil when nothing does.
+    @Published private(set) var cloudSend: CloudSend?
     /// Who reads this meeting now: the core's route for the meeting language ("localWhisper", "hviske", "parakeet"), its
     /// small label ("DA · hviske") and, when the preferred engine is not available, why. Follows the language menu and, in
     /// auto-detect, what Whisper has heard.
@@ -183,7 +185,7 @@ final class RecordingModel: ObservableObject {
         return state?.latestLine ?? ""
     }
 
-    var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region) } }
+    var consentWording: RecordingConsentWording? { consentSettings.map { RecordingConsentWording.for(region: $0.region, cloud: cloudSend) } }
     var strict: Bool { consentSettings?.strict ?? false }
     /// The recording is live and the hold is known: Not now and Record can act.
     var consentReady: Bool { phase == .live && held != nil }
@@ -237,14 +239,12 @@ final class RecordingModel: ObservableObject {
             }
             diagNote(category: "recording", message: "started, speech engine \(readerEngine) (\(readerLabel)), \(ProcessMemory.footprintMB() ?? -1) MB in use")
             if meetingLanguage != .auto { try? core.recordingSetLanguage(language: meetingLanguage.rawValue) }
-            let processOn = await core.cloudProcessOn()
-            writePlace = WritePlace.resolve(chosen: processOn.chosen, effective: processOn.effective, available: processOn.available)
-            // Cloud only (or Cloud with no speech model here): the take is only recorded. If Cloud cannot take it when
-            // Stop is pressed (offline, signed out, no plan) it waits on the phone and is retried; it never fails.
-            // A speech model on the phone: Whisper's, or a registered hviske / Parakeet.
-            let engines = core.enginesStatus()
-            let onnxEngine = engines.parakeetLoaded != nil || engines.hviskeLoaded != nil
-            let recordOnly = RecordingRules.recordsOnlyForCloud(chosen: processOn.chosen, modelPresent: onnxEngine || attached?.modelPresent == true)
+            // Where the write-up happens and what leaves the phone (the announcement says it). One lookup, shared with
+            // the Watch participant card.
+            let take = await CloudTake.read(core: core, speechModelPresent: attached?.modelPresent == true)
+            writePlace = take.writePlace
+            cloudSend = take.cloudSend
+            let recordOnly = take.recordsOnly
             let settings = await core.consentSettings()
             consentSettings = settings
             announce = await core.announceBeforeRecording()
@@ -615,7 +615,7 @@ final class RecordingModel: ObservableObject {
             announcedAt: ISO8601DateFormatter().string(from: Date()),
             region: wording.region,
             language: wording.language,
-            wording: wording.text,
+            wording: wording.announced,
             strict: settings.strict,
             participants: settings.strict ? participants.map { ConsentParticipantRecord(name: $0.name, agreed: $0.agreed) } : []
         ))

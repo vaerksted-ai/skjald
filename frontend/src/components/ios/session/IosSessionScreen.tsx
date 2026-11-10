@@ -97,7 +97,6 @@ export function IosSessionScreen({
                   onAddRecording={screen.attachRecording}
                   onWriteAgain={screen.writeOutcome}
                   onReprocess={screen.reprocess}
-                  onFindSpeakers={screen.findSpeakers}
                   onRename={screen.startRename}
                   onTag={() => screen.setTagOpen(true)}
                   onDelete={screen.deleteMeeting}
@@ -111,7 +110,7 @@ export function IosSessionScreen({
           {session ? (
             <SessionPane screen={screen} session={session} desk={false} />
           ) : screen.error ? (
-            <p className="pt-16 text-center text-[15px] text-ink-muted">{screen.error}</p>
+            <p className="pt-16 text-center text-[0.9375rem] text-ink-muted">{screen.error}</p>
           ) : null}
         </div>
       </div>

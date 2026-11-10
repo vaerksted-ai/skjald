@@ -221,7 +221,7 @@ impl Segmenter {
 
     fn with_limits(end_silence_frames: usize, max_seconds: f64, prefer_silero: bool) -> Self {
         #[cfg(feature = "vad")]
-        let silero = (prefer_silero && std::env::var("SKJALD_VAD").map(|v| v != "energy").unwrap_or(true))
+        let silero = (prefer_silero && !energy_forced_by_test() && std::env::var("SKJALD_VAD").map(|v| v != "energy").unwrap_or(true))
             .then(|| silero_track::SileroTrack::new(end_silence_frames as u64 * 20, max_seconds))
             .flatten();
         #[cfg(not(feature = "vad"))]
@@ -408,5 +408,54 @@ mod tests {
         let out = s.finish();
         assert_eq!(out.len(), 1);
         assert!(out[0].duration() >= 1.9);
+    }
+}
+
+#[cfg(all(feature = "vad", test))]
+fn energy_forced_by_test() -> bool {
+    test_backend::energy_forced()
+}
+
+#[cfg(all(feature = "vad", not(test)))]
+fn energy_forced_by_test() -> bool {
+    false
+}
+
+/// Test-only control of which detector `Segmenter::new()` / `for_file()` pick when the `vad` feature
+/// is on. Tests that feed synthetic tones need the energy gate (Silero rightly calls a tone
+/// non-speech); the Silero measurements need the default. Both hold one lock so they never overlap,
+/// and the override is process-wide because segmenting can run on a blocking thread.
+#[cfg(test)]
+pub(crate) mod test_backend {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, MutexGuard};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+    static ENERGY: AtomicBool = AtomicBool::new(false);
+
+    pub struct Guard(#[allow(dead_code)] MutexGuard<'static, ()>);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ENERGY.store(false, Ordering::SeqCst);
+        }
+    }
+
+    /// Hold while a test needs the energy gate.
+    pub fn force_energy() -> Guard {
+        let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        ENERGY.store(true, Ordering::SeqCst);
+        Guard(g)
+    }
+
+    /// Hold while a test needs the default detector (Silero when built in).
+    pub fn force_default() -> Guard {
+        let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        ENERGY.store(false, Ordering::SeqCst);
+        Guard(g)
+    }
+
+    pub fn energy_forced() -> bool {
+        ENERGY.load(Ordering::SeqCst)
     }
 }

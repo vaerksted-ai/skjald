@@ -66,6 +66,17 @@ describe('welcome copy', () => {
     }
   });
 
+  test('iPhone and iPad in a build with call audio may say the call, desktops unchanged', () => {
+    for (const device of ['iphone', 'ipad'] as const) {
+      const copy = welcomeCopy(device, true);
+      expect(copy.points[0].text).toBe('Record the room or a call');
+      expect(copy.body).toContain('in the room or on a call');
+      expect(JSON.stringify(welcomeCopy(device, false))).not.toMatch(/call/i);
+    }
+    // Only the Mac asks for the system audio permission, whatever the phone build carries.
+    expect(welcomeCopy('iphone', true).permissions.others).toBeNull();
+  });
+
   test('desktops may record a call, and say so', () => {
     for (const device of ['mac', 'other'] as const) {
       const copy = welcomeCopy(device);
@@ -77,11 +88,13 @@ describe('welcome copy', () => {
   test('the permissions checklist always has the microphone row, and only the Mac a system audio row', () => {
     const { permissions } = welcomeCopy('iphone');
     expect(permissions.mine).toBe('Transcribe my voice');
-    expect(permissions.allowMicrophone).toBe('Allow microphone');
+    // App Review 5.1.1(iv): no custom "Allow microphone" button; the screen's one button is Continue.
+    expect(JSON.stringify(permissions)).not.toMatch(/allow microphone/i);
     // Not screen recording: the permission is System Audio Recording, and only the Mac asks for it.
     expect(JSON.stringify(welcomeCopy('mac'))).not.toMatch(/screen recording/i);
     expect(welcomeCopy('mac').permissions.others).toBe('Transcribe other people\u2019s voices');
     expect(welcomeCopy('mac').permissions.allowSystemAudio).toBe('Allow system audio');
+    expect(JSON.stringify(welcomeCopy('iphone').notifications)).not.toMatch(/turn on/i);
     expect(welcomeCopy('iphone').permissions.others).toBeNull();
     expect(welcomeCopy('other').permissions.others).toBeNull();
   });
@@ -117,7 +130,7 @@ describe('denied microphone', () => {
 
   test('before Skjald has asked, the button asks: the app is not in the system list yet', () => {
     for (const device of ['mac', 'iphone', 'ipad', 'other'] as const) {
-      expect(deniedCopy(device, false).action).toEqual({ kind: 'ask', label: 'Allow microphone' });
+      expect(deniedCopy(device, false).action).toEqual({ kind: 'ask', label: 'Continue' });
     }
   });
 
@@ -257,6 +270,12 @@ describe('first run progress and copy fixes', () => {
 
   test('uploads and the microphone permission are said as designed', () => {
     expect(welcomeCopy('iphone').body).toEndWith('Nothing is uploaded unless you turn on Skjald Cloud.');
+  });
+
+  test('iPhone and iPad calendar screen has no Google/Outlook button text and no Not now (it is one Continue)', () => {
+    const { devicePoints } = welcomeCopy('ipad').calendar;
+    expect(devicePoints[0]!.text).toBe('Uses the calendars on this iPad');
+    expect(JSON.stringify(devicePoints)).not.toMatch(/not now/i);
   });
 
   test('the calendar step offers only Google and Outlook', () => {

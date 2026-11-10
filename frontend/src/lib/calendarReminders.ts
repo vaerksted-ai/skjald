@@ -31,6 +31,7 @@ import {
 import type { UpcomingCalendarEvent } from '@/services/calendarService';
 import { fetchUpcomingEvents } from '@/services/calendarEvents';
 import { notificationSettingsService } from '@/services/notificationSettingsService';
+import { callAudioService } from '@/services/callAudioService';
 import { webhookService } from '@/services/webhookService';
 import { invoke } from '@tauri-apps/api/core';
 import { appleCalendarConnected, appleCalendarService } from '@/services/appleCalendarService';
@@ -238,6 +239,9 @@ function reminderId(startMs: number, minutesBefore: number): number {
 
 /** The two bodies. The call one has a `{platform}` slot; the native refresh fills it the same way. */
 export const REMINDER_BODY_CALL = '{platform} call. Skjald records the room, not the call audio.';
+/** The same prompt in a build that can capture call audio (iOS with the broadcast extension). */
+export const REMINDER_BODY_CALL_WITH_AUDIO =
+  '{platform} call. Skjald records the room; tap Capture call audio while recording to add the call.';
 export const REMINDER_BODY_ROOM = 'No link on the invite, so record the room from here.';
 
 export interface MeetingReminderContent {
@@ -259,20 +263,22 @@ export function meetingReminderTitle(summary: string, minutesBefore: number): st
  * The two lock-screen prompt variants: an event with a video link, and one with no link at all
  * ("No link on the invite, so record the room from here."). Both offer Record / Not now. iPhone
  * hears the room, not the call (README section 5), so the linked variant says so instead of
- * promising the call. Reminders fire on calendar time alone - there's no window-detection
+ * promising the call; in a build with call-audio capture it says how to add the call. Reminders fire on calendar time alone - there's no window-detection
  * signal on iOS the way `meeting_detector` has on desktop.
  */
 export function meetingReminderContent(
   summary: string,
   minutesBefore: number,
-  meetingLink: string | null
+  meetingLink: string | null,
+  /** This build can capture the other side of a call (docs/IOS_SYSTEM_AUDIO.md). */
+  callAudio = false
 ): MeetingReminderContent {
   const title = meetingReminderTitle(summary, minutesBefore);
   if (meetingLink) {
     const platform = inferMeetingPlatformLabel(meetingLink);
     return {
       title,
-      body: REMINDER_BODY_CALL.replace('{platform}', platform),
+      body: (callAudio ? REMINDER_BODY_CALL_WITH_AUDIO : REMINDER_BODY_CALL).replace('{platform}', platform),
       actionTypeId: MEETING_REMINDER_ACTION_TYPE_CALL_ID,
     };
   }
@@ -317,6 +323,7 @@ export function planReminders(
   now: number,
   horizonMs: number = SCHEDULE_HORIZON_MS,
   cap: number = MAX_SCHEDULED_REMINDERS,
+  callAudio = false,
 ): PlannedReminder[] {
   const planned: PlannedReminder[] = [];
   const seen = new Map<number, PlannedReminder>();
@@ -334,7 +341,7 @@ export function planReminders(
       continue;
     }
     const reminder: PlannedReminder = {
-      ...meetingReminderContent(event.summary, leadMinutes, event.meetingLink),
+      ...meetingReminderContent(event.summary, leadMinutes, event.meetingLink, callAudio),
       id,
       fireAt,
       meetingLink: event.meetingLink,
@@ -395,6 +402,8 @@ export function buildReminderStorePayload(input: {
   planned: readonly PlannedReminder[];
   /** The device's calendars with their effective choice; omitted when not known. */
   calendars?: readonly AppleCalendar[];
+  /** This build can capture call audio: the native refresh then uses the matching call body. */
+  callAudio?: boolean;
 }): ReminderStorePayload {
   const other = new Set<number>();
   const eventKit = new Set<number>();
@@ -414,7 +423,7 @@ export function buildReminderStorePayload(input: {
     titleNow: meetingReminderTitle('{title}', 0),
     titleOne: meetingReminderTitle('{title}', 1).replace(' 1 ', ' {n} '),
     titleMany: meetingReminderTitle('{title}', 2).replace(' 2 ', ' {n} '),
-    bodyCall: REMINDER_BODY_CALL,
+    bodyCall: input.callAudio ? REMINDER_BODY_CALL_WITH_AUDIO : REMINDER_BODY_CALL,
     bodyRoom: REMINDER_BODY_ROOM,
     eventKitIds: [...eventKit].sort((a, b) => a - b),
     otherIds: [...other].sort((a, b) => a - b),
@@ -491,17 +500,18 @@ async function runSchedule(): Promise<void> {
   const leadMinutes = reminderLeadMinutes(settings.notification_preferences);
   const appleEnabled = await appleCalendarService.status().then(appleCalendarConnected).catch(() => false);
   const calendars = appleEnabled ? await appleCalendarService.calendars().catch(() => []) : [];
+  const callAudio = (await callAudioService.status()).supported;
   if (leadMinutes === null) {
     const stale = await pending().catch(() => []);
     if (stale.length > 0) {
       await cancel(stale.map((n) => n.id)).catch(() => {});
     }
-    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [], calendars }));
+    await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned: [], calendars, callAudio }));
     return;
   }
 
   const events = await fetchPendingEvents();
-  const planned = planReminders(events, leadMinutes, Date.now());
+  const planned = planReminders(events, leadMinutes, Date.now(), SCHEDULE_HORIZON_MS, MAX_SCHEDULED_REMINDERS, callAudio);
   const desired = new Map(planned.map((r) => [r.id, r]));
 
   const alreadyPending = await pending().catch((error) => {
@@ -531,7 +541,7 @@ async function runSchedule(): Promise<void> {
     });
   }
 
-  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned, calendars }));
+  await writeReminderStore(buildReminderStorePayload({ leadMinutes, appleEnabled, planned, calendars, callAudio }));
 }
 
 /** Fired by the calendar services after a calendar is connected or disconnected. */

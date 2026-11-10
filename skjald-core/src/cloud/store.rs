@@ -122,6 +122,10 @@ pub async fn replace_all_lines(
         .execute(&mut *tx)
         .await
         .map_err(|e| format!("Failed to record the coverage: {e}"))?;
+    let old_ids: Vec<String> = snapshot.lines.iter().map(|l| l.id.clone()).collect();
+    crate::sync::generation::after_replace(&mut tx, meeting_id, &old_ids)
+        .await
+        .map_err(|e| format!("Failed to queue the new transcript for sync: {e}"))?;
     tx.commit().await.map_err(|e| format!("Failed to commit transaction: {e}"))?;
     Ok(new.len())
 }

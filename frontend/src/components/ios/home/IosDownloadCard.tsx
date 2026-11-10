@@ -17,8 +17,8 @@ export function IosDownloadCard({ percent, onOpen, className = '' }: IosDownload
   const body = (
     <>
       <div className="flex items-center justify-between gap-2.5">
-        <span className="text-[14.5px] font-semibold text-ink">Speech model downloading</span>
-        <span className="font-mono text-[12px] tabular-nums text-ink-muted">{percent}%</span>
+        <span className="text-[0.9062rem] font-semibold text-ink">Speech model downloading</span>
+        <span className="font-mono text-[0.75rem] tabular-nums text-ink-muted">{percent}%</span>
       </div>
       <div
         className="mt-[9px] h-[5px] overflow-hidden rounded-full bg-hairline"
@@ -33,7 +33,7 @@ export function IosDownloadCard({ percent, onOpen, className = '' }: IosDownload
           style={{ width: `${percent}%` }}
         />
       </div>
-      <div className="mt-2.5 text-[13.5px] leading-[1.45] text-ink-secondary [text-wrap:pretty]">
+      <div className="mt-2.5 text-[0.8438rem] leading-[1.45] text-ink-secondary [text-wrap:pretty]">
         You can record now. Transcripts are written the moment the model is in place.
       </div>
     </>

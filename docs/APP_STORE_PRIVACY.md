@@ -114,10 +114,11 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 ## Decisions for the first submission
 
 - **Label B** (Cloud on, no analytics): submit "Data Linked to You" as in the table above.
-- **The Apple Watch app is not in the first App Store build** (`SKJALD_EMBED_WATCH` is `NO` in `skjald-ios/watch.yml`).
-  Wrist-down recording is not proven on a real watch. It has no HealthKit, and uses the microphone with the
-  `audio` background mode. Turn the switch to `YES` and run `xcodegen generate` after the test passes, and
-  re-check this file and the reviewer notes then.
+- **The Apple Watch app IS in the first App Store build** (`SKJALD_EMBED_WATCH` is `YES` in `skjald-ios/watch.yml`),
+  by the founder's decision on 2026-11-01. Wrist-down recording is **not proven** on a real watch (the 30 to 60
+  minute test in `docs/DEVICE_TESTING.md` section 7). It has no HealthKit, and uses the microphone with the
+  `audio` background mode. If the test fails, set the switch to `NO` and run `xcodegen generate` before the next
+  build. The watch targets carry their own privacy manifests (see the table above).
 
 ## Before you press Submit
 
@@ -128,3 +129,34 @@ declarations come from reading the code, not from Apple's tooling.** Before subm
 - [ ] Reviewer notes written: how to record (grant the microphone), where the calendar prompt appears, that
       iPhone records the room only, and a test calendar event for them to see a reminder.
 - [ ] Re-read this file after any change that adds a network call, an SDK, or a new kind of stored data.
+
+## Entering it in App Store Connect (click by click)
+
+Where: App Store Connect > your app > **App Privacy** (left sidebar, under General) > **Get Started** or **Edit**.
+Only someone with the Account Holder, Admin or App Manager role can publish it. Nothing here is entered
+for you; check each answer against the build you ship.
+
+1. **"Do you or your third-party partners collect data from this app?"** Yes.
+2. Tick exactly these five data types, and nothing else:
+   - Contact Info > **Email Address**
+   - Identifiers > **User ID**
+   - Purchases > **Purchase History**
+   - User Content > **Audio Data**
+   - User Content > **Other User Content**
+3. For **each** of the five, the three follow-up questions are the same:
+   - *How is this data used?* **App Functionality** only. Leave Analytics, Advertising, Product Personalization
+     and "Other Purposes" unticked.
+   - *Is it linked to the user's identity?* **Yes.**
+   - *Do you use it for tracking?* **No.**
+4. Do **not** tick Usage Data, Diagnostics, Location, Contacts, Health, Photos, Browsing/Search History,
+   Financial Info or Sensitive Info. The in-app diagnostics log stays on the device and is sent only if the
+   person chooses to send it.
+5. **Publish.** The page then shows the "Data Linked to You" card that customers see.
+6. Also check, on the **App Information** page: **Privacy Policy URL** `https://skjald.app/privacy`
+   (live). The optional "Privacy Choices URL" can stay empty.
+
+Why audio is listed although Device is the default: Apple counts data as collected when it leaves the device
+for the developer's service, even if only some people choose that. If a counsel review decides otherwise,
+change this section, the manifest and the policy together.
+
+If Label A (analytics) is already saved there, change it; do not add Label B on top of it.

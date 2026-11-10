@@ -83,3 +83,39 @@ describe("standing for an Enterprise account", () => {
     expect(st.mode).toBe("trial");
   });
 });
+
+describe("standing for an organization contract", () => {
+  const org = async (domain: string, pool_words: number, extra = "") => {
+    const id = (await pool.query("INSERT INTO organizations (name, pool_words, contract_start) VALUES ($1,$2,'2026-01-01') RETURNING id", [domain, pool_words])).rows[0].id;
+    await pool.query("INSERT INTO organization_domains (domain, org_id) VALUES ($1,$2)", [domain, id]);
+    if (extra) await pool.query(extra, [id]);
+    return id as string;
+  };
+  const used = (id: string, words: number) => pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at) VALUES ($1,$2,$3,false,'2026-10-05T00:00:00Z')", [randomUUID(), id, words]);
+
+  it("shares one pool across every member", async () => {
+    await org("acme.test", 1000);
+    const a = await account("a@acme.test");
+    const b = await account("b@acme.test");
+    await used(a, 300);
+    await used(b, 400);
+    const st = await standing(pool, cfg, a, NOW);
+    expect(st.organization?.name).toBe("acme.test");
+    expect(st.limitWords).toBe(1000);
+    expect(st.usedWords).toBe(700);
+  });
+
+  it("falls back to the trial when suspended or past its end", async () => {
+    const id = await org("old.test", 1000, "UPDATE organizations SET contract_end = '2026-06-01' WHERE id = $1");
+    expect((await standing(pool, cfg, await account("x@old.test"), NOW)).mode).toBe("trial");
+    const id2 = await org("paused.test", 1000, "UPDATE organizations SET status = 'suspended' WHERE id = $1");
+    expect((await standing(pool, cfg, await account("x@paused.test"), NOW)).organization).toBeUndefined();
+    expect(id && id2).toBeTruthy();
+  });
+
+  it("does not match lookalike domains", async () => {
+    await org("real.test", 1000);
+    expect((await standing(pool, cfg, await account("x@real.test.evil.com"), NOW)).mode).toBe("trial");
+    expect((await standing(pool, cfg, await account("x@sub.real.test"), NOW)).mode).toBe("trial");
+  });
+});

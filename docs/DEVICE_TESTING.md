@@ -259,6 +259,36 @@ available in this build", push registration is skipped, the app launches normall
 
 **Not verified at the time of writing (no device, no paid team):** every step above.
 
+## Call audio (iPhone and iPad, `SKJALD_BROADCAST=1` build)
+
+Scaffold, never run on a device; read `docs/IOS_SYSTEM_AUDIO.md` first. Build with
+`SKJALD_BROADCAST=1 APPLE_DEVELOPMENT_TEAM=... xcodegen generate` (a team whose profiles can carry
+`group.skjald.vaerksted.ai` on `skjald.vaerksted.ai` and `skjald.vaerksted.ai.Broadcast`), then `tauri ios build` and install.
+Watch the extension in Instruments (Allocations, attach to `SkjaldBroadcast`) and Console (filter "call audio").
+
+1. **Default build unchanged.** Without the variable, signing works on a free team, no Capture call audio control appears,
+   Settings > Call audio says iOS cannot record the other side, onboarding says "Record the room".
+2. **Availability.** With the variable, the control shows only while recording. Settings > Call audio describes Capture call
+   audio. Onboarding says "Record the room or a call". A build signed without the group shows nothing and logs "not in this
+   build".
+3. **Picker.** Tap Capture call audio: a sheet "Skjald call audio" with a visible broadcast button. Tap it: the system sheet
+   lists "Skjald call audio" (not "Skjald"). Start Broadcast, three-second countdown. Backgrounding the app dismisses our sheet.
+4. **Consent gate (the important one).** (a) Start a broadcast from Control Centre's Screen Recording button *before* pressing
+   Record, play a YouTube video, then look at the container (Xcode > Devices > Download Container): `broadcast-app-audio.ring`
+   must hold no audio (zeros, `write_index` 0) and `broadcast-recording.gate` must not exist. (b) In a strict region (Germany)
+   press Record and stay on the consent screen with the broadcast running: still no audio in the ring, no gate. (c) Confirm
+   consent: the gate appears within a second and audio flows. (d) Stop: the gate is gone at once and the ring is zeroed within
+   ~2 s; the red status pill ends. (e) Force-quit the app mid-recording with the broadcast running: within ~5 s the extension
+   stops writing (ring `write_index` stops advancing); relaunch scrubs the ring.
+5. **Audio.** Headphones on, YouTube in Safari: the system-only sink and the transcript contain it, labelled as the others.
+   Then each call app (Teams, Meet, Zoom, WhatsApp; FaceTime and carrier calls are expected not to work). Record how each
+   behaves, including whether a call app interrupts Skjald's microphone: **if yes, decision 6 in the doc (mic from the
+   broadcast) becomes necessary.**
+6. **Speaker on.** Loudspeaker call: is the remote voice doubled in the transcript (clean from the broadcast plus room sound)?
+7. **Long call.** 30 minutes: extension memory stays well under 50 MB, the broadcast survives, no gaps (look for "samples were
+   overwritten" in the log).
+8. **Wording.** The reminder for an event with a video link says to tap Capture call audio; the no-link one is unchanged.
+
 ## Where to look when something fails
 
 - Rust logs on iOS do not reach the console: use `xcrun devicectl device process launch --console …`, or Console.app filtered to the device.

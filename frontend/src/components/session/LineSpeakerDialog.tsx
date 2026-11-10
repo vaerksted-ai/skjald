@@ -1,13 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { toast } from 'sonner';
 import { type SessionLine, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
-import { planAssign } from './lineCorrection';
-import { type OtherSpeaker, RenameVoiceDialog } from './SpeakerDialog';
-import { ME_SPEAKER_ID, nameSuggestions, inviteNames } from './speakerNames';
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+import { SpeakerPicker } from './SpeakerPicker';
+import { inviteNames } from './speakerNames';
 
 /**
  * Names or reassigns the voice of one transcript line, opened from the speaker's name over it.
@@ -66,42 +62,17 @@ export function LineSpeakerDialog({
           sessions: 1,
         })
       : null;
-  const others: OtherSpeaker[] = session.speakers.filter((s) => s.id !== speakerId);
-
-  const save = async (v: SessionVoice, name: string) => {
-    try {
-      await sessionService.nameVoice(v.id, name);
-      onClose();
-      await onChanged();
-    } catch (e) {
-      onClose();
-      toast.error('The name could not be saved', { description: message(e) });
-    }
-  };
-
-  const assign = async (v: SessionVoice, other: OtherSpeaker, everyLine: boolean) => {
-    try {
-      const plan = planAssign(v.id, line?.id ?? '', other, everyLine);
-      if (plan.renameVoice) await sessionService.renameSpeaker(session.id, plan.renameVoice.speakerId, plan.renameVoice.name);
-      if (plan.editLine && line) await sessionService.editLine(session.id, plan.editLine.lineId, null, plan.editLine.speakerId);
-      onClose();
-      await onChanged();
-    } catch (e) {
-      onClose();
-      toast.error('The speaker could not be changed', { description: message(e) });
-    }
-  };
 
   return (
-    <RenameVoiceDialog
+    <SpeakerPicker
+      meetingId={session.id}
       voice={voice}
-      guesses={voice ? nameSuggestions(hasInvite ? invite : guesses, voices, voice.id) : []}
-      others={others}
-      canName={speakerId !== ME_SPEAKER_ID}
+      line={line}
+      meetingVoices={voices}
+      attendees={hasInvite ? (invite ?? []) : guesses}
       onHear={line && line.t !== null ? () => onHear(line.t as number) : undefined}
       onClose={onClose}
-      onSave={save}
-      onAssign={assign}
+      onChanged={onChanged}
     />
   );
 }

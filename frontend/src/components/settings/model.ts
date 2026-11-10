@@ -17,6 +17,7 @@ export type SettingsGroupKey =
   | 'notifications'
   | 'permissions'
   | 'destinations'
+  | 'account'
   | 'cloud'
   | 'privacy'
   | 'watch'
@@ -41,12 +42,11 @@ export const DEFAULT_SETTINGS_KEY: SettingsGroupKey = 'general';
 export const ENABLE_PRIVACY_TOOLS = true;
 
 /**
- * Skjald Cloud (the offer, the paywall, the plan card, the cloud switches). Off by default and
- * inert while off: the row is not in the list. Skjald Cloud has no backend, so turning it on
- * today shows the offer against a local stand-in or the App Store plumbing (services/planService).
- * Set NEXT_PUBLIC_SKJALD_CLOUD=1 to try it locally.
+ * Skjald Cloud (the offer, the paywall, the plan card, the cloud switches). Always on: the
+ * row is in the list in every build. Cloud still takes effect only when chosen and connected
+ * (see `cloud_processing.rs`), so Device stays the default for processing.
  */
-export const ENABLE_SKJALD_CLOUD = process.env.NEXT_PUBLIC_SKJALD_CLOUD === '1';
+export const ENABLE_SKJALD_CLOUD = true;
 
 export interface SettingsFlags {
   privacyTools: boolean;
@@ -75,7 +75,7 @@ export function settingsDeviceName(device: DeviceKind): string {
  * Things a device may not offer. Data, so pages ask `settingsFeature` rather
  * than testing the platform themselves (README constraint 3: dictation, global
  * hotkeys, the menu bar and autostart are desktop-only; iPhone and iPad hear
- * the room only).
+ * the room only, unless the build carries the call-audio extension).
  */
 export type SettingsFeature =
   | 'dictation'
@@ -91,7 +91,9 @@ export type SettingsFeature =
   /** The Call audio row that explains why the other side cannot be recorded. */
   | 'callAudioUnavailable'
   /** The Permissions row: the microphone and call audio. Windows and Linux have no such gate. */
-  | 'permissions';
+  | 'permissions'
+  /** The Apple Watch row: a watch pairs with an iPhone only (and only shows once `watch_status` says paired). */
+  | 'appleWatch';
 
 const DESKTOP: readonly DeviceKind[] = ['mac', 'other'];
 const TOUCH: readonly DeviceKind[] = ['iphone', 'ipad'];
@@ -106,6 +108,7 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   callAudio: DESKTOP,
   callAudioUnavailable: TOUCH,
   permissions: ['mac', 'iphone', 'ipad'],
+  appleWatch: ['iphone'],
 };
 
 export function settingsFeature(feature: SettingsFeature, device: DeviceKind): boolean {
@@ -127,17 +130,18 @@ interface GroupDef {
 }
 
 // v5.1: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud),
-// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account and
-// Apple Watch have no backing yet and are not listed.
+// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account is
+// the cloud client's sign-in, usage and delete, behind the same flag as Skjald Cloud.
 const GROUPS: readonly GroupDef[] = [
   { key: 'general', section: 'Recording', label: 'General' },
   { key: 'calendar', section: 'Recording', label: 'Meetings' },
   { key: 'notifications', section: 'Recording', label: 'Notifications' },
   { key: 'permissions', section: 'Recording', label: 'Permissions', feature: 'permissions' },
   { key: 'destinations', section: 'Connections', label: 'Send to' },
+  { key: 'account', section: 'Connections', label: 'Account', flag: 'skjaldCloud' },
   { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
   { key: 'privacy', section: 'Data', label: 'Privacy' },
-  { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch' },
+  { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch', feature: 'appleWatch' },
   { key: 'models', section: 'Devices', label: 'Models', feature: 'models' },
   { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
@@ -321,6 +325,7 @@ export const SETTINGS_ROUTE_PAGES: Readonly<Record<string, SettingsKey>> = {
   '/settings/retention': 'privacy',
   '/settings/privacy': 'privacy',
   '/settings/cloud': 'cloud',
+  '/settings/account': 'account',
 };
 
 function withoutTrailingSlash(pathname: string): string {

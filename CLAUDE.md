@@ -213,7 +213,7 @@ Parakeet, and speaker diarization. Nothing had to be `cfg`'d out for ONNX.
 
 | Area | Status |
 |---|---|
-| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is currently mic-only**, so it records the user's side of a meeting, not remote participants. |
+| System / other-app audio | Impossible as designed. No ScreenCaptureKit equivalent; the nearest option is a ReplayKit Broadcast Upload Extension, a separate architecture rather than a port of `audio/capture/core_audio.rs`. **iOS is mic-only unless the build is generated with `SKJALD_BROADCAST=1`** (scaffolded, never run on a device: extension, ring-file hand-off written only while the app holds a capture gate open past consent, "Capture call audio" control; `docs/IOS_SYSTEM_AUDIO.md`), so by default it records the user's side of a meeting, not remote participants. |
 | `llama-helper` / `ffmpeg` sidecars | Forbidden - iOS cannot spawn subprocesses. `tauri.ios.conf.json` clears `externalBin` so the build proceeds. **`llama-helper` is replaced in-process** (see "On-device outcome model" below); nothing replaces `ffmpeg` yet, so recording needs an in-process mux. |
 | Tray, global hotkeys, autostart, updater | Gated off via `cfg(not(target_os = "ios"))` in Cargo.toml, plus a desktop-only ACL capability in `tauri.conf.json`. The updater is also against App Store policy. |
 | Dictation | Cross-app text insertion is sandbox-forbidden, so `create_hud_window` is a no-op on iOS. |
@@ -413,8 +413,12 @@ extending it:
   while `ENABLE_SKJALD_CLOUD`), Data (Privacy), Devices (Mac, desktop only: what v5 hides, i.e.
   models, audio devices, dictation, local API, raw webhooks). General holds Theme, Outcome language
   (a sub-page, `language`) and Announce before recording; Meetings is the calendar page; Process on
-  (Device / Cloud) is on the Skjald Cloud page itself, shown once signed in (signed out the page is only sign-in). **Account, the Apple Watch section and OAuth connections (Notion,
-  Slack, Maskin) are not built: there is no backend or pairing detection behind them.** iPhone and
+  (Device / Cloud) is on the Skjald Cloud page itself, shown once signed in (signed out the page is only sign-in). **Account** (Connections, `pages/AccountPage.tsx`, behind `ENABLE_SKJALD_CLOUD`, `/settings/account`)
+  reuses the cloud client's rows (`CloudSignInRows`, `CloudAccountRow`, `CloudUsageMeter`, `CloudDeleteRow`): sign-in when
+  signed out; email, plan, words used, Sign out and delete (typed phrase `delete account`, `DeleteAccountDialog`; copy in
+  `account.ts` says deletion does not cancel an App Store subscription and that Sign in with Apple is revoked best effort: the service does it when configured and the sign-in sent the authorization code, else the person removes it in iOS Settings) when
+  signed in. Not built: the Apple Watch section's pairing detection and OAuth connections (Notion,
+  Slack, Maskin), which have no backend. iPhone and
   iPad have no model pickers. `model.ts` is the model (`settingsSections`), `rows.tsx` the flat row
   primitives; iPhone renders a glass sheet -> page, iPad/Mac nav (210 px) + pane. The footer promise
   ("Audio never leaves the phone...") is shown only when the processing record says the outcome
@@ -505,8 +509,17 @@ extending it:
   `eventIdentifier`; the session's start time tells them apart. Mac: banner with Record / Not now, template menu-bar icon
   (`scripts/generate-menubar-icons.mjs`, `src-tauri/icons/menubar/`), dot while recording. To do
   items carry an optional owner (`split_owner`). iPhone Send is a 240 px glass popover. Accessibility
-  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type is not
-  done (the UI is px-based).
+  pass: dim text is `#9189B0` / `#6A6484`, 12 px minimum, 2 px cyan focus ring. Dynamic Type: every font
+  size is **rem** (`text-[0.875rem]`, the named sizes in `tailwind.config.js`, the CSS in `globals.css`; never
+  write `text-[Npx]` or `fontSize: 14`, `tests/config/dynamic-type.test.ts` fails). On iPhone/iPad
+  `DYNAMIC_TYPE_BOOT_SCRIPT` (`lib/dynamicType.ts`, run pre-paint and on focus/visibility/pageshow/resize)
+  measures `font: -apple-system-body` (17 px at the default), sets `--dt-scale` (clamped 0.9 to 3.2, AX5 is
+  3.1) and `html.dynamic-type` makes the root `16px * scale` (plus `dt-large` from 1.3x); desktop and Mac never
+  get the class, so they stay at 16 px. **Tailwind spacing is px** (`pxSpacing` in `tailwind.config.js`, same
+  values at 16 px), so only text grows: controls with text use `min-h-*` + padding, never a fixed `h-*`;
+  chrome that cannot grow caps its font with `text-[length:min(0.8125rem,13px)]`; the classes the boot script
+  adds are in the Tailwind `safelist` (without it the rule is purged and nothing scales). Rendered at 1, 2 and
+  3.1x in a browser (Home, session tabs, Settings); **WKWebView's real behaviour is unverified on a device**.
 - **Plan / Skjald Cloud** is UI only behind `ENABLE_SKJALD_CLOUD` (off): there is no backend
   (accounts, metering, sync, cloud model) in the app itself; the service is `cloud/`. The UI depends on
   the `PlanService` interface; see the In-App Purchase note below for the iOS implementation.
@@ -563,8 +576,8 @@ extending it:
     (`NEXT_PUBLIC_SKJALD_CLOUD_DEV=1`); `SKJALD_CLOUD_URL` is compile-time and does not reach the Xcode build, so on
     iPhone type the address into the panel.
   - **Gaps**: cloud speaker names rely on voice prints already on the device; Sign in with Apple is not revoked when an
-    account is deleted (Apple requires it); `CloudError::JobGone` comes from a 404/410 on a job route; marketing copy still says Cloud
-    "syncs between devices" and a "larger model" (neither is built); consent wordings still say "stays on my machine".
+    account is deleted (Apple requires it); `CloudError::JobGone` comes from a 404/410 on a job route; the site (index, da, sv) no longer claims
+    sync between devices or a larger model (sync is designed, not built: `docs/CLOUD_PRIVACY.md`); for a Cloud meeting the announcement shows an English Cloud line and hides the region sentence (CPO ruling 2026-11-01, `HIDE_REGION_TEXT_FOR_CLOUD` in `consentWording.ts`), while Device meetings keep the region wording ("stays on my machine"); Danish, German and French Cloud lines wait for counsel and a native speaker.
 - **`cloud/` (Skjald Cloud service)**: Hono + Zod OpenAPI + Postgres + ffmpeg + OpenRouter; Contract: `cloud/docs/contract-v3.md` (single source of truth; mirrored in `cloud_processing.rs`).
   - **Jobs**: audio is cut at silences, transcribed in parallel, stitched; audio is deleted when transcription ends;
     results expire after 24 h and only the **content** is purged: the row stays as the usage ledger (13 months).
@@ -622,9 +635,10 @@ whose features are not there. Off, the webview asks StoreKit for nothing (the pl
   DMG has no payment route and uses the dev stand-in under the flag.
 - Entitlement is StoreKit's on-device JWS verification only; nothing is checked server-side. A
   refund or revocation is seen when StoreKit reports it, i.e. while the app runs.
-- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (a placeholder) and
-  must match `gen/apple/Skjald.storekit`. The paywall's Terms of Use / Privacy Policy URLs are
-  placeholders in `components/settings/plan.ts`.
+- The product id is `SKJALD_CLOUD_PRODUCT_ID` in `storeKitPlanService.ts` (`3002`, matching
+  `gen/apple/Skjald.storekit`; whether it matches App Store Connect is not verified). The paywall's Terms of Use link in
+  `components/settings/plan.ts` is Apple's standard EULA, because skjald.app has no Terms page (it 404s); replace it
+  once Skjald's own terms are published. The Privacy Policy link is `https://skjald.app/privacy`.
 - **Testing**: build with `NEXT_PUBLIC_SKJALD_CLOUD=1` and Run from Xcode; the scheme's StoreKit
   configuration (LOCAL MODIFICATION 9) supplies a 49 DKK monthly product, and Xcode's Debug >
   StoreKit > Manage Transactions can expire, refund or approve Ask to Buy. TestFlight builds
@@ -704,9 +718,13 @@ all go through `SkjaldSystemAction` (`gen/apple/Shared`), which also parks the k
 `send_last_requested`, and the core keeps the start/send ones for a minute
 (`recording_session_take_pending_actions`). `Sources/skjald/SkjaldShortcuts.swift` is the
 App Shortcuts provider; the iOS 18 Record `ControlWidget` is in the Live Activity extension,
-availability-guarded (deployment target stays 16.4). Web: `hooks/useSystemActions.ts`,
-`useWatchConsentRequests.ts`, `useWatchSync.ts` and `components/settings/pages/AppleWatchPage.tsx`
-exist but **must be mounted / registered** (see the branch report).
+availability-guarded (deployment target stays 16.4). Web wiring (all mounted, none duplicated): `useRecordingSessionBridge` (called once by `IosShell` on iPhone or `DeskShell`
+elsewhere, never both) runs `useWatchSync` and `useSystemActions` (start / send-last / ask; stop is the core's) and the
+`watch-open-session` listener; `WatchConsentCard` (mounted once in `app/layout.tsx`) uses `useWatchConsentRequests` for
+`watch-consent-requested|cancelled`. Settings > Apple Watch (`AppleWatchPage`, group `watch` in `settings/model.ts`) needs
+the `appleWatch` flag (from `useSettingsFlags`: `watch_status` says paired, so it is never faked) **and** the iPhone
+(`settingsFeature('appleWatch')`). Off iOS `watch_status` reports nothing paired and the other calls are no-ops.
+WatchConnectivity end to end is **unverified: it needs a paired watch**.
 
 **App icons.** Two separate defects here, and the second masked the first.
 
@@ -738,10 +756,10 @@ squircle mask. Note the command also rewrites `icons/icon.icns` (unreferenced -
 `tauri.conf.json` uses `app_icon.icns`) and creates `icons/android/` and `icons/64x64.png`;
 none of that is wanted here and it was reverted.
 
-*Known issue:* the icons it writes are PNG colour-type 6, so they carry an alpha channel
-even though every pixel is fully opaque. Harmless for development, but **App Store Connect
-rejects app icons with an alpha channel**, so they need flattening to colour-type 2 before
-any submission.
+*Alpha:* `tauri icon` writes PNG colour-type 6 (RGBA), and **App Store Connect rejects app icons with an
+alpha channel**. The iOS AppIcon set in `gen/apple/Assets.xcassets` is now RGB (colour-type 2, from
+`generate-app-icons.mjs`), so that no longer applies to it. The desktop icons in `src-tauri/icons/` (and
+`appearances/desktop-1024.png`) are still RGBA, which is fine for the DMG and Windows/Linux builds.
 
 **Known gotchas when extending this:**
 
@@ -764,8 +782,8 @@ any submission.
 - **`tauri ios init` will not overwrite an existing `gen/apple/project.yml`.** Config changes
   under `bundle > iOS` (frameworks, `minimumSystemVersion`) silently do nothing on a re-init,
   even with an explicit `-c`. Delete `frontend/src-tauri/gen/apple/` and re-init to apply -
-  but see the next entry first, because that also discards ten hand-edits.
-- **`gen/apple/project.yml` carries ten LOCAL MODIFICATIONS** (all marked in the file), and
+  but see the next entry first, because that also discards the hand-edits.
+- **`gen/apple/project.yml` carries thirteen LOCAL MODIFICATIONS** (all marked in the file), and
   regenerating the directory loses them. After any regenerate, re-apply them and run
   `xcodegen generate` in `gen/apple`:
   1. The "Build Rust Code" phase stages the ONNX libraries itself. **Exporting
@@ -815,6 +833,13 @@ any submission.
      `devicectl`. XcodeGen was not installed when this was added, so the `scheme:` key is
      from its docs and unvalidated; if `xcodegen generate` rejects it, set the file by hand
      under Product > Scheme > Edit Scheme > Run > Options > StoreKit Configuration.
+  13. **`SkjaldBroadcast`, the ReplayKit broadcast extension** (other apps' audio; see
+     `docs/IOS_SYSTEM_AUDIO.md`), in its own `project.broadcast.yml` that `project.yml` includes
+     **only with `SKJALD_BROADCAST=1`** at `xcodegen generate`. It adds the extension target, the
+     App Group `group.skjald.vaerksted.ai` on app and extension, and the embed dependency. Off by
+     default because whether a free Personal Team can provision an App Group is unverified and a
+     refused capability breaks signing of the main target too. The always-on part is a weak
+     `ReplayKit.framework` link on the app.
 - **`gen/apple/skjald_iOS/Info.plist` is written by two tools and is therefore untracked.**
   xcodegen generates it from `project.yml`'s `info.properties`; the *tauri* CLI then merges
   in the privacy usage strings from `frontend/src-tauri/Info.plist` (the tracked source of

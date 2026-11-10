@@ -38,13 +38,23 @@ struct ConsentView: View {
                     Spacer(minLength: 0)
                     regionChip(label: wording.label, region: region)
                 }
-                Text(wording.text)
-                    .font(Theme.serif(28))
-                    // leading-[1.3]; Source Serif 4's own line is ~1.38 em.
-                    .lineSpacing(28 * (1.3 - 1.38))
-                    .foregroundStyle(Theme.foreground)
-                    .environment(\.locale, Locale(identifier: wording.language))
-                    .fixedSize(horizontal: false, vertical: true)
+                if !wording.text.isEmpty {
+                    Text(wording.text)
+                        .font(Theme.serif(28))
+                        // leading-[1.3]; Source Serif 4's own line is ~1.38 em.
+                        .lineSpacing(28 * (1.3 - 1.38))
+                        .foregroundStyle(Theme.foreground)
+                        .environment(\.locale, Locale(identifier: wording.language))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let cloudLine = wording.cloudLine {
+                    Text(cloudLine)
+                        .font(Theme.serif(20))
+                        .lineSpacing(20 * (1.3 - 1.38))
+                        .foregroundStyle(Theme.foreground)
+                        .environment(\.locale, Locale(identifier: "en"))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(RecordingConsentRules.ruleLine(region: region, strict: strict))
                     .font(Theme.body(14))
                     .lineSpacing(14 * 0.24)

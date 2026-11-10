@@ -168,6 +168,15 @@ pub struct Usage {
     pub period_end: Option<String>,
 }
 
+/// The organization whose contract pays for this account (`/v1/me` `organization`); None for everyone else.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Organization {
+    pub name: String,
+    /// ISO 8601; None for an open-ended contract.
+    pub contract_end: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct CloudStatus {
@@ -177,6 +186,8 @@ pub struct CloudStatus {
     pub subscription: Option<Subscription>,
     pub usage: Option<Usage>,
     pub trial_words_left: Option<f64>,
+    /// Set when an organization's contract covers this account: there is nothing to buy or cancel.
+    pub organization: Option<Organization>,
     /// The UUID the app hands StoreKit (`purchase(options: [.appAccountToken(..)])`).
     pub app_account_token: Option<String>,
     /// The numbers are the last ones the service gave; it could not be reached now.
@@ -226,6 +237,7 @@ struct Me {
     subscription: Option<Subscription>,
     usage: Option<Usage>,
     trial: Option<Trial>,
+    organization: Option<Organization>,
 }
 
 fn status_from(me: Me) -> CloudStatus {
@@ -237,6 +249,7 @@ fn status_from(me: Me) -> CloudStatus {
         subscription: me.subscription,
         usage: me.usage,
         trial_words_left: me.trial.map(|t| t.words_left),
+        organization: me.organization,
         app_account_token: account.app_account_token,
         ..Default::default()
     }
@@ -800,7 +813,7 @@ mod tests {
         assert_eq!(stored_token(&pool).await.as_deref(), Some("sess-1"));
         assert_eq!(svc.lock().unwrap().sessions, 1);
         let v = serde_json::to_value(&s).unwrap();
-        for k in ["signedIn", "account", "tier", "subscription", "usage", "trialWordsLeft", "appAccountToken", "stale", "error", "serviceUrl", "tokenKind"] {
+        for k in ["signedIn", "account", "tier", "subscription", "usage", "trialWordsLeft", "organization", "appAccountToken", "stale", "error", "serviceUrl", "tokenKind"] {
             assert!(v.get(k).is_some(), "status has {k}");
         }
         assert_eq!(v["usage"]["limitWords"], 100000.0);

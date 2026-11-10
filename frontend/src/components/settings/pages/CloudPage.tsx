@@ -26,7 +26,7 @@ import {
 } from '../plan';
 
 /**
- * Settings > Skjald Cloud, behind `ENABLE_SKJALD_CLOUD`. Top to bottom:
+ * Settings > Skjald Cloud. Top to bottom:
  * - Signed out: sign in, then what Cloud is and the plans (choosing one asks you to sign in first).
  * - Signed in: who you are, your plan and Sign out; Process on (Device / Cloud); then, on a plan, the words used
  *   this month, an upgrade to a bigger plan and Manage plan, or, without one, what Cloud is and the plans.
@@ -96,7 +96,7 @@ export function CloudPage() {
   const benefits = (
     <ul className="mb-6 divide-y divide-rule border-y border-rule">
       {CLOUD_BENEFITS.map((point) => (
-        <li key={point} className="flex items-baseline gap-3 py-[13px] text-[15px] leading-[1.45] text-fg">
+        <li key={point} className="flex items-baseline gap-3 py-[13px] text-[0.9375rem] leading-[1.45] text-fg">
           <span aria-hidden className="relative -top-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan" />
           <span>{point}</span>
         </li>

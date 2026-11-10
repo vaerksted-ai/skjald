@@ -108,8 +108,10 @@ struct MeetingsPage: View {
                     actionLabel: working ? "Working…" : needsSettings ? "Open Settings" : connected ? "Turn off" : (state == .notDetermined ? "Allow" : "Turn on"),
                     disabled: working
                 ) { Task { await act() } }
-                CalendarProviderRow(provider: .google, model: providers)
-                CalendarProviderRow(provider: .microsoft, model: providers)
+                if SettingsFlags.googleOutlookCalendars {
+                    CalendarProviderRow(provider: .google, model: providers)
+                    CalendarProviderRow(provider: .microsoft, model: providers)
+                }
             }
             if connected && !calendars.isEmpty { calendarsCard }
         }
@@ -156,6 +158,7 @@ struct MeetingsPage: View {
         let access = AppleCalendarAccess.shared
         state = await access.status()
         guard let core = try? await model.core() else { return }
+        AppleCalendarPreferences.mirror(from: core)
         enabled = core.appleCalendarEnabled()
         guard connected else { calendars = []; return }
         let overrides = Dictionary(uniqueKeysWithValues: core.appleCalendarOverrides().map { ($0.id, $0.included) })
@@ -188,7 +191,11 @@ struct MeetingsPage: View {
     private func toggle(_ calendar: AppleCalendarAccess.CalendarInfo, _ included: Bool) {
         if let index = calendars.firstIndex(where: { $0.id == calendar.id }) { calendars[index].included = included }
         Task {
-            do { try await model.core().setAppleCalendarIncluded(id: calendar.id, included: included) }
+            do {
+                let core = try await model.core()
+                try core.setAppleCalendarIncluded(id: calendar.id, included: included)
+                AppleCalendarPreferences.mirror(from: core)
+            }
             catch {
                 model.show("Could not change that calendar: \(model.message(error))")
                 await load()
