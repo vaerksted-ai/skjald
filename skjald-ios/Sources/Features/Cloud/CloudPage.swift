@@ -179,7 +179,10 @@ struct CloudPage: View {
     private var writeUpsBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("New meetings are written up")
-            WriteUpModePicker(selection: mode, signedIn: signedIn, disabled: busy) { next in Task { await setProcessOn(next.rawValue) } }
+            // Signed out there is one possible answer, so no control: a picker with every choice greyed out only confuses.
+            if signedIn {
+                WriteUpModePicker(selection: mode, signedIn: signedIn, disabled: busy) { next in Task { await setProcessOn(next.rawValue) } }
+            }
             Text(mode.explanation(device: SettingsCopy.deviceWord))
                 .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
