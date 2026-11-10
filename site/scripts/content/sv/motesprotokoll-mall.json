@@ -147,15 +147,9 @@
       "Spelar in mikrofon och systemljud på Mac",
       "Fångar ljudet från samtal på din Mac"
     ],
-    "cta": "Få åtkomst",
-    "macLink": "Hämta för Mac (förhandsversion, endast Intel)",
-    "macNote": "macOS 14.2 eller senare. Endast Intel-Mac. Förhandsversion: Skjald är inte redo för produktion än.",
-    "planned": [
-      "Windows och Linux är planerade. ",
-      "Skriv till oss",
-      " om du vill ha dem."
-    ],
-    "plannedSubject": "Windows och Linux"
+    "cta": "Skriv till oss",
+    "macLink": "Hämta Skjald",
+    "macNote": "För Mac, Windows och Linux. Du behöver inget konto."
   },
   "more": {
     "h2": "Fler guider"
