@@ -59,6 +59,8 @@ enum SettingsCopy {
 
     // MARK: Settings list (model.ts)
     /// The mono headings of the grouped list.
+    static let sectionAccount = "Account"
+    static let sectionProcessing = "Processing"
     static let sectionRecording = "Recording"
     static let sectionConnections = "Connections"
     static let sectionData = "Data"

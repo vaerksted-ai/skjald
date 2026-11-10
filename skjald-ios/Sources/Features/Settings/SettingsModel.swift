@@ -66,6 +66,8 @@ final class SettingsModel: ObservableObject {
     @Published var remindersValue = ""
     @Published var speakersValue = ""
     @Published var diagnosticsValue = ""
+    /// The Skjald Cloud account, as the list shows it. `nil` until the core has answered.
+    @Published var account: AccountSummary?
 
     /// Read again whenever the list is back in front, so a switch turned on in "Send to" shows in the list.
     func loadSummary() async {
@@ -85,6 +87,7 @@ final class SettingsModel: ObservableObject {
         await CalendarAccounts.shared.reload()
         calendarValue = SettingsCopy.calendarValue((appleOn ? ["Apple"] : []) + CalendarAccounts.shared.connectedShortNames)
         await loadPhoneValues(handle)
+        account = AccountSummary(await handle.cloudStatus())
     }
 
     /// THIS PHONE (models in use, where write-ups happen, the models' size) and the values of Reminders, Speakers and
@@ -243,6 +246,12 @@ enum ModelsDisk {
 }
 
 extension SettingsModel {
+    /// "21 meetings, all stored on this phone" (the header's mono line), once the count is known.
+    var meetingsLine: String? {
+        guard let n = meetingCount else { return nil }
+        return "\(n) \(n == 1 ? "meeting" : "meetings") \u{00B7} stored on this \(SettingsCopy.deviceWord)"
+    }
+
     /// "Free · 12 meetings" without the meeting count until it is known (the header's mono line).
     func planLine(plan: String) -> String {
         guard let n = meetingCount else { return plan }
@@ -259,12 +268,47 @@ extension SettingsModel {
         case .calendar: return calendarValue
         case .notifications: return remindersValue
         case .destinations: return destinationsValue
-        case .cloud: return plan.name
+        case .cloud: return account?.listValue(storeKitPlan: plan.name) ?? ""
         case .privacy: return privacyValue
         case .speakers: return speakersValue
         case .diagnostics: return diagnosticsValue
         case .appleWatch: return WatchRules.statusValue(watch)
         default: return ""
         }
+    }
+}
+
+/// What the Settings list needs to know about the account: whether this phone is signed in, as whom, and the plan.
+struct AccountSummary: Equatable {
+    let signedIn: Bool
+    let email: String?
+    let tierName: String?
+    /// A beta key is connected: there is no account behind it.
+    let betaKey: Bool
+
+    init(_ status: CloudAccountStatus) {
+        signedIn = status.signedIn
+        email = status.email
+        tierName = status.tierName
+        betaKey = status.tokenKind == "static"
+    }
+
+    /// The plan: the service's tier, else the StoreKit plan, else "No plan".
+    func planName(storeKitPlan: String) -> String {
+        if betaKey { return "Beta key" }
+        if let tierName { return tierName }
+        return storeKitPlan == "Free" ? "No plan" : storeKitPlan
+    }
+
+    /// The grey value of the Account row in the iPad's list.
+    func listValue(storeKitPlan: String) -> String {
+        guard signedIn else { return "Sign in" }
+        return planName(storeKitPlan: storeKitPlan)
+    }
+
+    /// The first line of the card: the address, or "Signed in" for a hidden Apple address or a beta key.
+    var title: String {
+        guard let email, !email.isEmpty else { return betaKey ? "Connected with a beta key" : "Signed in" }
+        return email.lowercased().hasSuffix("privaterelay.appleid.com") ? "Signed in with Apple" : email
     }
 }

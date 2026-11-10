@@ -35,7 +35,6 @@ struct DeskSettingsPane: View {
                 Text("Settings").font(Theme.body(15.5, weight: .semibold)).foregroundStyle(Theme.foreground)
                 Text(selected.title.uppercased()).font(Theme.mono(12)).tracking(1.2).foregroundStyle(Theme.dim).padding(.leading, 6)
                 Spacer()
-                SeePlansPill().padding(.trailing, 8)
                 Button { router.popToRoot() } label: {
                     Text("Done").font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.cyan)
                         .padding(.horizontal, 16).frame(height: 34).glass()
@@ -55,11 +54,6 @@ struct DeskSettingsPane: View {
 
     private var nav: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // The plan, as on the phone's header ("Free · 12 meetings").
-            Text(model.planLine(plan: plans.plan.name).uppercased())
-                .font(Theme.mono(12)).tracking(1.2).foregroundStyle(Theme.dim)
-                .padding(.horizontal, 12).padding(.top, 4)
-                .accessibilityLabel("Plan: \(model.planLine(plan: plans.plan.name))")
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(section.title.uppercased()).font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)

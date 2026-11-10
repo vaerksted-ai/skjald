@@ -42,7 +42,7 @@ enum SettingsHookError: Error { case notWired }
 
 /// The pages of Settings, by the key `Route.settingsPage(String)` carries (model.ts `SettingsKey`).
 enum SettingsPageKey: String {
-    case general, calendar, notifications, destinations, cloud, privacy, models
+    case general, calendar, notifications, destinations, cloud, signIn, privacy, models
     case language, processOn, erase, record
     case speakers, diagnostics
     case appleWatch
@@ -57,11 +57,12 @@ enum SettingsPageKey: String {
         case .calendar: return "Calendar"
         case .notifications: return "Reminders"
         case .destinations: return "Send to"
-        case .cloud: return "Skjald Cloud"
+        case .cloud: return "Account"
+        case .signIn: return "Sign in"
         case .privacy: return "Privacy"
         case .models: return "Models"
         case .language: return "Language"
-        case .processOn: return "Write up on"
+        case .processOn: return "Where meetings are processed"
         case .erase: return "Remove a person"
         case .record: return "Processing record"
         case .speakers: return "Speakers"
@@ -118,6 +119,7 @@ struct SettingsScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header.padding(.bottom, 20)
+                    AccountCard().padding(.bottom, 8)
                     ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                         VStack(alignment: .leading, spacing: 0) {
                             SettingsEyebrow(text: section.title, color: Theme.dim)
@@ -148,35 +150,24 @@ struct SettingsScreen: View {
     }
 
     // MARK: Header
-    /// An avatar circle, the title and a mono plan line, "Free · 12 meetings". There is no account, so the circle is the
-    /// app's own initial and the count is this device's.
+    /// The title and a mono line with what is on this phone. The account, the plan and "See plans" live in the Account
+    /// card below, so there is one place for them.
     private var header: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(spacing: 14))
-        return layout {
-            Text("S")
-                .font(Theme.body(18, weight: .bold)).foregroundStyle(Color.white)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(Theme.sunset))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Settings")
-                    .font(Theme.body(22, weight: .bold)).tracking(-0.44)
-                    .foregroundStyle(Theme.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                Text(planLine.uppercased())
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Settings")
+                .font(Theme.body(22, weight: .bold)).tracking(-0.44)
+                .foregroundStyle(Theme.foreground)
+                .accessibilityAddTraits(.isHeader)
+            if let line = model.meetingsLine {
+                Text(line.uppercased())
                     .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
             }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-            SeePlansPill()
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var planLine: String { model.planLine(plan: plans.plan.name) }
-
     private var sections: [SettingsSectionDef] {
-        SettingsLayout.sections(watchVisible: watchState.status.visible, device: SettingsCopy.deviceWord)
+        SettingsLayout.sections(watchVisible: watchState.status.visible, device: SettingsCopy.deviceWord).filter { $0.title != SettingsCopy.sectionAccount }
     }
 
     // MARK: Footer
@@ -209,21 +200,23 @@ struct SettingsSectionDef { let title: String; let rows: [SettingsRowDef] }
 /// flag; the Mac's "Developer" row does not exist on a phone.
 enum SettingsLayout {
     static func sections(watchVisible: Bool, device: String) -> [SettingsSectionDef] {
-        var out: [SettingsSectionDef] = [
-            SettingsSectionDef(title: "This \(device)", rows: [
-                SettingsRowDef(key: .models, title: "Models"),
-                SettingsRowDef(key: .processOn, title: "Write up on"),
-                SettingsRowDef(key: .storage, title: "Storage"),
-            ]),
-            SettingsSectionDef(title: SettingsCopy.sectionRecording, rows: [
-                SettingsRowDef(key: .general, title: "General"),
-                SettingsRowDef(key: .calendar, title: "Calendar"),
-                SettingsRowDef(key: .notifications, title: "Reminders"),
-            ]),
-        ]
-        var connections = [SettingsRowDef(key: .destinations, title: "Send to")]
-        if SettingsFlags.skjaldCloud { connections.append(SettingsRowDef(key: .cloud, title: "Skjald Cloud")) }
-        out.append(SettingsSectionDef(title: SettingsCopy.sectionConnections, rows: connections))
+        var out: [SettingsSectionDef] = []
+        // One account row. The phone draws it as `AccountCard` instead (a card with the sign-in buttons); the iPad's
+        // pane lists it like any other row.
+        if SettingsFlags.skjaldCloud {
+            out.append(SettingsSectionDef(title: SettingsCopy.sectionAccount, rows: [SettingsRowDef(key: .cloud, title: "Account")]))
+        }
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionProcessing, rows: [
+            SettingsRowDef(key: .processOn, title: "Process meetings"),
+            SettingsRowDef(key: .models, title: "Models on this \(device)"),
+            SettingsRowDef(key: .storage, title: "Storage"),
+        ]))
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionRecording, rows: [
+            SettingsRowDef(key: .general, title: "General"),
+            SettingsRowDef(key: .calendar, title: "Calendar"),
+            SettingsRowDef(key: .notifications, title: "Reminders"),
+        ]))
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionConnections, rows: [SettingsRowDef(key: .destinations, title: "Send to")]))
         out.append(SettingsSectionDef(title: SettingsCopy.sectionData, rows: [
             SettingsRowDef(key: .privacy, title: "Privacy"),
             SettingsRowDef(key: .speakers, title: "Speakers"),
@@ -234,24 +227,6 @@ enum SettingsLayout {
             out.append(SettingsSectionDef(title: SettingsCopy.sectionDevices, rows: [SettingsRowDef(key: .appleWatch, title: "Apple Watch")]))
         }
         return out
-    }
-}
-
-/// "See plans": the sunset pill in the header of Settings (phone sheet and iPad pane). Opens the plan sheet.
-struct SeePlansPill: View {
-    @EnvironmentObject private var router: AppRouter
-
-    var body: some View {
-        if SettingsFlags.skjaldCloud {
-            Button { router.presentedSheet = .paywall } label: {
-                Text("See plans").font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.onSunset)
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .background(Capsule().fill(Theme.sunset))
-            }
-            .settingsPress()
-            .accessibilityLabel("See plans")
-            .accessibilityHint("Opens the Skjald Cloud plans")
-        }
     }
 }
 
@@ -327,8 +302,9 @@ struct SettingsPageScreen: View {
         case .syncExplainer: SyncExplainerPage()
         case .syncDevices: SyncDevicesPage()
         case .syncRecovery: SyncRecoveryPage()
-        case .cloud, .processOn:
-            CloudPage()
+        case .cloud: CloudPage(section: .account)
+        case .processOn: CloudPage(section: .processing)
+        case .signIn: AccountSignInPage()
         case .none:
             EmptyView()
         }
