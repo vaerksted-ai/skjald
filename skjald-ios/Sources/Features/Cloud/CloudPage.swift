@@ -1,17 +1,21 @@
 import SwiftUI
 
-/// Settings > Skjald Cloud (design handoff v2 3c, T-15).
+/// Settings > Account and Settings > Processing (design handoff v2 3c, T-15), one type with two sections.
 ///
-/// Signed out there is nothing to choose: one "See plans" button opens the plan sheet (`PlanSheet`), which signs in
-/// and subscribes in one action. Signed in, the page shows the plan and what is left of it, where write-ups happen
-/// (On phone / Ask each time / Cloud / Cloud only, hidden until signed in, and Cloud is never selectable without a
-/// connection), what was sent this month, what leaves the phone, the subscription, account deletion and sign out.
+/// Account: signed out, one "Sign in or create account" button (`AccountSignInPage`: Apple or an emailed code). Signed
+/// in, the plan and what is left of it, what was sent this month, what leaves the phone, the subscription, account
+/// deletion and sign out. Processing: where new meetings are written up (On phone / Ask each time / Cloud / Cloud only),
+/// with Cloud never selectable without a connection.
 ///
 /// Nothing leaves the phone unless the core resolves a meeting to Cloud: a mode that wants Cloud while this phone is
-/// not connected is still processed on the device, and this page says so. The service address and the beta key are
-/// typed here in DEBUG builds only (never stored in the code); so is the e-mail code sign-in, which internal testers
-/// use where Sign in with Apple cannot be provisioned.
+/// not connected is still processed on the device, and the page says so. The service address and the beta key are
+/// typed on the Account page in DEBUG builds only (never stored in the code).
 struct CloudPage: View {
+    /// The page is two screens of Settings: the Account (plan, usage, subscription, sign out) and Processing (where new
+    /// meetings are written up). They share the state and the actions, so they share the type.
+    enum Section { case account, processing }
+    var section: Section = .account
+
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var plans = PlanModel.shared
@@ -42,30 +46,28 @@ struct CloudPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            planBlock
-            #if DEBUG
-            if !signedIn {
-                EmailSignInBlock(serviceURL: serviceURL) { signedIn in
-                    status = signedIn
-                    Task { await load() }
-                    NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
-                }
+            switch section {
+            case .account:
+                planBlock
+                #if DEBUG
+                serviceBlock
+                #endif
+                if signedIn { rowsBlock }
+                if SettingsFlags.sync && signedIn { SyncBlock(subscriber: !needsPlan, dialog: $syncDialog) }
+            case .processing:
+                writeUpsBlock
+                if !signedIn { signInNudge }
+                Text(footnote)
+                    .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            serviceBlock
-            #endif
-            if signedIn { writeUpsBlock }
-            if signedIn { rowsBlock }
-            if SettingsFlags.sync && signedIn { SyncBlock(subscriber: !needsPlan, dialog: $syncDialog) }
-            Text(footnote)
-                .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
             if let message {
                 Text(message)
                     .font(Theme.body(14)).foregroundStyle(Theme.pink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            if signedIn { accountBlock }
+            if section == .account && signedIn { accountBlock }
         }
         .padding(.bottom, 40)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,12 +123,32 @@ struct CloudPage: View {
                 Text("Checking\u{2026}").font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.foreground)
             } else {
                 Text("Not signed in").font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.foreground)
-                Text(status?.error ?? "Skjald Cloud writes meetings up in about a minute, only the ones you choose. Everything else stays on the \(SettingsCopy.deviceWord).")
+                Text(status?.error ?? "You don\u{2019}t need an account to use Skjald. Sign in or create an account to use Skjald Cloud, which writes meetings up in about a minute, only the ones you choose. Everything else stays on the \(SettingsCopy.deviceWord).")
                     .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                seePlans
+                signInButton
                 SyncSignedOutNote()
             }
+        }
+    }
+
+    private var signInButton: some View {
+        Button { router.push(.settingsPage(SettingsPageKey.signIn.rawValue)) } label: {
+            Text("Sign in or create account").font(Theme.body(15, weight: .semibold)).foregroundStyle(Color.white)
+                .padding(.horizontal, 22).frame(minHeight: 44)
+                .background(Capsule().fill(Theme.sunset))
+        }
+        .settingsPress()
+        .padding(.top, 6)
+    }
+
+    /// Processing, signed out: the Cloud choices need an account, and this says where to get one.
+    private var signInNudge: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Skjald Cloud needs an account. Until you sign in, every meeting is written up on this \(SettingsCopy.deviceWord).")
+                .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            signInButton
         }
     }
 
@@ -157,7 +179,10 @@ struct CloudPage: View {
     private var writeUpsBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("New meetings are written up")
-            WriteUpModePicker(selection: mode, signedIn: signedIn, disabled: busy) { next in Task { await setProcessOn(next.rawValue) } }
+            // Signed out there is one possible answer, so no control: a picker with every choice greyed out only confuses.
+            if signedIn {
+                WriteUpModePicker(selection: mode, signedIn: signedIn, disabled: busy) { next in Task { await setProcessOn(next.rawValue) } }
+            }
             Text(mode.explanation(device: SettingsCopy.deviceWord))
                 .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)

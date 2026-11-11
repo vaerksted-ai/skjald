@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Home's top bar (design handoff v5, iPhone "Home"): the wordmark with its mark, a search icon and
-/// the settings button. Search opens an inline field that replaces the wordmark; Cancel (cyan)
+/// Home's top bar (design handoff v5, iPhone "Home"): the wordmark with its mark, a search icon, the import
+/// button and the settings button. Search opens an inline field that replaces the wordmark; Cancel (cyan)
 /// closes it. It overlays the list on a scroll-edge fade; the list scrolls underneath it.
 /// (components/ios/home/IosHomeHeader.tsx)
 struct HomeHeader: View {
@@ -43,6 +43,11 @@ struct HomeHeader: View {
                     Spacer(minLength: 0)
                     HStack(spacing: 6) {
                         SearchIconButton { model.search = "" }
+                        GlassIconButton(accessibilityLabel: "Import a recording") {
+                            router.presentedSheet = .importAudio
+                        } label: {
+                            Icon(UploadGlyph(), size: 18, strokeWidth: 1.9).foregroundStyle(Theme.cyan)
+                        }
                         GlassIconButton(accessibilityLabel: "Settings") {
                             router.push(.settings)
                         } label: {

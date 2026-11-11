@@ -319,8 +319,6 @@ export function GeneralPage() {
   };
   return (
     <>
-      <ThemeCard />
-
       <SettingsCard>
         <ValueRow title="Meeting language" value={spokenLanguageValue(selectedLanguage)} onPress={() => open('language')} />
         <ValueRow title="Notes written in" value={summary.language} onPress={() => open('language')} />

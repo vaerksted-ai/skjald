@@ -23,6 +23,8 @@ equal(V.modelsValue(speech: "Whisper large", writer: "Qwen 3.5 2B", cloudOnly: f
 equal(V.modelsValue(speech: "Whisper small", writer: nil, cloudOnly: false), "Whisper small", "speech only")
 equal(V.modelsValue(speech: nil, writer: nil, cloudOnly: false), "None yet", "nothing yet")
 equal(V.modelsValue(speech: nil, writer: nil, cloudOnly: true), "None needed", "cloud only needs none")
+equal(V.modelsValue(speech: "Whisper large", writer: "Gemma 3 1B", cloudOnly: false, bytes: 1_717_986_918), "Whisper large \u{00B7} Gemma 3 1B \u{00B7} 1.6 GB", "models and size")
+equal(V.modelsValue(speech: nil, writer: nil, cloudOnly: false, bytes: 1_717_986_918), "None yet", "size alone says nothing")
 
 equal(V.writeUpValue(chosen: "device", deviceWord: "phone"), "On this phone", "device")
 equal(V.writeUpValue(chosen: "device", deviceWord: "iPad"), "On this iPad", "device word follows")

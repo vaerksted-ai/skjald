@@ -29,11 +29,14 @@ enum SettingsValues {
         return displayName
     }
 
-    /// "Whisper large · Qwen 3.5 2B". Nothing chosen: "None yet", or "None needed" while write-ups are Cloud only.
-    static func modelsValue(speech: String?, writer: String?, cloudOnly: Bool) -> String {
-        let parts = [speech, writer].compactMap { $0 }
-        if !parts.isEmpty { return parts.joined(separator: " \u{00B7} ") }
-        return cloudOnly ? "None needed" : "None yet"
+    /// "Whisper large · Qwen 3.5 2B · 1.6 GB": the models in use and, when any are on the phone, their size (the Models page
+    /// carries the storage bar, so there is no separate Storage row). Nothing chosen: "None yet", or "None needed" while
+    /// write-ups are Cloud only.
+    static func modelsValue(speech: String?, writer: String?, cloudOnly: Bool, bytes: UInt64 = 0) -> String {
+        let names = [speech, writer].compactMap { $0 }
+        if names.isEmpty { return cloudOnly ? "None needed" : "None yet" }
+        let parts = bytes == 0 ? names : names + [storageValue(bytes: bytes)]
+        return parts.joined(separator: " \u{00B7} ")
     }
 
     /// The core's `cloud_process_on().chosen`, said in words. A value this build does not know is not guessed at.
@@ -58,6 +61,14 @@ enum SettingsValues {
         case "off", "": return "Off"
         default: return "\(reminder) min before"
         }
+    }
+
+    /// "Apple · 5 min before", "Off": the calendars in use and the reminder lead, in one row. Reminders only make sense with
+    /// a calendar, so with none connected the row says what the calendar says and nothing more.
+    static func calendarAndReminders(calendar: String, reminders: String) -> String {
+        guard !calendar.isEmpty else { return "" }
+        if calendar == "Off" || reminders.isEmpty || reminders == "Off" { return calendar }
+        return "\(calendar) \u{00B7} \(reminders)"
     }
 
     /// "6 saved", or "None": the voices that carry a name.

@@ -33,37 +33,41 @@ const NO_CLOUD: SettingsFlags = { privacyTools: true, skjaldCloud: false };
 const NO_TOOLS: SettingsFlags = { privacyTools: false, skjaldCloud: false };
 
 describe('settingsRows', () => {
-  test('are the v5.1 rows in their groups, Skjald Cloud only behind its flag', () => {
+  test('are the rows in their groups (the native app\'s grouping), Skjald Cloud only behind its flag', () => {
     expect(settingsRows('iphone', ON)).toEqual([
-      { key: 'general', label: 'General', section: 'Recording' },
-      { key: 'calendar', label: 'Meetings', section: 'Recording' },
-      { key: 'notifications', label: 'Notifications', section: 'Recording' },
-      { key: 'permissions', label: 'Permissions', section: 'Recording' },
-      { key: 'destinations', label: 'Send to', section: 'Connections' },
-      { key: 'account', label: 'Account', section: 'Connections' },
-      { key: 'cloud', label: 'Skjald Cloud', section: 'Connections' },
-      { key: 'privacy', label: 'Privacy', section: 'Data' },
-      { key: 'models', label: 'Models', section: 'Devices' },
+      { key: 'account', label: 'Account', section: 'Account' },
+      { key: 'cloud', label: 'Process meetings', section: 'Processing' },
+      { key: 'models', label: 'Models', section: 'Processing' },
+      { key: 'general', label: 'Recording', section: 'Meetings' },
+      { key: 'calendar', label: 'Calendar & reminders', section: 'Meetings' },
+      { key: 'permissions', label: 'Permissions', section: 'Meetings' },
+      { key: 'destinations', label: 'Send to', section: 'Meetings' },
+      { key: 'privacy', label: 'Privacy', section: 'Privacy & data' },
+      { key: 'appearance', label: 'Appearance', section: 'App' },
+      { key: 'about', label: 'About', section: 'App' },
     ]);
   });
 
-  test('with Skjald Cloud off the row is not in the list', () => {
+  test('with Skjald Cloud off the Account and Process meetings rows are not in the list', () => {
     expect(settingsRows('iphone', NO_CLOUD).map((r) => r.key)).toEqual([
+      'models',
       'general',
       'calendar',
-      'notifications',
       'permissions',
       'destinations',
       'privacy',
-      'models',
+      'appearance',
+      'about',
     ]);
   });
 
   test('sections group rows under the mono headings in order', () => {
     expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
-      ['Recording', ['general', 'calendar', 'notifications', 'permissions']],
-      ['Connections', ['destinations', 'account', 'cloud']],
-      ['Data', ['privacy']],
+      ['Account', ['account']],
+      ['Processing', ['cloud']],
+      ['Meetings', ['general', 'calendar', 'permissions', 'destinations']],
+      ['Privacy & data', ['privacy']],
+      ['App', ['appearance', 'about']],
       ['Devices', ['developer']],
     ]);
   });
@@ -84,6 +88,13 @@ describe('settingsRows', () => {
     }
   });
 
+  test('Reminders are part of Calendar & reminders, not a row of their own', () => {
+    expect(settingsRows('mac', ON).map((r) => r.key)).not.toContain('notifications');
+    expect(settingsParentOf('notifications')).toBe('calendar');
+    expect(settingsGroupOf('notifications')).toBe('calendar');
+    expect(settingsCrumb('notifications')).toBe('Calendar & reminders › Reminders');
+  });
+
   test('none of the old taxonomy is left', () => {
     const keys = settingsRows('mac', ON).map((r) => r.key) as string[];
     for (const gone of ['plan', 'recording', 'transcription', 'connections', 'language', 'processOn']) {
@@ -101,11 +112,11 @@ describe('Apple Watch row', () => {
 });
 
 describe('labels and titles', () => {
-  test('General is General, and the outcome language opens from it', () => {
-    expect(settingsLabel('general')).toBe('General');
-    expect(settingsCrumb('general')).toBe('General');
+  test('General is Recording, and the outcome language opens from it', () => {
+    expect(settingsLabel('general')).toBe('Recording');
+    expect(settingsCrumb('general')).toBe('Recording');
     expect(settingsParentOf('language')).toBe('general');
-    expect(settingsCrumb('language')).toBe('General › Language');
+    expect(settingsCrumb('language')).toBe('Recording › Language');
   });
 
 

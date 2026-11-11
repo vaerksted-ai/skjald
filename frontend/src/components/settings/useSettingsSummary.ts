@@ -86,14 +86,14 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
 /** The grey value at the right of a list row. */
 export function settingsRowValue(key: SettingsKey, summary: SettingsSummary): string {
   switch (key) {
-    case 'general':
+    case 'appearance':
       return summary.theme;
     case 'calendar':
       return summary.calendar;
     case 'destinations':
       return summary.destinations;
     case 'cloud':
-      return summary.cloud;
+      return summary.processOn;
     case 'privacy':
       return summary.privacy;
     default:

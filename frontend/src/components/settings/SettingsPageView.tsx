@@ -1,9 +1,11 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { CalendarSettings } from '@/components/CalendarSettings';
+import { AboutPage } from './pages/AboutPage';
 import { AccountPage } from './pages/AccountPage';
+import { AppearancePage } from './pages/AppearancePage';
 import { AppleWatchPage } from './pages/AppleWatchPage';
+import { CalendarAndRemindersPage } from './pages/CalendarAndRemindersPage';
 import { CloudPage } from './pages/CloudPage';
 import { DestinationsPage } from './pages/DestinationsPage';
 import { DeveloperPage } from './pages/DeveloperPage';
@@ -21,7 +23,9 @@ import { settingsTitle, type SettingsKey } from './model';
 const PAGES: Record<SettingsKey, ComponentType> = {
   language: LanguagePage,
   destinations: DestinationsPage,
-  calendar: CalendarSettings,
+  calendar: CalendarAndRemindersPage,
+  appearance: AppearancePage,
+  about: AboutPage,
   general: GeneralPage,
   watch: AppleWatchPage,
   notifications: NotificationsPage,
