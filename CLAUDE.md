@@ -409,11 +409,12 @@ extending it:
   `transcribedUntil`, `audioDuration`, `failureReason`, `partial`; `api_transcribe_rest` appends
   only the missing audio and never touches existing lines or corrections.
 - **Settings** (`components/settings/`, v5.1): grouped rows, one level, same on every device under
-  mono headings: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud
-  while `ENABLE_SKJALD_CLOUD`), Data (Privacy), Devices (Mac, desktop only: what v5 hides, i.e.
-  models, audio devices, dictation, local API, raw webhooks). General holds Theme, Outcome language
-  (a sub-page, `language`) and Announce before recording; Meetings is the calendar page; Process on
-  (Device / Cloud) is on the Skjald Cloud page itself, shown once signed in (signed out the page is only sign-in). **Account** (Connections, `pages/AccountPage.tsx`, behind `ENABLE_SKJALD_CLOUD`, `/settings/account`)
+  mono headings (**regrouped on `enhance/settings-account`, the native app and this web model alike**): Account (sign in or create
+  an account, plan and usage; email code or Apple, no password), Processing (Process meetings = Device / Cloud, plus Models on
+  touch devices), Meetings (Recording = outcome language and Announce, Calendar & reminders, Permissions, Send to), Privacy & data
+  (Privacy; the native app adds Voices), App (Appearance = theme, About; the native app adds Diagnostics), Devices (Apple Watch,
+  Mac: desktop only, what v5 hides, i.e. audio devices, dictation, local API, raw webhooks). Reminders are a sub-page of Calendar &
+  reminders. Import is an icon in Home's top bar on the phone (no longer beside Record). **Account** (Connections, `pages/AccountPage.tsx`, behind `ENABLE_SKJALD_CLOUD`, `/settings/account`)
   reuses the cloud client's rows (`CloudSignInRows`, `CloudAccountRow`, `CloudUsageMeter`, `CloudDeleteRow`): sign-in when
   signed out; email, plan, words used, Sign out and delete (typed phrase `delete account`, `DeleteAccountDialog`; copy in
   `account.ts` says deletion does not cancel an App Store subscription and that Sign in with Apple is revoked best effort: the service does it when configured and the sign-in sent the authorization code, else the person removes it in iOS Settings) when

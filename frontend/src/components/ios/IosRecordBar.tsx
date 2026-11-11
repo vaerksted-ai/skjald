@@ -2,10 +2,8 @@
 
 import { haptic } from '@/lib/haptics';
 import React from 'react';
-import { Pause, Play, Square, Upload } from 'lucide-react';
+import { Pause, Play, Square } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import Analytics from '@/lib/analytics';
-import { useImportDialog } from '@/contexts/ImportDialogContext';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useGlobalRecordingControls } from '@/hooks/useGlobalRecordingControls';
@@ -14,14 +12,13 @@ import { formatDuration } from '@/lib/utils';
 /**
  * The iPhone shell's recording control, floating over the bottom of the screen.
  *
- * Idle (Home): the sunset Record pill and the glass import button, over a fade the
- * list scrolls under. While recording, on the screens that are not the recording
+ * Idle (Home): the sunset Record pill, over a fade the list scrolls under. Import is in
+ * Home's top bar. While recording, on the screens that are not the recording
  * screen: a glass timer with pause and stop, so a recording can always be ended.
  * On desktop these controls live in the sidebar foot, which the phone shell drops.
  */
 export function IosRecordBar() {
   const router = useRouter();
-  const { openImportDialog } = useImportDialog();
   const { handleRecordingToggle } = useSidebar();
   const { isRecording, isPaused, activeDuration } = useRecordingState();
   const { isPausing, isResuming, isStopping, isStartingRecording, pauseRecording, resumeRecording, stopRecording } =
@@ -92,17 +89,6 @@ export function IosRecordBar() {
       >
         <span aria-hidden className="h-2 w-2 rounded-full bg-on-sunset" />
         <span>Record</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          Analytics.trackButtonClick('import', 'ios_home');
-          openImportDialog();
-        }}
-        aria-label="Bring a recording"
-        className="glass pointer-events-auto flex h-12 w-12 items-center justify-center text-cyan transition-colors hover:border-cyan"
-      >
-        <Upload aria-hidden className="h-[18px] w-[18px]" strokeWidth={2} />
       </button>
     </div>
   );

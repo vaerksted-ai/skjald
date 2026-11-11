@@ -4,8 +4,8 @@ import type { PlanState } from '@/services/planState';
 
 /**
  * The Settings model (design handoff v5.1): grouped rows, identical on iPhone, iPad and Mac.
- * Recording (General, Meetings, Notifications, Permissions), Connections (Send to, Skjald Cloud behind a
- * flag), Data (Privacy), and on desktop Devices (Developer: model choice, dictation, the
+ * Account, Processing (Process meetings, Models on a touch device), Meetings (Recording, Calendar & reminders,
+ * Permissions, Send to), Privacy & data, App (Appearance, About), and on desktop Devices (Developer: model choice, dictation, the
  * local API, raw webhooks and the recording devices). Only the layout differs
  * (components/desk/DeskSettings, components/ios/IosSettingsScreen). Everything here is pure
  * so it can be tested without a DOM.
@@ -14,7 +14,8 @@ import type { PlanState } from '@/services/planState';
 export type SettingsGroupKey =
   | 'general'
   | 'calendar'
-  | 'notifications'
+  | 'appearance'
+  | 'about'
   | 'permissions'
   | 'destinations'
   | 'account'
@@ -28,7 +29,7 @@ export type SettingsGroupKey =
  * Sub-pages open from Privacy's rows and show a back link to it. They are the two pages that
  * are long enough to be their own screens in the prototype ("Remove a person" and the record).
  */
-export type SettingsSubKey = 'language' | 'erase' | 'record';
+export type SettingsSubKey = 'language' | 'erase' | 'record' | 'notifications';
 
 export type SettingsKey = SettingsGroupKey | SettingsSubKey;
 
@@ -116,7 +117,7 @@ export function settingsFeature(feature: SettingsFeature, device: DeviceKind): b
 }
 
 /** The mono headings of v5.1's grouped list. */
-export type SettingsSection = 'Recording' | 'Connections' | 'Data' | 'Devices';
+export type SettingsSection = 'Account' | 'Processing' | 'Meetings' | 'Privacy & data' | 'App' | 'Devices';
 
 interface GroupDef {
   key: SettingsGroupKey;
@@ -129,20 +130,21 @@ interface GroupDef {
   feature?: SettingsFeature;
 }
 
-// v5.1: Recording (General, Meetings, Notifications), Connections (Send to, Skjald Cloud),
-// Data (Privacy), Devices (Developer, desktop only). Labels are the prototype's. Account is
-// the cloud client's sign-in, usage and delete, behind the same flag as Skjald Cloud.
+// Account (sign in, plan, usage), Processing (where meetings are written up; the models on a touch device),
+// Meetings (Recording: language and announce; Calendar & reminders; Permissions; Send to), Privacy & data,
+// App (Appearance, About) and Devices (Apple Watch, Developer, desktop only). The same grouping as the native app.
 const GROUPS: readonly GroupDef[] = [
-  { key: 'general', section: 'Recording', label: 'General' },
-  { key: 'calendar', section: 'Recording', label: 'Meetings' },
-  { key: 'notifications', section: 'Recording', label: 'Notifications' },
-  { key: 'permissions', section: 'Recording', label: 'Permissions', feature: 'permissions' },
-  { key: 'destinations', section: 'Connections', label: 'Send to' },
-  { key: 'account', section: 'Connections', label: 'Account', flag: 'skjaldCloud' },
-  { key: 'cloud', section: 'Connections', label: 'Skjald Cloud', flag: 'skjaldCloud' },
-  { key: 'privacy', section: 'Data', label: 'Privacy' },
+  { key: 'account', section: 'Account', label: 'Account', flag: 'skjaldCloud' },
+  { key: 'cloud', section: 'Processing', label: 'Process meetings', flag: 'skjaldCloud' },
+  { key: 'models', section: 'Processing', label: 'Models', feature: 'models' },
+  { key: 'general', section: 'Meetings', label: 'Recording' },
+  { key: 'calendar', section: 'Meetings', label: 'Calendar & reminders' },
+  { key: 'permissions', section: 'Meetings', label: 'Permissions', feature: 'permissions' },
+  { key: 'destinations', section: 'Meetings', label: 'Send to' },
+  { key: 'privacy', section: 'Privacy & data', label: 'Privacy' },
+  { key: 'appearance', section: 'App', label: 'Appearance' },
+  { key: 'about', section: 'App', label: 'About' },
   { key: 'watch', section: 'Devices', label: 'Apple Watch', flag: 'appleWatch', feature: 'appleWatch' },
-  { key: 'models', section: 'Devices', label: 'Models', feature: 'models' },
   { key: 'developer', section: 'Devices', label: 'Mac', feature: 'developer' },
 ];
 
@@ -155,6 +157,7 @@ interface SubPageDef {
 
 const SUB_PAGES: readonly SubPageDef[] = [
   { key: 'language', parent: 'general', label: 'Language' },
+  { key: 'notifications', parent: 'calendar', label: 'Reminders' },
   { key: 'erase', parent: 'privacy', label: 'Remove a person', flag: 'privacyTools' },
   { key: 'record', parent: 'privacy', label: 'Processing record', flag: 'privacyTools' },
 ];
@@ -320,6 +323,7 @@ export const SETTINGS_ROUTE_PAGES: Readonly<Record<string, SettingsKey>> = {
   '/settings/vocabulary': 'language',
   '/settings/models': 'developer',
   '/settings/calendar': 'calendar',
+  '/settings/notifications': 'notifications',
   '/settings/destinations': 'destinations',
   '/settings/developer': 'developer',
   '/settings/retention': 'privacy',
