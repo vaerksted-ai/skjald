@@ -77,48 +77,24 @@ enum SettingsPageKey: String {
 }
 
 // MARK: Root
-/// Settings on iPhone (design handoff v5, "More screens"): a glass sheet with the rows of the list (Models, Write up on and
-/// Storage under This phone; General, Calendar and Reminders under Recording; Send to and Skjald Cloud under
-/// Connections; Privacy, Speakers and Diagnostics under Data), and the footer. A row opens its
-/// page full screen with a glass back button. Draws its own header, so the system bar is hidden.
+/// Settings on iPhone: a full page with a glass back button, the Account card, then the rows (Processing; Recording;
+/// Connections; Data) and the footer. A row opens its page full screen with the same back button. Draws its own header,
+/// so the system bar is hidden.
 struct SettingsScreen: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var model = SettingsModel.shared
     @ObservedObject private var watchState = WatchState.shared
     @ObservedObject private var plans = PlanModel.shared
-    @State private var drag: CGFloat = 0
-    @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// A full page, like every Settings page under it: the glass back button and the title, then the list. (It used to be
+    /// a bottom sheet with a drag handle; a sheet has no visible way out.)
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Theme.page.ignoresSafeArea()
-            Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { dismiss() }
-                .accessibilityLabel("Dismiss").accessibilityAddTraits(.isButton)
-            sheet
-                .offset(y: max(0, drag))
-                .gesture(
-                    DragGesture()
-                        .onChanged { drag = $0.translation.height }
-                        .onEnded { value in
-                            if value.translation.height > 80 { dismiss() }
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
-                        }
-                )
-        }
-        .toolbar(.hidden, for: .navigationBar)
-        .denseTypeSize()
-        .settingsToast()
-        .task { await model.loadSummary() }
-        .onAppear { SettingsTheme.apply(model.themePreference) }
-    }
-
-    private var sheet: some View {
         VStack(spacing: 0) {
-            Capsule().fill(Theme.foreground.opacity(0.25)).frame(width: 38, height: 5).padding(.bottom, 24)
+            topBar
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    header.padding(.bottom, 20)
+                    subtitle.padding(.bottom, 20)
                     AccountCard().padding(.bottom, 8)
                     ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                         VStack(alignment: .leading, spacing: 0) {
@@ -134,36 +110,50 @@ struct SettingsScreen: View {
                     }
                     footer
                 }
+                .padding(.horizontal, 28)
+                .padding(.top, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 14)
-        .frame(maxWidth: .infinity)
-        .frame(maxHeight: UIScreen.main.bounds.height - 96)
-        .background {
-            TopRoundedShape(radius: Theme.Radius.sheet)
-                .fill(Theme.glassSheet)
-                .background(.thinMaterial, in: TopRoundedShape(radius: Theme.Radius.sheet))
-                .ignoresSafeArea(edges: .bottom)
-        }
+        .background(Theme.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackEnabler())
+        .denseTypeSize()
+        .settingsToast()
+        .task { await model.loadSummary() }
+        .onAppear { SettingsTheme.apply(model.themePreference) }
     }
 
-    // MARK: Header
-    /// The title and a mono line with what is on this phone. The account, the plan and "See plans" live in the Account
-    /// card below, so there is one place for them.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Settings")
-                .font(Theme.body(22, weight: .bold)).tracking(-0.44)
-                .foregroundStyle(Theme.foreground)
-                .accessibilityAddTraits(.isHeader)
-            if let line = model.meetingsLine {
-                Text(line.uppercased())
-                    .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 19, weight: .semibold)).foregroundStyle(Theme.cyan)
+                    .frame(width: 44, height: 44)
+                    .settingsGlass(Circle())
             }
+            .settingsPress()
+            .accessibilityLabel("Back")
+            Text("Settings")
+                .font(Theme.body(20, weight: .bold)).tracking(-0.5)
+                .foregroundStyle(Theme.foreground)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+    }
+
+    // MARK: Subtitle
+    /// A mono line with what is on this phone. The account and the plan live in the Account card below.
+    @ViewBuilder private var subtitle: some View {
+        if let line = model.meetingsLine {
+            Text(line.uppercased())
+                .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var sections: [SettingsSectionDef] {
