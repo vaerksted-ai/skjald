@@ -99,11 +99,11 @@ final class SettingsModel: ObservableObject {
         let writers = (try? await handle.builtinModels()) ?? []
         let writer = SettingsValues.writerName(displayName: writers.first { $0.name == chosenWriter }?.displayName)
         let speech = SettingsValues.speechName(provider: saved?.provider, model: saved?.model)
-        modelsValue = SettingsValues.modelsValue(speech: speech, writer: writer, cloudOnly: processOn.chosen == "cloud_only")
         writeUpValue = SettingsValues.writeUpValue(chosen: processOn.chosen, deviceWord: SettingsCopy.deviceWord)
         let root = URL(fileURLWithPath: handle.modelsDirectory())
         let bytes = await Task.detached { ModelsDisk.bytes(in: root) }.value
         storageValue = SettingsValues.storageValue(bytes: bytes)
+        modelsValue = SettingsValues.modelsValue(speech: speech, writer: writer, cloudOnly: processOn.chosen == "cloud_only", bytes: bytes)
         remindersValue = SettingsValues.remindersValue(handle.notificationPrefs().reminder)
         let voices = (try? await handle.settingsVoices()) ?? []
         speakersValue = SettingsValues.speakersValue(named: voices.filter { $0.named && $0.id != "speaker-me" }.count)
@@ -264,9 +264,11 @@ extension SettingsModel {
         case .models: return modelsValue
         case .processOn: return writeUpValue
         case .storage: return storageValue
-        case .general: return SettingsCopy.themeValue(themePreference)
-        case .calendar: return calendarValue
-        case .notifications: return remindersValue
+        case .general: return ""
+        case .appearance: return SettingsCopy.themeValue(themePreference)
+        case .about: return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        case .calendar: return SettingsValues.calendarAndReminders(calendar: calendarValue, reminders: remindersValue)
+        case .notifications: return ""
         case .destinations: return destinationsValue
         case .cloud: return account?.listValue(storeKitPlan: plan.name) ?? ""
         case .privacy: return privacyValue

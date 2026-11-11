@@ -61,9 +61,9 @@ enum SettingsCopy {
     /// The mono headings of the grouped list.
     static let sectionAccount = "Account"
     static let sectionProcessing = "Processing"
-    static let sectionRecording = "Recording"
-    static let sectionConnections = "Connections"
-    static let sectionData = "Data"
+    static let sectionMeetings = "Meetings"
+    static let sectionPrivacy = "Privacy & data"
+    static let sectionApp = "App"
     static let sectionDevices = "Devices"
 
     /// "Notion, Mail", "Notion, Mail +1", or "None": the destinations that are switched on.

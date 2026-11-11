@@ -4,14 +4,37 @@ import SwiftUI
 // Web: components/settings/pages/GeneralPage.tsx, LanguagePage.tsx, OptionDialog.tsx, ios/settings/IosSpeakersScreen.tsx.
 
 // MARK: General
-/// Theme, Language (opens its page) and the Announce switch. The desktop-only cards (Open at login, Dock, menu bar)
-/// do not exist on a phone.
+/// Language (opens its page) and the Announce switch: the Recording page. The desktop-only cards (Open at login, Dock,
+/// menu bar) do not exist on a phone. The theme moved to Appearance.
 struct GeneralPage: View {
     @EnvironmentObject private var router: AppRouter
     @ObservedObject private var model = SettingsModel.shared
-    @State private var theme = "system"
-    @State private var announce: Bool?
     @State private var pinned: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsCard(bottom: 12) {
+                ValueRow(title: "Language", value: SettingsCopy.languageValue(pinned)) {
+                    router.push(.settingsPage(SettingsPageKey.language.rawValue))
+                }
+                AnnounceRow()
+            }
+            SettingsNote(text: "Off, Record starts at once and no announcement is shown.", top: 0)
+                .padding(.bottom, 24)
+        }
+        .task {
+            guard let core = try? await model.core() else { return }
+            pinned = core.outcomeLanguage()
+        }
+        .onAppear { Task { if let core = try? await model.core() { pinned = core.outcomeLanguage() } } }
+    }
+}
+
+// MARK: Appearance
+/// System, Dark or Light (saved by the core as `theme`, applied at once).
+struct AppearancePage: View {
+    @ObservedObject private var model = SettingsModel.shared
+    @State private var theme = "system"
 
     private let appearance: [(value: String, label: String)] = [("system", "System"), ("dark", "Dark"), ("light", "Light")]
 
@@ -36,23 +59,44 @@ struct GeneralPage: View {
                 }
                 .padding(.vertical, 15)
             }
-
-            SettingsCard(bottom: 12) {
-                ValueRow(title: "Language", value: SettingsCopy.languageValue(pinned)) {
-                    router.push(.settingsPage(SettingsPageKey.language.rawValue))
-                }
-                AnnounceRow()
-            }
-            SettingsNote(text: "Off, Record starts at once and no announcement is shown.", top: 0)
-                .padding(.bottom, 24)
         }
         .task {
             guard let core = try? await model.core() else { return }
             theme = core.themePreference()
-            pinned = core.outcomeLanguage()
-            announce = await core.announceBeforeRecording()
         }
-        .onAppear { Task { if let core = try? await model.core() { pinned = core.outcomeLanguage() } } }
+    }
+}
+
+// MARK: Calendar and reminders
+/// The calendars Skjald reads, then the reminder before a meeting: one page, because a reminder needs a calendar.
+struct CalendarAndRemindersPage: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            MeetingsPage()
+            SettingsEyebrow(text: "Reminders", color: Theme.dim)
+            NotificationsPage()
+        }
+    }
+}
+
+// MARK: About
+/// The version, the terms and the privacy policy, together at the bottom of Settings.
+struct AboutPage: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(SettingsDevice.versionLine)
+                .font(Theme.body(15)).foregroundStyle(Theme.foreground)
+            Text("Meetings stay on this \(SettingsCopy.deviceWord) unless you choose Skjald Cloud for them.")
+                .font(Theme.body(13.5)).lineSpacing(3).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 0) {
+                Link("Terms of Use", destination: SettingsCopy.termsURL).frame(minHeight: 44, alignment: .leading)
+                Link("Privacy Policy", destination: SettingsCopy.privacyURL).frame(minHeight: 44, alignment: .leading)
+            }
+            .font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 24)
     }
 }
 

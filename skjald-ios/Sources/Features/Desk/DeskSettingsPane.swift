@@ -23,6 +23,7 @@ struct DeskSettingsPane: View {
     private var selectedGroup: SettingsPageKey {
         switch selected {
         case .language: return .general
+        case .notifications: return .calendar
         case .erase, .record: return .privacy
         case .appleWatch: return .appleWatch
         default: return selected

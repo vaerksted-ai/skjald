@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The shell's recording control, floating over the bottom of Home (components/ios/IosRecordBar.tsx).
 ///
-/// Idle: the sunset Record pill and the glass import button, over a fade the list scrolls under.
+/// Idle: the sunset Record pill, over a fade the list scrolls under. Import is in Home's top bar.
 /// While recording, on the screens that are not the recording screen: a glass timer with pause and
 /// stop, so a recording can always be ended (`HomeModel.recording` follows `RecordingModel`). Tapping the
 /// timer goes back to the recording screen.
@@ -54,20 +54,6 @@ struct RecordDock: View {
             .buttonStyle(PressStyle(scale: 0.96))
             .accessibilityLabel("Record")
             .accessibilityHint(deskLayout && keyboard.attached ? "Command R" : "")
-
-            Button {
-                router.presentedSheet = .importAudio
-            } label: {
-                HStack(spacing: 8) {
-                    Icon(UploadGlyph(), size: 20, strokeWidth: 2)
-                    Text("Import").font(Theme.body(17, weight: .semibold))
-                }
-                .foregroundStyle(Theme.cyan)
-                .padding(.horizontal, 22)
-                .frame(minHeight: 60).glass()
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("Bring a recording")
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)

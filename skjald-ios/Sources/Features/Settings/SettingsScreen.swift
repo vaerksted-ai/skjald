@@ -42,7 +42,7 @@ enum SettingsHookError: Error { case notWired }
 
 /// The pages of Settings, by the key `Route.settingsPage(String)` carries (model.ts `SettingsKey`).
 enum SettingsPageKey: String {
-    case general, calendar, notifications, destinations, cloud, signIn, privacy, models
+    case general, calendar, notifications, destinations, cloud, signIn, privacy, models, appearance, about
     case language, processOn, erase, record
     case speakers, diagnostics
     case appleWatch
@@ -53,9 +53,9 @@ enum SettingsPageKey: String {
 
     var title: String {
         switch self {
-        case .general: return "General"
-        case .calendar: return "Calendar"
-        case .notifications: return "Reminders"
+        case .general: return "Recording"
+        case .calendar: return "Calendar & reminders"
+        case .notifications: return "Calendar & reminders"
         case .destinations: return "Send to"
         case .cloud: return "Account"
         case .signIn: return "Sign in"
@@ -65,7 +65,9 @@ enum SettingsPageKey: String {
         case .processOn: return "Where meetings are processed"
         case .erase: return "Remove a person"
         case .record: return "Processing record"
-        case .speakers: return "Speakers"
+        case .speakers: return "Voices"
+        case .appearance: return "Appearance"
+        case .about: return "About"
         case .diagnostics: return "Diagnostics"
         case .appleWatch: return "Apple Watch"
         case .syncExplainer: return "What syncs"
@@ -199,18 +201,20 @@ enum SettingsLayout {
         out.append(SettingsSectionDef(title: SettingsCopy.sectionProcessing, rows: [
             SettingsRowDef(key: .processOn, title: "Process meetings"),
             SettingsRowDef(key: .models, title: "Models on this \(device)"),
-            SettingsRowDef(key: .storage, title: "Storage"),
         ]))
-        out.append(SettingsSectionDef(title: SettingsCopy.sectionRecording, rows: [
-            SettingsRowDef(key: .general, title: "General"),
-            SettingsRowDef(key: .calendar, title: "Calendar"),
-            SettingsRowDef(key: .notifications, title: "Reminders"),
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionMeetings, rows: [
+            SettingsRowDef(key: .general, title: "Recording"),
+            SettingsRowDef(key: .calendar, title: "Calendar & reminders"),
+            SettingsRowDef(key: .destinations, title: "Send to"),
         ]))
-        out.append(SettingsSectionDef(title: SettingsCopy.sectionConnections, rows: [SettingsRowDef(key: .destinations, title: "Send to")]))
-        out.append(SettingsSectionDef(title: SettingsCopy.sectionData, rows: [
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionPrivacy, rows: [
             SettingsRowDef(key: .privacy, title: "Privacy"),
-            SettingsRowDef(key: .speakers, title: "Speakers"),
+            SettingsRowDef(key: .speakers, title: "Voices"),
+        ]))
+        out.append(SettingsSectionDef(title: SettingsCopy.sectionApp, rows: [
+            SettingsRowDef(key: .appearance, title: "Appearance"),
             SettingsRowDef(key: .diagnostics, title: "Diagnostics"),
+            SettingsRowDef(key: .about, title: "About"),
         ]))
         // Shown only while a watch is paired (watch workstream; Features/Watch).
         if watchVisible {
@@ -278,8 +282,9 @@ struct SettingsPageScreen: View {
         switch key {
         case .general: GeneralPage()
         case .language: LanguagePage()
-        case .calendar: MeetingsPage()
-        case .notifications: NotificationsPage()
+        case .calendar, .notifications: CalendarAndRemindersPage()
+        case .appearance: AppearancePage()
+        case .about: AboutPage()
         case .destinations: DestinationsPage()
         case .privacy: PrivacyPage()
         case .erase: ErasePage()
