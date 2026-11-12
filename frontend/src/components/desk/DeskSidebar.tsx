@@ -88,7 +88,12 @@ function PermissionCard({ kind }: { kind: 'mac' | 'ipad' | 'other' }) {
     'inline-flex min-h-11 items-center text-[0.7812rem] font-semibold text-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
   return (
-    <div role="status" className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-signal/[0.06] px-3 pb-0.5 pt-2.5">
+    // Opaque: the card sits above the dock's fade, where the list would otherwise show through it.
+    // The pink tint is a flat gradient layered over the app background (`--bg`, the colour the fade ends on).
+    <div
+      role="status"
+      className="mb-2.5 rounded-[14px] border-[0.5px] border-signal/30 bg-[rgb(var(--bg))] bg-[linear-gradient(rgb(var(--signal)/0.06),rgb(var(--signal)/0.06))] px-3 pb-0.5 pt-2.5"
+    >
       <div className="text-[0.8438rem] font-semibold text-ink">
         {noMic ? 'No microphone available' : 'Calls will not be recorded'}
       </div>
