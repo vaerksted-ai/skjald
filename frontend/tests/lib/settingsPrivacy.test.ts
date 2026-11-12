@@ -610,7 +610,7 @@ describe('processing record when processOn is cloud', () => {
 describe("Settings' footer promise", () => {
   test("is the prototype's line when the outcome model is on the device and Cloud is on", () => {
     expect(settingsPromiseLine(record(), 'phone', true)).toBe(
-      'Audio stays on the phone unless cloud processing is on. Cloud otherwise syncs only the text.',
+      'Audio stays on the phone unless cloud processing is on. Nothing else leaves it.',
     );
   });
 

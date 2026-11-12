@@ -13,6 +13,10 @@ import { processOnService } from '@/services/processOnService';
 import { calendarValue, cloudValue, destinationsValue, languageValue, privacyValue, processOnValue, type SettingsKey } from './model';
 import { useTheme } from '@/components/ThemeProvider';
 import { usePlan } from './plan/PlanProvider';
+import { useCloudStatus } from '@/services/cloudService';
+import { cloudConnectionLine } from '@/lib/cloudState';
+import { permissionService } from '@/services/permissionService';
+import { SETTINGS_FLAGS } from './model';
 
 export interface SettingsSummary {
   /** "Dark", "Light" or "System". */
@@ -22,6 +26,10 @@ export interface SettingsSummary {
   calendar: string;
   privacy: string;
   cloud: string;
+  /** "Not signed in", or the plan. */
+  account: string;
+  /** "Allowed" or "Needs access" for the microphone; empty until read. */
+  permissions: string;
   /** "Device" or "Cloud". */
   processOn: string;
   /** What this device does with the data, for the footer's promise; null until it has answered. */
@@ -41,6 +49,14 @@ let lastRecord: ProcessingRecord | null = null;
 export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
   const { plan } = usePlan();
   const { preference } = useTheme();
+  const cloudStatus = useCloudStatus(SETTINGS_FLAGS.skjaldCloud);
+  const [permissions, setPermissions] = useState('');
+  useEffect(() => {
+    permissionService
+      .getMicrophone()
+      .then((m) => setPermissions(m === 'authorized' ? 'Allowed' : 'Needs access'))
+      .catch(() => {});
+  }, [page]);
   const [values, setValues] = useState(lastValues ?? EMPTY);
   // Read from storage on each page change: another hook instance may have pinned a language.
   const [pinned, setPinned] = useState<string | null>(null);
@@ -80,7 +96,7 @@ export function useSettingsSummary(page: SettingsKey | null): SettingsSummary {
     };
   }, [page]);
 
-  return { theme: preference.charAt(0).toUpperCase() + preference.slice(1), language: languageValue(pinned, labelForCode), cloud: cloudValue(plan), record, ...values };
+  return { theme: preference.charAt(0).toUpperCase() + preference.slice(1), language: languageValue(pinned, labelForCode), cloud: cloudValue(plan), account: cloudStatus.status ? cloudConnectionLine(cloudStatus.status) : '', permissions, record, ...values };
 }
 
 /** The grey value at the right of a list row. */
@@ -92,6 +108,10 @@ export function settingsRowValue(key: SettingsKey, summary: SettingsSummary): st
       return summary.calendar;
     case 'destinations':
       return summary.destinations;
+    case 'account':
+      return summary.account;
+    case 'permissions':
+      return summary.permissions;
     case 'cloud':
       return summary.processOn;
     case 'privacy':

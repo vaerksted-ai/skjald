@@ -4,6 +4,9 @@
 
 set -e
 
+# Cloud is always on: builds talk to production unless SKJALD_CLOUD_URL says otherwise (empty builds with none).
+export SKJALD_CLOUD_URL="${SKJALD_CLOUD_URL-https://cloud.skjald.app}"
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'

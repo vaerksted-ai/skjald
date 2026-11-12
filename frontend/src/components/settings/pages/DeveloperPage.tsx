@@ -3,7 +3,7 @@
 import { LocalApiSettings } from '@/components/LocalApiSettings';
 import { WebhookSettings } from '@/components/WebhookSettings';
 import { DestinationsCard } from '../DestinationsCard';
-import { SettingsCard, SettingsEyebrow, SettingsNote, ValueRow } from '../rows';
+import { SettingsCard, SettingsEyebrow, SettingsNote } from '../rows';
 import { FileLocationRow } from '../rows/FileLocationRow';
 import { ModelsPage } from './ModelsPage';
 import { RecordingPage } from './RecordingPage';
@@ -25,7 +25,7 @@ import { RecordingPage } from './RecordingPage';
 export function DeveloperPage() {
   return (
     <>
-      <LocalApiSettings lead={<ValueRow title="Models" description="Chosen automatically." value="Auto" />} />
+      <LocalApiSettings />
       <div className="mb-4 mt-2 border-t border-rule pt-4">
         <SettingsEyebrow>Advanced</SettingsEyebrow>
         <SettingsNote className="mt-0">

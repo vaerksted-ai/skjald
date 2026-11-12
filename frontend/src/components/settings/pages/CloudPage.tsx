@@ -7,7 +7,6 @@ import { upgradeOffers, type TierOffer } from '@/lib/cloudTiers';
 import { useCloudStatus } from '@/services/cloudService';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { CloudDevPanel } from './CloudDevPanel';
-import { CloudSignInRows } from './CloudSignInRows';
 import { CloudAccountRow, CloudDeleteRow, CloudUsageMeter } from './CloudUsageRows';
 import { ProcessOnChoice } from './ProcessOnChoice';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
@@ -35,7 +34,7 @@ import {
  * device, and nothing here gates a local feature. Usage is in words, which is what the service counts.
  */
 export function CloudPage() {
-  const { device } = useSettingsNav();
+  const { device, open } = useSettingsNav();
   const { plan, billing, price, offers, startCloud, cancelCloud, restorePurchases } = usePlan();
   const cloud = useCloudStatus(SETTINGS_FLAGS.skjaldCloud);
   const [cancelling, setCancelling] = useState(false);
@@ -136,11 +135,14 @@ export function CloudPage() {
       {!signedIn ? (
         <>
           <SettingsCard title="Sign in to use Cloud" description={CLOUD_PAGE_COPY.signedOut}>
-            <CloudSignInRows cloud={cloud} device={device} />
+            <ButtonRow
+              title="Sign in or create account"
+              description="Email code or Apple. New here? The first sign-in creates your account."
+              actionLabel="Continue"
+              onAction={() => open('account')}
+            />
           </SettingsCard>
           {benefits}
-          {plans}
-          {restoreRow && <SettingsCard>{restoreRow}</SettingsCard>}
         </>
       ) : (
         <>

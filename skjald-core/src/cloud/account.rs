@@ -34,10 +34,11 @@ pub const KIND_SESSION: &str = "session";
 pub const KIND_STATIC: &str = "static";
 
 /// The service a release talks to, fixed at build time with `SKJALD_CLOUD_URL=https://...`.
-/// Empty in a build that did not set it: Cloud then needs the `cloud_url` setting.
+/// A build that does not set it talks to production, so Cloud is always on and a local build can sign in.
+/// `SKJALD_CLOUD_URL=` (set, but empty) builds with no address; the `cloud_url` setting then decides.
 pub const DEFAULT_SERVICE_URL: &str = match option_env!("SKJALD_CLOUD_URL") {
     Some(u) => u,
-    None => "",
+    None => "https://cloud.skjald.app",
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);

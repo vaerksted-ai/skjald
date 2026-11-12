@@ -299,7 +299,7 @@ export function InputRow({
       description={description}
       className={className}
       control={
-        <div className="flex w-[210px] items-start gap-2.5 [.ios-shell_&]:w-full">
+        <div className="flex w-[300px] items-start gap-2.5 [.ios-shell_&]:w-full">
           <input
             type={type}
             value={value}

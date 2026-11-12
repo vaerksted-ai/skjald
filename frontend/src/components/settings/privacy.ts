@@ -669,7 +669,7 @@ export function settingsPromiseLine(record: ProcessingRecord | null, deviceWord:
   const leaves = whatLeaves(record);
   if (leaves) return leaves;
   return cloud
-    ? `Audio stays on the ${deviceWord} unless cloud processing is on. Cloud otherwise syncs only the text.`
+    ? `Audio stays on the ${deviceWord} unless cloud processing is on. Nothing else leaves it.`
     : `Audio never leaves the ${deviceWord}.`;
 }
 
