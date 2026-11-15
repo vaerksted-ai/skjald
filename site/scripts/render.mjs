@@ -5,7 +5,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  SITE_DIR, ORIGIN, GUIDES_START, GUIDES_END, pageUrl, pageFile, alternatesFor, isLive, isNoindex, homeOf, liveGuides, langLinks,
+  SITE_DIR, ORIGIN, LANG_NAMES, GUIDES_START, GUIDES_END, pageUrl, pageFile, alternatesFor, isLive, isNoindex, homeOf, liveGuides, langLinks,
 } from './build.mjs';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -132,15 +132,16 @@ function renderGuide(p, m) {
   const homeDl = `${p.lang === 'en' ? '' : `/${p.lang}`}/#download`;
   const a = c.answer;
   const sibs = liveSiblings(p, m);
+  const others = (p.also || []).map((x) => m.pages.find((q) => q.path === x)).filter((q) => q && q.type === 'guide' && isLive(q));
 
   const rows = (list) => list.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('\n');
-  const more = sibs.length
+  const more = sibs.length || others.length
     ? `<section aria-labelledby="more">
 <h2 id="more">${esc(c.more.h2)}</h2>
 <ul class="more-list">
 <li><a href="${homeOf(p.lang)}"><h3>${esc(site.moreHomeLabel)}</h3></a></li>
 <li><a href="${hub.path}"><h3>${esc(site.homeGuidesAll)}</h3></a></li>
-${sibs.map((s) => `<li><a href="${s.path}"><h3>${esc(s.title)}</h3><span class="d">${esc(s.description)}</span></a></li>`).join('\n')}
+${sibs.map((s) => `<li><a href="${s.path}"><h3>${esc(s.title)}</h3><span class="d">${esc(s.description)}</span></a></li>`).concat(others.map((s) => `<li><a href="${s.path}" lang="${s.lang}" hreflang="${s.lang}"><h3>${esc(s.title)}</h3><span class="d">${esc(s.description)}</span></a></li>`)).join('\n')}
 </ul>
 </section>`
     : '';
@@ -280,18 +281,27 @@ ${cards}
 
 // The guides section on a home, between the guides markers. Empty at zero live guides.
 function homeGuidesBlock(p, m) {
-  const guides = liveGuides(m.pages, p.lang);
+  const own = liveGuides(m.pages, p.lang);
+  // The English home has no English guides yet: it lists the Danish and Swedish ones, each link marked with its language.
+  const crossLang = !own.length && p.lang === 'en';
+  const guides = crossLang ? ['da', 'sv'].flatMap((l) => liveGuides(m.pages, l)) : own;
   if (!guides.length) return '';
   const site = readJson(`${p.lang}/_site.json`);
   const hub = hubOf(m, p.lang);
+  const hubLinks = crossLang
+    ? '<div style="display:flex;flex-wrap:wrap;gap:8px 24px">' + ['da', 'sv']
+        .filter((l) => liveGuides(m.pages, l).length)
+        .map((l) => `<a href="${hubOf(m, l).path}" lang="${l}" hreflang="${l}" style="font-size:15px">${esc(readJson(`${l}/_site.json`).homeGuidesAll)} (${LANG_NAMES[l]})</a>`)
+        .join('\n') + '</div>'
+    : `<a href="${hub.path}" style="font-size:15px">${esc(site.homeGuidesAll)}</a>`;
   const mono = "font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF";
   const card = 'display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6';
   return `<div style="display:flex;flex-direction:column;gap:28px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
 <div style="${mono}">${esc(site.hub.eyebrow)}</div>
 <ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
-${guides.map((g) => `<li><a href="${g.path}" style="${card}"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">${esc(g.title)}</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">${esc(g.description)}</span></a></li>`).join('\n')}
+${guides.map((g) => `<li><a href="${g.path}"${crossLang ? ` lang="${g.lang}" hreflang="${g.lang}"` : ''} style="${card}"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">${esc(g.title)}</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">${esc(g.description)}</span></a></li>`).join('\n')}
 </ul>
-<a href="${hub.path}" style="font-size:15px">${esc(site.homeGuidesAll)}</a>
+${hubLinks}
 </div>
 `;
 }
