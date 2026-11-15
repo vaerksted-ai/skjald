@@ -103,6 +103,16 @@ export function validateManifest(m) {
       if (r === p.path || !byPath.has(r)) err(`${p.path}: related ${r} is not another manifest page`);
     }
     if (p.type === 'guide' && (related.length < 1 || related.length > 2)) err(`${p.path}: a guide needs 1 or 2 related paths`);
+    // Optional: live guides in another language that this guide also links to in its "more" list (0 to 3 paths).
+    if (p.also !== undefined) {
+      if (!Array.isArray(p.also) || p.also.length > 3) err(`${p.path}: also must list 0 to 3 paths`);
+      else {
+        for (const r of p.also) {
+          const t = byPath.get(r);
+          if (!t || t.type !== 'guide' || t.lang === p.lang || !isLive(t)) err(`${p.path}: also ${r} must be a live guide in another language`);
+        }
+      }
+    }
     if (p.twin !== undefined) {
       const t = byPath.get(p.twin);
       if (!t) err(`${p.path}: twin ${p.twin} is not a manifest page`);

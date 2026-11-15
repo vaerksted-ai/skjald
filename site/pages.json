@@ -23,7 +23,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-11-09"
+      "lastmod": "2026-11-15"
     },
     {
       "path": "/da/",
@@ -145,8 +145,9 @@
       "claims_checked": true,
       "twin": "/da/moedereferat-skabelon/",
       "related": ["/sv/motesanteckningar/", "/sv/dagordning-mall/"],
+      "also": ["/da/moedereferat-skabelon/", "/da/dagsorden-skabelon/"],
       "featured": true,
-      "lastmod": "2026-10-26"
+      "lastmod": "2026-11-15"
     },
     {
       "path": "/sv/motesanteckningar/",
