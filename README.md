@@ -89,7 +89,7 @@ What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/
 3. Drag **Skjald** to your Applications folder
 4. Open **Skjald** from Applications folder
 
-Downloads for every platform are on [skjald.app](https://skjald.app/#download): Mac (Apple silicon and Intel), Windows and Linux. `Skjald-latest.dmg` is the Intel Mac build; it also runs on Apple silicon through Rosetta.
+The Mac download is on [skjald.app](https://skjald.app/#download). It is pre-release. There are no Windows or Linux downloads. `Skjald-latest.dmg` is the Intel Mac build; it also runs on Apple silicon through Rosetta.
 
 ### 🪟 🐧 **Windows and Linux (planned)**
 
