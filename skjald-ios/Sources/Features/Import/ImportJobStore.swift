@@ -203,6 +203,8 @@ final class ImportJobStore: ObservableObject {
 
     private func finish(result: ImportDone, label: String, language: String?) async {
         onTimelineChanged()
+        // An imported recording is a meeting: it counts once it is saved, like a take (see `MeetingAllowance`).
+        await MeetingAllowance.shared.countSaved()
         var wrote = false
         if shouldWriteOutcome() {
             do {
