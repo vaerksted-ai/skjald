@@ -6,20 +6,22 @@ import Foundation
 /// Who is counted: **Free** has `PlanConfig.freeMeetings` meetings in all, once per device (the ledger is in the phone's own
 /// Keychain, with iCloud sync off, so a reinstall does not hand them out again but a second phone has its own). **Minimum** has
 /// `PlanConfig.entryMeetingsPerMonth` in each monthly period, counted from the date the product was first bought (the
-/// same rule as the service's `periodFor`). **Personal Cloud** and **Business** have no meeting limit: the service's
-/// word ceiling is theirs. A meeting counts when it is saved, never when it starts, and a discarded take does not
+/// same rule as the service's `periodFor`). **Standard** (`PlanConfig.personalMeetingsPerMonth`) and **Business**
+/// (`PlanConfig.businessMeetingsPerMonth`) count the same way with their own caps (CCO, 20 Nov 2026); the service's
+/// word ceiling still applies to their Cloud use. A meeting counts when it is saved, never when it starts, and a discarded take does not
 /// count. The gate only decides whether the next take may start: a recording that already exists is never refused.
 
 /// What the gate says about the next meeting.
 enum MeetingGate: Equatable {
     enum Reason: Equatable { case freeUsed, periodUsed }
 
-    /// Allowed. `left` is nil when the plan has no meeting limit; `resets` is the day the count starts over (the entry
-    /// plan's renewal), nil for the free meetings, which never do.
+    /// Allowed. `left` is nil when the plan has no meeting limit; `resets` is the day the count starts over (a paid plan's
+    /// renewal), nil for the free meetings, which never do.
     case open(left: Int?, resets: Date?)
-    /// Refused: the next take needs a plan. `resets` is when this month's meetings come back (the entry plan), nil for the
-    /// free meetings.
-    case blocked(Reason, resets: Date?)
+    /// Refused: the next take needs a plan. `resets` is when this month's meetings come back (a paid plan), nil for the
+    /// free meetings. `tier` is the paid plan whose month is used up, nil for the free meetings: it decides which plan the
+    /// paywall offers next.
+    case blocked(Reason, resets: Date?, tier: SkjaldTier? = nil)
 
     var isOpen: Bool { if case .open = self { return true } else { return false } }
 
@@ -63,16 +65,15 @@ enum MeetingRules {
     /// Whether the next take may start under `plan`.
     static func gate(plan: PlanState, ledger: MeetingLedger, now: Date = Date()) -> MeetingGate {
         switch plan.kind {
-        case .personal, .business:
-            return .open(left: nil, resets: nil)
         case .free:
             let left = max(0, PlanConfig.freeMeetings - ledger.freeUsed)
             return left > 0 ? .open(left: left, resets: nil) : .blocked(.freeUsed, resets: nil)
-        case .entry:
+        case .entry, .personal, .business:
+            guard let tier = plan.tier else { return .open(left: nil, resets: nil) }
             let period = self.period(of: plan, now: now)
             let used = ledger.periodStart == period.start.timeIntervalSince1970 ? ledger.paidUsed : 0
-            let left = max(0, PlanConfig.entryMeetingsPerMonth - used)
-            return left > 0 ? .open(left: left, resets: period.end) : .blocked(.periodUsed, resets: period.end)
+            let left = max(0, PlanConfig.meetingsPerMonth(for: tier) - used)
+            return left > 0 ? .open(left: left, resets: period.end) : .blocked(.periodUsed, resets: period.end, tier: tier)
         }
     }
 
@@ -80,11 +81,9 @@ enum MeetingRules {
     static func recordSaved(_ ledger: MeetingLedger, plan: PlanState, now: Date = Date()) -> MeetingLedger {
         var next = ledger
         switch plan.kind {
-        case .personal, .business:
-            break
         case .free:
             next.freeUsed += 1
-        case .entry:
+        case .entry, .personal, .business:
             let start = period(of: plan, now: now).start.timeIntervalSince1970
             next.paidUsed = (ledger.periodStart == start ? ledger.paidUsed : 0) + 1
             next.periodStart = start
@@ -94,7 +93,7 @@ enum MeetingRules {
 
     // MARK: Periods
 
-    /// The monthly period of the entry plan that holds `now`. Without a purchase date (StoreKit gave none) the period
+    /// The monthly period of a paid plan that holds `now`. Without a purchase date (StoreKit gave none) the period
     /// starts now, so the person is never refused for a date the app lacks.
     static func period(of plan: PlanState, now: Date) -> (start: Date, end: Date) {
         guard let anchor = PlanLogic.instant(plan.purchasedAt) else { return (now, addMonths(now, 1)) }

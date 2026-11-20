@@ -10,12 +10,12 @@ enum PlanConfig {
     /// Hours of audio each tier includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
     /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`].
     // Rounded down from what the service grants at 150 words a minute, so the sheet never promises more than
-    // the tier covers: personal 100 000 words (11.1 h), business 300 000 words (33.3 h) (`tiers` in cloud/).
-    // If the words per tier change in the service, change these with them.
-    static let personalHours = 10
-    static let businessHours = 30
+    // the tier covers: Standard (code name personal) 70 000 words (7.8 h), Business 170 000 words (18.9 h) (`tiers` in cloud/;
+    // the CCO's final plan numbers, 20 Nov 2026). If the words per tier change in the service, change these with them.
+    static let personalHours = 7
+    static let businessHours = 18
 
-    // The Minimum plan and the meetings that come before it. Terms fixed by Sebastian on 20 Nov 2026 ("Set Skjald Minimum plan terms"); the Cloud hours are still ASSUMED (the CCO sets the ceiling): these three lines are the only place the numbers live, so a change is one line here.
+    // The Minimum plan and the meetings that come before it. Terms fixed by Sebastian on 20 Nov 2026 ("Set Skjald Minimum plan terms"); the Cloud hours are still ASSUMED (the CCO sets the ceiling). The numbers in this file are the only place they live, so a change is one line here.
     /// Meetings every Apple account records with no purchase, once, for good. Device and Cloud alike.
     static let freeMeetings = 3
     /// Meetings the entry plan covers in each monthly period (a period starts on the purchase date's day).
@@ -23,6 +23,10 @@ enum PlanConfig {
     /// Hours of audio the entry plan includes in Skjald Cloud each month, inside its meetings. The service holds the
     /// ceiling in words (`tiers` in cloud/); shown like the other tiers, from the words per minute below.
     static let entryHours = 2
+    /// Meetings Standard (49 kr, code name personal) and Business (119 kr) cover in each monthly period, counted like the entry
+    /// plan's (CCO plan caps, 20 Nov 2026). Low on purpose: raising a cap later costs nothing.
+    static let personalMeetingsPerMonth = 30
+    static let businessMeetingsPerMonth = 100
 
     /// How many words one minute of audio counts as, the same number the service uses for its tiers
     /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
@@ -42,6 +46,15 @@ enum PlanConfig {
     /// `recommend_ios_summary_model` picks from 7 GiB up, so below it the Writer is a smaller, slower one.
     // TODO(product): "4B Writer needs 8 GB" per the mock; the core's own threshold is 7 GiB reported.
     static let suggestBelowRamMib: UInt64 = 7 * 1024
+
+    /// The meetings a paid tier covers in one monthly period.
+    static func meetingsPerMonth(for tier: SkjaldTier) -> Int {
+        switch tier {
+        case .entry: return entryMeetingsPerMonth
+        case .personal: return personalMeetingsPerMonth
+        case .business: return businessMeetingsPerMonth
+        }
+    }
 
     static func hours(for tier: SkjaldTier) -> Int {
         switch tier {

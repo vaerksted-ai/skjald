@@ -1,10 +1,10 @@
 import Foundation
 
-/// Every word the entry plan and the free-meeting gate show, in one file, in English, Danish and Swedish. The strings are
-/// Product Marketing's ("Skjald 10 kr plan paywall copy"), word for word. Numbers and dates are never typed into a
-/// sentence: {n} meetings left, {date} the next reset, {price} from StoreKit, {limit} meetings a month and {cloud_hours}
-/// Cloud hours in the plan are filled in from `PlanConfig` and the ledger, so a change of terms is a config change and no
-/// copy change. Singular and plural are separate strings; zero uses the plural. The language is the phone's (Danish,
+/// Every word the paid plans' meeting caps and the free-meeting gate show, in one file, in English, Danish and Swedish. The
+/// strings are Product Marketing's ("Skjald plan paywall copy"), word for word. Numbers, plan names and dates are never typed
+/// into a sentence: {n} meetings left, {date} the next reset, {price} from StoreKit, {limit} meetings a month and {next_plan}
+/// the plan one step up are filled in from `PlanConfig`, `SkjaldTier` and the ledger, so a change of terms is a config change
+/// and no copy change. Singular and plural are separate strings; zero uses the plural. The language is the phone's (Danish,
 /// Swedish, English for everything else). No StoreKit and no UIKit: `scripts/test-plans.sh` compiles this file.
 enum PlanCopy {
     enum Language: String, CaseIterable, Equatable { case en, da, sv }
@@ -23,7 +23,7 @@ enum PlanCopy {
 
     // MARK: The plan
 
-    /// The plan's name, the same in all three languages like Personal and Business. Sebastian named it Minimum on 20 Nov 2026.
+    /// The plan's name, the same in all three languages like Standard and Business. Sebastian named it Minimum on 20 Nov 2026.
     static let entryName = "Minimum"
 
     // TODO(copy): the card's short allowance line (under the price) is not in Product Marketing's copy; the full card line is
@@ -31,12 +31,13 @@ enum PlanCopy {
     static func meetingsLabel(_ count: Int) -> String { "\(count) MEETINGS / MONTH" }
     static func meetingsSpoken(_ count: Int) -> String { "\(count) meetings a month" }
 
-    /// plan_card_entry: "7 meetings a month, about 2 hours of Cloud a month".
-    static func cardLine(language: Language = current) -> String {
-        fill(table[language]!.cardLine, ["limit": "\(PlanConfig.entryMeetingsPerMonth)", "cloud_hours": "\(PlanConfig.entryHours)"])
+    /// plan_card_minimum, plan_card_standard and plan_card_business: "7 meetings a month", the tier's own number. It names the
+    /// meetings only, because Cloud is off in the shipped build (the copy adds the Cloud hours when it is switched on).
+    static func cardLine(for tier: SkjaldTier = .entry, language: Language = current) -> String {
+        fill(table[language]!.cardLine, ["limit": "\(PlanConfig.meetingsPerMonth(for: tier))"])
     }
 
-    /// plan_card_entry: "{price}/month", with the store's own price.
+    /// The plan cards' price line: "{price}/month", with the store's own price.
     static func cardPrice(_ price: String, language: Language = current) -> String {
         fill(table[language]!.cardPrice, ["price": price])
     }
@@ -62,18 +63,28 @@ enum PlanCopy {
         return reason == .freeUsed ? strings.freeOverTitle : strings.monthOverTitle
     }
 
-    /// The dialog's text. The month one says when the count resets.
-    static func paywallBody(_ reason: MeetingGate.Reason, resets: Date?, language: Language = current, timeZone: TimeZone = .current) -> String {
+    /// The dialog's text. The month one says when the count resets, and counts the cap of the plan that is used up (`tier`;
+    /// Minimum when none is given).
+    static func paywallBody(_ reason: MeetingGate.Reason, resets: Date?, tier: SkjaldTier? = nil, language: Language = current, timeZone: TimeZone = .current) -> String {
         let strings = table[language]!
         guard reason == .periodUsed else { return strings.freeOverBody }
         let date = resets.map { dateLabel($0, language: language, timeZone: timeZone) } ?? ""
-        return fill(strings.monthOverBody, ["limit": "\(PlanConfig.entryMeetingsPerMonth)", "date": date])
+        return fill(strings.monthOverBody, ["limit": "\(PlanConfig.meetingsPerMonth(for: tier ?? .entry))", "date": date])
     }
 
-    /// "View plans" after the free meetings, "Upgrade to Personal" after the month's meetings.
-    static func paywallAction(_ reason: MeetingGate.Reason, language: Language = current) -> String {
+    /// Whether the dialog has a button that leads to a plan: after the free meetings and after Minimum's or Standard's month it
+    /// does. Business is the top, so its dialog shows only the reset date and "OK".
+    static func offersUpgrade(_ reason: MeetingGate.Reason, tier: SkjaldTier?) -> Bool {
+        reason == .freeUsed || (tier ?? .entry).next != nil
+    }
+
+    /// "View plans" after the free meetings, "Upgrade to Standard" (the plan one step up) after the month's meetings, "OK" for
+    /// Business, which has nothing above it.
+    static func paywallAction(_ reason: MeetingGate.Reason, tier: SkjaldTier? = nil, language: Language = current) -> String {
         let strings = table[language]!
-        return reason == .freeUsed ? strings.viewPlans : strings.upgrade
+        if reason == .freeUsed { return strings.viewPlans }
+        guard let next = (tier ?? .entry).next else { return strings.ok }
+        return fill(strings.upgrade, ["next_plan": next.name])
     }
 
     static func notNow(language: Language = current) -> String { table[language]!.notNow }
@@ -112,7 +123,7 @@ enum PlanCopy {
         var leftPaidOne, leftPaidMany: String
         var freeOverTitle, freeOverBody, viewPlans: String
         var monthOverTitle, monthOverBody, upgrade: String
-        var notNow: String
+        var notNow, ok: String
         var cloudUsedUp: String
         var cardLine, cardPrice: String
     }
@@ -125,11 +136,11 @@ enum PlanCopy {
             freeOverBody: "A plan is needed to record again. Earlier recordings and transcripts stay available to view and export.",
             viewPlans: "View plans",
             monthOverTitle: "You\u{2019}ve reached this month\u{2019}s limit",
-            monthOverBody: "Your {limit}-meeting count resets {date}. Personal has no meeting limit.",
-            upgrade: "Upgrade to Personal",
-            notNow: "Not now",
+            monthOverBody: "Your {limit}-meeting count resets {date}.",
+            upgrade: "Upgrade to {next_plan}",
+            notNow: "Not now", ok: "OK",
             cloudUsedUp: "This meeting is processed on your device. Cloud is back {date}.",
-            cardLine: "{limit} meetings a month, about {cloud_hours} hours of Cloud a month", cardPrice: "{price}/month"),
+            cardLine: "{limit} meetings a month", cardPrice: "{price}/month"),
         .da: Strings(
             leftFreeOne: "{n} gratis m\u{F8}de tilbage", leftFreeMany: "{n} gratis m\u{F8}der tilbage",
             leftPaidOne: "{n} m\u{F8}de tilbage \u{B7} nulstilles {date}", leftPaidMany: "{n} m\u{F8}der tilbage \u{B7} nulstilles {date}",
@@ -137,11 +148,11 @@ enum PlanCopy {
             freeOverBody: "Du skal have et abonnement for at optage igen. Tidligere optagelser og transskriptioner kan stadig ses og eksporteres.",
             viewPlans: "Se abonnementer",
             monthOverTitle: "Du har n\u{E5}et m\u{E5}nedens gr\u{E6}nse",
-            monthOverBody: "Din gr\u{E6}nse p\u{E5} {limit} m\u{F8}der nulstilles {date}. Personal har ingen m\u{F8}degr\u{E6}nse.",
-            upgrade: "Opgrader til Personal",
-            notNow: "Ikke nu",
+            monthOverBody: "Din gr\u{E6}nse p\u{E5} {limit} m\u{F8}der nulstilles {date}.",
+            upgrade: "Opgrader til {next_plan}",
+            notNow: "Ikke nu", ok: "OK",
             cloudUsedUp: "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den {date}.",
-            cardLine: "{limit} m\u{F8}der om m\u{E5}neden, ca. {cloud_hours} timers Cloud om m\u{E5}neden", cardPrice: "{price}/m\u{E5}ned"),
+            cardLine: "{limit} m\u{F8}der om m\u{E5}neden", cardPrice: "{price}/m\u{E5}ned"),
         .sv: Strings(
             leftFreeOne: "{n} gratis m\u{F6}te kvar", leftFreeMany: "{n} gratis m\u{F6}ten kvar",
             leftPaidOne: "{n} m\u{F6}te kvar \u{B7} \u{E5}terst\u{E4}lls {date}", leftPaidMany: "{n} m\u{F6}ten kvar \u{B7} \u{E5}terst\u{E4}lls {date}",
@@ -149,11 +160,11 @@ enum PlanCopy {
             freeOverBody: "Du beh\u{F6}ver en prenumeration f\u{F6}r att spela in igen. Tidigare inspelningar och transkriptioner kan fortfarande visas och exporteras.",
             viewPlans: "Visa prenumerationer",
             monthOverTitle: "Du har n\u{E5}tt m\u{E5}nadens gr\u{E4}ns",
-            monthOverBody: "Din gr\u{E4}ns p\u{E5} {limit} m\u{F6}ten \u{E5}terst\u{E4}lls {date}. Personal har ingen m\u{F6}tesgr\u{E4}ns.",
-            upgrade: "Uppgradera till Personal",
-            notNow: "Inte nu",
+            monthOverBody: "Din gr\u{E4}ns p\u{E5} {limit} m\u{F6}ten \u{E5}terst\u{E4}lls {date}.",
+            upgrade: "Uppgradera till {next_plan}",
+            notNow: "Inte nu", ok: "OK",
             cloudUsedUp: "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen {date}.",
-            cardLine: "{limit} m\u{F6}ten i m\u{E5}naden, cirka {cloud_hours} timmars Cloud i m\u{E5}naden", cardPrice: "{price}/m\u{E5}nad"),
+            cardLine: "{limit} m\u{F6}ten i m\u{E5}naden", cardPrice: "{price}/m\u{E5}nad"),
     ]
 
     /// `template` with each {key} replaced. A value that ends in a full stop ("14. dec.") takes the sentence's own full

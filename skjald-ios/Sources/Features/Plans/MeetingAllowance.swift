@@ -78,9 +78,11 @@ final class MeetingAllowance: ObservableObject {
 
     /// What the last check found: shown as "meetings left" on the record screen.
     @Published private(set) var gate: MeetingGate = .open(left: nil, resets: nil)
-    /// Why the paywall was opened by the gate (it preselects Minimum or Personal); nil when it was opened by choice
-    /// (Settings, "See plans").
+    /// Why the paywall was opened by the gate (it preselects Minimum, or the plan one step up from `blockedTier`); nil when it
+    /// was opened by choice (Settings, "See plans").
     @Published private(set) var blockedReason: MeetingGate.Reason?
+    /// The paid plan whose month was used up when the gate opened the paywall; nil after the free meetings.
+    @Published private(set) var blockedTier: SkjaldTier?
 
     private let store: MeetingLedgerStoring
 
@@ -106,8 +108,11 @@ final class MeetingAllowance: ObservableObject {
     }
 
     /// "View plans" on the gate's dialog: the plan sheet opens for this reason.
-    func openPlans(for reason: MeetingGate.Reason) { blockedReason = reason }
+    func openPlans(for reason: MeetingGate.Reason) {
+        blockedReason = reason
+        if case .blocked(_, _, let tier) = gate { blockedTier = tier }
+    }
 
     /// The plan sheet has closed: it was only for that reason while it was open.
-    func clearBlockedReason() { blockedReason = nil }
+    func clearBlockedReason() { blockedReason = nil; blockedTier = nil }
 }

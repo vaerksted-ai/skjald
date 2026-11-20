@@ -10,11 +10,11 @@ import SwiftUI
 /// leaves everything as it was; a failed purchase leaves the person signed in with the reason inline and a retry;
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
-/// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Personal and Business differ only in the
-/// hours a month; Minimum is counted in meetings and needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
+/// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Every plan has a meeting cap (`PlanConfig`);
+/// Standard and Business differ in the cap and the hours a month, and Minimum needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
 /// not built is listed on a card, so there is no caveat line. Do not add a feature to Business here until it exists.
 /// When the meeting gate sent the person here (`MeetingAllowance.blockedReason`, after its dialog) the sheet opens on the
-/// plan that answers it: Minimum after the free meetings, Personal after the entry plan's month.
+/// plan that answers it: Minimum after the free meetings, the plan one step up after a paid plan's month.
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -48,7 +48,7 @@ struct PlanSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     points.padding(.top, 18)
                     cards.padding(.top, 18)
-                    if picked == .entry { entryLine.padding(.top, 12) }
+                    planLine.padding(.top, 12)
                     disclosure.padding(.top, 18)
                 }
                 .padding(.horizontal, 28)
@@ -69,7 +69,7 @@ struct PlanSheet: View {
         .task {
             plans.clearNotice()
             // Sent here by the meeting gate: the plan that answers it is picked.
-            if let reason = allowance.blockedReason { picked = reason == .freeUsed ? .entry : .personal }
+            if let reason = allowance.blockedReason { picked = reason == .freeUsed ? .entry : (allowance.blockedTier?.next ?? .personal) }
             await plans.refresh()
             if let core = try? await store.coreHandle() { signedIn = await core.cloudStatus().signedIn }
         }
@@ -103,9 +103,9 @@ struct PlanSheet: View {
         }
     }
 
-    /// What the entry plan includes, in Product Marketing's card line, with the store's own price ("10,00 kr./month").
-    private var entryLine: some View {
-        Text([plans.prices[.entry].map { PlanCopy.cardPrice($0) }, PlanCopy.cardLine()].compactMap { $0 }.joined(separator: " \u{B7} "))
+    /// What the picked plan includes, in Product Marketing's card line, with the store's own price ("19,00 kr./month").
+    private var planLine: some View {
+        Text([plans.prices[picked].map { PlanCopy.cardPrice($0) }, PlanCopy.cardLine(for: picked)].compactMap { $0 }.joined(separator: " \u{B7} "))
             .font(Theme.body(14)).lineSpacing(3).foregroundStyle(Theme.lede)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -115,7 +115,7 @@ struct PlanSheet: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button { picked = tier; SettingsHaptics.select() } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(tier == .personal ? "Personal" : tier.name)
+                Text(tier.name)
                     .font(Theme.body(15, weight: .bold)).foregroundStyle(Theme.foreground)
                 Text(plans.prices[tier] ?? "\u{2014}")
                     .font(Theme.body(22, weight: .bold)).tracking(-0.6).foregroundStyle(Theme.foreground)

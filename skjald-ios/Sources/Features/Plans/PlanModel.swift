@@ -1,10 +1,10 @@
 import Foundation
 import SwiftUI
 
-/// The plan (Free, Minimum, Personal Cloud or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
+/// The plan (Free, Minimum, Standard or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
 /// purchase that finishes outside it is seen wherever the plan is shown.
 ///
-/// This is purchase plumbing: the service decides what Cloud includes. A Personal Cloud or Business purchase
+/// This is purchase plumbing: the service decides what Cloud includes. A Standard or Business purchase
 /// needs a signed-in account (`appAccountToken`); the signed transaction is then registered with the account
 /// through the core (`cloudRegisterEntitlement`). The entry plan can be bought with no account (`PlanLogic.purchaseRoute`):
 /// it is registered the first time the person signs in for Cloud and restores.

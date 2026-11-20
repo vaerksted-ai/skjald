@@ -4,7 +4,7 @@ import XCTest
 @testable import Skjald_Native
 
 /// The Skjald Cloud plans against StoreKit's local test session and `Skjald.storekit` (the same products as App Store
-/// Connect: Minimum 3004, Personal Cloud 3002 and Business 3003). These run the real `StoreKitService` and `PlanLogic`; what is not
+/// Connect: Minimum 3004, Standard 3002 and Business 3003). These run the real `StoreKitService` and `PlanLogic`; what is not
 /// covered is the part that needs the network: registering the signed transaction with the Skjald Cloud account.
 ///
 /// **Status: typechecks against the iOS Simulator SDK (swiftc -typecheck with StoreKitService + PlanLogic, 26 tests; an earlier version did not: it called a

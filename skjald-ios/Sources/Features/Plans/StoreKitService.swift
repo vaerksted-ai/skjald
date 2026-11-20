@@ -2,7 +2,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-/// StoreKit 2 for the Skjald subscriptions (Minimum, Personal Cloud and Business) (the Tauri app's `tauri-plugin-storekit`, without the
+/// StoreKit 2 for the Skjald subscriptions (Minimum, Standard and Business) (the Tauri app's `tauri-plugin-storekit`, without the
 /// IPC). Only `.verified` results are ever treated as entitled, and only verified transactions are
 /// finished. Verification is StoreKit's on-device JWS check; the signed transaction is also handed to
 /// Skjald Cloud, which verifies it against Apple's roots.

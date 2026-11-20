@@ -24,13 +24,13 @@
           "localizations": [
             {
               "description": "Cloud transcriptions and processing",
-              "displayName": "Personal Cloud",
+              "displayName": "Standard",
               "locale": "en_US"
             }
           ],
           "productID": "3002",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Personal Cloud",
+          "referenceName": "Standard",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []

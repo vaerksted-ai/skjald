@@ -4,7 +4,7 @@ import Foundation
 /// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
 /// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, for
-/// the first `PlanConfig.freeMeetings` meetings (see `MeetingRules`). **Minimum**, **Personal Cloud** and **Business**
+/// the first `PlanConfig.freeMeetings` meetings (see `MeetingRules`). **Minimum**, **Standard** and **Business**
 /// are auto-renewing monthly subscriptions in one App Store Connect group ("Skjald Cloud Subscriptions"). The plan
 /// is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is checked on the device (StoreKit 2's JWS verification); the service
 /// learns of it from the signed transaction.
@@ -21,12 +21,21 @@ enum SkjaldTier: String, CaseIterable, Equatable {
         }
     }
 
-    /// The name in App Store Connect and on the paywall.
+    /// The name in App Store Connect and on the paywall. Standard was Personal Cloud until 20 Nov 2026; the product ids and the code names stay.
     var name: String {
         switch self {
         case .entry: return PlanCopy.entryName
-        case .personal: return "Personal Cloud"
+        case .personal: return "Standard"
         case .business: return "Business"
+        }
+    }
+
+    /// The plan one step up, which the month's paywall offers; nil for Business, the top.
+    var next: SkjaldTier? {
+        switch self {
+        case .entry: return .personal
+        case .personal: return .business
+        case .business: return nil
         }
     }
 
@@ -39,7 +48,7 @@ enum SkjaldTier: String, CaseIterable, Equatable {
         }
     }
 
-    /// Higher is more: Business includes what Personal does, and Personal what Minimum does.
+    /// Higher is more: Business includes what Standard does, and Standard what Minimum does.
     var rank: Int {
         switch self {
         case .entry: return 1
@@ -90,7 +99,7 @@ struct PlanState: Equatable {
 
     var isPaid: Bool { kind != .free }
 
-    /// "Free", "Minimum", "Personal Cloud" or "Business".
+    /// "Free", "Minimum", "Standard" or "Business".
     var name: String {
         switch kind {
         case .free: return "Free"
@@ -164,7 +173,7 @@ enum PlanLogic {
         return plain.date(from: iso) ?? fractional.date(from: iso)
     }
 
-    /// How a purchase of `tier` goes. Personal Cloud and Business are for Skjald Cloud, so a purchase is tied to the
+    /// How a purchase of `tier` goes. Standard and Business are for Skjald Cloud, so a purchase is tied to the
     /// account by `appAccountToken` and needs a sign-in first. The entry plan also works with no account at all (a
     /// person who only records on the phone has no reason to make one): StoreKit alone vouches for it, and it is
     /// registered with the service only if the person signs in for Cloud.
@@ -199,15 +208,15 @@ enum PlanLogic {
 
     // MARK: The sheet's plan cards
 
-    /// "10 H / MONTH": the card's allowance, in hours (the service counts words; see `PlanConfig`).
+    /// "7 H / MONTH": the card's allowance, in hours (the service counts words; see `PlanConfig`).
     static func hoursLabel(_ tier: SkjaldTier) -> String { "\(PlanConfig.hours(for: tier)) H / MONTH" }
 
-    /// What a card promises each month: hours of Cloud for Personal and Business, meetings for Minimum.
+    /// What a card promises each month: hours of Cloud for Standard and Business, meetings for Minimum.
     static func allowanceLabel(_ tier: SkjaldTier) -> String {
         tier == .entry ? PlanCopy.meetingsLabel(PlanConfig.entryMeetingsPerMonth) : hoursLabel(tier)
     }
 
-    /// What a card reads aloud: "Personal Cloud, 49 kr, 10 hours a month".
+    /// What a card reads aloud: "Standard, 49 kr, 7 hours a month".
     static func cardSpoken(_ tier: SkjaldTier, price: String?) -> String {
         let what = tier == .entry ? PlanCopy.meetingsSpoken(PlanConfig.entryMeetingsPerMonth) : "\(PlanConfig.hours(for: tier)) hours a month"
         return "\(tier.name), \(price ?? "not for sale yet"), \(what)"
