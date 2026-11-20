@@ -89,7 +89,7 @@ beforeAll(async () => {
     DEV_LOGIN: "1",
     TRUST_PROXY: "true",
     INSTALL_JOBS_PER_HOUR: "1000",
-    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.personal": "personal", "p.business": "business", "p.pro": "pro" }),
+    APPLE_PRODUCT_TIERS: JSON.stringify({ "p.entry": "entry", "p.personal": "personal", "p.business": "business", "p.pro": "pro" }),
     ESTIMATE_BITRATE_BPS: String(Math.round((bytes * 8) / 70)), // the upload-size estimate then comes to 70 s, like the real duration
     WORDS_PER_AUDIO_MINUTE: "60", // an estimate of 70 words for the 70 s file
   });
@@ -198,10 +198,11 @@ describe("migrations", () => {
     const { rows } = await pool.query("SELECT id, words_per_period, rank FROM tiers ORDER BY rank");
     expect(rows).toEqual([
       { id: "trial", words_per_period: 10000, rank: 0 },
-      { id: "personal", words_per_period: 100000, rank: 1 },
-      { id: "business", words_per_period: 300000, rank: 2 },
-      { id: "pro", words_per_period: 1000000, rank: 3 },
-      { id: "enterprise", words_per_period: 5000000, rank: 4 },
+      { id: "entry", words_per_period: 18000, rank: 1 },
+      { id: "personal", words_per_period: 100000, rank: 2 },
+      { id: "business", words_per_period: 300000, rank: 3 },
+      { id: "pro", words_per_period: 1000000, rank: 4 },
+      { id: "enterprise", words_per_period: 5000000, rank: 5 },
     ]);
   });
 });
@@ -364,6 +365,49 @@ describe("a tier's limit", () => {
     const { releaseReservation } = await import("../src/usage.js");
     await releaseReservation(pool, failing);
     expect((await pool.query("SELECT reserved_words FROM jobs WHERE id = $1", [failing])).rows[0].reserved_words).toBe(0);
+  });
+});
+
+describe("the entry tier", () => {
+  it("an Apple transaction for the entry product gets the tier and its 18,000 word limit", async () => {
+    const a = await newAccount();
+    const r = await put(a, txStr({ orig: `entry-${randomUUID()}`, product: "p.entry", token: a.appAccountToken }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ tier: { id: "entry", name: "Skjald Entry", wordsPerPeriod: 18000 }, status: "active" });
+    const m = await me(a);
+    expect(m.tier).toEqual({ id: "entry", name: "Skjald Entry", wordsPerPeriod: 18000 });
+    expect(m.trial).toBeNull();
+    expect(m.usage.limitWords).toBe(18000);
+  });
+  it("refuses a recording over the words left, with the usual quota message and the entry tier", async () => {
+    const a = await newAccount();
+    await subscribe(a, "p.entry");
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial) VALUES (gen_random_uuid(), $1, 17950, false)", [a.id]); // 50 left, the recording estimates 70
+    const res = await upload(a.h);
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as { code: string; error: string; tier: string; resetsAt: string };
+    expect(body).toMatchObject({ code: "quota_exceeded", error: "This recording is longer than the words you have left this period", tier: "entry" });
+    expect(body.resetsAt).toBe((await me(a)).usage.periodEnd);
+  });
+  it("ranks between the trial and Personal Cloud, so a higher live plan wins", async () => {
+    const ranks = await pool.query("SELECT id FROM tiers ORDER BY rank");
+    expect(ranks.rows.map((r) => r.id)).toEqual(["trial", "entry", "personal", "business", "pro", "enterprise"]);
+    const a = await newAccount();
+    await subscribe(a, "p.entry");
+    await subscribe(a, "p.personal");
+    expect((await me(a)).tier?.id).toBe("personal");
+    const b = await newAccount();
+    await subscribe(b, "p.business");
+    await subscribe(b, "p.entry");
+    expect((await me(b)).tier?.id).toBe("business");
+  });
+  it("leaves Personal Cloud and Business with their own limits", async () => {
+    const a = await newAccount();
+    await subscribe(a, "p.personal");
+    expect((await me(a)).tier).toEqual({ id: "personal", name: "Personal Cloud", wordsPerPeriod: 100000 });
+    const b = await newAccount();
+    await subscribe(b, "p.business");
+    expect((await me(b)).tier).toEqual({ id: "business", name: "Business", wordsPerPeriod: 300000 });
   });
 });
 

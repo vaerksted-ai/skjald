@@ -10,6 +10,7 @@ let pg: EmbeddedPostgres;
 let pool: Pool;
 
 const RENAME = 201;
+const ENTRY = 205; // adds the entry tier: this test pins the tiers as they are before it
 
 beforeAll(async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "skjald-cloud-tiers-"));
@@ -19,7 +20,7 @@ beforeAll(async () => {
   await pg.createDatabase("t");
   pool = createPool("postgres://t:t@localhost:54395/t");
   // A database as it is before the rename: every other step is applied, the rename is not.
-  for (const m of MIGRATIONS.filter((x) => x.version !== RENAME)) await pool.query(m.sql);
+  for (const m of MIGRATIONS.filter((x) => x.version !== RENAME && x.version !== ENTRY)) await pool.query(m.sql);
 }, 120_000);
 
 afterAll(async () => {

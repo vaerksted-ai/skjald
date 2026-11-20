@@ -136,4 +136,17 @@ CREATE TABLE organization_domains (
   org_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE
 );`,
   },
+  {
+    version: 205,
+    name: "entry_tier",
+    // The 10 kr entry plan, bought through the App Store product 3004 (ASSUMED id, see APPLE_PRODUCT_TIERS). It ranks between
+    // the trial and Personal Cloud, so the ranks above it move up by one. rank is UNIQUE and checked row by row, so the shift
+    // goes through an offset (a single `rank = rank + 1` can hit a row that has not moved yet). Shifting by rank, not by id,
+    // keeps this step valid on a database where 201 has not renamed the paid tiers yet. The 18,000 words (2 h at 150 words a
+    // minute) and the name are PLACEHOLDERS the owner will change (an UPDATE is enough).
+    sql: `
+UPDATE tiers SET rank = rank + 100 WHERE rank >= 1;
+UPDATE tiers SET rank = rank - 99 WHERE rank >= 101;
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('entry', 'Skjald Entry', 18000, 1);`,
+  },
 ];
