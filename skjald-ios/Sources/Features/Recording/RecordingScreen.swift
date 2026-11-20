@@ -45,6 +45,14 @@ struct RecordingScreen: View {
                 router.path.removeAll { $0 == .recording }
             }
         }
+        // The gate refused the take: nothing was started, so the dialog says so and the screen goes back, whichever button.
+        .meetingGateDialog(gate: model.blockedGate, onViewPlans: { reason in
+            MeetingAllowance.shared.openPlans(for: reason)
+            router.presentedSheet = .paywall
+        }, onDismiss: {
+            model.acknowledgeBlocked()
+            router.path.removeAll { $0 == .recording }
+        })
         .alert(
             "Couldn't start recording",
             isPresented: Binding(get: { model.errorMessage != nil && model.phase == .idle }, set: { if !$0 { model.errorMessage = nil } })
@@ -82,6 +90,15 @@ private struct RecordingFace: View {
                     let seconds = model.seconds(at: context.date)
                     VStack(spacing: 0) {
                         header
+                        if let line = model.meetingsLeftLine {
+                            Text(line)
+                                .font(Theme.mono(12))
+                                .tracking(RecordingTokens.eyebrowTracking)
+                                .foregroundStyle(RecordingTokens.onSunset.opacity(0.9))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 28)
+                                .padding(.top, 8)
+                        }
                         if let playback = model.playbackNotice {
                             Text(playback)
                                 .font(Theme.body(13))

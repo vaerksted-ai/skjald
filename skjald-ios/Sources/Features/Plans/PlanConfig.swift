@@ -15,6 +15,16 @@ enum PlanConfig {
     static let personalHours = 10
     static let businessHours = 30
 
+    // The entry plan and the meetings that come before it. ASSUMED terms (the CCO's "Set Skjald 10 kr plan terms"
+    // may change them): these three lines are the only place the numbers live, so a change is one line here.
+    /// Meetings every Apple account records with no purchase, once, for good. Device and Cloud alike.
+    static let freeMeetings = 3
+    /// Meetings the entry plan covers in each monthly period (a period starts on the purchase date's day).
+    static let entryMeetingsPerMonth = 10
+    /// Hours of audio the entry plan includes in Skjald Cloud each month, inside its meetings. The service holds the
+    /// ceiling in words (`tiers` in cloud/); shown like the other tiers, from the words per minute below.
+    static let entryHours = 2
+
     /// How many words one minute of audio counts as, the same number the service uses for its tiers
     /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
     // TODO(product): confirm 150 with the service owner; if the service changes it, change it here too.
@@ -36,6 +46,7 @@ enum PlanConfig {
 
     static func hours(for tier: SkjaldTier) -> Int {
         switch tier {
+        case .entry: return entryHours
         case .personal: return personalHours
         case .business: return businessHours
         }

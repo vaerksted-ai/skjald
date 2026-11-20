@@ -17,6 +17,9 @@ let other = StoreEntitlement(productId: "something.else", expiresAt: "2027-01-01
 check(PlanLogic.plan(from: []) == .free, "nothing is free")
 check(PlanLogic.plan(from: [other]) == .free, "another product is not ours")
 check(SkjaldTier.personal.productID == "3002" && SkjaldTier.business.productID == "3003", "product ids as in App Store Connect")
+check(SkjaldTier.entry.productID == "3004" && SkjaldTier.tier(forProduct: "3004") == .entry, "the entry plan's product id (ASSUMED until App Store Connect has it)")
+check(SkjaldTier.entry.rank < SkjaldTier.personal.rank && SkjaldTier.personal.rank < SkjaldTier.business.rank, "Entry is the lowest rank")
+check(SkjaldTier.allCases == [.entry, .personal, .business], "the paywall lists the cards from the least to the most")
 check(SkjaldTier.tier(forProduct: "3003") == .business && SkjaldTier.tier(forProduct: "nope") == nil, "product id to tier")
 check(SkjaldTier.business.rank > SkjaldTier.personal.rank, "Business ranks above Personal")
 check(SkjaldTier.personal.name == "Personal Cloud" && SkjaldTier.business.name == "Business", "names as in App Store Connect")
@@ -150,10 +153,10 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
         check(sub["familyShareable"] as? Bool == false, "\(id) is not family shareable")
         check(sub["type"] as? String == "RecurringSubscription", "\(id) is auto-renewing")
         let level = SkjaldTier.tier(forProduct: id)!.rank
-        // groupNumber: 1 is the highest level in App Store Connect; Business (rank 2) must outrank Personal.
-        check((sub["groupNumber"] as! Int) == (level == 2 ? 1 : 2), "\(id) group level matches the tier rank")
+        // groupNumber: 1 is the highest level in App Store Connect; Business must outrank Personal, and Personal Entry.
+        check((sub["groupNumber"] as! Int) == SkjaldTier.allCases.count - level + 1, "\(id) group level matches the tier rank")
     }
-    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3002": "49", "3003": "119"], "prices in the store file")
+    check(Dictionary(uniqueKeysWithValues: subs.map { ($0["productID"] as! String, $0["displayPrice"] as! String) }) == ["3002": "49", "3003": "119", "3004": "10"], "prices in the store file")
     // No trial anywhere in the purchase code.
     let plansDir = dir + "/Sources/Features/Plans"
     for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") {
@@ -167,7 +170,155 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     // The service maps the same ids (cloud/.env.example, cloud/deploy/.env.prod.example).
     for rel in ["/../cloud/.env.example", "/../cloud/deploy/.env.prod.example"] {
         if let text = try? String(contentsOfFile: dir + rel) {
-            check(text.contains("APPLE_PRODUCT_TIERS={\"3002\":\"personal\",\"3003\":\"business\"}"), "\(rel) maps 3002 to personal and 3003 to business")
+            // The entry product (3004) is mapped by the service's own task; these two must stay as they are.
+            check(text.contains("APPLE_PRODUCT_TIERS=") && text.contains("\"3002\":\"personal\"") && text.contains("\"3003\":\"business\""), "\(rel) maps 3002 to personal and 3003 to business")
+        }
+    }
+}
+
+// The entry plan's plan state, from the entitlement StoreKit reports
+let entryEntitlement = StoreEntitlement(productId: "3004", expiresAt: "2026-12-15T10:00:00Z", willRenew: true, signedTransaction: "jws-entry",
+                                        originalPurchaseAt: "2026-09-15T10:00:00Z")
+let entryPlan = PlanLogic.plan(from: [entryEntitlement], timeZone: utc)
+check(entryPlan.kind == .entry && entryPlan.isPaid && entryPlan.tier == .entry && entryPlan.name == PlanCopy.entryName, "Entry is a paid plan with its own name")
+check(entryPlan.renewsOn == "2026-12-15" && entryPlan.purchasedAt == "2026-09-15T10:00:00Z" && entryPlan.autoRenews, "Entry keeps its renewal day and its purchase date")
+check(PlanLogic.plan(from: [entryEntitlement, cloud], timeZone: utc).kind == .personal, "holding Entry and Personal, the higher tier is the plan")
+check(PlanLogic.plan(from: [entryEntitlement, business], timeZone: utc).kind == .business, "holding Entry and Business, Business is the plan")
+check(PlanLogic.entitlement(for: entryPlan, in: [entryEntitlement, cloud])?.signedTransaction == "jws-entry", "the entitlement behind Entry is the one to register")
+check(PlanLogic.plan(from: [cloud], timeZone: utc).purchasedAt == nil, "an entitlement without a purchase date gives none")
+
+// The entry plan's numbers are one config, and its card
+check(PlanConfig.freeMeetings == 3 && PlanConfig.entryMeetingsPerMonth == 10 && PlanConfig.entryHours == 2, "ASSUMED terms: 3 free meetings, 10 a month, 2 h of Cloud")
+check(PlanConfig.hours(for: .entry) == 2 && PlanLogic.hoursLabel(.entry) == "2 H / MONTH", "the entry plan's Cloud hours come from the config")
+check(PlanLogic.allowanceLabel(.entry) == "10 MEETINGS / MONTH" && PlanLogic.allowanceLabel(.personal) == "10 H / MONTH", "Entry's card shows meetings, the others hours")
+check(PlanLogic.cardSpoken(.entry, price: "10,00 kr.") == "Entry, 10,00 kr., 10 meetings a month", "Entry's card read aloud")
+check(PlanLogic.cardSpoken(.entry, price: nil).contains("not for sale yet"), "no price says so")
+
+// Buying: Entry needs no account, the others do
+check(PlanLogic.purchaseRoute(for: .entry, signedIn: false, appAccountToken: nil) == .withoutAccount, "Entry can be bought with no account")
+check(PlanLogic.purchaseRoute(for: .entry, signedIn: true, appAccountToken: "abc") == .withAccount(token: "abc"), "signed in, Entry is tied to the account like the others")
+check(PlanLogic.purchaseRoute(for: .entry, signedIn: true, appAccountToken: nil) == .withoutAccount, "a beta key has no token: Entry still goes through")
+check(PlanLogic.purchaseRoute(for: .personal, signedIn: false, appAccountToken: nil) == .signInRequired, "Personal still needs a sign-in")
+check(PlanLogic.purchaseRoute(for: .business, signedIn: true, appAccountToken: nil) == .signInRequired, "Business still needs the account token")
+check(PlanLogic.purchaseRoute(for: .business, signedIn: true, appAccountToken: "abc") == .withAccount(token: "abc"), "signed in, Business is tied to the account")
+check(!PlanLogic.needsSignIn(.entry) && PlanLogic.needsSignIn(.personal) && PlanLogic.needsSignIn(.business), "only Entry skips the sign-in")
+check(PlanLogic.continueTitle(signedIn: false, failed: false, signInFirst: false) == "Subscribe", "Entry only subscribes, signed out too")
+check(PlanLogic.continueTitle(signedIn: false, failed: false) == "Continue with Apple", "the others still sign in first")
+check(PlanLogic.continueTitle(signedIn: false, failed: true, signInFirst: false) == "Try again", "a failed Entry purchase offers a retry")
+check(PlanLogic.continueLine(price: "10,00 kr.", signedIn: false, signInFirst: false).hasPrefix("Subscribes: "), "Entry makes no sign-in claim")
+check(PlanLogic.continueLine(price: "49,00 kr.", signedIn: false) == "Signs you in and subscribes: 49,00 kr. a month, cancel any time in the App Store.", "the others unchanged")
+
+// MARK: The meeting counter and the gate
+let noon = ISO8601DateFormatter().date(from: "2026-11-20T12:00:00Z")!
+func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+func entry(boughtOn iso: String) -> PlanState { PlanState(kind: .entry, renewsOn: nil, autoRenews: true, purchasedAt: iso) }
+func isOpen(_ gate: MeetingGate, left: Int?) -> Bool { if case .open(let l, _) = gate { return l == left } else { return false } }
+
+// Free: the first meetings are free, the next is blocked, in Device and Cloud mode alike (the gate does not look at the mode)
+var ledger = MeetingLedger()
+check(isOpen(MeetingRules.gate(plan: .free, ledger: ledger, now: noon), left: 3), "a new install has all 3 free meetings")
+for n in 1...3 {
+    ledger = MeetingRules.recordSaved(ledger, plan: .free, now: noon)
+    check(ledger.freeUsed == n, "meeting \(n) is counted when saved")
+}
+check(MeetingRules.gate(plan: .free, ledger: ledger, now: noon) == .blocked(.freeUsed, resets: nil), "the 4th meeting shows the paywall")
+check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 2), now: noon) == .open(left: 1, resets: nil), "2 used: 1 left, and the free meetings never reset")
+check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 9), now: noon) == .blocked(.freeUsed, resets: nil), "over the limit stays blocked (a Watch recording came in late)")
+check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 3), now: at("2030-01-01T00:00:00Z")) == .blocked(.freeUsed, resets: nil), "years later the free meetings are still used")
+
+// Entry: 10 meetings in each period, counted from the purchase day
+let bought = entry(boughtOn: "2026-09-15T10:00:00Z")
+var paid = MeetingLedger(freeUsed: 3)
+check(isOpen(MeetingRules.gate(plan: bought, ledger: paid, now: noon), left: 10), "buying unlocks the 10 meetings, the free ones stay used")
+for _ in 1...10 { paid = MeetingRules.recordSaved(paid, plan: bought, now: noon) }
+check(paid.paidUsed == 10 && paid.freeUsed == 3, "paid meetings do not touch the free count")
+check(MeetingRules.gate(plan: bought, ledger: paid, now: noon) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z")), "the 11th meeting in the period shows the paywall, and when the count resets")
+check(MeetingRules.gate(plan: bought, ledger: paid, now: at("2026-12-14T23:59:59Z")) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z")), "still blocked the last second of the period")
+check(isOpen(MeetingRules.gate(plan: bought, ledger: paid, now: at("2026-12-15T10:00:00Z")), left: 10), "the count resets on renewal")
+check(MeetingRules.gate(plan: bought, ledger: MeetingLedger(freeUsed: 3, periodStart: paid.periodStart, paidUsed: 4), now: noon) == .open(left: 6, resets: at("2026-12-15T10:00:00Z")), "left, and the day it resets")
+let renewed = MeetingRules.recordSaved(paid, plan: bought, now: at("2026-12-20T10:00:00Z"))
+check(renewed.paidUsed == 1 && renewed.periodStart == at("2026-12-15T10:00:00Z").timeIntervalSince1970, "the first meeting of a new period starts the count at 1")
+check(MeetingRules.gate(plan: bought, ledger: renewed, now: at("2026-12-20T10:00:00Z")) == .open(left: 9, resets: at("2027-01-15T10:00:00Z")), "and the next reset is a month on")
+
+// The period is the service's rule: from the original purchase date, in UTC, the day clamped in short months
+let jan31 = at("2026-01-31T08:00:00Z")
+check(MeetingRules.period(anchor: jan31, now: at("2026-02-10T00:00:00Z")).end == at("2026-02-28T08:00:00Z"), "31 Jan + 1 month is 28 Feb")
+check(MeetingRules.period(anchor: jan31, now: at("2026-03-01T00:00:00Z")).start == at("2026-02-28T08:00:00Z"), "1 Mar is inside the period that began 28 Feb")
+check(MeetingRules.period(anchor: jan31, now: at("2026-03-31T08:00:00Z")).start == at("2026-03-31T08:00:00Z"), "31 Mar starts the next one (counted from the anchor, not from 28 Feb)")
+check(MeetingRules.period(anchor: jan31, now: at("2026-01-31T08:00:00Z")).start == jan31, "the purchase instant is the start of the first period")
+check(MeetingRules.period(anchor: at("2026-11-20T12:00:00Z"), now: at("2026-11-01T00:00:00Z")).start == at("2026-11-20T12:00:00Z"), "a clock before the purchase does not go back in time")
+check(MeetingRules.period(anchor: at("2024-02-29T00:00:00Z"), now: at("2026-11-20T12:00:00Z")).start == at("2026-10-29T00:00:00Z"), "years on, a leap-day purchase still lands on a day")
+check(isOpen(MeetingRules.gate(plan: entry(boughtOn: "garbage"), ledger: paid, now: noon), left: 10), "no readable purchase date: never refuse for a date the app lacks")
+
+// Personal and Business have no meeting limit, and do not use the free meetings up
+let cloudPlan = PlanLogic.plan(from: [cloud], timeZone: utc)
+check(MeetingRules.gate(plan: cloudPlan, ledger: MeetingLedger(freeUsed: 3, periodStart: 1, paidUsed: 99), now: noon) == .open(left: nil, resets: nil), "Personal Cloud has no meeting limit")
+check(MeetingRules.gate(plan: PlanLogic.plan(from: [business], timeZone: utc), ledger: MeetingLedger(freeUsed: 3), now: noon) == .open(left: nil, resets: nil), "Business has no meeting limit")
+check(MeetingRules.recordSaved(MeetingLedger(), plan: cloudPlan, now: noon) == MeetingLedger(), "a Personal meeting is not counted")
+
+// A lapsed entry plan is Free again, with the free meetings as they were
+check(MeetingRules.gate(plan: .free, ledger: paid, now: noon) == .blocked(.freeUsed, resets: nil), "after the plan lapses the free meetings are still used up")
+check(isOpen(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 1, periodStart: 5, paidUsed: 7), now: noon), left: 2), "meetings paid for do not use up the free ones")
+
+// The Keychain's copy and the app's own backup of it: whichever has used the most wins, so neither hands meetings back
+let phone = MeetingLedger(freeUsed: 2, periodStart: 100, paidUsed: 3)
+let pad = MeetingLedger(freeUsed: 3, periodStart: 100, paidUsed: 1)
+check(phone.merged(with: pad) == MeetingLedger(freeUsed: 3, periodStart: 100, paidUsed: 3) && pad.merged(with: phone) == phone.merged(with: pad), "merging takes the most used, either way round")
+check(phone.merged(with: MeetingLedger(freeUsed: 0, periodStart: 200, paidUsed: 1)) == MeetingLedger(freeUsed: 2, periodStart: 200, paidUsed: 1), "a newer period replaces an older one")
+check(MeetingLedger().merged(with: phone) == phone && phone.merged(with: MeetingLedger()) == phone, "an empty ledger changes nothing")
+let stored = try! JSONEncoder().encode(phone)
+check(try! JSONDecoder().decode(MeetingLedger.self, from: stored) == phone, "the ledger survives being stored")
+
+// The words: Product Marketing's strings, exactly, in three languages, with the numbers from the config
+let dec14 = at("2026-12-14T12:00:00Z")
+func line(_ gate: MeetingGate, _ l: PlanCopy.Language) -> String? { PlanCopy.meetingsLeftLine(gate, language: l, timeZone: utc) }
+check(line(.open(left: 2, resets: nil), .en) == "2 free meetings left" && line(.open(left: 1, resets: nil), .en) == "1 free meeting left", "record_left_free en")
+check(line(.open(left: 2, resets: nil), .da) == "2 gratis m\u{F8}der tilbage" && line(.open(left: 1, resets: nil), .da) == "1 gratis m\u{F8}de tilbage", "record_left_free da")
+check(line(.open(left: 2, resets: nil), .sv) == "2 gratis m\u{F6}ten kvar" && line(.open(left: 1, resets: nil), .sv) == "1 gratis m\u{F6}te kvar", "record_left_free sv")
+check(line(.open(left: 0, resets: nil), .en) == "0 free meetings left" && line(.open(left: 0, resets: nil), .da) == "0 gratis m\u{F8}der tilbage", "zero uses the plural")
+check(line(.open(left: 7, resets: dec14), .en) == "7 meetings left \u{B7} resets 14 Dec" && line(.open(left: 1, resets: dec14), .en) == "1 meeting left \u{B7} resets 14 Dec", "record_left_paid en")
+check(line(.open(left: 7, resets: dec14), .da) == "7 m\u{F8}der tilbage \u{B7} nulstilles 14. dec." && line(.open(left: 1, resets: dec14), .da) == "1 m\u{F8}de tilbage \u{B7} nulstilles 14. dec.", "record_left_paid da")
+check(line(.open(left: 7, resets: dec14), .sv) == "7 m\u{F6}ten kvar \u{B7} \u{E5}terst\u{E4}lls 14 dec." && line(.open(left: 1, resets: dec14), .sv) == "1 m\u{F6}te kvar \u{B7} \u{E5}terst\u{E4}lls 14 dec.", "record_left_paid sv")
+check(line(.open(left: nil, resets: nil), .en) == nil && line(.blocked(.freeUsed, resets: nil), .en) == nil, "no line without a limit, or when blocked")
+check(MeetingGate.open(left: 3, resets: nil).afterThisMeeting == .open(left: 2, resets: nil) && MeetingGate.open(left: 1, resets: dec14).afterThisMeeting == .open(left: 0, resets: dec14) && MeetingGate.open(left: nil, resets: nil).afterThisMeeting == .open(left: nil, resets: nil), "the record screen counts the take that is starting as spoken for")
+check(PlanCopy.paywallTitle(.freeUsed, language: .en) == "You\u{2019}ve used your free meetings" && PlanCopy.paywallTitle(.freeUsed, language: .da) == "Du har brugt dine gratis m\u{F8}der" && PlanCopy.paywallTitle(.freeUsed, language: .sv) == "Du har anv\u{E4}nt dina gratis m\u{F6}ten", "paywall_free_over titles")
+check(PlanCopy.paywallBody(.freeUsed, resets: nil, language: .en) == "A plan is needed to record again. Earlier recordings and transcripts stay available to view and export.", "paywall_free_over body en")
+check(PlanCopy.paywallBody(.freeUsed, resets: nil, language: .da) == "Du skal have et abonnement for at optage igen. Tidligere optagelser og transskriptioner kan stadig ses og eksporteres.", "paywall_free_over body da")
+check(PlanCopy.paywallBody(.freeUsed, resets: nil, language: .sv) == "Du beh\u{F6}ver en prenumeration f\u{F6}r att spela in igen. Tidigare inspelningar och transkriptioner kan fortfarande visas och exporteras.", "paywall_free_over body sv")
+check(PlanCopy.paywallAction(.freeUsed, language: .en) == "View plans" && PlanCopy.paywallAction(.freeUsed, language: .da) == "Se abonnementer" && PlanCopy.paywallAction(.freeUsed, language: .sv) == "Visa prenumerationer", "paywall_free_over buttons")
+check(PlanCopy.notNow(language: .en) == "Not now" && PlanCopy.notNow(language: .da) == "Ikke nu" && PlanCopy.notNow(language: .sv) == "Inte nu", "the other button")
+check(PlanCopy.paywallTitle(.periodUsed, language: .en) == "You\u{2019}ve reached this month\u{2019}s limit" && PlanCopy.paywallTitle(.periodUsed, language: .da) == "Du har n\u{E5}et m\u{E5}nedens gr\u{E6}nse" && PlanCopy.paywallTitle(.periodUsed, language: .sv) == "Du har n\u{E5}tt m\u{E5}nadens gr\u{E4}ns", "paywall_month_over titles")
+check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .en, timeZone: utc) == "Your 10-meeting count resets 14 Dec. Personal has no meeting limit.", "paywall_month_over body en, the limit from the config")
+check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .da, timeZone: utc) == "Din gr\u{E6}nse p\u{E5} 10 m\u{F8}der nulstilles 14. dec. Personal har ingen m\u{F8}degr\u{E6}nse.", "paywall_month_over body da")
+check(PlanCopy.paywallBody(.periodUsed, resets: dec14, language: .sv, timeZone: utc) == "Din gr\u{E4}ns p\u{E5} 10 m\u{F6}ten \u{E5}terst\u{E4}lls 14 dec. Personal har ingen m\u{F6}tesgr\u{E4}ns.", "paywall_month_over body sv")
+check(PlanCopy.paywallAction(.periodUsed, language: .en) == "Upgrade to Personal" && PlanCopy.paywallAction(.periodUsed, language: .da) == "Opgrader til Personal" && PlanCopy.paywallAction(.periodUsed, language: .sv) == "Uppgradera till Personal", "paywall_month_over buttons")
+check(PlanCopy.cloudUsedUp(resets: dec14, language: .en, timeZone: utc) == "This meeting is processed on your device. Cloud is back 14 Dec." && PlanCopy.cloudUsedUp(resets: dec14, language: .da, timeZone: utc) == "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den 14. dec." && PlanCopy.cloudUsedUp(resets: dec14, language: .sv, timeZone: utc) == "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen 14 dec.", "cloud_used_up")
+check(PlanCopy.cardLine(language: .en) == "10 meetings a month, about 2 hours of Cloud a month" && PlanCopy.cardLine(language: .da) == "10 m\u{F8}der om m\u{E5}neden, ca. 2 timers Cloud om m\u{E5}neden" && PlanCopy.cardLine(language: .sv) == "10 m\u{F6}ten i m\u{E5}naden, cirka 2 timmars Cloud i m\u{E5}naden", "plan_card_entry line, numbers from the config")
+check(PlanCopy.cardPrice("10,00 kr.", language: .en) == "10,00 kr./month" && PlanCopy.cardPrice("10,00 kr.", language: .da) == "10,00 kr./m\u{E5}ned" && PlanCopy.cardPrice("10,00 kr.", language: .sv) == "10,00 kr./m\u{E5}nad", "plan_card_entry price, from the store")
+check(SkjaldTier.entry.name == "Entry" && SkjaldTier.entry.blurb == PlanCopy.cardLine(), "the plan is called Entry in every language")
+// Every string is filled in: no {placeholder} is left over, in any language, and no exclamation mark
+for l in PlanCopy.Language.allCases {
+    let all = [line(.open(left: 2, resets: nil), l), line(.open(left: 1, resets: dec14), l), PlanCopy.paywallTitle(.freeUsed, language: l), PlanCopy.paywallBody(.freeUsed, resets: nil, language: l),
+               PlanCopy.paywallTitle(.periodUsed, language: l), PlanCopy.paywallBody(.periodUsed, resets: dec14, language: l, timeZone: utc), PlanCopy.paywallAction(.freeUsed, language: l),
+               PlanCopy.paywallAction(.periodUsed, language: l), PlanCopy.notNow(language: l), PlanCopy.cloudUsedUp(resets: dec14, language: l, timeZone: utc), PlanCopy.cardLine(language: l),
+               PlanCopy.cardPrice("10 kr", language: l)].compactMap { $0 }.joined(separator: " ")
+    check(!all.contains("{") && !all.contains("}") && !all.contains("!") && !all.contains(".."), "\(l): every placeholder is filled, no exclamation marks")
+    check(!all.lowercased().contains("trial") && !all.lowercased().contains("free on device"), "\(l): no trial and no 'free on device'")
+}
+// The language follows the phone
+check(PlanCopy.language(preferred: ["da-DK", "en-GB"]) == .da && PlanCopy.language(preferred: ["sv_SE"]) == .sv && PlanCopy.language(preferred: ["en-US"]) == .en, "Danish, Swedish and English")
+check(PlanCopy.language(preferred: ["de-DE", "da-DK"]) == .da && PlanCopy.language(preferred: ["de-DE"]) == .en && PlanCopy.language(preferred: []) == .en, "the first known language wins, English otherwise")
+// {date} is the person's own day, in the form the Danish "igen den {date}" assumes: day and month
+check(PlanCopy.dateLabel(at("2026-12-14T23:30:00Z"), language: .da, timeZone: utc) == "14. dec." && PlanCopy.dateLabel(at("2026-12-14T23:30:00Z"), language: .da, timeZone: copenhagen) == "15. dec.", "the local day, not the UTC day")
+check(PlanCopy.dateLabel(at("2026-03-01T12:00:00Z"), language: .sv, timeZone: utc) == "1 mars" && PlanCopy.dateLabel(at("2026-05-09T12:00:00Z"), language: .da, timeZone: utc) == "9. maj", "month names per language")
+// Only the config holds the numbers: no other source file spells them out.
+if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
+    let plansDir = dir + "/Sources/Features/Plans"
+    for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") && file != "PlanConfig.swift" {
+        let code = try! String(contentsOfFile: plansDir + "/" + file)
+        let live = code.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+        for needle in ["freeMeetings = ", "entryMeetingsPerMonth = ", "entryHours = "] {
+            check(!live.contains(needle), "\(file) must not define \(needle): the numbers live in PlanConfig")
         }
     }
 }

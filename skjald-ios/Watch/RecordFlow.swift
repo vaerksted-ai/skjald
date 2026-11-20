@@ -9,6 +9,9 @@ final class RecordFlow: ObservableObject {
   @Published private(set) var active = false
   @Published var failure: String?
 
+  /// TODO(copy): the watch's refusal while the phone's meeting gate is closed.
+  private static let blockedText = "Open Skjald on your iPhone to continue."
+
   private var requestId: String?
   private var announcedAtMs: Double?
 
@@ -16,6 +19,11 @@ final class RecordFlow: ObservableObject {
   func begin(recorder: Recorder, transfer: Transfer) {
     guard !recorder.isRecording, !active else { return }
     failure = nil
+    // The meeting gate is the phone's (free meetings, the entry plan's month): it says when the next meeting needs a plan.
+    guard transfer.context.meetingsOpen else {
+      failure = Self.blockedText
+      return
+    }
     let rules = transfer.context.rules
     guard rules.gated else {
       Task { await start(recorder: recorder, transfer: transfer) }

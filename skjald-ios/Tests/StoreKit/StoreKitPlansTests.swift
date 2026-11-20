@@ -4,7 +4,7 @@ import XCTest
 @testable import Skjald_Native
 
 /// The Skjald Cloud plans against StoreKit's local test session and `Skjald.storekit` (the same products as App Store
-/// Connect: Personal Cloud 3002 and Business 3003). These run the real `StoreKitService` and `PlanLogic`; what is not
+/// Connect: Entry 3004, Personal Cloud 3002 and Business 3003). These run the real `StoreKitService` and `PlanLogic`; what is not
 /// covered is the part that needs the network: registering the signed transaction with the Skjald Cloud account.
 ///
 /// **Status: typechecks against the iOS Simulator SDK (swiftc -typecheck with StoreKitService + PlanLogic, 26 tests; an earlier version did not: it called a
@@ -31,9 +31,10 @@ final class StoreKitPlansTests: XCTestCase {
 
     // MARK: Products
 
-    func testBothTiersAreOnSaleWithAPrice() async {
+    func testEveryTierIsOnSaleWithAPrice() async {
         let offers = await StoreKitService.offers()
-        XCTAssertEqual(Set(offers.keys), [.personal, .business])
+        XCTAssertEqual(Set(offers.keys), [.entry, .personal, .business])
+        XCTAssertTrue(offers[.entry]?.displayPrice.contains("10") == true, "Entry: \(String(describing: offers[.entry]))")
         XCTAssertTrue(offers[.personal]?.displayPrice.contains("49") == true, "Personal: \(String(describing: offers[.personal]))")
         XCTAssertTrue(offers[.business]?.displayPrice.contains("119") == true, "Business: \(String(describing: offers[.business]))")
     }
@@ -136,15 +137,39 @@ final class StoreKitPlansTests: XCTestCase {
         XCTAssertEqual(after, .free, "nothing is entitled until it is approved")
     }
 
+    /// The entry plan needs no Skjald account: with no `appAccountToken` it still buys, gives the Entry plan, and carries
+    /// the purchase date its monthly meetings are counted from.
+    func testBuyingEntryWithNoAccountGivesTheEntryPlan() async throws {
+        let purchase = try await StoreKitService.purchase(.entry, accountToken: nil)
+        XCTAssertEqual(purchase.state, .success)
+        let entitlements = await StoreKitService.entitlements()
+        let plan = PlanLogic.plan(from: entitlements)
+        XCTAssertEqual(plan.kind, .entry)
+        XCTAssertTrue(plan.isPaid)
+        XCTAssertNotNil(plan.renewsOn, "the paid period has an end")
+        XCTAssertNotNil(PlanLogic.instant(plan.purchasedAt), "and a purchase date to count the month from")
+        XCTAssertEqual(MeetingRules.gate(plan: plan, ledger: MeetingLedger(freeUsed: 3), now: Date()), .open(left: PlanConfig.entryMeetingsPerMonth, resets: MeetingRules.period(of: plan, now: Date()).end))
+    }
+
+    /// Entry sits below Personal in the one subscription group: buying Personal replaces it.
+    func testPersonalOutranksEntryWhenBothAreHeld() async throws {
+        _ = try await StoreKitService.purchase(.entry, accountToken: nil)
+        _ = try await StoreKitService.purchase(.personal, accountToken: UUID())
+        let plan = PlanLogic.plan(from: await StoreKitService.entitlements())
+        XCTAssertEqual(plan.tier, .personal)
+        XCTAssertGreaterThan(SkjaldTier.personal.rank, SkjaldTier.entry.rank)
+    }
+
     // MARK: The store's catalogue: ids, groups, no trial
 
     /// The ids that App Store Connect, `Skjald.storekit`, `SkjaldTier` and the service's `APPLE_PRODUCT_TIERS` share.
     func testTheProductIdsAreThoseOfAppStoreConnect() async throws {
         XCTAssertEqual(SkjaldTier.personal.productID, "3002")
         XCTAssertEqual(SkjaldTier.business.productID, "3003")
-        let products = try await Product.products(for: ["3002", "3003"])
-        XCTAssertEqual(Set(products.map(\.id)), ["3002", "3003"])
-        XCTAssertEqual(Set(products.compactMap { $0.subscription?.subscriptionGroupID }).count, 1, "both tiers are in one group, so one can replace the other")
+        XCTAssertEqual(SkjaldTier.entry.productID, "3004")
+        let products = try await Product.products(for: ["3002", "3003", "3004"])
+        XCTAssertEqual(Set(products.map(\.id)), ["3002", "3003", "3004"])
+        XCTAssertEqual(Set(products.compactMap { $0.subscription?.subscriptionGroupID }).count, 1, "all tiers are in one group, so one can replace the other")
         for product in products {
             XCTAssertEqual(product.type, .autoRenewable)
             XCTAssertEqual(product.subscription?.subscriptionPeriod.unit, .month)
@@ -154,14 +179,14 @@ final class StoreKitPlansTests: XCTestCase {
 
     /// The owner's rule: no trial and no introductory offer, in the store or the app.
     func testThereIsNoTrialAndNoIntroductoryOffer() async throws {
-        for product in try await Product.products(for: ["3002", "3003"]) {
+        for product in try await Product.products(for: ["3002", "3003", "3004"]) {
             XCTAssertNil(product.subscription?.introductoryOffer, "\(product.id) has an introductory offer")
             XCTAssertTrue(product.subscription?.promotionalOffers.isEmpty ?? true, "\(product.id) has a promotional offer")
         }
     }
 
     func testFamilySharingIsOff() async throws {
-        for product in try await Product.products(for: ["3002", "3003"]) {
+        for product in try await Product.products(for: ["3002", "3003", "3004"]) {
             XCTAssertFalse(product.isFamilyShareable, "\(product.id): a subscription is for one person, and one Skjald account")
         }
     }

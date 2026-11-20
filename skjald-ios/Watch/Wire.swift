@@ -37,6 +37,8 @@ enum Wire {
   static let ctxNextTitle = "nextTitle"
   static let ctxNextStartMs = "nextStartMs"
   static let ctxNextPlace = "nextPlace"
+  /// Bool: the phone's meeting gate is open. False means the next meeting needs a plan: the watch does not start a take.
+  static let ctxMeetingsOpen = "meetingsOpen"
   /// Latest consent card progress: `{requestId, agreed, total}`.
   static let ctxConsent = "consent"
 

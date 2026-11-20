@@ -27,6 +27,8 @@ struct ImportScreen: View {
     @State private var showPicker = false
     @State private var autoPick = false
     @State private var started = false
+    /// The meeting gate refused the import: its dialog is showing.
+    @State private var blockedGate: MeetingGate?
     @State private var appeared = false
 
     /// A system sheet dismisses itself; on iPad the dialog is an overlay (`deskDialog`) and only the router closes it.
@@ -80,6 +82,10 @@ struct ImportScreen: View {
                 autoPick = false
             }
         }
+        .meetingGateDialog(gate: blockedGate, onViewPlans: { reason in
+            MeetingAllowance.shared.openPlans(for: reason)
+            router.presentedSheet = .paywall
+        }, onDismiss: { blockedGate = nil })
         .task { await onOpen() }
         .onDisappear {
             // Closed without importing: the inbox copy is not needed any more.
@@ -395,20 +401,29 @@ struct ImportScreen: View {
         let name = title.trimmingCharacters(in: .whitespaces).isEmpty
             ? ImportCopy.stripExtension(info.filename)
             : title.trimmingCharacters(in: .whitespaces)
-        started = true
-        // A model is only sent when one was picked from the list; nil is the engine's default.
-        let choice = ImportModelChoice.request(model: model, parakeet: parakeet, language: language)
-        let request = ImportStart(
-            sourcePath: info.path,
-            title: name,
-            language: choice.language,
-            model: choice.model,
-            provider: choice.provider,
-            tag: tag,
-            date: ImportCopy.dateForCore(date)
-        )
-        store.begin(request, name: name)
-        dismiss()
+        Task {
+            // The meeting gate: an import is a meeting, or it would go round the free meetings. Refused, the dialog says
+            // so and the picked file stays here; "View plans" takes the sheet's place with the plans.
+            let gate = await MeetingAllowance.shared.check()
+            guard gate.isOpen else {
+                blockedGate = gate
+                return
+            }
+            started = true
+            // A model is only sent when one was picked from the list; nil is the engine's default.
+            let choice = ImportModelChoice.request(model: model, parakeet: parakeet, language: language)
+            let request = ImportStart(
+                sourcePath: info.path,
+                title: name,
+                language: choice.language,
+                model: choice.model,
+                provider: choice.provider,
+                tag: tag,
+                date: ImportCopy.dateForCore(date)
+            )
+            store.begin(request, name: name)
+            dismiss()
+        }
     }
 
     private static func message(_ error: Error) -> String {

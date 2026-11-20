@@ -10,14 +10,17 @@ import SwiftUI
 /// leaves everything as it was; a failed purchase leaves the person signed in with the reason inline and a retry;
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
-/// Both plans are sold (DECISIONS.md, settled 11 Oct). They differ only in the hours a month: nothing that is
-/// not built is listed on either card, so there is no caveat line. Do not add a feature to Business here until
-/// it exists.
+/// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Personal and Business differ only in the
+/// hours a month; Entry is counted in meetings and needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
+/// not built is listed on a card, so there is no caveat line. Do not add a feature to Business here until it exists.
+/// When the meeting gate sent the person here (`MeetingAllowance.blockedReason`, after its dialog) the sheet opens on the
+/// plan that answers it: Entry after the free meetings, Personal after the entry plan's month.
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @EnvironmentObject private var store: TimelineStore
     @ObservedObject private var plans = PlanModel.shared
+    @ObservedObject private var allowance = MeetingAllowance.shared
 
     @State private var picked: SkjaldTier = .personal
     @State private var signedIn = false
@@ -45,6 +48,7 @@ struct PlanSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     points.padding(.top, 18)
                     cards.padding(.top, 18)
+                    if picked == .entry { entryLine.padding(.top, 12) }
                     disclosure.padding(.top, 18)
                 }
                 .padding(.horizontal, 28)
@@ -64,10 +68,13 @@ struct PlanSheet: View {
         }
         .task {
             plans.clearNotice()
+            // Sent here by the meeting gate: the plan that answers it is picked.
+            if let reason = allowance.blockedReason { picked = reason == .freeUsed ? .entry : .personal }
             await plans.refresh()
             if let core = try? await store.coreHandle() { signedIn = await core.cloudStatus().signedIn }
         }
         .onChange(of: plans.plan) { plan in if plan.isPaid && plans.notice == nil { dismiss() } }
+        .onDisappear { allowance.clearBlockedReason() }
     }
 
     // MARK: Pieces
@@ -96,6 +103,13 @@ struct PlanSheet: View {
         }
     }
 
+    /// What the entry plan includes, in Product Marketing's card line, with the store's own price ("10,00 kr./month").
+    private var entryLine: some View {
+        Text([plans.prices[.entry].map { PlanCopy.cardPrice($0) }, PlanCopy.cardLine()].compactMap { $0 }.joined(separator: " \u{B7} "))
+            .font(Theme.body(14)).lineSpacing(3).foregroundStyle(Theme.lede)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func card(_ tier: SkjaldTier) -> some View {
         let on = tier == picked
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -106,7 +120,7 @@ struct PlanSheet: View {
                 Text(plans.prices[tier] ?? "\u{2014}")
                     .font(Theme.body(22, weight: .bold)).tracking(-0.6).foregroundStyle(Theme.foreground)
                     .lineLimit(1).minimumScaleFactor(0.7)
-                Text(PlanLogic.hoursLabel(tier))
+                Text(PlanLogic.allowanceLabel(tier))
                     .font(Theme.mono(12)).foregroundStyle(Theme.muted)
             }
             .padding(14)
@@ -146,7 +160,7 @@ struct PlanSheet: View {
                 .clipShape(Capsule())
                 .opacity(canContinue ? 1 : 0.5)
                 .disabled(!canContinue)
-            Text(PlanLogic.continueLine(price: price, signedIn: signedIn))
+            Text(PlanLogic.continueLine(price: price, signedIn: signedIn, signInFirst: PlanLogic.needsSignIn(picked)))
                 .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -165,9 +179,10 @@ struct PlanSheet: View {
         .padding(.bottom, 8)
     }
 
-    /// Apple's own button while signed out (it keeps Apple's mark and label), a plain white one once signed in.
+    /// Apple's own button while signed out (it keeps Apple's mark and label), a plain white one once signed in, and for the
+    /// entry plan, which needs no account, always.
     @ViewBuilder private var continueButton: some View {
-        if signedIn || failedAfterSignIn {
+        if signedIn || failedAfterSignIn || !PlanLogic.needsSignIn(picked) {
             Button { Task { await buy(credential: nil) } } label: {
                 Text(PlanLogic.continueTitle(signedIn: true, failed: failedAfterSignIn))
                     .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.black)
@@ -223,6 +238,7 @@ struct PlanSheet: View {
         working = true; note = nil
         defer { working = false }
         await plans.restore(core: core)
+        if plans.plan.isPaid { await WatchConnection.shared.pushContext() }
         if plans.plan.isPaid && plans.notice == nil { dismiss() }
     }
 }

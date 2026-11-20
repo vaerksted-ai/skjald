@@ -93,6 +93,10 @@ final class RecordingModel: ObservableObject {
     @Published var errorMessage: String?
     /// Set when Done finished: a saved session (go to Processing) or a discarded take (go Home).
     @Published private(set) var finished: StopResult?
+    /// The meeting gate refused the take (free meetings or the month's meetings used up): the screen says so, in a dialog.
+    @Published private(set) var blockedGate: MeetingGate?
+    /// "2 free meetings left" or "7 meetings left, resets on renewal"; nil when the plan has no meeting limit.
+    @Published private(set) var meetingsLeftLine: String?
 
     // What the screen collects beside the audio.
     @Published private(set) var markers: [Double] = []
@@ -210,6 +214,15 @@ final class RecordingModel: ObservableObject {
         guard phase == .idle else { return }
         phase = .starting
         reset()
+        // The meeting gate: one check before a take starts, in Device and Cloud mode alike. It only stops the next take;
+        // a recording that already exists is never touched.
+        let gate = await MeetingAllowance.shared.check()
+        guard gate.isOpen else {
+            phase = .idle
+            blockedGate = gate
+            return
+        }
+        meetingsLeftLine = PlanCopy.meetingsLeftLine(gate.afterThisMeeting)
         let target = RecordingStartTarget.take()
         let title = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? Self.defaultTitle()
         attendees = target?.attendees ?? []
@@ -297,6 +310,8 @@ final class RecordingModel: ObservableObject {
     }
 
     private func reset() {
+        blockedGate = nil
+        meetingsLeftLine = nil
         state = nil
         previousLine = ""
         shownLine = ""
@@ -479,6 +494,8 @@ final class RecordingModel: ObservableObject {
             // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).
             if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }
             if result.meetingId != nil { RecordingHaptics.success() }
+            // A meeting counts when it is saved: a discarded take (no meeting id) never uses one up.
+            if result.meetingId != nil { Task { await MeetingAllowance.shared.countSaved() } }
         } catch {
             teardown()
             errorMessage = error.skjaldText
@@ -495,6 +512,9 @@ final class RecordingModel: ObservableObject {
 
     /// The screen has acted on `finished`.
     func acknowledgeFinished() { finished = nil }
+
+    /// The screen has shown the gate's dialog and the person has answered it.
+    func acknowledgeBlocked() { blockedGate = nil }
 
     // MARK: Marks, notes, language
 

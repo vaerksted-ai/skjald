@@ -2,7 +2,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-/// StoreKit 2 for the Skjald Cloud subscriptions (Personal Cloud and Business) (the Tauri app's `tauri-plugin-storekit`, without the
+/// StoreKit 2 for the Skjald subscriptions (Entry, Personal Cloud and Business) (the Tauri app's `tauri-plugin-storekit`, without the
 /// IPC). Only `.verified` results are ever treated as entitled, and only verified transactions are
 /// finished. Verification is StoreKit's on-device JWS check; the signed transaction is also handed to
 /// Skjald Cloud, which verifies it against Apple's roots.
@@ -33,15 +33,18 @@ enum StoreKitService {
 
     // MARK: Purchase
 
-    /// Buys `tier`, tied to the account by `appAccountToken`. Only a thrown StoreKit failure throws;
-    /// `.success` means a verified transaction, already finished.
-    static func purchase(_ tier: SkjaldTier, accountToken: UUID) async throws -> Purchase {
+    /// Buys `tier`, tied to the account by `appAccountToken` when there is one (the entry plan can be bought with
+    /// no account: `PlanLogic.purchaseRoute`). Only a thrown StoreKit failure throws; `.success` means a verified
+    /// transaction, already finished.
+    static func purchase(_ tier: SkjaldTier, accountToken: UUID?) async throws -> Purchase {
         guard let product = try await Product.products(for: [tier.productID]).first else {
             throw StoreError("The store has no product \(tier.productID).")
         }
         let result: Product.PurchaseResult
         do {
-            result = try await product.purchase(options: [.appAccountToken(accountToken)])
+            var options: Set<Product.PurchaseOption> = []
+            if let accountToken { options.insert(.appAccountToken(accountToken)) }
+            result = try await product.purchase(options: options)
         } catch StoreKitError.userCancelled {
             return Purchase(state: .cancelled, signedTransaction: nil)
         }
@@ -98,7 +101,8 @@ enum StoreKitService {
                 productId: transaction.productID,
                 expiresAt: transaction.expirationDate.map(format.string(from:)),
                 willRenew: await willRenew(transaction.productID),
-                signedTransaction: signed[transaction.productID]))
+                signedTransaction: signed[transaction.productID],
+                originalPurchaseAt: format.string(from: transaction.originalPurchaseDate)))
         }
         return active.sorted { $0.productId < $1.productId }
     }

@@ -10,6 +10,9 @@ struct PhoneContext: Equatable {
   var uploadFromWatch = false
   /// Where the phone writes meetings up; `.device` until the phone says otherwise.
   var processOn: ProcessOn = .device
+  /// The phone's meeting gate (free meetings, the entry plan's month). Open until the phone says otherwise, so a
+  /// watch that has never heard from the phone, or an older phone app, records as before.
+  var meetingsOpen = true
 
   var processOnCloud: Bool { processOn == .cloud }
 
@@ -28,10 +31,11 @@ struct PhoneContext: Equatable {
     if let v = raw[Wire.ctxShowReminders] as? Bool { showReminders = v }
     if let v = raw[Wire.ctxUploadFromWatch] as? Bool { uploadFromWatch = v }
     if let v = raw[Wire.ctxProcessOn] as? String { processOn = ProcessOn(context: v) }
+    if let v = raw[Wire.ctxMeetingsOpen] as? Bool { meetingsOpen = v }
   }
 
   func save(_ raw: [String: Any]) {
-    let keep = [Wire.ctxAnnounce, Wire.ctxStrict, Wire.ctxAnnounceLine, Wire.ctxShowReminders, Wire.ctxUploadFromWatch, Wire.ctxProcessOn]
+    let keep = [Wire.ctxAnnounce, Wire.ctxStrict, Wire.ctxAnnounceLine, Wire.ctxShowReminders, Wire.ctxUploadFromWatch, Wire.ctxProcessOn, Wire.ctxMeetingsOpen]
     UserDefaults.standard.set(raw.filter { keep.contains($0.key) }, forKey: Self.key)
   }
 }

@@ -56,6 +56,28 @@
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "10",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6820000004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "A few meetings a month, on the phone or in Skjald Cloud",
+              "displayName": "Entry",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "3004",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Entry",
+          "subscriptionGroupID": "22428239",
+          "type": "RecurringSubscription",
+          "winbackOffers": []
         }
       ]
     }

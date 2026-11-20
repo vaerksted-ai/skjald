@@ -36,6 +36,8 @@ enum WatchPhoneWire {
     static let ctxNextTitle = "nextTitle"
     static let ctxNextStartMs = "nextStartMs"
     static let ctxNextPlace = "nextPlace"
+    /// Bool: the phone's meeting gate is open (`MeetingAllowance`). The watch does not start a take while it is false.
+    static let ctxMeetingsOpen = "meetingsOpen"
     static let ctxConsent = "consent"
 
     // Messages, watch -> phone (`kind`), and the progress message back.
