@@ -199,8 +199,8 @@ describe("migrations", () => {
     expect(rows).toEqual([
       { id: "trial", words_per_period: 10000, rank: 0 },
       { id: "entry", words_per_period: 18000, rank: 1 },
-      { id: "personal", words_per_period: 100000, rank: 2 },
-      { id: "business", words_per_period: 300000, rank: 3 },
+      { id: "personal", words_per_period: 70000, rank: 2 },
+      { id: "business", words_per_period: 170000, rank: 3 },
       { id: "pro", words_per_period: 1000000, rank: 4 },
       { id: "enterprise", words_per_period: 5000000, rank: 5 },
     ]);
@@ -307,7 +307,7 @@ describe("a tier's limit", () => {
         expect((await upload(a.h)).status).toBe(402);
       });
     } finally {
-      await setTier("personal", 100000);
+      await setTier("personal", 70000);
     }
   });
   it("resets at the subscription's own period, not the calendar's", async () => {
@@ -350,7 +350,7 @@ describe("a tier's limit", () => {
         expect((await me(a)).usage.words).toBe(0);
       });
     } finally {
-      await setTier("personal", 100000);
+      await setTier("personal", 70000);
     }
   });
   it("a failed job costs nothing and releases its reservation", async () => {
@@ -401,13 +401,38 @@ describe("the entry tier", () => {
     await subscribe(b, "p.entry");
     expect((await me(b)).tier?.id).toBe("business");
   });
-  it("leaves Personal Cloud and Business with their own limits", async () => {
+  it("gives Personal Cloud 70,000 words and Business 170,000", async () => {
     const a = await newAccount();
     await subscribe(a, "p.personal");
-    expect((await me(a)).tier).toEqual({ id: "personal", name: "Personal Cloud", wordsPerPeriod: 100000 });
+    expect((await me(a)).tier).toEqual({ id: "personal", name: "Personal Cloud", wordsPerPeriod: 70000 });
     const b = await newAccount();
     await subscribe(b, "p.business");
-    expect((await me(b)).tier).toEqual({ id: "business", name: "Business", wordsPerPeriod: 300000 });
+    expect((await me(b)).tier).toEqual({ id: "business", name: "Business", wordsPerPeriod: 170000 });
+  });
+});
+
+describe("the paid tiers' ceilings", () => {
+  it("meters Personal Cloud at 70,000 words and Business at 170,000, and leaves the entry tier and the trial alone", async () => {
+    const a = await newAccount();
+    await subscribe(a, "p.personal");
+    expect((await me(a)).usage.limitWords).toBe(70000);
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial) VALUES (gen_random_uuid(), $1, 69950, false)", [a.id]); // 50 left, the recording estimates 70
+    const refusedA = await upload(a.h);
+    expect(refusedA.status).toBe(402);
+    expect(await refusedA.json()).toMatchObject({ code: "quota_exceeded", tier: "personal" });
+
+    const b = await newAccount();
+    await subscribe(b, "p.business");
+    expect((await me(b)).usage.limitWords).toBe(170000);
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial) VALUES (gen_random_uuid(), $1, 69950, false)", [b.id]); // over Personal Cloud's ceiling, far under Business's
+    expect((await me(b)).usage.words).toBe(69950);
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial) VALUES (gen_random_uuid(), $1, 100000, false)", [b.id]); // 169,950 used: 50 left
+    const refusedB = await upload(b.h);
+    expect(refusedB.status).toBe(402);
+    expect(await refusedB.json()).toMatchObject({ code: "quota_exceeded", tier: "business" });
+
+    const { rows } = await pool.query("SELECT id, words_per_period FROM tiers WHERE id IN ('trial', 'entry') ORDER BY rank");
+    expect(rows).toEqual([{ id: "trial", words_per_period: 10000 }, { id: "entry", words_per_period: 18000 }]);
   });
 });
 
@@ -429,7 +454,7 @@ describe("PUT /v1/entitlements/apple", () => {
     const a = await newAccount();
     const r = await put(a, txStr({ orig: "o-env-1", product: "p.business", env: "Production", token: a.appAccountToken }));
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ tier: { id: "business", wordsPerPeriod: 300000 }, status: "active" });
+    expect(await r.json()).toMatchObject({ tier: { id: "business", wordsPerPeriod: 170000 }, status: "active" });
     const s = (await pool.query("SELECT environment, account_id FROM subscriptions WHERE original_transaction_id = 'o-env-1'")).rows[0];
     expect(s).toEqual({ environment: "production", account_id: a.id });
     expect((await me(a)).tier?.id).toBe("business");
