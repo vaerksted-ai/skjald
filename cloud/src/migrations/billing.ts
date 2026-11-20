@@ -149,4 +149,13 @@ UPDATE tiers SET rank = rank + 100 WHERE rank >= 1;
 UPDATE tiers SET rank = rank - 99 WHERE rank >= 101;
 INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('entry', 'Skjald Entry', 18000, 1);`,
   },
+  {
+    version: 206,
+    name: "lower_paid_word_limits",
+    // Personal Cloud goes from 100,000 to 70,000 words a period and Business from 300,000 to 170,000, so the service grants what the
+    // iPhone app shows. The entry tier (18,000) and the trial are untouched. By id: 201 has renamed the paid tiers by now.
+    sql: `
+UPDATE tiers SET words_per_period = 70000 WHERE id = 'personal';
+UPDATE tiers SET words_per_period = 170000 WHERE id = 'business';`,
+  },
 ];
