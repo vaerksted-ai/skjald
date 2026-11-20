@@ -4,7 +4,7 @@ import Foundation
 /// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
 /// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, for
-/// the first `PlanConfig.freeMeetings` meetings (see `MeetingRules`). **Entry**, **Personal Cloud** and **Business**
+/// the first `PlanConfig.freeMeetings` meetings (see `MeetingRules`). **Minimum**, **Personal Cloud** and **Business**
 /// are auto-renewing monthly subscriptions in one App Store Connect group ("Skjald Cloud Subscriptions"). The plan
 /// is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is checked on the device (StoreKit 2's JWS verification); the service
 /// learns of it from the signed transaction.
@@ -39,7 +39,7 @@ enum SkjaldTier: String, CaseIterable, Equatable {
         }
     }
 
-    /// Higher is more: Business includes what Personal does, and Personal what Entry does.
+    /// Higher is more: Business includes what Personal does, and Personal what Minimum does.
     var rank: Int {
         switch self {
         case .entry: return 1
@@ -90,7 +90,7 @@ struct PlanState: Equatable {
 
     var isPaid: Bool { kind != .free }
 
-    /// "Free", "Entry", "Personal Cloud" or "Business".
+    /// "Free", "Minimum", "Personal Cloud" or "Business".
     var name: String {
         switch kind {
         case .free: return "Free"
@@ -202,7 +202,7 @@ enum PlanLogic {
     /// "10 H / MONTH": the card's allowance, in hours (the service counts words; see `PlanConfig`).
     static func hoursLabel(_ tier: SkjaldTier) -> String { "\(PlanConfig.hours(for: tier)) H / MONTH" }
 
-    /// What a card promises each month: hours of Cloud for Personal and Business, meetings for Entry.
+    /// What a card promises each month: hours of Cloud for Personal and Business, meetings for Minimum.
     static func allowanceLabel(_ tier: SkjaldTier) -> String {
         tier == .entry ? PlanCopy.meetingsLabel(PlanConfig.entryMeetingsPerMonth) : hoursLabel(tier)
     }

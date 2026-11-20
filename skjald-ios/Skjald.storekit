@@ -60,7 +60,7 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "10",
+          "displayPrice": "19",
           "familyShareable": false,
           "groupNumber": 3,
           "internalID": "6820000004",
@@ -68,13 +68,13 @@
           "localizations": [
             {
               "description": "A few meetings a month, on the phone or in Skjald Cloud",
-              "displayName": "Entry",
+              "displayName": "Minimum",
               "locale": "en_US"
             }
           ],
           "productID": "3004",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Entry",
+          "referenceName": "Minimum",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []

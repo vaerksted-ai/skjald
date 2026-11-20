@@ -1,9 +1,9 @@
 import Foundation
 import Security
 
-/// Where the meeting ledger is kept: the Keychain with iCloud sync on, so it survives a reinstall and follows the Apple
-/// Account to another iPhone or iPad with no Skjald sign-in. The rules are `MeetingRules` (pure, tested by
-/// `scripts/test-plans.sh`); this file is only the storage and the one object the gate asks.
+/// Where the meeting ledger is kept: this phone's own Keychain with iCloud sync off, so it survives a reinstall on the same
+/// phone and needs no Skjald sign-in. It does not follow the Apple Account to another device. The rules are `MeetingRules`
+/// (pure, tested by `scripts/test-plans.sh`); this file is only the storage and the one object the gate asks.
 protocol MeetingLedgerStoring {
     func load() -> MeetingLedger
     func save(_ ledger: MeetingLedger)
@@ -13,7 +13,7 @@ protocol MeetingLedgerStoring {
 /// so a recording the Watch sends in while the phone is locked is still counted, and `ThisDeviceOnly` so it never leaves the
 /// phone or enters a backup. It holds counts and dates only: no title, no audio, no text, and no Skjald account is needed.
 /// The Keychain outlives a reinstall, so the free meetings are once per device, not once per Apple account (a second phone
-/// has its own; the CTO accepted that at 10 kr). A copy in the app's defaults stands in for a build with no usable Keychain
+/// has its own; the CTO accepted that at this price). A copy in the app's defaults stands in for a build with no usable Keychain
 /// (an unsigned Simulator build); both are read and merged, taking whichever has used the most, so neither can hand
 /// meetings back. Turning iCloud sync on later needs the CPO's yes and a privacy policy line first.
 final class KeychainMeetingLedger: MeetingLedgerStoring {
@@ -78,7 +78,7 @@ final class MeetingAllowance: ObservableObject {
 
     /// What the last check found: shown as "meetings left" on the record screen.
     @Published private(set) var gate: MeetingGate = .open(left: nil, resets: nil)
-    /// Why the paywall was opened by the gate (it preselects Entry or Personal); nil when it was opened by choice
+    /// Why the paywall was opened by the gate (it preselects Minimum or Personal); nil when it was opened by choice
     /// (Settings, "See plans").
     @Published private(set) var blockedReason: MeetingGate.Reason?
 

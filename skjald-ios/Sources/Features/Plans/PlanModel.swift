@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// The plan (Free, Entry, Personal Cloud or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
+/// The plan (Free, Minimum, Personal Cloud or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
 /// purchase that finishes outside it is seen wherever the plan is shown.
 ///
 /// This is purchase plumbing: the service decides what Cloud includes. A Personal Cloud or Business purchase

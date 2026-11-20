@@ -23,16 +23,15 @@ enum PlanCopy {
 
     // MARK: The plan
 
-    /// The plan's name, the same in all three languages like Personal and Business. "Entry" is a working name until the CCO
-    /// confirms it.
-    static let entryName = "Entry"
+    /// The plan's name, the same in all three languages like Personal and Business. Sebastian named it Minimum on 20 Nov 2026.
+    static let entryName = "Minimum"
 
     // TODO(copy): the card's short allowance line (under the price) is not in Product Marketing's copy; the full card line is
     // `cardLine`. Kept short and English like the other cards' "10 H / MONTH" until they say otherwise.
     static func meetingsLabel(_ count: Int) -> String { "\(count) MEETINGS / MONTH" }
     static func meetingsSpoken(_ count: Int) -> String { "\(count) meetings a month" }
 
-    /// plan_card_entry: "10 meetings a month, about 2 hours of Cloud a month".
+    /// plan_card_entry: "7 meetings a month, about 2 hours of Cloud a month".
     static func cardLine(language: Language = current) -> String {
         fill(table[language]!.cardLine, ["limit": "\(PlanConfig.entryMeetingsPerMonth)", "cloud_hours": "\(PlanConfig.entryHours)"])
     }

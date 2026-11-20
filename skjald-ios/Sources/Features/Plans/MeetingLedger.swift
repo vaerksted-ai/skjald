@@ -4,7 +4,7 @@ import Foundation
 /// so `scripts/test-plans.sh` runs them on the Mac. `MeetingAllowance` keeps the ledger in the Keychain.
 ///
 /// Who is counted: **Free** has `PlanConfig.freeMeetings` meetings in all, once per device (the ledger is in the phone's own
-/// Keychain, with iCloud sync off, so a reinstall does not hand them out again but a second phone has its own). **Entry** has
+/// Keychain, with iCloud sync off, so a reinstall does not hand them out again but a second phone has its own). **Minimum** has
 /// `PlanConfig.entryMeetingsPerMonth` in each monthly period, counted from the date the product was first bought (the
 /// same rule as the service's `periodFor`). **Personal Cloud** and **Business** have no meeting limit: the service's
 /// word ceiling is theirs. A meeting counts when it is saved, never when it starts, and a discarded take does not

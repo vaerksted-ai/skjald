@@ -11,10 +11,10 @@ import SwiftUI
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
 /// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Personal and Business differ only in the
-/// hours a month; Entry is counted in meetings and needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
+/// hours a month; Minimum is counted in meetings and needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
 /// not built is listed on a card, so there is no caveat line. Do not add a feature to Business here until it exists.
 /// When the meeting gate sent the person here (`MeetingAllowance.blockedReason`, after its dialog) the sheet opens on the
-/// plan that answers it: Entry after the free meetings, Personal after the entry plan's month.
+/// plan that answers it: Minimum after the free meetings, Personal after the entry plan's month.
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -230,7 +230,9 @@ struct PlanSheet: View {
         signedIn = status.signedIn
         // Signed in and the purchase did not finish: stay signed in, say why, offer a retry.
         failedAfterSignIn = !done && status.signedIn && !plans.plan.isPaid
-        if done { await WatchConnection.shared.pushContext(); dismiss() }
+        // The watch hears about any paid plan, also one bought with no account (not registered, so not `done`).
+        if plans.plan.isPaid { await WatchConnection.shared.pushContext() }
+        if done { dismiss() }
     }
 
     private func restore() async {
