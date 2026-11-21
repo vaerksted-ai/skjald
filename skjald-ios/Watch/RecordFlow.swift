@@ -9,8 +9,22 @@ final class RecordFlow: ObservableObject {
   @Published private(set) var active = false
   @Published var failure: String?
 
-  /// TODO(copy): the watch's refusal while the phone's meeting gate is closed.
-  private static let blockedText = "Open Skjald on your iPhone to continue."
+  /// watch_refused (Product Marketing, "Skjald plan paywall copy", section 7): the watch's refusal while the phone's meeting
+  /// gate is closed. The watch cannot see the phone's copy file (`PlanCopy`), so the three languages are here: the first of the
+  /// watch's languages that is Danish, Swedish or English picks one, English otherwise. It shows under Record in a scrolling
+  /// view with no line limit, so the full form is used and the copy's short form is not needed.
+  private static var blockedText: String {
+    for tag in Locale.preferredLanguages {
+      let code = tag.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+      switch code {
+      case "da": return "M\u{E5}nedsgr\u{E6}nsen er n\u{E5}et. \u{C5}bn Skjald p\u{E5} din iPhone for at se muligheder."
+      case "sv": return "M\u{E5}nadsgr\u{E4}nsen \u{E4}r n\u{E5}dd. \u{D6}ppna Skjald p\u{E5} din iPhone f\u{F6}r att se alternativ."
+      case "en": return "Limit reached. Open Skjald on your iPhone to see options."
+      default: continue
+      }
+    }
+    return "Limit reached. Open Skjald on your iPhone to see options."
+  }
 
   private var requestId: String?
   private var announcedAtMs: Double?
