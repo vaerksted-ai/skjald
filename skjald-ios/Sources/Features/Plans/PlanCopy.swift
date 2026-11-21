@@ -26,10 +26,16 @@ enum PlanCopy {
     /// The plan's name, the same in all three languages like Standard and Business. Sebastian named it Minimum on 20 Nov 2026.
     static let entryName = "Minimum"
 
-    // TODO(copy): the card's short allowance line (under the price) is not in Product Marketing's copy; the full card line is
-    // `cardLine`. Kept short and English like the other cards' "10 H / MONTH" until they say otherwise.
-    static func meetingsLabel(_ count: Int) -> String { "\(count) MEETINGS / MONTH" }
-    static func meetingsSpoken(_ count: Int) -> String { "\(count) meetings a month" }
+    /// plan_card_allowance: the card's short allowance line (under the price), uppercase: "7 MEETINGS / MONTH". The full card
+    /// line is `cardLine`.
+    static func meetingsLabel(_ count: Int, language: Language = current) -> String {
+        fill(table[language]!.allowance, ["limit": "\(count)"])
+    }
+
+    /// plan_card_allowance_a11y: what VoiceOver reads for that line. It is the card line's wording ("7 meetings a month").
+    static func meetingsSpoken(_ count: Int, language: Language = current) -> String {
+        fill(table[language]!.cardLine, ["limit": "\(count)"])
+    }
 
     /// plan_card_minimum, plan_card_standard and plan_card_business: "7 meetings a month", the tier's own number. It names the
     /// meetings only, because Cloud is off in the shipped build (the copy adds the Cloud hours when it is switched on).
@@ -125,7 +131,7 @@ enum PlanCopy {
         var monthOverTitle, monthOverBody, upgrade: String
         var notNow, ok: String
         var cloudUsedUp: String
-        var cardLine, cardPrice: String
+        var cardLine, cardPrice, allowance: String
     }
 
     private static let table: [Language: Strings] = [
@@ -140,7 +146,8 @@ enum PlanCopy {
             upgrade: "Upgrade to {next_plan}",
             notNow: "Not now", ok: "OK",
             cloudUsedUp: "This meeting is processed on your device. Cloud is back {date}.",
-            cardLine: "{limit} meetings a month", cardPrice: "{price}/month"),
+            cardLine: "{limit} meetings a month", cardPrice: "{price}/month",
+            allowance: "{limit} MEETINGS / MONTH"),
         .da: Strings(
             leftFreeOne: "{n} gratis m\u{F8}de tilbage", leftFreeMany: "{n} gratis m\u{F8}der tilbage",
             leftPaidOne: "{n} m\u{F8}de tilbage \u{B7} nulstilles {date}", leftPaidMany: "{n} m\u{F8}der tilbage \u{B7} nulstilles {date}",
@@ -152,7 +159,8 @@ enum PlanCopy {
             upgrade: "Opgrader til {next_plan}",
             notNow: "Ikke nu", ok: "OK",
             cloudUsedUp: "Dette m\u{F8}de behandles p\u{E5} din enhed. Cloud er tilg\u{E6}ngelig igen den {date}.",
-            cardLine: "{limit} m\u{F8}der om m\u{E5}neden", cardPrice: "{price}/m\u{E5}ned"),
+            cardLine: "{limit} m\u{F8}der om m\u{E5}neden", cardPrice: "{price}/m\u{E5}ned",
+            allowance: "{limit} M\u{D8}DER / M\u{C5}NED"),
         .sv: Strings(
             leftFreeOne: "{n} gratis m\u{F6}te kvar", leftFreeMany: "{n} gratis m\u{F6}ten kvar",
             leftPaidOne: "{n} m\u{F6}te kvar \u{B7} \u{E5}terst\u{E4}lls {date}", leftPaidMany: "{n} m\u{F6}ten kvar \u{B7} \u{E5}terst\u{E4}lls {date}",
@@ -164,7 +172,8 @@ enum PlanCopy {
             upgrade: "Uppgradera till {next_plan}",
             notNow: "Inte nu", ok: "OK",
             cloudUsedUp: "M\u{F6}tet behandlas p\u{E5} din enhet. Cloud \u{E4}r tillg\u{E4}ngligt igen {date}.",
-            cardLine: "{limit} m\u{F6}ten i m\u{E5}naden", cardPrice: "{price}/m\u{E5}nad"),
+            cardLine: "{limit} m\u{F6}ten i m\u{E5}naden", cardPrice: "{price}/m\u{E5}nad",
+            allowance: "{limit} M\u{D6}TEN / M\u{C5}NAD"),
     ]
 
     /// `template` with each {key} replaced. A value that ends in a full stop ("14. dec.") takes the sentence's own full
