@@ -166,8 +166,9 @@ before anyone buys.
 
 Proven by running (see the PR for commands and results):
 
-- `scripts/test-plans.sh`: the sheet's rules, the product ids 3002/3003/3004, the store file (`Skjald.storekit`): all products in one
+- `scripts/test-plans.sh`: the sheet's rules, the product ids 3002/3003, the store file (`Skjald.storekit`): both products in one
   group, monthly, **no introductory offer, no other offer, not family shareable**, and no trial or intro-offer code in `Features/Plans`.
+  (Written before the Minimum plan, product 3004; not re-checked against it here.)
 - `cloud/test/apple-real-verifier.test.ts` (19 tests, embedded Postgres, the real `AppleSignedDataVerifier` through the real routes,
   JWS signed with an Apple-shaped certificate chain built for the test): register 3002/3003, Production and Sandbox, idempotent
   Restore, 409 for another account and for another account's `appAccountToken`, lapse (expired then renewed), revocation final,
