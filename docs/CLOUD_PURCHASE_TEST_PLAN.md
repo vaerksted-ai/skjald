@@ -7,18 +7,29 @@ without a device is listed at the end ("What is already proven") so you know wha
 What the run proves, and nothing else does: Apple's real certificates and payloads verify in `cloud/` (`PUT /v1/entitlements/apple`
 and `POST /v1/apple/notifications`), the paywall sheet works against the real store, and the renewal/expiry notifications arrive.
 
+The plan terms this script checks (CCO numbers of 20 Nov 2026; the same as `skjald-ios/Sources/Features/Plans/PlanConfig.swift` and
+`skjald-ios/Skjald.storekit`). Minimum is for iPhone and iPad only:
+
+| Plan | Product | Price | Cloud hours a month | Meetings a month |
+|---|---|---|---|---|
+| Minimum | 3004 | 19 DKK | 2 h | 7 |
+| Standard (code name personal) | 3002 | 49 DKK | 7 h | 30 |
+| Business | 3003 | 119 DKK | 18 h | 100 |
+
 ## 0. Before you start
 
 - **Paid Apple Developer Program**, the Paid Applications agreement signed (tax and banking), the app record `skjald.vaerksted.ai`,
-  one subscription group with **3002** (Personal Cloud, 1 month, 49 DKK) and **3003** (Business, 1 month, 119 DKK), each with a
-  localisation and a review screenshot. **No introductory offer, no free trial, on either** (the rule; also in `Skjald.storekit`).
-  Business is level 1 in the group, Personal level 2 (`groupNumber` in `Skjald.storekit`).
+  one subscription group with **3004** (Minimum, 1 month, 19 DKK), **3002** (Standard, 1 month, 49 DKK) and **3003** (Business, 1 month,
+  119 DKK), each with a localisation and a review screenshot. **No introductory offer, no free trial, on any of them** (the rule; also
+  in `Skjald.storekit`). Business is level 1 in the group, Standard level 2, Minimum level 3 (`groupNumber` in `Skjald.storekit`).
 - **Sandbox Apple Account**: App Store Connect > Users and Access > Sandbox > Test Accounts > +. Use a new address you control
   that is not an Apple ID. Pick the DK territory so the price is in DKK.
 - **The service**, reachable over HTTPS from the phone and from Apple (a tunnel is fine for sandbox). `cloud/` env:
   `APPLE_ROOT_CERTS_DIR` (a folder with Apple's roots as `.cer`: Apple Root CA - G3 is the one that matters, from
   https://www.apple.com/certificateauthority/), `APPLE_BUNDLE_ID=skjald.vaerksted.ai`, `APPLE_ALLOW_SANDBOX=true`,
-  `APPLE_PRODUCT_TIERS={"3002":"personal","3003":"business"}`, `APPLE_APP_ID=<the numeric Apple id of the app>` (needed for
+  `APPLE_PRODUCT_TIERS={"3002":"personal","3003":"business"}` plus 3004 mapped to the Minimum tier id in the `tiers` table
+  (`APPLE_PRODUCT_TIERS` is read by `productTierId` in `cloud/src/tiers.ts`; confirm the Minimum id there before the run),
+  `APPLE_APP_ID=<the numeric Apple id of the app>` (needed for
   Production transactions, i.e. after release), `TRIAL_WORDS=0`. Check `GET /ready` and that the log has **no**
   `apple_verifier_unavailable` line (that line means the roots folder is empty or no environment is enabled).
 - **App Store Server Notifications**: App Store Connect > the app > App Information > App Store Server Notifications: **Sandbox Server
@@ -39,21 +50,23 @@ sandbox account's.
 
 ## 1. Purchase (the happy path)
 
-1. Open the app, **Settings > Skjald Cloud > See plans**. *Expect* the sheet "Faster write-ups, only for the meetings you choose.", two
-   cards (Personal Cloud, Business) with the **store's** price ("49,00 kr." / "119,00 kr."), 10 H / 40 H per month. A card with
+1. Open the app, **Settings > Skjald Cloud > See plans**. *Expect* the sheet "Faster write-ups, only for the meetings you choose.", three
+   cards (Minimum, Standard, Business) with the **store's** price ("19,00 kr." / "49,00 kr." / "119,00 kr."), 2 h / 7 h / 18 h of Cloud
+   per month and 7 / 30 / 100 meetings a month. A card with
    "not for sale yet" means the store did not return the product: wait up to an hour after creating products in App Store Connect,
    check the product is "Ready to Submit" and the agreements are active.
-2. Pick **Personal Cloud**. The button reads **Continue with Apple** (signed out) or **Subscribe** (signed in).
+2. Pick **Standard**. The button reads **Continue with Apple** (signed out) or **Subscribe** (signed in).
 3. Tap it. Apple's sign-in sheet; finish. *Expect* the Apple purchase sheet, "[Environment: Sandbox]", "49,00 kr. per month",
    **no free-trial line**. Confirm with the sandbox password / Face ID.
-4. *Expect in the app*: the sheet closes or the plan shows **Personal Cloud**, "renews" with a date, no red notice.
+4. *Expect in the app*: the sheet closes or the plan shows **Standard**, "renews" with a date, no red notice.
 5. *Expect in the service log*, in this order: `req ... PUT /v1/entitlements/apple status=200`, and within seconds
    `apple_notification type=SUBSCRIBED ... outcome=applied` (the sandbox server notification; if it does not arrive within 10 minutes
    check the URL in App Store Connect and that Apple can reach the host).
-6. *Expect* `GET /v1/me` (Settings > Skjald Cloud) to show the tier `personal`, status `active`, words limit of the tier.
+6. *Expect* `GET /v1/me` (Settings > Skjald Cloud) to show the tier `personal`, status `active`, words limit of the tier (70 000 words).
    In Postgres: `select original_transaction_id, product_id, tier_id, status, environment, period_end, will_renew, account_id from subscriptions order by updated_at desc limit 3;`
    -> `environment = sandbox`, `product_id = 3002`, `account_id` set.
-7. Repeat on a second account with **Business**; expect `tier_id = business`.
+7. Repeat on a second account with **Business**; expect `tier_id = business`, product 3003, 119 kr and a words limit of 170 000.
+8. Repeat on a third account with **Minimum**; expect product 3004, "19,00 kr. per month", 7 meetings and 2 h of Cloud, and the Minimum tier id.
 
 If step 5 shows `PUT ... status=422`: the signature, the root certificates, the environment or the bundle id did not verify, or the
 product id is not in `APPLE_PRODUCT_TIERS`. (The verifier deliberately logs nothing about why.) Check `APPLE_ROOT_CERTS_DIR` first,
@@ -89,10 +102,10 @@ Apple compresses time in the sandbox: a **1 month subscription renews every 5 mi
 sixth period ends the subscription). Auto-renew can be switched off in Settings > Developer > Sandbox Apple Account > Manage.
 
 1. Leave the phone with the app closed after step 1. After ~5 minutes *expect* `apple_notification type=DID_RENEW outcome=applied`
-   and `period_end` moving ~5 minutes forward in `subscriptions`. Open the app: the plan is still Personal Cloud and "renews" has
+   and `period_end` moving ~5 minutes forward in `subscriptions`. Open the app: the plan is still Standard and "renews" has
    moved. A restart is not needed: the app also listens for `Transaction.updates`.
 2. Turn off auto-renew (Manage). *Expect* `DID_CHANGE_RENEWAL_STATUS` / `AUTO_RENEW_DISABLED`, `will_renew = false`, the app still
-   Personal Cloud until the period ends, the account line says it ends rather than renews.
+   Standard until the period ends, the account line says it ends rather than renews.
 3. Wait for the end of the period. *Expect* `EXPIRED` (subtype `VOLUNTARY`), `status = expired`, the app back on Free after it is
    opened; `GET /v1/me` has `tier: null`. Cloud processing for that account now answers `no_plan`.
 4. Buy again from the sheet. *Expect* `SUBSCRIBED`, a plan again.
@@ -100,8 +113,9 @@ sixth period ends the subscription). Auto-renew can be switched off in Settings 
 
 ## 6. Upgrade and downgrade
 
-Buy Personal, then in the sheet pick Business (the group's level 1): an **upgrade is effective at once** (`DID_CHANGE_RENEWAL_PREF`
-with the new product in the transaction; the plan becomes Business). Downgrading is effective at the next renewal. Record what you
+Buy Standard, then in the sheet pick Business (the group's level 1): an **upgrade is effective at once** (`DID_CHANGE_RENEWAL_PREF`
+with the new product in the transaction; the plan becomes Business). Downgrading is effective at the next renewal. Do the same from
+Minimum to Standard (Minimum is level 3, so Standard is an upgrade) and from Standard to Minimum (a downgrade). Record what you
 see; the logic is Apple's, the service follows the notifications.
 
 ## 7. Refund, revoke
@@ -152,7 +166,7 @@ before anyone buys.
 
 Proven by running (see the PR for commands and results):
 
-- `scripts/test-plans.sh`: the sheet's rules, the product ids 3002/3003, the store file (`Skjald.storekit`): both products in one
+- `scripts/test-plans.sh`: the sheet's rules, the product ids 3002/3003/3004, the store file (`Skjald.storekit`): all products in one
   group, monthly, **no introductory offer, no other offer, not family shareable**, and no trial or intro-offer code in `Features/Plans`.
 - `cloud/test/apple-real-verifier.test.ts` (19 tests, embedded Postgres, the real `AppleSignedDataVerifier` through the real routes,
   JWS signed with an Apple-shaped certificate chain built for the test): register 3002/3003, Production and Sandbox, idempotent
