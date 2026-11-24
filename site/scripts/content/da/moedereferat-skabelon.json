@@ -113,6 +113,62 @@
       ]
     ]
   },
+  "board": {
+    "id": "bestyrelsesmoede",
+    "h2": "Referat af bestyrelsesmøde",
+    "intro": "Her er en bestyrelsesmøde referat skabelon, du kan kopiere og udfylde. Den har rækker til Til stede, Afbud, Beslutninger, Ansvarlig og frist, Underskrift og Næste møde.",
+    "card": {
+      "title": "Skabelon til bestyrelsesreferat",
+      "rows": [
+        [
+          "Selskab eller forening",
+          "[Navn]"
+        ],
+        [
+          "Dato og tid",
+          "[Dato, klokkeslæt]"
+        ],
+        [
+          "Til stede",
+          "[Navne]"
+        ],
+        [
+          "Afbud",
+          "[Navne]"
+        ],
+        [
+          "Dagsorden",
+          "[1. Punkt  2. Punkt]"
+        ],
+        [
+          "Beslutninger",
+          "[Hvad blev besluttet]"
+        ],
+        [
+          "Ansvarlig og frist",
+          "[Hvem gør hvad, senest hvornår]"
+        ],
+        [
+          "Underskrift",
+          "[Navn]"
+        ],
+        [
+          "Næste møde",
+          "[Dato]"
+        ]
+      ]
+    },
+    "answers": [
+      [
+        "Skal et bestyrelsesreferat underskrives?",
+        "Vedtægter og forretningsorden afgør, hvem der skriver under på bestyrelsesreferatet i selskabet eller foreningen. Skabelonen har en linje til underskrift, så den valgte løsning kan fremgå af referatet."
+      ],
+      [
+        "Hvad er kravene til et bestyrelsesreferat?",
+        "Tjek vedtægter og forretningsorden for, hvad bestyrelsen selv har aftalt. Skabelonen samler Selskab eller forening, Dato og tid, Til stede, Afbud, Dagsorden, Beslutninger, Ansvarlig og frist, Underskrift og Næste møde i et ryddeligt referat fra bestyrelsesmødet."
+      ]
+    ]
+  },
   "faq": {
     "h2": "Ofte stillede spørgsmål",
     "items": [

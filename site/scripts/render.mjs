@@ -123,6 +123,9 @@ var w=navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.wri
 w.then(function(){card.classList.remove('copy-failed');st.textContent=b.getAttribute('data-ok');b.textContent=b.getAttribute('data-done');b.classList.add('done');
 clearTimeout(t);t=setTimeout(function(){b.textContent=b.getAttribute('data-idle');b.classList.remove('done');st.textContent=''},2000)},fail)})})();`;
 
+// The same copy script for the board card: own element ids, same behaviour.
+const COPY_SCRIPT_BOARD = COPY_SCRIPT.replace(/copy-btn/g, 'copy-btn-board').replace(/'template'/g, "'template-board'").replace(/copy-status/g, 'copy-status-board');
+
 function renderGuide(p, m) {
   const c = readJson(`${p.lang}/${slugOf(p.path)}.json`);
   const site = readJson(`${p.lang}/_site.json`);
@@ -189,6 +192,28 @@ ${c.keyTakeaways.items.map((t) => `<li>${esc(t)}</li>`).join('\n')}
 
 `
     : '';
+  // Optional second copy-and-fill card with short answer blocks (used by the Danish board-minutes section). Own ids so it has its own copy button.
+  const board = c.board
+    ? `<section aria-labelledby="${esc(c.board.id)}">
+<h2 id="${esc(c.board.id)}">${esc(c.board.h2)}</h2>
+<p class="serif">${esc(c.board.intro)}</p>
+<div class="card" id="template-board">
+<div class="card-head">
+<div class="card-title">${esc(c.board.card.title)}</div>
+<button type="button" class="copy-btn" id="copy-btn-board" hidden data-idle="${esc(c.card.button)}" data-done="${esc(c.card.buttonDone)}" data-ok="${esc(c.card.statusOk)}" data-err="${esc(c.card.statusError)}">${esc(c.card.button)}</button>
+</div>
+<div class="rows">
+${rows(c.board.card.rows)}
+</div>
+<p class="copy-status" id="copy-status-board" role="status" aria-live="polite"></p>
+</div>
+<div class="faq">
+${c.board.answers.map(([q, t]) => `<div><h3>${esc(q)}</h3><p class="serif">${esc(t)}</p></div>`).join('\n')}
+</div>
+</section>
+
+`
+    : '';
   const privacyLink = a.privacyLink ? `\n<p class="note"><a href="${esc(a.privacyLink.href)}" lang="en">${esc(a.privacyLink.label)}</a></p>` : '';
   const answerLine = a.line ? `\n<p class="body serif">${esc(a.line)}</p>` : '';
   const bulletsNote = a.bulletsNote ? `\n<p class="note">${esc(a.bulletsNote)}</p>` : '';
@@ -220,7 +245,7 @@ ${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
     graph.push({
       '@type': 'FAQPage',
       inLanguage: p.lang,
-      mainEntity: c.faq.items.map(([q, t]) => ({
+      mainEntity: [...(c.board ? c.board.answers : []), ...c.faq.items].map(([q, t]) => ({
         '@type': 'Question',
         name: q,
         acceptedAnswer: { '@type': 'Answer', text: t.replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, '$1') },
@@ -254,9 +279,9 @@ ${c.howto.steps.map(([s, t]) => `<li><span><strong>${esc(s)}</strong>${esc(t)}</
 </ol>
 </section>
 
-${example}${sections}${takeaways}${tail}${more}
+${example}${sections}${board}${takeaways}${tail}${more}
 </main>
-<script>${COPY_SCRIPT}</script>`;
+<script>${COPY_SCRIPT}</script>${c.board ? `\n<script>${COPY_SCRIPT_BOARD}</script>` : ''}`;
 
   return shell(p, m, site, body, { titleTag: c.titleTag, description: c.description, ogType: 'article', jsonld });
 }
