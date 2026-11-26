@@ -20,8 +20,8 @@ export interface CloudProduct {
 }
 
 export const CLOUD_PRODUCTS: readonly CloudProduct[] = [
-  { tier: 'personal', productId: '3002', name: 'Personal Cloud', words: 100_000, rank: 1 },
-  { tier: 'business', productId: '3003', name: 'Business', words: 300_000, rank: 2 },
+  { tier: 'personal', productId: '3002', name: 'Personal Cloud', words: 70_000, rank: 1 },
+  { tier: 'business', productId: '3003', name: 'Business', words: 170_000, rank: 2 },
 ];
 
 /** The plan bought when none is named. */
