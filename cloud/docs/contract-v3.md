@@ -31,8 +31,10 @@ Static `API_KEYS` (beta testers, tooling) still work: no account, no tier, no qu
 
 ## Tiers and usage are counted in WORDS
 - A tier is `{id, name, wordsPerPeriod, rank}` in a `tiers` table, seeded by migration with **placeholders the
-  owner will change**: `trial` 10,000 words once per account; `personal` (Personal Cloud) 100,000 words per month; `business` (Business) 300,000;
-  `pro` 1,000,000. Product ids map to tiers by env `APPLE_PRODUCT_TIERS` (JSON `{"productId":"personal",...}`).
+  owner will change** (an `UPDATE` is enough). After migration 206 (`src/migrations/billing.ts`, the source for these numbers): `trial` 10,000 words once per account;
+  `entry` (Minimum, 19 kr) 18,000 words per month; `personal` (Standard, 49 kr, formerly Personal Cloud) 70,000; `business` (Business, 119 kr) 170,000;
+  `pro` 1,000,000. Enterprise is invoiced outside the app. The tier ids and the table names stay; the commercial names are display names only.
+  Product ids map to tiers by env `APPLE_PRODUCT_TIERS` (JSON `{"productId":"personal",...}`).
 - A period is the subscription's own billing period (monthly, from `originalPurchaseDate`, as v2 did).
 - **Words processed** = the word count of the transcript a job produced (split on whitespace; characters/2 for
   languages written without spaces: zh, ja, th, ko). Counted when a job reaches `done`; a failed or cancelled job
