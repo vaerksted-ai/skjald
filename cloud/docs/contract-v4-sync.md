@@ -241,13 +241,12 @@ These are two different allowances and must not share a number, a bar or a code:
 
 | | what it limits | unit | resets | owner placeholder |
 |---|---|---|---|---|
-| Processing (contract-v3) | audio the service transcribes and writes up | hours per month shown, words counted by the service | each billing period | Personal 10 h, Business 40 h per month TODO(product) |
+| Processing (contract-v3) | audio the service transcribes and writes up | hours per month shown, words counted by the service | each billing period | Standard 7 h, Business 18 h per month (Minimum 2 h), shown as the word limit / 9,000 rounded down |
 | Storage (this section) | meetings kept in sync | hours stored | never; goes down when meetings are deleted | Personal 200 h, Business 1,000 h TODO(product) |
 
-Note: contract-v3 counts processing in **words** (`personal` 100,000 and `business` 300,000 per month, placeholders).
-At 150 words per minute, 10 h is 90,000 words and 40 h is 360,000. The owner's hour figures and the v3 word figures
-do not match; v3's `tiers.wordsPerPeriod` must be set to hours x 9,000 (90,000 and 360,000), or the display must convert
-words to hours. **OPEN Q4: confirm the processing numbers in hours and update v3's seeded tiers when this ships.**
+Note: contract-v3 counts processing in **words** (`personal` 70,000 and `business` 170,000 per month after migration 206, `entry` 18,000;
+see `src/migrations/billing.ts`). At 150 words per minute that is 9,000 words an hour, so the app shows 7 h, 18 h and 2 h (words / 9,000, rounded down).
+The app converts words to hours for display, so v3's seeded tiers need no change for this proposal. **Q4 is settled:** words stay the unit in v3 and hours are only the display.
 
 Using processing does not use storage, and the reverse. A meeting processed in the cloud and synced counts in both.
 
@@ -497,7 +496,7 @@ The iCloud Keychain path (wrapping key shared between a person's Apple devices) 
 | Q1 | quota numbers | form decided (hours); numbers are TODO(product) placeholders |
 | Q2 | hours counted on the device, server has only a byte ceiling | yes |
 | Q3 | what the person can do at the cap besides change plan | delete older meetings; per-device removal from sync not offered in v1 |
-| Q4 | processing numbers in hours vs v3 words | set `wordsPerPeriod` to hours x 9,000 |
+| Q4 | processing numbers in hours vs v3 words | settled: v3 keeps words, the app shows words / 9,000 as hours |
 | Q5 | compress before encrypting | no in v1 |
 | L1 | length of export window after the 90-day freeze | 30 days, with emails |
 | E1 | host backup retention of erased ciphertext | state it; aim for 35 days or less |
