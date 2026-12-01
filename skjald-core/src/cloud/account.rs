@@ -1,4 +1,4 @@
-//! Skjald Cloud accounts (`cloud/docs/contract-v3.md`): sign in with Apple or an emailed code,
+//! Skjald Cloud accounts (`cloud/docs/contract-v3.md`): sign in with Apple, Google or an emailed code,
 //! the session token, status in words, entitlement and sign out / delete account. Anonymous
 //! installs are gone: a subscription and a trial belong to the account.
 //!
@@ -430,6 +430,14 @@ pub async fn sign_in_apple(pool: &SqlitePool, identity_token: &str, raw_nonce: &
     finish_sign_in(pool, res, "Apple did not accept this sign-in. Try again.").await
 }
 
+/// `POST /v1/auth/google` with the ID token Google's OAuth flow returned and the raw nonce that flow was started with.
+pub async fn sign_in_google(pool: &SqlitePool, id_token: &str, raw_nonce: &str) -> Result<CloudStatus, CloudError> {
+    let platform = platform_name().ok_or(CloudError::NotAvailable)?;
+    let body = json!({ "idToken": id_token, "rawNonce": raw_nonce, "platform": platform, "appVersion": env!("CARGO_PKG_VERSION") });
+    let res = send(pool, Method::POST, "/v1/auth/google", Some(&body), false).await?;
+    finish_sign_in(pool, res, "Google did not accept this sign-in. Try again.").await
+}
+
 /// `POST /v1/auth/email/start`: the service emails a six-digit code and always answers 202.
 pub async fn email_start(pool: &SqlitePool, email: &str) -> Result<(), CloudError> {
     let email = email.trim();
@@ -670,6 +678,17 @@ mod tests {
                 }),
             )
             .route(
+                "/v1/auth/google",
+                post(|AxState(s): AxState<Shared>, h: HeaderMap, Json(b): Json<Value>| async move {
+                    note(&s, &h);
+                    assert!(b["platform"].is_string() && b["appVersion"].is_string());
+                    if b["idToken"] != "google-jwt" || b["rawNonce"] != "nonce" {
+                        return (Code::UNAUTHORIZED, Json(json!({"error":"bad token"})));
+                    }
+                    (Code::OK, Json(new_session(&s)))
+                }),
+            )
+            .route(
                 "/v1/auth/email/start",
                 post(|AxState(s): AxState<Shared>, h: HeaderMap, Json(b): Json<Value>| async move {
                     note(&s, &h);
@@ -844,6 +863,18 @@ mod tests {
         assert_eq!(svc.lock().unwrap().sessions, 1);
         let pool2 = pool_for(&url).await;
         assert!(matches!(sign_in_apple(&pool2, "forged", "nonce", None).await, Err(CloudError::Service(m)) if m.contains("Apple")));
+        assert!(stored_token(&pool2).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn cloud_google_sign_in_posts_the_id_token() {
+        let (url, svc) = serve().await;
+        let pool = pool_for(&url).await;
+        let s = sign_in_google(&pool, "google-jwt", "nonce").await.unwrap();
+        assert!(s.signed_in);
+        assert_eq!(svc.lock().unwrap().sessions, 1);
+        let pool2 = pool_for(&url).await;
+        assert!(matches!(sign_in_google(&pool2, "forged", "nonce").await, Err(CloudError::Service(m)) if m.contains("Google")));
         assert!(stored_token(&pool2).await.is_none());
     }
 

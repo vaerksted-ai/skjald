@@ -35,6 +35,32 @@ pub fn build_authorization_url(
     Ok(url.to_string())
 }
 
+/// The authorization URL for signing in to a Skjald account with Google: identity only (`openid email`), no calendar
+/// scope and no offline access, so the consent screen asks for nothing the account does not need. Calendar is a separate,
+/// later grant (`build_authorization_url`). `nonce` comes back unchanged inside the ID token.
+pub fn build_sign_in_url(
+    endpoints: &Endpoints,
+    client_id: &str,
+    redirect_uri: &str,
+    code_challenge: &str,
+    csrf_state: &str,
+    nonce: &str,
+) -> Result<String, String> {
+    let mut url = url::Url::parse(&endpoints.google_auth)
+        .map_err(|e| format!("Failed to build Google authorization URL: {e}"))?;
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair("scope", "openid email")
+        .append_pair("code_challenge", code_challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", csrf_state)
+        .append_pair("nonce", nonce)
+        .append_pair("prompt", "select_account");
+    Ok(url.to_string())
+}
+
 async fn post_token(endpoints: &Endpoints, form: Vec<(&str, &str)>, what: &str) -> Result<TokenResponse, String> {
     let response = reqwest::Client::new()
         .post(&endpoints.google_token)
@@ -270,6 +296,17 @@ pub fn best_matching_event(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sign_in_url_asks_for_identity_only_and_carries_the_nonce() {
+        let url = super::build_sign_in_url(&super::Endpoints::default(), "cid", "http://127.0.0.1:1/callback", "chal", "st", "nonce-1").unwrap();
+        let url = url::Url::parse(&url).unwrap();
+        let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(q["scope"], "openid email");
+        assert_eq!(q["nonce"], "nonce-1");
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert!(!q.contains_key("access_type"), "no refresh token is wanted for a sign-in");
+    }
+
     use super::*;
 
     #[test]

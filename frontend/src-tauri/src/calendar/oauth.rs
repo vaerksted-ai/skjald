@@ -52,6 +52,20 @@ pub async fn spawn_callback_listener(
     oneshot::Receiver<Result<String, String>>,
     tauri::async_runtime::JoinHandle<()>,
 )> {
+    spawn_callback_listener_with_pages(expected_state, SUCCESS_HTML, FAILURE_HTML).await
+}
+
+/// [`spawn_callback_listener`] with its own wording for the page the browser lands on (the account sign-in is not
+/// "connected to Google Calendar").
+pub async fn spawn_callback_listener_with_pages(
+    expected_state: String,
+    success_html: &'static str,
+    failure_html: &'static str,
+) -> std::io::Result<(
+    u16,
+    oneshot::Receiver<Result<String, String>>,
+    tauri::async_runtime::JoinHandle<()>,
+)> {
     let (result_tx, result_rx) = oneshot::channel::<Result<String, String>>();
     let result_tx = Arc::new(Mutex::new(Some(result_tx)));
     let cancel = CancellationToken::new();
@@ -84,7 +98,7 @@ pub async fn spawn_callback_listener(
                 }
                 cancel.cancel();
 
-                Html(if is_ok { SUCCESS_HTML } else { FAILURE_HTML })
+                Html(if is_ok { success_html } else { failure_html })
             }
         }),
     );

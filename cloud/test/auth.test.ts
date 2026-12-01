@@ -8,6 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { createApp } from "../src/app.js";
 import { JoseAppleIdentityVerifier, sha256Hex } from "../src/appleSignIn.js";
+import { errors as joseErrors } from "jose";
+import { GoogleKeysUnavailable, InvalidGoogleToken, JoseGoogleIdentityVerifier } from "../src/googleSignIn.js";
 import { hashToken } from "../src/auth.js";
 import { loadConfig, type Config } from "../src/config.js";
 import { createPool, migrate, MIGRATIONS, type Pool } from "../src/db.js";
@@ -16,6 +18,8 @@ import { ConsoleMailer, ResendMailer, type Mailer } from "../src/mailer.js";
 const PORT = 54401;
 const STATIC = "static-key";
 const BUNDLE = "skjald.vaerksted.ai";
+const GOOGLE_CLIENT = "123-desktop.apps.googleusercontent.com";
+const GOOGLE_IOS_CLIENT = "123-ios.apps.googleusercontent.com";
 let pg: EmbeddedPostgres, pool: Pool, server: ReturnType<typeof serve>, base: string, cfg: Config, dir: string;
 let offsetMs = 0; // the app's clock: tests move it to expire sessions and codes
 const logs: string[] = [];
@@ -46,7 +50,8 @@ beforeAll(async () => {
   privateKey = kp.privateKey;
   const now = () => new Date(Date.now() + offsetMs);
   const appleIdentity = new JoseAppleIdentityVerifier({ bundleId: BUNDLE, getKey: async () => kp.publicKey, now });
-  server = serve({ fetch: createApp(pool, cfg, { now, mailer, appleIdentity, apple: null }).fetch, port: 0 });
+  const googleIdentity = new JoseGoogleIdentityVerifier({ clientIds: [GOOGLE_CLIENT, GOOGLE_IOS_CLIENT], getKey: async () => kp.publicKey, now });
+  server = serve({ fetch: createApp(pool, cfg, { now, mailer, appleIdentity, googleIdentity, apple: null }).fetch, port: 0 });
   base = `http://localhost:${(server.address() as { port: number }).port}`;
   for (const m of ["log", "error"] as const) {
     const orig = console[m];
@@ -100,6 +105,19 @@ async function appleToken(o: { sub?: string; nonce?: string; aud?: string; iss?:
 }
 const appleLogin = async (tokenOpts: Parameters<typeof appleToken>[0] = {}, rawNonce = "raw-nonce-123") =>
   post("/v1/auth/apple", { identityToken: await appleToken(tokenOpts), rawNonce, ...device });
+
+async function googleToken(o: { sub?: string; nonce?: string; aud?: string; iss?: string; expSeconds?: number; email?: string; verified?: boolean | string } = {}) {
+  return new SignJWT({ nonce: o.nonce ?? "raw-nonce-123", ...(o.email ? { email: o.email, email_verified: o.verified ?? true } : {}) })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" })
+    .setIssuer(o.iss ?? "https://accounts.google.com")
+    .setAudience(o.aud ?? GOOGLE_CLIENT)
+    .setSubject(o.sub ?? `google-${randomUUID()}`)
+    .setIssuedAt(Math.floor(Date.now() / 1000))
+    .setExpirationTime(Math.floor(Date.now() / 1000) + (o.expSeconds ?? 600))
+    .sign(privateKey);
+}
+const googleLogin = async (tokenOpts: Parameters<typeof googleToken>[0] = {}, rawNonce = "raw-nonce-123") =>
+  post("/v1/auth/google", { idToken: await googleToken(tokenOpts), rawNonce, ...device });
 
 describe("migrations", () => {
   it("records versions and is idempotent", async () => {
@@ -310,6 +328,65 @@ describe("Sign in with Apple", () => {
     const e = await emailLogin("real@example.com");
     const relay = (await (await appleLogin({ email: "abc123@privaterelay.appleid.com", relay: true })).json()) as Signed;
     expect(relay.account.id).not.toBe(e.account.id);
+  });
+});
+
+describe("Sign in with Google", () => {
+  it("accepts a valid ID token from either client and keeps the same account for the same sub", async () => {
+    const sub = `google-${randomUUID()}`;
+    const r1 = await googleLogin({ sub });
+    expect(r1.status).toBe(200);
+    const s1 = (await r1.json()) as Signed;
+    const s2 = (await (await googleLogin({ sub, aud: GOOGLE_IOS_CLIENT })).json()) as Signed;
+    expect(s2.account.id).toBe(s1.account.id);
+    expect(s2.token).not.toBe(s1.token);
+  });
+
+  it("rejects the wrong audience, issuer, nonce, an expired token, a foreign key, HS256 and garbage", async () => {
+    expect((await googleLogin({ aud: "999-other.apps.googleusercontent.com" })).status).toBe(401);
+    expect((await googleLogin({ iss: "https://evil.example" })).status).toBe(401);
+    expect((await googleLogin({ nonce: "another-nonce" })).status).toBe(401);
+    expect((await googleLogin({}, "different-raw-nonce")).status).toBe(401);
+    expect((await googleLogin({ expSeconds: -60 })).status).toBe(401);
+    const other = await generateKeyPair("RS256");
+    const forged = await new SignJWT({ nonce: "raw-nonce-123" }).setProtectedHeader({ alg: "RS256" }).setIssuer("https://accounts.google.com").setAudience(GOOGLE_CLIENT).setSubject("x").setExpirationTime("10m").sign(other.privateKey);
+    expect((await post("/v1/auth/google", { idToken: forged, rawNonce: "raw-nonce-123", ...device })).status).toBe(401);
+    const hs = await new SignJWT({ nonce: "raw-nonce-123" }).setProtectedHeader({ alg: "HS256" }).setIssuer("https://accounts.google.com").setAudience(GOOGLE_CLIENT).setSubject("x").setExpirationTime("10m").sign(new TextEncoder().encode("secret-secret-secret-secret-secret-1234"));
+    expect((await post("/v1/auth/google", { idToken: hs, rawNonce: "raw-nonce-123", ...device })).status).toBe(401);
+    expect((await post("/v1/auth/google", { idToken: "not.a.jwt.at.all.not.a.jwt", rawNonce: "raw-nonce-123", ...device })).status).toBe(401);
+    expect((await post("/v1/auth/google", { rawNonce: "raw-nonce-123", ...device })).status).toBe(400);
+  });
+
+  it("is the SAME account as an email-code sign-in with the same verified address, in either order", async () => {
+    const e1 = await emailLogin("gboth1@example.com");
+    const g1 = (await (await googleLogin({ email: "GBoth1@Example.com" })).json()) as Signed;
+    expect(g1.account.id).toBe(e1.account.id);
+    const g2 = (await (await googleLogin({ email: "gboth2@example.com" })).json()) as Signed;
+    const e2 = await emailLogin("gboth2@example.com");
+    expect(e2.account.id).toBe(g2.account.id);
+  });
+
+  it("does not link an unverified address, nor take over one held by another Google identity", async () => {
+    const e = await emailLogin("gcareful@example.com");
+    const unverified = (await (await googleLogin({ email: "gcareful@example.com", verified: false })).json()) as Signed;
+    expect(unverified.account.id).not.toBe(e.account.id);
+    expect(unverified.account.email).toBeNull();
+    const first = (await (await googleLogin({ email: "gheld@example.com" })).json()) as Signed;
+    const second = (await (await googleLogin({ email: "gheld@example.com" })).json()) as Signed;
+    expect(second.account.id).not.toBe(first.account.id);
+    expect(second.account.email).toBeNull();
+  });
+
+  it("says unavailable (not invalid) when Google's keys cannot be fetched, and keeps a missing kid invalid", async () => {
+    const down = new JoseGoogleIdentityVerifier({ clientIds: [GOOGLE_CLIENT], getKey: async () => { throw new TypeError("fetch failed"); } });
+    await expect(down.verify(await googleToken(), "raw-nonce-123")).rejects.toBeInstanceOf(GoogleKeysUnavailable);
+    const noKid = new JoseGoogleIdentityVerifier({ clientIds: [GOOGLE_CLIENT], getKey: async () => { throw new joseErrors.JWKSNoMatchingKey(); } });
+    await expect(noKid.verify(await googleToken(), "raw-nonce-123")).rejects.toBeInstanceOf(InvalidGoogleToken);
+  });
+
+  it("accepts nothing when GOOGLE_CLIENT_IDS is empty", async () => {
+    const none = new JoseGoogleIdentityVerifier({ clientIds: [], getKey: async () => (await generateKeyPair("RS256")).publicKey });
+    await expect(none.verify(await googleToken(), "raw-nonce-123")).rejects.toThrow();
   });
 });
 

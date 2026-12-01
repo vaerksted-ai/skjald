@@ -41,6 +41,9 @@ pub struct TokenResponse {
     pub expires_in: i64,
     #[serde(default)]
     pub scope: String,
+    /// Present when the request asked for the `openid` scope (Sign in with Google).
+    #[serde(default)]
+    pub id_token: Option<String>,
 }
 
 /// Reads `code`/`state`/`error` out of an OAuth redirect URL and checks the CSRF `state`.

@@ -37,6 +37,88 @@ pub async fn api_cloud_sign_in_apple(state: State<'_, AppState>) -> Result<Cloud
     }
 }
 
+/// Sign in with Google (every platform): the OAuth flow of the calendar connection (a loopback listener on desktop, the
+/// in-app web sheet on iOS) asking for identity only, then the ID token goes to the service, which checks it and
+/// answers with a session. Backing out of the browser is a "cancel", like Apple's sheet. Needs the same Google
+/// client as the calendar (`SKJALD_GOOGLE_CLIENT_ID`); the service must list that client in `GOOGLE_CLIENT_IDS`.
+#[tauri::command]
+pub async fn api_cloud_sign_in_google<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    oauth_state: State<'_, crate::calendar::state::CalendarOAuthState>,
+) -> Result<CloudStatus, String> {
+    let _guard = oauth_state.try_lock_sign_in()?;
+    let (id_token, nonce) = google_id_token(&app).await.map_err(|e| {
+        log::warn!("Google sign-in failed: {e}");
+        e
+    })?;
+    sign_in_google(state.db_manager.pool(), &id_token, &nonce).await.map_err(|e| e.to_string())
+}
+
+const GOOGLE_SIGN_IN_UNAVAILABLE: &str = "Sign in with Google isn't available in this version of Skjald.";
+const SIGN_IN_SUCCESS_HTML: &str = "<html><body><h3>You are signed in to Skjald.</h3><p>You can close this window.</p></body></html>";
+const SIGN_IN_FAILURE_HTML: &str = "<html><body><h3>Google sign-in failed.</h3><p>You can close this window and try again in Skjald.</p></body></html>";
+
+/// Runs Authorization Code + PKCE with `openid email` and returns Google's ID token with the nonce it carries.
+async fn google_id_token<R: Runtime>(app: &AppHandle<R>) -> Result<(String, String), String> {
+    use crate::calendar::oauth::{exchange_code_for_tokens, generate_csrf_state, generate_pkce_pair};
+    use skjald_core::calendar::{google::build_sign_in_url, Endpoints};
+
+    let pkce = generate_pkce_pair();
+    let csrf_state = generate_csrf_state();
+    let nonce = generate_csrf_state() + &generate_csrf_state(); // 44 characters: the service wants at least 8
+
+    #[cfg(target_os = "ios")]
+    let (client_id, code, redirect_uri) = {
+        use crate::calendar::oauth::{extract_oauth_code, ios_callback_scheme, ios_client_id};
+        let client_id = ios_client_id().map_err(|_| GOOGLE_SIGN_IN_UNAVAILABLE.to_string())?;
+        let callback_scheme = ios_callback_scheme(&client_id);
+        let redirect_uri = format!("{callback_scheme}:/oauth2redirect");
+        let auth_url = build_sign_in_url(&Endpoints::default(), &client_id, &redirect_uri, &pkce.challenge, &csrf_state, &nonce)?;
+        let app_for_auth = app.clone();
+        let callback_url = tauri::async_runtime::spawn_blocking(move || {
+            tauri_plugin_web_auth::WebAuthExt::web_auth(&app_for_auth).authenticate(auth_url, callback_scheme)
+        })
+        .await
+        .map_err(|e| format!("Google sign-in task panicked: {e}"))?
+        .map_err(|e| format!("Google sign-in failed: {e}"))?;
+        let code = extract_oauth_code(&callback_url, &csrf_state)?;
+        (client_id, code, redirect_uri)
+    };
+
+    #[cfg(not(target_os = "ios"))]
+    let (client_id, code, redirect_uri) = {
+        use crate::calendar::oauth::{spawn_callback_listener_with_pages, wait_for_callback};
+        let client_id = crate::calendar::credentials::google_client_id().ok_or_else(|| {
+            log::warn!("Google sign-in: SKJALD_GOOGLE_CLIENT_ID is not set");
+            GOOGLE_SIGN_IN_UNAVAILABLE.to_string()
+        })?;
+        let (port, callback_rx, listener_handle) =
+            spawn_callback_listener_with_pages(csrf_state.clone(), SIGN_IN_SUCCESS_HTML, SIGN_IN_FAILURE_HTML)
+                .await
+                .map_err(|e| format!("Failed to start local OAuth listener: {e}"))?;
+        let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+        let auth_url = build_sign_in_url(&Endpoints::default(), &client_id, &redirect_uri, &pkce.challenge, &csrf_state, &nonce)?;
+        crate::api::open_external_url(app.clone(), auth_url)
+            .await
+            .map_err(|e| format!("Failed to open browser for Google sign-in: {e}"))?;
+        let code = wait_for_callback(callback_rx, listener_handle).await?;
+        (client_id, code, redirect_uri)
+    };
+
+    #[cfg(target_os = "ios")]
+    let client_secret: Option<String> = None;
+    #[cfg(not(target_os = "ios"))]
+    let client_secret: Option<String> = Some(crate::calendar::credentials::google_client_secret().ok_or_else(|| {
+        log::warn!("Google sign-in: SKJALD_GOOGLE_CLIENT_SECRET is not set");
+        GOOGLE_SIGN_IN_UNAVAILABLE.to_string()
+    })?);
+
+    let tokens = exchange_code_for_tokens(&client_id, client_secret.as_deref(), &code, &pkce.verifier, &redirect_uri).await?;
+    let id_token = tokens.id_token.ok_or_else(|| "Google did not return an ID token. Please try again.".to_string())?;
+    Ok((id_token, nonce))
+}
+
 #[tauri::command]
 pub async fn api_cloud_email_start(state: State<'_, AppState>, email: String) -> Result<(), String> {
     email_start(state.db_manager.pool(), &email).await.map_err(|e| e.to_string())

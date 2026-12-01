@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
-import { accountForApple, accountForEmail, setAppleRefreshToken, codeHash, createSession, hashesEqual, normalizeEmail, type Account } from "../accounts.js";
+import { accountForApple, accountForEmail, accountForGoogle, setAppleRefreshToken, codeHash, createSession, hashesEqual, normalizeEmail, type Account } from "../accounts.js";
 import { InvalidIdentityToken, JoseAppleIdentityVerifier } from "../appleSignIn.js";
+import { GoogleKeysUnavailable, InvalidGoogleToken, JoseGoogleIdentityVerifier, parseClientIds } from "../googleSignIn.js";
 import { buildAppleRevocation, encryptToken } from "../appleRevoke.js";
 import { clientIp, hashIp } from "../auth.js";
 import type { App, Ctx } from "../context.js";
@@ -13,6 +14,7 @@ const Platform = z.enum(["ios", "ipados", "macos", "watchos", "windows", "linux"
 const Device = { platform: Platform, appVersion: z.string().min(1).max(40), deviceName: z.string().max(80).optional() };
 const Email = z.string().trim().max(254).email();
 const AppleBody = z.object({ identityToken: z.string().min(20).max(20000), rawNonce: z.string().min(8).max(200), authorizationCode: z.string().min(1).max(4000).optional(), ...Device });
+const GoogleBody = z.object({ idToken: z.string().min(20).max(20000), rawNonce: z.string().min(8).max(200), ...Device });
 const StartBody = z.object({ email: Email });
 const VerifyBody = z.object({ email: Email, code: z.string().regex(/^\d{6}$/), ...Device });
 const DevBody = z.object({ email: Email, platform: z.string().max(20).default("dev"), appVersion: z.string().max(40).default("dev"), deviceName: z.string().max(80).optional() });
@@ -24,6 +26,7 @@ export function registerAuthRoutes(app: App, ctx: Ctx): void {
   const { pool, cfg, now } = ctx;
   const mailer = ctx.mailer ?? defaultMailer(cfg);
   const apple = ctx.appleIdentity ?? new JoseAppleIdentityVerifier({ bundleId: cfg.APPLE_BUNDLE_ID, now });
+  const google = ctx.googleIdentity ?? new JoseGoogleIdentityVerifier({ clientIds: parseClientIds(cfg.GOOGLE_CLIENT_IDS), now });
   const revocation = buildAppleRevocation(cfg, ctx.appleTokens);
   if (cfg.DEV_LOGIN === "1" && cfg.NODE_ENV === "production") log("warn", "dev_login_ignored_in_production", {});
   if (isDevMode(cfg) && cfg.NODE_ENV !== "development" && !cfg.DEV_LOGIN_EMAILS.trim()) log("warn", "dev_login_needs_allowlist", { nodeEnv: cfg.NODE_ENV });
@@ -56,6 +59,27 @@ export function registerAuthRoutes(app: App, ctx: Ctx): void {
         log("warn", "apple_token_exchange_failed", { rid: c.get("requestId") });
       }
     }
+    const token = await createSession(pool, cfg, account.id, body.data, now());
+    return c.json({ token, account: view(account) }, 200);
+  });
+
+  app.post("/v1/auth/google", async (c) => {
+    const body = GoogleBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Send {idToken, rawNonce, platform, appVersion}" }, 400);
+    const ip = await hit(pool, `authip:${ipKey(c)}`, cfg.EMAIL_VERIFIES_PER_IP_HOUR, 3600, now());
+    if (!ip.ok) return tooMany(c, ip.retryAfter);
+    let identity;
+    try {
+      identity = await google.verify(body.data.idToken, body.data.rawNonce);
+    } catch (e) {
+      if (e instanceof GoogleKeysUnavailable) {
+        log("warn", "google_keys_unavailable", { rid: c.get("requestId") });
+        return c.json({ error: "Google sign-in is unavailable right now. Try again in a moment." }, 503);
+      }
+      if (!(e instanceof InvalidGoogleToken)) log("error", "google_identity_error", { rid: c.get("requestId") });
+      return c.json({ error: "Google sign-in could not be verified" }, 401);
+    }
+    const account = await accountForGoogle(pool, identity, now());
     const token = await createSession(pool, cfg, account.id, body.data, now());
     return c.json({ token, account: view(account) }, 200);
   });

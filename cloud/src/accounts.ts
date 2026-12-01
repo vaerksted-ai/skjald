@@ -5,6 +5,7 @@ import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { hashToken, newToken } from "./auth.js";
 import type { AppleIdentity } from "./appleSignIn.js";
+import type { GoogleIdentity } from "./googleSignIn.js";
 
 export interface Account {
   id: string;
@@ -43,6 +44,27 @@ export function accountForApple(pool: Pool, id: AppleIdentity, now: Date): Promi
     // The address is taken by an account tied to another Apple ID: do not take it over; this account gets no email.
     const taken = email ? (await pool.query("SELECT 1 FROM accounts WHERE email = $1", [email])).rowCount : 0;
     const created = await pool.query<Row>(`INSERT INTO accounts (email, apple_sub, created_at, last_seen_at) VALUES ($1,$2,$3,$3) RETURNING ${COLS}`, [taken ? null : email, id.sub, now]);
+    return toAccount(created.rows[0]!);
+  });
+}
+
+/** Account for a Google sign-in: by Google `sub`; else by a verified email (the SAME account as an email-code sign-in); else new. */
+export function accountForGoogle(pool: Pool, id: GoogleIdentity, now: Date): Promise<Account> {
+  return once(async () => {
+    const bySub = await pool.query<Row>(`SELECT ${COLS} FROM accounts WHERE google_sub = $1`, [id.sub]);
+    if (bySub.rows[0]) {
+      await pool.query("UPDATE accounts SET last_seen_at = $2 WHERE id = $1", [bySub.rows[0].id, now]);
+      return toAccount(bySub.rows[0]);
+    }
+    const email = id.emailVerified ? id.email : null;
+    if (email) {
+      // Link only an account that has no Google identity yet.
+      const linked = await pool.query<Row>(`UPDATE accounts SET google_sub = $1, last_seen_at = $3 WHERE email = $2 AND google_sub IS NULL RETURNING ${COLS}`, [id.sub, email, now]);
+      if (linked.rows[0]) return toAccount(linked.rows[0]);
+    }
+    // The address is taken by an account tied to another Google identity: do not take it over; this account gets no email.
+    const taken = email ? (await pool.query("SELECT 1 FROM accounts WHERE email = $1", [email])).rowCount : 0;
+    const created = await pool.query<Row>(`INSERT INTO accounts (email, google_sub, created_at, last_seen_at) VALUES ($1,$2,$3,$3) RETURNING ${COLS}`, [taken ? null : email, id.sub, now]);
     return toAccount(created.rows[0]!);
   });
 }

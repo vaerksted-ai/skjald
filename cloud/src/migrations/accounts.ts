@@ -55,4 +55,10 @@ CREATE INDEX jobs_account ON jobs (account_id) WHERE account_id IS NOT NULL;`,
     // AES-256-GCM ciphertext of the Sign in with Apple refresh token ("v1.iv.tag.ct"); revoked when the account is deleted.
     sql: `ALTER TABLE accounts ADD COLUMN apple_refresh_token_enc text;`,
   },
+  {
+    version: 120,
+    name: "accounts_google_sub",
+    // Sign in with Google: the ID token's stable `sub`. Same account as an email-code sign-in when Google says the address is verified.
+    sql: `ALTER TABLE accounts ADD COLUMN google_sub text UNIQUE;`,
+  },
 ];
