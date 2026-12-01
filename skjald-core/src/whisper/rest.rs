@@ -405,17 +405,32 @@ pub async fn run_transcribe_rest_routed(
         let resume_seconds = partial::resume_from_seconds(coverage.transcribed_until);
         let covered_until = coverage.transcribed_until.unwrap_or(0.0);
 
+        // After a recorded failure the transcript can have a hole in the middle: read every uncovered stretch.
+        // Otherwise the rest is the tail, from just before the last line.
+        let gaps = partial::failure_gaps(pool, meeting_id, audio_duration).await;
+        let ranges: Vec<(f64, f64, f64)> = if gaps.is_empty() {
+            vec![(resume_seconds, audio_duration, covered_until)]
+        } else {
+            gaps.into_iter().map(|(a, b)| ((a - partial::OVERLAP_SECONDS).max(0.0), b, a)).collect()
+        };
+
         let svc = service.clone();
         let language_for_work = language.clone();
         let hviske = pick.hviske.clone();
-        let lines = run_blocking(host, meeting_id, move |emit| {
+        let read_ranges = ranges.clone();
+        let read = run_blocking(host, meeting_id, move |emit| {
             let (samples, _) = load_16k(emit, &audio_path)?;
-            let skip = ((resume_seconds * audio::SAMPLE_RATE as f64) as usize).min(samples.len());
-            let slice = &samples[skip..];
-            if slice.len() < 1_600 {
-                return Ok(Vec::new());
+            let mut out: Vec<(f64, Vec<TranscribedSegment>)> = Vec::new();
+            for (from, to, covered) in read_ranges {
+                let skip = ((from * audio::SAMPLE_RATE as f64) as usize).min(samples.len());
+                let end = ((to * audio::SAMPLE_RATE as f64) as usize).clamp(skip, samples.len());
+                let slice = &samples[skip..end];
+                if slice.len() < 1_600 {
+                    continue;
+                }
+                out.push((covered, transcribe_samples(&svc, hviske.as_ref(), emit, slice, language_for_work.as_deref(), from * 1000.0)?));
             }
-            transcribe_samples(&svc, hviske.as_ref(), emit, slice, language_for_work.as_deref(), resume_seconds * 1000.0)
+            Ok(out)
         })
         .await?;
 
@@ -423,7 +438,14 @@ pub async fn run_transcribe_rest_routed(
             return Err(CANCELLED.to_string());
         }
         progress(host, meeting_id, "saving", 80, "Saving transcripts...");
-        let added = append_lines(pool, meeting_id, covered_until, audio_duration, lines).await?;
+        let mut added = 0;
+        for (covered, lines) in read {
+            added += append_lines(pool, meeting_id, covered, audio_duration, lines).await?;
+        }
+        if added == 0 {
+            // Nothing to add (silence): still mark the meeting as read to the end, and clear the error.
+            append_lines(pool, meeting_id, covered_until, audio_duration, Vec::new()).await?;
+        }
         if added > 0 {
             record_batch(pool, meeting_id, pick.engine, language.as_deref(), false).await;
         }

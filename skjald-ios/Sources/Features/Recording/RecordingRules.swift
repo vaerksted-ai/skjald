@@ -483,7 +483,7 @@ enum InterruptionCopy {
 
 // MARK: - Recovery states while recording
 
-enum RecordingNoticeKind: Hashable { case storage, noisy, long }
+enum RecordingNoticeKind: Hashable { case storage, noisy, long, transcription }
 
 struct RecordingNotice: Equatable {
     let kind: RecordingNoticeKind
@@ -512,6 +512,22 @@ enum RecordingNotices {
     /// This many of the last `noisyWindow` spoken lines have to be low.
     static let noisyWindow = 4
     static let noisyLowLines = 3
+
+    /// This many transcription errors in a row, with no line read in between, and the notice shows.
+    static let transcriptionFailureLimit = 3
+
+    static func transcriptionStalled(_ failuresInARow: Int) -> Bool { failuresInARow >= transcriptionFailureLimit }
+
+    static func transcriptionStalledNotice() -> RecordingNotice {
+        RecordingNotice(
+            kind: .transcription,
+            tag: "Not transcribing",
+            title: "The transcript has stopped",
+            body: "The speech model is failing. The audio is still being recorded; when you stop, use \u{201C}Transcribe the rest\u{201D} on this meeting. If it keeps happening, choose a smaller speech model in Settings.",
+            primary: "Got it",
+            secondary: nil
+        )
+    }
 
     static func storageLow(_ freeBytes: UInt64?) -> Bool {
         guard let freeBytes else { return false }
@@ -580,9 +596,11 @@ enum RecordingNotices {
         confidences: [Float?],
         device: String,
         batteryLevel: Double?,
-        dismissed: Set<RecordingNoticeKind>
+        dismissed: Set<RecordingNoticeKind>,
+        transcriptionFailures: Int = 0
     ) -> RecordingNotice? {
         guard recording else { return nil }
+        if transcriptionStalled(transcriptionFailures), !dismissed.contains(.transcription) { return transcriptionStalledNotice() }
         if storageLow(freeBytes), !dismissed.contains(.storage), let freeBytes { return storage(freeBytes: freeBytes, device: device) }
         if longRecording(seconds), !dismissed.contains(.long) { return long(batteryLevel: batteryLevel, device: device) }
         if hardToHear(confidences), !dismissed.contains(.noisy) { return noisy(device: device) }

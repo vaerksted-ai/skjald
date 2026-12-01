@@ -470,16 +470,19 @@ impl Transcriber for Router {
                 Err(e) => {
                     // The engine could not read (an ONNX model that would not load). Another one may: try this same
                     // utterance there, so nothing is dropped, and do not ask the failed one again this take.
+                    // But only when another one exists. With nothing to fall back on, giving up on the engine would
+                    // end transcription for the whole meeting after one transient failure (a Whisper decode error
+                    // under memory pressure silenced a 57 minute take): this utterance is lost, the next is tried.
                     // Never hold the take's lock while asking for the slots: `preview` takes them in the other order.
-                    let failed = {
-                        let mut take = self.take.lock().unwrap_or_else(|e| e.into_inner());
-                        if take.failed.contains(&route.engine) {
-                            return Err(e);
-                        }
-                        take.failed.push(route.engine);
-                        take.failed.clone()
-                    };
-                    let remaining = {
+                    let (failed, remaining) = {
+                        let mut failed = {
+                            let take = self.take.lock().unwrap_or_else(|e| e.into_inner());
+                            if take.failed.contains(&route.engine) {
+                                return Err(e);
+                            }
+                            take.failed.clone()
+                        };
+                        failed.push(route.engine);
                         let slots = self.slots.read().unwrap_or_else(|e| e.into_inner());
                         let mut a = slots.available();
                         for f in &failed {
@@ -489,12 +492,13 @@ impl Transcriber for Router {
                                 Engine::Parakeet => a.parakeet = false,
                             }
                         }
-                        a
+                        (failed, a)
                     };
                     crate::diag::note("engine", &format!("{} failed ({e}); trying the next engine", route.engine.label()));
                     if remaining == Available::default() {
                         return Err(e);
                     }
+                    self.take.lock().unwrap_or_else(|e| e.into_inner()).failed = failed;
                     let mut take = self.take.lock().unwrap_or_else(|e| e.into_inner());
                     take.failure_note = Some(match route.engine {
                         Engine::Hviske => RouteNote::HviskeUnavailable,
@@ -1023,6 +1027,19 @@ mod tests {
         // Both failing is an error, not silence.
         whisper.fail.store(true, Ordering::SeqCst);
         assert!(router.transcribe(&utterance(11.0, 500), Some("da")).is_err());
+    }
+
+    #[test]
+    fn a_lone_engine_that_fails_once_is_asked_again_for_the_next_utterance() {
+        let whisper = Fake::new(WHISPER, None);
+        let router = Router::new();
+        router.set_engine(Engine::Whisper, Some(whisper.clone() as Arc<dyn SpeechEngine>));
+        router.begin_take();
+        whisper.fail.store(true, Ordering::SeqCst);
+        assert!(router.transcribe(&utterance(1.0, 100), None).is_err());
+        whisper.fail.store(false, Ordering::SeqCst);
+        let lines = router.transcribe(&utterance(2.0, 100), None).unwrap();
+        assert_eq!(lines[0].text, "localWhisper:2", "one failure must not end the take");
     }
 
     #[test]

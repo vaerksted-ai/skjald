@@ -126,6 +126,8 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var playbackNotice: String?
     @Published private(set) var freeBytes: UInt64?
     @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
+    /// Transcription errors since the last line was read; the core's `transcription-error` events.
+    @Published private(set) var transcriptionFailures = 0
     /// 0 while the transcriber drains, 1 once the take is being saved ("Listening back…", "Writing it up…").
     @Published private(set) var stopLine = 0
 
@@ -204,7 +206,8 @@ final class RecordingModel: ObservableObject {
             confidences: recentConfidences,
             device: RecordingDevice.now,
             batteryLevel: lowBattery,
-            dismissed: dismissedNotices
+            dismissed: dismissedNotices,
+            transcriptionFailures: transcriptionFailures
         )
     }
 
@@ -332,6 +335,7 @@ final class RecordingModel: ObservableObject {
         playbackNotice = nil
         freeBytes = nil
         dismissedNotices = []
+        transcriptionFailures = 0
         stopLine = 0
         consentPending = false
         participants = []
@@ -431,6 +435,12 @@ final class RecordingModel: ObservableObject {
         case "transcript-update":
             guard let update = event.decode(TranscriptUpdate.self), update.isPartial != true else { return }
             recentConfidences = Array((recentConfidences + [update.confidence]).suffix(RecordingNotices.noisyWindow))
+            if transcriptionFailures > 0 {
+                transcriptionFailures = 0
+                dismissedNotices.remove(.transcription)
+            }
+        case "transcription-error":
+            transcriptionFailures += 1
         case "recording-persistence-hold-overflow":
             // Past the memory cap the core dropped what it held: nothing is kept, so the take ends.
             holdOverflowed = true
