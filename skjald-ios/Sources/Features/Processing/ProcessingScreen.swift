@@ -179,9 +179,12 @@ private struct OutcomeProgress: View {
                             estimateSeconds: info.estimateSeconds
                         ),
                         length: RecordingClock.format(info.duration),
-                        large: UIDevice.current.userInterfaceIdiom == .pad,
-                        place: place
-                    )
+                        place: place,
+                        large: UIDevice.current.userInterfaceIdiom == .pad
+                    ) {
+                        // Inline under the caption, not an overlay.
+                        if outcome == .writing { CloudOfferCard(meetingId: meetingId, info: info) }
+                    }
                 }
             }
         }
@@ -191,9 +194,6 @@ private struct OutcomeProgress: View {
                 await readPlace()
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
-        }
-        .overlay(alignment: .bottom) {
-            if outcome == .writing { CloudOfferCard(meetingId: meetingId, info: info) }
         }
         .task {
             if !OutcomeActions.current.isWired {
@@ -409,12 +409,8 @@ private struct CloudWaitingView: View {
         let page = CloudWaitCopy.page(reason, device: RecordingDevice.now)
         ProcessingPage(eyebrow: page.eyebrow, title: page.title, message: page.message, problem: problem) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    GlassTextButton(label: "Back to Home") { router.popToRoot() }
-                        .fixedSize(horizontal: true, vertical: false)
-                    if let label = page.planButton {
-                        SunsetTextButton(label: label) { router.presentedSheet = .paywall }
-                    }
+                if let label = page.planButton {
+                    SunsetTextButton(label: label) { router.presentedSheet = .paywall }
                 }
                 // The phone instead: starts the model download through the usual background session.
                 Button {
@@ -431,6 +427,13 @@ private struct CloudWaitingView: View {
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.98))
                 .disabled(controller.movingToPhone.contains(meetingId))
+                Button { router.popToRoot() } label: {
+                    Text("Back to Home")
+                        .font(Theme.body(15, weight: .semibold))
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .accessibilityLabel("Back to Home")
             }
         }
     }

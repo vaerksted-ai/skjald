@@ -353,6 +353,10 @@ enum FirstRun {
     static let downloadPaused = "Paused \u{00B7} will retry on Wi-Fi"
     static let downloadRetry = "Retry"
     static let downloadNotNeeded = "No download needed \u{00B7} written up in Skjald Cloud"
+    /// With Skjald Cloud chosen and no plan yet: nothing downloads and the takes wait on the device.
+    static let downloadNotNeededNoPlan = "No download. Recordings wait on this phone until you have a plan."
+    /// The card's line for Cloud only, by whether a plan exists.
+    static func downloadNotNeeded(hasPlan: Bool) -> String { hasPlan ? downloadNotNeeded : downloadNotNeededNoPlan }
     static let downloadReady = "Speech model ready"
 
     /// The mono line under the bar: "WHISPER LARGE · 66 OF 547 MB · WI-FI" (drawn uppercase). Without a

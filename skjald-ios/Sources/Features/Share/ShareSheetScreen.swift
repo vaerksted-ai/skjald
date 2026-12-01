@@ -64,7 +64,7 @@ struct ShareSheetScreen: View {
         .onPreferenceChange(MeasuredKey.self) { measured = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send to")
-        .modifier(ShareSurface(card: card, detent: max(measured.height + 20 + 12, 120)))
+        .modifier(ShareSurface(card: card, detent: max(measured.height + 12 + 12, 120)))
         .task { await load() }
     }
 
@@ -189,18 +189,17 @@ private struct ShareSurface: ViewModifier {
                 .glassSheet(radius: 22)
                 .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
         } else {
+            // A floating card: inset 12 pt left, right and bottom, radius 22; the system sheet behind it is clear.
             content
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 20) // room for the grabber
+                .glassSheet(radius: 22)
+                .shadow(color: .black.opacity(0.25), radius: 20, x: 0, y: 10)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .frame(maxHeight: .infinity, alignment: .bottom)
                 .presentationDetents([.height(detent)])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(22) // `rounded-[22px]`, the Send surface's radius
-                .presentationBackground {
-                    ZStack {
-                        Rectangle().fill(.regularMaterial)
-                        ShareStyle.sheetFill
-                    }
-                }
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(22)
+                .presentationBackground(Color.clear)
         }
     }
 }

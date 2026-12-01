@@ -360,10 +360,10 @@ enum RecordingConsentRules {
     }
 
     /// The Record button. In the announce-only flow it confirms the act, not just the action:
-    /// "Announced, record". Where everyone must agree (`strict`) it waits on the people ticked off
+    /// "Record". Where everyone must agree (`strict`) it waits on the people ticked off
     /// ("2 of 4 agreed"), and on someone being there at all, and then just says Record.
     static func confirm(strict: Bool, participants: [ConsentParticipantState]) -> Confirm {
-        if !strict { return Confirm(label: "Announced, record", enabled: true) }
+        if !strict { return Confirm(label: "Record", enabled: true) }
         if participants.isEmpty { return Confirm(label: "Add who is in the room", enabled: false) }
         let agreed = participants.filter(\.agreed).count
         if agreed < participants.count { return Confirm(label: "\(agreed) of \(participants.count) agreed", enabled: false) }

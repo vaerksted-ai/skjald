@@ -46,8 +46,8 @@ struct RecordDock: View {
                     }
                 }
                 .foregroundStyle(Theme.onSunset)
-                .padding(.horizontal, 36)
-                .frame(minHeight: 60)
+                .padding(.horizontal, 34)
+                .frame(minHeight: 56)
                 .background(Theme.sunset, in: Capsule())
                 .glowing()
             }
@@ -55,11 +55,15 @@ struct RecordDock: View {
             .accessibilityLabel("Record")
             .accessibilityHint(deskLayout && keyboard.attached ? "Command R" : "")
         }
+        // The button sits in a centred glass capsule (padding 8, blur, hairline, shadow).
+        .padding(8)
+        .glass()
+        .shadow(color: .black.opacity(0.28), radius: 16, y: 6)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
         .padding(.top, 50)
-        // max(24px, safe-area-inset-bottom + 6px)
-        .padding(.bottom, max(24, bottomInset + 6))
+        // 32 from the bottom (above the home indicator's inset when there is one)
+        .padding(.bottom, max(32, bottomInset + 6))
         // The fade is the dock's own background: the list scrolls under it.
         .background(ScrollEdgeFade(edge: .bottom).ignoresSafeArea(edges: .bottom))
         .denseTypeSize()
@@ -83,10 +87,8 @@ struct ActiveRecordingDock: View {
         HStack(spacing: 12) {
             Button(action: onReturn) {
                 HStack(spacing: 12) {
-                    Group {
-                        if status.isPaused { Circle().fill(Theme.warning) } else { Circle().fill(Theme.pink).blipping() }
-                    }
-                    .frame(width: 8, height: 8)
+                    Circle().fill(Theme.pink).blipping()
+                        .frame(width: 8, height: 8)
                     Text(clock).font(Theme.mono(15)).monospacedDigit().foregroundStyle(Theme.foreground)
                 }
                 .frame(minHeight: 44).contentShape(Rectangle())
@@ -103,7 +105,7 @@ struct ActiveRecordingDock: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel(status.isPaused ? "Resume recording" : "Pause recording")
             Button(action: onStop) {
-                Icon(SquareGlyph(), size: 16, filled: true).foregroundStyle(Theme.onSunset)
+                Icon(SquareGlyph(), size: 14, filled: true).foregroundStyle(Theme.onSunset)
                     .frame(width: 44, height: 44).background(Theme.sunset, in: Circle())
             }
             .buttonStyle(PressStyle())

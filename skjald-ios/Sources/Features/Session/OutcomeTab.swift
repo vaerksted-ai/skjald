@@ -16,11 +16,19 @@ struct OutcomeTab: View {
         VStack(alignment: .leading, spacing: 0) {
             // The date line, then where the write-up was made (nothing when the core does not know).
             // Side by side while they fit, stacked at large sizes (T-04).
-            ViewThatFits(in: .horizontal) {
-                dateLine(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-                dateLine(VStackLayout(alignment: .leading, spacing: 4))
+            HStack(alignment: .top, spacing: 8) {
+                ViewThatFits(in: .horizontal) {
+                    dateLine(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                    dateLine(VStackLayout(alignment: .leading, spacing: 4))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The header holds only Back, the tabs and Send, so the rest of the old "..." menu lives here.
+                SessionOverflowMenu(model: model, session: session)
+                    .padding(.top, -14).padding(.trailing, -12)
             }
             .denseTypeSize()
+            CalendarLinkRow(link: model.link)
+            CalendarSuggestionCard(link: model.link)
 
             EditableTitle(
                 title: session.title,
@@ -74,6 +82,18 @@ struct OutcomeTab: View {
                         }
                     }
                     .padding(.top, 24)
+                }
+                // Only notes taken during the meeting were there when the write-up was made (-1 = added afterwards).
+                if let line = VoiceNaming.notesLine(count: session.notes.filter { $0.t >= 0 }.count) {
+                    Button { model.changeTab(.notes) } label: {
+                        Text(line)
+                            .font(Theme.body(14, weight: .semibold))
+                            .foregroundStyle(Theme.cyan)
+                            .frame(minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 14)
                 }
                 if !outcome.decisions.isEmpty {
                     decided(outcome.decisions).padding(.top, 36)
@@ -215,6 +235,52 @@ struct OutcomeTab: View {
     }
 }
 
+// MARK: - Overflow menu
+
+/// The meeting's other actions (the header's "..." before the prototype's header): write it up again, transcribe
+/// again, rename, tag and delete.
+struct SessionOverflowMenu: View {
+    @ObservedObject var model: SessionModel
+    let session: SessionView
+
+    var body: some View {
+        let busy = session.outcome.status == "pending" || model.reprocessing != nil
+        Menu {
+            Button("Write it up again") { Task { await model.writeOutcome() } }
+                .disabled(busy)
+            if session.audioPath != nil {
+                Button("Transcribe and write up again") { model.reprocess() }
+                    .disabled(busy)
+            }
+            if model.partial {
+                Button("Transcribe the rest") { Task { await model.transcribeRest() } }
+                    .disabled(busy)
+            }
+            Button("Rename") { model.startRename() }
+            Button {
+                model.tagOpen = true
+            } label: {
+                if let tag = session.tag {
+                    Text("Change the tag")
+                    Text(tag)
+                } else {
+                    Text("Tag this meeting")
+                }
+            }
+            Button("Link to a calendar event") { model.link.openSheet() }
+            Divider()
+            Button("Delete this meeting", role: .destructive) { model.deleteAsked = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More")
+    }
+}
+
 // MARK: - Title
 
 /// The meeting's title with a pencil after it: tap to rename. Return or leaving the field saves;
@@ -276,7 +342,7 @@ private struct WhoSpoke: View {
 
     @State private var declined: String?
 
-    private var attendees: [String] { session.calendarEvent?.attendees ?? [] }
+    private var attendees: [String] { model.inviteAttendees ?? [] }
     private var guess: SessionLogic.SpeakerGuess? {
         SessionLogic.singleGuest(speakers: session.speakers, voices: model.voices, attendees: attendees)
     }
@@ -297,12 +363,25 @@ private struct WhoSpoke: View {
         if !model.voices.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 SessionSectionLabel(text: "Who spoke").padding(.top, 32)
+                Text(VoiceNaming.whoNote(unnamed: model.voices.filter { !$0.named && $0.id != sessionMeSpeakerId }.count, linkedTitle: model.link.linked?.title))
+                    .font(Theme.body(14)).leading(14, 1.45)
+                    .foregroundStyle(Theme.muted)
+                    .padding(.top, 6)
                 SessionFlow(spacing: 8) {
                     ForEach(Array(model.voices.enumerated()), id: \.element.id) { i, voice in
                         chip(voice, index: i)
                     }
                 }
                 .padding(.top, 12)
+
+                if let note = model.voiceMessage {
+                    Text(note)
+                        .font(Theme.serif(16)).italic()
+                        .foregroundStyle(Theme.cyan)
+                        .padding(.top, 16)
+                        .transition(.opacity)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
 
                 if let guess, declined != guess.name {
                     GuessCard(prompt: SessionLogic.speakerGuessPrompt(guess), onYes: {
@@ -334,6 +413,7 @@ private struct WhoSpoke: View {
     }
 
     private func chip(_ voice: SessionVoice, index: Int) -> some View {
+        let unnamed = !voice.named && voice.id != sessionMeSpeakerId
         let body = HStack(spacing: 8) {
             Text(SessionLogic.speakerInitial(voice.name, named: voice.named))
                 .font(Theme.body(12, weight: .semibold))
@@ -342,18 +422,23 @@ private struct WhoSpoke: View {
                 .background(Self.tones[index % Self.tones.count], in: Circle())
                 .accessibilityHidden(true)
             Text(voice.name).font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.foreground)
-            Text(SessionLogic.shareLabel(voice.share)).font(Theme.body(14)).foregroundStyle(Theme.dim)
+            Text(unnamed ? "Name it" : SessionLogic.shareLabel(voice.share))
+                .font(Theme.body(14)).foregroundStyle(unnamed ? Theme.pink : Theme.dim)
         }
         .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 6)
-        .frame(minHeight: 38)
+        .frame(minHeight: 44)
         .sessionGlass(Capsule())
+        .overlay {
+            // An unnamed voice has a dashed pink edge: it still needs an answer.
+            if unnamed { Capsule().strokeBorder(Theme.pink, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+        }
         return Group {
             if voice.id == sessionMeSpeakerId {
                 body
             } else {
-                Button { model.renamingVoice = voice } label: { body }
+                Button { model.openVoice(voice) } label: { body }
                     .sessionPress()
-                    .accessibilityLabel("\(voice.name), \(SessionLogic.shareLabel(voice.share)) of the talk. Rename")
+                    .accessibilityLabel(unnamed ? "\(voice.name). Name it" : "\(voice.name), \(SessionLogic.shareLabel(voice.share)) of the talk. Rename")
             }
         }
     }

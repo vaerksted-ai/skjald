@@ -2,11 +2,10 @@ import SwiftUI
 import UIKit
 
 /// The iPhone Session (IosSessionScreen.tsx, design handoff v5): over a scroll-edge fade, a glass
-/// back button, the segmented control (Outcome, Transcript, Notes) and the overflow menu; the
-/// tab's pane under it; and at the foot Send beside the Ask field.
+/// back button, the segmented control (Outcome, Transcript, Notes) and Send; the tab's pane under it;
+/// and at the foot only the Ask bar, which answers in a glass card over the session (`AskBar`).
 ///
-/// Ask and Send are other workstreams' screens: the Ask field pushes `Route.ask`, Send presents
-/// `Sheet.share`.
+/// Send presents `Sheet.share` (the share workstream's). The old "..." menu now sits on the Outcome tab.
 struct SessionScreen: View {
     @EnvironmentObject private var store: TimelineStore
     @EnvironmentObject private var router: AppRouter
@@ -34,32 +33,6 @@ struct SessionScreen: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-
-            if let voice = model.renamingVoice, let session = model.session {
-                RenameVoiceCard(
-                    voice: voice,
-                    guesses: SessionLogic.nameSuggestions(attendees: session.calendarEvent?.attendees, voices: model.voices, renamingId: voice.id),
-                    others: model.voices.filter { $0.id != voice.id && $0.id != sessionMeSpeakerId },
-                    saved: model.savedVoices,
-                    onClose: { withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil } },
-                    onSave: { voice, name in
-                        if await model.nameVoice(voice, name: name) {
-                            withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
-                        } else {
-                            model.renamingVoice = nil
-                        }
-                    },
-                    onMerge: { from, into in
-                        await model.mergeVoice(from, into: into)
-                        withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
-                    },
-                    onAssign: { voice, person in
-                        await model.assignToSavedVoice(voice, to: person)
-                        withAnimation(.easeOut(duration: 0.2)) { model.renamingVoice = nil }
-                    }
-                )
-                .zIndex(2)
             }
 
             if let toast = model.toast {
@@ -104,6 +77,14 @@ struct SessionScreen: View {
                     onSave: { result in Task { await model.saveEdit(target, result: result) } }
                 )
             }
+        }
+        .deskDialog(isPresented: Binding(get: { model.renamingVoice != nil }, set: { if !$0 { model.closeVoiceSheet() } }), height: 640) {
+            if let voice = model.renamingVoice {
+                VoiceSheet(model: model, audio: model.audio, voice: voice).id(voice.id)
+            }
+        }
+        .deskDialog(isPresented: Binding(get: { model.link.sheetOpen }, set: { if !$0 { model.link.closeSheet() } }), height: 600) {
+            CalendarLinkSheet(link: model.link)
         }
         .deskDialog(isPresented: $model.tagOpen, height: 420) {
             if let session = model.session {
@@ -153,12 +134,13 @@ struct SessionScreen: View {
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 4)
-                .padding(.bottom, 24)
+                // Room for the Ask bar floating over the foot.
+                .padding(.bottom, 110)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .top, spacing: 0) { header(session) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { askBar }
+            .overlay(alignment: .bottom) { askBar }
             .animation(.easeOut(duration: 0.2), value: model.tab)
             // A search result or an Ask citation opens here: bring its line into view.
             .onChange(of: model.focusLine) { id in
@@ -180,25 +162,29 @@ struct SessionScreen: View {
     // MARK: Header
 
     private func header(_ session: SessionView) -> some View {
-        let writing = session.outcome.status == "pending"
-        let busy = writing || model.reprocessing != nil
-        return HStack(spacing: 6) {
+        let ticked = session.outcome.actions.filter(\.done).count
+        let tabLabel: (SessionTab) -> String = { tab in
+            tab == .outcome ? VoiceNaming.outcomeTabLabel(ticked: ticked, total: session.outcome.actions.count) : tab.label
+        }
+        return HStack(spacing: 8) {
             if !deskLayout {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(Theme.cyan)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                         .sessionGlass(Circle())
+                        .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
                 .sessionPress()
+                .padding(.horizontal, -2)
                 .accessibilityLabel("Back")
             }
 
-            SessionGlassTabs(items: SessionTab.allCases, value: model.tab) { model.changeTab($0) }
+            SessionGlassTabs(items: SessionTab.allCases, value: model.tab, label: tabLabel) { model.changeTab($0) }
 
-            overflowMenu(session, busy: busy)
+            sendButton
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -210,104 +196,40 @@ struct SessionScreen: View {
         )
     }
 
-    /// The header's overflow menu: write it up again, transcribe and write up again, rename, tag,
-    /// and deleting the meeting.
-    private func overflowMenu(_ session: SessionView, busy: Bool) -> some View {
-        Menu {
-            Button("Write it up again") { Task { await model.writeOutcome() } }
-                .disabled(busy)
-            if session.audioPath != nil {
-                Button("Transcribe and write up again") { model.reprocess() }
-                    .disabled(busy)
-            }
-            if model.partial {
-                Button("Transcribe the rest") { Task { await model.transcribeRest() } }
-                    .disabled(busy)
-            }
-            Button("Rename") { model.startRename() }
-            Button {
-                model.tagOpen = true
-            } label: {
-                if let tag = session.tag {
-                    Text("Change the tag")
-                    Text(tag)
-                } else {
-                    Text("Tag this meeting")
-                }
-            }
-            Divider()
-            Button("Delete this meeting", role: .destructive) { model.deleteAsked = true }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Theme.foreground)
-                .frame(width: 44, height: 44)
-                .sessionGlass(Circle())
-                .contentShape(Circle())
-        }
-        .accessibilityLabel("More")
-    }
-
-    // MARK: Ask
-
-    /// The bottom bar: Send (a 54 pt glass circle, moved here from the header so the tabs get the
-    /// width) and the Ask field. The question is typed on the Ask screen; tapping the field opens it.
-    private var askBar: some View {
-        HStack(spacing: 8) {
-            sendButton
-            askField
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 40)
-        .padding(.bottom, 14)
-        .denseTypeSize()
-        .background(
-            LinearGradient(stops: [.init(color: SessionStyle.edgeOpaque, location: 0.4), .init(color: SessionStyle.edgeClear, location: 1)], startPoint: .bottom, endPoint: .top)
-                .ignoresSafeArea(edges: .bottom)
-        )
-    }
-
-    /// Opens the Send sheet (hosted by the share workstream; only the trigger lives here).
+    /// Send, 40 pt at the top right. White with a dark icon while the Send sheet is open.
     private var sendButton: some View {
-        Button {
+        let open = router.presentedSheet == .share(sessionId: sessionId)
+        return Button {
             model.audio.pause()
             router.presentedSheet = .share(sessionId: sessionId)
         } label: {
             Image(systemName: "square.and.arrow.up")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Theme.cyan)
-                .frame(width: 54, height: 54)
-                .sessionGlass(Circle())
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(open ? Theme.background : Theme.cyan)
+                .frame(width: 40, height: 40)
+                .background {
+                    if open { Circle().fill(Color(hex: 0xF3EEF6)) } else { Color.clear.sessionGlass(Circle()) }
+                }
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .sessionPress()
+        .animation(.easeOut(duration: 0.2), value: open)
         .accessibilityLabel("Send")
     }
 
-    private var askField: some View {
-        Button {
+    // MARK: Ask
+
+    /// The foot: only the Ask bar. Typing in it makes the answer rise above it; a cited moment opens the
+    /// Transcript tab at that line.
+    private var askBar: some View {
+        AskBar(meetingId: sessionId) { citation in
             model.audio.pause()
-            router.push(.ask(sessionId: sessionId))
-        } label: {
-            HStack(spacing: 10) {
-                Text("Ask this meeting anything")
-                    .font(Theme.body(15.5))
-                    .foregroundStyle(Theme.dim)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SessionStyle.onSunset)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.sunset, in: Circle())
-            }
-            .padding(.leading, 18).padding(.trailing, 8)
-            .frame(minHeight: 54)
-            .sessionGlass(Capsule())
-            .contentShape(Capsule())
+            guard citation.meetingId == sessionId else { router.push(.session(id: citation.meetingId)); return }
+            model.changeTab(.transcript)
+            DispatchQueue.main.async { model.focusLine = citation.lineId }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Ask this meeting")
+        .denseTypeSize()
     }
 }
 
@@ -319,6 +241,7 @@ struct SessionScreen: View {
 private struct SessionGlassTabs: View {
     let items: [SessionTab]
     let value: SessionTab
+    let label: (SessionTab) -> String
     let onChange: (SessionTab) -> Void
     @Namespace private var selection
 
@@ -330,7 +253,7 @@ private struct SessionGlassTabs: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                     onChange(item)
                 } label: {
-                    Text(item.label)
+                    Text(label(item))
                         .font(Theme.body(13, weight: .semibold))
                         .foregroundStyle(item == value ? Theme.foreground : Theme.muted)
                         .lineLimit(1).minimumScaleFactor(0.8)

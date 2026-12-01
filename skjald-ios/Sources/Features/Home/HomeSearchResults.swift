@@ -21,35 +21,36 @@ struct HomeSearchResults: View {
         // "Of N" counts the meetings the chips leave in.
         let inScope = sessions.filter(model.admits).count
         let resultLine = q.isEmpty
-            ? "Type a phrase. Search looks for the words you say."
+            ? "Type a phrase. Search reads meaning across languages."
             : "\(meetings) of \(inScope) meetings"
 
         VStack(alignment: .leading, spacing: 0) {
-            SearchFilterChips(tags: model.tagChips(for: sessions))
-                .padding(.top, 8)
             Text(resultLine.uppercased())
                 .font(Theme.mono(12)).tracking(0.12 * 12)
                 .foregroundStyle(Theme.dim)
-                .padding(.top, 20).padding(.bottom, 6)
+                .padding(.top, 28).padding(.bottom, 6)
+            SearchFilterChips(tags: model.tagChips(for: sessions))
             if !q.isEmpty {
                 Button { onAskAll(q) } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.cyan)
                         Text(SearchRules.askAllLabel(query: q))
-                            .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
+                            .font(Theme.body(15, weight: .semibold))
                             .foregroundStyle(Theme.cyan)
                             .lineLimit(1).truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "arrow.up.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.cyan)
                     }
-                    .padding(.vertical, 14)
-                    .frame(minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.cyanFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.cyanBorder, lineWidth: Theme.halfHairline) }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(RowPressStyle())
-                .overlay(alignment: .top) { Rule() }
+                .buttonStyle(PressStyle(scale: 0.98))
+                .padding(.vertical, 8)
                 .accessibilityLabel(SearchRules.askAllLabel(query: q))
                 .accessibilityHint("Opens Ask with this as the question. Nothing is asked until you send it.")
             }
@@ -61,8 +62,8 @@ struct HomeSearchResults: View {
                                 .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
                                 .foregroundStyle(Theme.foreground)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Text(TimelineBuilder.rowWhen(r.startedAt, now: model.now).uppercased())
-                                .font(Theme.mono(12)).tracking(0.12 * 12)
+                            Text(TimelineBuilder.rowWhen(r.startedAt, now: model.now))
+                                .font(Theme.mono(12))
                                 .foregroundStyle(Theme.dim).fixedSize()
                         }
                         if let hit = r.hit {
@@ -81,7 +82,7 @@ struct HomeSearchResults: View {
                 .overlay(alignment: .top) { Rule() }
             }
             if model.searched && results.isEmpty {
-                Text("Nothing yet. Search looks for the words you type, in every session and every language.")
+                Text("Nothing yet. Search reads meaning across languages, so try a phrase.")
                     .font(Theme.serif(17)).lineSpacing(17 * 0.3)
                     .foregroundStyle(Theme.muted)
                     .padding(.vertical, 16)
@@ -117,9 +118,10 @@ private struct SearchFilterChips: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
+                chip("Any time", selected: model.filters.period == nil) { model.filters.period = nil }
                 ForEach(SearchPeriod.allCases, id: \.self) { period in
                     chip(period.label, selected: model.filters.period == period) {
-                        model.filters.period = model.filters.period == period ? nil : period
+                        model.filters.period = period
                     }
                 }
                 ForEach(tags, id: \.self) { tag in
@@ -139,12 +141,11 @@ private struct SearchFilterChips: View {
         Button(action: action) {
             Text(title)
                 .font(Theme.body(13, weight: .semibold))
-                .foregroundStyle(selected ? Theme.cyan : Theme.lede)
+                .foregroundStyle(selected ? Theme.cyan : Theme.foreground)
                 .lineLimit(1)
-                .padding(.horizontal, 12).padding(.vertical, 6)
+                .padding(.horizontal, 14).frame(minHeight: 44)
                 .background(selected ? Theme.cyanFill : Color.clear, in: Capsule())
                 .overlay(Capsule().strokeBorder(selected ? Theme.cyanBorder : Theme.border, lineWidth: Theme.halfHairline))
-                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

@@ -89,7 +89,7 @@ private struct RecordingFace: View {
                 TimelineView(.periodic(from: .now, by: 0.25)) { context in
                     let seconds = model.seconds(at: context.date)
                     VStack(spacing: 0) {
-                        header
+                        header(topInset: geo.safeAreaInsets.top)
                         if let line = model.meetingsLeftLine {
                             Text(line)
                                 .font(Theme.mono(12))
@@ -110,7 +110,7 @@ private struct RecordingFace: View {
                         }
                         centre(seconds: seconds)
                         notice(seconds: seconds)
-                        transport(seconds: seconds)
+                        transport(seconds: seconds, bottomInset: geo.safeAreaInsets.bottom)
                     }
                     .denseTypeSize()
                 }
@@ -164,7 +164,7 @@ private struct RecordingFace: View {
 
     // MARK: Header
 
-    private var header: some View {
+    private func header(topInset: CGFloat) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -175,29 +175,21 @@ private struct RecordingFace: View {
                     .font(Theme.mono(12))
                     .tracking(RecordingTokens.eyebrowTracking)
                     .accessibilityAddTraits(.updatesFrequently)
+                minimiseButton
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 withAnimation(.easeOut(duration: 0.25)) { languageMenuOpen.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(RecordingFaceRules.hearingLabel(
-                            MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
-                            where: model.writePlace.chipPlace
-                        ).uppercased())
-                            .font(Theme.mono(12))
-                            .tracking(12 * 0.08)
-                            .lineLimit(1)
-                        // Who reads the meeting, e.g. "DA · hviske"; it changes with the language menu.
-                        if !model.readerLabel.isEmpty {
-                            Text(model.readerLabel)
-                                .font(Theme.mono(11))
-                                .tracking(11 * 0.08)
-                                .lineLimit(1)
-                                .opacity(0.8)
-                        }
-                    }
+                    // One line, as the prototype: "DA · EN · ON DEVICE".
+                    Text(RecordingFaceRules.hearingLabel(
+                        MeetingLanguage.shown(choice: model.language, heard: model.heardLanguages),
+                        where: model.writePlace.chipPlace
+                    ).uppercased())
+                        .font(Theme.mono(12))
+                        .tracking(12 * 0.08)
+                        .lineLimit(1)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .heavy))
                 }
@@ -212,8 +204,28 @@ private struct RecordingFace: View {
             .accessibilityValue(model.readerLabel.isEmpty ? "" : model.readerSpoken)
         }
         .padding(.horizontal, 28)
-        .padding(.top, 16)
+        // The prototype's 60 pt from the screen's top; the safe area is already part of it.
+        .padding(.top, max(16, 60 - topInset))
         .zIndex(40)
+    }
+
+    /// 32 pt glass chevron: back to Home, keeps recording (Home shows the dock; the dock returns here).
+    private var minimiseButton: some View {
+        Button {
+            Haptics.select()
+            router.path.removeAll { $0 == .recording }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(RecordingTokens.onSunset)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(RecordingTokens.onSunset.opacity(0.14)))
+                .overlay(Circle().strokeBorder(RecordingTokens.onSunset.opacity(0.4), lineWidth: 0.5))
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.leading, -6)
+        .accessibilityLabel("Back to Home, keep recording")
     }
 
     private var languageMenu: some View {
@@ -367,9 +379,9 @@ private struct RecordingFace: View {
                 } label: {
                     Text(text.primary)
                         .font(Theme.body(14, weight: .semibold))
-                        .foregroundStyle(Theme.pink)
+                        .foregroundStyle(Color(hex: 0xB8336E))
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 36)
                         .background(Capsule().fill(RecordingTokens.onSunset))
                 }
             }
@@ -398,7 +410,7 @@ private struct RecordingFace: View {
 
     // MARK: Transport
 
-    private func transport(seconds: Double) -> some View {
+    private func transport(seconds: Double, bottomInset: CGFloat) -> some View {
         HStack(spacing: 28) {
             RoundButton(
                 label: model.isPaused ? "Resume recording" : "Pause recording",
@@ -428,7 +440,8 @@ private struct RecordingFace: View {
             ) { withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.3)) { notesOpen.toggle() } }
         }
         .padding(.horizontal, 28)
-        .padding(.bottom, 24)
+        // The prototype's 52 pt; the home-indicator inset is already part of it.
+        .padding(.bottom, max(16, 52 - bottomInset))
     }
 }
 

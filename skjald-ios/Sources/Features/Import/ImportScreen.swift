@@ -25,7 +25,10 @@ struct ImportScreen: View {
     @State private var parakeet = false
     @State private var showAdvanced = false
     @State private var showPicker = false
-    @State private var autoPick = false
+    /// Voice Memos: the same document picker, audio only (iOS has no Voice Memos API).
+    @State private var audioOnly = false
+    @State private var linking = false
+    @State private var linkText = ""
     @State private var started = false
     /// The meeting gate refused the import: its dialog is showing.
     @State private var blockedGate: MeetingGate?
@@ -44,7 +47,9 @@ struct ImportScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if store.isRunning {
+                if store.isRunning && started {
+                    running
+                } else if store.isRunning {
                     busy
                 } else if let info {
                     picked(info)
@@ -52,8 +57,7 @@ struct ImportScreen: View {
                     sources
                 }
             }
-            // px-7 on the sheet plus px-2 on the phone body.
-            .padding(.horizontal, isPad ? 28 : 36)
+            .padding(.horizontal, 28)
             .padding(.top, 14)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,18 +73,12 @@ struct ImportScreen: View {
                 Color.dynamic(dark: 0x1E1B34, light: 0xF7F5FB, alpha: 0.8, lightAlpha: 0.82)
             }
         }
-        .fileImporter(isPresented: $showPicker, allowedContentTypes: Self.pickableTypes, allowsMultipleSelection: false) { result in
+        .fileImporter(isPresented: $showPicker, allowedContentTypes: audioOnly ? [.audio] : Self.pickableTypes, allowsMultipleSelection: false) { result in
             handlePicked(result)
         }
-        .onChange(of: showPicker) { open in
-            // A cancel (picker gone, no file, no error) closes the sheet instead of leaving a
-            // source list with one entry. An error stays, with the Files row to try again.
-            guard !open, autoPick else { return }
-            Task {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                if autoPick, info == nil, error == nil, status == .idle { dismiss() }
-                autoPick = false
-            }
+        .onChange(of: store.isRunning) { running in
+            // The import this sheet started has finished (or failed): nothing left to show.
+            if !running && started { dismiss() }
         }
         .meetingGateDialog(gate: blockedGate, onViewPlans: { reason in
             MeetingAllowance.shared.openPlans(for: reason)
@@ -113,6 +111,53 @@ struct ImportScreen: View {
         }
     }
 
+    /// The import this sheet started: the sheet stays open until it is done or sent to the background.
+    private var running: some View {
+        let job = store.job
+        let percent = job?.percent ?? 0
+        let line = percent < 34 ? "Reading the file where it sits."
+            : percent < 80 ? "Danish and English, both. Writing it up."
+            : "Almost there."
+        return VStack(alignment: .leading, spacing: 0) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.dynamic(dark: 0xF3EEF6, light: 0x1B1730, alpha: 0.12, lightAlpha: 0.10))
+                    Capsule()
+                        .fill(LinearGradient(
+                            colors: [Color(hex: 0xFF8A5B), Color(hex: 0xFF4FA3), Color(hex: 0x7A4BFF)],
+                            startPoint: .leading, endPoint: .trailing))
+                        .frame(width: geo.size.width * CGFloat(percent) / 100)
+                        .animation(.linear(duration: 0.6), value: percent)
+                }
+            }
+            .frame(height: 3)
+            .accessibilityElement()
+            .accessibilityLabel("Import progress")
+            .accessibilityValue("\(percent) percent")
+            .padding(.top, 20)
+            Text(line)
+                .font(Theme.serif(24).italic())
+                .foregroundStyle(Theme.foreground)
+                .padding(.top, 24)
+                .animation(.easeOut(duration: 0.3), value: line)
+            Text(job?.name ?? "")
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.dim)
+                .lineLimit(1)
+                .padding(.top, 10)
+            Button { dismiss() } label: {
+                Text("Keep going in the background")
+                    .font(Theme.body(15, weight: .medium))
+                    .foregroundStyle(Theme.foreground)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 28)
+        }
+    }
+
     private var sources: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Bring a recording.")
@@ -124,36 +169,71 @@ struct ImportScreen: View {
                     .padding(.top, 12)
                     .accessibilityAddTraits(.updatesFrequently)
             }
-            Button { showPicker = true } label: {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Files").font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.foreground)
-                        Text("Audio, video or a transcript").font(Theme.body(13)).foregroundStyle(Theme.muted)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.dim)
-                        .accessibilityHidden(true)
-                }
-                .padding(.vertical, 16)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
+            VStack(spacing: 0) {
+                sourceRow("Files", "iCloud Drive, Downloads, other apps") { audioOnly = false; showPicker = true }
+                // iOS has no Voice Memos API: this is the document picker, audio files only.
+                sourceRow("Voice Memos", "Recordings on this phone") { audioOnly = true; showPicker = true }
+                sourceRow("Paste a link", "Dropbox, Drive, a shared file") { withAnimation(.easeOut(duration: 0.2)) { linking.toggle() } }
+                if linking { linkField }
             }
-            .buttonStyle(.plain)
             .disabled(status == .validating)
             .opacity(status == .validating ? 0.6 : 1)
             .padding(.top, 24)
             // "Or share any audio file..." shows where the OS has document types for us.
             Text("Or share any audio file to Skjald from another app.")
                 .font(Theme.body(13))
-                .foregroundStyle(Theme.dim)
+                .foregroundStyle(Theme.muted)
                 .padding(.top, 16)
                 .padding(.top, 1)
                 .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
                 .padding(.top, 4)
         }
+    }
+
+    private func sourceRow(_ title: String, _ lede: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Theme.body(16, weight: .semibold)).foregroundStyle(Theme.foreground)
+                    Text(lede).font(Theme.serif(17)).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.dim)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 16)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) { Rectangle().fill(Theme.rule).frame(height: 1) }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var linkField: some View {
+        HStack(spacing: 10) {
+            TextField("", text: $linkText, prompt: Text("https://...").foregroundColor(Theme.dim))
+                .font(Theme.body(16))
+                .foregroundStyle(Theme.foreground)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit(fetchLink)
+                .accessibilityLabel("Link to an audio file")
+            Button(action: fetchLink) {
+                Text("Get")
+                    .font(Theme.body(15, weight: .semibold))
+                    .foregroundStyle(Theme.cyan)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 50)
+        .glass(radius: 14)
+        .padding(.bottom, 12)
     }
 
     private func picked(_ info: ImportFileInfo) -> some View {
@@ -355,10 +435,6 @@ struct ImportScreen: View {
         model = ImportModelChoice.valid(model, in: choices.options)
         if let path = store.takeFileForSheet() {
             await validate(path)
-        } else {
-            // Files is the only source, so open the picker straight away.
-            autoPick = true
-            showPicker = true
         }
     }
 
@@ -379,6 +455,46 @@ struct ImportScreen: View {
                     self.error = Self.message(error)
                 }
             }
+        }
+    }
+
+    /// Downloads a link to a temporary file, then takes it into the import inbox like a picked file.
+    private func fetchLink() {
+        let text = linkText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", url.host != nil else {
+            error = "That does not look like a link to a file."
+            return
+        }
+        status = .validating
+        error = nil
+        Task {
+            do {
+                let (tmp, response) = try await URLSession.shared.download(from: url)
+                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                    throw LinkError.http(http.statusCode)
+                }
+                var name = response.suggestedFilename ?? url.lastPathComponent
+                if name.isEmpty { name = "download" }
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let target = dir.appendingPathComponent(name)
+                try FileManager.default.moveItem(at: tmp, to: target)
+                defer { try? FileManager.default.removeItem(at: dir) }
+                let path = try await store.bringIn(url: target)
+                await validate(path)
+            } catch {
+                self.status = .idle
+                self.error = (error as? LinkError)?.text
+                    ?? "The link could not be downloaded. A page that needs a sign-in will not work; download the file and use Files."
+            }
+        }
+    }
+
+    private enum LinkError: Error {
+        case http(Int)
+        var text: String {
+            switch self { case .http(let code): return "The link answered \(code), not a file." }
         }
     }
 
@@ -421,8 +537,8 @@ struct ImportScreen: View {
                 tag: tag,
                 date: ImportCopy.dateForCore(date)
             )
+            // The sheet stays open on the progress view until the import is done or sent to the background.
             store.begin(request, name: name)
-            dismiss()
         }
     }
 

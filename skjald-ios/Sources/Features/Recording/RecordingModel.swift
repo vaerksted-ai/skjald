@@ -150,7 +150,9 @@ final class RecordingModel: ObservableObject {
     private var healthTask: Task<Void, Never>?
     private var interruptionWallStart: Date?
     private var recentConfidences: [Float?] = []
-    private var attendees: [String] = []
+    private(set) var attendees: [String] = []
+    /// The linked calendar event's title (consent line "With …, from …"); nil when none.
+    @Published private(set) var eventTitle: String?
     private var batteryObserver: NSObjectProtocol?
 
     #if DEBUG
@@ -226,6 +228,7 @@ final class RecordingModel: ObservableObject {
         let target = RecordingStartTarget.take()
         let title = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? Self.defaultTitle()
         attendees = target?.attendees ?? []
+        eventTitle = target?.title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
         do {
             let core = try await RecordingCore.shared.core()
             self.core = core

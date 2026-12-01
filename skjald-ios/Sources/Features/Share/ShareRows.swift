@@ -39,14 +39,16 @@ enum ShareRows {
     static let undoneToast = "Not sent"
     /// The add row's label. Notion and Slack are not integrations of ours; they are webhooks the person
     /// names, so the row says what it adds.
-    static let addDestinationLabel = "Add Notion, Slack or a webhook"
+    static let addDestinationLabel = "Add a destination"
     /// The toast after Mail: a draft was opened, nothing was sent.
     static let mailToast = "Opened in Mail"
     /// The toast after Copy.
     static let copyToast = "Copied"
     /// The toast after a file export. On iOS the files go to the share sheet, so the web's
     /// `exportToast(0)` ("Shared") is the one that applies.
-    static let sharedToast = "Shared"
+    static let sharedToast = "Shared as PDF"
+    /// The toast after Word.
+    static let wordToast = "Shared as Word"
 
     /// Notion and Slack are not integrations of ours: they are webhooks the person named so. Matched by name.
     private static let knownDestinations = ["notion", "slack"]
@@ -65,9 +67,9 @@ enum ShareRows {
         return isDefault ? host : "\(host):\(port)"
     }
 
-    /// A destination row: its name, and where it goes ("webhook" is the kind; the host is the note).
+    /// A destination row: its name, with "webhook" as the note (the prototype's).
     static func destinationRow(_ d: some DestinationInfo) -> SendRow {
-        SendRow(key: "destination:\(d.id)", kind: .destination, label: d.name, sub: hostOf(d.url), destinationId: d.id)
+        SendRow(key: "destination:\(d.id)", kind: .destination, label: d.name, sub: "webhook", destinationId: d.id)
     }
 
     /// The rows, in the prototype's order: Mail, the destinations (Notion and Slack first when
@@ -104,7 +106,7 @@ enum ShareRows {
 
     /// The line while a destination's first attempt is running.
     static func sendingMessage(_ row: SendRow) -> String {
-        "Sending to \(row.label)…"
+        "Sending to \(row.label)"
     }
 
     /// The toast after a webhook's first attempt: delivered, or not yet (the app keeps trying for 24 h).

@@ -25,7 +25,7 @@ struct Tests {
         let rows = ShareRows.sendRows([maskin], hasConsent: false)
         check(rows.map(\.key) == ["mail", "destination:1", "pdf", "docx", "copy"], "row order \(rows.map(\.key))")
         check(rows.map(\.label) == ["Mail", "Maskin", "PDF", "Word", "Copy"], "labels")
-        check(rows.map(\.sub) == ["recap", "hooks.maskin.ai", "", "", "text"], "subs \(rows.map(\.sub))")
+        check(rows.map(\.sub) == ["recap", "webhook", "", "", "text"], "subs \(rows.map(\.sub))")
         check(rows[1].destinationId == "1", "destination id")
         check(rows[0].destinationId == nil, "mail has no destination")
 
@@ -46,7 +46,7 @@ struct Tests {
         check(ordered == ["notion pages", "Team Slack", "CRM webhook", "Zapier"], "known first \(ordered)")
 
         // The add row is always there and says what it adds; it no longer depends on the destinations.
-        check(ShareRows.addDestinationLabel == "Add Notion, Slack or a webhook", "add row label")
+        check(ShareRows.addDestinationLabel == "Add a destination", "add row label")
 
         // Only a webhook destination waits for Undo; Mail, PDF, Word and Copy are immediate.
         check(ShareRows.defersSend(.destination), "destination defers")
@@ -62,13 +62,13 @@ struct Tests {
         check(ShareRows.hostOf("not a url") == "not a url", "unparsable")
 
         // Wording.
-        check(ShareRows.sendingMessage(rows[1]) == "Sending to Maskin…", "sending")
+        check(ShareRows.sendingMessage(rows[1]) == "Sending to Maskin", "sending")
         let sent = ShareRows.deliveryMessage(status: "success", name: "Maskin")
         check(sent.ok && sent.text == "Sent to Maskin", "sent")
         let late = ShareRows.deliveryMessage(status: "pending", name: "Maskin")
         check(!late.ok && late.text == "Maskin did not get it yet. I will keep trying.", "not yet")
         check(ShareRows.deliveryMessage(status: "failed", name: "A").ok == false, "failed is a problem")
-        check(ShareRows.mailToast == "Opened in Mail" && ShareRows.copyToast == "Copied" && ShareRows.sharedToast == "Shared", "toasts")
+        check(ShareRows.mailToast == "Opened in Mail" && ShareRows.copyToast == "Copied" && ShareRows.sharedToast == "Shared as PDF" && ShareRows.wordToast == "Shared as Word", "toasts")
         check(ShareRows.toastSeconds == 2.2, "toast duration")
         check(ShareRows.undoSeconds == 5, "undo window")
         check(ShareRows.undoSeconds > ShareRows.toastSeconds, "undo outlasts the plain toast")

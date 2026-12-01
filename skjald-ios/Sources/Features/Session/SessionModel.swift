@@ -76,6 +76,19 @@ final class SessionModel: ObservableObject {
     /// "Transcribe the rest" is offered (the processing record says the transcript stopped early).
     @Published private(set) var partial = false
     @Published var toast: SessionToast?
+    /// Where the "Who is this?" flow stands: voices named so far out of the unnamed ones when it opened.
+    @Published var voiceFlow = (done: 0, total: 0)
+    /// The italic line after the last voice was named (or merged), shown on the Outcome tab.
+    @Published var voiceMessage: String?
+    /// The global "Remember voices" setting (Settings > Privacy > Voices): the core has no per-voice flag.
+    @Published private(set) var rememberVoices = true
+    let link = SessionCalendarLinkModel()
+
+    /// The other attendees to offer as names: the event this meeting is linked to here, else the core's.
+    var inviteAttendees: [String]? {
+        if let linked = link.linked, !linked.attendees.isEmpty { return linked.attendees }
+        return session?.calendarEvent?.attendees
+    }
 
     let audio = SessionAudio()
 
@@ -92,6 +105,7 @@ final class SessionModel: ObservableObject {
         self.sessionId = sessionId
         self.tab = initialTab
         self.focusLine = focusLineId
+        link.toast = { [weak self] title, detail in self?.showToast(title, detail: detail, isError: false) }
     }
 
     deinit {
@@ -138,6 +152,8 @@ final class SessionModel: ObservableObject {
             await loadSavedVoices(core)
             voiceSuggestions = await core.voiceSuggestions(meetingId: sessionId)
             if let saved = try? await core.quoteList(meetingId: sessionId) { quotes = saved }
+            rememberVoices = core.rememberVoices()
+            await link.refresh(session: loaded.session)
             error = nil
             audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
             managePolling()
@@ -178,14 +194,16 @@ final class SessionModel: ObservableObject {
 
     /// "This is a person I have already saved": the meeting's voice becomes the saved person (every line moves over), and the saved voice
     /// print learns from this meeting, so the next one is more likely to recognise them.
-    func assignToSavedVoice(_ voice: SessionVoice, to saved: SavedVoiceChoice) async {
-        guard voice.id != saved.id, voice.id != sessionMeSpeakerId, let core = try? await coreProvider?() else { return }
+    @discardableResult
+    func assignToSavedVoice(_ voice: SessionVoice, to saved: SavedVoiceChoice) async -> Bool {
+        guard voice.id != saved.id, voice.id != sessionMeSpeakerId, let core = try? await coreProvider?() else { return false }
         do {
             _ = try await core.assignToKnownVoice(meetingId: sessionId, speakerId: voice.id, knownSpeakerId: saved.id)
             await load()
-            showToast("This is \(saved.name)")
+            return true
         } catch {
             showToast("The voice could not be assigned", detail: message(error))
+            return false
         }
     }
 
@@ -407,6 +425,8 @@ final class SessionModel: ObservableObject {
         do {
             audio.stop()
             try await core.deleteMeeting(meetingId: sessionId)
+            // The device-side calendar link (title, attendees) goes with the meeting.
+            SessionCalendarSeam.current.persistLink(sessionId, nil)
             SyncModel.shared.edited()
             await refreshHome()
             return true
@@ -489,9 +509,61 @@ final class SessionModel: ObservableObject {
             _ = try await core.renameSpeaker(meetingId: sessionId, speakerId: voice.id, displayName: target.name)
             SyncModel.shared.edited()
             await load()
-            showToast("Merged into \(target.name)")
+            finishNaming(after: voice, message: VoiceNaming.mergedConfirmation(target.name))
         } catch {
             showToast("The voices could not be merged", detail: message(error))
+        }
+    }
+
+    // MARK: Who is this? (the sheet's flow)
+
+    /// Opens the sheet on `voice`. An unnamed one starts a run through every unnamed voice.
+    func openVoice(_ voice: SessionVoice) {
+        let unnamed = voices.filter { !$0.named && $0.id != sessionMeSpeakerId }.count
+        voiceFlow = (0, voice.named ? 0 : unnamed)
+        voiceMessage = nil
+        renamingVoice = voice
+    }
+
+    func closeVoiceSheet() {
+        audio.pause()
+        renamingVoice = nil
+    }
+
+    /// Names the voice (an empty name clears it), then moves to the next one that has no name.
+    func nameVoiceInSheet(_ voice: SessionVoice, name: String) async {
+        guard await nameVoice(voice, name: name) else { closeVoiceSheet(); return }
+        if name.isEmpty { closeVoiceSheet(); return }
+        finishNaming(after: voice, message: VoiceNaming.namedConfirmation(name, remembered: rememberVoices))
+    }
+
+    /// "This is {saved person}": the voice becomes them, then on to the next.
+    func assignVoice(_ voice: SessionVoice, to person: SavedVoiceChoice) async {
+        guard await assignToSavedVoice(voice, to: person) else { closeVoiceSheet(); return }
+        finishNaming(after: voice, message: VoiceNaming.namedConfirmation(person.name, remembered: rememberVoices))
+    }
+
+    private func finishNaming(after voice: SessionVoice, message: String) {
+        audio.pause()
+        voiceFlow.done += 1
+        // Only a run through unnamed voices moves on; renaming one that already had a name just closes the sheet.
+        let next = voiceFlow.total > 0
+            ? voices.first { !$0.named && $0.id != sessionMeSpeakerId && $0.id != voice.id }
+            : nil
+        withAnimation(.easeOut(duration: 0.2)) {
+            renamingVoice = next
+            voiceMessage = next == nil ? message : nil
+        }
+    }
+
+    /// The switch in the sheet is the existing Settings > Privacy > Voices one, not a per-voice choice.
+    func setRememberVoices(_ on: Bool) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            try core.setRememberVoices(on: on)
+            rememberVoices = on
+        } catch {
+            showToast("The setting could not be saved", detail: message(error))
         }
     }
 

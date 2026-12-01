@@ -85,19 +85,23 @@ private struct ShareToastPill: View {
 
     var body: some View {
         if let label = toast.actionLabel {
-            // The interactive toast: the message and a 44 pt Undo, on the sunset pill.
-            HStack(spacing: 4) {
+            // The interactive toast: the sunset message pill and, 8 pt to its right, a separate glass Undo pill.
+            HStack(spacing: 8) {
                 Text(toast.message)
                     .font(Theme.body(14, weight: .semibold))
                     .foregroundStyle(Color.white)
-                    .padding(.leading, 18)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 10)
+                    .background(Capsule().fill(Theme.sunset))
+                    .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.35), radius: 15, x: 0, y: 10)
                 Button(action: onAction) {
                     Text(label)
-                        .font(Theme.body(14, weight: .bold))
-                        .underline()
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 14)
+                        .font(Theme.body(14, weight: .semibold))
+                        .foregroundStyle(Theme.foreground)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(Theme.glass))
+                        .overlay(Capsule().strokeBorder(ShareStyle.glassBorder, lineWidth: 0.5))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -105,8 +109,6 @@ private struct ShareToastPill: View {
                 .accessibilityLabel("Undo")
                 .accessibilityHint(toast.message)
             }
-            .background(Capsule().fill(Theme.sunset))
-            .shadow(color: Color(hex: 0xFF4FA3, alpha: 0.35), radius: 15, x: 0, y: 10)
             .accessibilityElement(children: .contain)
         } else {
             plain
@@ -142,17 +144,22 @@ struct ShareToastHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .top) {
+            GeometryReader { geo in
             if let toast = center.current {
                 let interactive = toast.actionLabel != nil
                 ShareToastPill(toast: toast, onAction: { center.performAction() })
                     .padding(.horizontal, 16)
-                    .padding(.top, 16)
+                    // The prototype's 120 pt from the top of the screen (the safe area is part of it).
+                    .padding(.top, max(16, 120 - geo.safeAreaInsets.top))
+                    .frame(maxWidth: .infinity)
                     .id(toast.id)
                     // `animate-rise`: .25 s, from 14 pt below and transparent (a fade under Reduce Motion).
                     .transition(reduceMotion ? .opacity : .offset(y: 14).combined(with: .opacity))
                     // A plain toast is only read out; the Undo toast keeps its button reachable.
                     .modifier(ToastAccessibility(interactive: interactive, message: toast.message))
             }
+            }
+            .allowsHitTesting(center.current?.actionLabel != nil)
         }
         .animation(.easeOut(duration: 0.25), value: center.current)
     }
