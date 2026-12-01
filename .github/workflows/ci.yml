@@ -136,6 +136,12 @@ jobs:
         run: |
           ./frontend/scripts/stage-desktop-onnx.sh | tail -2 | sed -e 's/^export //' -e 's/"//g' >> "$GITHUB_ENV"
 
+      # audio::incremental_saver::tests::test_checkpoint_creation encodes and merges real audio
+      # through the ffmpeg binary. The stand-in above is not one, and the download fallback in
+      # audio/ffmpeg.rs does not give the test a usable binary, so install a real one.
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
       - name: Unit tests
         run: cargo test -p skjald --lib
 

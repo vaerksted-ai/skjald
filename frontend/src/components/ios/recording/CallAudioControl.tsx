@@ -32,7 +32,7 @@ export function CallAudioControl({ recording, phone }: { recording: boolean; pho
             setAsked(true);
             setError(await start());
           }}
-          className="flex min-h-11 items-center gap-2 rounded-full border-[0.5px] border-on-sunset/40 bg-on-sunset/[0.14] px-4 text-[14px] font-semibold text-on-sunset on-sunset-glass transition-colors hover:bg-on-sunset/25 active:scale-[0.97]"
+          className="flex min-h-11 items-center gap-2 rounded-full border-[0.5px] border-on-sunset/40 bg-on-sunset/[0.14] px-4 text-[0.875rem] font-semibold text-on-sunset on-sunset-glass transition-colors hover:bg-on-sunset/25 active:scale-[0.97]"
         >
           <PhoneIncoming aria-hidden className="h-4 w-4" strokeWidth={2} />
           {view.action}
@@ -43,7 +43,7 @@ export function CallAudioControl({ recording, phone }: { recording: boolean; pho
           Call audio on
         </div>
       )}
-      <p className="max-w-[320px] text-[13px] leading-[1.4] text-on-sunset/90 [text-wrap:pretty]">
+      <p className="max-w-[320px] text-[0.8125rem] leading-[1.4] text-on-sunset/90 [text-wrap:pretty]">
         {error ?? (asked && view.action ? CALL_AUDIO_SHEET_HINT : view.line)}
       </p>
     </section>
