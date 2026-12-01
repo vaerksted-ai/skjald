@@ -341,7 +341,9 @@ impl RecordingManager {
         // saver now starts after the pipeline. Chunks sent in between queue in the
         // unbounded channels, so none are lost.
         let (mic_only_sender, sys_only_sender, sink_receivers) =
-            if self.recording_saver.get_platform().is_some() && self.app_data_dir.is_some() {
+            // Call audio captured (a system device) is enough: a Record-button meeting needs the split
+            // as much as a detected one, or the person's own voice is never known as theirs.
+            if (self.recording_saver.get_platform().is_some() || system_device.is_some()) && self.app_data_dir.is_some() {
                 let (mic_tx, mic_rx) = mpsc::unbounded_channel::<Vec<f32>>();
                 let (sys_tx, sys_rx) = mpsc::unbounded_channel::<Vec<f32>>();
                 (Some(mic_tx), Some(sys_tx), Some((mic_rx, sys_rx)))
