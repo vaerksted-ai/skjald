@@ -46,7 +46,11 @@ until the account is deleted. Voice prints (named speakers) never leave the devi
 8. **Terms of Use**: the paywall links Apple's standard EULA. There is no Skjald-specific Terms page.
    Decide if that is enough for a paid, accounts-based service, or whether Skjald needs its own.
 9. **Sign in with Apple revocation on account deletion** is built but never verified against real Apple.
-10. **Danish pages** (`site/da/`) do not have the account and Cloud text.
+10. **Danish pages** (`site/da/`): the Danish home page does carry the account and Cloud text (checked on main at
+    099d0dc: the Cloud choice, the account requirement, retention and the OpenRouter and non-EU line are all there,
+    in Danish). What is not in Danish: the privacy, support and release-log pages, which the Danish footer links as
+    English. The Danish home page does not repeat "pending legal sign-off"; that sentence is only on the English
+    privacy page (item 2).
 11. **Apple's privacy label** is Label B in `docs/APP_STORE_PRIVACY.md` (email, user ID, purchase history,
     audio, other user content; linked, no tracking). Please confirm it reads correctly next to the policy.
 
