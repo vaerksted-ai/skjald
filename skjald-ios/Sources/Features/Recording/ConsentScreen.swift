@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The announcement (design handoff v5, "Consent / announce"; iOS review T-02, 1b): a full screen,
 /// not a modal. The serif announcement in the meeting's language, one line of the rule, and
-/// Cancel / "Announced, record". Where everyone must agree (`strict`) it also asks who is in the
+/// Cancel / "Record". Where everyone must agree (`strict`) it also asks who is in the
 /// room and keeps Record disabled ("2 of 4 agreed") until each of them has agreed. The region is a
 /// glass chip at the top right (Danmark, Deutschland, France) that opens a picker. The line under
 /// the buttons says what Cancel costs: nothing while the take is held in memory (strict), else the
@@ -32,7 +32,7 @@ struct ConsentView: View {
         let cancel = RecordingConsentRules.cancelConfirmation(seconds: cancelSeconds)
         return VStack(alignment: .leading, spacing: 20) {
                 HStack(alignment: .center, spacing: 12) {
-                    EyebrowText(text: "Say it out loud")
+                    EyebrowText(text: "Say it out loud, then press record")
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
