@@ -51,10 +51,8 @@ private struct CalendarOffCard: View {
         // Nothing flashes while the answer is unknown (connected == nil).
         if model.calendarConnected == false && !model.calendarOffDismissed {
             VStack(alignment: .leading, spacing: 0) {
-                Eyebrow("Today", color: Theme.dim)
                 Text("Your calendar is off.")
                     .font(Theme.body(20, weight: .bold)).tracking(-0.02 * 20).foregroundStyle(Theme.foreground)
-                    .padding(.top, 6)
                 Text("Turn it on to see today’s meetings and get a reminder before they start. Events stay on the \(deviceWordNow()).")
                     .font(Theme.serif(16)).lineSpacing(16 * 0.3).foregroundStyle(Theme.muted)
                     .padding(.top, 6)
@@ -104,8 +102,8 @@ private struct CloudWaitingCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+            .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border, lineWidth: Theme.halfHairline) }
             .padding(.top, 16)
             .accessibilityElement(children: .contain)
         }
@@ -126,8 +124,8 @@ private struct WaitingForModelCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+            .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border, lineWidth: Theme.halfHairline) }
             .padding(.top, 16)
             .accessibilityElement(children: .combine)
         }
@@ -285,7 +283,7 @@ struct DownloadCard: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface.opacity(0.66), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.foreground.opacity(0.14), lineWidth: Theme.halfHairline) }
+        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border, lineWidth: Theme.halfHairline) }
     }
 }

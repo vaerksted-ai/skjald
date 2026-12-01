@@ -93,7 +93,7 @@ final class ShareActions {
                 let format = row.kind == .pdf ? "pdf" : "docx"
                 let files = try await handle.shareExportFiles(meetingId: meetingId, format: format, include: includeAll)
                 await ShareFiles.present(files.map { URL(fileURLWithPath: $0) })
-                toast.show(ShareRows.sharedToast)
+                toast.show(row.kind == .pdf ? ShareRows.sharedToast : ShareRows.wordToast)
             case .copy:
                 // The ticks come from the core, so Copy says what the Outcome tab shows.
                 let text = try await handle.shareCopyText(meetingId: meetingId)

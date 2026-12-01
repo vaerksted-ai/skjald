@@ -94,6 +94,8 @@ equal(FirstRun.deniedCopy(phone, asked: true).skip, "Continue without recording"
 equal(FirstRun.downloadTitle, "Getting the speech model", "card title")
 equal(FirstRun.downloadBody, "Downloading in the background. Carry on: you can record before it finishes.", "card body")
 equal(FirstRun.downloadNotNeeded, "No download needed \u{00B7} written up in Skjald Cloud", "cloud only card")
+equal(FirstRun.downloadNotNeeded(hasPlan: true), FirstRun.downloadNotNeeded, "cloud only card with a plan")
+equal(FirstRun.downloadNotNeeded(hasPlan: false), "No download. Recordings wait on this phone until you have a plan.", "cloud only card, no plan")
 equal(FirstRun.downloadPaused, "Paused \u{00B7} will retry on Wi-Fi", "paused")
 equal(FirstRun.downloadRetry, "Retry", "retry")
 equal(FirstRun.downloadMeta(model: "Whisper large", doneMb: 65.6, totalMb: 547), "Whisper large \u{00B7} 66 of 547 MB \u{00B7} Wi-Fi", "meta line")

@@ -84,7 +84,7 @@ private extension MetaTone {
 }
 
 /// One upcoming event. Under 15 minutes away (or going on) the time says NOW / turns pink and the meta line
-/// "IN 12 MIN · JOIN ZOOM" is the Join link; later today the row has a chevron and opens the prepare sheet.
+/// "IN 12 MIN" sits under the title; a Join pill shows when the event has a call link.
 private struct UpcomingRow: View {
     @EnvironmentObject private var model: HomeModel
     let event: UpcomingEvent
@@ -99,14 +99,6 @@ private struct UpcomingRow: View {
     private var joinURL: URL? { event.meetingLink.flatMap(URL.init(string:)) }
     private var provider: String? { event.meetingLink.map(SystemReminderPlanner.platformLabel) }
 
-    var body: some View {
-        if soon {
-            soonRow
-        } else {
-            laterRow
-        }
-    }
-
     private var titleText: some View {
         Text(event.title)
             .font(Theme.body(16, weight: .semibold)).tracking(-0.01 * 16)
@@ -114,11 +106,6 @@ private struct UpcomingRow: View {
             .lineLimit(typeSize.isAccessibilitySize ? 4 : 1)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The date, on the right like a session row's.
-    private func whenText(_ text: String, color: Color) -> some View {
-        Text(text).font(Theme.mono(12)).foregroundStyle(color).fixedSize()
     }
 
     private func metaText(_ text: String, color: Color) -> some View {
@@ -129,54 +116,49 @@ private struct UpcomingRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Starts within 15 minutes, or already going on.
-    private var soonRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                titleText
-                let meta = UpcomingMeta.text(start: event.start, now: model.now, ongoing: ongoing, provider: provider)
-                if let url = joinURL, let provider {
-                    // The whole meta line is the Join link; the hit area is lifted to 44.
-                    Button { openURL(url) } label: {
-                        metaText(meta, color: Theme.cyan).frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+    /// [time, mono 12, 44 pt column] [title + meta] [Join, Record]. The text part opens the prepare
+    /// sheet (what to set up before it starts); Join and Record are their own 44 pt pills.
+    var body: some View {
+        let meta = soon ? UpcomingMeta.text(start: event.start, now: model.now, ongoing: ongoing, provider: nil) : ""
+        HStack(alignment: .center, spacing: 12) {
+            Button { preparing = true } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(ongoing && soon ? "NOW" : time)
+                        .font(Theme.mono(12)).foregroundStyle(soon ? Theme.pink : Theme.muted)
+                        .frame(minWidth: 44, alignment: .leading).fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        titleText
+                        if !meta.isEmpty { metaText(meta, color: Theme.dim) }
                     }
-                    .buttonStyle(RowPressStyle())
-                    .padding(.vertical, -10)
-                    .accessibilityLabel(UpcomingMeta.spokenJoin(provider: provider, start: event.start, now: model.now, ongoing: ongoing))
-                    .accessibilityHint("Opens the call")
-                } else if !meta.isEmpty {
-                    metaText(meta, color: Theme.dim)
                 }
+                .padding(.vertical, 14)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            .accessibilityLabel("\(event.title), \(ongoing && soon ? "now" : time)")
+            .accessibilityHint("Opens what to set up before it starts")
+
+            if let url = joinURL, let provider {
+                Button { openURL(url) } label: {
+                    Text("Join")
+                        .font(Theme.body(13, weight: .semibold)).foregroundStyle(Theme.cyan)
+                        .padding(.horizontal, 14).frame(minHeight: 44)
+                        .background(Theme.cyanFill, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Theme.cyanBorder, lineWidth: Theme.halfHairline) }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle(scale: 0.96))
+                .fixedSize()
+                .accessibilityLabel(UpcomingMeta.spokenJoin(provider: provider, start: event.start, now: model.now, ongoing: ongoing))
+                .accessibilityHint("Opens the call")
             }
             // Record is offered only while nothing is being recorded.
-            if model.recording == nil {
-                PinkRecordChip(action: record).fixedSize()
+            if soon && model.recording == nil {
+                PinkRecordChip(height: 44, action: record).fixedSize()
             }
-            // An event that has started says NOW instead of the time it started.
-            whenText(ongoing ? "NOW" : time, color: Theme.pink)
         }
-        .padding(.vertical, 14)
         .overlay(alignment: .top) { Rule() }
-        .accessibilityElement(children: .contain)
-    }
-
-    /// Later today: tap for the prepare sheet.
-    private var laterRow: some View {
-        Button { preparing = true } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                titleText
-                whenText(time, color: Theme.dim)
-                Icon(ChevronLeftGlyph(), size: 12, strokeWidth: 2.2).foregroundStyle(Theme.dim)
-                    .rotationEffect(.degrees(180))
-            }
-            .padding(.vertical, 14)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(RowPressStyle())
-        .overlay(alignment: .top) { Rule() }
-        .accessibilityLabel("\(event.title), \(time)")
-        .accessibilityHint("Opens what to set up before it starts")
         .sheet(isPresented: $preparing) { PrepareEventSheet(event: event, time: time, onRecord: record) }
     }
 }

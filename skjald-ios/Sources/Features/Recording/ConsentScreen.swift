@@ -36,7 +36,6 @@ struct ConsentView: View {
                         .accessibilityAddTraits(.isHeader)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    regionChip(label: wording.label, region: region)
                 }
                 if !wording.text.isEmpty {
                     Text(wording.text)
@@ -60,6 +59,12 @@ struct ConsentView: View {
                     .lineSpacing(14 * 0.24)
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                if let who = eventLine {
+                    Text(who)
+                        .font(Theme.body(13))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let warning {
                     Text(warning)
                         .font(Theme.body(13))
@@ -104,7 +109,7 @@ struct ConsentView: View {
                 }
 
                 HStack(spacing: 10) {
-                    GlassTextButton(label: "Cancel", dimmed: !ready) {
+                    GlassTextButton(label: "Not now", dimmed: !ready) {
                         guard ready else { return }
                         if RecordingConsentRules.cancelNeedsConfirmation(held: held) {
                             cancelSeconds = model.seconds(at: Date())
@@ -128,6 +133,8 @@ struct ConsentView: View {
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+
+                regionLink(label: wording.label, region: region)
             }
             .padding(.horizontal, 32)
             .padding(.top, 60)
@@ -146,10 +153,22 @@ struct ConsentView: View {
         }
     }
 
-    /// The region as the Recording screen's language chip (mono, chevron, 44 pt hit area), on the
-    /// night ground's glass. It opens the picker: the three regions by their own name, the current
-    /// one marked.
-    private func regionChip(label: String, region: String) -> some View {
+    /// "With Ana and Ben, from "Standup"." when a calendar event with attendees is linked.
+    private var eventLine: String? {
+        let names = model.attendees.filter { !$0.isEmpty }
+        guard !names.isEmpty, let title = model.eventTitle else { return nil }
+        let joined: String
+        switch names.count {
+        case 1: joined = names[0]
+        case 2: joined = "\(names[0]) and \(names[1])"
+        default: joined = names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        }
+        return "With \(joined), from \"\(title)\"."
+    }
+
+    /// The region as a dim text link at the foot ("Rules for Danmark. Tap to change."); it opens the picker:
+    /// the three regions by their own name, the current one marked.
+    private func regionLink(label: String, region: String) -> some View {
         Menu {
             Picker("Rules for", selection: Binding(get: { region }, set: { pick($0) })) {
                 ForEach(RecordingConsentRules.regionOptions(current: region), id: \.self) { code in
@@ -157,22 +176,15 @@ struct ConsentView: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(label.uppercased())
-                    .font(Theme.mono(12))
-                    .tracking(12 * 0.08)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .heavy))
-            }
-            .foregroundStyle(Theme.foreground)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .recordingGlass(Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Text("Rules for \(label). Tap to change.")
+                .font(Theme.body(13))
+                .foregroundStyle(Theme.dim)
+                .multilineTextAlignment(.leading)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Rules for \(label)")
+        .accessibilityHint("Tap to change")
     }
 
     private func pick(_ region: String) {

@@ -38,7 +38,7 @@ private struct OnboardingScreenBody: View {
                         .padding(.horizontal, sideInset)
                         .padding(.top, max(48, safe.top))
                         .padding(.bottom, max(48, safe.bottom))
-                        .frame(minHeight: geo.size.height, alignment: .center)
+                        .frame(minHeight: geo.size.height, alignment: .bottom)
                         .frame(maxWidth: .infinity)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -122,8 +122,8 @@ private struct OnboardingGlow: View {
 
 // MARK: - Shared pieces
 
-private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 22) { content() }
+private func column<Content: View>(spacing: CGFloat = 20, @ViewBuilder _ content: () -> Content) -> some View {
+    VStack(alignment: .leading, spacing: spacing) { content() }
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity)
 }
@@ -157,7 +157,7 @@ private struct IntroView: View {
     private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
 
     var body: some View {
-        column {
+        column(spacing: 22) {
             OnboardingLogo(size: 56)
             screenTitle(copy.title, size: wide ? 52 : 36)
             serifLine(copy.body, size: wide ? 21 : 19)
@@ -242,7 +242,7 @@ private struct ChoiceCard: View {
             }
             .padding(18)
             .frame(minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(selected ? Theme.pinkFill : Theme.foreground.opacity(0.04)))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(selected ? Theme.pinkFill : Color.clear))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(selected ? Theme.pink : Theme.border, lineWidth: selected ? 1 : Theme.halfHairline))
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
@@ -322,12 +322,13 @@ private struct MicrophoneStepView: View {
 /// The download as the microphone screen shows it: read-only, so nothing can wait for it.
 private struct OnboardingDownloadCard: View {
     @ObservedObject var model: OnboardingModel
+    @ObservedObject private var plans = PlanModel.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             switch model.downloadState {
             case .notNeeded:
-                Text(FirstRun.downloadNotNeeded)
+                Text(FirstRun.downloadNotNeeded(hasPlan: plans.plan.isPaid))
                     .font(Theme.body(14.5, weight: .semibold)).foregroundStyle(Theme.foreground)
             case .downloading(let percent, _, _):
                 header(percent: "\(percent)%")
@@ -430,13 +431,9 @@ private struct DeniedView: View {
             .padding(.top, 26)
             .accessibilityElement(children: .combine)
 
-            OnboardingDownloadCard(model: model).padding(.top, 16)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { buttons }
-                VStack(spacing: 10) { buttons }
-            }
-            .padding(.top, 24)
+            // Two equal-width buttons, 56 pt high.
+            HStack(spacing: 10) { buttons }
+                .padding(.top, 24)
         }
         .frame(maxWidth: 500)
         .frame(maxWidth: .infinity)
@@ -444,10 +441,12 @@ private struct DeniedView: View {
 
     @ViewBuilder
     private var buttons: some View {
-        Button(copy.skip) { model.later() }
-            .buttonStyle(OnboardingSecondaryButtonStyle())
+        Button { model.later() } label: {
+            Text(copy.skip).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(OnboardingSecondaryButtonStyle())
         Button { Task { await model.allowMicrophone() } } label: {
-            Text(copy.actionLabel)
+            Text(copy.actionLabel).frame(maxWidth: .infinity)
         }
         .buttonStyle(OnboardingPrimaryButtonStyle())
         .disabled(model.busy)

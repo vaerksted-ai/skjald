@@ -62,10 +62,10 @@ struct CloudOfferCard: View {
                     .padding(.top, 10)
                 }
                 .padding(18)
-                .frame(maxWidth: 480, alignment: .leading)
+                .frame(maxWidth: 340, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Theme.glass))
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
-                .padding(.horizontal, 20).padding(.bottom, 24)
+                .padding(.top, 8)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                 .accessibilityElement(children: .contain)
             }

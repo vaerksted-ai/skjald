@@ -25,15 +25,13 @@ struct ImportProgressRow: View {
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // 30 pt as drawn; the content shape lifts the hit area to 44.
                     Button { store.cancel() } label: {
                         Text("Cancel")
                             .font(Theme.body(12.5, weight: .semibold))
                             .foregroundStyle(Theme.muted)
                             .padding(.horizontal, 12)
-                            .frame(height: 30)
+                            .frame(height: 44)
                             .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 0.5))
-                            .padding(.vertical, 7)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

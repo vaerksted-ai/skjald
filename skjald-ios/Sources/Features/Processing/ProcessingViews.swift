@@ -23,7 +23,6 @@ struct Reel: View {
         .frame(width: 56, height: 56)
         .rotationEffect(.degrees(turned ? 360 : 0))
         .onAppear {
-            // Under Reduce Motion the reels stand still and the words carry it.
             guard !reduceMotion else { return }
             withAnimation(.linear(duration: seconds).repeatForever(autoreverses: false)) { turned = true }
         }
@@ -31,8 +30,31 @@ struct Reel: View {
     }
 }
 
-/// Writing up (design handoff v5): two reels, pink at 2.6 s and cyan at 1.7 s, joined by a line;
-/// under them one italic serif line and the length of the meeting. No checklist.
+/// Five pink bars waving (`wv`: 4 pt wide, 16 to 36 pt tall, 1.4 s, staggered). Under Reduce Motion they stand still.
+struct WriteWave: View {
+    @State private var up = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            ForEach(0..<5, id: \.self) { i in
+                Capsule()
+                    .fill(Theme.pink)
+                    .frame(width: 4, height: reduceMotion ? 26 : (up ? 36 : 16))
+                    .animation(
+                        reduceMotion ? nil : .easeInOut(duration: 0.7).repeatForever(autoreverses: true).delay(Double(i) * 0.14),
+                        value: up
+                    )
+            }
+        }
+        .frame(height: 36)
+        .onAppear { if !reduceMotion { up = true } }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Writing up (design prototype): five pink bars waving; under them one italic serif line and the
+/// mono caption (length, where it is written). No checklist.
 struct ProcessingReels<Actions: View>: View {
     /// Index into `ProcessingRules.writeUpLines`.
     let line: Int
@@ -50,11 +72,7 @@ struct ProcessingReels<Actions: View>: View {
         let text = lines[min(max(line, 0), lines.count - 1)]
         // The web pads by the safe-area inset; here the content already sits inside it.
         VStack(spacing: 24) {
-                HStack(spacing: 26) {
-                    Reel(tone: .pink, seconds: 2.6)
-                    Rectangle().fill(RecordingTokens.hairline).frame(width: 64, height: 2)
-                    Reel(tone: .cyan, seconds: 1.7)
-                }
+                WriteWave()
                 Text(text)
                     .font(Theme.serifItalic(large ? 30 : 26))
                     // leading-[1.4]; Source Serif 4's own line is ~1.37 em.

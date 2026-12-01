@@ -32,7 +32,7 @@ struct HomeHeader: View {
                 if model.search != nil {
                     HomeSearchField(sessionCount: sessionCount)
                 } else {
-                    Wordmark(size: 34)
+                    Wordmark(size: 32)
                         #if DEBUG
                         // Debug-only sample-data menu (press and hold the wordmark).
                         .contextMenu {
@@ -41,24 +41,25 @@ struct HomeHeader: View {
                         }
                         #endif
                     Spacer(minLength: 0)
-                    HStack(spacing: 6) {
-                        SearchIconButton { model.search = "" }
-                        GlassIconButton(accessibilityLabel: "Import a recording") {
-                            router.presentedSheet = .importAudio
-                        } label: {
-                            Icon(UploadGlyph(), size: 18, strokeWidth: 1.9).foregroundStyle(Theme.cyan)
+                    // One glass capsule: Import, Search, Settings (40 pt each, padding 4, gap 2).
+                    HStack(spacing: 2) {
+                        HeaderCapsuleButton(label: "Import a recording", action: { router.presentedSheet = .importAudio }) {
+                            Icon(UploadGlyph(), size: 18, strokeWidth: 1.9).foregroundStyle(Theme.muted)
                         }
-                        GlassIconButton(accessibilityLabel: "Settings") {
-                            router.push(.settings)
-                        } label: {
+                        HeaderCapsuleButton(label: "Search", action: { model.search = "" }) {
+                            Icon(SearchGlyph(), size: 18, strokeWidth: 2).foregroundStyle(Theme.muted)
+                        }
+                        HeaderCapsuleButton(label: "Settings", action: { router.push(.settings) }) {
                             Icon(SlidersGlyph(), size: 18, strokeWidth: 1.9).foregroundStyle(Theme.foreground)
                         }
                     }
+                    .padding(4)
+                    .glass()
                 }
             }
             .frame(minHeight: 44)
             .padding(.horizontal, 28)
-            .padding(.top, topInset + 14)
+            .padding(.top, max(topInset + 14, 64))
             .padding(.bottom, 8)
             // One quiet line when sync is stuck (T-28): nothing at all while sync is off.
             SyncQuietLine().padding(.horizontal, 28)
@@ -66,18 +67,17 @@ struct HomeHeader: View {
     }
 }
 
-/// `text-ink-muted` 44 pt search button (turns cyan on hover on the web; here, when pressed).
-private struct SearchIconButton: View {
+/// A 40 pt button inside the header's glass capsule.
+private struct HeaderCapsuleButton<Label: View>: View {
+    let label: String
     let action: () -> Void
+    @ViewBuilder let content: () -> Label
     var body: some View {
         Button(action: action) {
-            Icon(SearchGlyph(), size: 18, strokeWidth: 2)
-                .foregroundStyle(Theme.muted)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            content().frame(width: 40, height: 40).contentShape(Circle())
         }
-        .buttonStyle(PressStyle(scale: 0.97))
-        .accessibilityLabel("Search")
+        .buttonStyle(PressStyle(scale: 0.94))
+        .accessibilityLabel(label)
     }
 }
 

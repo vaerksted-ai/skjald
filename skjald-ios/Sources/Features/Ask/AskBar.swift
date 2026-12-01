@@ -2,7 +2,8 @@ import SwiftUI
 
 // The Ask bar, translated from frontend/src/components/session/AskBar.tsx (phone, `desk = false`).
 // A glass bar at the foot of the screen; above it the answer as a glass card that types itself
-// out, with a timestamp chip per cited line. A chip opens the transcript at that line.
+// out, with a timestamp chip per cited line and "Close" on the same row. A chip opens the transcript at that
+// line. The session screen mounts this bar inline; `AskScreen` hosts it alone for asking every meeting.
 // Class -> points: px-5 = 20, pt-10 = 40, rounded-[22px], px-5 py-[18px] = 20 / 18, mb-2.5 = 10,
 // h-[54px], pl-[18px] pr-2 = 18 / 8, gap-2.5 = 10, h-10 w-10 = 40.
 
@@ -27,11 +28,6 @@ struct AskBar: View {
                 card
                     .padding(.bottom, 10)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 14)))
-            }
-            if model.showsSuggestions {
-                suggestions
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
             }
             if let disclosure = model.disclosure {
                 // Pink only when something leaves the device; the on-device line is dim.
@@ -67,21 +63,6 @@ struct AskBar: View {
         fieldFocused = true
     }
 
-    // MARK: Suggestions
-
-    /// The starting questions: one tap asks it. Scrolls sideways when they do not fit.
-    private var suggestions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(AskRules.suggestions, id: \.self) { question in
-                    AskChip(label: question, font: Theme.body(13, weight: .semibold)) { model.submit(question) }
-                        .accessibilityLabel("Ask: \(question)")
-                }
-            }
-            .padding(.horizontal, 1)
-        }
-    }
-
     // MARK: Card
 
     private var card: some View {
@@ -94,12 +75,13 @@ struct AskBar: View {
 
             switch model.status {
             case .loading:
-                Text("Reading the transcript…")
-                    .font(Theme.serif(17).italic())
-                    .lineSpacing(17 * 1.5 - 17 * 1.2)
-                    .foregroundStyle(Theme.muted)
+                // The prototype shows the question and then the answer typing in; until it arrives, three dots.
+                Text("\u{2026}")
+                    .font(Theme.serif(17))
+                    .foregroundStyle(Theme.dim)
                     .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
                     .padding(.top, 8)
+                    .accessibilityLabel("Reading the transcript")
                     .accessibilityAddTraits(.updatesFrequently)
             case .error:
                 VStack(alignment: .leading, spacing: 0) {
@@ -119,17 +101,17 @@ struct AskBar: View {
                 EmptyView()
             }
 
-            if !model.citations.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(model.citations, id: \.lineId) { c in
-                        AskCitationChip(moment: AskCopy.moment(c.t), quote: AskRules.quote(c.text)) {
-                            onOpenCitation(AskCitationTarget(meetingId: c.meetingId, lineId: c.lineId, t: c.t))
+            // Timestamp chips and "Close" share one row; Close is right-aligned.
+            HStack(alignment: .top, spacing: 6) {
+                if !model.citations.isEmpty {
+                    SessionFlow(spacing: 6, lineSpacing: 0) {
+                        ForEach(model.citations, id: \.lineId) { c in
+                            AskCitationChip(moment: AskCopy.moment(c.t), quote: AskRules.quote(c.text)) {
+                                onOpenCitation(AskCitationTarget(meetingId: c.meetingId, lineId: c.lineId, t: c.t))
+                            }
                         }
                     }
                 }
-                .padding(.top, 12)
-            }
-            HStack {
                 Spacer(minLength: 0)
                 Button(action: model.close) {
                     Text("Close")
@@ -141,6 +123,7 @@ struct AskBar: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.top, 4)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 18)
@@ -231,8 +214,8 @@ private struct AskChip: View {
     }
 }
 
-/// A citation: the moment in mono, then the cited line in serif italic cut to one line. Opens the
-/// transcript at that line.
+/// A cited moment: a compact mono timestamp ("21:14") in an outlined pill, 44 pt to tap. Opens the transcript at
+/// that line; the line itself is read out to VoiceOver.
 private struct AskCitationChip: View {
     let moment: String
     let quote: String
@@ -240,24 +223,14 @@ private struct AskCitationChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Text(moment)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.foreground)
-                if !quote.isEmpty {
-                    Text(quote)
-                        .font(Theme.serifItalic(14))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .overlay(Capsule().strokeBorder(Theme.foreground.opacity(0.2), lineWidth: 0.5))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            Text(moment)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.foreground)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .overlay(Capsule().strokeBorder(Theme.foreground.opacity(0.2), lineWidth: 0.5))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(AskPressStyle())
         .accessibilityLabel("Open the transcript at \(moment)")

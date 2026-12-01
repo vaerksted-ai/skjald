@@ -30,7 +30,7 @@ extension View {
 }
 
 /// A sheet's scrolling body with the web sheet's padding (`px-7 pt-3.5`, bottom 44 + safe area).
-private struct SheetBody<Content: View>: View {
+struct SheetBody<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
@@ -409,176 +409,243 @@ struct ReprocessSheet: View {
 
 // MARK: - Who is this?
 
-/// Names one voice (or clears its name), a centred card on every device (RenameVoiceDialog in
-/// OutcomeTab.tsx). A name applies in every meeting the voice is in.
-struct RenameVoiceCard: View {
+/// Names one voice (the prototype's bottom sheet): "VOICE n OF N", a line to hear, the invite's names, people
+/// already saved (the one it sounds like first), a new name, Remember this voice, and "Same person as". Naming a
+/// voice moves on to the next one that has no name (`SessionModel.finishNaming`).
+struct VoiceSheet: View {
+    @ObservedObject var model: SessionModel
+    @ObservedObject var audio: SessionAudio
     let voice: SessionVoice
-    let guesses: [String]
-    /// The other voices in this meeting that this one can be merged into ("Same person as...").
-    let others: [SessionVoice]
-    /// People already saved from other meetings: one tap says "this is them".
-    var saved: [SavedVoiceChoice] = []
-    let onClose: () -> Void
-    let onSave: (SessionVoice, String) async -> Void
-    let onMerge: (SessionVoice, SessionVoice) async -> Void
-    var onAssign: (SessionVoice, SavedVoiceChoice) async -> Void = { _, _ in }
 
-    @State private var draft: String
+    @State private var draft = ""
     @State private var busy = false
-    @FocusState private var focused: Bool
 
-    init(
-        voice: SessionVoice, guesses: [String], others: [SessionVoice], saved: [SavedVoiceChoice] = [],
-        onClose: @escaping () -> Void,
-        onSave: @escaping (SessionVoice, String) async -> Void,
-        onMerge: @escaping (SessionVoice, SessionVoice) async -> Void,
-        onAssign: @escaping (SessionVoice, SavedVoiceChoice) async -> Void = { _, _ in }
-    ) {
-        self.voice = voice
-        self.guesses = guesses
-        self.others = others
-        self.saved = saved
-        self.onClose = onClose
-        self.onSave = onSave
-        self.onMerge = onMerge
-        self.onAssign = onAssign
-        _draft = State(initialValue: voice.named ? voice.name : "")
+    private var session: SessionView? { model.session }
+    private var invite: [String] {
+        SessionLogic.nameSuggestions(attendees: model.inviteAttendees, voices: model.voices, renamingId: voice.id)
+    }
+    private var others: [SessionVoice] { model.voices.filter { $0.id != voice.id && $0.id != sessionMeSpeakerId } }
+    private var saved: [SavedVoiceOption] {
+        let match = model.voiceSuggestions.first { $0.speakerId == voice.id }.map { (id: $0.knownSpeakerId, name: $0.name) }
+        return VoiceNaming.options(saved: model.savedVoices, suggestion: match)
+    }
+    private var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// A line of this voice to hear: one of 3 to 12 seconds if there is one, else the longest.
+    private var sample: (t: Double, end: Double)? {
+        let spans: [(t: Double, end: Double)] = (session?.lines ?? []).compactMap { line in
+            guard line.speakerId == voice.id, let t = line.t else { return nil }
+            return (t, max(line.end ?? t + 6, t + 1))
+        }
+        return spans.first { $0.end - $0.t >= 3 && $0.end - $0.t <= 12 } ?? spans.max { $0.end - $0.t < $1.end - $1.t }
     }
 
-    private func save(_ name: String) {
+    private func run(_ work: @escaping () async -> Void) {
         guard !busy else { return }
         busy = true
-        Task { await onSave(voice, name.trimmingCharacters(in: .whitespaces)); busy = false }
-    }
-
-    private func assign(to person: SavedVoiceChoice) {
-        guard !busy else { return }
-        busy = true
-        Task { await onAssign(voice, person); busy = false }
-    }
-
-    private func merge(into other: SessionVoice) {
-        guard !busy else { return }
-        busy = true
-        Task { await onMerge(voice, other); busy = false }
+        Task { await work(); busy = false }
     }
 
     var body: some View {
-        ZStack {
-            SessionStyle.scrim.ignoresSafeArea().onTapGesture(perform: onClose)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Who is this?")
-                    .font(Theme.body(21, weight: .bold)).leading(21, 1.2)
-                    .tracking(SessionStyle.tracking(-0.025, size: 21))
-                    .foregroundStyle(Theme.foreground)
-                Text("Name a voice once and it is named in every meeting it is in.")
-                    .font(Theme.body(14)).leading(14, 1.5)
-                    .foregroundStyle(Theme.muted)
-                    .padding(.top, 8)
+        SheetBody {
+            if let step = VoiceNaming.step(done: model.voiceFlow.done, total: model.voiceFlow.total), !voice.named {
+                SessionEyebrow(text: step, color: Theme.pink).padding(.bottom, 6)
+            }
+            Text("Who is this?")
+                .font(Theme.body(26, weight: .bold)).leading(26, 1.1)
+                .tracking(SessionStyle.tracking(-0.03, size: 26))
+                .foregroundStyle(Theme.foreground)
 
-                if !guesses.isEmpty {
-                    SessionEyebrow(text: "From the invite").padding(.top, 16)
-                    SessionFlow(spacing: 6) {
-                        ForEach(guesses, id: \.self) { g in
-                            Button { save(g) } label: {
-                                Text(g)
-                                    .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
-                                    .contentShape(Capsule())
-                            }
-                            .sessionPress()
-                            .disabled(busy)
-                            .opacity(busy ? 0.5 : 1)
+            if let sample, audio.available { player(sample) }
+
+            if !invite.isEmpty {
+                label("From the invite")
+                SessionFlow(spacing: 6) {
+                    ForEach(invite, id: \.self) { name in
+                        Button { save(name) } label: {
+                            chipLabel { Text(name) }
                         }
+                        .sessionPress().disabled(busy)
                     }
-                    .padding(.top, 8)
                 }
+            }
 
-                if !saved.isEmpty {
-                    SessionEyebrow(text: "People you have saved").padding(.top, 16)
-                    Text("Tap one if this is them. The saved voice learns from this meeting, so it is recognised next time.")
-                        .font(Theme.body(13)).leading(13, 1.5)
-                        .foregroundStyle(Theme.dim)
-                        .padding(.top, 4)
-                    SessionFlow(spacing: 6) {
-                        ForEach(saved) { person in
-                            Button { assign(to: person) } label: {
-                                Text(person.name)
-                                    .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
-                                    .contentShape(Capsule())
+            if !saved.isEmpty {
+                label("People you have saved")
+                SessionFlow(spacing: 6) {
+                    ForEach(saved) { option in
+                        Button { run { await model.assignVoice(voice, to: option.person) } } label: {
+                            chipLabel(highlight: option.soundsLike) {
+                                Text(option.person.name)
+                                if option.soundsLike {
+                                    Text("SOUNDS LIKE").font(Theme.mono(12)).tracking(0.7).foregroundStyle(Theme.cyan)
+                                }
                             }
-                            .sessionPress()
-                            .disabled(busy)
-                            .opacity(busy ? 0.5 : 1)
-                            .accessibilityLabel("This is \(person.name)")
                         }
+                        .sessionPress().disabled(busy)
+                        .accessibilityLabel(option.soundsLike ? "This is \(option.person.name). Sounds like them." : "This is \(option.person.name)")
                     }
-                    .padding(.top, 8)
                 }
+            }
 
+            label("Someone new")
+            HStack(spacing: 8) {
                 TextField("", text: $draft, prompt: Text("A name").foregroundColor(Theme.dim))
-                    .focused($focused)
                     .submitLabel(.done)
-                    .onSubmit { if !draft.trimmingCharacters(in: .whitespaces).isEmpty { save(draft) } }
+                    .onSubmit { if hasDraft { save(draft) } }
                     .font(Theme.body(16))
                     .foregroundStyle(Theme.foreground)
                     .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background(SessionStyle.hover, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(SessionStyle.outline, lineWidth: 0.5))
-                    .padding(.top, 16)
+                    .frame(minHeight: 48)
+                    .sessionGlass(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .accessibilityLabel("Name")
-
-                if !others.isEmpty {
-                    SessionEyebrow(text: "Same person as").padding(.top, 20)
-                    Text("If the recording split one person into two voices, fold this one into the other. Every line moves over.")
-                        .font(Theme.body(13)).leading(13, 1.5)
-                        .foregroundStyle(Theme.dim)
-                        .padding(.top, 4)
-                    SessionFlow(spacing: 6) {
-                        ForEach(others, id: \.id) { other in
-                            Button { merge(into: other) } label: {
-                                Text(other.name)
-                                    .font(Theme.body(13.5, weight: .semibold)).foregroundStyle(Theme.foreground)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 36)
-                                    .overlay(Capsule().strokeBorder(SessionStyle.outline, lineWidth: 0.5))
-                                    .contentShape(Capsule())
-                            }
-                            .sessionPress()
-                            .disabled(busy)
-                            .opacity(busy ? 0.5 : 1)
-                            .accessibilityLabel("Same person as \(other.name)")
+                Button { save(draft) } label: {
+                    Text("Add")
+                        .font(Theme.body(15, weight: .semibold))
+                        .foregroundStyle(hasDraft ? SessionStyle.onSunset : Theme.dim)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 48)
+                        .background {
+                            if hasDraft { Capsule().fill(Theme.sunset) } else { Capsule().strokeBorder(Theme.border, lineWidth: 0.5) }
                         }
-                    }
-                    .padding(.top, 8)
+                        .contentShape(Capsule())
                 }
-
-                HStack(spacing: 10) {
-                    if voice.named {
-                        Button { save("") } label: {
-                            Text("Clear the name").font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.dim)
-                                .padding(.horizontal, 4).frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer(minLength: 0)
-                    SessionOutlineButton(title: "Cancel", action: onClose)
-                    SessionSunsetButton(title: "Save", disabled: draft.trimmingCharacters(in: .whitespaces).isEmpty || busy) { save(draft) }
-                }
-                .padding(.top, 20)
+                .sessionPress().disabled(!hasDraft || busy)
             }
-            .padding(24)
-            .frame(maxWidth: 380)
-            .sessionGlassSheet(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.horizontal, 16)
-            .transition(.opacity.combined(with: .scale(scale: 0.98)))
-            .onAppear { focused = true }
+
+            rememberRow
+
+            if !others.isEmpty {
+                label("Same person as", top: 16)
+                SessionFlow(spacing: 6) {
+                    ForEach(others, id: \.id) { other in
+                        Button { run { await model.mergeVoice(voice, into: other) } } label: { chipLabel { Text(other.name) } }
+                            .sessionPress().disabled(busy)
+                            .accessibilityLabel("Same person as \(other.name)")
+                    }
+                }
+                Text("If one person was split into two voices. Every line moves over.")
+                    .font(Theme.body(13)).leading(13, 1.4)
+                    .foregroundStyle(Theme.dim)
+                    .padding(.top, 8)
+            }
+
+            HStack {
+                if voice.named {
+                    Button { save("") } label: {
+                        Text("Clear the name").font(Theme.body(14, weight: .semibold)).foregroundStyle(Theme.dim)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).disabled(busy)
+                }
+                Spacer(minLength: 0)
+                SessionOutlineButton(title: voice.named ? "Done" : "Not now") { model.closeVoiceSheet() }
+            }
+            .padding(.top, 12)
         }
+        .sessionSheetChrome()
+        .onReceive(audio.$current) { now in
+            if audio.playing, let sample, now >= sample.end { audio.pause() }
+        }
+        .onDisappear { audio.pause() }
+    }
+
+    private func save(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        run { await model.nameVoiceInSheet(voice, name: trimmed) }
+    }
+
+    private func label(_ text: String, top: CGFloat = 18) -> some View {
+        SessionEyebrow(text: text).padding(.top, top).padding(.bottom, 8)
+    }
+
+    private func chipLabel<C: View>(highlight: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 8) { content() }
+            .font(Theme.body(14, weight: .semibold))
+            .foregroundStyle(Theme.foreground)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(highlight ? Theme.cyanFill : Color.clear))
+            .overlay(Capsule().strokeBorder(highlight ? Theme.cyanBorder : Theme.border, lineWidth: 0.5))
+            .contentShape(Capsule())
+    }
+
+    /// The gradient play disc, the cyan wave and "Hear a line · 0:08".
+    private func player(_ sample: (t: Double, end: Double)) -> some View {
+        let playing = audio.playing && audio.current >= sample.t && audio.current < sample.end
+        return Button {
+            if playing { audio.pause() } else { audio.playFrom(sample.t) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: playing ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(SessionStyle.onSunset)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.sunset, in: Circle())
+                VoiceWave(playing: playing)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 28)
+                Text(VoiceNaming.sampleLabel(seconds: sample.end - sample.t, playing: playing))
+                    .font(Theme.mono(12)).foregroundStyle(Theme.dim)
+            }
+            .padding(.leading, 10).padding(.trailing, 14).padding(.vertical, 10)
+            .frame(minHeight: 56)
+            .sessionGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+        .accessibilityLabel(playing ? "Pause the line" : "Hear a line from this voice")
+    }
+
+    private var rememberRow: some View {
+        let on = model.rememberVoices
+        return Button { Task { await model.setRememberVoices(!on) } } label: {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Remember this voice").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.foreground)
+                    Text(VoiceNaming.rememberNote(on: on))
+                        .font(Theme.body(13)).leading(13, 1.4).foregroundStyle(Theme.muted)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Capsule()
+                    .fill(on ? Theme.pink : SessionStyle.track)
+                    .frame(width: 44, height: 26)
+                    .overlay(alignment: on ? .trailing : .leading) { Circle().fill(Color.white).frame(width: 22, height: 22).padding(2) }
+                    .animation(.easeOut(duration: 0.15), value: on)
+            }
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(on ? "On" : "Off")
+    }
+}
+
+/// 26 cyan bars; they move while the line plays.
+private struct VoiceWave: View {
+    let playing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var up = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<26, id: \.self) { i in
+                let height = 6 + abs(sin(Double(i) * 0.9)) * 18
+                Capsule()
+                    .fill(Theme.cyan.opacity(0.8))
+                    .frame(width: 3, height: height)
+                    .scaleEffect(y: playing && up && !reduceMotion ? 0.45 : 1)
+                    .animation(playing && !reduceMotion ? .easeInOut(duration: 0.5).repeatForever(autoreverses: true).delay(Double(i % 7) / 14) : .default, value: up)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .onChange(of: playing) { now in up = now }
+        .accessibilityHidden(true)
     }
 }
