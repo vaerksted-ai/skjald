@@ -30,7 +30,7 @@ until the account is deleted. Voice prints (named speakers) never leave the devi
    draft in section 3, with a transcript-only variant) and hide the region sentence, so the untrue sentence is no
    longer shown for Cloud. Device meetings still say "stays on my machine", which is true for them. Still open:
    counsel has not read the English line, and Danish, German and French versions need a native speaker. In Germany
-   hiding the region sentence also drops "Ist das für alle in Ordnung?"; the agree-first gate itself is untouched.
+   hiding the region sentence also drops "Ist das for alle in Ordnung?"; the agree-first gate itself is untouched.
 2. **The public privacy policy states "pending legal sign-off"** in its Skjald Cloud section
    (`site/privacy.html`). It is live. Decide whether that sentence stays after review.
 3. **The policy describes only the audio upload.** The app also has a path that sends **only the transcript**
@@ -46,7 +46,11 @@ until the account is deleted. Voice prints (named speakers) never leave the devi
 8. **Terms of Use**: the paywall links Apple's standard EULA. There is no Skjald-specific Terms page.
    Decide if that is enough for a paid, accounts-based service, or whether Skjald needs its own.
 9. **Sign in with Apple revocation on account deletion** is built but never verified against real Apple.
-10. **Danish pages** (`site/da/`) do not have the account and Cloud text.
+10. **Danish pages** (`site/da/`): the Danish home page does carry the account and Cloud text (checked on main at
+    099d0dc: the Cloud choice, the account requirement, retention and the OpenRouter and non-EU line are all there,
+    in Danish). What is not in Danish: the privacy, support and release-log pages, which the Danish footer links as
+    English. The Danish home page does not repeat "pending legal sign-off"; that sentence is only on the English
+    privacy page (item 2).
 11. **Apple's privacy label** is Label B in `docs/APP_STORE_PRIVACY.md` (email, user ID, purchase history,
     audio, other user content; linked, no tracking). Please confirm it reads correctly next to the policy.
 
