@@ -14,6 +14,9 @@ export class InvalidGoogleToken extends Error {}
 /** Google's keys could not be fetched (network, timeout, bad answer): not the caller's fault, so the route says 503, not 401. */
 export class GoogleKeysUnavailable extends Error {}
 
+/** Raised by the key lookup itself (never by a verdict about the token), so the route can tell "Google is down" from "bad token". */
+class KeyLookupFailed extends Error {}
+
 export interface GoogleIdentityVerifier {
   verify(idToken: string, rawNonce: string): Promise<GoogleIdentity>;
 }
@@ -26,8 +29,20 @@ export interface GoogleIdentityVerifier {
  */
 export class JoseGoogleIdentityVerifier implements GoogleIdentityVerifier {
   private keys: JWTVerifyGetKey;
-  constructor(private opts: { clientIds: string[]; getKey?: JWTVerifyGetKey; now?: () => Date }) {
-    this.keys = opts.getKey ?? createRemoteJWKSet(new URL(GOOGLE_JWKS_URL));
+  constructor(private opts: { clientIds: string[]; getKey?: JWTVerifyGetKey; jwksUrl?: string; now?: () => Date }) {
+    const inner = opts.getKey ?? createRemoteJWKSet(new URL(opts.jwksUrl ?? GOOGLE_JWKS_URL));
+    // The split is made where the failure happens: whatever goes wrong while FETCHING keys (network, timeout, a non-200
+    // answer, a body that is not a key set) is "unavailable"; jose's verdicts about a key ("no key with this kid") and
+    // everything jwtVerify decides about the token itself stay "invalid". No guessing from jose's error classes after the fact.
+    this.keys = async (header, token) => {
+      try {
+        return await inner(header, token);
+      } catch (e) {
+        // The only verdicts a key lookup can give about the token: Google has no (or several) keys for its kid.
+        if (e instanceof errors.JWKSNoMatchingKey || e instanceof errors.JWKSMultipleMatchingKeys) throw e;
+        throw new KeyLookupFailed("google keys unavailable");
+      }
+    };
   }
   async verify(idToken: string, rawNonce: string): Promise<GoogleIdentity> {
     if (this.opts.clientIds.length === 0) throw new InvalidGoogleToken("google sign-in is not configured");
@@ -40,10 +55,7 @@ export class JoseGoogleIdentityVerifier implements GoogleIdentityVerifier {
         currentDate: this.opts.now?.(),
       }));
     } catch (e) {
-      // Only a failure to GET the JWKS is "unavailable"; every verdict about the token itself (signature, claims, expiry,
-      // unknown kid) is one of jose's own error classes and stays "invalid".
-      const keysDown = e instanceof errors.JWKSTimeout || !(e instanceof errors.JOSEError) || (e as { code?: string }).code === "ERR_JOSE_GENERIC";
-      if (keysDown) throw new GoogleKeysUnavailable("google keys unavailable");
+      if (e instanceof KeyLookupFailed) throw new GoogleKeysUnavailable("google keys unavailable");
       throw new InvalidGoogleToken("invalid id token");
     }
     if (typeof payload.sub !== "string" || !payload.sub) throw new InvalidGoogleToken("no subject");
