@@ -59,7 +59,7 @@ export function DeleteAccountDialog({
             autoCorrect="off"
             spellCheck={false}
             autoFocus
-            className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[16px] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mb-4 h-11 w-full rounded-field border-[0.5px] border-glass-edge bg-glass px-3.5 text-[length:max(1rem,16px)] text-fg placeholder:text-dim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <div className="flex justify-end gap-2.5">
             <RowButton onClick={() => onOpenChange(false)}>Keep</RowButton>
