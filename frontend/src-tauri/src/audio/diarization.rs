@@ -394,6 +394,30 @@ async fn me_segments_from_vad(samples: Vec<f32>) -> Result<Vec<(f32, f32, i32)>>
     .map_err(|e| anyhow!("Me-channel VAD task panicked: {}", e))?
 }
 
+/// Call audio under this is treated as "no call" for a Record-button meeting.
+const MIN_CALL_SPEECH_SECONDS: f32 = 20.0;
+
+/// Seconds of speech on the call channel.
+async fn call_speech_seconds(samples: Vec<f32>) -> Result<f32> {
+    tokio::task::spawn_blocking(move || -> Result<f32> {
+        let chunks = vad::get_speech_chunks(&samples, 400)?;
+        Ok(chunks.iter().map(|s| ((s.end_timestamp_ms - s.start_timestamp_ms) / 1000.0) as f32).sum())
+    })
+    .await
+    .map_err(|e| anyhow!("Call-audio VAD task panicked: {}", e))?
+}
+
+/// Drops mic segments of which more than half overlaps call speech (the call heard through the speakers).
+fn drop_call_echo(me: Vec<(f32, f32, i32)>, call: &[(f32, f32, i32)]) -> Vec<(f32, f32, i32)> {
+    me.into_iter()
+        .filter(|(start, end, _)| {
+            let len = (end - start).max(f32::EPSILON);
+            let overlap: f32 = call.iter().map(|(s, e, _)| (end.min(*e) - start.max(*s)).max(0.0)).sum();
+            overlap / len <= 0.5
+        })
+        .collect()
+}
+
 /// Runs sherpa-onnx offline clustering over `samples`, then computes a
 /// per-cluster voice-match embedding and merges same-run clusters that are
 /// almost certainly the same speaker (see `merge_similar_clusters`). Shared by
@@ -520,7 +544,6 @@ fn resolve_online_paths<R: Runtime>(
     meeting: &crate::database::models::MeetingModel,
     folder_path: &Path,
 ) -> Option<(PathBuf, PathBuf, PathBuf)> {
-    meeting.platform.as_ref()?;
     let app_data_dir = app.path().app_data_dir().ok()?;
     let folder_name = folder_path.file_name()?.to_string_lossy().to_string();
     let dir = transient_sink::transient_dir(&app_data_dir, &folder_name);
@@ -573,7 +596,25 @@ async fn run_diarization_inner<R: Runtime>(
         Vec::new()
     };
 
-    let online_paths = resolve_online_paths(app, &meeting, &folder_path);
+    // A Record-button meeting has no detected platform. Its mic/call split is only trusted when the
+    // call side really carried speech; a room meeting (nothing on the system channel) is clustered
+    // from the mixed audio as before, because there the mic holds everyone, not just the person.
+    let manual = meeting.platform.is_none();
+    let mut online_paths = resolve_online_paths(app, &meeting, &folder_path);
+    if manual {
+        if let Some((dir, mic_path, sys_path)) = online_paths.take() {
+            let sys_speech = match decode_to_16k_samples(sys_path.clone()).await {
+                Ok(samples) => call_speech_seconds(samples).await.unwrap_or(0.0),
+                Err(_) => 0.0,
+            };
+            if sys_speech >= MIN_CALL_SPEECH_SECONDS {
+                online_paths = Some((dir, mic_path, sys_path));
+            } else {
+                info!("Meeting {meeting_id}: only {sys_speech:.0}s of call audio, clustering the mixed recording instead");
+                drop(transient_sink::TransientAudioGuard::new(dir));
+            }
+        }
+    }
 
     let (segments, cluster_order, speaker_ids, _transient_guard) = if let Some((dir, mic_path, sys_path)) = online_paths {
         info!(
@@ -630,6 +671,10 @@ async fn run_diarization_inner<R: Runtime>(
             remember,
         )
         .await?;
+
+        // Without headphones the call leaks into the mic: a mic segment that is mostly the call's
+        // speech is the call, not the person. Only for Record-button meetings.
+        let me_segments = if manual { drop_call_echo(me_segments, &sys_segments) } else { me_segments };
 
         let mut cluster_order = Vec::new();
         if !me_segments.is_empty() {
@@ -786,5 +831,17 @@ mod tests {
 
         drop(guard);
         assert!(!is_diarization_in_progress());
+    }
+}
+
+#[cfg(test)]
+mod call_echo_tests {
+    use super::drop_call_echo;
+
+    #[test]
+    fn mic_speech_over_the_call_is_dropped_and_the_rest_kept() {
+        let me = vec![(0.0, 4.0, -1), (10.0, 14.0, -1)];
+        let call = vec![(0.0, 3.5, 0)];
+        assert_eq!(drop_call_echo(me, &call), vec![(10.0, 14.0, -1)]);
     }
 }
