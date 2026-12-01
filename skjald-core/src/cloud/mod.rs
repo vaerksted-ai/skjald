@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod client;
+pub mod google_sign_in;
 pub mod jobs;
 pub mod outcomes;
 pub mod processing;

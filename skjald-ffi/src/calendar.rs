@@ -77,6 +77,11 @@ fn client_ids() -> ClientIds {
     CLIENT_IDS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
 }
 
+/// The Google client id Swift set at launch, for the account sign-in (which shares the calendar's client).
+pub(crate) fn google_client_id() -> Option<String> {
+    client_ids().google_client_id
+}
+
 fn provider(name: &str) -> Result<Provider, SkjaldError> {
     Provider::parse(name).ok_or_else(|| SkjaldError::Failed { message: format!("Unknown calendar provider '{name}'") })
 }

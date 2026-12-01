@@ -65,6 +65,8 @@ export const cloudService = {
   status: () => invoke<CloudStatus>('api_cloud_status'),
   /** iPhone and iPad only: the core errors elsewhere. */
   signInWithApple: () => invoke<CloudStatus>('api_cloud_sign_in_apple'),
+  /** Every platform: Google's consent screen in the browser (the web sheet on iPhone and iPad), then the service. */
+  signInWithGoogle: () => invoke<CloudStatus>('api_cloud_sign_in_google'),
   /** Sends a 6-digit code to the address. The service answers the same whether or not the address exists. */
   emailStart: (email: string) => invoke<void>('api_cloud_email_start', { email }),
   emailVerify: (email: string, code: string) => invoke<CloudStatus>('api_cloud_email_verify', { email, code }),

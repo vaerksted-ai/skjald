@@ -101,6 +101,7 @@ export interface AppDeps {
   now?: () => Date;
   /** Sign in with Apple identity-token verifier and the code mailer (accounts). Defaults are built from config. */
   appleIdentity?: import("./appleSignIn.js").AppleIdentityVerifier;
+  googleIdentity?: import("./googleSignIn.js").GoogleIdentityVerifier;
   mailer?: import("./mailer.js").Mailer;
   appleTokens?: import("./appleRevoke.js").AppleTokenClient;
   /** Stripe client; tests inject a fake. Default: built from STRIPE_SECRET_KEY. */
@@ -143,6 +144,7 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
     now,
     apple,
     appleIdentity: deps.appleIdentity,
+    googleIdentity: deps.googleIdentity,
     mailer: deps.mailer,
     appleTokens: deps.appleTokens,
     stripe: deps.stripe ?? (cfg.STRIPE_SECRET_KEY ? new StripeClient(cfg.STRIPE_SECRET_KEY) : undefined),

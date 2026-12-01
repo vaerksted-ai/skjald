@@ -55,7 +55,7 @@ struct AccountCard: View {
     }
 }
 
-/// Sign in or create an account: Continue with Apple, or an emailed 6-digit code. Both create the account the first
+/// Sign in or create an account: Continue with Apple or Google, or an emailed 6-digit code. Both create the account the first
 /// time. Nothing here sells a plan: that is the plan sheet, reached from the Account page once signed in.
 struct AccountSignInPage: View {
     @EnvironmentObject private var store: TimelineStore
@@ -65,6 +65,8 @@ struct AccountSignInPage: View {
     @State private var rawNonce = ""
     @State private var note: String?
     @State private var working = false
+    /// Held for the life of the page: a web sheet whose presenter is deallocated is silently cancelled.
+    @State private var webAuth = CalendarWebAuth()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -85,6 +87,16 @@ struct AccountSignInPage: View {
             .clipShape(Capsule())
             .disabled(working)
             .accessibilityLabel("Continue with Apple")
+
+            Button { Task { await signInWithGoogle() } } label: {
+                Text("Continue with Google")
+                    .font(Theme.body(17, weight: .medium)).foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).frame(minHeight: 50)
+                    .background(Capsule().fill(.white))
+            }
+            .disabled(working)
+            .settingsPress()
+            .accessibilityLabel("Continue with Google")
 
             HStack(spacing: 12) {
                 SettingsRule()
@@ -140,6 +152,37 @@ struct AccountSignInPage: View {
                 diagNote(category: "cloud", message: "Sign in with Apple was refused by the service: \(error)")
                 note = Self.plain(error)
             }
+        }
+    }
+
+    /// Google's page in the same web sheet the calendars use, identity only; the core checks the redirect and the
+    /// service checks the token. Closing the sheet is not an error.
+    private func signInWithGoogle() async {
+        working = true; note = nil
+        defer { working = false }
+        do {
+            let core = try await store.coreHandle()
+            // The account sign-in shares the calendar's Google client; make sure the core has it.
+            core.calendarSetClientIds(ids: CalendarClientIdSource.ids())
+            let request = try core.cloudGoogleBeginSignIn()
+            guard let url = URL(string: request.authUrl) else {
+                core.cloudGoogleCancelSignIn(flowId: request.flowId)
+                throw CalendarSignInError.couldNotStart
+            }
+            let callback: URL
+            do {
+                callback = try await webAuth.authenticate(url: url, callbackScheme: request.callbackScheme)
+            } catch {
+                core.cloudGoogleCancelSignIn(flowId: request.flowId)
+                throw error
+            }
+            let status = try await core.cloudGoogleCompleteSignIn(flowId: request.flowId, callbackUrl: callback.absoluteString)
+            finish(signedIn: status.signedIn)
+        } catch is CalendarWebAuth.Cancelled {
+            return
+        } catch {
+            diagNote(category: "cloud", message: "Sign in with Google failed: \(error)")
+            note = Self.plain(error)
         }
     }
 

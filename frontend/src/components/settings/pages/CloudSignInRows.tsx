@@ -15,7 +15,7 @@ import { ButtonRow, InputRow, RowButton, SettingsNote, SettingsRow } from '../ro
 
 /**
  * Settings > Skjald Cloud while signed out (contract-v3): "Sign in with Apple" on iPhone and iPad,
- * and "Email me a code" everywhere: the address, "Check your email", the 6-digit code, signed in.
+ * "Sign in with Google" and "Email me a code" everywhere: the address, "Check your email", the 6-digit code, signed in.
  * Rows only; the caller puts them in a card. `onSignedIn` runs once the core reports a session.
  * Errors are said in words (`AUTH_ERROR_COPY`) and never clear what was typed.
  */
@@ -82,6 +82,18 @@ export function CloudSignInRows({
       await finish();
     });
 
+  const google = () =>
+    run(async () => {
+      try {
+        await cloudService.signInWithGoogle();
+      } catch (e) {
+        // Closing the browser tab or the web sheet is not a failure worth a message.
+        if (/cancel|timed out/i.test(errorMessage(e))) return;
+        throw e;
+      }
+      await finish();
+    });
+
   return (
     <>
       {appleSignInAvailable(device) && (
@@ -93,6 +105,13 @@ export function CloudSignInRows({
           onAction={() => void apple()}
         />
       )}
+      <ButtonRow
+        title="Sign in with Google"
+        description="Uses your Google account. Skjald only sees your email address."
+        actionLabel={busy ? 'Working…' : 'Sign in with Google'}
+        disabled={busy}
+        onAction={() => void google()}
+      />
       {step === 'email' ? (
         <InputRow
           title="Email me a code"

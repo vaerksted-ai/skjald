@@ -1254,6 +1254,7 @@ pub fn run() {
             cloud_account::api_set_cloud_service_url,
             cloud_account::api_cloud_status,
             cloud_account::api_cloud_sign_in_apple,
+            cloud_account::api_cloud_sign_in_google,
             cloud_account::api_cloud_email_start,
             cloud_account::api_cloud_email_verify,
             cloud_account::api_cloud_dev_sign_in,

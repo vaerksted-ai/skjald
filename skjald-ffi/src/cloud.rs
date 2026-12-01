@@ -427,6 +427,34 @@ impl SkjaldCore {
             .map_err(failed)
     }
 
+    /// Sign in with Google, step 1: the page to show in an `ASWebAuthenticationSession` (identity scopes only), with
+    /// the scheme its redirect comes back on. Needs the build's Google client id (`calendar_set_client_ids`).
+    pub fn cloud_google_begin_sign_in(&self) -> Result<crate::calendar::CalendarSignIn, SkjaldError> {
+        let client_id = crate::calendar::google_client_id()
+            .ok_or_else(|| failed("Sign in with Google isn't available in this version of Skjald.".to_string()))?;
+        let request = skjald_core::cloud::google_sign_in::begin(&client_id, &skjald_core::calendar::Endpoints::default()).map_err(failed)?;
+        Ok(crate::calendar::CalendarSignIn {
+            flow_id: request.flow_id,
+            auth_url: request.auth_url,
+            callback_scheme: request.callback_scheme,
+        })
+    }
+
+    /// Forgets a Google sign-in the person closed.
+    pub fn cloud_google_cancel_sign_in(&self, flow_id: String) {
+        skjald_core::cloud::google_sign_in::cancel(&flow_id);
+    }
+
+    /// Sign in with Google, step 2: the redirect URL the sheet returned.
+    pub async fn cloud_google_complete_sign_in(&self, flow_id: String, callback_url: String) -> Result<CloudAccountStatus, SkjaldError> {
+        let client_id = crate::calendar::google_client_id()
+            .ok_or_else(|| failed("Sign in with Google isn't available in this version of Skjald.".to_string()))?;
+        skjald_core::cloud::google_sign_in::complete(&self.pool, &skjald_core::calendar::Endpoints::default(), &client_id, &flow_id, &callback_url)
+            .await
+            .map(Into::into)
+            .map_err(failed)
+    }
+
     pub async fn cloud_email_start(&self, email: String) -> Result<(), SkjaldError> {
         account::email_start(&self.pool, &email).await.map_err(failed)
     }

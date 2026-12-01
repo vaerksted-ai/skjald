@@ -449,6 +449,7 @@ Apple requires that deleting an account also revokes the Sign in with Apple link
 - [ ] Note the **Team ID**.
 - [ ] `openssl rand -hex 32` for `TOKEN_ENCRYPTION_KEY` (keep a copy: losing it makes stored tokens unusable, so those accounts' links cannot be revoked).
 - [ ] Set in Coolify (secrets): `APPLE_SIGNIN_KEY_P8` (PEM text or a mounted path), `APPLE_SIGNIN_KEY_ID`, `APPLE_TEAM_ID`, `TOKEN_ENCRYPTION_KEY`. If `TOKEN_ENCRYPTION_KEY` is unset the service stores no refresh token and logs `apple_refresh_token_not_stored` once.
+- [ ] Sign in with Google: set `GOOGLE_CLIENT_IDS` (comma separated) to the OAuth client ids the apps sign in with: the **Desktop app** client (`SKJALD_GOOGLE_CLIENT_ID`, desktop build) and the **iOS** client (`SKJALD_GOOGLE_IOS_CLIENT_ID`). Both need the `openid` and `email` scopes on the consent screen (not sensitive, no review). Unset: `POST /v1/auth/google` refuses every token.
 - [ ] Test with a real Apple ID and a paid-team build (the capability is not available on a free Personal Team): sign in with Apple on a device, delete the account in Settings > Skjald Cloud, then check iPhone Settings > [your name] > Sign in with Apple (Password & Security) no longer lists Skjald. Logs: `apple_revoke_ok` (good) or `apple_token_exchange_failed` / `apple_revoke_failed` (check the key id, team id and bundle id; Apple's authorization code is single use and lasts about 5 minutes).
 - [ ] Only sessions created by an app build that sends the authorization code can be revoked; older sessions and email-only accounts skip it.
 

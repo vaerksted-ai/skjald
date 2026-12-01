@@ -113,6 +113,9 @@ const Env = z.object({
   APPLE_TEAM_ID: z.string().optional(),
   // 32 bytes as 64 hex chars or base64 (`openssl rand -hex 32`). Encrypts the stored Apple refresh token (AES-256-GCM). Unset: none is stored.
   TOKEN_ENCRYPTION_KEY: z.string().optional(),
+  // Sign in with Google: comma-separated OAuth client ids whose ID tokens are accepted (the Desktop app client and the iOS client).
+  // Unset: POST /v1/auth/google answers 401 for everything.
+  GOOGLE_CLIENT_IDS: z.string().default(""),
 });
 
 // Runtime (contract v3): concurrency, leases, retention, API versioning. Owner: S3. Read by worker.ts and middleware/clientVersion.ts.
