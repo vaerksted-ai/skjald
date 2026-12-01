@@ -66,7 +66,7 @@ export function registerAuthRoutes(app: App, ctx: Ctx): void {
   app.post("/v1/auth/google", async (c) => {
     const body = GoogleBody.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "Send {idToken, rawNonce, platform, appVersion}" }, 400);
-    const ip = await hit(pool, `authip:${ipKey(c)}`, cfg.EMAIL_VERIFIES_PER_IP_HOUR, 3600, now());
+    const ip = await hit(pool, `googleip:${ipKey(c)}`, cfg.EMAIL_VERIFIES_PER_IP_HOUR, 3600, now());
     if (!ip.ok) return tooMany(c, ip.retryAfter);
     let identity;
     try {

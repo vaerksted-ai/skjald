@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import EmbeddedPostgres from "embedded-postgres";
 import { serve } from "@hono/node-server";
-import { SignJWT, generateKeyPair } from "jose";
+import { UnsecuredJWT, SignJWT, generateKeyPair } from "jose";
+import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import { access, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -382,6 +383,45 @@ describe("Sign in with Google", () => {
     await expect(down.verify(await googleToken(), "raw-nonce-123")).rejects.toBeInstanceOf(GoogleKeysUnavailable);
     const noKid = new JoseGoogleIdentityVerifier({ clientIds: [GOOGLE_CLIENT], getKey: async () => { throw new joseErrors.JWKSNoMatchingKey(); } });
     await expect(noKid.verify(await googleToken(), "raw-nonce-123")).rejects.toBeInstanceOf(InvalidGoogleToken);
+  });
+
+  it("says unavailable for a real JWKS endpoint that answers 500 or is not a key set, and never trusts such an answer", async () => {
+    for (const [status, body] of [[500, "boom"], [200, "<html>not json</html>"], [200, JSON.stringify({ nope: true })]] as const) {
+      const jwks = createServer((_req, res) => { res.statusCode = status; res.end(body); });
+      await new Promise<void>((ok) => jwks.listen(0, "127.0.0.1", ok));
+      try {
+        const port = (jwks.address() as { port: number }).port;
+        const v = new JoseGoogleIdentityVerifier({ clientIds: [GOOGLE_CLIENT], jwksUrl: `http://127.0.0.1:${port}/certs` });
+        await expect(v.verify(await googleToken(), "raw-nonce-123")).rejects.toBeInstanceOf(GoogleKeysUnavailable);
+      } finally {
+        await new Promise((ok) => jwks.close(ok));
+      }
+    }
+  });
+
+  it("rejects alg none, a token that is not valid yet, and keeps a bad token a 401 even for a malformed one", async () => {
+    const none = new UnsecuredJWT({ nonce: "raw-nonce-123" }).setIssuer("https://accounts.google.com").setAudience(GOOGLE_CLIENT).setSubject("x").setExpirationTime("10m").encode();
+    expect((await post("/v1/auth/google", { idToken: none, rawNonce: "raw-nonce-123", ...device })).status).toBe(401);
+    const early = await new SignJWT({ nonce: "raw-nonce-123" }).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuer("https://accounts.google.com").setAudience(GOOGLE_CLIENT).setSubject("x").setNotBefore(Math.floor(Date.now() / 1000) + 3600).setExpirationTime(Math.floor(Date.now() / 1000) + 7200).sign(privateKey);
+    expect((await post("/v1/auth/google", { idToken: early, rawNonce: "raw-nonce-123", ...device })).status).toBe(401);
+  });
+
+  it("treats email_verified sent as the string \"true\" like true (Google sends it that way for some clients)", async () => {
+    const e = await emailLogin("gstring@example.com");
+    const g = (await (await googleLogin({ email: "gstring@example.com", verified: "true" })).json()) as Signed;
+    expect(g.account.id).toBe(e.account.id);
+    const notTrue = (await (await googleLogin({ email: "gstring2@example.com", verified: "false" })).json()) as Signed;
+    expect(notTrue.account.email).toBeNull();
+  });
+
+  it("has its own per-IP bucket: Apple sign-ins from one address do not use up Google's allowance, and Google is still limited", async () => {
+    const h = { "x-forwarded-for": "203.0.113.77" };
+    await withCfg({ EMAIL_VERIFIES_PER_IP_HOUR: 2 }, async () => {
+      for (let i = 0; i < 2; i++) expect((await post("/v1/auth/apple", { identityToken: await appleToken(), rawNonce: "raw-nonce-123", ...device }, h)).status).toBe(200);
+      expect((await post("/v1/auth/apple", { identityToken: await appleToken(), rawNonce: "raw-nonce-123", ...device }, h)).status).toBe(429);
+      for (let i = 0; i < 2; i++) expect((await post("/v1/auth/google", { idToken: await googleToken(), rawNonce: "raw-nonce-123", ...device }, h)).status).toBe(200);
+      expect((await post("/v1/auth/google", { idToken: await googleToken(), rawNonce: "raw-nonce-123", ...device }, h)).status).toBe(429);
+    });
   });
 
   it("accepts nothing when GOOGLE_CLIENT_IDS is empty", async () => {
