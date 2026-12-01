@@ -42,6 +42,53 @@ pub fn covered_seconds(last_line_end: Option<f64>, covered_until: Option<f64>) -
     }
 }
 
+/// A stretch of speech-free transcript this long inside a meeting whose transcriber reported an error is taken to be
+/// audio that was never read, not silence.
+pub const INNER_GAP_SECONDS: f64 = 20.0;
+
+/// The stretches of the recording no line covers: between lines (longer than `INNER_GAP_SECONDS`) and the tail
+/// (longer than `PARTIAL_GAP_SECONDS`). `lines` are (start, end) in seconds.
+pub fn uncovered_ranges(lines: &[(f64, f64)], audio_duration: f64) -> Vec<(f64, f64)> {
+    let mut sorted: Vec<(f64, f64)> = lines.iter().copied().filter(|(s, e)| s.is_finite() && e.is_finite()).collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::new();
+    let mut cursor = 0.0_f64;
+    for (start, end) in sorted {
+        if start - cursor > INNER_GAP_SECONDS {
+            out.push((cursor, start));
+        }
+        cursor = cursor.max(end);
+    }
+    if audio_duration - cursor > PARTIAL_GAP_SECONDS {
+        out.push((cursor, audio_duration));
+    }
+    out
+}
+
+/// The uncovered stretches of a meeting, but only when its transcriber recorded a failure (and it is not the
+/// "wait for the app" deferral): without one, a long gap is silence and only the tail is the rest.
+pub async fn failure_gaps(pool: &SqlitePool, meeting_id: &str, audio_duration: f64) -> Vec<(f64, f64)> {
+    let stored: Option<String> = sqlx::query_scalar("SELECT transcription_error FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+    let reason = stored.as_deref().map(str::trim).filter(|r| !r.is_empty());
+    if reason.is_none() || is_deferred(reason) {
+        return Vec::new();
+    }
+    let lines: Vec<(f64, f64)> = sqlx::query_as(
+        "SELECT audio_start_time, audio_end_time FROM transcripts
+         WHERE meeting_id = ? AND audio_start_time IS NOT NULL AND audio_end_time IS NOT NULL",
+    )
+    .bind(meeting_id)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+    uncovered_ranges(&lines, audio_duration)
+}
+
 /// The reason to show: only for a partial transcript, the stored one, else the
 /// generic sentence.
 pub fn failure_reason(stored: Option<&str>, partial: bool) -> Option<String> {
@@ -186,7 +233,18 @@ pub async fn load_coverage(pool: &SqlitePool, meeting_id: &str) -> Result<Covera
             .unwrap_or(None),
         None => None,
     };
-    Ok(build_coverage(folder, audio_duration, last_line_end, covered_until, stored_error.as_deref()))
+    let mut coverage = build_coverage(folder, audio_duration, last_line_end, covered_until, stored_error.as_deref());
+    // A hole in the middle (the transcriber failed and later recovered) is as partial as a missing tail.
+    // Only a meeting with a stored failure can have one, so the extra queries are skipped for the usual clean one.
+    if !coverage.partial && stored_error.as_deref().is_some_and(|r| !r.trim().is_empty()) {
+        if let Some(audio) = audio_duration {
+            if !failure_gaps(pool, meeting_id, audio).await.is_empty() {
+                coverage.partial = true;
+                coverage.failure_reason = failure_reason(stored_error.as_deref(), true);
+            }
+        }
+    }
+    Ok(coverage)
 }
 
 /// A transcript line as (text, start ms, end ms).
@@ -255,6 +313,14 @@ pub fn dedupe_appended(existing_tail: &[Line], new_lines: Vec<Line>, covered_unt
 mod tests {
     use super::*;
     use crate::test_support::test_pool;
+
+    #[test]
+    fn uncovered_ranges_find_the_hole_between_lines_and_the_tail() {
+        let lines = [(0.3, 13.0), (2824.0, 2843.0)];
+        assert_eq!(uncovered_ranges(&lines, 3400.0), vec![(13.0, 2824.0), (2843.0, 3400.0)]);
+        assert_eq!(uncovered_ranges(&[(0.0, 50.0), (60.0, 100.0)], 105.0), Vec::<(f64, f64)>::new(), "pauses are not holes");
+        assert_eq!(uncovered_ranges(&[], 300.0), vec![(0.0, 300.0)]);
+    }
 
     #[test]
     fn partial_needs_a_gap_over_ten_seconds() {
@@ -407,6 +473,40 @@ mod tests {
         assert_eq!(c.failure_reason, None);
 
         assert!(load_coverage(&pool, "missing").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_hole_in_the_middle_is_partial_only_after_a_recorded_failure() {
+        let pool = test_pool().await;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("audio.mp4"), b"x").unwrap();
+        std::fs::write(dir.path().join("metadata.json"), r#"{"duration_seconds": 3000.0}"#).unwrap();
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES ('m3', 'T', '2026-09-30T10:00:00Z', '2026-09-30T10:00:00Z', ?)")
+            .bind(dir.path().to_string_lossy().to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (id, start, end) in [("a", 0.0, 13.0), ("b", 2000.0, 2990.0)] {
+            sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration) VALUES (?, 'm3', 'x', '2026-09-30T10:00:00Z', ?, ?, 5.0)")
+                .bind(id)
+                .bind(start)
+                .bind(end)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        // No failure recorded: a long quiet stretch is silence.
+        assert!(!load_coverage(&pool, "m3").await.unwrap().partial);
+        assert!(failure_gaps(&pool, "m3", 3000.0).await.is_empty());
+
+        sqlx::query("UPDATE meetings SET transcription_error = 'The transcriber stopped with an error: boom' WHERE id = 'm3'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let c = load_coverage(&pool, "m3").await.unwrap();
+        assert!(c.partial);
+        assert_eq!(c.failure_reason.as_deref(), Some("The transcriber stopped with an error: boom"));
+        assert_eq!(failure_gaps(&pool, "m3", 3000.0).await, vec![(13.0, 2000.0)]);
     }
 
     #[tokio::test]
