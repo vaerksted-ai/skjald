@@ -3,8 +3,7 @@
 Skjald ships as two apps over one Rust core:
 
 *   the **Mac app**, built with [Tauri](https://tauri.app/) and a Next.js frontend in `frontend/`. Mac is the only
-    released desktop platform. Windows and Linux are planned, with no app and no release yet (see the README), and
-    
+    released desktop platform. Windows and Linux are planned, with no app and no release yet (see the README).
 *   the **native iPhone and iPad app**, written in SwiftUI in `skjald-ios/`.
 
 Shared behaviour (recording, transcription, storage, outcome writing, Ask, calendar, the Skjald Cloud client)
