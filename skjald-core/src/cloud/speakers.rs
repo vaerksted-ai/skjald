@@ -215,9 +215,14 @@ pub async fn apply(
         }
     }
 
-    // No speakers is a result too (one voice, or the service could not tell): not "pending" forever.
-    sqlx::query("UPDATE meetings SET diarization_status = 'completed' WHERE id = ? AND COALESCE(diarization_status, '') != 'completed'")
+    // Not "pending" forever, and not "completed" when nobody was told apart (the service skips a recording it cannot take,
+    // or could not tell the voices): "unavailable" is what the desktop acts on, and the finished state is only for meetings
+    // that have speakers.
+    let status = if super::jobs::meeting_has_speakers(pool, meeting_id).await { "completed" } else { "unavailable" };
+    sqlx::query("UPDATE meetings SET diarization_status = ? WHERE id = ? AND COALESCE(diarization_status, '') != ?")
+        .bind(status)
         .bind(meeting_id)
+        .bind(status)
         .execute(pool)
         .await
         .map_err(|e| format!("Failed to mark the speakers done: {e}"))?;
@@ -361,7 +366,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_speakers_or_null_labels_leave_the_lines_without_speakers_but_done() {
+    async fn no_speakers_or_null_labels_leave_the_lines_without_speakers_and_the_meeting_unavailable() {
         let pool = test_pool().await;
         meeting_with_lines(&pool).await;
         let unlabelled = vec![line(0.0, 4.0, None), line(5.0, 9.0, None)];
@@ -369,7 +374,7 @@ mod tests {
         assert_eq!(report, Applied::default());
         assert_eq!(speaker_of(&pool, "t0").await, None);
         let (status,): (String,) = sqlx::query_as("SELECT diarization_status FROM meetings WHERE id = 'm1'").fetch_one(&pool).await.unwrap();
-        assert_eq!(status, "completed");
+        assert_eq!(status, "unavailable", "a meeting nobody was told apart in is not completed");
     }
 
     #[test]

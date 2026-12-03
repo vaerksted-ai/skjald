@@ -24,8 +24,11 @@ impl core_jobs::JobHooks for TauriJobHooks {
         meeting_id: &'a str,
     ) -> futures_util::future::BoxFuture<'a, ()> {
         Box::pin(async move {
-            // Diarization is part of "the transcription" to an integration: it is done now (deduped per meeting).
-            crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(pool, meeting_id, "completed").await;
+            // Diarization is part of "the transcription" to an integration: it is done now (deduped per meeting). Without
+            // speakers it is not: the Mac finds them next and sends the webhook then (`audio::retranscription::settle_cloud_meeting`).
+            if core_jobs::meeting_has_speakers(pool, meeting_id).await {
+                crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(pool, meeting_id, "completed").await;
+            }
         })
     }
 }

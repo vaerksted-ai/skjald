@@ -215,8 +215,26 @@ pub fn listen_cloud_jobs<R: Runtime>(app: &AppHandle<R>) {
                 return;
             }
             identify_speakers(&app, &id).await;
+            settle_cloud_meeting(&app, &id).await;
         });
     });
+}
+
+/// After a Cloud job and the speaker fallback: lets integrations know when the cloud gave no speakers (the job's own hook
+/// leaves that to here, so the "transcription completed" webhook never goes out ahead of the speakers it is waiting for;
+/// a second dispatch for the same meeting is a no-op), and deletes the meeting's throwaway mic/call audio once it has speakers.
+/// With no speakers the audio is kept, so a later "Reprocess" can still split the call from the mic.
+async fn settle_cloud_meeting<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    let Some(state) = app.try_state::<AppState>() else { return };
+    let pool = state.db_manager.pool();
+    let Ok(Some(meeting)) = crate::database::repositories::meeting::MeetingsRepository::get_meeting_metadata(pool, meeting_id).await else { return };
+    crate::webhooks::dispatcher::dispatch_transcription_completed_webhook(pool, meeting_id, &meeting.diarization_status).await;
+    if !crate::record_flow::cloud_process::meeting_has_speakers(pool, meeting_id).await {
+        return;
+    }
+    let Some(folder_name) = meeting.folder_path.as_deref().and_then(|p| Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string()) else { return };
+    let Ok(app_data_dir) = app.path().app_data_dir() else { return };
+    drop(super::transient_sink::TransientAudioGuard::new(super::transient_sink::transient_dir(&app_data_dir, &folder_name)));
 }
 
 /// Internal function to run retranscription
