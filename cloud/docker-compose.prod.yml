@@ -111,12 +111,13 @@ services:
       # Usage in words (contract v3). TRIAL_WORDS: free words per account, once; 0 (the default) means Cloud is for paid plans only (the tiers table holds the plan sizes).
       TRIAL_WORDS: ${TRIAL_WORDS:-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
-      # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
-      # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB
-      # and be OOM-killed. A longer recording is not diarized (diarize_skipped, too_long): the job finishes without speaker labels.
+      # Speaker separation (CPU heavy; see DEPLOY.md). The diarizer works in DIARIZE_WINDOW_SECONDS (1200) windows, so memory follows the
+      # window, not the recording. Measured on linux, one thread: 36 minutes 1.1 GB, 2 hours 1.2 GB, about 0.12 s of CPU per audio second.
+      # DIARIZE_MAX_SECONDS is the longest recording that is speaker-separated: 7200 (2 h) is the longest measured, about 20 minutes at
+      # the 0.75 CPU cap. A longer recording is not diarized (diarize_skipped, too_long) and the Mac finds the speakers itself.
       DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
       DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
-      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-1800}
+      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-7200}
       # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
       HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
       HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}

@@ -30,7 +30,8 @@ export interface DiarizeResult {
  * process (diarize-worker) behind a semaphore of DIARIZE_CONCURRENCY.
  *
  * Env: DIARIZE_ENABLED (1), DIARIZE_CONCURRENCY (1), DIARIZE_MAX_SECONDS (14400), MODELS_DIR (./models),
- *      DIARIZE_THREADS (1, sherpa threads per run), DIARIZE_EMBED_MAX_SECONDS (600).
+ *      DIARIZE_THREADS (1, sherpa threads per run), DIARIZE_EMBED_MAX_SECONDS (600),
+ *      DIARIZE_WINDOW_SECONDS (1200, audio diarized at once: memory follows this, not the recording's length).
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SEG_FILE = path.join("sherpa-onnx-pyannote-segmentation-3-0", "model.onnx");

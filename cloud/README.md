@@ -62,10 +62,10 @@ with its own voice prints (cosine >= 0.75, as the app does): voice prints never 
   The audio is decoded by ffmpeg to 16 kHz mono float.
 - Models: `pnpm fetch-models` downloads them into `MODELS_DIR` (default `./models`, git-ignored) and verifies pinned sha256 values; the Docker image does it at build time.
   Without the files the service stays ready, `/ready` shows `diarization.available: false`, and jobs finish without speakers (`diarize_unavailable` is logged once).
-- Env: `DIARIZE_ENABLED` (1), `DIARIZE_CONCURRENCY` (1: runs at once per process), `DIARIZE_MAX_SECONDS` (14400: longer audio is skipped),
+- Env: `DIARIZE_ENABLED` (1), `DIARIZE_CONCURRENCY` (1: runs at once per process), `DIARIZE_MAX_SECONDS` (14400: longer audio is skipped), `DIARIZE_WINDOW_SECONDS` (1200: audio diarized at once),
   `MODELS_DIR`, `DIARIZE_THREADS` (1, ONNX threads per run), `DIARIZE_EMBED_MAX_SECONDS` (600: speech per speaker used for the embedding).
-- Measured (2018 Intel Mac, one ONNX thread, a 611 s two-voice synthetic file): 313 s CPU time, i.e. real-time factor about 0.5 on an unloaded core (730 s wall on that heavily loaded machine), peak RSS 1.1 GB (footprint 0.9 GB). Memory grows with the audio length, so
-  budget about 1.2 GB per concurrent diarization of a 10 minute meeting and more for hours-long ones (`DIARIZE_MAX_SECONDS` is the guard; lower it on a small host). Not measured on linux.
+- Measured (2018 Intel Mac, one ONNX thread, a 611 s two-voice synthetic file): 313 s CPU time, i.e. real-time factor about 0.5 on an unloaded core (730 s wall on that heavily loaded machine), peak RSS 1.1 GB (footprint 0.9 GB). The audio is diarized in windows of `DIARIZE_WINDOW_SECONDS`, so memory follows the window and not the recording.
+- Measured on linux (one ONNX thread, a 4 speaker file repeated): real-time factor about 0.12, peak RSS 1.1 GB for 36 minutes and 1.2 GB for 2 hours (see docs/DEPLOY.md).
 - Metric `skjald_diarize_seconds`; failures log `diarize_failed` and never fail the job.
 
 ## Models by language

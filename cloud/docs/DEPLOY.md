@@ -51,13 +51,18 @@ An override needs a redeploy, and the numbers across both services should still 
 host. The swap limit follows the memory limit (`memswap_limit` uses the same variable), so there is no swap: a runaway
 is killed instead of thrashing the shared host.
 
-**Diarization decides the memory size.** About 1 GB per 10 minutes of audio, so `DIARIZE_MAX_SECONDS=1800` (the compose
-default, 30 minutes) needs about 3 GB of the 3.5 GB the API gets. A recording longer than that is not diarized
-(`diarize_skipped`, `reason: too_long`): the job finishes with a transcript and no speaker labels. Raising it takes
-memory from Maskin: 7200 would need about 12 GB. The margin is thin: the other ~0.5 GB is shared by Node, ffmpeg and up
-to `WORKER_CONCURRENCY` jobs. If the host shows OOM kills, lower `DIARIZE_MAX_SECONDS` or `WORKER_CONCURRENCY` before
-raising `API_MEMORY`. Diarization also costs about 0.5 CPU-seconds per audio second, so a 30 minute recording needs at
-least ~20 minutes of wall clock under the 0.75 CPU cap.
+**Diarization sets the memory and CPU use.** The audio is diarized in 20 minute windows (`DIARIZE_WINDOW_SECONDS`, 1200), so
+memory follows the window and not the length of the recording. Measured on linux with one thread (a 4 speaker file repeated):
+36 minutes peaked at 1.1 GB, 2 hours at 1.2 GB, and before windows a 36 minute file at 1.3 GB and still growing with length.
+A real meeting with many short turns will need more per window than that repeated file (not measured), so check the container memory
+on the first long real job and keep the rest of the 3.5 GB for Node, ffmpeg and up to `WORKER_CONCURRENCY` jobs.
+CPU is the other cost: about 0.12 CPU-seconds per audio second (measured: 2 hours took 14.5 minutes on one core), so under the
+0.75 CPU cap a 2 hour recording needs about 20 minutes of wall clock and a 4 hour one about 40 (not measured). The older figure of
+0.5 came from a 2018 Mac. `DIARIZE_MAX_SECONDS=7200` (the compose default, 2 hours) is the longest measured. A recording longer
+than that is not diarized (`diarize_skipped`, `reason: too_long`): the job finishes with a transcript and no speaker labels, and the
+Mac finds the speakers itself. To go to 4 hours (`MAX_AUDIO_SECONDS`), set it to 14400 and watch the first long job's
+`diarize_done` seconds and the container memory. If the host shows OOM kills, lower `DIARIZE_WINDOW_SECONDS`,
+`DIARIZE_MAX_SECONDS` or `WORKER_CONCURRENCY` before raising `API_MEMORY`.
 
 **When the memory limit is hit.** The kernel kills one process in the container. The diarization child is normally the
 largest, and its death is a clean failure of that one job: `diarize_failed` in the log, and the job finishes without
@@ -150,7 +155,7 @@ A missing required one fails the deploy with a message naming it.
 | `METRICS_HOST_PORT` | no | no | `9464` | Host loopback port for `/metrics`. |
 | `API_CPUS`, `API_MEMORY` | no | no | `0.75`, `3584M` | CPU and memory limit of `skjald-api` (see "Resource budget"). The swap limit follows `API_MEMORY`. |
 | `DB_CPUS`, `DB_MEMORY` | no | no | `0.25`, `512M` | CPU and memory limit of `skjald-db`. The swap limit follows `DB_MEMORY`. |
-| `DIARIZE_MAX_SECONDS` | no | no | `1800` | Longest recording that is speaker-separated; a longer one is transcribed without speaker labels. Sized to `API_MEMORY` (see "Resource budget"). The code's own default, used outside this compose file, is 14400. |
+| `DIARIZE_MAX_SECONDS` | no | no | `7200` | Longest recording that is speaker-separated; a longer one is transcribed without speaker labels (the Mac then finds them). The diarizer works in `DIARIZE_WINDOW_SECONDS` (1200) windows, so memory does not grow with this; time does (see "Resource budget"). The code's own default, used outside this compose file, is 14400. |
 | `HVISKE_ALLOWED_EMAILS` | no | for the Danish model | empty | Comma-separated emails that may download the Danish model (case does not matter). Empty: nobody can. There is no wildcard: only named design partners, and opening it wider is a reviewed code change, not an env edit. |
 | `HVISKE_MODEL_HOST_DIR` | no | no | `/opt/skjald/hviske` | Host folder with the model's files and `manifest.json`, mounted read-only at `/models/hviske`. |
 | `APPLE_PRODUCT_TIERS` | no | for paid plans | `{}` | JSON `{"<product id>":"<tier id>"}`. The keys must equal the product ids in App Store Connect (and `SkjaldTier.productID` in the app); the value is a tier id (`entry`, `personal`, `business`, `pro`). Set it to `{"3002":"personal","3003":"business","3004":"entry"}`: product 3002 is Standard (49 kr), 3003 is Business (119 kr), 3004 is Minimum (19 kr; **3004 is an assumed id** until App Store Connect confirms it). A product not listed is refused. |
