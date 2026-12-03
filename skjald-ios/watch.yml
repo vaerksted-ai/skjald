@@ -42,7 +42,7 @@ targets:
             /usr/bin/xcodebuild -project "${PROJECT_FILE_PATH:?}" -target SkjaldWatch -sdk watchos \
             -configuration "${CONFIGURATION:?}" \
             CONFIGURATION_BUILD_DIR="$WATCH_DIR/products" SYMROOT="$WATCH_DIR/sym" OBJROOT="$WATCH_DIR/obj" \
-            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261031}" MARKETING_VERSION="${MARKETING_VERSION:-1.0}" \
+            CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-20261031}" MARKETING_VERSION="${MARKETING_VERSION:-1.1}" \
             $SIGNING build
           DEST="${TARGET_BUILD_DIR:?}/${CONTENTS_FOLDER_PATH:?}/Watch"
           rm -rf "$DEST"
@@ -65,7 +65,7 @@ targets:
       path: Watch/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "1.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         # The phone app's bundle id.
@@ -116,7 +116,7 @@ targets:
       path: WatchComplication/Info.plist
       properties:
         CFBundleDisplayName: Skjald
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "1.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
