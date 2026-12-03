@@ -156,17 +156,67 @@ pub(crate) use skjald_core::audio_files::find_audio_file;
 /// reprocessed meeting never keeps the old (or no) speakers. Voices named before are recognised by their
 /// voice prints. Skipped when the voices come from the cloud (they were stored with the transcript) or
 /// when the models are not on the device; a failure is logged and the transcript is kept as it is.
+/// A Cloud job that came back without speakers (the service skips what it cannot do) is not skipped: the
+/// voices are then found on this device, so a Cloud meeting is never left with nobody told apart.
 async fn identify_speakers<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     if !super::diarization::is_diarization_models_ready() {
         return;
     }
     let Some(state) = app.try_state::<AppState>() else { return };
-    if crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_some() {
-        return;
+    let pool = state.db_manager.pool();
+    if crate::cloud_run::processor_if_cloud(pool).await.is_some() {
+        let (total, with_speakers): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(speaker_id IS NOT NULL), 0) FROM transcripts WHERE meeting_id = ?",
+        )
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or((0, 0));
+        if cloud_told_speakers_apart(total, with_speakers) {
+            return;
+        }
+        info!("The cloud told apart {} of {} lines for {}; finding the voices on this device", with_speakers, total, meeting_id);
+        // Two Cloud jobs can finish close together and the device runs one diarization at a time: wait for the other
+        // one (up to 30 minutes) instead of leaving this meeting without speakers.
+        for _ in 0..900 {
+            if !super::diarization::is_diarization_in_progress() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
     }
     if let Err(e) = super::diarization::run_diarization_now(app, meeting_id).await {
         warn!("Could not identify the speakers after re-transcribing {}: {}", meeting_id, e);
     }
+}
+
+/// Whether a Cloud result already has its speakers: most lines told apart means the service did its part, a few (or none)
+/// means it skipped the recording (too long) and the voices are found on this device.
+fn cloud_told_speakers_apart(total_lines: i64, lines_with_speaker: i64) -> bool {
+    lines_with_speaker > 0 && lines_with_speaker * 2 >= total_lines
+}
+
+/// Call once at startup. A Cloud job that finishes (a fresh recording, or "transcribe the rest") and came back with few or no
+/// speakers (the service skips recordings it cannot take) gets its voices found on this device, so a Cloud meeting is never left
+/// with nobody told apart. Device jobs are not touched: their speakers come from the pipeline that ran them.
+pub fn listen_cloud_jobs<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Listener;
+    let handle = app.clone();
+    app.listen(events::RETRANSCRIPTION_COMPLETE, move |event| {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(event.payload()) else { return };
+        if v.get("mode").and_then(|m| m.as_str()) != Some("rest") {
+            return;
+        }
+        let Some(id) = v.get("meetingId").or_else(|| v.get("meeting_id")).and_then(|m| m.as_str()).map(str::to_owned) else { return };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(state) = app.try_state::<AppState>() else { return };
+            if crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_none() {
+                return;
+            }
+            identify_speakers(&app, &id).await;
+        });
+    });
 }
 
 /// Internal function to run retranscription
@@ -936,6 +986,16 @@ pub async fn is_retranscription_in_progress_command() -> bool {
 mod tests {
     use super::*;
     use crate::audio::common::create_transcript_segments;
+
+    #[test]
+    fn a_cloud_result_with_few_or_no_speakers_is_not_taken_as_done() {
+        assert!(!cloud_told_speakers_apart(120, 0), "the service skipped a recording over its limit");
+        assert!(!cloud_told_speakers_apart(120, 10), "a few lines are not a told-apart meeting");
+        assert!(cloud_told_speakers_apart(120, 60));
+        assert!(cloud_told_speakers_apart(120, 120));
+        assert!(!cloud_told_speakers_apart(0, 0), "no lines, nothing told apart");
+    }
+
     use crate::audio::constants::AUDIO_EXTENSIONS;
 
     #[test]
