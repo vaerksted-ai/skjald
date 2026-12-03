@@ -571,6 +571,15 @@ pub async fn store_lines_and_speakers(
     Ok(appended)
 }
 
+/// Whether any line of the meeting has a speaker. A failed read says yes, so a host never holds back on a guess.
+pub async fn meeting_has_speakers(pool: &SqlitePool, meeting_id: &str) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM transcripts WHERE meeting_id = ? AND speaker_id IS NOT NULL)")
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(true)
+}
+
 /// Stores what the job gave: transcript, speakers, then the outcome. `Err` carries the reason and
 /// whether the transcript was saved before it failed.
 async fn finish(
