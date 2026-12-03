@@ -821,14 +821,9 @@ pub fn run() {
             #[cfg(not(target_os = "ios"))]
             dictation::init(&_app.handle());
 
-            // Apply startup-time effects for general app preferences (HUD idle visibility,
-            // Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
+            // Apply startup-time effects for general app preferences (Dock/Taskbar visibility) - `launch_at_startup` is applied by the frontend via
             // the autostart plugin's JS API instead, since that's where the real OS state lives.
             let app_prefs = app_preferences::load_app_preferences(&_app.handle());
-            #[cfg(not(target_os = "ios"))]
-            if app_prefs.always_show_hud {
-                dictation::hud::show_idle(&_app.handle());
-            }
             app_preferences::apply_show_in_dock(&_app.handle(), app_prefs.show_in_dock);
             app_preferences::apply_saved_theme(&_app.handle());
             // Background window-polling meeting detection has no iOS equivalent (no
@@ -897,10 +892,9 @@ pub fn run() {
             dictation::commands::cancel_shortcut_capture,
             dictation::commands::get_dictation_backend_status,
             dictation::commands::retry_native_dictation_backend,
-            dictation::hud::set_meeting_hud_active,
             dictation::hud::set_dictation_hud_hot_rect,
             dictation::hud::set_dictation_hud_passthrough,
-            // App preferences commands (autostart, always-show-HUD, show-in-dock, auto-add-to-dictionary)
+            // App preferences commands (autostart, show-in-dock, auto-add-to-dictionary)
             app_preferences::get_app_preferences,
             app_preferences::set_app_preferences,
             app_preferences::get_theme_preference,
@@ -908,14 +902,12 @@ pub fn run() {
             app_preferences::set_show_in_dock,
             tray::get_menu_bar_icon,
             tray::set_menu_bar_icon,
-            app_preferences::set_always_show_hud,
             app_preferences::set_auto_detect_meetings,
             dictionary::commands::list_dictionary_terms,
             dictionary::commands::api_create_dictionary_term,
             dictionary::commands::api_line_suggestions,
             dictionary::commands::update_dictionary_term,
             dictionary::commands::delete_dictionary_term,
-            dictation::commands::start_dictation_from_hud,
             dictation::commands::stop_dictation_from_hud,
             dictation::commands::list_dictations,
             dictation::commands::delete_dictation,

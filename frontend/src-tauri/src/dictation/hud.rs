@@ -54,19 +54,15 @@ const HUD_TASKBAR_GAP: f64 = 6.0;
 const HUD_FALLBACK_BOTTOM_MARGIN: f64 = 54.0;
 
 /// Create the HUD overlay window once at startup, hidden. Visibility is toggled per
-/// dictation session (see `show_listening`/`hide` below) - unless the "always show HUD"
-/// preference is on, in which case startup applies `show_idle` right after this to keep
-/// the overlay visible in its idle (clickable mic) state between sessions too. In that
-/// idle state the HUD renders a small clickable mic affordance (see
-/// `frontend/src/app/dictation-hud/page.tsx`) so dictation can be started with a click,
-/// not just the global hotkey.
+/// dictation session (see `show_listening`/`hide` below), so the overlay only appears
+/// while dictating.
 /// No-op on iOS: the HUD is a borderless always-on-top overlay built with desktop-only
 /// `WebviewWindowBuilder` options (`decorations`, `always_on_top`, `skip_taskbar`, ...) that
 /// do not exist on mobile. It exists to accompany push-to-talk dictation into *other* apps,
 /// which iOS forbids anyway (see the gating in dictation/mod.rs and text_insert.rs), so the
 /// window has nothing to do there. The rest of this module's show_*/hide entry points stay
 /// compiled - they look the window up by label and no-op when it is absent, which keeps the
-/// ~13 call sites across lib.rs, app_preferences.rs and commands.rs free of cfg noise.
+/// call sites across lib.rs and commands.rs free of cfg noise.
 #[cfg(target_os = "ios")]
 pub fn create_hud_window<R: Runtime>(_app: &AppHandle<R>) {}
 
@@ -296,42 +292,22 @@ fn global_cursor_pos_physical() -> Option<(i32, i32)> {
     Some((point.x, point.y))
 }
 
-/// Tracks whether dictation and/or an active meeting recording currently need the HUD
-/// window visible - the two sources are independent (a meeting can be recording while
-/// dictation is idle, or vice versa), so neither can unconditionally show/hide the window
-/// without risking stomping on the other's reason to keep it on screen. `sync_visibility`
-/// below is the single place that reconciles both into one show/hide decision.
+/// Whether a dictation session currently needs the HUD window visible.
+/// `sync_visibility` below turns it into the single show/hide decision.
 static DICTATION_WANTS_HUD: AtomicBool = AtomicBool::new(false);
-static MEETING_WANTS_HUD: AtomicBool = AtomicBool::new(false);
 
 fn sync_visibility<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
-        if DICTATION_WANTS_HUD.load(Ordering::SeqCst) || MEETING_WANTS_HUD.load(Ordering::SeqCst) {
+        if DICTATION_WANTS_HUD.load(Ordering::SeqCst) {
             let _ = window.show();
         } else {
             let _ = window.hide();
         }
     }
-    // Unlike the dictation-driven show/hide paths (`show_idle`/`show_listening`/`hide`),
-    // `set_meeting_hud_active` can flip this window's visibility without ever emitting a
-    // `dictation-hud-state` event - dictation can stay idle for a meeting's entire
-    // recording. That means the frontend's own passthrough reset (tied to the
-    // idle/non-idle DOM identity change in page.tsx) never fires here. If the cursor
+    // Force the safe click-through default back on every reconciliation, so a cursor that
     // happened to be over the HUD when the click-through watcher last disabled
-    // `ignore_cursor_events`, it would stay disabled - silently swallowing clicks across
-    // the window's mostly-invisible bounds next time it's shown - until dictation was
-    // used. Force the safe default back on every reconciliation instead.
+    // `ignore_cursor_events` cannot leave the window swallowing clicks next time it is shown.
     restore_passthrough(app);
-}
-
-/// Shows the HUD in its neutral "idle" state - used when the "always show HUD" preference
-/// is enabled, so the overlay stays visible outside of active dictation sessions too.
-pub fn show_idle<R: Runtime>(app: &AppHandle<R>) {
-    DICTATION_WANTS_HUD.store(true, Ordering::SeqCst);
-    if let Some(window) = app.get_webview_window(HUD_LABEL) {
-        let _ = window.emit("dictation-hud-state", "idle");
-    }
-    sync_visibility(app);
 }
 
 pub fn show_listening<R: Runtime>(app: &AppHandle<R>) {
@@ -357,35 +333,21 @@ pub fn show_transcribing<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Hides the HUD entirely - used when a dictation session finishes and the "always show
-/// HUD" preference is off, so the overlay only appears during an active session (or while
-/// a meeting recording still wants it visible, via `sync_visibility` below).
+/// Hides the HUD entirely - used when a dictation session finishes, so the overlay only
+/// appears during an active session.
 pub fn hide<R: Runtime>(app: &AppHandle<R>) {
     DICTATION_WANTS_HUD.store(false, Ordering::SeqCst);
     if let Some(window) = app.get_webview_window(HUD_LABEL) {
-        // Reset dictation's own state even if the window stays visible because a meeting
-        // is still active, so a stale "transcribing" pill doesn't linger next to the
-        // meeting badge after dictation itself has actually finished.
+        // Reset the page's state so a stale "transcribing" pill is not shown next time.
         let _ = window.emit("dictation-hud-state", "idle");
     }
     sync_visibility(app);
 }
 
-/// Tells the HUD whether an active meeting recording wants the window visible,
-/// independent of dictation's own visibility needs (see `DICTATION_WANTS_HUD`/
-/// `MEETING_WANTS_HUD` above). Icon selection, flash timing, and pin/hover behavior are
-/// entirely owned by the frontend (`page.tsx`) - this command's only job is visibility.
-#[tauri::command]
-pub async fn set_meeting_hud_active<R: Runtime>(app: AppHandle<R>, active: bool) -> Result<(), String> {
-    MEETING_WANTS_HUD.store(active, Ordering::SeqCst);
-    sync_visibility(&app);
-    Ok(())
-}
-
 /// Live bounding box (logical, window-relative) of whatever `page.tsx` currently has
-/// visible - called on mount and on every resize (hover growth, picker open/close, meeting
-/// badge, level meter) - see `spawn_click_through_watcher`'s use of it. A no-op on
-/// macOS/Linux, which don't get the click-through treatment yet (see `enable_click_through`).
+/// visible - called on mount and on every resize (level meter) - see
+/// `spawn_click_through_watcher`'s use of it. A no-op on macOS/Linux, which don't get the
+/// click-through treatment yet (see `enable_click_through`).
 #[tauri::command]
 pub async fn set_dictation_hud_hot_rect(x: f64, y: f64, width: f64, height: f64) -> Result<(), String> {
     update_hot_rect(x, y, width, height);
