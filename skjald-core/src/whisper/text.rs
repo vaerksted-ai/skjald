@@ -54,6 +54,14 @@ fn is_meaningless_output(text: &str) -> bool {
         "um um um",
         "uh uh uh",
         "ah ah ah",
+        // Danish subtitle credits and sign-offs Whisper makes up on silence. Substring match, so
+        // each phrase must be specific enough that ordinary Danish speech never contains it.
+        "danske tekster af",
+        "tak fordi du lyttede med",
+        "tak fordi i lyttede med",
+        "tak fordi du så med",
+        "tak fordi i så med",
+        "amara.org",
     ];
 
     for pattern in &meaningless_patterns {
@@ -161,6 +169,24 @@ mod tests {
     fn stock_hallucinations_become_empty() {
         assert_eq!(clean_repetitive_text("Thank you for watching!"), "");
         assert_eq!(clean_repetitive_text("aaaaaaaaaaaaaaa"), "");
+    }
+
+    #[test]
+    fn danish_stock_hallucinations_become_empty() {
+        assert_eq!(clean_repetitive_text("Danske tekster af Nicolai Winther"), "");
+        assert_eq!(clean_repetitive_text("DANSKE TEKSTER AF NICOLAI WINTHER."), "");
+        assert_eq!(clean_repetitive_text("Tak fordi du lyttede med"), "");
+        assert_eq!(clean_repetitive_text("Tak fordi du lyttede med!"), "");
+        assert_eq!(clean_repetitive_text("... tak fordi du lyttede med."), "");
+        assert_eq!(clean_repetitive_text("TAK FORDI DU LYTTEDE MED"), "");
+    }
+
+    #[test]
+    fn ordinary_danish_speech_is_untouched() {
+        let s = "Tak for sidst, jeg har lyttet med hele vejen, og det lyder fornuftigt.";
+        assert_eq!(clean_repetitive_text(s), s);
+        let s = "Vi skal have talt om budgettet i næste uge, tak.";
+        assert_eq!(clean_repetitive_text(s), s);
     }
 
     #[test]
