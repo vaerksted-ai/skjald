@@ -15,10 +15,46 @@ import {
   buildResult,
   cosine,
   embedChunked,
+  finishResult,
   l2normalise,
+  WINDOW_CLUSTER_STRIDE,
   mergeSimilarClusters,
   type Embedder,
 } from "../src/diarize-core.js";
+
+describe("windows", () => {
+  // Two windows, each numbering its clusters from 0. The voice with embedding [1, 0] speaks in both.
+  const voiceA = [1, 0];
+  const voiceB = [0, 1];
+  const segs = [
+    { start: 0, end: 60, speaker: 0 },
+    { start: 60, end: 120, speaker: 1 },
+    { start: 1200, end: 1260, speaker: WINDOW_CLUSTER_STRIDE + 0 },
+    { start: 1260, end: 1320, speaker: WINDOW_CLUSTER_STRIDE + 1 },
+  ];
+
+  it("joins a voice that returns in a later window and keeps a different voice apart", () => {
+    const emb = new Map<number, number[]>([
+      [0, voiceA],
+      [1, voiceB],
+      [WINDOW_CLUSTER_STRIDE + 0, voiceB], // the second window numbers the voices the other way round
+      [WINDOW_CLUSTER_STRIDE + 1, voiceA],
+    ]);
+    const { turns, speakers } = finishResult(segs, emb);
+    expect(speakers.map((s) => s.id)).toEqual(["S1", "S2"]);
+    expect(turns.map((t) => t.speaker)).toEqual(["S1", "S2", "S2", "S1"]);
+  });
+
+  it("does not join two voices that sound different", () => {
+    const emb = new Map<number, number[]>([
+      [0, voiceA],
+      [1, voiceB],
+      [WINDOW_CLUSTER_STRIDE + 0, [0.7, 0.7]],
+      [WINDOW_CLUSTER_STRIDE + 1, [-1, 0]],
+    ]);
+    expect(finishResult(segs, emb).speakers.length).toBeGreaterThan(2);
+  });
+});
 
 const line = (start: number, end: number, text = "x") => ({ start, end, speaker: null as string | null, text });
 
