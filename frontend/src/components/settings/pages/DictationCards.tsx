@@ -6,7 +6,7 @@ import { listen } from '@tauri-apps/api/event';
 import { toast } from 'sonner';
 import { usePlatform } from '@/hooks/usePlatform';
 import { acceleratorFromKeyEvent, acceleratorLabel, holdShortcutLabel, shortcutLabel } from '@/lib/dictationShortcut';
-import { ButtonRow, SettingsCard, SwitchRow, ValueRow } from '../rows';
+import { ButtonRow, SettingsCard, ValueRow } from '../rows';
 import { settingsDeviceName } from '../model';
 import { useSettingsNav } from '../nav';
 
@@ -33,12 +33,6 @@ interface CaptureUpdatePayload {
   finalized: boolean;
 }
 
-interface AppPreferences {
-  launch_at_startup: boolean;
-  always_show_hud: boolean;
-  show_in_dock: boolean;
-}
-
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -54,8 +48,8 @@ function describe(error: unknown): string {
  * on the fallback shortcut instead.
  *
  * The second keeps the rest of what the old Dictation page could do, out of the way: the
- * hands-free and fallback shortcuts, the dictation bar, and where the model, vocabulary and
- * languages that dictation shares are set.
+ * hands-free and fallback shortcuts, and where the model, vocabulary and languages that
+ * dictation shares are set.
  */
 export function DictationCards() {
   const { device, open } = useSettingsNav();
@@ -66,7 +60,6 @@ export function DictationCards() {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const [prefs, setPrefs] = useState<DictationPreferences | null>(null);
   const [status, setStatus] = useState<BackendStatus | null>(null);
-  const [appPrefs, setAppPrefs] = useState<AppPreferences | null>(null);
   const [rechecking, setRechecking] = useState(false);
   const [migrationDismissed, setMigrationDismissed] = useState(false);
 
@@ -92,23 +85,7 @@ export function DictationCards() {
       console.error('Failed to load dictation preferences:', error);
       setFailedToLoad(true);
     });
-    invoke<AppPreferences>('get_app_preferences')
-      .then(setAppPrefs)
-      .catch((error) => console.error('Failed to load app preferences:', error));
   }, [refresh]);
-
-  const changeAlwaysShowHud = async (checked: boolean) => {
-    if (!appPrefs) return;
-    const previous = appPrefs;
-    setAppPrefs({ ...appPrefs, always_show_hud: checked });
-    try {
-      await invoke('set_always_show_hud', { alwaysShow: checked });
-    } catch (error) {
-      console.error('Failed to update always-show-hud setting:', error);
-      setAppPrefs(previous);
-      toast.error('Could not change the dictation bar', { description: describe(error) });
-    }
-  };
 
   const cancelCapture = useCallback((reason: string) => {
     if (!capturingRef.current) return;
@@ -349,13 +326,6 @@ export function DictationCards() {
             setFallbackHint(null);
             setFallbackCapturing(true);
           }}
-        />
-        <SwitchRow
-          title="Always show the dictation bar"
-          description="Keep the dictation status bar on screen even when you are not dictating."
-          checked={appPrefs?.always_show_hud ?? true}
-          onCheckedChange={changeAlwaysShowHud}
-          disabled={!appPrefs}
         />
         <ValueRow
           title="Vocabulary"
