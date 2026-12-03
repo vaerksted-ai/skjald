@@ -855,6 +855,7 @@ pub fn run() {
             // "Import finished" and "Recording paused by a call" notifications, raised from
             // events other modules already emit.
             notifications::events::listen(&_app.handle().clone());
+            audio::retranscription::listen_cloud_jobs(&_app.handle().clone());
 
             Ok(())
         })
