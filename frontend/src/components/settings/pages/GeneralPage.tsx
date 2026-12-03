@@ -25,7 +25,6 @@ import { REMINDER_OPTIONS, reminderChoice, withReminderChoice, type ReminderChoi
 
 interface AppPreferences {
   launch_at_startup: boolean;
-  always_show_hud: boolean;
   show_in_dock: boolean;
   auto_add_to_dictionary: boolean;
   auto_detect_meetings: boolean;
