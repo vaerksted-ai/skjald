@@ -111,8 +111,7 @@ pub async fn set_transcript_quick_select_languages<R: Runtime>(
     languages: Vec<String>,
 ) -> Result<(), String> {
     let mut prefs = load_transcript_language_preferences(&app);
-    prefs.quick_select_languages = languages.clone();
+    prefs.quick_select_languages = languages;
     save_transcript_language_preferences(&app, &prefs).map_err(|e| e.to_string())?;
-    let _ = app.emit("transcript-quick-select-languages-changed", languages);
     Ok(())
 }

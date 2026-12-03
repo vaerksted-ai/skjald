@@ -52,7 +52,7 @@ static PENDING_SNAPSHOT: Mutex<Option<PendingSnapshot>> = Mutex::new(None);
 /// quick-select list (`crate::transcript_language_preferences`, configured from the single
 /// Language settings page). Seeded from that shared default at startup (see
 /// `seed_dictation_language`, called from `dictation::init`), then updated live via
-/// `set_dictation_language` (the HUD's globe picker) for the rest of this app run.
+/// `set_dictation_language` (the HUD pushes the Language settings default) for the rest of this app run.
 static DICTATION_LANGUAGE: Mutex<String> = Mutex::new(String::new());
 
 /// Called once from `dictation::init`, before any HUD interaction - not a tauri::command.
@@ -63,10 +63,7 @@ pub fn seed_dictation_language(language: String) {
 }
 
 #[tauri::command]
-pub async fn set_dictation_language<R: Runtime>(
-    app: AppHandle<R>,
-    language: String,
-) -> Result<(), String> {
+pub async fn set_dictation_language(language: String) -> Result<(), String> {
     {
         let mut lang = DICTATION_LANGUAGE
             .lock()
@@ -74,7 +71,6 @@ pub async fn set_dictation_language<R: Runtime>(
         *lang = language.clone();
     }
     info!("Dictation: active language set to '{}'", language);
-    let _ = app.emit("dictation-language-changed", language);
     Ok(())
 }
 
@@ -177,25 +173,8 @@ pub async fn on_hotkey_released<R: Runtime>(app: AppHandle<R>) {
         }
     }
 
-    // When "always show HUD" is enabled, keep the overlay visible in its idle (clickable
-    // mic) state instead of hiding it - otherwise fall back to the normal hide-after-
-    // transcribing behavior, same as before the HUD gained click-to-start.
-    if app_preferences::load_app_preferences(&app).always_show_hud {
-        hud::show_idle(&app);
-    } else {
-        hud::hide(&app);
-    }
+    hud::hide(&app);
     let _ = app.emit("dictation-transcribing-changed", false);
-}
-
-/// Thin wrapper so the HUD's mic icon can start a dictation session with a click,
-/// in addition to the existing global hotkey. Delegates straight to `on_hotkey_pressed`,
-/// so it shares the same `DICTATION_SESSION`/`STARTING_SESSION` guards - a click that
-/// races with a hotkey press (or another click) is rejected the same way a repeat
-/// hotkey press would be.
-#[tauri::command]
-pub async fn start_dictation_from_hud<R: Runtime>(app: AppHandle<R>) {
-    on_hotkey_pressed(app).await;
 }
 
 /// Thin wrapper so the HUD's pill/X button can stop-and-finish a dictation session
