@@ -2,8 +2,8 @@
 
 Skjald ships as two apps over one Rust core:
 
-*   the **desktop app** (Windows, Linux, macOS), built with [Tauri](https://tauri.app/) and a Next.js frontend
-    in `frontend/`, and
+*   the **Mac app**, built with [Tauri](https://tauri.app/) and a Next.js frontend in `frontend/`. Mac is the only
+    released desktop platform. Windows and Linux are planned, with no app and no release yet (see the README).
 *   the **native iPhone and iPad app**, written in SwiftUI in `skjald-ios/`.
 
 Shared behaviour (recording, transcription, storage, outcome writing, Ask, calendar, the Skjald Cloud client)
@@ -13,7 +13,7 @@ lives in `skjald-core/`; `skjald-ffi/` exposes it to Swift through uniffi.
 
 ```mermaid
 graph TD
-    subgraph "Desktop app (Tauri)"
+    subgraph "Mac app (Tauri)"
         A[Next.js frontend]
         B[Tauri core]
     end
@@ -44,12 +44,12 @@ graph TD
 
 ## Component Details
 
-### Desktop frontend (Next.js)
+### Mac frontend (Next.js)
 
 *   Provides the user interface for managing meetings, displaying transcriptions, and configuring the application.
 *   Communicates with the Rust core through Tauri's command system.
 
-### Desktop backend (Tauri, Rust)
+### Mac backend (Tauri, Rust)
 
 *   **Tauri Core:** Manages the window, handles events, and exposes commands to the frontend.
 *   **Audio Engine:** Captures audio from the microphone and system, processes it, and prepares it for transcription.
