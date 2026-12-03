@@ -166,28 +166,25 @@ export function absorbSliverClusters(segments: RawSegment[], emb: Map<number, nu
 }
 
 /**
- * From sherpa-onnx's raw segments plus the audio to a DiarizeResult-shaped value: per-cluster
- * embeddings (all of a speaker's speech, longest segments first, capped at `maxEmbedSeconds`, chunked and
- * averaged as the app does), the app's merge and sliver steps, then ids S1, S2... by first appearance.
- * Embeddings in the output are L2-normalised; the merge and sliver steps use the raw ones, like the app.
- * A speaker with under 1.5 s of speech has `embedding: []` (the app stores nothing for such a cluster either).
+ * One embedding per cluster of `segs` (all of a speaker's speech, longest segments first, capped at
+ * `maxEmbedSeconds`, chunked and averaged as the app does). `samples` is the audio the segment times
+ * are measured against (`offsetSeconds` is where it starts in the whole recording). A cluster with
+ * under 1.5 s of speech has none.
  */
-export function buildResult(
-  raw: RawSegment[],
+export function clusterEmbeddings(
+  segs: RawSegment[],
   samples: Float32Array,
   embedder: Embedder,
   maxEmbedSeconds = 600,
-): { turns: Turn[]; speakers: Speaker[] } {
-  const segs = raw.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
-  if (!segs.length) return { turns: [], speakers: [] };
-
+  offsetSeconds = 0,
+): Map<number, number[]> {
   const ranges = new Map<number, [number, number][]>();
   for (const s of segs) {
-    const a = Math.min(samples.length, Math.floor(s.start * SAMPLE_RATE));
-    const b = Math.min(samples.length, Math.floor(s.end * SAMPLE_RATE));
+    const a = Math.min(samples.length, Math.max(0, Math.floor((s.start - offsetSeconds) * SAMPLE_RATE)));
+    const b = Math.min(samples.length, Math.max(0, Math.floor((s.end - offsetSeconds) * SAMPLE_RATE)));
     if (b > a) (ranges.get(s.speaker) ?? ranges.set(s.speaker, []).get(s.speaker)!).push([a, b]);
   }
-  let emb = new Map<number, number[]>();
+  const emb = new Map<number, number[]>();
   for (const [c, rs] of ranges) {
     const total = rs.reduce((n, [a, b]) => n + (b - a), 0);
     if (total / SAMPLE_RATE < MIN_EMBEDDING_SECONDS) continue;
@@ -208,7 +205,17 @@ export function buildResult(
     const e = embedChunked(embedder, joined);
     if (e) emb.set(c, e);
   }
+  return emb;
+}
 
+/**
+ * From segments with per-cluster embeddings to a DiarizeResult-shaped value: the app's merge and
+ * sliver steps, then ids S1, S2... by first appearance. Embeddings in the output are L2-normalised;
+ * the merge and sliver steps use the raw ones, like the app. A speaker with no embedding gets `[]`.
+ */
+export function finishResult(segs: RawSegment[], embeddings: Map<number, number[]>): { turns: Turn[]; speakers: Speaker[] } {
+  if (!segs.length) return { turns: [], speakers: [] };
+  let emb = embeddings;
   let cur: RawSegment[] = segs;
   ({ segments: cur, emb } = mergeSimilarClusters(cur, emb));
   ({ segments: cur, emb } = absorbSliverClusters(cur, emb));
@@ -230,3 +237,17 @@ export function buildResult(
   }
   return { turns, speakers };
 }
+
+/** From sherpa-onnx's raw segments for the whole audio plus the audio to a DiarizeResult-shaped value. */
+export function buildResult(
+  raw: RawSegment[],
+  samples: Float32Array,
+  embedder: Embedder,
+  maxEmbedSeconds = 600,
+): { turns: Turn[]; speakers: Speaker[] } {
+  const segs = raw.filter((s) => s.end > s.start).sort((a, b) => a.start - b.start);
+  return finishResult(segs, clusterEmbeddings(segs, samples, embedder, maxEmbedSeconds));
+}
+
+/** Cluster ids are per window in sherpa-onnx; this keeps two windows' clusters apart. */
+export const WINDOW_CLUSTER_STRIDE = 1000;

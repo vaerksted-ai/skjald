@@ -74,6 +74,81 @@ fn suggestion(event: &CalendarEvent, source: &str) -> CalendarLinkSuggestion {
     }
 }
 
+/// Every event of the connected calendars (Apple, Google, Microsoft, in that order) that touches `[from, to]`, with its source.
+/// A calendar that is not connected or fails is left out: this is a convenience, never an error.
+async fn events_between<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &sqlx::SqlitePool,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Vec<(&'static str, CalendarEvent)> {
+    let mut all: Vec<(&'static str, CalendarEvent)> = Vec::new();
+
+    // The device's own calendars first, as everywhere: they often mirror Google and Outlook.
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if let Ok(apple) = crate::eventkit::between(app, from.timestamp_millis(), to.timestamp_millis(), 80).await {
+        for e in apple.into_iter().filter(|e| !e.id.is_empty()) {
+            let (Some(start), Some(end)) = (
+                DateTime::parse_from_rfc3339(&e.start).ok().map(|d| d.with_timezone(&Utc)),
+                DateTime::parse_from_rfc3339(&e.end).ok().map(|d| d.with_timezone(&Utc)),
+            ) else {
+                continue;
+            };
+            all.push((
+                "apple",
+                CalendarEvent {
+                    id: e.id,
+                    summary: e.summary,
+                    start,
+                    end,
+                    attendees: e
+                        .attendees
+                        .into_iter()
+                        .map(|name| EventAttendee { email: String::new(), display_name: Some(name), is_self: false })
+                        .collect(),
+                    html_link: None,
+                    meeting_link: e.meeting_link,
+                    location: e.location,
+                },
+            ));
+        }
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    let _ = app;
+
+    if let Ok(Some(connection)) = CalendarRepository::get_connection(pool).await {
+        if let Ok(token) = crate::calendar::commands::get_valid_access_token(pool, connection).await {
+            if let Ok(events) = google_events(&token, from, to).await {
+                all.extend(events.into_iter().map(|e| ("google", e)));
+            }
+        }
+    }
+    if let Ok(Some(connection)) = MicrosoftCalendarRepository::get_connection(pool).await {
+        let account = connection.microsoft_account_email.clone();
+        if let Ok(token) = crate::calendar::microsoft_commands::get_valid_access_token(pool, connection).await {
+            if let Ok(events) = microsoft_events(&token, &account, from, to).await {
+                all.extend(events.into_iter().map(|e| ("microsoft", e)));
+            }
+        }
+    }
+    all
+}
+
+/// When a saved recording started and ended, or `None` when it has no (readable) times.
+async fn recorded_span(pool: &sqlx::SqlitePool, meeting_id: &str) -> Result<Option<(DateTime<Utc>, DateTime<Utc>)>, String> {
+    let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load meeting: {e}"))?
+    else {
+        return Ok(None);
+    };
+    let (Some(started), Some(ended)) = (meeting.started_at, meeting.ended_at) else { return Ok(None) };
+    let (Ok(started), Ok(ended)) = (DateTime::parse_from_rfc3339(&started), DateTime::parse_from_rfc3339(&ended)) else {
+        return Ok(None);
+    };
+    Ok(Some((started.with_timezone(&Utc), ended.with_timezone(&Utc))))
+}
+
 /// The calendar event that fits this recording's time, or `None`: already linked, not connected,
 /// no overlapping event, or any failure (a suggestion is a convenience, never an error).
 #[tauri::command]
@@ -86,69 +161,45 @@ pub async fn api_suggest_calendar_link<R: Runtime>(
     if CalendarEventLink::load(pool, &meeting_id).await.map_err(|e| e.to_string())?.is_some() {
         return Ok(None);
     }
-    let Some(meeting) = MeetingsRepository::get_meeting_metadata(pool, &meeting_id)
-        .await
-        .map_err(|e| format!("Failed to load meeting: {e}"))?
-    else {
-        return Ok(None);
-    };
-    let (Some(started), Some(ended)) = (meeting.started_at, meeting.ended_at) else { return Ok(None) };
-    let (Ok(started), Ok(ended)) = (DateTime::parse_from_rfc3339(&started), DateTime::parse_from_rfc3339(&ended)) else {
-        return Ok(None);
-    };
-    let (started, ended) = (started.with_timezone(&Utc), ended.with_timezone(&Utc));
+    let Some((started, ended)) = recorded_span(pool, &meeting_id).await? else { return Ok(None) };
     let pad = Duration::minutes(PADDING_MINUTES);
-
-    // The device's own calendars first, as everywhere: they often mirror Google and Outlook.
-    #[cfg(any(target_os = "ios", target_os = "macos"))]
-    if let Ok(apple) = crate::eventkit::between(&app, (started - pad).timestamp_millis(), (ended + pad).timestamp_millis(), 50).await {
-        let events: Vec<CalendarEvent> = apple
-            .into_iter()
-            .filter(|e| !e.id.is_empty())
-            .filter_map(|e| {
-                Some(CalendarEvent {
-                    id: e.id,
-                    summary: e.summary,
-                    start: DateTime::parse_from_rfc3339(&e.start).ok()?.with_timezone(&Utc),
-                    end: DateTime::parse_from_rfc3339(&e.end).ok()?.with_timezone(&Utc),
-                    attendees: e
-                        .attendees
-                        .into_iter()
-                        .map(|name| EventAttendee { email: String::new(), display_name: Some(name), is_self: false })
-                        .collect(),
-                    html_link: None,
-                    meeting_link: e.meeting_link,
-                    location: e.location,
-                })
-            })
-            .collect();
+    for source in ["apple", "google", "microsoft"] {
+        let events: Vec<CalendarEvent> =
+            events_between(&app, pool, started - pad, ended + pad).await.into_iter().filter(|(s, _)| *s == source).map(|(_, e)| e).collect();
         if let Some(event) = overlapping(&events, started, ended) {
-            return Ok(Some(suggestion(event, "apple")));
-        }
-    }
-    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-    let _ = &app;
-
-    if let Ok(Some(connection)) = CalendarRepository::get_connection(pool).await {
-        if let Ok(token) = crate::calendar::commands::get_valid_access_token(pool, connection).await {
-            if let Ok(events) = google_events(&token, started - pad, ended + pad).await {
-                if let Some(event) = overlapping(&events, started, ended) {
-                    return Ok(Some(suggestion(event, "google")));
-                }
-            }
-        }
-    }
-    if let Ok(Some(connection)) = MicrosoftCalendarRepository::get_connection(pool).await {
-        let account = connection.microsoft_account_email.clone();
-        if let Ok(token) = crate::calendar::microsoft_commands::get_valid_access_token(pool, connection).await {
-            if let Ok(events) = microsoft_events(&token, &account, started - pad, ended + pad).await {
-                if let Some(event) = overlapping(&events, started, ended) {
-                    return Ok(Some(suggestion(event, "microsoft")));
-                }
-            }
+            return Ok(Some(suggestion(event, source)));
         }
     }
     Ok(None)
+}
+
+/// Every event on the recording's day (the recording's span padded by hours), nearest the recording first, for picking one by hand
+/// when the automatic suggestion found nothing or the wrong event. An empty list says no calendar is connected or nothing is on that day.
+#[tauri::command]
+pub async fn api_calendar_events_around<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    meeting_id: String,
+) -> Result<Vec<CalendarLinkSuggestion>, String> {
+    let pool = state.db_manager.pool();
+    let Some((started, ended)) = recorded_span(pool, &meeting_id).await? else { return Ok(Vec::new()) };
+    let pad = Duration::hours(6);
+    let mut events = events_between(&app, pool, started - pad, ended + pad).await;
+    // An all-day entry is not a meeting; the same meeting on two calendars is listed once.
+    events.retain(|(_, e)| (e.end - e.start) < Duration::hours(20));
+    events.sort_by_key(|(_, e)| ((e.start - started).num_seconds().abs()));
+    let mut seen: Vec<(String, i64)> = Vec::new();
+    let mut out = Vec::new();
+    for (source, e) in events {
+        let key = (e.summary.trim().to_lowercase(), e.start.timestamp());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push(suggestion(&e, source));
+    }
+    out.truncate(20);
+    Ok(out)
 }
 
 /// Links a saved session to a calendar event (what the Outcome tab's "Link" does).

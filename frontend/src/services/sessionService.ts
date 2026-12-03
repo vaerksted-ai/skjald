@@ -205,12 +205,20 @@ export const sessionService = {
   /** "This is a person I have already saved": every line of `speakerId` here goes to the saved voice, and their voice print learns from it. */
   assignKnownVoice: (meetingId: string, speakerId: string, knownSpeakerId: string) =>
     invoke<void>('api_assign_known_voice', { meetingId, speakerId, knownSpeakerId }),
+  /** Whether any line of this meeting is already the person's own "Me". */
+  meetingHasMe: (meetingId: string) => invoke<boolean>('api_meeting_has_me', { meetingId }),
+  /** "This voice is me": every line of `speakerId` here goes to "Me", and the voice print learns from it. */
+  claimVoiceAsMe: (meetingId: string, speakerId: string) => invoke<void>('api_claim_voice_as_me', { meetingId, speakerId }),
   /** Gives one line to the speaker called `name` in this meeting (made if there is none). Nothing else changes. */
   reassignLine: (meetingId: string, lineId: string, name: string) =>
     invoke('api_reassign_transcript_speaker', { transcriptId: lineId, meetingId, speakerName: name }),
   /** The calendar event that fits when this was recorded (Apple, Google, Outlook), for "Was this …?". Null when none. */
   suggestCalendarLink: (meetingId: string) =>
     invoke<CalendarLinkSuggestion | null>('api_suggest_calendar_link', { meetingId }),
+  /** Every calendar event near when this was recorded, for choosing one by hand. */
+  calendarEventsAround: (meetingId: string) => invoke<CalendarLinkSuggestion[]>('api_calendar_events_around', { meetingId }),
+  /** Looks for who spoke again with the speakers' count the person gave (or the invite's). */
+  findSpeakers: (meetingId: string) => invoke<void>('api_set_expected_speakers', { meetingId, count: null }),
   linkCalendarEvent: (meetingId: string, suggestion: CalendarLinkSuggestion) =>
     invoke<void>('api_link_calendar_event', {
       meetingId,

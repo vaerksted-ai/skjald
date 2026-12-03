@@ -10,6 +10,7 @@ import { useSessionAudio } from '@/components/ios/session/useSessionAudio';
 import { useConfig } from '@/contexts/ConfigContext';
 import { confirmAction } from '@/lib/confirmAction';
 import { engineForLanguage } from '@/lib/reprocessEngine';
+import { type ProgressSample, progressText, secondsLeft } from '@/lib/processingEta';
 import { processingService, watchTranscribeRest } from '@/services/processingService';
 import { Destination, SessionLine, SessionView, sessionService } from '@/services/sessionService';
 import type { AskCitationTarget } from './AskBar';
@@ -67,6 +68,7 @@ export function useSessionScreen({
   /** Transcribing the recording again, before the outcome is written again. */
   const [reprocessing, setReprocessing] = useState<string | null>(null);
   const [reprocessOpen, setReprocessOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
   /** Whether hviske's files are on this device; asked each time the sheet opens, since it can be added in Settings meanwhile. */
   const [hviskeInstalled, setHviskeInstalled] = useState(false);
   const { selectedLanguage, transcriptModelConfig } = useConfig();
@@ -141,23 +143,45 @@ export function useSessionScreen({
     // Settings engine is, so one badly transcribed meeting is repaired without changing Settings.
     const engine = engineForLanguage(chosen, transcriptModelConfig.provider, hviskeInstalled);
     const toastId = `reprocess-${meetingId}`;
-    const show = (text: string) => {
+    const startedAt = Date.now();
+    let stageText = 'Transcribing again…';
+    let percent: number | null = null;
+    let first: ProgressSample | null = null;
+    let latest: ProgressSample | null = null;
+    // Redrawn every second so the time keeps moving between reports (the Cloud reports every few seconds).
+    const draw = () => {
+      const now = Date.now();
+      const text = progressText(stageText, percent, now - startedAt, secondsLeft(first, latest));
       setReprocessing(text);
       toast.loading(text, { id: toastId });
     };
-    show('Transcribing again…');
+    const ticker = setInterval(draw, 1000);
+    const finish = () => {
+      clearInterval(ticker);
+      setReprocessing(null);
+    };
+    draw();
     const stop = watchTranscribeRest(meetingId, {
-      onProgress: (p) => show(p.message ?? 'Transcribing again…'),
+      onProgress: (p) => {
+        stageText = p.message ?? stageText;
+        percent = p.progressPercentage;
+        if (percent !== null) {
+          latest = { percent, at: Date.now() };
+          // A report that goes backwards is a new stage; measure the pace from there.
+          if (!first || percent < first.percent) first = latest;
+        }
+        draw();
+      },
       onComplete: async () => {
         stop();
-        setReprocessing(null);
+        finish();
         toast.dismiss(toastId);
         await load();
         writeOutcome();
       },
       onError: (error) => {
         stop();
-        setReprocessing(null);
+        finish();
         toast.error('The recording could not be transcribed again', { id: toastId, description: error });
       },
     });
@@ -165,7 +189,7 @@ export function useSessionScreen({
       await processingService.retranscribe(meetingId, session.folderPath, engine.language, engine.provider);
     } catch (e) {
       stop();
-      setReprocessing(null);
+      finish();
       toast.error('The recording could not be transcribed again', { id: toastId, description: message(e) });
     }
   };
@@ -336,6 +360,8 @@ export function useSessionScreen({
     reprocessing,
     reprocessOpen,
     setReprocessOpen,
+    linkOpen,
+    setLinkOpen,
     startReprocess,
     reprocessLanguage: selectedLanguage,
     /** The engine "Transcribe again" would use for a language, for the sheet to show. */

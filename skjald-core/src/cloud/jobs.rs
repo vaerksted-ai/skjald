@@ -222,9 +222,14 @@ pub const EXPIRED_REASON: &str =
     "Skjald Cloud could not be reached for days, and keeps results for one day only. The recording is saved on this device. Trying again sends the whole recording again.";
 
 /// The sentence the Processing screen shows when the cloud job failed.
+/// Retrying cannot help a recording over the limit, so this one carries no retry note.
+pub const TOO_LONG_REASON: &str =
+    "This recording is longer than Skjald Cloud accepts (4 hours). Split it into shorter parts, or process it on this device.";
+
 pub fn failure_reason(error: &CloudError) -> String {
     match error {
         CloudError::Cancelled => CANCELLED_REASON.to_string(),
+        CloudError::Service(detail) if detail.contains("audio_too_long") => TOO_LONG_REASON.to_string(),
         CloudError::Service(detail) => {
             format!("Skjald Cloud could not process the recording ({}). {}", detail.trim(), RETRY_NOTE)
         }
@@ -1191,6 +1196,13 @@ pub async fn poll_job(pool: &SqlitePool, meeting_id: &str) -> JobProgress {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_recording_over_the_limit_says_so_and_does_not_offer_a_retry() {
+        let reason = failure_reason(&CloudError::Service("audio_too_long".to_string()));
+        assert!(reason.contains("4 hours"));
+        assert!(!reason.contains(RETRY_NOTE));
+    }
+
     use super::*;
     use crate::test_support::test_pool;
     use axum::{

@@ -8,14 +8,17 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { buildResult, CLUSTER_THRESHOLD, SAMPLE_RATE, type Embedder, type RawSegment } from "./diarize-core.js";
+import { clusterEmbeddings, CLUSTER_THRESHOLD, finishResult, SAMPLE_RATE, WINDOW_CLUSTER_STRIDE, type Embedder, type RawSegment } from "./diarize-core.js";
 
 const require = createRequire(import.meta.url);
 
-/** ffmpeg -> mono 16 kHz float32 samples (the same shape the app feeds sherpa-onnx). */
-function decode(audioPath: string, maxSeconds: number): Promise<Float32Array> {
+/** Seconds of audio diarized at once. Memory follows this, not the length of the recording. */
+const WINDOW_SECONDS = Number(process.env.DIARIZE_WINDOW_SECONDS || 1200);
+
+/** ffmpeg -> mono 16 kHz float32 samples of `[startSeconds, startSeconds + seconds)` (the shape the app feeds sherpa-onnx). */
+function decode(audioPath: string, startSeconds: number, seconds: number): Promise<Float32Array> {
   return new Promise((resolve, reject) => {
-    const ff = spawn("ffmpeg", ["-v", "error", "-nostdin", "-i", audioPath, "-t", String(maxSeconds), "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "f32le", "-"], {
+    const ff = spawn("ffmpeg", ["-v", "error", "-nostdin", "-ss", String(startSeconds), "-i", audioPath, "-t", String(seconds), "-vn", "-ac", "1", "-ar", String(SAMPLE_RATE), "-f", "f32le", "-"], {
       stdio: ["ignore", "pipe", "pipe"],
     });
     const chunks: Buffer[] = [];
@@ -39,7 +42,6 @@ async function main() {
   const embModel = path.join(modelsDir, "nemo_en_titanet_small.onnx");
   const threads = Number(process.env.DIARIZE_THREADS || 1);
 
-  const samples = await decode(audioPath, Number(maxSeconds));
   const sherpa = require("sherpa-onnx-node");
   const sd = new sherpa.OfflineSpeakerDiarization({
     segmentation: { pyannote: { model: segModel }, numThreads: threads },
@@ -48,9 +50,6 @@ async function main() {
     minDurationOn: 0.3, // sherpa-onnx's own defaults, which the app also leaves untouched
     minDurationOff: 0.5,
   });
-  const raw = sd.process(samples) as { start: number; end: number; speaker: number }[];
-  const segments: RawSegment[] = raw.map((s) => ({ start: s.start, end: s.end, speaker: s.speaker }));
-
   const extractor = new sherpa.SpeakerEmbeddingExtractor({ model: embModel, numThreads: threads });
   const embedder: Embedder = {
     embed(chunk) {
@@ -61,8 +60,27 @@ async function main() {
       return extractor.compute(stream);
     },
   };
-  const result = buildResult(segments, samples, embedder, Number(maxEmbedSeconds));
-  process.stdout.write(JSON.stringify({ ...result, audioSeconds: samples.length / SAMPLE_RATE }));
+
+  // One window at a time, so memory does not grow with the recording. sherpa-onnx numbers its clusters
+  // per window; the stride keeps them apart, and the same merge step the app uses within one run then
+  // joins the same voice across windows by its embedding.
+  const total = Number(maxSeconds);
+  const segments: RawSegment[] = [];
+  const embeddings = new Map<number, number[]>();
+  let audioSeconds = 0;
+  for (let w = 0, start = 0; start < total; w++, start += WINDOW_SECONDS) {
+    const samples = await decode(audioPath, start, Math.min(WINDOW_SECONDS, total - start));
+    if (samples.length < SAMPLE_RATE) break; // under a second: the end of the audio
+    audioSeconds = start + samples.length / SAMPLE_RATE;
+    const raw = sd.process(samples) as { start: number; end: number; speaker: number }[];
+    const window: RawSegment[] = raw
+      .filter((s) => s.end > s.start)
+      .map((s) => ({ start: start + s.start, end: start + s.end, speaker: w * WINDOW_CLUSTER_STRIDE + s.speaker }));
+    for (const [c, e] of clusterEmbeddings(window, samples, embedder, Number(maxEmbedSeconds), start)) embeddings.set(c, e);
+    segments.push(...window);
+  }
+  segments.sort((a, b) => a.start - b.start);
+  process.stdout.write(JSON.stringify({ ...finishResult(segments, embeddings), audioSeconds }));
 }
 
 main().then(

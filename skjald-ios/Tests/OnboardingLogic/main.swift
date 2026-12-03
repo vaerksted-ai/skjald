@@ -34,7 +34,7 @@ let allCopy = [welcome.title, welcome.body, welcome.getStarted, welcome.promise,
 check(allCopy.allSatisfy { !$0.contains("Step ") && !$0.contains("Not now") && !$0.contains("!") }, "no step counter, no Not now, no exclamation mark")
 
 // The screens: three, in order; a relaunch returns to the saved one
-equal(FirstRun.Screen.allCases, [.intro, .choose, .microphone], "three screens")
+equal(FirstRun.Screen.allCases, [.intro, .choose, .microphone, .voice], "four screens")
 equal(FirstRun.screen(savedStep: nil), .intro, "nothing saved starts at the beginning")
 equal(FirstRun.screen(savedStep: 1), .intro, "saved on the first screen")
 equal(FirstRun.screen(savedStep: 2), .choose, "saved on the choose screen: back there")

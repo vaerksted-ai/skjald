@@ -4,7 +4,6 @@
 )]
 
 use log;
-use env_logger;
 
 /// `spec` (a `RUST_LOG` value) with ONNX Runtime kept quiet. It logs every graph
 /// optimisation pass at INFO (about a thousand lines per diarization run), which buries
@@ -27,7 +26,7 @@ fn quiet_ort(spec: &str) -> String {
 fn main() {
     let spec = std::env::var("RUST_LOG").unwrap_or_default();
     std::env::set_var("RUST_LOG", quiet_ort(&spec));
-    env_logger::init();
+    // The logger (terminal and a log file) is installed by `app_lib::run` through tauri-plugin-log.
 
     // Async logger will be initialized lazily when first needed (after Tauri runtime starts)
     log::info!("Starting application...");

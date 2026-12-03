@@ -59,6 +59,8 @@ pub mod privacy;
 pub mod voice_privacy;
 pub mod recording_health;
 pub mod recording_session;
+pub mod sleep_guard;
+pub mod own_voice;
 pub mod cloud_upload_ios;
 pub mod cloud_apple_ios;
 pub mod cloud_push_ios;
@@ -484,9 +486,50 @@ pub fn get_language_preference_internal() -> Option<String> {
 // that `extern "C" fn start_app` symbol; without it the app target fails to link with
 // `Undefined symbols: _start_app, referenced from _main in main.o`. The `mobile` cfg is
 // set by tauri_build::build() in build.rs, so desktop builds are unaffected.
+/// The log plugin for a `RUST_LOG` value (`info`, `debug`, `info,ort=warn`, `app_lib::cloud_client=debug`): a bare level
+/// sets the default, `target=level` sets one module. Unknown words are ignored, and an empty value is info.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+fn file_logger<R: tauri::Runtime>(spec: &str) -> tauri::plugin::TauriPlugin<R> {
+    use std::str::FromStr;
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind};
+    let mut builder = tauri_plugin_log::Builder::new()
+        .clear_targets()
+        .targets([
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::LogDir { file_name: Some("skjald".into()) }),
+        ])
+        // About 5 MB a file, five files: a long session or a debug run cannot fill the disk.
+        .max_file_size(5_000_000)
+        .rotation_strategy(RotationStrategy::KeepSome(5))
+        .level(log::LevelFilter::Info);
+    for directive in spec.split(',').map(str::trim).filter(|d| !d.is_empty()) {
+        match directive.split_once('=') {
+            Some((target, level)) => {
+                if let Ok(level) = log::LevelFilter::from_str(level.trim()) {
+                    builder = builder.level_for(target.trim().to_string(), level);
+                }
+            }
+            None => {
+                if let Ok(level) = log::LevelFilter::from_str(directive) {
+                    builder = builder.level(level);
+                }
+            }
+        }
+    }
+    builder.build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut builder = tauri::Builder::default();
+
+    // The only logger: the terminal (when there is one) and a file in `~/Library/Logs/<bundle id>/` (macOS),
+    // `%LOCALAPPDATA%\<bundle id>\logs` (Windows) or `~/.local/share/<bundle id>/logs` (Linux). A packaged app has no
+    // terminal, so without the file a failure leaves nothing behind. `RUST_LOG` still sets the level.
+    #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+    {
+        builder = builder.plugin(file_logger(&std::env::var("RUST_LOG").unwrap_or_default()));
+    }
 
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     {
@@ -546,6 +589,8 @@ pub fn run() {
         .manage(calendar::state::CalendarOAuthState::default())
         .manage(calendar::microsoft_state::MicrosoftCalendarOAuthState::default())
         .setup(|_app| {
+            #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+            sleep_guard::start(_app.handle().clone());
             // Files sent to the app and never imported (a crash, a sheet dismissed in the dark).
             import_inbox::sweep(_app.handle());
             #[cfg(target_os = "windows")]
@@ -855,6 +900,7 @@ pub fn run() {
             // "Import finished" and "Recording paused by a call" notifications, raised from
             // events other modules already emit.
             notifications::events::listen(&_app.handle().clone());
+            audio::retranscription::listen_cloud_jobs(&_app.handle().clone());
 
             Ok(())
         })
@@ -1153,6 +1199,7 @@ pub fn run() {
             record_flow::transcribe_rest::api_transcribe_rest,
             // Speaker diarization command
             audio::diarization::start_diarization,
+            audio::diarization::api_set_expected_speakers,
             // Import audio commands
             audio::import::select_and_validate_audio_command,
             audio::import::validate_audio_file_command,
@@ -1198,6 +1245,8 @@ pub fn run() {
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,
             api::session_commands::api_assign_known_voice,
+            api::session_commands::api_claim_voice_as_me,
+            api::session_commands::api_meeting_has_me,
             api::session_commands::api_system_user_name,
             hviske_engine::hviske_status,
             hviske_download::hviske_download_start,
@@ -1206,6 +1255,9 @@ pub fn run() {
             voice_privacy::get_remember_voices,
             voice_privacy::set_remember_voices,
             voice_privacy::forget_voice_prints,
+            own_voice::own_voice_status,
+            own_voice::own_voice_record,
+            own_voice::own_voice_forget,
             api::session_commands::api_search_moments,
             api::ask::api_ask,
             api::api_discard_recording_folder,
@@ -1280,6 +1332,7 @@ pub fn run() {
             calendar::commands::api_disconnect_google_calendar,
             calendar::commands::api_get_calendar_attendee_suggestions,
             calendar::link::api_suggest_calendar_link,
+            calendar::link::api_calendar_events_around,
             calendar::link::api_link_calendar_event,
             calendar::commands::api_get_upcoming_calendar_events,
             eventkit::eventkit_status,

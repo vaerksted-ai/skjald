@@ -21,12 +21,12 @@ enum FirstRun {
 
     // MARK: - Screens
 
-    /// The three screens, in order: what Skjald is (2a), where the work happens (2d), the microphone
-    /// (2b). The raw value is the step saved in the status file, so a relaunch returns to the screen
+    /// The screens, in order: what Skjald is (2a), where the work happens (2d), the microphone
+    /// (2b), then teaching Skjald the person's own voice (skippable, shown only once the microphone is allowed). The raw value is the step saved in the status file, so a relaunch returns to the screen
     /// the person was on. Nothing else is asked: the calendar, reminders and the watch are offered
     /// from Home, and the model download runs in the background.
     enum Screen: Int, CaseIterable, Equatable {
-        case intro = 1, choose = 2, microphone = 3
+        case intro = 1, choose = 2, microphone = 3, voice = 4
     }
 
     /// Where a relaunch lands, from the saved step: an unknown or unsaved step is the start.

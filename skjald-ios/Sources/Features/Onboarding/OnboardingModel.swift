@@ -361,7 +361,23 @@ final class OnboardingModel: ObservableObject {
         let before = microphone
         let granted = await OnboardingPermissions.requestMicrophone()
         microphone = FirstRun.microphoneAnswer(granted)
-        if !FirstRun.staysOnDeniedView(before: before, after: microphone) { await finish() }
+        if FirstRun.staysOnDeniedView(before: before, after: microphone) { return }
+        // Allowed: offer to learn the person's voice before Home. Anything else goes straight to Home.
+        if microphone == .authorized {
+            screen = .voice
+            saveProgressNow()
+        } else {
+            await finish()
+        }
+    }
+
+    /// The voice screen's Continue / "Not now".
+    func finishVoiceStep() { Task { await finish() } }
+
+    /// The core, for the voice screen's take.
+    func ownVoiceCore() async throws -> SkjaldCore {
+        if let core { return core }
+        return try await coreProvider()
     }
 
     /// Back from System Settings: look again, but only after a real refusal (before Skjald has

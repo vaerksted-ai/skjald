@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
@@ -67,9 +69,173 @@ function useVoices(meetingId: string) {
   return { voices, reload };
 }
 
+/**
+ * "We were 3": how many people were in the meeting, said once, and the voices are looked at again with that number
+ * (an invite or the general cap decides when nobody says). Shown only when there are three or more voices to
+ * question; with fewer there is nothing to fix. The answer is kept for the meeting.
+ */
+function SpeakerCount({
+  meetingId,
+  voices,
+  invited,
+  onChanged,
+}: {
+  meetingId: string;
+  voices: SessionVoice[];
+  /** How many other people the invite lists; the voices are looked for as these plus the person unless they say otherwise. */
+  invited: number;
+  onChanged: () => void;
+}) {
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (!working) return;
+    const done = listen<{ meetingId?: string; meeting_id?: string }>('diarization-complete', (e) => {
+      if ((e.payload.meetingId ?? e.payload.meeting_id) === meetingId) {
+        setWorking(false);
+        onChanged();
+      }
+    });
+    const failed = listen<{ meetingId?: string; meeting_id?: string }>('diarization-error', (e) => {
+      if ((e.payload.meetingId ?? e.payload.meeting_id) === meetingId) {
+        setWorking(false);
+        toast.error('The voices could not be looked at again');
+      }
+    });
+    return () => {
+      done.then((fn) => fn());
+      failed.then((fn) => fn());
+    };
+  }, [working, meetingId, onChanged]);
+  if (voices.length < 3) return null;
+  const choose = async (count: number) => {
+    setWorking(true);
+    try {
+      await invoke('api_set_expected_speakers', { meetingId, count });
+    } catch (e) {
+      setWorking(false);
+      toast.error('Could not look at the voices again', { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <div aria-label="How many people were there" className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
+      <span>{working ? 'Looking at the voices again…' : `${voices.length} voices found.${invited > 0 ? ` The invite lists ${invited + 1} people, you included.` : ''} How many of you were there?`}</span>
+      {!working &&
+        [2, 3, 4, 5, 6].map((n) => (
+          <button key={n} type="button" className="glass press min-h-7 min-w-7 px-2.5 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void choose(n)}>
+            {n}
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/** A meeting with no voices (the service sent none, or listening found none): "Find the speakers" listens to the recording on this device. */
+function FindSpeakers({ meetingId, invited, onChanged }: { meetingId: string; invited: number; onChanged: () => void }) {
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (!working) return;
+    const done = listen<{ meetingId?: string; meeting_id?: string }>('diarization-complete', (e) => {
+      if ((e.payload.meetingId ?? e.payload.meeting_id) === meetingId) {
+        setWorking(false);
+        onChanged();
+      }
+    });
+    const failed = listen<{ meetingId?: string; meeting_id?: string }>('diarization-error', (e) => {
+      if ((e.payload.meetingId ?? e.payload.meeting_id) === meetingId) {
+        setWorking(false);
+        toast.error('The speakers could not be found');
+      }
+    });
+    return () => {
+      done.then((fn) => fn());
+      failed.then((fn) => fn());
+    };
+  }, [working, meetingId, onChanged]);
+  const go = async () => {
+    setWorking(true);
+    try {
+      await sessionService.findSpeakers(meetingId);
+    } catch (e) {
+      setWorking(false);
+      toast.error('Could not look for the speakers', { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  return (
+    <div aria-label="No speakers yet" className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
+      <span>{working ? 'Listening for who spoke… this can take a few minutes.' : `No speakers found yet.${invited > 0 ? ` The invite lists ${invited + 1} people, you included.` : ''}`}</span>
+      {!working && (
+        <button type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void go()}>
+          Find the speakers
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Who spoke
 // ---------------------------------------------------------------------------
+
+/**
+ * "Which voice is you?": offered when none of the voices is the person's own "Me" (a room meeting, a phone call, Cloud:
+ * the microphone heard everyone and the voice print did not match by itself). One tap moves that voice's lines to "Me"
+ * and teaches the voice print from this meeting. "Not now" is remembered on this device.
+ */
+function WhichIsMe({ meetingId, voices, onChanged }: { meetingId: string; voices: SessionVoice[]; onChanged: () => void }) {
+  const key = `skjald.me-guess-declined.${meetingId}`;
+  const [hidden, setHidden] = useState(false);
+  const [hasMe, setHasMe] = useState<boolean | null>(null);
+  useEffect(() => {
+    try {
+      setHidden(localStorage.getItem(key) === '1');
+    } catch {
+      setHidden(false);
+    }
+  }, [key]);
+  // "Me" is never in the voice list, so ask whether a line already is the person's own.
+  useEffect(() => {
+    let cancelled = false;
+    sessionService
+      .meetingHasMe(meetingId)
+      .then((has) => !cancelled && setHasMe(has))
+      .catch(() => !cancelled && setHasMe(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [meetingId, voices]);
+  if (hidden || hasMe !== false || voices.length < 2) return null;
+  const choose = async (voice: SessionVoice) => {
+    try {
+      await sessionService.claimVoiceAsMe(meetingId, voice.id);
+      onChanged();
+    } catch (e) {
+      toast.error('Could not set this voice as you', { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const dismiss = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem(key, '1');
+    } catch {
+      // Storage unavailable: hidden for this visit.
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
+      <span>Which voice is you?</span>
+      {voices
+        .filter((v) => !v.named)
+        .map((v) => (
+          <button key={v.id} type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void choose(v)}>
+            {v.name}
+          </button>
+        ))}
+      <button type="button" className="press px-2 text-dim" onClick={dismiss}>
+        Not now
+      </button>
+    </div>
+  );
+}
 
 /** The name "No" was answered for, kept on this device so the question is not asked again. */
 function useDeclinedGuess(meetingId: string) {
@@ -263,16 +429,18 @@ function WhoSpoke({
 
   // No voices stored (diarization has not run, or it found none): the invite still says who was there.
   if (voices.length === 0) {
-    if (attendees.length === 0) return null;
     return (
       <>
-        <div aria-label="Invited" className="flex flex-wrap gap-1.5">
-          {attendees.map((name) => (
-            <span key={name} className="glass flex min-h-7 items-center px-3 py-0.5 text-[0.8125rem] font-medium text-fg">
-              {name}
-            </span>
-          ))}
-        </div>
+        <FindSpeakers meetingId={meetingId} invited={attendees.length} onChanged={() => { void reload(); onChanged(); }} />
+        {attendees.length > 0 && (
+          <div aria-label="Invited" className="mt-1.5 flex flex-wrap gap-1.5">
+            {attendees.map((name) => (
+              <span key={name} className="glass flex min-h-7 items-center px-3 py-0.5 text-[0.8125rem] font-medium text-fg">
+                {name}
+              </span>
+            ))}
+          </div>
+        )}
       </>
     );
   }
@@ -315,6 +483,8 @@ function WhoSpoke({
           );
         })}
       </div>
+      <SpeakerCount meetingId={meetingId} voices={voices} invited={attendees.length} onChanged={() => { void reload(); onChanged(); }} />
+      <WhichIsMe meetingId={meetingId} voices={voices} onChanged={() => { void reload(); onChanged(); }} />
       {question && declined !== question.name && (
         <div className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
           <span>Which voice is {question.name}?</span>

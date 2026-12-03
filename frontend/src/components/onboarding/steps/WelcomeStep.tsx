@@ -13,6 +13,7 @@ import { permissionService, type CallAudioPermission } from '@/services/permissi
 import { watchService } from '@/services/watchService';
 import { showWatchSection } from '@/lib/watch';
 import { toast } from 'sonner';
+import { OWN_VOICE_COPY, ownVoiceAvailable } from '@/lib/ownVoice';
 import { OnboardingProgress } from '../shared/OnboardingProgress';
 import {
   FIRST_RUN_BODY,
@@ -20,6 +21,7 @@ import {
   FIRST_RUN_POINT_NUMBER,
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
+  OwnVoiceRecorder,
 } from '../shared';
 
 /**
@@ -36,6 +38,7 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   const { permissions, setPermissionStatus, setPermissionsSkipped, goNext } = useOnboarding();
   const [stage, setStage] = useState<WelcomeStage>('intro');
   const [busy, setBusy] = useState(false);
+  const [voiceSaved, setVoiceSaved] = useState(false);
   // The last screen is the watch, and only while one is paired.
   const [watchPaired, setWatchPaired] = useState(false);
   useEffect(() => {
@@ -76,12 +79,12 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
     return answer === 'authorized';
   }, [setPermissionStatus]);
 
-  const allow = useCallback(async () => {
-    if (asking.current) return;
+  const allow = useCallback(async (): Promise<boolean> => {
+    if (asking.current) return false;
     asking.current = true;
     setBusy(true);
     try {
-      await askMicrophone();
+      return await askMicrophone();
     } finally {
       asking.current = false;
       setBusy(false);
@@ -92,9 +95,10 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
   // and the flow goes on whatever the answer. A refusal lands on the plain explanation (`view === 'denied'`).
   const continueFromMicrophone = useCallback(async () => {
     if (asking.current) return;
-    if (permissions.microphone !== 'authorized') await allow();
-    setStage('calendar');
-  }, [permissions.microphone, allow]);
+    const granted = permissions.microphone === 'authorized' || (await allow());
+    // The desktop then teaches Skjald the person's voice (skippable); the phone goes straight on.
+    setStage(granted && ownVoiceAvailable(device) ? 'voice' : 'calendar');
+  }, [permissions.microphone, allow, device]);
 
   // Coming back from System Settings: look again. Only after a real refusal; before Skjald has
   // asked, a look would raise the system prompt out of nowhere.
@@ -268,6 +272,22 @@ export function WelcomeStep({ device }: { device: DeviceKind }) {
         <div className="flex gap-2.5">
           <button type="button" onClick={() => void continueFromMicrophone()} disabled={busy} aria-busy={busy} className={`${PRIMARY_BUTTON} flex-1`}>
             {copy.next}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (stage === 'voice') {
+    return (
+      <div key={stage} className="flex w-full max-w-[520px] animate-fade flex-col gap-[22px]">
+        {progress}
+        <Logo size={56} />
+        <h1 className="text-onboarding-phone leading-[1.02] [text-wrap:pretty] md:text-onboarding">{OWN_VOICE_COPY.title}</h1>
+        <p className={FIRST_RUN_BODY}>{OWN_VOICE_COPY.body}</p>
+        <OwnVoiceRecorder onDone={() => setVoiceSaved(true)} />
+        <div className="flex gap-2.5">
+          <button type="button" onClick={() => setStage('calendar')} className={voiceSaved ? `${PRIMARY_BUTTON} flex-1` : SECONDARY_BUTTON}>
+            {voiceSaved ? OWN_VOICE_COPY.next : OWN_VOICE_COPY.skip}
           </button>
         </div>
       </div>

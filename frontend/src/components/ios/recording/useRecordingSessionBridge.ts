@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useSystemActions } from '@/hooks/useSystemActions';
@@ -115,6 +117,21 @@ export function useRecordingSessionBridge(): void {
           if (recordingSession.get().interruptedAt !== null) closeInterruption();
           break;
       }
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  // The Mac slept with a recording open (a lid closed after the meeting): the audio device went away with it and what is
+  // left is silence, so the recording is finished like a Stop and kept, and the person is told why.
+  useEffect(() => {
+    const unlisten = listen<{ sleptSeconds?: number }>('recording-slept', () => {
+      if (!live.current.isRecording) return;
+      toast('The Mac went to sleep, so the recording was stopped and kept', {
+        description: 'Everything up to then is saved. Press Record to start again.',
+      });
+      live.current.stopRecording();
     });
     return () => {
       unlisten.then((fn) => fn());

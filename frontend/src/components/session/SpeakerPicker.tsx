@@ -7,6 +7,9 @@ import { type SessionLine, type SessionVoice, sessionService } from '@/services/
 import { PickSpeakerDialog } from './SpeakerDialog';
 import { ME_SPEAKER_ID, type Person, buildPeople, planPick } from './speakerNames';
 
+/** The stand-in voice of a line that has no speaker: only that line can be given to someone. */
+export const NO_VOICE_ID = 'no-voice';
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -96,7 +99,7 @@ export function SpeakerPicker({
       voice={voice}
       people={people}
       hasLine={line !== null}
-      canName={voice?.id !== ME_SPEAKER_ID}
+      canName={voice?.id !== ME_SPEAKER_ID && voice?.id !== NO_VOICE_ID}
       onHear={onHear}
       onClose={onClose}
       onPick={(p: Person, everyLine) => {
@@ -108,7 +111,7 @@ export function SpeakerPicker({
         if (asMe) setMyName(name);
         return apply({ name, speakerId: null }, everyLine);
       }}
-      onClear={() => (voice ? finish(() => sessionService.nameVoice(voice.id, ''), 'The name could not be cleared') : Promise.resolve())}
+      onClear={() => (voice && voice.id !== NO_VOICE_ID ? finish(() => sessionService.nameVoice(voice.id, ''), 'The name could not be cleared') : Promise.resolve())}
     />
   );
 }

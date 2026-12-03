@@ -44,7 +44,7 @@ export function firstRunDeviceWord(device: DeviceKind): string {
 }
 
 /** The screens of the first step: what Skjald is, the microphone, then the reminders. */
-export type WelcomeStage = 'intro' | 'microphone' | 'calendar' | 'notifications' | 'watch';
+export type WelcomeStage = 'intro' | 'microphone' | 'voice' | 'calendar' | 'notifications' | 'watch';
 
 /**
  * The progress bar on top (README v5.1: Intro, Microphone, Calendar, Notifications, Apple Watch,
@@ -62,7 +62,8 @@ export function welcomeStages(watchPaired: boolean): readonly WelcomeStage[] {
 export function welcomeProgress(stage: WelcomeStage, watchPaired = false): { step: number; of: number; label: string } {
   const stages = welcomeStages(watchPaired);
   const of = stages.length;
-  const step = stages.indexOf(stage) + 1;
+  // Teaching the owner's voice is part of the microphone step, not a step of its own.
+  const step = stages.indexOf(stage === 'voice' ? 'microphone' : stage) + 1;
   return { step, of, label: `Step ${step} of ${of}` };
 }
 

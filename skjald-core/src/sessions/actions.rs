@@ -194,6 +194,52 @@ pub async fn assign_to_known_voice(
     Ok(SpeakerRenameResult { speaker_id: known_speaker_id.to_string(), display_name: known_name, merged: true })
 }
 
+/// "This voice is me": moves every line of `speaker_id` in this meeting to the owner's own "Me" speaker, and the voice's sample
+/// with them, so the owner's voice print learns from this meeting (and its language, microphone and room). Returns how many
+/// lines moved. The voice's own row is left to the usual clean-up of voices nobody uses.
+pub async fn claim_voice_as_me(pool: &SqlitePool, meeting_id: &str, speaker_id: &str) -> Result<u64, String> {
+    if speaker_id == ME_SPEAKER_ID {
+        return Err("That is already you".to_string());
+    }
+    let in_meeting = SpeakersRepository::get_speakers_for_meeting(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to load meeting speakers: {}", e))?;
+    if !in_meeting.iter().any(|s| s.id == speaker_id) {
+        return Err("That voice is not in this meeting".to_string());
+    }
+    let moved = SpeakersRepository::reassign_all_meeting_transcripts(pool, meeting_id, speaker_id, ME_SPEAKER_ID)
+        .await
+        .map_err(|e| format!("Failed to assign the voice: {}", e))?;
+    // The sample taken from this voice in this meeting becomes one of the owner's (one per speaker and meeting: an
+    // existing one stays). Skipped when the owner has turned voice prints off.
+    let moved_sample = sqlx::query("UPDATE OR IGNORE speaker_embeddings SET speaker_id = ? WHERE speaker_id = ? AND meeting_id = ?")
+        .bind(ME_SPEAKER_ID)
+        .bind(speaker_id)
+        .bind(meeting_id)
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to keep the voice sample: {}", e))?
+        .rows_affected();
+    if moved_sample > 0 {
+        SpeakersRepository::recompute_centroid(pool, ME_SPEAKER_ID)
+            .await
+            .map_err(|e| format!("Failed to update your voice print: {}", e))?;
+    }
+    meeting_markdown::regenerate_meeting_markdown(pool, meeting_id).await;
+    Ok(moved)
+}
+
+/// Whether any line of this meeting is the owner's own ("Me"): by channel on a call, or by the voice print.
+pub async fn meeting_has_me(pool: &SqlitePool, meeting_id: &str) -> Result<bool, String> {
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ? AND speaker_id = ?")
+        .bind(meeting_id)
+        .bind(ME_SPEAKER_ID)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| format!("Failed to read the meeting: {}", e))?;
+    Ok(n > 0)
+}
+
 /// Whether a corrected word goes into the vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LearnWords {
@@ -476,6 +522,27 @@ mod tests {
         assert_eq!(voices[0].lines, 2);
         // The earlier meeting is untouched.
         assert_eq!(session_voices(&pool, "m1").await.unwrap().iter().map(|v| v.lines).sum::<i64>(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_voice_can_be_claimed_as_me_and_teaches_the_print() {
+        let pool = test_pool().await;
+        seed_saved_person(&pool).await;
+        sqlx::query("INSERT INTO speaker_embeddings (id, speaker_id, meeting_id, embedding, embedding_model, created_at) VALUES ('e9', 'sp9', 'm2', ?, 'nemo_en_titanet_small', ?)")
+            .bind(vec![0u8; 8])
+            .bind(Utc::now())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(claim_voice_as_me(&pool, "m2", "sp9").await.unwrap(), 2);
+        // "Me" is never in the voice list; its lines are in the meeting.
+        assert!(session_voices(&pool, "m2").await.unwrap().is_empty());
+        assert!(meeting_has_me(&pool, "m2").await.unwrap());
+        let (mine,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM speaker_embeddings WHERE speaker_id = 'speaker-me'").fetch_one(&pool).await.unwrap();
+        let all: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT id, speaker_id, meeting_id FROM speaker_embeddings").fetch_all(&pool).await.unwrap();
+        assert_eq!(mine, 1, "the sample moved to the owner: {all:?}");
+        assert!(claim_voice_as_me(&pool, "m2", ME_SPEAKER_ID).await.is_err());
+        assert!(claim_voice_as_me(&pool, "m1", "sp9").await.is_err(), "the voice must be in the meeting");
     }
 
     #[tokio::test]

@@ -30,6 +30,8 @@ export function SessionMenu({
   onAddRecording,
   onWriteAgain,
   onReprocess,
+  linked,
+  onLinkCalendar,
   onRename,
   onTag,
   onDelete,
@@ -45,6 +47,9 @@ export function SessionMenu({
   onWriteAgain: () => void;
   /** Transcribe the recording again, find who spoke, then write it up again. Needs the recording. */
   onReprocess: () => void;
+  /** The meeting already has a calendar event. */
+  linked: boolean;
+  onLinkCalendar: () => void;
   onRename: () => void;
   onTag: () => void;
   onDelete: () => void;
@@ -75,6 +80,9 @@ export function SessionMenu({
               Reprocess
             </DropdownMenuPrimitive.Item>
           )}
+          <DropdownMenuPrimitive.Item onSelect={onLinkCalendar} className={item}>
+            {linked ? 'Change the calendar event' : 'Link to a calendar event'}
+          </DropdownMenuPrimitive.Item>
           <DropdownMenuPrimitive.Item onSelect={onRename} className={item}>
             Rename
           </DropdownMenuPrimitive.Item>

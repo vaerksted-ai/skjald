@@ -81,7 +81,7 @@ static IS_RECORDING_STOPPING: AtomicBool = AtomicBool::new(false);
 
 /// Recording is live and not being torn down — the only state in which the
 /// mic-disconnect fallback should run or report.
-fn recording_live() -> bool {
+pub fn recording_live() -> bool {
     IS_RECORDING.load(Ordering::SeqCst) && !IS_RECORDING_STOPPING.load(Ordering::SeqCst)
 }
 
@@ -2251,4 +2251,9 @@ mod stop_tail_tests {
         reset();
         assert_eq!(parked, 0);
     }
+}
+
+/// True while a recording is open and not being stopped (the sleep guard asks).
+pub fn recording_is_live() -> bool {
+    recording_live()
 }

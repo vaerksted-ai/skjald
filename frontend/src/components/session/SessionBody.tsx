@@ -3,6 +3,7 @@
 import React from 'react';
 import { IosTagPicker } from '@/components/ios/session/IosTagPicker';
 import type { SessionView } from '@/services/sessionService';
+import { CalendarLinkDialog } from './CalendarLinkDialog';
 import { ReprocessDialog } from './ReprocessDialog';
 import { EditLineDialog } from './EditLineDialog';
 import { editTargetFor } from './lineCorrection';
@@ -66,6 +67,7 @@ export function SessionOverlays({ screen, session }: { screen: Screen; session: 
         onCancel={() => screen.setReprocessOpen(false)}
         onStart={screen.startReprocess}
       />
+      <CalendarLinkDialog open={screen.linkOpen} meetingId={session.id} onClose={() => screen.setLinkOpen(false)} onLinked={screen.load} />
       <LineSpeakerDialog
         session={session}
         line={screen.speakerLine}

@@ -12,8 +12,8 @@ use super::voiceprint;
 // The pure rules (matching a voice, merging over-segmented clusters, assigning lines, naming new
 // voices) moved to skjald-core, where the native app shares them.
 pub use skjald_core::engines::diarization::{
-    absorb_sliver_clusters, assign_speakers_to_transcripts, find_best_voice_match, label_and_persist_clusters,
-    merge_similar_clusters, INTRA_MEETING_MERGE_THRESHOLD,
+    absorb_sliver_clusters, absorb_sliver_clusters_capped, assign_speakers_to_transcripts, find_best_voice_match, label_and_persist_clusters,
+    merge_similar_clusters, speaker_cap, INTRA_MEETING_MERGE_THRESHOLD,
 };
 use crate::database::models::Transcript;
 use crate::database::repositories::meeting::MeetingsRepository;
@@ -404,6 +404,8 @@ async fn run_offline_clustering(
     seg_model_path: &Path,
     embed_model_path: &Path,
     meeting_id: &str,
+    expected: Option<usize>,
+    cap: usize,
 ) -> Result<(Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>)> {
     let seg_model_path_str = seg_model_path.to_string_lossy().into_owned();
     let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
@@ -424,7 +426,8 @@ async fn run_offline_clustering(
                     ..Default::default()
                 },
                 clustering: FastClusteringConfig {
-                    num_clusters: -1,
+                    // The person said how many there were: ask for exactly that. Otherwise the model decides.
+                    num_clusters: expected.map(|n| n as i32).unwrap_or(-1),
                     threshold: 0.5,
                 },
                 ..Default::default()
@@ -501,7 +504,7 @@ async fn run_offline_clustering(
             let (segments, cluster_embeddings) = merge_similar_clusters(segments, cluster_embeddings);
             // Noise (a cough, a few mis-clustered syllables) is not a participant: fold slivers into the
             // nearest real speaker, as the native app does.
-            let (segments, cluster_embeddings) = absorb_sliver_clusters(segments, cluster_embeddings);
+            let (segments, cluster_embeddings) = absorb_sliver_clusters_capped(segments, cluster_embeddings, cap);
 
             Ok((segments, cluster_embeddings))
         },
@@ -556,6 +559,7 @@ async fn run_diarization_inner<R: Runtime>(
     let folder_path = PathBuf::from(folder_path);
 
     let (seg_model_path, embed_model_path) = ensure_diarization_models(app, meeting_id).await?;
+    let (expected, cap) = speaker_limits(pool, meeting_id).await;
 
     // Only enrolled (previously-named) speakers are matching candidates; if none
     // exist yet, legacy mode skips the extra embedding pass entirely. Online mode
@@ -591,11 +595,14 @@ async fn run_diarization_inner<R: Runtime>(
         emit_progress(app, meeting_id, "diarizing", 30, "Identifying speakers...");
 
         let me_segments = me_segments_from_vad(mic_samples).await?;
+        // The mic channel is the person; the system channel holds everyone else.
         let (sys_segments, sys_cluster_embeddings) = match run_offline_clustering(
             sys_samples,
             &seg_model_path,
             &embed_model_path,
             meeting_id,
+            expected.map(|n| n.saturating_sub(1).max(1)),
+            cap.saturating_sub(1).max(1),
         )
         .await
         {
@@ -626,7 +633,8 @@ async fn run_diarization_inner<R: Runtime>(
             meeting_id,
             &sys_segments,
             &sys_cluster_embeddings,
-            &enrolled,
+            // The microphone channel is the owner by itself; the other side is never "Me".
+            &enrolled.iter().filter(|s| s.id != ME_SPEAKER_ID).cloned().collect::<Vec<_>>(),
             remember,
         )
         .await?;
@@ -661,6 +669,8 @@ async fn run_diarization_inner<R: Runtime>(
             &seg_model_path,
             &embed_model_path,
             meeting_id,
+            expected,
+            cap,
         )
         .await?;
 
@@ -735,6 +745,58 @@ async fn run_diarization_inner<R: Runtime>(
 pub(crate) async fn run_diarization_now<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<()> {
     let guard = DiarizationGuard::acquire().map_err(|e| anyhow!(e))?;
     run_diarization(app.clone(), meeting_id.to_string(), guard).await
+}
+
+/// What the person said about how many people were in the meeting ("we were 3"), kept per meeting.
+fn expected_speakers_key(meeting_id: &str) -> String {
+    format!("diarization.expected_speakers.{meeting_id}")
+}
+
+/// The most speakers a meeting can have, and what a person may say. Beyond a dozen it is not a conversation.
+const MAX_EXPECTED_SPEAKERS: u32 = 12;
+
+/// How many speakers to look for: `(exact, cap)`. `exact` is what the person said, else the invite list's count; with no answer the model decides
+/// how many clusters there are (a meeting with an invite list defaults to the invited names plus the person), and `cap` (the answer, else the invited names plus the person plus one guest, else the
+/// general cap) keeps a long recording of unclear audio from coming back as seventeen people.
+async fn speaker_limits(pool: &SqlitePool, meeting_id: &str) -> (Option<usize>, usize) {
+    let said = crate::retention::get_setting(pool, &expected_speakers_key(meeting_id))
+        .await
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1);
+    let invited = sqlx::query_scalar::<_, Option<String>>("SELECT calendar_attendees FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .map(|names| names.len());
+    // With an invite list and no answer from the person, the meeting is the invited names plus the person.
+    let exact = said.or(skjald_core::engines::diarization::expected_from_invite(invited));
+    (exact, speaker_cap(said, invited))
+}
+
+/// Says how many people were in a meeting (`count`, 1 to 12; `None` forgets the answer) and looks at the speakers again.
+#[tauri::command]
+pub async fn api_set_expected_speakers<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_id: String,
+    count: Option<u32>,
+) -> Result<(), String> {
+    let state = app.try_state::<AppState>().ok_or_else(|| "App state not available".to_string())?;
+    let pool = state.db_manager.pool();
+    let key = expected_speakers_key(&meeting_id);
+    match count {
+        Some(n) if (1..=MAX_EXPECTED_SPEAKERS).contains(&n) => {
+            crate::retention::set_setting(pool, &key, &n.to_string()).await.map_err(|e| e.to_string())?;
+        }
+        Some(_) => return Err(format!("Say a number of people from 1 to {MAX_EXPECTED_SPEAKERS}.")),
+        None => {
+            crate::retention::set_setting(pool, &key, "").await.map_err(|e| e.to_string())?;
+        }
+    }
+    start_diarization(app, meeting_id).await
 }
 
 // Tauri commands

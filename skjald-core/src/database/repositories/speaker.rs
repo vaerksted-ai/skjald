@@ -301,16 +301,14 @@ impl SpeakersRepository {
     }
 
     /// Speakers with a cached voiceprint centroid -- the candidate pool for
-    /// cross-meeting voice matching. Excludes the fixed "Me" pseudo-speaker even
-    /// though it's never expected to have a voiceprint -- belt-and-suspenders so
-    /// the local user's own voice can never surface as "a matched colleague".
+    /// cross-meeting voice matching. Includes the fixed "Me" speaker when the owner
+    /// has taught Skjald their voice, so a voice that sounds like the owner is
+    /// labelled "Me" where the microphone hears everyone. Callers that split the
+    /// microphone from the other side's audio leave "Me" out for the other side.
     pub async fn get_enrolled_speakers(pool: &SqlitePool) -> Result<Vec<Speaker>, SqlxError> {
-        sqlx::query_as::<_, Speaker>(
-            "SELECT * FROM speakers WHERE voiceprint IS NOT NULL AND id != ?",
-        )
-        .bind(ME_SPEAKER_ID)
-        .fetch_all(pool)
-        .await
+        sqlx::query_as::<_, Speaker>("SELECT * FROM speakers WHERE voiceprint IS NOT NULL")
+            .fetch_all(pool)
+            .await
     }
 
     pub async fn update_voiceprint(

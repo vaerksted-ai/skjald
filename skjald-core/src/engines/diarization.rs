@@ -198,6 +198,16 @@ pub fn find_best_voice_match<'a>(cluster_embedding: &[f32], enrolled: &'a [Speak
     // In the diagnostics log, with no names: a voice that was not recognised is told apart from one that had nothing to be compared
     // with, and how close it came to the threshold.
     let compared = enrolled.iter().filter(|s| s.voiceprint.is_some()).count();
+    // The desktop app has no diagnostics file (only the native app does), so the same facts go to the ordinary log. No names.
+    match &best {
+        None => info!("Voice match: no saved voice prints to compare with ({} saved voices)", enrolled.len()),
+        Some((who, score)) => info!(
+            "Voice match: compared with {compared} saved voice prints, best {score:.2} (a match needs {:.2}){}: {}",
+            voiceprint::VOICE_MATCH_THRESHOLD,
+            if who.id == "speaker-me" { ", closest is the owner's own voice" } else { "" },
+            if *score >= voiceprint::VOICE_MATCH_THRESHOLD { "matched" } else { "no match" }
+        ),
+    }
     match &best {
         None => crate::diag::note("voices", &format!("a voice had no saved voice prints to compare with ({} saved voices in all)", enrolled.len())),
         Some((_, score)) => crate::diag::note(
@@ -310,6 +320,36 @@ pub fn absorb_sliver_clusters(
     segments: Vec<(f32, f32, i32)>,
     cluster_embeddings: HashMap<i32, Vec<f32>>,
 ) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    absorb_sliver_clusters_capped(segments, cluster_embeddings, MAX_SPEAKERS)
+}
+
+/// The speaker cap for a recording whose size is known: `expected` is what the person said (they were 3) or, failing
+/// that, the invited names plus the person and one guest nobody listed; neither is allowed past `MAX_SPEAKERS`.
+/// Without either, the general cap.
+pub fn speaker_cap(expected: Option<usize>, invited_others: Option<usize>) -> usize {
+    match (expected, invited_others) {
+        (Some(n), _) => n.clamp(1, MAX_SPEAKERS),
+        (None, Some(others)) if others > 0 => (others + 2).clamp(2, MAX_SPEAKERS),
+        _ => MAX_SPEAKERS,
+    }
+}
+
+/// The number of people a meeting with an invite list is taken to have: the invited names plus the person who recorded.
+/// `None` without an invite list. Used as the exact count when the person has not said how many there were.
+pub fn expected_from_invite(invited_others: Option<usize>) -> Option<usize> {
+    match invited_others {
+        Some(others) if others > 0 => Some((others + 1).clamp(2, MAX_SPEAKERS)),
+        _ => None,
+    }
+}
+
+/// `absorb_sliver_clusters` with the cap given: at most `cap` speakers are kept, ranked by speech time.
+pub fn absorb_sliver_clusters_capped(
+    segments: Vec<(f32, f32, i32)>,
+    cluster_embeddings: HashMap<i32, Vec<f32>>,
+    cap: usize,
+) -> (Vec<(f32, f32, i32)>, HashMap<i32, Vec<f32>>) {
+    let cap = cap.max(1);
     let mut durations: HashMap<i32, f32> = HashMap::new();
     for (start, end, speaker) in &segments {
         *durations.entry(*speaker).or_default() += (end - start).max(0.0);
@@ -324,7 +364,7 @@ pub fn absorb_sliver_clusters(
     // Clusters past the cap, least speech first out. Ties go to the lower id so the result is stable.
     let mut ranked: Vec<(i32, f32)> = durations.iter().map(|(c, d)| (*c, *d)).collect();
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let over_cap: HashSet<i32> = ranked.iter().skip(MAX_SPEAKERS).map(|(c, _)| *c).collect();
+    let over_cap: HashSet<i32> = ranked.iter().skip(cap).map(|(c, _)| *c).collect();
     let is_sliver = |d: f32| d < SLIVER_MAX_SECONDS || (d < SLIVER_TAIL_SECONDS && d / total < SLIVER_MAX_SHARE);
     let folds = |c: i32, d: f32| is_sliver(d) || over_cap.contains(&c);
     let majors: Vec<i32> = durations
@@ -905,6 +945,37 @@ mod tests {
         let speakers: Vec<i32> = segments.iter().map(|(_, _, s)| *s).collect();
         assert_eq!(speakers, vec![0, 1, 0]);
         assert_eq!(cluster_embeddings.len(), 1);
+    }
+
+    #[test]
+    fn speaker_cap_prefers_what_the_person_said_then_the_invite_then_the_general_cap() {
+        assert_eq!(speaker_cap(Some(3), Some(5)), 3);
+        assert_eq!(speaker_cap(Some(99), None), MAX_SPEAKERS);
+        assert_eq!(speaker_cap(Some(0), None), 1);
+        assert_eq!(speaker_cap(None, Some(1)), 3, "one invited name, the person, and a guest nobody listed");
+        assert_eq!(speaker_cap(None, Some(40)), MAX_SPEAKERS);
+        assert_eq!(speaker_cap(None, Some(0)), MAX_SPEAKERS);
+        assert_eq!(speaker_cap(None, None), MAX_SPEAKERS);
+        assert_eq!(expected_from_invite(Some(1)), Some(2), "one invited name and the person");
+        assert_eq!(expected_from_invite(Some(2)), Some(3));
+        assert_eq!(expected_from_invite(Some(40)), Some(MAX_SPEAKERS));
+        assert_eq!(expected_from_invite(Some(0)), None);
+        assert_eq!(expected_from_invite(None), None);
+    }
+
+    #[test]
+    fn a_cap_of_three_folds_a_long_tail_of_speakers_into_the_three_biggest() {
+        // Three real speakers (600 s, 500 s, 400 s) and eight more that each spoke for a minute: none is a sliver on its
+        // own next to the cap-less rules, but the person said they were three.
+        let mut segments = vec![(0.0, 600.0, 0), (600.0, 1100.0, 1), (1100.0, 1500.0, 2)];
+        for i in 0..8 {
+            let start = 1500.0 + i as f32 * 70.0;
+            segments.push((start, start + 60.0, 10 + i));
+        }
+        let (kept, _) = absorb_sliver_clusters_capped(segments, HashMap::new(), 3);
+        let speakers: std::collections::BTreeSet<i32> = kept.iter().map(|(_, _, s)| *s).collect();
+        assert_eq!(speakers, [0, 1, 2].into_iter().collect());
+        assert_eq!(kept.len(), 11, "no line is lost, only relabelled");
     }
 
     #[test]

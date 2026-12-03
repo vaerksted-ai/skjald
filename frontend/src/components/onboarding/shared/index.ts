@@ -6,3 +6,4 @@ export {
   FIRST_RUN_POINT,
   FIRST_RUN_POINT_NUMBER,
 } from './styles';
+export { OwnVoiceRecorder } from './OwnVoiceRecorder';

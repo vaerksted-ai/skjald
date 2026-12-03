@@ -15,6 +15,10 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { toast } from 'sonner';
 import { UsageDataRow } from '../rows/UsageDataRow';
 import { RetentionCards } from './RetentionCards';
+import { OwnVoiceRecorder } from '@/components/onboarding/shared';
+import { OWN_VOICE_COPY, ownVoiceAvailable } from '@/lib/ownVoice';
+import { ownVoiceService } from '@/services/ownVoiceService';
+import { deviceKindNow } from '@/hooks/usePlatform';
 
 /**
  * The card at the top (prototype: a glass card, a dot and one sentence). The dot is cyan while
@@ -65,6 +69,29 @@ export function PrivacyPage() {
   const [deleting, setDeleting] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [remember, setRemember] = useState<boolean | null>(null);
+  const canTeachVoice = ownVoiceAvailable(deviceKindNow());
+  const [ownVoice, setOwnVoice] = useState<boolean | null>(null);
+  const [teaching, setTeaching] = useState(false);
+  useEffect(() => {
+    if (!canTeachVoice) return;
+    let cancelled = false;
+    ownVoiceService
+      .status()
+      .then((on) => !cancelled && setOwnVoice(on))
+      .catch(() => !cancelled && setOwnVoice(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [canTeachVoice]);
+  const removeOwnVoice = async () => {
+    try {
+      await ownVoiceService.forget();
+      setOwnVoice(false);
+      setTeaching(false);
+    } catch (error) {
+      toast.error('Could not remove your voice', { description: String(error) });
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -138,6 +165,30 @@ export function PrivacyPage() {
           onCheckedChange={changeRemember}
           disabled={remember === null}
         />
+        {canTeachVoice && (
+          <>
+            <ButtonRow
+              title={OWN_VOICE_COPY.settingsTitle}
+              description={ownVoice ? OWN_VOICE_COPY.settingsOn : OWN_VOICE_COPY.settingsOff}
+              actionLabel={ownVoice ? OWN_VOICE_COPY.settingsRedo : OWN_VOICE_COPY.settingsAction}
+              onAction={() => setTeaching((on) => !on)}
+            />
+            {teaching && (
+              <div className="py-3">
+                <OwnVoiceRecorder onDone={() => setOwnVoice(true)} />
+              </div>
+            )}
+            {ownVoice && (
+              <ButtonRow
+                title="Remove my voice"
+                description="Skjald forgets how you sound"
+                actionLabel={OWN_VOICE_COPY.settingsRemove}
+                variant="destructive"
+                onAction={() => void removeOwnVoice()}
+              />
+            )}
+          </>
+        )}
         <ButtonRow
           title={VOICES.forget.title}
           description={VOICES.forget.description}

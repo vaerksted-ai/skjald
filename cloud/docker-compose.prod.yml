@@ -112,11 +112,12 @@ services:
       TRIAL_WORDS: ${TRIAL_WORDS:-0}
       WORDS_PER_AUDIO_MINUTE: ${WORDS_PER_AUDIO_MINUTE:-150}
       # Speaker separation (CPU heavy: about 0.5 CPU-seconds per audio second, ~1 GB per 10 minutes of audio; see DEPLOY.md).
-      # DIARIZE_MAX_SECONDS is sized to the memory limit above: 1800 s (30 min) is ~3 GB of the 3.5 GB. The old 7200 would need ~12 GB
-      # and be OOM-killed. A longer recording is not diarized (diarize_skipped, too_long): the job finishes without speaker labels.
+      # The diarizer works in DIARIZE_WINDOW_SECONDS (1200) windows, so memory does not grow with the recording: a 36 minute file peaked at
+      # 1.9 GB (3.1 GB as one piece). Time does: about 0.16 s per audio second on one thread, so 4 h is roughly 40 minutes. Audio over
+      # MAX_AUDIO_SECONDS (4 h) is refused with `audio_too_long`; DIARIZE_MAX_SECONDS only guards the diarizer.
       DIARIZE_ENABLED: ${DIARIZE_ENABLED:-1}
       DIARIZE_CONCURRENCY: ${DIARIZE_CONCURRENCY:-1}
-      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-1800}
+      DIARIZE_MAX_SECONDS: ${DIARIZE_MAX_SECONDS:-14400}
       # The Danish model (hviske) for design partners only: the files are in HVISKE_MODEL_HOST_DIR on the host, the allow list is by email.
       HVISKE_MODEL_DIR: ${HVISKE_MODEL_DIR:-/models/hviske}
       HVISKE_ALLOWED_EMAILS: ${HVISKE_ALLOWED_EMAILS:-}

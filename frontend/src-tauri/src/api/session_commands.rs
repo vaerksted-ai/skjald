@@ -295,6 +295,19 @@ pub async fn api_assign_known_voice<R: tauri::Runtime>(
     Ok(())
 }
 
+/// "This voice is me": every line of `speaker_id` in this meeting goes to the owner's "Me", and the voice's sample teaches
+/// the owner's voice print.
+#[tauri::command]
+pub async fn api_claim_voice_as_me(state: State<'_, AppState>, meeting_id: String, speaker_id: String) -> Result<(), String> {
+    skjald_core::sessions::claim_voice_as_me(state.db_manager.pool(), &meeting_id, &speaker_id).await.map(|_| ())
+}
+
+/// Whether any line of this meeting is the owner's own "Me".
+#[tauri::command]
+pub async fn api_meeting_has_me(state: State<'_, AppState>, meeting_id: String) -> Result<bool, String> {
+    skjald_core::sessions::meeting_has_me(state.db_manager.pool(), &meeting_id).await
+}
+
 /// Enrols `speaker_id` from the three most recent sessions it speaks in (the rename must not wait for
 /// audio to be decoded). Failures are logged: the name is already saved.
 fn enroll_named_voice_in_background<R: tauri::Runtime>(app: tauri::AppHandle<R>, pool: sqlx::SqlitePool, speaker_id: String) {

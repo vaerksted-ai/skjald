@@ -68,6 +68,8 @@ struct PrivacyPage: View {
     @State private var deleting = false
     @State private var forgetting = false
     @State private var remember: Bool?
+    @State private var ownVoice: Bool?
+    @State private var teaching = false
 
     private struct PendingChange { let audio: String?; let text: String?; let impact: RetentionImpact }
 
@@ -224,6 +226,17 @@ struct PrivacyPage: View {
                 isOn: Binding(get: { remember ?? true }, set: { changeRemember($0) }),
                 disabled: remember == nil
             )
+            ButtonRow(title: OwnVoiceCopy.settingsTitle,
+                      description: ownVoice == true ? OwnVoiceCopy.settingsOn : OwnVoiceCopy.settingsOff,
+                      actionLabel: ownVoice == true ? OwnVoiceCopy.settingsRedo : OwnVoiceCopy.settingsAction) { teaching.toggle() }
+            if teaching {
+                OwnVoiceRecorder(core: { try await model.core() }, onDone: { ownVoice = true })
+                    .padding(.vertical, 12)
+            }
+            if ownVoice == true {
+                ButtonRow(title: OwnVoiceCopy.removeTitle, description: OwnVoiceCopy.removeDescription,
+                          actionLabel: OwnVoiceCopy.remove, destructive: true) { Task { await removeOwnVoice() } }
+            }
             ButtonRow(title: SettingsCopy.Voices.forgetTitle, description: SettingsCopy.Voices.forgetDescription,
                       actionLabel: SettingsCopy.Voices.forgetAction, destructive: true) { forgetting = true }
         }
@@ -233,6 +246,7 @@ struct PrivacyPage: View {
     private func load() async {
         guard let core = try? await model.core() else { return }
         remember = core.rememberVoices()
+        ownVoice = try? await core.ownVoiceKnown()
         async let r = try? core.retention()
         async let s = try? core.storageSummary()
         async let t = try? core.timeline()
@@ -289,6 +303,11 @@ struct PrivacyPage: View {
                 model.show("Could not change this setting: \(model.message(error))")
             }
         }
+    }
+
+    private func removeOwnVoice() async {
+        do { try await model.core().ownVoiceForget(); ownVoice = false; teaching = false }
+        catch { model.show("Could not remove your voice: \(model.message(error))") }
     }
 
     private func forget() async {

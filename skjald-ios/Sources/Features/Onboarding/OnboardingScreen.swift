@@ -72,6 +72,7 @@ private struct OnboardingScreenBody: View {
             case .intro: IntroView(model: model, wide: wide)
             case .choose: ChooseView(model: model, wide: wide)
             case .microphone: MicrophoneStepView(model: model, wide: wide)
+            case .voice: VoiceStepView(model: model, wide: wide)
             }
         }
         .transition(.opacity)
@@ -271,6 +272,41 @@ private struct ChooseContinueStyle: ButtonStyle {
                 .onboardingGlass()
         }
     }
+}
+
+// MARK: - 2c Your voice
+
+/// After the microphone is allowed: read a few lines so Skjald can call the person "Me". Skippable.
+private struct VoiceStepView: View {
+    @ObservedObject var model: OnboardingModel
+    let wide: Bool
+    @State private var saved = false
+
+    var body: some View {
+        column {
+            Image(systemName: "waveform")
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(Theme.pink)
+                .frame(width: 56, height: 56)
+                .onboardingGlass()
+                .accessibilityHidden(true)
+            screenTitle(OwnVoiceCopy.title, size: wide ? 52 : 36)
+            serifLine(OwnVoiceCopy.body, size: wide ? 21 : 19)
+            OwnVoiceRecorder(core: { try await model.ownVoiceCore() }, onDone: { saved = true })
+            Button { model.finishVoiceStep() } label: {
+                Text(saved ? OwnVoiceCopy.next : OwnVoiceCopy.skip).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(saved ? AnyButtonStyle(OnboardingPrimaryButtonStyle()) : AnyButtonStyle(OnboardingSecondaryButtonStyle()))
+            .disabled(model.opening)
+        }
+    }
+}
+
+/// Lets one button switch between the two styles.
+private struct AnyButtonStyle: ButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: ButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
 }
 
 // MARK: - 2b The microphone

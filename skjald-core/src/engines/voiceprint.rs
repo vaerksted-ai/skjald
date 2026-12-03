@@ -108,6 +108,7 @@ pub async fn suggest_voices(pool: &sqlx::SqlitePool, meeting_id: &str) -> Result
         .map_err(|e| anyhow!("Failed to read the saved voices: {e}"))?;
     let known: Vec<(String, String, Vec<f32>)> = enrolled
         .into_iter()
+        .filter(|s| s.id != "speaker-me")
         .filter(|s| !(s.display_name.starts_with("Speaker ") && s.display_name[8..].chars().all(|c| c.is_ascii_digit())))
         .filter_map(|s| {
             let print = blob_to_embedding(s.voiceprint.as_deref()?).ok()?;
@@ -142,6 +143,50 @@ pub async fn activate_stored_sample(pool: &sqlx::SqlitePool, speaker_id: &str, m
         .await
         .map_err(|e| anyhow!("Failed to activate the voice print: {}", e))?;
     Ok(true)
+}
+
+
+/// Shortest take that makes a voice print of the owner's voice (16 kHz mono samples).
+/// How many recordings of their own voice the person can keep (the newest), so a second language adds to the first.
+pub const OWN_VOICE_TAKES: i64 = 3;
+
+pub const MIN_OWN_VOICE_SECONDS: f32 = 8.0;
+/// A take quieter than this (RMS) is the room, not a voice.
+const OWN_VOICE_MIN_RMS: f32 = 0.004;
+
+/// Whether a recording of the owner reading a prompt is usable: long enough and not silence. The text is
+/// what the person is told.
+pub fn check_own_voice_take(samples_16k: &[f32]) -> Result<(), String> {
+    let seconds = samples_16k.len() as f32 / 16_000.0;
+    if seconds < MIN_OWN_VOICE_SECONDS {
+        return Err(format!("That was too short ({seconds:.0} seconds). Please keep talking for about {} seconds.", MIN_OWN_VOICE_SECONDS as u32));
+    }
+    let rms = (samples_16k.iter().map(|s| s * s).sum::<f32>() / samples_16k.len() as f32).sqrt();
+    if rms < OWN_VOICE_MIN_RMS {
+        return Err("Skjald could not hear you. Check that the right microphone is selected and try again.".to_string());
+    }
+    Ok(())
+}
+
+/// Whether the owner has taught Skjald their voice (a stored print on the fixed "Me" speaker).
+pub async fn own_voice_known(pool: &sqlx::SqlitePool) -> Result<bool> {
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM speakers WHERE id = 'speaker-me' AND voiceprint IS NOT NULL")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to read the saved voice: {e}"))?;
+    Ok(n > 0)
+}
+
+/// Removes the owner's own voice print and every sample behind it (including those learned from meetings).
+pub async fn forget_own_voice(pool: &sqlx::SqlitePool) -> Result<()> {
+    let mut tx = pool.begin().await.map_err(|e| anyhow!("{e}"))?;
+    sqlx::query("DELETE FROM speaker_embeddings WHERE speaker_id = 'speaker-me'").execute(&mut *tx).await.map_err(|e| anyhow!("{e}"))?;
+    sqlx::query("UPDATE speakers SET voiceprint = NULL, embedding_model = NULL WHERE id = 'speaker-me'")
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| anyhow!("{e}"))?;
+    tx.commit().await.map_err(|e| anyhow!("{e}"))?;
+    Ok(())
 }
 
 #[cfg(feature = "diarization")]
@@ -309,6 +354,57 @@ mod extractor {
         );
         Ok(())
     }
+
+    /// Teaches Skjald the owner's own voice from a take of them speaking (16 kHz mono). It becomes the
+    /// "Me" speaker's print, so a voice that matches it is labelled "Me" in meetings where the microphone
+    /// hears everyone (a room, a phone, Cloud). It replaces an earlier take; what later meetings added stays.
+    pub async fn enroll_own_voice(host: &dyn Host, pool: &SqlitePool, samples_16k: Vec<f32>) -> Result<()> {
+        if !crate::settings::store::remember_voices(&host.app_data_dir()) {
+            return Err(anyhow!("Voice prints are switched off in Settings > Privacy. Turn on Remember voices first."));
+        }
+        check_own_voice_take(&samples_16k).map_err(|e| anyhow!(e))?;
+
+        let (_, embed_model_path) = ensure_diarization_models(host, "own-voice").await?;
+        let embed_model_path_str = embed_model_path.to_string_lossy().into_owned();
+        let embedding = tokio::task::spawn_blocking(move || -> Result<Vec<f32>> {
+            let config = SpeakerEmbeddingExtractorConfig { model: Some(embed_model_path_str), ..Default::default() };
+            let extractor = SpeakerEmbeddingExtractor::create(&config)
+                .ok_or_else(|| anyhow!("Failed to initialize speaker embedding extractor"))?;
+            compute_embedding_chunked(&extractor, 16000, &samples_16k).ok_or_else(|| anyhow!("Failed to compute voice embedding"))
+        })
+        .await
+        .map_err(|e| anyhow!("Embedding task panicked: {}", e))??;
+
+        // The take has no meeting: a NULL meeting_id keeps it (the unique index lets NULLs repeat). A new take is
+        // added to the earlier ones (one in each language the person speaks), the newest `OWN_VOICE_TAKES` kept.
+        sqlx::query(
+            "DELETE FROM speaker_embeddings WHERE speaker_id = ? AND meeting_id IS NULL AND id NOT IN (
+                SELECT id FROM speaker_embeddings WHERE speaker_id = ? AND meeting_id IS NULL ORDER BY created_at DESC LIMIT ?)",
+        )
+        .bind(ME_SPEAKER_ID)
+        .bind(ME_SPEAKER_ID)
+        .bind(OWN_VOICE_TAKES - 1)
+        .execute(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to trim the earlier voice takes: {e}"))?;
+        let blob = embedding_to_blob(&embedding);
+        sqlx::query(
+            "INSERT INTO speaker_embeddings (id, speaker_id, meeting_id, embedding, embedding_model, created_at) VALUES (?, ?, NULL, ?, ?, ?)",
+        )
+        .bind(format!("embedding-{}", Uuid::new_v4()))
+        .bind(ME_SPEAKER_ID)
+        .bind(&blob)
+        .bind(EMBEDDING_MODEL_NAME)
+        .bind(chrono::Utc::now())
+        .execute(pool)
+        .await
+        .map_err(|e| anyhow!("Failed to save your voice: {e}"))?;
+        SpeakersRepository::recompute_centroid(pool, ME_SPEAKER_ID)
+            .await
+            .map_err(|e| anyhow!("Failed to save your voice print: {e}"))?;
+        info!("Enrolled the owner's own voice print");
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -422,5 +518,12 @@ mod suggestion_tests {
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].speaker_id.as_str(), found[0].known_speaker_id.as_str(), found[0].name.as_str()), ("sp1", "k1", "Mette"));
         assert!(suggest_voices(&pool, "none").await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn own_voice_take_must_be_long_enough_and_audible() {
+        assert!(check_own_voice_take(&vec![0.1; 16_000 * 3]).unwrap_err().contains("too short"));
+        assert!(check_own_voice_take(&vec![0.0; 16_000 * 10]).unwrap_err().contains("could not hear"));
+        assert!(check_own_voice_take(&vec![0.1; 16_000 * 10]).is_ok());
     }
 }

@@ -86,10 +86,65 @@ pub fn assign_rows(rows: &[Row], lines: &[SpeakerLine]) -> Vec<(String, String)>
     out
 }
 
+/// How many people the meeting has, as far as the device knows: what the person said, else the invited names plus
+/// the person, else (`None`) nothing. The cap is the same rule the on-device pipeline uses.
+pub async fn meeting_speaker_limit(pool: &SqlitePool, meeting_id: &str) -> usize {
+    let said = crate::settings::kv::get_setting(pool, &format!("diarization.expected_speakers.{meeting_id}"))
+        .await
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1);
+    let invited = sqlx::query_scalar::<_, Option<String>>("SELECT calendar_attendees FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .map(|names| names.len());
+    let exact = said.or(crate::engines::diarization::expected_from_invite(invited));
+    exact.unwrap_or_else(|| crate::engines::diarization::speaker_cap(said, invited))
+}
+
+/// The service can split one person into many voices (a 36 minute Danish meeting of two came back as 17). This keeps the
+/// `cap` voices with the most speech and maps every other label to the kept voice it sounds most like (cosine of the
+/// embeddings; the longest kept voice when it has none to compare). Labels that stay are not in the map.
+pub fn fold_extra_voices(speakers: &[CloudSpeaker], lines: &[SpeakerLine], cap: usize) -> HashMap<String, String> {
+    let mut seconds: HashMap<&str, f64> = HashMap::new();
+    for l in lines {
+        if let Some(label) = l.speaker.as_deref() {
+            *seconds.entry(label).or_insert(0.0) += (l.end - l.start).max(0.0);
+        }
+    }
+    let mut ranked: Vec<&str> = seconds.keys().copied().collect();
+    // Most speech first; the label breaks a tie so the answer does not depend on hash order.
+    ranked.sort_by(|a, b| seconds[b].partial_cmp(&seconds[a]).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b)));
+    let cap = cap.max(1);
+    if ranked.len() <= cap {
+        return HashMap::new();
+    }
+    let (kept, extra) = ranked.split_at(cap);
+    let embedding = |label: &str| speakers.iter().find(|s| s.id == label).map(|s| s.embedding.as_slice()).filter(|e| !e.is_empty());
+    let mut map = HashMap::new();
+    for label in extra {
+        let target = embedding(label)
+            .and_then(|e| {
+                kept.iter()
+                    .filter_map(|k| embedding(k).map(|ke| (*k, voiceprint::cosine_similarity(e, ke))))
+                    .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+                    .map(|(k, _)| k)
+            })
+            .unwrap_or(kept[0]);
+        map.insert((*label).to_string(), target.to_string());
+    }
+    map
+}
+
 /// The enrolled speaker whose voice print is closest to `embedding`, if at least
 /// `voiceprint::VOICE_MATCH_THRESHOLD` close. A different embedding model never matches.
 pub fn best_match<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -> Option<(&'a Speaker, f32)> {
     if embedding.is_empty() || (!model.is_empty() && model != voiceprint::EMBEDDING_MODEL_NAME) {
+        log::info!("Cloud voice not compared: {}", if embedding.is_empty() { "the service sent no voice fingerprint" } else { "it uses a different voice model than this app" });
         return None;
     }
     let mut best: Option<(&Speaker, f32)> = None;
@@ -103,6 +158,14 @@ pub fn best_match<'a>(embedding: &[f32], model: &str, enrolled: &'a [Speaker]) -
         if best.map_or(true, |(_, b)| score > b) {
             best = Some((speaker, score));
         }
+    }
+    match &best {
+        None => log::info!("Cloud voice: no saved voice prints to compare with"),
+        Some((who, score)) => log::info!(
+            "Cloud voice: best score {score:.2} (a match needs {:.2}){}",
+            voiceprint::VOICE_MATCH_THRESHOLD,
+            if who.id == "speaker-me" { ", closest is the owner's own voice" } else { "" }
+        ),
     }
     best.filter(|(_, score)| *score >= voiceprint::VOICE_MATCH_THRESHOLD)
 }
@@ -135,6 +198,20 @@ pub async fn apply(
     .fetch_all(pool)
     .await
     .map_err(|e| format!("Failed to read the transcript: {e}"))?;
+    // Fold the extra voices into the ones they sound like before anything is matched or named.
+    let fold = fold_extra_voices(speakers, lines, meeting_speaker_limit(pool, meeting_id).await);
+    let folded: Vec<SpeakerLine>;
+    let lines = if fold.is_empty() {
+        lines
+    } else {
+        let before = lines.iter().filter_map(|l| l.speaker.as_deref()).collect::<HashSet<_>>().len();
+        log::info!("Cloud voices: {} voices folded into {} for meeting {}", before, before - fold.len(), meeting_id);
+        folded = lines
+            .iter()
+            .map(|l| SpeakerLine { speaker: l.speaker.as_ref().map(|s| fold.get(s).cloned().unwrap_or_else(|| s.clone())), ..l.clone() })
+            .collect();
+        &folded
+    };
     let by_label = assign_rows(&rows, lines);
 
     if !by_label.is_empty() {
@@ -240,6 +317,31 @@ async fn sample(pool: &SqlitePool, meeting_id: &str, speaker_id: &str, embedding
 
 #[cfg(test)]
 mod tests {
+
+    fn sp(id: &str, embedding: Vec<f32>) -> CloudSpeaker {
+        CloudSpeaker { id: id.to_string(), seconds: 0.0, embedding, embedding_model: voiceprint::EMBEDDING_MODEL_NAME.to_string() }
+    }
+    fn say(label: &str, start: f64, end: f64) -> SpeakerLine {
+        SpeakerLine { start, end, speaker: Some(label.to_string()) }
+    }
+
+    #[test]
+    fn extra_voices_fold_into_the_one_they_sound_like() {
+        let speakers = vec![sp("S1", vec![1.0, 0.0]), sp("S2", vec![0.0, 1.0]), sp("S3", vec![0.9, 0.1]), sp("S4", vec![0.1, 0.9])];
+        let lines = vec![say("S1", 0.0, 100.0), say("S2", 100.0, 180.0), say("S3", 180.0, 190.0), say("S4", 190.0, 195.0)];
+        let map = fold_extra_voices(&speakers, &lines, 2);
+        assert_eq!(map.get("S3").map(String::as_str), Some("S1"));
+        assert_eq!(map.get("S4").map(String::as_str), Some("S2"));
+        assert_eq!(map.len(), 2, "the two voices with the most speech stay");
+    }
+
+    #[test]
+    fn nothing_folds_within_the_cap_and_a_voice_without_an_embedding_joins_the_biggest() {
+        let speakers = vec![sp("S1", vec![1.0, 0.0]), sp("S2", vec![0.0, 1.0]), sp("S3", vec![])];
+        let lines = vec![say("S1", 0.0, 50.0), say("S2", 50.0, 70.0), say("S3", 70.0, 72.0)];
+        assert!(fold_extra_voices(&speakers, &lines, 3).is_empty());
+        assert_eq!(fold_extra_voices(&speakers, &lines, 2).get("S3").map(String::as_str), Some("S1"));
+    }
     use super::*;
     use crate::test_support::test_pool;
 

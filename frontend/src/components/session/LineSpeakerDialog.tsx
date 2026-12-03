@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { type SessionLine, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
-import { SpeakerPicker } from './SpeakerPicker';
+import { NO_VOICE_ID, SpeakerPicker } from './SpeakerPicker';
 import { inviteNames } from './speakerNames';
 
 /**
@@ -50,9 +50,11 @@ export function LineSpeakerDialog({
   }, [line, session.id, hasInvite]);
 
   const speakerId = current?.speakerId ?? null;
-  // A line with no speaker has no voice to name; the dialog is not offered for it.
+  // A line with no speaker has no voice to name: the dialog gives that one line to a person (a stand-in voice that cannot be named).
   const voice: SessionVoice | null =
-    line && speakerId
+    line && !speakerId
+      ? { id: NO_VOICE_ID, name: 'No speaker', named: false, lines: 0, share: 0, sessions: 1 }
+      : line && speakerId
       ? (voices.find((v) => v.id === speakerId) ?? {
           id: speakerId,
           name: line.speakerName ?? 'Speaker',

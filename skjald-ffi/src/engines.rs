@@ -430,6 +430,32 @@ impl SkjaldCore {
             Ok(())
         }
     }
+
+    /// Whether the owner has taught Skjald their own voice (a voice print on the fixed "Me" speaker).
+    pub async fn own_voice_known(&self) -> Result<bool, SkjaldError> {
+        skjald_core::engines::voiceprint::own_voice_known(&self.pool).await.map_err(SkjaldError::from_display)
+    }
+
+    /// Teaches Skjald the owner's own voice from a take of them reading a prompt (16 kHz mono samples).
+    /// The error text is a sentence for the person (too short, too quiet, Remember voices off).
+    #[allow(unused_variables)]
+    pub async fn own_voice_enroll(&self, samples: Vec<f32>) -> Result<(), SkjaldError> {
+        #[cfg(feature = "diarization")]
+        {
+            skjald_core::engines::voiceprint::enroll_own_voice(self.host.as_ref(), &self.pool, samples)
+                .await
+                .map_err(SkjaldError::from_display)
+        }
+        #[cfg(not(feature = "diarization"))]
+        {
+            Err(SkjaldError::Failed { message: "Speaker recognition is not part of this build".to_string() })
+        }
+    }
+
+    /// Removes the owner's voice print and the samples behind it.
+    pub async fn own_voice_forget(&self) -> Result<(), SkjaldError> {
+        skjald_core::engines::voiceprint::forget_own_voice(&self.pool).await.map_err(SkjaldError::from_display)
+    }
 }
 
 impl SkjaldCore {

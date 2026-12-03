@@ -88,6 +88,20 @@ function TranscriptLine({
       >
         <span className={stampClass}>{line.t !== null ? formatMoment(line.t) : ''}</span>
         <span className="flex min-w-[min(12rem,100%)] flex-1 flex-col gap-[3px]">
+          {!line.speakerId && !line.speakerName && (
+            <span className="text-[0.7812rem] font-semibold text-dim">
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onPointerUp={(e) => e.stopPropagation()}
+                onClick={onNameSpeaker}
+                aria-label="No speaker. Add a speaker to this line"
+                className="relative rounded-sm underline decoration-dotted decoration-dim/60 underline-offset-[3px] after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[''] hover:text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Add a speaker
+              </button>
+            </span>
+          )}
           {(line.speakerName || marker) && (
             <span className="text-[0.7812rem] font-semibold text-dim">
               {line.speakerId && line.speakerName ? (

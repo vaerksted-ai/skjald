@@ -156,17 +156,54 @@ pub(crate) use skjald_core::audio_files::find_audio_file;
 /// reprocessed meeting never keeps the old (or no) speakers. Voices named before are recognised by their
 /// voice prints. Skipped when the voices come from the cloud (they were stored with the transcript) or
 /// when the models are not on the device; a failure is logged and the transcript is kept as it is.
+/// A Cloud job that came back without speakers (the service skips what it cannot do) is not skipped: the
+/// voices are then found on this device, so a Cloud meeting is never left with nobody told apart.
 async fn identify_speakers<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     if !super::diarization::is_diarization_models_ready() {
         return;
     }
     let Some(state) = app.try_state::<AppState>() else { return };
-    if crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_some() {
-        return;
+    let pool = state.db_manager.pool();
+    if crate::cloud_run::processor_if_cloud(pool).await.is_some() {
+        // Most lines told apart means the cloud did its part; a few (or none) means it did not.
+        let (total, with_speakers): (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(speaker_id IS NOT NULL), 0) FROM transcripts WHERE meeting_id = ?",
+        )
+        .bind(meeting_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or((0, 0));
+        if with_speakers * 2 >= total && with_speakers > 0 {
+            return;
+        }
+        info!("The cloud told apart {} of {} lines for {}; finding the voices on this device", with_speakers, total, meeting_id);
     }
     if let Err(e) = super::diarization::run_diarization_now(app, meeting_id).await {
         warn!("Could not identify the speakers after re-transcribing {}: {}", meeting_id, e);
     }
+}
+
+/// Call once at startup. A Cloud job that finishes (a fresh recording, or "transcribe the rest") and came back with few or no
+/// speakers (the service skips recordings it cannot take) gets its voices found on this device, so a Cloud meeting is never left
+/// with nobody told apart. Device jobs are not touched: their speakers come from the pipeline that ran them.
+pub fn listen_cloud_jobs<R: Runtime>(app: &AppHandle<R>) {
+    use tauri::Listener;
+    let handle = app.clone();
+    app.listen(events::RETRANSCRIPTION_COMPLETE, move |event| {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(event.payload()) else { return };
+        if v.get("mode").and_then(|m| m.as_str()) != Some("rest") {
+            return;
+        }
+        let Some(id) = v.get("meetingId").or_else(|| v.get("meeting_id")).and_then(|m| m.as_str()).map(str::to_owned) else { return };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let Some(state) = app.try_state::<AppState>() else { return };
+            if crate::cloud_run::processor_if_cloud(state.db_manager.pool()).await.is_none() {
+                return;
+            }
+            identify_speakers(&app, &id).await;
+        });
+    });
 }
 
 /// Internal function to run retranscription
