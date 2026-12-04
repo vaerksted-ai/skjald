@@ -17,6 +17,7 @@ import {
   embedChunked,
   finishResult,
   l2normalise,
+  MAX_SPEAKERS,
   WINDOW_CLUSTER_STRIDE,
   mergeSimilarClusters,
   type Embedder,
@@ -135,7 +136,7 @@ describe("buildResult (sherpa output mapping, fake extractor)", () => {
   it("folds a sliver into the nearest real speaker and gives a speaker under 1.5 s no embedding", () => {
     const raw = [
       { start: 0, end: 20, speaker: 0 },
-      { start: 21, end: 22, speaker: 1 }, // 1 s: sliver (<3 s and <10 %)
+      { start: 21, end: 22, speaker: 1 }, // 1 s: sliver (<3 s)
       { start: 23, end: 43, speaker: 2 },
     ];
     const r = buildResult(raw, audioWith([[0, 20, 1], [21, 22, 2], [23, 43, 2]], 44), fakeEmbedder);
@@ -153,6 +154,44 @@ describe("buildResult (sherpa output mapping, fake extractor)", () => {
     const raw = [0, 1, 2].map((i) => ({ start: i * 20, end: i * 20 + 15, speaker: 0 }));
     buildResult(raw, new Float32Array(61 * SR).fill(1), spy, 30);
     expect(calls.reduce((a, b) => a + b, 0)).toBe(30 * SR); // two 15 s stretches, one chunk
+  });
+});
+
+describe("over-splitting", () => {
+  // A 55 min two-person meeting, windowed: two real voices plus a tail of small clusters, each a few percent or less.
+  const shares = [1580, 880, 330, 100, 90, 70, 60, 55, 50, 40, 35, 30, 25, 20, 15, 10, 8, 6, 4, 2]; // seconds, 20 clusters
+  const build = () => {
+    let t = 0;
+    const segs = shares.map((d, i) => ({ start: t, end: (t += d), speaker: i }));
+    // Every cluster has its own direction (cosine 0 to the others), so the merge step cannot join them: only the share rule can.
+    const emb = new Map<number, number[]>(segs.map((s, i) => [i, shares.map((_, k) => (k === i ? 1 : 0))]));
+    return { segs, emb };
+  };
+
+  it("folds a tail of small clusters into the two real speakers", () => {
+    const { segs, emb } = build();
+    const r = finishResult(segs, emb);
+    // 3 % of 3330 s is 100 s: everything under it folds. The 330 s cluster (about 10 %) and the two big ones stay.
+    expect(r.speakers.length).toBeLessThanOrEqual(4);
+    expect(r.speakers.reduce((n, s) => n + s.seconds, 0)).toBeCloseTo(shares.reduce((a, b) => a + b, 0), 0);
+  });
+
+  it("never keeps more than MAX_SPEAKERS, however the speech is spread", () => {
+    // 30 clusters of 100 s each: none is under 3 % (each is 3.3 %), so only the cap can fold them.
+    const segs = Array.from({ length: 30 }, (_, i) => ({ start: i * 100, end: i * 100 + 100, speaker: i }));
+    const emb = new Map<number, number[]>(segs.map((s, i) => [i, [Math.cos(i), Math.sin(i), 0]]));
+    const out = absorbSliverClusters(segs, emb);
+    expect(new Set(out.segments.map((s) => s.speaker)).size).toBe(MAX_SPEAKERS);
+  });
+
+  it("keeps a third person who really spoke (over two minutes) in a long recording", () => {
+    const segs = [
+      { start: 0, end: 3000, speaker: 0 },
+      { start: 3000, end: 6000, speaker: 1 },
+      { start: 6000, end: 6150, speaker: 2 }, // 150 s: 2.4 % of the whole, but over the 120 s ceiling
+    ];
+    const out = absorbSliverClusters(segs, new Map([[0, [1, 0]], [1, [0, 1]], [2, [0.5, 0.5]]]));
+    expect(new Set(out.segments.map((s) => s.speaker)).size).toBe(3);
   });
 });
 

@@ -8,9 +8,18 @@ export const SAMPLE_RATE = 16000;
 export const CLUSTER_THRESHOLD = 0.5;
 /** App: INTRA_MEETING_MERGE_THRESHOLD. Two clusters of one run whose embeddings score >= this are one speaker. */
 export const INTRA_MEETING_MERGE_THRESHOLD = 0.6;
-/** App: SLIVER_MAX_SECONDS / SLIVER_MAX_SHARE. A cluster below both is noise and is folded into a real speaker. */
+/**
+ * A cluster is noise and is folded into a real speaker when it has under SLIVER_MAX_SECONDS of speech, or under
+ * SLIVER_MAX_SHARE of all speech and under SLIVER_TAIL_SECONDS (the app's rule, `absorb_sliver_clusters`, which
+ * uses a 45 s ceiling). Here the ceiling is 120 s: windowed runs over about an hour split two voices into a tail
+ * of 1-2 % clusters that last 30-100 s each (a 55 min two-person meeting came back with 20 speakers), which a 45 s
+ * ceiling lets through. Someone who spoke over two minutes is kept.
+ */
 export const SLIVER_MAX_SECONDS = 3.0;
-export const SLIVER_MAX_SHARE = 0.1;
+export const SLIVER_MAX_SHARE = 0.03;
+export const SLIVER_TAIL_SECONDS = 120;
+/** App: MAX_SPEAKERS. The most speakers one recording keeps; the rest, least speech first, fold into the nearest. */
+export const MAX_SPEAKERS = 10;
 /** App: voiceprint::MIN_ENROLLMENT_SECONDS. A cluster with less speech gets no embedding. */
 export const MIN_EMBEDDING_SECONDS = 1.5;
 /** App: voiceprint::MAX_EMBEDDING_CHUNK_SECONDS. TitaNet misbehaves on long inputs; chunks are averaged. */
@@ -126,12 +135,16 @@ export function absorbSliverClusters(segments: RawSegment[], emb: Map<number, nu
   if (dur.size < 2) return { segments, emb };
   const total = [...dur.values()].reduce((a, b) => a + b, 0);
   if (total <= 0) return { segments, emb };
-  const isSliver = (d: number) => d < SLIVER_MAX_SECONDS && d / total < SLIVER_MAX_SHARE;
-  const majors = [...dur].filter(([, d]) => !isSliver(d)).map(([c]) => c);
+  // Past the cap, least speech first out (ties to the lower id, so the result is stable).
+  const ranked = [...dur].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+  const overCap = new Set(ranked.slice(MAX_SPEAKERS).map(([c]) => c));
+  const isSliver = (d: number) => d < SLIVER_MAX_SECONDS || (d < SLIVER_TAIL_SECONDS && d / total < SLIVER_MAX_SHARE);
+  const folds = (c: number, d: number) => isSliver(d) || overCap.has(c);
+  const majors = [...dur].filter(([c, d]) => !folds(c, d)).map(([c]) => c);
   if (!majors.length) return { segments, emb };
   const remap = new Map<number, number>();
   for (const [c, d] of dur) {
-    if (!isSliver(d)) continue;
+    if (!folds(c, d)) continue;
     let target: number | null = null;
     const e = emb.get(c);
     if (e) {
