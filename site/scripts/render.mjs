@@ -261,7 +261,7 @@ ${a.bullets.map((b) => `<li>${esc(b)}</li>`).join('\n')}
 <p class="lede serif">${esc(c.lede)}</p>
 </div>
 
-<div class="card" id="template">
+${c.example && c.example.above ? example : ''}<div class="card" id="template">
 <div class="card-head">
 <div class="card-title">${esc(c.card.title)}</div>
 <button type="button" class="copy-btn" id="copy-btn" hidden data-idle="${esc(c.card.button)}" data-done="${esc(c.card.buttonDone)}" data-ok="${esc(c.card.statusOk)}" data-err="${esc(c.card.statusError)}">${esc(c.card.button)}</button>
@@ -279,7 +279,7 @@ ${c.howto.steps.map(([s, t]) => `<li><span><strong>${esc(s)}</strong>${esc(t)}</
 </ol>
 </section>
 
-${example}${sections}${board}${takeaways}${tail}${more}
+${c.example && c.example.above ? '' : example}${sections}${board}${takeaways}${tail}${more}
 </main>
 <script>${COPY_SCRIPT}</script>${c.board ? `\n<script>${COPY_SCRIPT_BOARD}</script>` : ''}`;
 
