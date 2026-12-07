@@ -8,7 +8,7 @@
   ],
   "eyebrow": "Mall",
   "h1": "Mötesprotokoll mall",
-  "lede": "Kopiera mallen för mötesprotokoll, fyll i den under mötet och skicka protokollet samma dag. Här finns också fem steg till ett protokoll som folk faktiskt läser.",
+  "lede": "Kopiera mallen för mötesprotokoll, fyll i den under mötet och skicka protokollet samma dag. Här finns också ett ifyllt mötesprotokoll exempel och fem steg till ett protokoll som folk faktiskt läser.",
   "card": {
     "title": "Mall för mötesprotokoll",
     "button": "Kopiera mallen",
@@ -76,8 +76,9 @@
     ]
   },
   "example": {
-    "h2": "Så ser ett ifyllt mötesprotokoll ut",
-    "intro": "Så här kan mallen se ut efter ett kort styrelsemöte. Föreningen och uppgifterna är påhittade. Lägg märke till att protokollet inte säger vem som sa vad. Det visar vad som bestämdes, varför i en halv mening, och vem som gör nästa steg.",
+    "above": true,
+    "h2": "Mötesprotokoll exempel från ett styrelsemöte",
+    "intro": "Här är ett mötesprotokoll exempel, ett påhittat protokoll där varken föreningen eller personerna finns på riktigt. Det korta styrelsemötet visar vad som beslutades, varför i en halv mening och vem som gör nästa steg, men inte vem som sa vad. Fälten står i samma ordning som i mallen.",
     "rows": [
       [
         "Möte",
