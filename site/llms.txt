@@ -4,24 +4,23 @@
 
 ## Key facts
 - On Mac, Skjald records mic and system audio from the call app you use.
-- Using Skjald on your device needs no account and no subscription.
-- Skjald Cloud is optional and off by default. It processes through OpenRouter and is not limited to the EU.
-- Business is coming soon.
+- Recording on your device needs no account. On iPhone and iPad the first 3 meetings are free, then a plan: Minimum 19 kr, Standard 49 kr or Business 119 kr a month. The Mac app is free to download while in pre-release.
+- Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU. It is not open yet.
 
 ## English
-- [Skjald: private AI meeting intelligence, on your device](https://skjald.app/): Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.
+- [Skjald: private AI meeting intelligence, on your device](https://skjald.app/): Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot joins the call, and recording on your device needs no account.
 - [Skjald vs Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow compared](https://skjald.app/compare/): Prices and free plan limits for Skjald, Granola, Otter, Fireflies, Fathom, Krisp and Wispr Flow side by side.
 
 ## Dansk
 - [Mødereferat skabelon](https://skjald.app/da/moedereferat-skabelon/): Kopiér en færdig skabelon til mødereferat, og følg fem trin til et godt referat af et møde. Skjald transskriberer på din enhed som standard.
-- [Skjald: privat AI til mødereferater, på din enhed](https://skjald.app/da/): Dine samtaler. Dine data. Din kontrol. Skjald optager, transskriberer og skriver dine møder op på din enhed som standard. Ingen bot, ingen konto, intet abonnement.
+- [Skjald: privat AI til mødereferater, på din enhed](https://skjald.app/da/): Dine samtaler. Dine data. Din kontrol. Skjald optager, transskriberer og skriver dine møder op på din enhed som standard. Ingen bot deltager i opkaldet, og du behøver ingen konto for at optage på din enhed.
 - [Guides](https://skjald.app/da/guides/): Korte guides fra Skjald med skabeloner, du kan kopiere.
 - [Dagsorden skabelon](https://skjald.app/da/dagsorden-skabelon/): Kopiér en dagsorden skabelon med tid, ansvarlig og ønsket beslutning pr. punkt. Skjald transskriberer på din enhed som standard.
 
 ## Svenska
 - [Mötesprotokoll mall](https://skjald.app/sv/motesprotokoll-mall/): Kopiera en färdig mall för mötesprotokoll och följ fem steg till ett protokoll som folk läser. Skjald transkriberar på din enhet som standard.
 - [Mötesanteckningar](https://skjald.app/sv/motesanteckningar/): Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.
-- [Skjald: privat AI för mötesanteckningar, på din enhet](https://skjald.app/sv/): Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot, inget konto, ingen prenumeration.
+- [Skjald: privat AI för mötesanteckningar, på din enhet](https://skjald.app/sv/): Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot går med i samtalet, och inspelning på din enhet kräver inget konto.
 - [Guider](https://skjald.app/sv/guider/): Korta guider från Skjald med mallar du kan kopiera.
 - [Dagordning mall](https://skjald.app/sv/dagordning-mall/): Kopiera en färdig mall för dagordning med tid, ansvarig och önskat beslut per punkt, och följ fem steg till ett möte som leder till beslut.
 
