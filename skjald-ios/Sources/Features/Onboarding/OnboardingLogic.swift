@@ -167,7 +167,9 @@ enum FirstRun {
 
     /// `downloadMb` is the recommended speech model plus the Writer, from the core's model records (0 when
     /// unknown). `cloudPrice` is the store's localized price of the Personal plan, or nil until it has answered.
-    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?) -> ChoiceCopy {
+    /// `cloudOffered` is `PlanConfig.cloudPlansForSale`: off, the "Skjald Cloud only" card is not shown at all, so first
+    /// run offers only "On this phone" and says nothing about Cloud or its price (CTO, 10 Dec 2026).
+    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?, cloudOffered: Bool = true) -> ChoiceCopy {
         let word = device.word
         let size = formatMb(downloadMb)
         let download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
@@ -187,7 +189,7 @@ enum FirstRun {
                     tag: priceTag(cloudPrice),
                     body: "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
                 ),
-            ],
+            ].filter { cloudOffered || $0.choice != .cloudOnly },
             hint: "Nothing is chosen for you. Pick one to continue.",
             continueLabel: "Continue"
         )

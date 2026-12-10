@@ -185,7 +185,7 @@ private struct ChooseView: View {
     let wide: Bool
 
     var body: some View {
-        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.personal])
+        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.personal], cloudOffered: PlanConfig.cloudPlansForSale)
         column {
             screenTitle(copy.title, size: wide ? 44 : 32)
             serifLine(copy.lede, size: 17)

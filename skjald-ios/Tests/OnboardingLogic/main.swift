@@ -53,6 +53,10 @@ equal(choose.options[0].body, "Nothing leaves the phone. Works offline. Download
 equal(choose.options[1].title, "Skjald Cloud only", "cloud card")
 equal(choose.options[1].tag, "From 49,00 kr./mo", "the store's own price")
 equal(choose.options[1].body, "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan.", "cloud card body")
+let phoneOnly = FirstRun.chooseCopy(phone, downloadMb: 1900, cloudPrice: "49,00 kr.", cloudOffered: false)
+equal(phoneOnly.options.map(\.choice), [.phone], "Cloud plans hidden: only the phone card")
+equal(phoneOnly.options[0].tag, "Free", "the Free tag stays")
+equal(phoneOnly.options.contains { $0.title.contains("Cloud") || ($0.tag ?? "").contains("kr") }, false, "no Cloud card, no price on first run")
 equal(FirstRun.chooseCopy(pad, downloadMb: 181 + 1019, cloudPrice: nil).options[0].body,
       "Nothing leaves the iPad. Works offline. Downloads about 1.2 GB of models in the background.", "iPad names itself")
 equal(FirstRun.chooseCopy(phone, downloadMb: 600, cloudPrice: nil).options[0].body.contains("about 600 MB"), true, "under a gigabyte in MB")

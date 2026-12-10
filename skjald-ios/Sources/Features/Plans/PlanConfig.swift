@@ -15,9 +15,13 @@ enum PlanConfig {
     static let personalHours = 7
     static let businessHours = 18
 
-    // The Minimum plan and the meetings that come before it. Terms fixed by Sebastian on 20 Nov 2026 ("Set Skjald Minimum plan terms"); the Cloud hours are still ASSUMED (the CCO sets the ceiling). The numbers in this file are the only place they live, so a change is one line here.
-    /// Meetings every Apple account records with no purchase, once, for good. Device and Cloud alike.
-    static let freeMeetings = 3
+    /// Whether the plan sheet sells the Minimum, Standard and Business plans below. **Off**: on-device use is free with no
+    /// meeting limit (Sebastian, 10 Dec 2026), the new Cloud plans are not built yet, and the server refuses an Apple
+    /// purchase of these products, so the sheet says Cloud is optional and in early access and offers nothing to buy.
+    /// The Cloud plans task replaces the plans below and turns this back on.
+    static let cloudPlansForSale = false
+
+    // The old plan terms, kept only until the Cloud plans task replaces them (20 Nov 2026; the Cloud hours are still ASSUMED). The meeting caps below no longer limit anything on the phone.
     /// Meetings the entry plan covers in each monthly period (a period starts on the purchase date's day).
     static let entryMeetingsPerMonth = 7
     /// Hours of audio the entry plan includes in Skjald Cloud each month, inside its meetings. The service holds the

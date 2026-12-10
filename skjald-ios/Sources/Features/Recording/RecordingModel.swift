@@ -93,9 +93,9 @@ final class RecordingModel: ObservableObject {
     @Published var errorMessage: String?
     /// Set when Done finished: a saved session (go to Processing) or a discarded take (go Home).
     @Published private(set) var finished: StopResult?
-    /// The meeting gate refused the take (free meetings or the month's meetings used up): the screen says so, in a dialog.
+    /// The meeting gate refused the take: the screen says so, in a dialog. Never set now: on-device use has no meeting limit.
     @Published private(set) var blockedGate: MeetingGate?
-    /// "2 free meetings left" or "7 meetings left, resets on renewal"; nil when the plan has no meeting limit.
+    /// "meetings left" line; nil when there is no meeting limit, which is always now.
     @Published private(set) var meetingsLeftLine: String?
 
     // What the screen collects beside the audio.
@@ -507,8 +507,6 @@ final class RecordingModel: ObservableObject {
             // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).
             if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }
             if result.meetingId != nil { RecordingHaptics.success() }
-            // A meeting counts when it is saved: a discarded take (no meeting id) never uses one up.
-            if result.meetingId != nil { Task { await MeetingAllowance.shared.countSaved() } }
         } catch {
             teardown()
             errorMessage = error.skjaldText
