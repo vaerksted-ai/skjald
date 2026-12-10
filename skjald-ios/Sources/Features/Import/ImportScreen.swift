@@ -518,8 +518,7 @@ struct ImportScreen: View {
             ? ImportCopy.stripExtension(info.filename)
             : title.trimmingCharacters(in: .whitespaces)
         Task {
-            // The meeting gate: an import is a meeting, or it would go round the free meetings. Refused, the dialog says
-            // so and the picked file stays here; "View plans" takes the sheet's place with the plans.
+            // The meeting gate: an import asks like a take does. It is always open now (no meeting limit on this device).
             let gate = await MeetingAllowance.shared.check()
             guard gate.isOpen else {
                 blockedGate = gate

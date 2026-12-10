@@ -3,8 +3,8 @@ import Foundation
 /// The pure rules of the Skjald Cloud plans (frontend/src/services/storeKitPlanService.ts and lib/cloudState.ts):
 /// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
-/// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, for
-/// the first `PlanConfig.freeMeetings` meetings (see `MeetingRules`). **Minimum**, **Standard** and **Business**
+/// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, with no
+/// limit on meetings (see `MeetingRules`). **Minimum**, **Standard** and **Business**
 /// are auto-renewing monthly subscriptions in one App Store Connect group ("Skjald Cloud Subscriptions"). The plan
 /// is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is checked on the device (StoreKit 2's JWS verification); the service
 /// learns of it from the signed transaction.
@@ -247,6 +247,15 @@ enum PlanLogic {
     }
 
     static let sheetTitle = "Faster write-ups, only for the meetings you choose."
+
+    /// The sheet while no Cloud plan is for sale (`PlanConfig.cloudPlansForSale` is off): the truth about on-device use and
+    /// Cloud, with no plan, price or meeting count.
+    static let closedTitle = "On your device, Skjald is free."
+    static let closedPoints = [
+        "Recording, transcribing and writing up meetings on this device is free, with no limit on meetings and no account",
+        "Skjald Cloud is optional and in early access. No Cloud plan is for sale yet",
+        "Audio stays on this device unless you choose Cloud for a meeting",
+    ]
     static let restoreNothingNotice = nothingToRestoreNotice
 
     // MARK: Allowance (the Cloud page)

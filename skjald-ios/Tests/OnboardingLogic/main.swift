@@ -52,7 +52,7 @@ equal(choose.options[0].tag, "Free", "phone is free")
 equal(choose.options[0].body, "Nothing leaves the phone. Works offline. Downloads about 1.8 GB of models in the background.", "phone card body")
 equal(choose.options[1].title, "Skjald Cloud only", "cloud card")
 equal(choose.options[1].tag, "From 49,00 kr./mo", "the store's own price")
-equal(choose.options[1].body, "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan.", "cloud card body")
+equal(choose.options[1].body, "No download. Audio is uploaded, written up, then deleted. Optional and in early access: no Cloud plan is for sale yet, so recordings wait on this phone until there is one.", "cloud card body")
 equal(FirstRun.chooseCopy(pad, downloadMb: 181 + 1019, cloudPrice: nil).options[0].body,
       "Nothing leaves the iPad. Works offline. Downloads about 1.2 GB of models in the background.", "iPad names itself")
 equal(FirstRun.chooseCopy(phone, downloadMb: 600, cloudPrice: nil).options[0].body.contains("about 600 MB"), true, "under a gigabyte in MB")

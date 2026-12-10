@@ -185,7 +185,7 @@ enum FirstRun {
                     choice: .cloudOnly,
                     title: "Skjald Cloud only",
                     tag: priceTag(cloudPrice),
-                    body: "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
+                    body: "No download. Audio is uploaded, written up, then deleted. Optional and in early access: no Cloud plan is for sale yet, so recordings wait on this \(word) until there is one."
                 ),
             ],
             hint: "Nothing is chosen for you. Pick one to continue.",
