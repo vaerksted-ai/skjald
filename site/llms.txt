@@ -4,7 +4,7 @@
 
 ## Key facts
 - On Mac, Skjald records mic and system audio from the call app you use.
-- Recording on your device needs no account. On iPhone and iPad the first 3 meetings are free, then a plan: Minimum 19 kr, Standard 49 kr or Business 119 kr a month. The Mac app is free to download while in pre-release.
+- Recording on your device needs no account. The first 3 meetings are free on the phone and tablet apps, then recording needs a plan priced in the App Store. The Mac app is free to download while in pre-release.
 - Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU. It is not open yet.
 
 ## English
