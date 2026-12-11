@@ -14,6 +14,9 @@ struct ConsentView: View {
     @State private var confirmCancel = false
     /// How much was on disk when Cancel was tapped: what the confirmation names.
     @State private var cancelSeconds = 0.0
+    /// The first time the announcement is shown on this install, one line says the app hears only the microphone.
+    @State private var showMicLine = false
+    private static let micLineSeenKey = "skjald.recording.micLineSeen"
 
     var body: some View {
         if let wording = model.consentWording, let settings = model.consentSettings {
@@ -125,6 +128,15 @@ struct ConsentView: View {
                 }
                 .padding(.top, 8)
 
+                if showMicLine {
+                    Text("Skjald hears what the \(deviceWordNow())'s microphone hears. For calls, use speaker. [How calls work](https://skjald.app/support)")
+                        .font(Theme.body(13))
+                        .lineSpacing(13 * 0.25)
+                        .foregroundStyle(Theme.dim)
+                        .tint(Theme.cyan)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 // The count ticks with the take while the screen is up (static while held).
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(RecordingConsentRules.cancelLine(held: held, seconds: model.seconds(at: context.date)))
@@ -145,6 +157,11 @@ struct ConsentView: View {
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(Theme.foreground)
         .transition(.opacity)
+        .onAppear {
+            guard !UserDefaults.standard.bool(forKey: Self.micLineSeenKey) else { return }
+            showMicLine = true
+            UserDefaults.standard.set(true, forKey: Self.micLineSeenKey)
+        }
         .alert(cancel.title, isPresented: $confirmCancel) {
             Button(cancel.delete, role: .destructive) { Task { await model.discard() } }
             Button(cancel.keep, role: .cancel) {}
