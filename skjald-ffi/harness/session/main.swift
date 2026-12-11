@@ -39,6 +39,14 @@ do {
     check(s.calendarEvent?.attendees == ["Mette Hansen"], "calendar attendees")
     check(s.speakers.map(\.id) == ["speaker-me", "sp1", "sp2"], "speakers in order of appearance")
 
+    // MARK: Where it was written
+    // s1 is seeded with no stored processed_on and nothing pointing at Skjald Cloud: the core can say the
+    // work stayed on the phone, so the Outcome tab shows ON DEVICE.
+    check(s.processedOn == "device", "an unstamped meeting with no cloud trace reads device: \(String(describing: s.processedOn))")
+    check(SessionLogic.processedOnTag(s.processedOn) == "ON DEVICE", "device reads ON DEVICE")
+    check(SessionLogic.processedOnTag("cloud") == "CLOUD", "cloud reads CLOUD")
+    check(SessionLogic.processedOnTag(nil) == nil && SessionLogic.processedOnTag("") == nil && SessionLogic.processedOnTag("mac") == nil, "no known answer shows no tag")
+
     // MARK: Rules on top of it
     let rows = SessionLogic.transcriptRows(lines: s.lines, gaps: s.gaps)
     check(rows.count == 4, "three lines and one gap")
