@@ -7,7 +7,8 @@ import { cloudDevEnabled, cloudService, errorMessage } from '@/services/cloudSer
 import { processOnService, type ProcessOn, type ProcessOnSetting } from '@/services/processOnService';
 import { usePlan } from '../plan/PlanProvider';
 import { RadioListRows } from '../rows';
-import { settingsDeviceName } from '../model';
+import { settingsDeviceName, settingsFeature } from '../model';
+import { MAC_CLOUD_COPY } from '../plan';
 import { useSettingsNav } from '../nav';
 
 /**
@@ -42,7 +43,12 @@ export function ProcessOnChoice() {
         try {
           const status = await cloudService.status();
           if (!(onCloudPlan || canUseCloud(status) || cloudDevEnabled())) {
-            toast('Choose a plan first', { description: 'Cloud needs a plan or free words. The plans are below.' });
+            // Plans are not shown on a Mac, so it must not send the person to them.
+            if (settingsFeature('plans', device)) {
+              toast('Choose a plan first', { description: 'Cloud needs a plan or free words. The plans are below.' });
+            } else {
+              toast(MAC_CLOUD_COPY.notAvailable.title, { description: MAC_CLOUD_COPY.notAvailable.description });
+            }
             return;
           }
         } catch (error) {
@@ -62,7 +68,7 @@ export function ProcessOnChoice() {
         });
       }
     },
-    [onCloudPlan],
+    [onCloudPlan, device],
   );
 
   return (
