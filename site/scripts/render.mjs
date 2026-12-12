@@ -23,8 +23,6 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 </script>`;
 // The page-type meta tag feeds before_send in the snippet above. One fixed list for every Maskin, Værksted and Skjald site.
 const PAGE_TYPE = { home: 'home', hub: 'hub', guide: 'guide', compare: 'comparison', privacy: 'legal', support: 'other', changelog: 'changelog', thanks: 'other', error: 'other' };
-const FONTS =
-  'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;1,8..60,400&family=JetBrains+Mono:wght@400;500&display=swap';
 const LOCALE = { da: 'da_DK', sv: 'sv_SE', en: 'en_US' };
 
 function head(p, m, { titleTag, description, ogType, jsonld }) {
@@ -52,9 +50,7 @@ function head(p, m, { titleTag, description, ogType, jsonld }) {
     '<meta name="theme-color" content="#0E0D1C">',
     '<link rel="icon" href="/favicon.ico" sizes="48x48">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
-    '<link rel="preconnect" href="https://fonts.googleapis.com">',
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
-    `<link href="${FONTS}" rel="stylesheet">`,
+    '<link rel="stylesheet" href="/assets/fonts.css">',
     '<link rel="stylesheet" href="/assets/seo.css">',
     jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld)}</script>` : '',
     `<meta name="page-type" content="${PAGE_TYPE[p.type] || 'other'}">`,
