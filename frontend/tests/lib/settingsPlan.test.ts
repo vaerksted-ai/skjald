@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { cloudValue, meterIsNearLimit } from '../../src/components/settings/model';
 import {
+  MAC_CLOUD_COPY,
   CLOUD_WORDS_INCLUDED,
   PAYWALL_CLOUD_ROWS,
   PLAN_BILLING_NOTE,
@@ -333,4 +334,11 @@ test('the sheet header line names the plan and counts meetings', () => {
   expect(settingsPlanLine('free', 12)).toBe('Free · 12 meetings');
   expect(settingsPlanLine('cloud', 1)).toBe('Skjald Cloud · 1 meeting');
   expect(settingsPlanLine('free', null)).toBe('Free');
+});
+
+describe('Mac Process meetings copy', () => {
+  test('says nothing about plans, prices, words or a trial', () => {
+    const text = JSON.stringify(MAC_CLOUD_COPY);
+    expect(text).not.toMatch(/plan|trial|free|kr\b|\d{2,3}[ ,]?\d{3}|a month|words a|subscri/i);
+  });
 });

@@ -63,13 +63,23 @@ describe('settingsRows', () => {
 
   test('sections group rows under the mono headings in order', () => {
     expect(settingsSections('mac', ON).map((g) => [g.section, g.rows.map((r) => r.key)])).toEqual([
-      ['Account', ['account']],
       ['Processing', ['cloud']],
       ['Meetings', ['general', 'calendar', 'permissions', 'destinations']],
       ['Privacy & data', ['privacy']],
       ['App', ['appearance', 'about']],
       ['Devices', ['developer']],
     ]);
+  });
+
+  test('the Account row is hidden on Mac only; Process meetings stays, so Device processing keeps its page', () => {
+    expect(settingsRows('mac', ON).map((r) => r.key)).not.toContain('account');
+    expect(settingsRows('mac', ON).map((r) => r.key)).toContain('cloud');
+    for (const device of ['iphone', 'ipad', 'other'] as const) {
+      expect(settingsRows(device, ON).map((r) => r.key)).toContain('account');
+    }
+    expect(isSettingsPageAvailable('account', ON, 'mac')).toBe(false);
+    expect(resolveSettingsKey('account', ON, 'mac')).toBe(DEFAULT_SETTINGS_KEY);
+    expect(isSettingsPageAvailable('account', ON, 'iphone')).toBe(true);
   });
 
   test('desktop adds Developer under Devices; iPhone and iPad never have it', () => {
@@ -252,6 +262,13 @@ describe('settingsFeature (platform filtering)', () => {
       expect(settingsFeature(feature, 'other')).toBe(true);
       expect(settingsFeature(feature, 'ipad')).toBe(false);
       expect(settingsFeature(feature, 'iphone')).toBe(false);
+    }
+  });
+
+  test('plans, the words meter and the paywall are everywhere except Mac', () => {
+    expect(settingsFeature('plans', 'mac')).toBe(false);
+    for (const device of ['iphone', 'ipad', 'other'] as const) {
+      expect(settingsFeature('plans', device)).toBe(true);
     }
   });
 

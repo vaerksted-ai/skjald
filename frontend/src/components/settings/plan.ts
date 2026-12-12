@@ -214,6 +214,13 @@ export const CLOUD_PAGE_COPY = {
     'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',
 } as const;
 
+/** What Process meetings says on a Mac, where plans, usage and the paywall are hidden: no plan, price or trial. */
+export const MAC_CLOUD_COPY = {
+  signedOut: 'Meetings are processed on this Mac. The audio never leaves it.',
+  cloudNote: 'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it.',
+  notAvailable: { title: 'Cloud is not available on this Mac', description: 'Meetings are processed on this Mac.' },
+} as const;
+
 /** Where "Process on" stands once the plan is Free: Cloud cannot stay chosen without the plan. */
 export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 'cloud' | null): boolean {
   return plan !== null && plan.plan !== 'cloud' && chosen === 'cloud';

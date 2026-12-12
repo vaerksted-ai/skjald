@@ -94,7 +94,12 @@ export type SettingsFeature =
   /** The Permissions row: the microphone and call audio. Windows and Linux have no such gate. */
   | 'permissions'
   /** The Apple Watch row: a watch pairs with an iPhone only (and only shows once `watch_status` says paired). */
-  | 'appleWatch';
+  | 'appleWatch'
+  /**
+   * The Account page and the plan: plans, the words meter, the paywall and any trial or price line. Hidden on Mac
+   * (10 Dec pricing change), so no plan number can be wrong there. Device processing does not need any of it.
+   */
+  | 'plans';
 
 const DESKTOP: readonly DeviceKind[] = ['mac', 'other'];
 const TOUCH: readonly DeviceKind[] = ['iphone', 'ipad'];
@@ -110,6 +115,7 @@ const FEATURE_DEVICES: Record<SettingsFeature, readonly DeviceKind[]> = {
   callAudioUnavailable: TOUCH,
   permissions: ['mac', 'iphone', 'ipad'],
   appleWatch: ['iphone'],
+  plans: ['iphone', 'ipad', 'other'],
 };
 
 export function settingsFeature(feature: SettingsFeature, device: DeviceKind): boolean {
@@ -134,7 +140,7 @@ interface GroupDef {
 // Meetings (Recording: language and announce; Calendar & reminders; Permissions; Send to), Privacy & data,
 // App (Appearance, About) and Devices (Apple Watch, Developer, desktop only). The same grouping as the native app.
 const GROUPS: readonly GroupDef[] = [
-  { key: 'account', section: 'Account', label: 'Account', flag: 'skjaldCloud' },
+  { key: 'account', section: 'Account', label: 'Account', flag: 'skjaldCloud', feature: 'plans' },
   { key: 'cloud', section: 'Processing', label: 'Process meetings', flag: 'skjaldCloud' },
   { key: 'models', section: 'Processing', label: 'Models', feature: 'models' },
   { key: 'general', section: 'Meetings', label: 'Recording' },
