@@ -10,6 +10,8 @@ description 4000.
 
 ## Fields
 
+The line "Everything on the device stays free" is published only once the always-free build is approved.
+
 | Field | English | Danish |
 |---|---|---|
 | Name | Skjald | Skjald |
@@ -59,7 +61,7 @@ Where recording others is regulated, Skjald can announce the recording and, wher
 before it starts. You are responsible for following the law where you are.
 
 SKJALD CLOUD (OPTIONAL SUBSCRIPTION)
-• Personal Cloud and Business are auto-renewing monthly subscriptions. They differ in the hours of audio included each month. Prices are shown in the App Store before you buy.
+• Skjald Cloud is an optional auto-renewing subscription. Price and allowance are shown in the App Store before you buy.
 • Payment is charged to your Apple Account at confirmation of purchase. The subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period. Manage or cancel it in your Apple Account settings.
 • Everything on the device stays free.
 
@@ -96,7 +98,7 @@ Hvor det er reguleret at optage andre, kan Skjald annoncere optagelsen og, hvor 
 den starter. Du har selv ansvaret for at følge loven, hvor du er.
 
 SKJALD CLOUD (VALGFRIT ABONNEMENT)
-• Personal Cloud og Business er månedlige abonnementer, der fornyes automatisk. De adskiller sig i, hvor mange timers lyd der er med hver måned. Priserne vises i App Store, før du køber.
+• Skjald Cloud er et valgfrit abonnement, der fornyes automatisk. Pris og indhold vises i App Store, før du køber.
 • Betaling trækkes på din Apple-konto ved bekræftelse af købet. Abonnementet fornyes automatisk, medmindre det opsiges mindst 24 timer før udgangen af den nuværende periode. Administrér eller opsig det i dine Apple-kontoindstillinger.
 • Alt på enheden er gratis.
 
@@ -110,7 +112,6 @@ Brugervilkår: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 - "Ask ... cite the lines": per the `api_ask` design; verify on the build.
 - "Apple Watch": ships in this build but the wrist-down recording test has not passed. If it fails, remove the bullet and the Watch screenshots with the Watch app.
 - "Recording that keeps going with the screen locked": `UIBackgroundModes: audio`; verify with a real lock.
-- Hours: Personal 10 h, Business 30 h are in the app, not the listing; do not add numbers here unless the live service matches.
 - No claim about sync, Google or Outlook calendar, teams, or "private by design" absolutes ("never leaves") beyond the sentences above.
 
 ## Screenshots (sizes from Apple's reference, checked 2026-11-01; the upload form in App Store Connect is the final word)
