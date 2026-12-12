@@ -175,7 +175,6 @@ export const CLOUD_BENEFITS: readonly string[] = [
 
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
-  `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
   'Cloud processing instead of the device',
 ];
 
@@ -248,7 +247,6 @@ export const PAYWALL_FREE_ROWS: readonly string[] = [
 export const PAYWALL_CLOUD_ROWS: readonly string[] = [
   'Everything in Free',
   'Cloud processing instead of the device',
-  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
 ];
 
 /** The paywall's footnote, with the device's name ("iPad", "iPhone", "Mac", "computer"). */

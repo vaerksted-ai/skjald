@@ -27,6 +27,7 @@ equal(welcome.title, "Meetings, remembered. On your phone only.", "iPhone title"
 equal(FirstRun.welcomeCopy(pad).title, "Meetings, remembered. On your iPad only.", "iPad title")
 equal(welcome.getStarted, "Get started", "the one button")
 equal(welcome.promise, "No account \u{00B7} Nothing uploaded", "the promise line (drawn uppercase)")
+equal(FirstRun.welcomeCopy(phone, cloudOffered: true).promise, "No account \u{00B7} Uploaded only if you choose Cloud", "with the Cloud card offered the promise does not say nothing is uploaded")
 equal(welcome.points.map(\.text), ["Record the room", "Read the outcome, ask it anything", "Send it where your work lives"], "intro points")
 check(!welcome.body.contains("Nothing is uploaded"), "the promise is the mono line, not part of the body")
 let allCopy = [welcome.title, welcome.body, welcome.getStarted, welcome.promise, welcome.microphone.title, welcome.microphone.body,

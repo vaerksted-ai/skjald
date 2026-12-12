@@ -13,7 +13,7 @@ export function accountPhraseMatches(typed: string): boolean {
 
 export const ACCOUNT_COPY = {
   signedOut:
-    'An account lets a subscription and a free trial work on every device you sign in on. Skjald works without one: everything stays on this device until you choose Cloud.',
+    'An account lets a subscription work on every device you sign in on. Skjald works without one: everything stays on this device until you choose Cloud.',
   signedIn: 'Your account belongs to Skjald Cloud. Plans and where meetings are processed are on the Skjald Cloud page.',
   beta: 'This device uses a beta key, not an account, so there is nothing to delete.',
   deleteBody:

@@ -154,7 +154,7 @@ private struct IntroView: View {
     @ObservedObject var model: OnboardingModel
     let wide: Bool
 
-    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
+    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device, cloudOffered: PlanConfig.cloudPlansForSale) }
 
     var body: some View {
         column(spacing: 22) {
@@ -295,7 +295,7 @@ private struct MicrophoneStepView: View {
         }
     }
 
-    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
+    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device, cloudOffered: PlanConfig.cloudPlansForSale) }
 
     private var ask: some View {
         column {

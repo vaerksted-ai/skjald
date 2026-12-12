@@ -190,11 +190,7 @@ describe('plan copy', () => {
 
   test('the paywall lists Free and Cloud as designed', () => {
     expect(PAYWALL_FREE_ROWS).toEqual(['Unlimited recording and transcription', 'Outcomes, Ask and export', 'No account']);
-    expect(PAYWALL_CLOUD_ROWS).toEqual([
-      'Everything in Free',
-      'Cloud processing instead of the device',
-      `100${NNBSP}000 words a month`,
-    ]);
+    expect(PAYWALL_CLOUD_ROWS).toEqual(['Everything in Free', 'Cloud processing instead of the device']);
   });
 
   test('the paywall footnote names the device', () => {
@@ -299,10 +295,7 @@ describe('cancelling', () => {
 
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
-    expect(PLAN_CARD_POINTS).toEqual([
-      `100${NNBSP}000 cloud words a month`,
-      'Cloud processing instead of the device',
-    ]);
+    expect(PLAN_CARD_POINTS).toEqual(['Cloud processing instead of the device']);
     expect(PLAN_BILLING_NOTE).toBe(
       'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.',
     );
