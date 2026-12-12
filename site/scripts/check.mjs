@@ -343,3 +343,19 @@ test('the one contact address is used, and the dead vaerksted.com address appear
   assert.ok(read('support.html').includes(manifest.contact), 'support page must show the manifest contact');
   assert.ok(read('privacy.html').includes(manifest.contact), 'privacy page must show the manifest contact');
 });
+
+test('fonts are self-hosted: no page or script points at Google Fonts, and every font file in fonts.css exists', () => {
+  const found = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(join(SITE_DIR, dir))) {
+      const rel = dir ? `${dir}/${name}` : name;
+      if (statSync(join(SITE_DIR, rel)).isDirectory()) walk(rel);
+      else if (/\.(html|css|mjs)$/.test(name) && /fonts\.(googleapis|gstatic)\.com/i.test(read(rel))) found.push(rel);
+    }
+  };
+  walk('');
+  assert.deepEqual(found, []);
+  const files = [...read('assets/fonts.css').matchAll(/url\(\/assets\/([^)]+)\)/g)].map((m) => m[1]);
+  assert.equal(files.length, 4);
+  for (const f of files) assert.ok(statSync(join(SITE_DIR, 'assets', f)).size > 10000, `${f} is missing or empty`);
+});
