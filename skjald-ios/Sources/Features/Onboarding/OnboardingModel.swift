@@ -138,8 +138,8 @@ final class OnboardingModel: ObservableObject {
 
     static var deviceRamMib: UInt64 { ProcessInfo.processInfo.physicalMemory / 1_048_576 }
 
-    /// The language the phone is set to ("da-DK", "en-US"): a Danish phone gets the model that reads Danish well, and
-    /// meetings start as Danish.
+    /// The language the phone is set to ("da-DK", "en-US"): the phone's language only decides that meetings start as Danish (the
+    /// speech model follows the phone's memory, not its language).
     static var phoneLanguage: String { Locale.preferredLanguages.first ?? "en" }
     static var phoneIsDanish: Bool { phoneLanguage.lowercased().hasPrefix("da") }
 

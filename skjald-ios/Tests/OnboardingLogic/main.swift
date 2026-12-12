@@ -63,6 +63,14 @@ equal(FirstRun.chooseCopy(pad, downloadMb: 181 + 1019, cloudPrice: nil).options[
 equal(FirstRun.chooseCopy(phone, downloadMb: 600, cloudPrice: nil).options[0].body.contains("about 600 MB"), true, "under a gigabyte in MB")
 equal(FirstRun.chooseCopy(phone, downloadMb: 0, cloudPrice: nil).options[0].body,
       "Nothing leaves the phone. Works offline. Downloads the models in the background.", "no size claimed before the core answered")
+// Why a phone with less memory starts small, said at first run (reported memory: 4 GB phone ~3.7 GiB, 3 GB phone ~2.8 GiB, 6 GB ~5.6 GiB)
+equal(FirstRun.memoryNote(phone, deviceMib: 3800),
+      "This phone has 4 GB of memory, so it starts with the small speech model. The large one is under Settings, Models.", "4 GB phone says why")
+equal(FirstRun.memoryNote(phone, deviceMib: 2900),
+      "This phone has 3 GB of memory, so it starts with the small speech model. Transcription can be slow, and a long meeting may stop.", "3 GB phone says why")
+equal(FirstRun.memoryNote(phone, deviceMib: 5700), nil, "a 6 GB phone says nothing")
+equal(FirstRun.memoryNote(phone, deviceMib: nil), nil, "unknown memory says nothing")
+equal(FirstRun.chooseCopy(phone, downloadMb: 0, cloudPrice: nil, deviceMib: 3800).options[0].body.hasSuffix("The large one is under Settings, Models."), true, "the note is on the phone card")
 equal(FirstRun.chooseCopy(phone, downloadMb: 1, cloudPrice: nil).options[1].tag, nil, "no price line until the store has answered")
 equal(FirstRun.chooseCopy(phone, downloadMb: 1, cloudPrice: "  ").options[1].tag, nil, "a blank price is no price")
 equal(FirstRun.priceTag("49,00 kr."), "From 49,00 kr./mo", "price tag")
