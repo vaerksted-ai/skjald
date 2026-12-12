@@ -63,7 +63,9 @@ enum FirstRun {
     }
 
     /// iPhone and iPad record the room only, so their first point says "the room" and nothing about calls.
-    static func welcomeCopy(_ device: OnboardingDevice) -> WelcomeCopy {
+    /// `cloudOffered` is `PlanConfig.cloudPlansForSale`: with the "Skjald Cloud only" card on the next screen, "Nothing uploaded"
+    /// would not hold for every choice, so the promise says when audio leaves the device.
+    static func welcomeCopy(_ device: OnboardingDevice, cloudOffered: Bool = false) -> WelcomeCopy {
         let word = device.word
         return WelcomeCopy(
             title: "Meetings, remembered. On your \(word) only.",
@@ -74,7 +76,7 @@ enum FirstRun {
                 WelcomePoint(n: "03", text: "Send it where your work lives"),
             ],
             getStarted: "Get started",
-            promise: "No account \u{00B7} Nothing uploaded",
+            promise: cloudOffered ? "No account \u{00B7} Uploaded only if you choose Cloud" : "No account \u{00B7} Nothing uploaded",
             microphone: WelcomeCopy.Screen(
                 title: "One permission: the microphone.",
                 body: "Only while you record. Audio is transcribed on this \(word) and never leaves it unless you choose Skjald Cloud."

@@ -166,6 +166,12 @@ final class ImportJobStore: ObservableObject {
         return (parakeet, options)
     }
 
+    /// Whether an import started now is sent to Skjald Cloud: Cloud is chosen and connected (the core's effective mode).
+    func sendsToCloud() async -> Bool {
+        guard let core = try? await coreHandle() else { return false }
+        return await core.cloudProcessOn().effective == "cloud"
+    }
+
     func discardInboxFile(_ path: String) {
         Task { if let core = try? await coreHandle() { core.importDiscardInboxFile(path: path) } }
     }
