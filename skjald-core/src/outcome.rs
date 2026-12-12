@@ -1167,17 +1167,6 @@ mod tests {
         assert_eq!(single_non_english_language(Some("xx")), None);
     }
 
-    #[tokio::test]
-    async fn the_language_the_speech_engine_reported_is_read_from_the_meeting() {
-        let _serial = PIPELINE_TEST_LOCK.lock().await;
-        let pool = test_pool().await;
-        seed(&pool).await;
-        assert_eq!(transcribed_language(&pool, "m1").await, None);
-        sqlx::query("UPDATE meetings SET transcription_language = 'da' WHERE id = 'm1'").execute(&pool).await.unwrap();
-        assert_eq!(transcribed_language(&pool, "m1").await, Some("da".to_string()));
-        assert_eq!(transcribed_language(&pool, "missing").await, None);
-    }
-
     #[test]
     fn small_on_device_models_get_the_short_template_and_the_rest_the_full_one() {
         assert_eq!(outcome_template_for("builtin-ai", "gemma3:1b"), OUTCOME_TEMPLATE_COMPACT);
@@ -1691,6 +1680,17 @@ pub(crate) mod pipeline_tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_language_the_speech_engine_reported_is_read_from_the_meeting() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
+        let pool = test_pool().await;
+        seed(&pool).await;
+        assert_eq!(transcribed_language(&pool, "m1").await, None);
+        sqlx::query("UPDATE meetings SET transcription_language = 'da' WHERE id = 'm1'").execute(&pool).await.unwrap();
+        assert_eq!(transcribed_language(&pool, "m1").await, Some("da".to_string()));
+        assert_eq!(transcribed_language(&pool, "missing").await, None);
     }
 
     #[tokio::test]
