@@ -15,8 +15,6 @@ const readJson = (rel) => JSON.parse(readFileSync(join(SITE_DIR, 'scripts', 'con
 const slugOf = (path) => path.split('/').filter(Boolean).pop();
 const hubOf = (m, lang) => m.pages.find((q) => q.type === 'hub' && q.lang === lang);
 
-const ICON =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='50' fill='%23FF4FA3'/%3E%3Crect x='38' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3Crect x='47' y='32' width='6' height='36' rx='3' fill='%23fff'/%3E%3Crect x='56' y='40' width='6' height='20' rx='3' fill='%23fff'/%3E%3C/svg%3E";
 // Cookieless PostHog (memory persistence; autocapture, heatmaps, dead clicks, exceptions and recording all off in code, because the PostHog project is shared and its remote settings allow them) + cta_click on [data-cta].
 export const POSTHOG_SNIPPET = `<script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
@@ -52,7 +50,8 @@ function head(p, m, { titleTag, description, ogType, jsonld }) {
     `<meta property="og:image" content="${ORIGIN}/assets/og-image-skjald.png">`,
     '<meta name="twitter:card" content="summary_large_image">',
     '<meta name="theme-color" content="#0E0D1C">',
-    `<link rel="icon" href="${ICON}">`,
+    '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
     '<link rel="preconnect" href="https://fonts.googleapis.com">',
     '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
     `<link href="${FONTS}" rel="stylesheet">`,
