@@ -1011,6 +1011,29 @@ pub async fn outcome_input_text(pool: &SqlitePool, meeting_id: &str) -> Result<S
     Ok(text.join("\n"))
 }
 
+/// The one non-English language the speech engine read this meeting in (`meetings.transcription_language`,
+/// "da"), so an outcome with no chosen language is written in it. `None` when it is unknown, English,
+/// or several ("da,en": auto-detect heard a mix), which keeps the old behaviour.
+fn single_non_english_language(stored: Option<&str>) -> Option<String> {
+    let mut codes = stored?.split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty());
+    let code = codes.next()?;
+    if codes.next().is_some() {
+        return None;
+    }
+    language_name_from_code(&code).filter(|name| *name != "English").map(|_| code)
+}
+
+async fn transcribed_language(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+    let stored: Option<String> = sqlx::query_scalar("SELECT transcription_language FROM meetings WHERE id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .flatten();
+    single_non_english_language(stored.as_deref())
+}
+
 /// Writes (or rewrites) a meeting's outcome with the configured summary model, in the background
 /// (`api_write_outcome`): Processing calls this right after a recording is saved. Progress is the
 /// summary status; completion fires `outcome-written`, failure `outcome-failed`.
@@ -1106,6 +1129,12 @@ pub async fn write_outcome(
         }
     }
     let template = outcome_template_for(&cfg.provider, &cfg.model);
+    // The phone passes no language ("Auto"). Without one, a Danish take would be written in English,
+    // so follow what the speech engine reported for this meeting.
+    let summary_language = match summary_language.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(_) => summary_language,
+        None => transcribed_language(&pool, &meeting_id).await,
+    };
     process_transcript(
         env,
         pool,
@@ -1125,6 +1154,29 @@ pub async fn write_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_non_english_transcribed_language_is_used_for_the_outcome() {
+        assert_eq!(single_non_english_language(Some("da")), Some("da".to_string()));
+        assert_eq!(single_non_english_language(Some(" DA ")), Some("da".to_string()));
+        // English, a mix, nothing stored and an unknown code keep the old behaviour.
+        assert_eq!(single_non_english_language(Some("en")), None);
+        assert_eq!(single_non_english_language(Some("da,en")), None);
+        assert_eq!(single_non_english_language(Some("")), None);
+        assert_eq!(single_non_english_language(None), None);
+        assert_eq!(single_non_english_language(Some("xx")), None);
+    }
+
+    #[tokio::test]
+    async fn the_language_the_speech_engine_reported_is_read_from_the_meeting() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
+        let pool = test_pool().await;
+        seed(&pool).await;
+        assert_eq!(transcribed_language(&pool, "m1").await, None);
+        sqlx::query("UPDATE meetings SET transcription_language = 'da' WHERE id = 'm1'").execute(&pool).await.unwrap();
+        assert_eq!(transcribed_language(&pool, "m1").await, Some("da".to_string()));
+        assert_eq!(transcribed_language(&pool, "missing").await, None);
+    }
 
     #[test]
     fn small_on_device_models_get_the_short_template_and_the_rest_the_full_one() {
