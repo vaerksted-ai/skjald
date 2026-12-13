@@ -6,7 +6,7 @@ import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { consentWordingFor } from '@/lib/consentWording';
 import { cn } from '@/lib/utils';
-import { type CalendarLinkSuggestion, type LineSuggestions, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
+import { type CalendarLinkSuggestion, type LineSuggestions, type OutcomeItem, type SessionVoice, type SessionView, sessionService } from '@/services/sessionService';
 import { applyChoice } from './lineCorrection';
 import {
   doubtPrompt,
@@ -27,28 +27,54 @@ const NO_ATTENDEES: readonly string[] = [];
 /** A section label: pink mono, 10.5 px, 0.12em. */
 export const sectionLabel = 'font-mono text-[0.75rem] uppercase tracking-[0.12em] text-pink';
 
-/** Actions ticked off on this device (a per-device convenience). */
-function useDoneActions(meetingId: string) {
-  const key = `skjald.actions-done.${meetingId}`;
-  const [done, setDone] = useState<number[]>([]);
+/**
+ * Ticked-off actions. The ticks are stored in the core (keyed by the action's text), so Copy and
+ * the PDF, Word and email exports carry them and a rewrite keeps a tick on an unchanged item.
+ * `overrides` shows a tap at once, before the core has answered.
+ */
+function useDoneActions(meetingId: string, actions: readonly OutcomeItem[]) {
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  useEffect(() => setOverrides({}), [meetingId]);
+
+  // Ticks this device kept before they moved to the core (by position): hand them over once.
+  const legacyKey = `skjald.actions-done.${meetingId}`;
   useEffect(() => {
+    if (actions.length === 0) return;
     try {
-      setDone(JSON.parse(localStorage.getItem(key) ?? '[]'));
-    } catch {
-      setDone([]);
-    }
-  }, [key]);
-  const toggle = (i: number) =>
-    setDone((prev) => {
-      const next = prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i];
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        // Storage unavailable: still ticks for this visit.
+      const raw = localStorage.getItem(legacyKey);
+      if (raw === null) return;
+      localStorage.removeItem(legacyKey);
+      const indexes: unknown = JSON.parse(raw);
+      if (!Array.isArray(indexes)) return;
+      for (const i of indexes) {
+        const id = typeof i === 'number' ? actions[i]?.id : undefined;
+        if (id) void sessionService.setTick(meetingId, id, true).catch(() => {});
       }
-      return next;
+      setOverrides((prev) => {
+        const next = { ...prev };
+        for (const i of indexes) {
+          const id = typeof i === 'number' ? actions[i]?.id : undefined;
+          if (id) next[id] = true;
+        }
+        return next;
+      });
+    } catch {
+      // Storage unavailable or unreadable: nothing to hand over.
+    }
+  }, [legacyKey, meetingId, actions]);
+
+  const isDone = (a: OutcomeItem) => (a.id !== undefined && a.id in overrides ? overrides[a.id] : !!a.done);
+  const toggle = (a: OutcomeItem) => {
+    const id = a.id;
+    if (!id) return;
+    const next = !isDone(a);
+    setOverrides((prev) => ({ ...prev, [id]: next }));
+    sessionService.setTick(meetingId, id, next).catch(() => {
+      setOverrides((prev) => ({ ...prev, [id]: !next }));
+      toast.error('Could not save that tick');
     });
-  return { done, toggle };
+  };
+  return { isDone, toggle };
 }
 
 function useVoices(meetingId: string) {
@@ -550,7 +576,7 @@ export function OutcomeTab({
   onRename: (title: string) => void;
 }) {
   const { outcome, extras } = session;
-  const { done, toggle } = useDoneActions(session.id);
+  const { isDone: isActionDone, toggle } = useDoneActions(session.id, outcome.actions);
   const consent = extras.consent;
   // A rewrite that is running or failed keeps the earlier outcome (summary service); only
   // show the "nothing yet" states when there is nothing to show.
@@ -573,14 +599,14 @@ export function OutcomeTab({
     <section className="mt-8">
       <h2 className={sectionLabel}>To do</h2>
       {outcome.actions.map((a, i) => {
-        const isDone = done.includes(i);
+        const isDone = isActionDone(a);
         return (
           <div key={i} className="flex min-h-10 items-start border-t border-rule hover:bg-hover">
             <button
               type="button"
               role="checkbox"
               aria-checked={isDone}
-              onClick={() => toggle(i)}
+              onClick={() => toggle(a)}
               className="flex min-h-10 flex-1 items-start gap-2.5 py-2.5 text-left"
             >
               <span

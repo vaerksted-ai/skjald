@@ -216,7 +216,7 @@ pub fn email_recap(doc: &Doc) -> String {
     if !doc.actions.is_empty() {
         out += "\nACTIONS\n";
         for a in &doc.actions {
-            out += &format!("- {}\n", a.text);
+            out += &format!("- [{}] {}\n", if a.done { 'x' } else { ' ' }, a.text);
         }
     }
     if !doc.decisions.is_empty() {
@@ -261,8 +261,17 @@ pub fn mailto_for(subject: &str, body: &str) -> String {
 // Word (.docx)
 // ---------------------------------------------------------------------------
 
+/// Escapes text for an XML part. Control characters other than tab, newline and carriage return
+/// are not allowed in XML 1.0 at all (not even as references), and a Word file that holds one
+/// fails to open, so they are dropped.
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.chars()
+        .filter(|c| !matches!(*c, '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}'))
+        .collect::<String>()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn para(style: Option<&str>, runs: &[(&str, bool, bool)]) -> String {
@@ -285,6 +294,18 @@ fn para(style: Option<&str>, runs: &[(&str, bool, bool)]) -> String {
     format!("<w:p>{}{}</w:p>", p_pr, runs)
 }
 
+/// The marker in front of a list item in Word and PDF: a number, "[x]" / "[ ]" for to-dos (as
+/// in Markdown; the standard PDF fonts have no tick glyph), or a bullet.
+fn list_prefix(index: usize, numbered: bool, ticks: bool, done: bool) -> String {
+    if numbered {
+        format!("{}. ", index + 1)
+    } else if ticks {
+        format!("[{}] ", if done { 'x' } else { ' ' })
+    } else {
+        "• ".to_string()
+    }
+}
+
 pub fn docx(doc: &Doc, include: Include) -> Result<Vec<u8>, String> {
     let mut body = String::new();
     body += &para(Some("Title"), &[(&doc.title, false, false)]);
@@ -296,14 +317,19 @@ pub fn docx(doc: &Doc, include: Include) -> Result<Vec<u8>, String> {
                 body += &para(None, &[(p, false, false)]);
             }
         }
-        for (heading, list, numbered) in [("Decisions", &doc.decisions, true), ("Actions", &doc.actions, false), ("Your notes", &doc.notes, false)] {
+        for (heading, list, numbered, ticks) in [
+            ("Decisions", &doc.decisions, true, false),
+            ("Actions", &doc.actions, false, true),
+            ("Your notes", &doc.notes, false, false),
+        ] {
             if list.is_empty() {
                 continue;
             }
             body += &para(Some("Heading1"), &[(heading, false, false)]);
             for (i, item) in list.iter().enumerate() {
-                let prefix = if numbered { format!("{}. ", i + 1) } else { "• ".to_string() };
-                body += &para(None, &[(&prefix, false, false), (&stamp(item.t), false, true), (&item.text, false, false)]);
+                let prefix = list_prefix(i, numbered, ticks, item.done);
+                // A ticked to-do is muted, as the session screen shows it struck through.
+                body += &para(None, &[(&prefix, false, false), (&stamp(item.t), false, true), (&item.text, false, ticks && item.done)]);
             }
         }
     }
@@ -413,8 +439,25 @@ pub fn win_ansi(c: char) -> u8 {
         'š' => 0x9A,
         'Ž' => 0x8E,
         'ž' => 0x9E,
-        _ => b'?',
+        // Other Latin letters (Polish, Czech, Turkish, Hungarian, Romanian...) drop their accent
+        // rather than turning into "?"; scripts the standard fonts cannot draw stay "?".
+        _ => fold_latin_extended_a(c).unwrap_or(b'?'),
     }
+}
+
+/// The base letter of a Latin Extended-A character (U+0100 to U+017F), one letter per code point.
+/// The few that WinAnsi has itself (Œ œ Š š Ÿ Ž ž) are matched before this is asked.
+fn fold_latin_extended_a(c: char) -> Option<u8> {
+    const BASE: &[u8; 128] = b"AaAaAaCcCcCcCcDd\
+DdEeEeEeEeEeGgGg\
+GgGgHhHhIiIiIiIi\
+IiIiJjKkkLlLlLlL\
+lLlNnNnNnnNnOoOo\
+OoOoRrRrRrSsSsSs\
+SsTtTtTtUuUuUuUu\
+UuUuWwYyYZzZzZzs";
+    let cp = c as u32;
+    (0x100..=0x17f).contains(&cp).then(|| BASE[(cp - 0x100) as usize])
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -599,17 +642,22 @@ pub fn pdf(doc: &Doc, include: Include) -> Vec<u8> {
                 p.gap(4.0);
             }
         }
-        for (h, list, numbered) in [("Decisions", &doc.decisions, true), ("Actions", &doc.actions, false), ("Your notes", &doc.notes, false)] {
+        for (h, list, numbered, ticks) in [
+            ("Decisions", &doc.decisions, true, false),
+            ("Actions", &doc.actions, false, true),
+            ("Your notes", &doc.notes, false, false),
+        ] {
             if list.is_empty() {
                 continue;
             }
             heading(&mut p, h);
             for (i, item) in list.iter().enumerate() {
-                let mut prefix = vec![(Font::Regular, 11.0, 0.0, if numbered { format!("{}. ", i + 1) } else { "• ".into() })];
+                let mut prefix = vec![(Font::Regular, 11.0, 0.0, list_prefix(i, numbered, ticks, item.done))];
                 if item.t.is_some() {
                     prefix.push((Font::Mono, 9.0, muted, stamp(item.t)));
                 }
-                p.text(&prefix, Font::Regular, 11.0, 0.0, &item.text);
+                // A ticked to-do is gray, as the session screen mutes it.
+                p.text(&prefix, Font::Regular, 11.0, if ticks && item.done { muted } else { 0.0 }, &item.text);
                 p.gap(2.0);
             }
         }
@@ -787,6 +835,8 @@ mod tests {
     fn email_recap_puts_actions_first() {
         let text = email_recap(&doc());
         assert!(text.find("ACTIONS").unwrap() < text.find("DECISIONS").unwrap());
+        assert!(text.contains("- [ ] Re-cut the QA plan\n"), "{text}");
+        assert!(text.contains("- [x] Ask Bergman for the price band\n"), "{text}");
         assert!(mailto(&doc()).starts_with("mailto:?subject=Roadmap%20review%20%E2%80%94"));
     }
 
@@ -799,6 +849,51 @@ mod tests {
         assert!(xml.contains("Roadmap review — Q3 scope"));
         assert!(xml.contains("Vi skærer (ned)."));
         assert!(zip.by_name("[Content_Types].xml").is_ok());
+    }
+
+    fn docx_xml(d: &Doc) -> String {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(docx(d, ALL).unwrap())).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+        xml
+    }
+
+    #[test]
+    fn docx_marks_ticked_and_unticked_actions() {
+        let xml = docx_xml(&doc());
+        assert!(xml.contains("[ ] </w:t>"), "unticked marker missing");
+        assert!(xml.contains("[x] </w:t>"), "ticked marker missing");
+        assert_eq!(xml.matches("[x] </w:t>").count(), 1);
+        // Decisions and notes keep their number and bullet.
+        assert!(xml.contains("1. </w:t>"));
+        assert!(xml.contains("• </w:t>"));
+    }
+
+    #[test]
+    fn docx_drops_control_characters_xml_cannot_hold() {
+        let mut d = doc();
+        d.summary = "Before\u{0}\u{8}\u{b}\u{1b}After".into();
+        d.lines[0].text = "tab\there \u{ffff}end".into();
+        let xml = docx_xml(&d);
+        assert!(xml.contains("BeforeAfter"));
+        assert!(xml.contains("tab\there end"));
+        assert!(!xml.chars().any(|c| matches!(c, '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{ffff}')));
+    }
+
+    #[test]
+    fn pdf_marks_ticked_and_unticked_actions() {
+        let text = String::from_utf8_lossy(&pdf(&doc(), ALL)).to_string();
+        assert!(text.contains("([ ] ) Tj"), "unticked marker missing");
+        assert!(text.contains("([x] ) Tj"), "ticked marker missing");
+        assert_eq!(text.matches("([x] ) Tj").count(), 1);
+    }
+
+    #[test]
+    fn pdf_keeps_the_base_letter_of_latin_extended_names() {
+        let mut d = doc();
+        d.lines[0].speaker = Some("Łukasz Dąbrowski".into());
+        let text = String::from_utf8_lossy(&pdf(&d, ALL)).to_string();
+        assert!(text.contains("(Lukasz Dabrowski  ) Tj"), "name not folded");
     }
 
     #[test]
@@ -827,7 +922,12 @@ mod tests {
         for (c, b) in [('æ', 0xE6), ('ø', 0xF8), ('å', 0xE5), ('ß', 0xDF), ('é', 0xE9), ('—', 0x97), ('’', 0x92)] {
             assert_eq!(win_ansi(c), b, "{c}");
         }
-        assert_eq!(win_ansi('ą'), b'?');
+        // Other Latin letters lose their accent; other scripts cannot be drawn.
+        assert_eq!(win_ansi('ą'), b'a');
+        assert_eq!(win_ansi('Ł'), b'L');
+        assert_eq!(win_ansi('ő'), b'o');
+        assert_eq!(win_ansi('ſ'), b's');
+        assert_eq!(win_ansi('Ж'), b'?');
     }
 
     #[test]

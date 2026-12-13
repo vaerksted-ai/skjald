@@ -85,7 +85,7 @@ export function voiceTone(index: number): (typeof VOICE_TONES)[number] {
 }
 
 /** The outcome as plain text, for Copy: title, date line, lede, Decided, To do. */
-export function outcomeText(session: SessionView, done: readonly number[] = []): string {
+export function outcomeText(session: SessionView): string {
   const { outcome } = session;
   const parts: string[] = [session.title, outcomeWhen(session.startedAt, session.duration)];
   if (outcome.sections?.length) {
@@ -98,7 +98,7 @@ export function outcomeText(session: SessionView, done: readonly number[] = []):
     parts.push('', 'Decided', ...outcome.decisions.map((d) => `- ${d.text}`));
   }
   if (outcome.actions.length > 0) {
-    parts.push('', 'To do', ...outcome.actions.map((a, i) => `- [${done.includes(i) ? 'x' : ' '}] ${a.text}${a.owner ? ` · ${a.owner}` : ''}`));
+    parts.push('', 'To do', ...outcome.actions.map((a) => `- [${a.done ? 'x' : ' '}] ${a.text}${a.owner ? ` · ${a.owner}` : ''}`));
   }
   return parts.join('\n');
 }
