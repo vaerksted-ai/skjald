@@ -110,6 +110,16 @@ There are two separate things, both off:
 
 Models without timestamps return one line per chunk, which is fine for 30 s chunks.
 
+## Write-up in the EU (Bedrock)
+
+The write-up (chat) call goes to OpenRouter unless `OUTCOME_BEDROCK_MODEL_ID` is set. Set it to an EU inference profile
+(`eu.anthropic.claude-sonnet-5-5`) and the call goes to AWS Bedrock (Converse API) at `bedrock-runtime.<BEDROCK_REGION>.amazonaws.com`
+with `BEDROCK_API_KEY` as bearer token, and never falls back to OpenRouter. The `global.` profile and non-EU regions are refused at
+startup. The EU profile keeps the request inside the EU but may serve it from any EU region it lists, so this is EU only, not Germany
+only. Bedrock reports no cost: set `BEDROCK_PRICE_IN_PER_MTOK_USD` and `BEDROCK_PRICE_OUT_PER_MTOK_USD`. A route's `outcomeModel`
+(an OpenRouter name) is ignored while it is on. Before switching live, compare the two models on a Danish transcript with
+`pnpm exec tsx scripts/outcome-compare.ts <transcript> <profile A> <profile B> da`.
+
 ## Run
 
 ```bash

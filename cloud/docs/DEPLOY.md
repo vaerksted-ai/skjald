@@ -77,7 +77,7 @@ services, and `docker stats --no-stream` on the host shows the limit in its MEM 
 
 - A Coolify v4 host (the same kind as Maskin's; it can be the same server) with Docker, 2 vCPU, 2 GB RAM and 20 GB free
   disk as a starting point (not measured: uploads are up to 500 MB each, so size `/data` for your peak concurrency).
-- Outbound HTTPS to `openrouter.ai` (and to any `TRANSCRIBE_ROUTES` host, for example `<resource>.cognitiveservices.azure.com`). Apple OCSP only if `APPLE_ONLINE_CHECKS=true`.
+- Outbound HTTPS to `openrouter.ai` (and to any `TRANSCRIBE_ROUTES` host, for example `<resource>.cognitiveservices.azure.com`, and to `bedrock-runtime.<BEDROCK_REGION>.amazonaws.com` when `OUTCOME_BEDROCK_MODEL_ID` is set). Apple OCSP only if `APPLE_ONLINE_CHECKS=true`.
 - An OpenRouter account with credit and a **monthly spend limit** on the key (belt and braces next to `DAILY_COST_LIMIT_USD`).
 - Apple's root certificates on the host, for StoreKit verification:
   `sudo mkdir -p /opt/skjald/apple-roots` and put the DER `.cer` files from https://www.apple.com/certificateauthority/
@@ -148,6 +148,10 @@ A missing required one fails the deploy with a message naming it.
 | `WORKER_CONCURRENCY` | no | no | `3` | Jobs transcribed at once per instance. |
 | `OPENROUTER_CONCURRENCY` | no | no | `6` | Provider calls in flight across all jobs of an instance (`WORKER_CONCURRENCY` x `TRANSCRIBE_CONCURRENCY` chunks must not stampede the gateway). |
 | `OPENROUTER_CHAT_PROVIDERS` | no | no | `anthropic,google-vertex,amazon-bedrock` | OpenRouter provider slugs the write-up (chat) call may use. Every chat call also asks for zero data retention, no data collection and no fallback providers; a model with no such endpoint at these providers fails the call. Speech to text is not covered yet. |
+| `OUTCOME_BEDROCK_MODEL_ID` | no | no | empty (off) | Sends the write-up (chat) call to AWS Bedrock instead of OpenRouter, with no fallback back to OpenRouter. Must be an EU inference profile id starting with `eu.` (for example `eu.anthropic.claude-sonnet-5-5`); the `global.` profile routes worldwide and is refused at startup. A route's `outcomeModel` is an OpenRouter name and is ignored while this is set. |
+| `BEDROCK_API_KEY` | yes when the model id is set | **yes** | empty | Bedrock API key (bearer token). Give it an IAM policy that can only invoke the one profile. |
+| `BEDROCK_REGION` | no | no | `eu-central-1` | Region of the Bedrock endpoint; must start with `eu-`. The EU profile may serve the call from any EU region it lists (Frankfurt, Stockholm, Milan, Spain, Ireland, Paris): EU only, not Germany only. |
+| `BEDROCK_PRICE_IN_PER_MTOK_USD`, `BEDROCK_PRICE_OUT_PER_MTOK_USD` | no | no | `0` | USD per million input and output tokens. Bedrock reports no cost, so with 0 the ledger records 0 for the write-up. |
 | `LEASE_SECONDS` | no | no | `60` | The worker heartbeats its jobs every `LEASE_SECONDS`/3. |
 | `ORPHAN_FAIL_AFTER_MINUTES` | no | no | `30` | A running job whose owner has been silent this long fails with `instance_lost` and its words are un-reserved. |
 | `LEDGER_RETENTION_MONTHS` | no | no | `13` | Finished job rows (the usage ledger: no transcript, outcome or audio) are deleted after this. Content itself goes at `RESULT_TTL_HOURS`. |
