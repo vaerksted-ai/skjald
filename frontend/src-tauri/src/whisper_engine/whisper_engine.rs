@@ -590,6 +590,12 @@ impl WhisperEngine {
 
         let final_result = result.trim().to_string();
         let cleaned_result = Self::clean_repetitive_text(&final_result);
+        // Nothing was said and the model read the hint list (saved words) back: no line.
+        let cleaned_result = if initial_prompt.as_deref().is_some_and(|p| skjald_core::whisper::text::is_prompt_echo(&cleaned_result, p)) {
+            String::new()
+        } else {
+            cleaned_result
+        };
         let confidence = if cleaned_result.is_empty() {
             None
         } else {

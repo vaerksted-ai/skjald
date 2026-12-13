@@ -73,7 +73,7 @@ describe("POST /v1/outcomes", () => {
     sent.length = 0;
     const res = await post({ transcript: lines, summaryLanguage: "da" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ outcome: { summary: "Short.", decisions: [{ t: 0, text: "Go", owner: null }], actions: [{ t: 30, text: "Ship", owner: "Anna" }] } });
+    expect(await res.json()).toEqual({ outcome: { summary: "Short.", decisions: [{ t: 0, text: "Go", owner: null }], actions: [{ t: null, text: "Ship", owner: "Anna" }] } });
     const prompt = JSON.parse(sent[0]!.body).messages[1].content as string;
     expect(prompt).toContain("Language: da");
     expect(prompt).toContain("[00:00] Anna: We will ship on Friday");

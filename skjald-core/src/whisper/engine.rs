@@ -4,7 +4,7 @@
 //! worker), so no async runtime is needed here.
 
 use super::confidence::{summarize, LineConfidence, ScoredToken};
-use super::text::clean_repetitive_text;
+use super::text::{clean_repetitive_text, is_prompt_echo};
 use anyhow::{anyhow, Result};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -298,6 +298,13 @@ impl WhisperEngine {
             }
         }
         let cleaned = clean_repetitive_text(text.trim());
+        // Nothing was said and the model read the hint list (saved words, invite names) back: no line.
+        let cleaned = if initial_prompt.is_some_and(|p| is_prompt_echo(&cleaned, p)) {
+            log::debug!("whisper: dropped a line that only repeats the hint list");
+            String::new()
+        } else {
+            cleaned
+        };
         let confidence = if cleaned.is_empty() { None } else { summarize(&scored, &cleaned) };
         let detected = if cleaned.is_empty() {
             None

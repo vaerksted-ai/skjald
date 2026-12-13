@@ -7,6 +7,7 @@ import type { Pool } from "./db.js";
 import { chunkAudio, clipAudio, probeSeconds } from "./chunk.js";
 import { normalizeLanguage } from "./languages.js";
 import { stitch, type ChunkLines } from "./stitch.js";
+import { cleanLines } from "./clean.js";
 import { writeOutcome } from "./outcome.js";
 import type { OpenRouter } from "./openrouter.js";
 import { JobRequest } from "./types.js";
@@ -155,7 +156,7 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row, 
             r = await or.transcribe(fallback, c.file, c.length, language, req.vocabulary, signal);
           }
           cost += r.costUsd;
-          done.push({ offset: c.offset, lines: r.lines.map((l) => ({ ...l, start: l.start + c.offset, end: l.end + c.offset })) });
+          done.push({ offset: c.offset, lines: cleanLines(r.lines, req.vocabulary).map((l) => ({ ...l, start: l.start + c.offset, end: l.end + c.offset })) });
           // "Transcribed until" is the contiguous prefix, so a late early chunk never overstates progress.
           const have = new Set(done.map((d) => d.offset));
           let until = 0;
