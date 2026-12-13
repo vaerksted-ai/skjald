@@ -10,7 +10,8 @@ export type { CloudErrorKind, CloudStatus };
  * Skjald Cloud: typed wrappers for the core's `api_cloud_*` commands (Rust, `cloud_processing`
  * and the cloud client). Nothing here talks to the service directly. People never type a URL or
  * a token: they sign in (Apple, or an emailed code) against the address the build was made with
- * (`SKJALD_CLOUD_URL`). See cloud/docs/contract-v3.md.
+ * (`SKJALD_CLOUD_URL`). The one exception is "Your own server" (`ENABLE_OWN_SERVER`, off), where a customer's IT gives
+ * a server address and an app key. See cloud/docs/contract-v3.md.
  *
  * For internal testing there is a developer panel on the Skjald Cloud page (`CloudDevPanel`)
  * that points the app at another service and can use a beta key. It is shown when the build was

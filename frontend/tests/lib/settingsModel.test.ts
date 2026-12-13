@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   DEFAULT_SETTINGS_KEY,
+  ENABLE_OWN_SERVER,
   ENABLE_PRIVACY_TOOLS,
   ENABLE_SKJALD_CLOUD,
   SETTINGS_FLAGS,
@@ -164,6 +165,12 @@ describe('the Privacy tools flag', () => {
   test('an unavailable page resolves to the default', () => {
     expect(resolveSettingsKey('erase', NO_TOOLS)).toBe(DEFAULT_SETTINGS_KEY);
     expect(resolveSettingsKey('erase', ON)).toBe('erase');
+  });
+});
+
+describe('Your own server flag', () => {
+  test('is off until the build that ships it', () => {
+    expect(ENABLE_OWN_SERVER).toBe(false);
   });
 });
 
