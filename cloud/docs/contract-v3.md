@@ -99,7 +99,7 @@ LICENCE: design partners only (CC BY-NC weights cleared by syv.ai for named desi
 `outcome.summary` is always present and flat (the bullets' sentences joined), so a client that does not read `sections` is unaffected.
 
 ## Outcomes without audio
-`POST /v1/outcomes` `{transcript: [{start, speaker, text}], language?, summaryLanguage?}` -> `{outcome}` (same shape as a job's). Does not consume words; limited to
+`POST /v1/outcomes` `{transcript: [{start, speaker, text}], language?, summaryLanguage?}` -> `{outcome}` (same shape as a job's). Needs the same standing as a job (a live plan, or trial words left; otherwise `402` `no_plan` or `quota_exceeded`) and counts its transcript words against that allowance. Limited to
 `OUTCOME_REWRITES_PER_DAY` (20) per account and `MAX_OUTCOME_WORDS` (60,000) per call. The transcript text is sent: the privacy copy for Cloud already covers it.
 
 ## Push (APNs)
