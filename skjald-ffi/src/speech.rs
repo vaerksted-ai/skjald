@@ -123,6 +123,9 @@ mod enabled {
                 }
             }
         };
+        // The saved words (Settings > Language) go into Whisper's prompt. The app enables the engine at launch and
+        // at every recording, so a word added in between is there for the next take.
+        service.set_vocabulary(skjald_core::dictionary::prompt_terms(&core.pool).await);
         // Whisper is one slot behind the router, which holds the live transcript and the importer and sends each
         // meeting to the engine for its language. `take_over` no longer matters: the router decides.
         let _ = take_over;
@@ -132,6 +135,13 @@ mod enabled {
         // "Transcribe the rest" and "transcribe again" pick their engine by the meeting's language too.
         crate::outcome::set_rest_transcriber(Some(Arc::new(RoutedRest(service))));
         Ok(status(core))
+    }
+
+    /// The names of the other people in the take now running (none clears them).
+    pub fn set_attendees(names: Vec<String>) {
+        if let Some(service) = current() {
+            service.set_attendees(names);
+        }
     }
 
     pub fn disable(core: &SkjaldCore) {
@@ -274,6 +284,8 @@ mod enabled {
 
     pub fn disable(_: &SkjaldCore) {}
 
+    pub fn set_attendees(_: Vec<String>) {}
+
     pub fn release() -> bool {
         false
     }
@@ -291,6 +303,12 @@ mod enabled {
     pub async fn transcribe_file(_: String, _: Option<String>, _: Option<String>) -> Result<SpeechFileResult, SkjaldError> {
         Err(SkjaldError::from_display(ABSENT))
     }
+}
+
+/// Hands Whisper the names of the other people in the take being recorded, so it spells them as written in the
+/// calendar. An empty list clears them (a take that starts, or one that has ended).
+pub(crate) fn set_attendees(names: Vec<String>) {
+    enabled::set_attendees(names);
 }
 
 /// Switches to Whisper for good (`engines_choose`): takes over live and import transcription whatever is loaded.

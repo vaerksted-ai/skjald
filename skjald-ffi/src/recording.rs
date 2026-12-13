@@ -230,6 +230,8 @@ impl SkjaldCore {
 
     /// Starts a take. `title` is the calendar event's, or "Meeting - MMM d, HH:mm".
     pub fn recording_start(&self, title: String) -> Result<(), SkjaldError> {
+        // Names from the last take must not reach this one.
+        crate::speech::set_attendees(Vec::new());
         self.recording().start(StartOptions { title }).map_err(failed)
     }
 
@@ -298,6 +300,7 @@ impl SkjaldCore {
     /// The calendar event this take is for (id, "apple" | "google" | "microsoft", the other attendees).
     pub fn recording_set_calendar_event(&self, id: String, source: String, attendees: Vec<String>) {
         let link = CalendarEventLink::parse(&id, &source).map(|l| l.with_attendees(&attendees));
+        crate::speech::set_attendees(link.as_ref().map(|l| l.attendees.clone()).unwrap_or_default());
         self.recording().set_calendar_event(link);
     }
 
@@ -316,7 +319,9 @@ impl SkjaldCore {
 impl SkjaldCore {
     /// Ends the take: drains the transcriber, finishes the file and saves the session.
     pub async fn recording_stop(&self) -> Result<StopResult, SkjaldError> {
-        let out = self.recording().stop().await.map_err(failed)?;
+        let out = self.recording().stop().await;
+        crate::speech::set_attendees(Vec::new());
+        let out = out.map_err(failed)?;
         Ok(StopResult {
             meeting_id: out.meeting_id,
             discarded: out.discarded,
