@@ -10,6 +10,7 @@ import {
   planPick,
   unplacedInvitees,
   whichVoice,
+  whichVoiceOf,
   speakerGuessPrompt,
 } from '../../src/components/session/speakerNames';
 
@@ -124,6 +125,30 @@ describe('whichVoice (two voices, no me track)', () => {
     expect(whichVoice([voice('a', 'Karin', true), voice('b', 'Speaker 2', false)], ['Hanna'])).toBeNull();
     expect(whichVoice(two, ['Hanna', 'Jonas'])).toBeNull();
     expect(whichVoice(two, [])).toBeNull();
+  });
+});
+
+describe('whichVoiceOf (three or more speakers)', () => {
+  const me = voice(ME_SPEAKER_ID, 'Me', true);
+  const open = [voice('a', 'Speaker 1', false), voice('b', 'Speaker 2', false)];
+
+  it('asks about the first invitee no voice carries, with every unnamed voice to pick from', () => {
+    expect(whichVoiceOf([me, ...open], ['Hanna', 'Jonas'])).toEqual({ name: 'Hanna', voices: open });
+  });
+  it('moves on to the next invitee after a name is placed or answered Not now', () => {
+    const placed = [me, voice('a', 'Hanna', true), voice('b', 'Speaker 2', false)];
+    expect(whichVoiceOf(placed, ['Hanna', 'Jonas'])).toEqual({ name: 'Jonas', voices: [placed[2]] });
+    expect(whichVoiceOf([me, ...open], ['Hanna', 'Jonas'], ['hanna'])?.name).toBe('Jonas');
+  });
+  it('never offers the recording person as a voice to pick, or a named voice', () => {
+    expect(whichVoiceOf([me, voice('a', 'Karin', true), voice('b', 'Speaker 2', false)], ['Hanna'])?.voices.map((v) => v.id)).toEqual(['b']);
+  });
+  it('asks nothing without an unplaced invitee, an unnamed voice, or with a crowd of voices', () => {
+    expect(whichVoiceOf([me, ...open], [])).toBeNull();
+    expect(whichVoiceOf([me, voice('a', 'Hanna', true)], ['Hanna'])).toBeNull();
+    expect(whichVoiceOf([me, ...open], ['Hanna'], ['Hanna'])).toBeNull();
+    const crowd = Array.from({ length: 6 }, (_, i) => voice(`v${i}`, `Speaker ${i + 1}`, false));
+    expect(whichVoiceOf(crowd, ['Hanna'])).toBeNull();
   });
 });
 

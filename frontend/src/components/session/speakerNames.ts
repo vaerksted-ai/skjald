@@ -133,6 +133,28 @@ export function whichVoice<V extends NamedVoice>(
   return { name: guests[0], voices: [...voices] };
 }
 
+/** More unnamed voices than this and a one-tap question is a lottery, so none is asked. */
+export const MAX_QUESTION_VOICES = 5;
+
+/**
+ * Three or more speakers: the next invitee no voice carries yet, and the voices that still have no name
+ * (the recording person's own voice never counts). Which voice is which cannot be told from the audio, so
+ * the person is asked, one invitee at a time, and nothing is named until they tap. The last invitee left
+ * for the last voice is asked the same way, so it is one more tap. `skip` holds names answered "Not now".
+ * Null when there is nobody to ask about or fewer than two voices could be meant (a single guest and a
+ * single voice with the person's own voice known is `singleGuest`).
+ */
+export function whichVoiceOf<V extends NamedVoice>(
+  voices: readonly V[],
+  attendees: readonly string[] | null | undefined,
+  skip: readonly string[] = [],
+): WhichVoice<V> | null {
+  const open = voices.filter((v) => v.id !== ME_SPEAKER_ID && !v.named);
+  if (open.length === 0 || open.length > MAX_QUESTION_VOICES) return null;
+  const name = unplacedInvitees(voices, attendees).find((n) => !skip.some((s) => same(s, n)));
+  return name ? { name, voices: open } : null;
+}
+
 // ---------------------------------------------------------------------------
 // One list of people to pick from ("Who is this?")
 // ---------------------------------------------------------------------------

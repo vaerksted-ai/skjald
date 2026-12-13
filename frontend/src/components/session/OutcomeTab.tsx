@@ -20,7 +20,7 @@ import {
 } from './outcomeView';
 import { formatMoment, speakerInitial } from './sessionFormat';
 import { SpeakerPicker } from './SpeakerPicker';
-import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoice } from './speakerNames';
+import { ME_SPEAKER_ID, nameSuggestions, singleGuest, unplacedInvitees, whichVoice, whichVoiceOf } from './speakerNames';
 
 const NO_ATTENDEES: readonly string[] = [];
 
@@ -117,6 +117,30 @@ function useDeclinedGuess(meetingId: string) {
     }
   };
   return [declined, setDeclined] as const;
+}
+
+/** The invitees answered "Not now" for the which-voice question, kept on this device so it moves on to the next one. */
+function useDeclinedNames(meetingId: string) {
+  const key = `skjald.which-voice-declined.${meetingId}`;
+  const [declined, setDeclinedState] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(key) ?? '[]');
+      setDeclinedState(Array.isArray(raw) ? raw.filter((n): n is string => typeof n === 'string') : []);
+    } catch {
+      setDeclinedState([]);
+    }
+  }, [key]);
+  const decline = (name: string) => {
+    const next = [...declined, name];
+    setDeclinedState(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Storage unavailable: stays dismissed for this visit.
+    }
+  };
+  return [declined, decline] as const;
 }
 
 /**
@@ -242,6 +266,7 @@ function WhoSpoke({
 
   const offered = hasInvite ? attendees : guesses;
   const [declined, setDeclined] = useDeclinedGuess(meetingId);
+  const [declinedNames, declineName] = useDeclinedNames(meetingId);
   const guess = useMemo(() => singleGuest(speakers, voices, attendees), [speakers, voices, attendees]);
 
   // Two voices and one other person on the invite: that voice is named for them, with a way back.
@@ -303,7 +328,9 @@ function WhoSpoke({
     );
   }
   const unplaced = unplacedInvitees(voices, attendees);
-  const question = whichVoice(voices, attendees);
+  // Two voices and one invitee ask as before. With more voices or invitees the next invitee is asked about,
+  // unless the single-guest rule above has the voice (then "Not them" must not turn into a second question).
+  const question = whichVoice(voices, attendees) ?? (guess ? null : whichVoiceOf(voices, attendees, declinedNames));
   return (
     <>
       <div aria-label="Who spoke" className="flex flex-wrap gap-1.5">
@@ -341,15 +368,15 @@ function WhoSpoke({
           );
         })}
       </div>
-      {question && declined !== question.name && (
+      {question && declined !== question.name && !declinedNames.includes(question.name) && (
         <div className="flex flex-wrap items-center gap-1.5 text-[0.8125rem] text-lede">
-          <span>Which voice is {question.name}?</span>
+          <span>{question.voices.length === 1 ? `Is ${question.voices[0].name} ${question.name}?` : `Which voice is ${question.name}?`}</span>
           {question.voices.map((v) => (
             <button key={v.id} type="button" className="glass press min-h-7 px-3 py-0.5 font-medium text-fg hover:border-cyan" onClick={() => void save(v, question.name)}>
-              {v.name}
+              {question.voices.length === 1 ? 'Yes' : v.name}
             </button>
           ))}
-          <button type="button" className="press px-2 text-dim" onClick={() => setDeclined(question.name)}>
+          <button type="button" className="press px-2 text-dim" onClick={() => declineName(question.name)}>
             Not now
           </button>
         </div>
