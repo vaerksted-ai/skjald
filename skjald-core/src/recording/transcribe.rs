@@ -28,6 +28,14 @@ pub trait Transcriber: Send + Sync {
     /// Called by the recording engine at Start; most engines have nothing to forget.
     fn begin_take(&self) {}
 
+    /// Whether utterances that are already waiting should be read together, in one call, up to
+    /// one 30 s window. True for Whisper, which pays for a whole window however short the clip is;
+    /// engines that cost by the second gain nothing from it. Asked again before every call, because a
+    /// routing transcriber's engine can change during a take.
+    fn merges_queued_speech(&self) -> bool {
+        false
+    }
+
     /// Transcribes one utterance of 16 kHz mono samples. `language` is the meeting's chosen
     /// language ("da", "en", "de"); `None` is auto-detect. An empty result is silence or noise.
     fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<TranscribedLine>, String>;

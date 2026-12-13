@@ -6,13 +6,14 @@
 //! `TranscriptsRepository::save_transcript`.
 
 use chrono::Utc;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::database::repositories::recording_extras::{CalendarEventLink, RecordingExtras, RecordingExtrasRepository};
 
 /// One transcript line as it is stored.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SavedLine {
     pub text: String,
     /// Wall-clock "HH:MM:SS" the line was heard.

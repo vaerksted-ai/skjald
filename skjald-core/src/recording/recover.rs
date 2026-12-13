@@ -1,14 +1,16 @@
 //! Crash recovery: a take that never reached Stop.
 //!
-//! While recording, the engine keeps three things in the take's folder: a growing `audio.wav`
-//! (its header is refreshed every few seconds), `extras-journal.json` (markers and notes) and
-//! `take-info.json` (title, start time, the calendar event, the consent record and the gaps).
+//! While recording, the engine keeps four things in the take's folder: a growing `audio.wav`
+//! (its header is refreshed every few seconds), `extras-journal.json` (markers and notes),
+//! `transcript-lines.jsonl` (each live line as it was read) and `take-info.json` (title, start time,
+//! the calendar event, the consent record and the gaps).
 //! There is no meeting row until Stop, so after a crash or a kill the folder is all that is left.
 //! This module finds such folders, offers them, and turns one into a session (or deletes it).
 //!
-//! Transcribing the recovered audio is the host's next step (the same speech path as "transcribe
-//! again"); [`recover_take`] only makes the session, with no lines, so Processing sees it as
-//! partial until the transcript is in.
+//! Transcribing the rest of the recovered audio is the host's next step (the same speech path as
+//! "transcribe the rest", which reads only what comes after the last journaled line); [`recover_take`]
+//! only makes the session, with the lines that were read before the kill, so Processing sees it as
+//! partial until the transcript is whole.
 
 use std::collections::HashSet;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -20,6 +22,7 @@ use sqlx::SqlitePool;
 
 use crate::database::repositories::recording_extras::{CalendarEventLink, ConsentRecord, Gap, RecordingExtras};
 use super::journal::{ExtrasJournal, JOURNAL_FILE};
+use super::lines;
 use super::save::{save_take, SavedTake};
 use super::wav::AUDIO_FILE;
 
@@ -193,8 +196,8 @@ pub async fn saved_folders(pool: &SqlitePool) -> HashSet<String> {
 }
 
 /// Turns an unfinished take into a session: repairs the audio header, restores the markers, notes,
-/// consent record, gaps and calendar link, and saves it with no lines (so it reads as partial
-/// until the host transcribes it). Returns the new session's id.
+/// consent record, gaps and calendar link, and saves it with the lines that were read before the
+/// kill (it still reads as partial, so the host transcribes what is left). Returns the new session's id.
 pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, String> {
     let audio = folder.join(AUDIO_FILE);
     let seconds = repair_wav(&audio).ok_or("The recording's audio could not be read.")?;
@@ -205,6 +208,7 @@ pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, St
     let (title, started) = identify(folder, info.as_ref());
     let ended = started + ChronoDuration::milliseconds((seconds * 1000.0) as i64);
     let journal = ExtrasJournal::read_from(folder).unwrap_or_default();
+    let read_lines = lines::read_from(folder);
     let info = info.unwrap_or_default();
     let extras = journal.merge_into(RecordingExtras { consent: info.consent, gaps: info.gaps, ..Default::default() });
     let id = save_take(
@@ -215,7 +219,7 @@ pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, St
             platform: None,
             started_at: started.to_rfc3339(),
             ended_at: ended.to_rfc3339(),
-            lines: Vec::new(),
+            lines: read_lines,
             extras,
             calendar_event: info.calendar_event,
             transcription_error: Some(RECOVERED_REASON.to_string()),
@@ -225,6 +229,7 @@ pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, St
     .await?;
     let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
     let _ = std::fs::remove_file(folder.join(TAKE_INFO_FILE));
+    lines::remove(folder);
     Ok(id)
 }
 
@@ -349,6 +354,42 @@ mod tests {
         assert!((crate::partial::audio_duration_for_folder(&folder).unwrap() - 5.0).abs() < 0.05);
         assert!(scan(dir.path(), &saved_folders(&pool).await, None).is_empty());
         assert!(!folder.join(JOURNAL_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn the_lines_read_before_the_kill_come_back_with_the_session() {
+        let pool = test_pool().await;
+        let dir = tempfile::tempdir().unwrap();
+        let folder = crashed_take(dir.path(), "Standup_2026-10-01_10-00");
+        let line = |text: &str, start: f64| crate::recording::save::SavedLine {
+            text: text.to_string(),
+            timestamp: "10:00:05".to_string(),
+            audio_start_time: start,
+            audio_end_time: start + 2.0,
+            duration: 2.0,
+            confidence: Some(0.9),
+            uncertain_word: None,
+            uncertain_start: None,
+            uncertain_end: None,
+        };
+        lines::append(&folder, &[line("first", 0.0), line("second", 2.0)]).unwrap();
+        // The kill cut the third line in half.
+        let mut f = std::fs::OpenOptions::new().append(true).open(folder.join(lines::LINES_FILE)).unwrap();
+        f.write_all(b"{\"text\":\"thi").unwrap();
+
+        let id = recover_take(&pool, &folder).await.unwrap();
+        let texts: Vec<(String, f64)> = sqlx::query_as(
+            "SELECT transcript, audio_end_time FROM transcripts WHERE meeting_id = ? ORDER BY audio_start_time",
+        )
+        .bind(&id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(texts, vec![("first".to_string(), 2.0), ("second".to_string(), 4.0)]);
+        // "Transcribe the rest" starts where the journaled lines end, not at the beginning.
+        let info = crate::processing::get_processing_info(&pool, &id).await.unwrap();
+        assert_eq!(info.transcribed_until, Some(4.0), "{info:?}");
+        assert!(!folder.join(lines::LINES_FILE).exists(), "the journal is retired once saved");
     }
 
     #[test]

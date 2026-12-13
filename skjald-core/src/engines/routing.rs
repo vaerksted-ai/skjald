@@ -428,6 +428,12 @@ impl Transcriber for Router {
         *self.take.lock().unwrap_or_else(|e| e.into_inner()) = Take::default();
     }
 
+    fn merges_queued_speech(&self) -> bool {
+        // Only Whisper pays for a whole window per call: the engine the next utterance would go to decides.
+        let language = self.language.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.preview(language.as_deref()).engine == Engine::Whisper
+    }
+
     fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<TranscribedLine>, String> {
         *self.language.lock().unwrap_or_else(|e| e.into_inner()) = normalize_language(language);
         loop {

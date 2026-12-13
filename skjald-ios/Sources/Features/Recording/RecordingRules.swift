@@ -483,7 +483,7 @@ enum InterruptionCopy {
 
 // MARK: - Recovery states while recording
 
-enum RecordingNoticeKind: Hashable { case storage, noisy, long, transcription }
+enum RecordingNoticeKind: Hashable { case storage, noisy, long, transcription, fallingBehind }
 
 struct RecordingNotice: Equatable {
     let kind: RecordingNoticeKind
@@ -524,6 +524,19 @@ enum RecordingNotices {
             tag: "Not transcribing",
             title: "The transcript has stopped",
             body: "The speech model is failing. The audio is still being recorded; when you stop, use \u{201C}Transcribe the rest\u{201D} on this meeting. If it keeps happening, choose a smaller speech model in Settings.",
+            primary: "Got it",
+            secondary: nil
+        )
+    }
+
+    /// The core's `transcription-falling-behind`: the speech engine is reading slower than people talk and the
+    /// speech waiting would take more than 30 seconds to clear. The audio is safe; the live text trails.
+    static func fallingBehindNotice() -> RecordingNotice {
+        RecordingNotice(
+            kind: .fallingBehind,
+            tag: "Running behind",
+            title: "The live text is catching up",
+            body: "The speech model is reading slower than people are talking. The audio is still being recorded. If the text cannot catch up, use \u{201C}Transcribe the rest\u{201D} on this meeting when you stop.",
             primary: "Got it",
             secondary: nil
         )
@@ -597,10 +610,12 @@ enum RecordingNotices {
         device: String,
         batteryLevel: Double?,
         dismissed: Set<RecordingNoticeKind>,
-        transcriptionFailures: Int = 0
+        transcriptionFailures: Int = 0,
+        fallingBehind: Bool = false
     ) -> RecordingNotice? {
         guard recording else { return nil }
         if transcriptionStalled(transcriptionFailures), !dismissed.contains(.transcription) { return transcriptionStalledNotice() }
+        if fallingBehind, !dismissed.contains(.fallingBehind) { return fallingBehindNotice() }
         if storageLow(freeBytes), !dismissed.contains(.storage), let freeBytes { return storage(freeBytes: freeBytes, device: device) }
         if longRecording(seconds), !dismissed.contains(.long) { return long(batteryLevel: batteryLevel, device: device) }
         if hardToHear(confidences), !dismissed.contains(.noisy) { return noisy(device: device) }

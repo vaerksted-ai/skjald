@@ -12,7 +12,8 @@
 //!   before consent);
 //! * **markers and notes** (`journal.rs`), mirrored to the meeting folder once writing is allowed;
 //! * **live transcription**: an energy segmenter cuts utterances for the registered
-//!   [`Transcriber`], on its own thread, emitting `transcript-update` like the Tauri worker;
+//!   [`Transcriber`], on its own thread, emitting `transcript-update` like the Tauri worker. Each line is
+//!   also journaled beside the audio (`lines.rs`), so a take killed before Stop keeps its words;
 //! * **stop**: drains the transcriber, finishes the file and saves the meeting (`save.rs`).
 //!
 //! Events carry the Tauri app's names and payloads: `recording-starting`, `recording-started`,
@@ -22,7 +23,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,7 @@ use crate::host::Host;
 
 use super::gate::{HeldChunk, HoldStatus, Offer, PersistenceGate, HOLD_CAP_SECONDS};
 use super::journal::{ExtrasJournal, JOURNAL_FILE};
+use super::lines as line_journal;
 use super::recover::{self, RecoverableTake, TakeInfo, TAKE_INFO_FILE};
 use super::save::{save_take, SavedLine, SavedTake, SpeechRecord};
 use super::segmenter::{Segmenter, Utterance, SAMPLE_RATE};
@@ -58,13 +60,32 @@ const FLUSH_EVERY_SAMPLES: u64 = SAMPLE_RATE as u64 * 5;
 const MAX_HEARD: usize = 3;
 /// How often the transcription thread looks again at whether the app is back in front.
 const FOREGROUND_POLL: Duration = Duration::from_millis(250);
-/// How many utterances wait while the app is out of view (a phone locked mid-meeting). Whisper cannot run
-/// there (no GPU in the background), so the speech is kept and read in order when the app returns. Past this
-/// the rest of the take is left for "Transcribe the rest", so memory stays bounded and no gap opens in the middle.
+/// How many utterances may wait to be read: while the app is out of view (a phone locked mid-meeting) Whisper
+/// cannot run there (no GPU in the background), and while it is in front an engine slower than speech falls
+/// behind. The speech is kept and read in order when the app returns or the engine catches up. Past this the rest
+/// of the take is left for "Transcribe the rest", so memory stays bounded and no gap opens in the middle.
 const MAX_WAITING_UTTERANCES: usize = 30;
 /// Why a take is partial when live text could not catch up.
 pub const PAUSED_OUT_OF_VIEW_DETAIL: &str =
     "Live text paused while the app was out of view, so the rest of the take was not transcribed. The audio is kept: transcribe the rest to fill the gap.";
+/// Why a take is partial when the app was in front but the speech engine could not keep up with the speech.
+pub const FELL_BEHIND_DETAIL: &str =
+    "Live text could not keep up with the speech, so the rest of the take was not transcribed. The audio is kept: transcribe the rest to fill the gap.";
+/// Sent once per take when the speech waiting would take longer than [`FALLING_BEHIND_SECS`] to read.
+pub const FALLING_BEHIND_EVENT: &str = "transcription-falling-behind";
+/// Queued speech that would take longer than this to read means live text has stopped being live.
+const FALLING_BEHIND_SECS: f64 = 30.0;
+
+// Utterances that are already waiting are read together, up to one Whisper window (30 s), because
+// Whisper pays for the whole window however short the clip is (the Mac worker does the same). Nothing
+// is held back to wait for a partner: with an empty queue an utterance goes through alone.
+
+/// Speech (plus the silence put between utterances) that goes into one call; a little under the window.
+const MERGE_MAX_SECS: f64 = 28.0;
+/// Silence put between merged utterances so the engine still hears separate ones.
+const MERGE_GAP_SECS: f64 = 0.3;
+/// Utterances further apart than this are different turns of the conversation and keep their own call.
+const MERGE_MAX_PAUSE_SECS: f64 = 4.0;
 
 /// Whether the app is in front (the GPU is only available then on iOS).
 type ForegroundProbe = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -153,10 +174,44 @@ struct Shared {
     engines: Mutex<Vec<String>>,
     language: Mutex<Option<String>>,
     discarded: AtomicBool,
+    /// Where `lines` are journaled while the take is being recorded (see [`super::lines`]).
+    journal: Mutex<LineJournal>,
+    /// Stop gave up waiting for the transcriber: the take is saved without what it has not read, so
+    /// whatever it finishes later must not be written beside it.
+    abandoned: AtomicBool,
+}
+
+/// Which of `Shared::lines` are already in the take's folder.
+#[derive(Default)]
+struct LineJournal {
+    folder: PathBuf,
+    /// Writing is allowed: nothing is held for consent (set again by `release_hold`).
+    open: bool,
+    /// How many lines are written.
+    written: usize,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Appends the lines read since the last call to the take's folder, so a kill keeps the transcript.
+/// Nothing is written while the take is held for consent, after it was discarded, or once Stop gave up
+/// on the transcriber. Takes `lines` before the journal, and `discard` clears `lines` before it deletes
+/// the folder, so a write in flight finishes first and none starts after.
+fn journal_lines(shared: &Shared) {
+    let lines = lock(&shared.lines);
+    if shared.discarded.load(Ordering::SeqCst) || shared.abandoned.load(Ordering::SeqCst) {
+        return;
+    }
+    let mut journal = lock(&shared.journal);
+    if !journal.open || journal.written >= lines.len() {
+        return;
+    }
+    match line_journal::append(&journal.folder, &lines[journal.written..]) {
+        Ok(()) => journal.written = lines.len(),
+        Err(e) => log::warn!("Could not journal the transcript to {}: {e}", journal.folder.display()),
+    }
 }
 
 struct Worker {
@@ -365,7 +420,9 @@ impl RecordingEngine {
 
         let now = Utc::now();
         let title = if options.title.trim().is_empty() { "Meeting".to_string() } else { options.title.trim().to_string() };
+        let folder = self.folder_for(&title, now);
         let shared = Arc::new(Shared::default());
+        *lock(&shared.journal) = LineJournal { folder: folder.clone(), open: !hold, written: 0 };
         let transcriber = self.transcriber.read().unwrap_or_else(|e| e.into_inner()).clone();
         let worker = match transcriber {
             // Cloud: record only; the segmenter's speech is dropped and nothing is loaded.
@@ -385,7 +442,7 @@ impl RecordingEngine {
             }
         };
         *guard = Some(Active {
-            folder: self.folder_for(&title, now),
+            folder,
             title,
             started_at: now,
             started: Instant::now(),
@@ -517,6 +574,9 @@ impl RecordingEngine {
             a.write(&chunk.0);
         }
         a.mirror_journal();
+        // The lines read while the take was held are written now, beside the audio.
+        lock(&a.shared.journal).open = true;
+        journal_lines(&a.shared);
         Ok(seconds)
     }
 
@@ -694,6 +754,7 @@ impl RecordingEngine {
             if !drained {
                 let a = lock(&self.inner);
                 if let Some(a) = a.as_ref() {
+                    a.shared.abandoned.store(true, Ordering::SeqCst);
                     lock(&a.shared.failure).get_or_insert_with(|| {
                         "The transcriber stopped responding when the recording ended, so the rest was skipped to save the session."
                             .to_string()
@@ -755,6 +816,7 @@ impl RecordingEngine {
             let id = save_take(&self.pool, take).await?;
             let _ = std::fs::remove_file(folder.join(JOURNAL_FILE));
             let _ = std::fs::remove_file(folder.join(TAKE_INFO_FILE));
+            line_journal::remove(&folder);
             if a.cloud {
                 // A take that was only recorded goes up now. The job writes the transcript and the
                 // outcome in the background; a failure is stored on the meeting for the Processing
@@ -801,6 +863,160 @@ impl RecordingEngine {
 
 // ---- the transcription thread ----------------------------------------------------------------
 
+/// One utterance (or several read together) waiting to be transcribed.
+struct Queued {
+    /// Seconds from the first sample fed in.
+    start: f64,
+    /// Recording time the speech covers. For one utterance that is its length; for several read
+    /// together it includes the silence between them, which the samples do not.
+    span: f64,
+    samples: Vec<f32>,
+}
+
+impl Queued {
+    fn new(u: Utterance) -> Self {
+        let span = u.duration();
+        Queued { start: u.start, span, samples: u.samples }
+    }
+
+    /// Seconds of audio the engine will hear.
+    fn secs(&self) -> f64 {
+        self.samples.len() as f64 / SAMPLE_RATE as f64
+    }
+
+    fn end(&self) -> f64 {
+        self.start + self.span
+    }
+}
+
+/// What waits for the transcriber, oldest first. Capped, so a phone that is out of view or an engine
+/// that cannot keep up never piles speech up in memory until iOS kills the app and the audio with it.
+#[derive(Default)]
+struct Backlog {
+    items: VecDeque<Queued>,
+    /// Set once an utterance had to be left out: everything after it is left out too, so the lines
+    /// stay one unbroken run and "Transcribe the rest" can pick up where they end.
+    overflowed: bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum Pushed {
+    Kept,
+    LeftOut,
+}
+
+impl Backlog {
+    fn push(&mut self, utterance: Utterance) -> Pushed {
+        if self.overflowed || self.items.len() >= MAX_WAITING_UTTERANCES {
+            self.overflowed = true;
+            return Pushed::LeftOut;
+        }
+        self.items.push_back(Queued::new(utterance));
+        Pushed::Kept
+    }
+}
+
+/// How many utterances from the front of `queue` are read in the next call (0 for an empty queue).
+fn merge_len(queue: &VecDeque<Queued>) -> usize {
+    let Some(first) = queue.front() else { return 0 };
+    let mut total = first.secs();
+    let mut end = first.end();
+    let mut count = 1;
+    for next in queue.iter().skip(1) {
+        let with_next = total + MERGE_GAP_SECS + next.secs();
+        if next.start - end > MERGE_MAX_PAUSE_SECS || with_next > MERGE_MAX_SECS {
+            break;
+        }
+        total = with_next;
+        end = next.end();
+        count += 1;
+    }
+    count
+}
+
+/// How many calls it takes to read everything in `queue` when waiting utterances are read together.
+fn merged_call_count(queue: &VecDeque<Queued>) -> usize {
+    let mut rest: VecDeque<(f64, f64, f64)> = queue.iter().map(|q| (q.start, q.end(), q.secs())).collect();
+    let mut calls = 0;
+    while let Some((_, first_end, first_secs)) = rest.front().copied() {
+        let (mut total, mut end, mut taken) = (first_secs, first_end, 1);
+        for &(start, next_end, secs) in rest.iter().skip(1) {
+            let with_next = total + MERGE_GAP_SECS + secs;
+            if start - end > MERGE_MAX_PAUSE_SECS || with_next > MERGE_MAX_SECS {
+                break;
+            }
+            total = with_next;
+            end = next_end;
+            taken += 1;
+        }
+        rest.drain(..taken);
+        calls += 1;
+    }
+    calls
+}
+
+/// Several utterances as one, at the first one's start, with a short silence between them.
+fn merge_queued(batch: Vec<Queued>) -> Option<Queued> {
+    let mut items = batch.into_iter();
+    let mut merged = items.next()?;
+    let gap = vec![0.0f32; (MERGE_GAP_SECS * SAMPLE_RATE as f64) as usize];
+    for next in items {
+        merged.span = next.end() - merged.start;
+        merged.samples.extend_from_slice(&gap);
+        merged.samples.extend_from_slice(&next.samples);
+    }
+    Some(merged)
+}
+
+/// How long the calls that finished took, for the estimate of how long the queue needs.
+#[derive(Default)]
+struct Pace {
+    calls: u64,
+    millis: u64,
+}
+
+impl Pace {
+    fn add(&mut self, took: Duration) {
+        self.calls += 1;
+        self.millis += took.as_millis() as u64;
+    }
+}
+
+/// `Some((utterances waiting, seconds to read them))` when the queue would take longer than
+/// [`FALLING_BEHIND_SECS`] to clear: live text has stopped being live.
+fn falling_behind(waiting: usize, calls_left: usize, pace: &Pace) -> Option<(usize, u64)> {
+    if pace.calls == 0 || waiting < 2 {
+        return None;
+    }
+    let seconds = calls_left as f64 * (pace.millis as f64 / pace.calls as f64) / 1000.0;
+    (seconds > FALLING_BEHIND_SECS).then(|| (waiting, seconds.round() as u64))
+}
+
+/// Puts an utterance in the backlog, and records why the take is partial when it did not fit.
+fn take_in(backlog: &mut Backlog, utterance: Utterance, shared: &Shared, foreground: &ForegroundProbe) {
+    if backlog.push(utterance) == Pushed::LeftOut {
+        let detail = if foreground() { FELL_BEHIND_DETAIL } else { PAUSED_OUT_OF_VIEW_DETAIL };
+        lock(&shared.failure).get_or_insert_with(|| detail.to_string());
+    }
+}
+
+/// Takes in whatever else has arrived, so the cap holds while a long call is running instead of the
+/// channel growing without a limit. Returns true once the sending side is gone (Stop).
+fn take_in_arrived(
+    rx: &Receiver<Utterance>,
+    backlog: &mut Backlog,
+    shared: &Shared,
+    foreground: &ForegroundProbe,
+) -> bool {
+    loop {
+        match rx.try_recv() {
+            Ok(utterance) => take_in(backlog, utterance, shared, foreground),
+            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Disconnected) => return true,
+        }
+    }
+}
+
 fn spawn_worker(
     transcriber: Arc<dyn Transcriber>,
     shared: Arc<Shared>,
@@ -813,37 +1029,53 @@ fn spawn_worker(
         .name("skjald-transcription".to_string())
         .spawn(move || {
             let mut sequence_id: u64 = 0;
-            // Speech heard while the app was out of view, oldest first. Read when the app is back.
-            let mut waiting: VecDeque<Utterance> = VecDeque::new();
-            // Set once an utterance had to be left out: everything after it is left out too, so the
-            // lines stay one unbroken run and "Transcribe the rest" can pick up where they end.
-            let mut overflowed = false;
+            // Speech heard while the app was out of view, or while the engine was busy, oldest first.
+            let mut backlog = Backlog::default();
+            let mut pace = Pace::default();
+            let mut warned = false;
             let mut closed = false;
-            loop {
+            'work: loop {
+                if shared.abandoned.load(Ordering::SeqCst) {
+                    break;
+                }
                 match rx.recv_timeout(FOREGROUND_POLL) {
-                    Ok(utterance) => {
-                        if overflowed || waiting.len() >= MAX_WAITING_UTTERANCES {
-                            overflowed = true;
-                            lock(&shared.failure).get_or_insert_with(|| PAUSED_OUT_OF_VIEW_DETAIL.to_string());
-                        } else {
-                            waiting.push_back(utterance);
-                        }
-                    }
+                    Ok(utterance) => take_in(&mut backlog, utterance, &shared, &foreground),
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => closed = true,
                 }
+                closed |= take_in_arrived(&rx, &mut backlog, &shared, &foreground);
                 while foreground() {
-                    let Some(utterance) = waiting.pop_front() else { break };
+                    if shared.abandoned.load(Ordering::SeqCst) {
+                        break 'work;
+                    }
+                    // What arrived during the last call counts against the cap before the next one starts.
+                    closed |= take_in_arrived(&rx, &mut backlog, &shared, &foreground);
+                    let merging = transcriber.merges_queued_speech();
+                    let take = if merging { merge_len(&backlog.items) } else { backlog.items.len().min(1) };
+                    let batch: Vec<Queued> = backlog.items.drain(..take).collect();
+                    let Some(queued) = merge_queued(batch) else { break };
                     if shared.discarded.load(Ordering::SeqCst) {
                         continue;
                     }
                     let language = lock(&shared.language).clone();
-                    match transcriber.transcribe(&utterance.samples, language.as_deref()) {
-                        Ok(lines) => emit_lines(&host, &shared, &utterance, lines, &mut sequence_id),
+                    let began = Instant::now();
+                    match transcriber.transcribe(&queued.samples, language.as_deref()) {
+                        Ok(lines) => {
+                            pace.add(began.elapsed());
+                            emit_lines(&host, &shared, queued.start, queued.span, lines, &mut sequence_id);
+                            if !closed && !warned {
+                                let calls_left =
+                                    if merging { merged_call_count(&backlog.items) } else { backlog.items.len() };
+                                if let Some((waiting, seconds)) = falling_behind(backlog.items.len(), calls_left, &pace) {
+                                    warned = true;
+                                    host.emit(FALLING_BEHIND_EVENT, json!({ "backlog": waiting, "est_seconds": seconds }));
+                                }
+                            }
+                        }
                         // The app went out of view a moment before the flag said so: the GPU refused.
                         // Keep the speech and try again once the app is back (unless Stop is waiting).
                         Err(e) if !closed && crate::foreground::is_gpu_refusal(&e) => {
-                            waiting.push_front(utterance);
+                            backlog.items.push_front(queued);
                             break;
                         }
                         Err(e) => {
@@ -859,7 +1091,7 @@ fn spawn_worker(
                 if closed {
                     // Stopped while still out of view: what is left is not waited for (Stop would hang
                     // behind a locked screen). The take is saved partial and the rest is read later.
-                    if !waiting.is_empty() {
+                    if !backlog.items.is_empty() {
                         lock(&shared.failure).get_or_insert_with(|| PAUSED_OUT_OF_VIEW_DETAIL.to_string());
                     }
                     break;
@@ -885,15 +1117,16 @@ fn trimmed(detail: &str) -> String {
 fn emit_lines(
     host: &Arc<dyn Host>,
     shared: &Shared,
-    utterance: &Utterance,
+    start: f64,
+    span: f64,
     lines: Vec<TranscribedLine>,
     sequence_id: &mut u64,
 ) {
     let lines: Vec<TranscribedLine> = lines.into_iter().filter(|l| !l.text.trim().is_empty()).collect();
     let total: usize = lines.iter().map(|l| l.text.chars().count()).sum::<usize>().max(1);
-    let mut cursor = utterance.start;
+    let mut cursor = start;
     for line in lines {
-        let share = utterance.duration() * line.text.chars().count() as f64 / total as f64;
+        let share = span * line.text.chars().count() as f64 / total as f64;
         let (start, end) = (cursor, cursor + share);
         cursor = end;
         let text = line.text.trim().to_string();
@@ -922,6 +1155,8 @@ fn emit_lines(
             uncertain_start: line.uncertain_start,
             uncertain_end: line.uncertain_end,
         });
+        // Beside the audio at once: a kill before Stop keeps what was read.
+        journal_lines(shared);
         host.emit(
             "transcript-update",
             json!({
@@ -929,7 +1164,7 @@ fn emit_lines(
                 "timestamp": timestamp,
                 "source": "Audio",
                 "sequence_id": *sequence_id,
-                "chunk_start_time": utterance.start,
+                "chunk_start_time": start,
                 "is_partial": false,
                 "confidence": line.confidence,
                 "uncertain_word": line.uncertain_word,
@@ -1032,6 +1267,7 @@ mod tests {
         let seconds = crate::partial::probe_audio_duration(&folder.join(AUDIO_FILE)).unwrap();
         assert!((seconds - 3.5).abs() < 0.05, "got {seconds}");
         assert!(!folder.join(JOURNAL_FILE).exists(), "the journal is retired once saved");
+        assert!(!folder.join(line_journal::LINES_FILE).exists(), "the line journal is retired once saved");
 
         let (title, lines): (String, i64) = sqlx::query_as(
             "SELECT m.title, (SELECT COUNT(*) FROM transcripts t WHERE t.meeting_id = m.id) FROM meetings m WHERE m.id = ?",
@@ -1391,6 +1627,214 @@ mod tests {
         assert_eq!(reason.as_deref(), Some(PAUSED_OUT_OF_VIEW_DETAIL));
         let info = crate::processing::get_processing_info(&e.pool, &id).await.unwrap();
         assert!(info.partial, "{info:?}");
+    }
+
+    /// Counts the calls it gets and what each one heard, and can be told to read waiting speech together.
+    struct Counting {
+        merge: bool,
+        calls: StdMutex<Vec<usize>>,
+    }
+    impl Transcriber for Counting {
+        fn merges_queued_speech(&self) -> bool {
+            self.merge
+        }
+        fn transcribe(&self, samples: &[f32], _: Option<&str>) -> Result<Vec<TranscribedLine>, String> {
+            self.calls.lock().unwrap().push(samples.len());
+            Ok(vec![TranscribedLine { text: format!("heard {} samples", samples.len()), ..Default::default() }])
+        }
+    }
+
+    #[tokio::test]
+    async fn each_line_is_kept_beside_the_audio_so_a_kill_loses_none() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, host, _dir) = engine().await;
+        start(&e);
+        feed_phrase(&e);
+        let folder = e.active_folder().unwrap();
+        wait_for("the line to be journaled", || line_journal::read_from(&folder).len() == 1);
+
+        // The app is killed: nothing runs Stop. A new launch finds the take and its words.
+        let revived = RecordingEngine::new(host.clone(), e.pool.clone());
+        let found = revived.recoverable_takes().await;
+        assert_eq!(found.len(), 1, "{found:?}");
+        let id = revived.recover_take(&found[0].id).await.unwrap();
+        let texts: Vec<(String,)> = sqlx::query_as("SELECT transcript FROM transcripts WHERE meeting_id = ?")
+            .bind(&id)
+            .fetch_all(&e.pool)
+            .await
+            .unwrap();
+        assert_eq!(texts.len(), 1);
+        assert!(texts[0].0.starts_with("heard "), "{texts:?}");
+        assert!(!folder.join(line_journal::LINES_FILE).exists());
+    }
+
+    #[tokio::test]
+    async fn lines_read_while_the_take_is_held_reach_the_disk_only_once_consent_is_given() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, _host, _dir) = engine().await;
+        e.arm_hold(true);
+        start(&e);
+        feed_phrase(&e);
+        wait_for("the line", || e.state().line_count == 1);
+        std::thread::sleep(Duration::from_millis(200));
+        let folder = e.active_folder().unwrap();
+        assert!(!folder.exists(), "nothing is written before everyone agrees");
+        e.release_hold().unwrap();
+        assert_eq!(line_journal::read_from(&folder).len(), 1, "what was read while held is written on release");
+        feed_phrase(&e);
+        wait_for("the journal to follow", || line_journal::read_from(&folder).len() == 2);
+    }
+
+    #[tokio::test]
+    async fn a_discarded_take_leaves_no_lines_behind() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, _host, _dir) = engine().await;
+        start(&e);
+        feed_phrase(&e);
+        let folder = e.active_folder().unwrap();
+        wait_for("the line to be journaled", || line_journal::read_from(&folder).len() == 1);
+        e.discard();
+        assert!(!folder.exists());
+        feed_phrase(&e);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!folder.exists(), "nothing is written after the take was thrown away");
+    }
+
+    #[tokio::test]
+    async fn speech_that_is_already_waiting_is_read_together_when_the_engine_asks_for_it() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (mut e, _h, _d) = engine().await;
+        let front = Arc::new(AtomicBool::new(true));
+        let probe = front.clone();
+        e.set_foreground_probe(move || probe.load(Ordering::SeqCst));
+        let reader = Arc::new(Counting { merge: true, calls: StdMutex::new(Vec::new()) });
+        e.set_transcriber(Some(reader.clone()));
+        start(&e);
+        front.store(false, Ordering::SeqCst);
+        for _ in 0..4 {
+            feed_phrase(&e);
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        front.store(true, Ordering::SeqCst);
+        wait_for("the queue to be read", || e.state().line_count >= 1);
+        std::thread::sleep(Duration::from_millis(400));
+        let calls = reader.calls.lock().unwrap().clone();
+        assert!(calls.len() < 4, "four waiting utterances took {} calls", calls.len());
+        // Nothing is lost on the way: every sample (plus the short silence between) was heard once.
+        let heard: usize = calls.iter().sum();
+        assert!(heard >= 4 * 2 * 16_000, "heard {heard} samples");
+        let out = e.stop().await.unwrap();
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transcripts WHERE meeting_id = ?")
+            .bind(out.meeting_id.unwrap())
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+        assert_eq!(n as usize, calls.len());
+    }
+
+    #[tokio::test]
+    async fn waiting_speech_is_read_one_utterance_at_a_time_unless_the_engine_asks() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (mut e, _h, _d) = engine().await;
+        let front = Arc::new(AtomicBool::new(true));
+        let probe = front.clone();
+        e.set_foreground_probe(move || probe.load(Ordering::SeqCst));
+        let reader = Arc::new(Counting { merge: false, calls: StdMutex::new(Vec::new()) });
+        e.set_transcriber(Some(reader.clone()));
+        start(&e);
+        front.store(false, Ordering::SeqCst);
+        for _ in 0..3 {
+            feed_phrase(&e);
+        }
+        std::thread::sleep(Duration::from_millis(600));
+        front.store(true, Ordering::SeqCst);
+        wait_for("the queue to be read", || e.state().line_count == 3);
+        assert_eq!(reader.calls.lock().unwrap().len(), 3);
+    }
+
+    fn queued(start: f64, secs: f64) -> Queued {
+        Queued { start, span: secs, samples: vec![0.0; (secs * SAMPLE_RATE as f64) as usize] }
+    }
+
+    fn queue_of(items: Vec<Queued>) -> VecDeque<Queued> {
+        items.into_iter().collect()
+    }
+
+    #[test]
+    fn utterances_merge_up_to_one_window_and_not_across_a_long_pause() {
+        assert_eq!(merge_len(&VecDeque::new()), 0);
+        assert_eq!(merge_len(&queue_of(vec![queued(0.0, 5.0)])), 1);
+        // Three short ones close together share a call.
+        assert_eq!(merge_len(&queue_of(vec![queued(0.0, 5.0), queued(5.5, 5.0), queued(11.0, 5.0)])), 3);
+        // The window is 28 s: 10 + 0.3 + 10 + 0.3 + 10 does not fit.
+        assert_eq!(merge_len(&queue_of(vec![queued(0.0, 10.0), queued(10.5, 10.0), queued(21.0, 10.0)])), 2);
+        // A pause of more than 4 s is a new turn.
+        assert_eq!(merge_len(&queue_of(vec![queued(0.0, 3.0), queued(10.0, 3.0)])), 1);
+        // 25 s (the longest an utterance gets) leaves no room for a second one.
+        assert_eq!(merge_len(&queue_of(vec![queued(0.0, 25.0), queued(25.5, 4.0)])), 1);
+    }
+
+    #[test]
+    fn the_calls_it_takes_to_clear_a_queue_follow_the_same_rule() {
+        let q = queue_of(vec![queued(0.0, 10.0), queued(10.5, 10.0), queued(21.0, 10.0), queued(40.0, 2.0)]);
+        // [10 + 10], [10], [2] (the last one is 9 s after the one before it).
+        assert_eq!(merged_call_count(&q), 3);
+        assert_eq!(merged_call_count(&VecDeque::new()), 0);
+    }
+
+    #[test]
+    fn merged_speech_keeps_the_recording_time_it_covered() {
+        let merged = merge_queued(vec![queued(10.0, 3.0), queued(14.0, 2.0)]).unwrap();
+        assert_eq!(merged.start, 10.0);
+        assert!((merged.span - 6.0).abs() < 1e-9, "from 10 s to 16 s, got {}", merged.span);
+        let gap = (MERGE_GAP_SECS * SAMPLE_RATE as f64) as usize;
+        assert_eq!(merged.samples.len(), 3 * SAMPLE_RATE + gap + 2 * SAMPLE_RATE);
+        assert!(merge_queued(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn the_backlog_stops_at_the_cap_and_leaves_out_everything_after() {
+        let mut backlog = Backlog::default();
+        let one = || Utterance { start: 0.0, samples: vec![0.0; 16_000] };
+        for _ in 0..MAX_WAITING_UTTERANCES {
+            assert_eq!(backlog.push(one()), Pushed::Kept);
+        }
+        assert_eq!(backlog.push(one()), Pushed::LeftOut);
+        // Even after room opens up: no gap in the middle of the take.
+        backlog.items.pop_front();
+        assert_eq!(backlog.push(one()), Pushed::LeftOut);
+        assert_eq!(backlog.items.len(), MAX_WAITING_UTTERANCES - 1);
+    }
+
+    #[test]
+    fn falling_behind_needs_a_timed_call_two_waiting_and_more_than_thirty_seconds_of_work() {
+        let pace = |calls, millis| Pace { calls, millis };
+        // No call has finished yet: nothing to estimate from.
+        assert_eq!(falling_behind(10, 10, &pace(0, 0)), None);
+        // One waiting is not a backlog.
+        assert_eq!(falling_behind(1, 1, &pace(2, 100_000)), None);
+        // 5 calls at 4 s each is 20 s: still live enough.
+        assert_eq!(falling_behind(5, 5, &pace(3, 12_000)), None);
+        // 10 calls at 4 s each is 40 s.
+        assert_eq!(falling_behind(12, 10, &pace(3, 12_000)), Some((12, 40)));
+        // Reading waiting speech together means fewer calls, so a shorter wait.
+        assert_eq!(falling_behind(12, 4, &pace(3, 12_000)), None);
+    }
+
+    #[test]
+    fn a_leftover_says_whether_the_app_was_out_of_view_or_the_engine_too_slow() {
+        let shared = Shared::default();
+        let mut backlog = Backlog::default();
+        backlog.overflowed = true;
+        let one = Utterance { start: 0.0, samples: vec![0.0; 16_000] };
+        let in_front: ForegroundProbe = Arc::new(|| true);
+        take_in(&mut backlog, one, &shared, &in_front);
+        assert_eq!(lock(&shared.failure).as_deref(), Some(FELL_BEHIND_DETAIL));
+
+        let shared = Shared::default();
+        let out_of_view: ForegroundProbe = Arc::new(|| false);
+        take_in(&mut backlog, Utterance { start: 0.0, samples: vec![0.0; 16_000] }, &shared, &out_of_view);
+        assert_eq!(lock(&shared.failure).as_deref(), Some(PAUSED_OUT_OF_VIEW_DETAIL));
     }
 
     #[tokio::test]

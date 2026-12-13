@@ -228,6 +228,10 @@ impl WhisperService {
 }
 
 impl Transcriber for WhisperService {
+    fn merges_queued_speech(&self) -> bool {
+        true
+    }
+
     fn transcribe(&self, samples: &[f32], language: Option<&str>) -> Result<Vec<TranscribedLine>, String> {
         self.note_live();
         self.ensure_loaded(None).map_err(|e| e.to_string())?;
