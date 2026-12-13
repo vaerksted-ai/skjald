@@ -77,7 +77,7 @@ services, and `docker stats --no-stream` on the host shows the limit in its MEM 
 
 - A Coolify v4 host (the same kind as Maskin's; it can be the same server) with Docker, 2 vCPU, 2 GB RAM and 20 GB free
   disk as a starting point (not measured: uploads are up to 500 MB each, so size `/data` for your peak concurrency).
-- Outbound HTTPS to `openrouter.ai` (and to any `TRANSCRIBE_ROUTES` host). Apple OCSP only if `APPLE_ONLINE_CHECKS=true`.
+- Outbound HTTPS to `openrouter.ai` (and to any `TRANSCRIBE_ROUTES` host, for example `<resource>.cognitiveservices.azure.com`). Apple OCSP only if `APPLE_ONLINE_CHECKS=true`.
 - An OpenRouter account with credit and a **monthly spend limit** on the key (belt and braces next to `DAILY_COST_LIMIT_USD`).
 - Apple's root certificates on the host, for StoreKit verification:
   `sudo mkdir -p /opt/skjald/apple-roots` and put the DER `.cer` files from https://www.apple.com/certificateauthority/
@@ -142,7 +142,7 @@ A missing required one fails the deploy with a message naming it.
 | `DAILY_COST_LIMIT_USD` | no | no | `50` | Global kill switch per UTC day. Set it to what you can afford to lose in a day. |
 | `RESULT_TTL_HOURS` | no | no | `24` | How long a result waits for pickup. |
 | `TRANSCRIBE_MODEL`, `OUTCOME_MODEL` | no | no | see `.env.prod.example` | OpenRouter model ids. |
-| `TRANSCRIBE_ROUTES` | no | no | empty | Per-language routes (JSON). A route's `apiKeyEnv` names another env var, which is then a secret too. |
+| `TRANSCRIBE_ROUTES` | no | no | empty | Per-language routes (JSON). A route's `apiKeyEnv` names another env var, which is then a secret too. `provider: "azure-speech"` sends speech to Azure Speech (MAI-Transcribe) on the resource named by `baseUrl`; create that resource in `westeurope`, `northeurope` or `swedencentral` for EU only processing (see cloud/README.md). |
 | `SHUTDOWN_GRACE_SECONDS` | no | no | `100` | How long a stop waits for the jobs in flight; the ones still running then go back in the queue. Keep below the compose `stop_grace_period` (130 s). |
 | `INSTANCE_ID` | no | no | `skjald-1` (compose) | Names this replica in `jobs.locked_by`. **Keep it stable across restarts**: on start a replica requeues only the jobs carrying its own id, so a random id after each deploy would leave the interrupted jobs to fail as `instance_lost` after `ORPHAN_FAIL_AFTER_MINUTES`. One id per replica, each with its own `/data` volume. |
 | `WORKER_CONCURRENCY` | no | no | `3` | Jobs transcribed at once per instance. |

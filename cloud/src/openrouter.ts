@@ -31,6 +31,28 @@ interface VerboseJson {
   usage?: { cost?: number; seconds?: number };
 }
 
+/** What Azure Speech fast transcription returns (api-version 2025-10-15). Times are milliseconds. */
+interface AzureTranscribeResult {
+  durationMilliseconds?: number;
+  combinedPhrases?: Array<{ text?: string }>;
+  phrases?: Array<{ offsetMilliseconds?: number; durationMilliseconds?: number; text?: string; locale?: string }>;
+}
+
+export const AZURE_SPEECH_API_VERSION = "2025-10-15";
+const AZURE_MAX_PHRASES = 200; // the MAI-Transcribe-2 limit; 2.5 takes more
+
+export function linesFromAzure(body: AzureTranscribeResult, chunkSeconds: number): ResultLine[] {
+  const timed = (body.phrases ?? []).filter((p) => (p.text ?? "").trim());
+  if (timed.length) {
+    return timed.map((p) => {
+      const start = (p.offsetMilliseconds ?? 0) / 1000;
+      return { start, end: start + (p.durationMilliseconds ?? 0) / 1000, speaker: null, text: p.text!.trim() };
+    });
+  }
+  const text = (body.combinedPhrases ?? []).map((c) => c.text ?? "").join(" ").trim();
+  return text ? [{ start: 0, end: (body.durationMilliseconds ?? chunkSeconds * 1000) / 1000, speaker: null, text }] : [];
+}
+
 export function linesFromResponse(body: VerboseJson, chunkSeconds: number): ResultLine[] {
   if (body.segments?.length) {
     return body.segments
@@ -65,6 +87,7 @@ export class OpenRouter {
 
   /** `chunkSeconds` is this chunk's real length: the last one is shorter than the rest. */
   async transcribe(route: ResolvedRoute, file: string, chunkSeconds: number, language: string | null, vocabulary: string[], signal?: AbortSignal): Promise<TranscribeResult> {
+    if (route.provider === "azure-speech") return this.transcribeAzure(route, file, chunkSeconds, language, vocabulary, signal);
     const { baseUrl, key } =
       route.provider === "openrouter"
         ? { baseUrl: this.cfg.OPENROUTER_BASE_URL, key: this.cfg.OPENROUTER_API_KEY }
@@ -78,6 +101,33 @@ export class OpenRouter {
     const body = await this.post<VerboseJson>(baseUrl, key, "/audio/transcriptions", form, {}, signal);
     const cost = body.usage?.cost ?? ((route.costPerHourUsd ?? 0) * chunkSeconds) / 3600;
     return { lines: linesFromResponse(body, chunkSeconds), costUsd: cost, language: normalizeLanguage(body.language) };
+  }
+
+  /**
+   * MAI-Transcribe through Azure Speech fast transcription. The resource (and so the processing) is in the region the
+   * route's baseUrl points at: create it in westeurope, northeurope or swedencentral. Azure does not report a cost, so set
+   * costPerHourUsd on the route. Auth is a subscription key header, not a bearer token.
+   */
+  private async transcribeAzure(route: ResolvedRoute, file: string, chunkSeconds: number, language: string | null, vocabulary: string[], signal?: AbortSignal): Promise<TranscribeResult> {
+    const key = this.env[route.apiKeyEnv!]!;
+    const definition = {
+      ...(language ? { locales: [language] } : {}),
+      enhancedMode: { enabled: true, model: route.model, modelOptions: { timestamps: "segment", transcribeStyle: "clean" } },
+      ...(vocabulary.length ? { phraseList: { phrases: vocabulary.slice(0, AZURE_MAX_PHRASES) } } : {}),
+    };
+    const form = new FormData();
+    form.set("audio", new Blob([await readFile(file)], { type: "audio/mpeg" }), "chunk.mp3");
+    form.set("definition", JSON.stringify(definition));
+    const body = await this.post<AzureTranscribeResult>(
+      route.baseUrl!,
+      "",
+      `/speechtotext/transcriptions:transcribe?api-version=${AZURE_SPEECH_API_VERSION}`,
+      form,
+      { "Ocp-Apim-Subscription-Key": key },
+      signal,
+    );
+    const detected = body.phrases?.find((p) => p.locale)?.locale;
+    return { lines: linesFromAzure(body, chunkSeconds), costUsd: ((route.costPerHourUsd ?? 0) * chunkSeconds) / 3600, language: normalizeLanguage(detected) };
   }
 
   async chat(system: string, user: string, model?: string, signal?: AbortSignal): Promise<{ text: string; costUsd: number }> {
