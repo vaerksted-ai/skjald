@@ -37,6 +37,8 @@ export const sessions = {
   get: (id: string) => run("readonly", (s) => s.get(id) as IDBRequest<SavedSession | undefined>),
   put: (session: SavedSession) => run("readwrite", (s) => s.put(session)).then(() => undefined),
   remove: (id: string) => run("readwrite", (s) => s.delete(id)).then(() => undefined),
+  /** Shared desktops: signing out leaves no meetings behind in this browser. */
+  clear: () => run("readwrite", (s) => s.clear()).then(() => undefined),
 };
 
 const TOKEN = "skjald.web.session";

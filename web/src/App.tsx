@@ -53,6 +53,13 @@ export function App() {
       // The token is forgotten here either way.
     }
     tokenStore.clear();
+    try {
+      await sessions.clear();
+    } catch {
+      // Storage unavailable: nothing was kept to remove.
+    }
+    setOpened(null);
+    setScreen("home");
     setAuth(null);
   };
 
@@ -67,7 +74,7 @@ export function App() {
       <span className="spacer" />
       {auth && <span className="dim small">{auth.email}</span>}
       <button className="link" onClick={() => setScreen(screen === "settings" ? "home" : "settings")}>Settings</button>
-      {auth && <button className="link" onClick={signOut}>Sign out</button>}
+      {auth && <button className="link" onClick={() => window.confirm("Sign out? Meetings saved in this browser are removed, so the next person on this computer sees nothing.") && void signOut()}>Sign out</button>}
     </header>
   );
 
