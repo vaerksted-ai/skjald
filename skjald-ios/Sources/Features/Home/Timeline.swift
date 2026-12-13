@@ -27,13 +27,15 @@ struct TimelineEntry {
     /// Why the take waits for Skjald Cloud (`CloudWaitReason.rawValue`), or nil. Shown in place of the state
     /// while nothing is being written.
     var waitingReason: String? = nil
+    /// The "Person or case" the meeting is filed under (Settings > Professional use). nil while that is off.
+    var subject: String? = nil
 }
 
 extension TimelineEntry: Equatable {
     static func == (a: TimelineEntry, b: TimelineEntry) -> Bool {
         a.id == b.id && a.title == b.title && a.startedAt == b.startedAt && a.status == b.status && a.duration == b.duration
             && a.source == b.source && a.state == b.state && a.processedOn == b.processedOn && a.lastSentTo == b.lastSentTo
-            && a.waitingReason == b.waitingReason
+            && a.waitingReason == b.waitingReason && a.subject == b.subject
             && a.fromDevice?.text == b.fromDevice?.text && a.fromDevice?.spoken == b.fromDevice?.spoken
     }
 }
@@ -65,6 +67,9 @@ struct SessionRowMeta: Equatable {
             parts.append(Part(text: "ON DEVICE", tone: .dim, spoken: "on device"))
         } else if entry.processedOn == "cloud" {
             parts.append(Part(text: "CLOUD", tone: .dim, spoken: "in Skjald Cloud"))
+        }
+        if let subject = entry.subject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty {
+            parts.insert(Part(text: subject.uppercased(), tone: .cyan, spoken: "filed under \(subject)"), at: 0)
         }
         if let from = entry.fromDevice { parts.append(Part(text: from.text, tone: .dim, spoken: from.spoken)) }
         if let waiting = Self.waiting(entry) {

@@ -18,6 +18,7 @@ struct GeneralPage: View {
                     router.push(.settingsPage(SettingsPageKey.language.rawValue))
                 }
                 AnnounceRow()
+                ProfessionalUseRow()
             }
             SettingsNote(text: "Off, Record starts at once and no announcement is shown.", top: 0)
                 .padding(.bottom, 24)
@@ -128,6 +129,40 @@ struct AnnounceRow: View {
             } catch {
                 announce = previous
                 model.show("Could not change the announcement setting")
+            }
+        }
+    }
+}
+
+/// The "Professional use" switch, off by default. On, every meeting can be filed under a person or case and carries a Draft or
+/// Reviewed mark, and Send asks once if the write-up is still a draft. Off, none of that shows anywhere. Nothing it adds leaves the
+/// device. Same shape as `AnnounceRow`: disabled until the core has answered, and a failed write puts it back.
+struct ProfessionalUseRow: View {
+    @ObservedObject private var model = SettingsModel.shared
+    @State private var on: Bool?
+
+    var body: some View {
+        SwitchRow(
+            title: "Professional use",
+            description: "File each meeting under a person or case, and mark the write-up as reviewed before it is sent.",
+            isOn: Binding(get: { on ?? false }, set: { next in change(next) }),
+            disabled: on == nil
+        )
+        .task {
+            if let core = try? await model.core() { on = await core.professionalUse() }
+        }
+    }
+
+    private func change(_ next: Bool) {
+        let previous = on
+        on = next
+        Task {
+            do {
+                let core = try await model.core()
+                on = try await core.setProfessionalUse(on: next)
+            } catch {
+                on = previous
+                model.show("Could not change the professional use setting")
             }
         }
     }

@@ -139,6 +139,10 @@ pub struct SessionView {
     pub audio_bytes: Option<u64>,
     pub folder_path: Option<String>,
     pub diarization_running: bool,
+    /// Professional use: the "Person or case". Nil while the switch is off.
+    pub subject: Option<String>,
+    /// Professional use: RFC3339 time the write-up was marked Reviewed. Nil while it is a draft or the switch is off.
+    pub reviewed_at: Option<String>,
 }
 
 impl From<core::SessionView> for SessionView {
@@ -210,6 +214,8 @@ impl From<core::SessionView> for SessionView {
             audio_bytes: v.audio_bytes,
             folder_path: v.folder_path,
             diarization_running: v.diarization_running,
+            subject: v.subject,
+            reviewed_at: v.reviewed_at,
         }
     }
 }
@@ -441,6 +447,36 @@ impl SkjaldCore {
         TagsRepository::ensure(&self.pool, &name)
             .await
             .map(|t| SessionTag { name: t.name })
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Professional use (Settings), off by default. While it is off the subject, the Draft or Reviewed mark and
+    /// their lines in exports are all hidden, so nothing else in the app changes.
+    pub async fn professional_use(&self) -> bool {
+        skjald_core::professional::is_enabled(&self.pool).await
+    }
+
+    pub async fn set_professional_use(&self, on: bool) -> Result<bool, SkjaldError> {
+        skjald_core::professional::set_enabled(&self.pool, on).await.map_err(SkjaldError::from_display)?;
+        Ok(on)
+    }
+
+    /// True when Professional use is on and the write-up is still a Draft: Send asks once before sending.
+    pub async fn meeting_needs_review(&self, meeting_id: String) -> bool {
+        skjald_core::professional::needs_review(&self.pool, &meeting_id).await
+    }
+
+    /// Files a meeting under a person or case (free text). `None` or blank clears it. Returns what was stored.
+    pub async fn set_meeting_subject(&self, meeting_id: String, subject: Option<String>) -> Result<Option<String>, SkjaldError> {
+        skjald_core::professional::set_subject(&self.pool, &meeting_id, subject.as_deref())
+            .await
+            .map_err(SkjaldError::from_display)
+    }
+
+    /// Marks a write-up Reviewed (returns the time) or back to Draft (returns nil).
+    pub async fn set_meeting_reviewed(&self, meeting_id: String, reviewed: bool) -> Result<Option<String>, SkjaldError> {
+        skjald_core::professional::set_reviewed(&self.pool, &meeting_id, reviewed)
+            .await
             .map_err(SkjaldError::from_display)
     }
 

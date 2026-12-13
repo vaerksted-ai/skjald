@@ -67,6 +67,11 @@ pub struct TimelineSession {
     pub processed_on: Option<String>,
     /// The destination of the latest successful outcome delivery, by name ("SENT TO Notion").
     pub last_sent_to: Option<String>,
+    /// The "Person or case" the meeting is filed under. Only filled while Professional use is on.
+    pub subject: Option<String>,
+    /// RFC3339, when the write-up was marked Reviewed. Only filled while Professional use is on; with it on, `None`
+    /// means Draft.
+    pub reviewed_at: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -92,6 +97,8 @@ struct TimelineRow {
     last_sent_to: Option<String>,
     /// `meetings.transcription_language`: "da", or "da,en" when auto-detect heard several.
     transcription_language: Option<String>,
+    subject: Option<String>,
+    reviewed_at: Option<String>,
 }
 
 /// The codes in `meetings.transcription_language`, in the order they were heard; empty when not known.
@@ -197,7 +204,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                     ORDER BY d.delivered_at DESC, d.updated_at DESC
                     LIMIT 1) AS last_sent_to,
-                m.transcription_language
+                m.transcription_language, m.subject, m.reviewed_at
          FROM meetings m
          LEFT JOIN summary_processes sp ON sp.meeting_id = m.id
          WHERE (?1 IS NULL OR m.id = ?1)",
@@ -206,6 +213,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
     .fetch_all(pool)
     .await?;
     let cloud_connected = crate::cloud::run::is_configured(pool).await;
+    let professional = crate::professional::is_enabled(pool).await;
 
     let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Utc));
     let mut sessions: Vec<(chrono::DateTime<chrono::Utc>, TimelineSession)> = rows
@@ -234,6 +242,8 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                     state,
                     processed_on: shown_processed_on(row.processed_on, row.never_in_cloud, cloud_connected),
                     last_sent_to: row.last_sent_to,
+                    subject: row.subject.filter(|_| professional),
+                    reviewed_at: row.reviewed_at.filter(|_| professional),
                 },
             )
         })
@@ -265,6 +275,8 @@ mod tests {
             never_in_cloud: true,
             last_sent_to: None,
             transcription_language: None,
+            subject: None,
+            reviewed_at: None,
         }
     }
 

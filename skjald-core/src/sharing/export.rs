@@ -130,6 +130,8 @@ pub async fn load_doc(pool: &SqlitePool, meeting_id: &str, include: Include) -> 
     if let Some(tag) = meeting.tag.clone() {
         meta.push(tag);
     }
+    // Professional use: the person or case and the Draft or Reviewed mark (nothing while it is off).
+    meta.extend(crate::professional::export_lines(pool, meeting_id).await);
 
     let ticks = crate::sessions::ticks::load_ticks(pool, meeting_id).await.map_err(|e| e.to_string())?;
     let items = |list: Vec<String>, ticked: bool| {

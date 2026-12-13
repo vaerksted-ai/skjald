@@ -116,6 +116,15 @@ check(SessionRowMeta(fromMac).spoken(title: "Q3", when: "09:30") == "Q3, 31 minu
 check(meta(e(state: "ready", on: "device")) == "31 MIN|dim / ON DEVICE|dim / WRITE-UP READY|cyan", "no FROM tag for a meeting made here (and none with sync off)")
 check(fromMac != e(state: "ready", on: "device"), "the origin is part of a row's identity")
 
+// Professional use: the person or case leads the meta line, in cyan, and VoiceOver says it is filed under it.
+var filed = e(state: "ready", on: "device")
+filed.subject = "Case 2026-114"
+check(meta(filed) == "CASE 2026-114|cyan / 31 MIN|dim / ON DEVICE|dim / WRITE-UP READY|cyan", "the person or case comes first")
+check(SessionRowMeta(filed).spoken(title: "Q3", when: "09:30") == "Q3, filed under Case 2026-114, 31 minutes, on device, write-up ready, 09:30", "VoiceOver says what it is filed under")
+filed.subject = "   "
+check(meta(filed) == meta(e(state: "ready", on: "device")), "a blank subject shows nothing")
+check(filed != e(state: "ready", on: "device"), "the subject is part of a row's identity")
+
 let t0 = date(2026, 10, 1, 14, 0)
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: "Zoom") == "IN 12 MIN · JOIN ZOOM", "soon with a link: IN n MIN · JOIN provider")
 check(UpcomingMeta.text(start: date(2026, 10, 1, 14, 12), now: t0, ongoing: false, provider: nil) == "IN 12 MIN", "soon without a link")

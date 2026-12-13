@@ -99,6 +99,17 @@ private struct RecordingFace: View {
                                 .padding(.horizontal, 28)
                                 .padding(.top, 8)
                         }
+                        if model.professionalUse {
+                            TextField("", text: $model.pendingSubject, prompt: Text("Person or case").foregroundColor(RecordingTokens.onSunset.opacity(0.7)))
+                                .font(Theme.body(15))
+                                .submitLabel(.done)
+                                .accessibilityLabel("Person or case")
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .recordingGlass(RoundedRectangle(cornerRadius: 14))
+                                .padding(.horizontal, 28)
+                                .padding(.top, 8)
+                        }
                         if let playback = model.playbackNotice {
                             Text(playback)
                                 .font(Theme.body(13))

@@ -294,7 +294,7 @@ final class HomeModel: ObservableObject {
             return TimelineEntry(id: s.id, title: s.title, startedAt: start, status: s.status, duration: s.duration,
                                  source: s.source, state: s.state, processedOn: s.processedOn, lastSentTo: s.lastSentTo,
                                  fromDevice: SyncModel.shared.fromDevice(for: s.id),
-                                 waitingReason: cloudWaiting[s.id]?.rawValue)
+                                 waitingReason: cloudWaiting[s.id]?.rawValue, subject: s.subject)
         }
         return TimelineBuilder.build(sessions: entries, upcoming: upcoming, now: now, unfolded: unfolded)
     }

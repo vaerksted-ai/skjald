@@ -75,6 +75,8 @@ final class SessionModel: ObservableObject {
     @Published private(set) var reprocessing: String?
     /// "Transcribe the rest" is offered (the processing record says the transcript stopped early).
     @Published private(set) var partial = false
+    /// Settings > Professional use. While it is off the screen shows nothing of the person or case or the review mark.
+    @Published private(set) var professionalUse = false
     @Published var toast: SessionToast?
     /// Where the "Who is this?" flow stands: voices named so far out of the unnamed ones when it opened.
     @Published var voiceFlow = (done: 0, total: 0)
@@ -153,6 +155,7 @@ final class SessionModel: ObservableObject {
             voiceSuggestions = await core.voiceSuggestions(meetingId: sessionId)
             if let saved = try? await core.quoteList(meetingId: sessionId) { quotes = saved }
             rememberVoices = core.rememberVoices()
+            professionalUse = await core.professionalUse()
             await link.refresh(session: loaded.session)
             error = nil
             audio.load(path: loaded.session.audioPath, fallbackDuration: loaded.session.duration ?? 0)
@@ -402,6 +405,30 @@ final class SessionModel: ObservableObject {
         }
         defaults.removeObject(forKey: key)
         if !keys.isEmpty { await load() }
+    }
+
+    /// Files the meeting under a person or case; blank clears it. Local to the device, so no sync mark.
+    func setSubject(_ text: String) async {
+        let next = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let session, next != (session.subject ?? ""), let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.setMeetingSubject(meetingId: sessionId, subject: next.isEmpty ? nil : next)
+            await load()
+            await refreshHome()
+        } catch {
+            showToast("The person or case could not be saved", detail: message(error))
+        }
+    }
+
+    /// Marks the write-up Reviewed, or back to Draft.
+    func setReviewed(_ reviewed: Bool) async {
+        guard let core = try? await coreProvider?() else { return }
+        do {
+            _ = try await core.setMeetingReviewed(meetingId: sessionId, reviewed: reviewed)
+            await load()
+        } catch {
+            showToast("The review mark could not be saved", detail: message(error))
+        }
     }
 
     func pickTag(_ tag: String?) async {

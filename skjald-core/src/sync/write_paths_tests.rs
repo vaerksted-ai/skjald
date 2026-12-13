@@ -802,8 +802,16 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
     use std::borrow::Cow;
 
     const THIS: i64 = 20261012010000;
+    // The last of the three sync migrations. Later migrations (professional use, ...) have their own tests.
+    const LAST_SYNC: i64 = 20261014000000;
+    let sync_era = Migrator {
+        migrations: Cow::Owned(crate::MIGRATOR.iter().filter(|m| m.version <= LAST_SYNC).cloned().collect()),
+        ignore_missing: false,
+        locking: true,
+        no_tx: false,
+    };
     let previous: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version < THIS).cloned().collect();
-    assert!(previous.len() + 3 == crate::MIGRATOR.iter().count(), "the foundation, the engine and the scale migration are the newest three");
+    assert!(previous.len() + 3 == sync_era.iter().count(), "the foundation, the engine and the scale migration are the newest three up to LAST_SYNC");
     let before_schema = Migrator { migrations: Cow::Owned(previous), ignore_missing: false, locking: true, no_tx: false };
 
     let dir = tempfile::tempdir().unwrap();
@@ -815,7 +823,7 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
     let old = snapshot(&pool).await;
     assert!(!old.contains_key("sync_journal"));
 
-    crate::MIGRATOR.run(&pool).await.unwrap();
+    sync_era.run(&pool).await.unwrap();
     let new = snapshot(&pool).await;
 
     let added: BTreeMap<&str, usize> =
@@ -829,7 +837,7 @@ async fn the_migration_keeps_existing_rows_and_only_adds_null_columns() {
     assert_eq!(new["app_settings"], old["app_settings"], "the migration writes no setting");
 
     // Running the migrator again is a no-op, and the schema is consistent.
-    crate::MIGRATOR.run(&pool).await.unwrap();
+    sync_era.run(&pool).await.unwrap();
     assert_eq!(snapshot(&pool).await, new);
     let violations: Vec<String> = sqlx::query_scalar("SELECT \"table\" FROM pragma_foreign_key_check").fetch_all(&pool).await.unwrap();
     assert!(violations.is_empty(), "{violations:?}");
@@ -1007,4 +1015,37 @@ async fn j1_spike() {
         ON CONFLICT(kind, object_id) DO UPDATE SET dirty = 1, updated_at = 'x'; END").await;
     let trigger = run(&pool, false).await;
     println!("J1 spike, {N} title updates: bare {bare:?}, dormant call {dormant:?}, enabled call {enabled:?}, trigger (NULL hlc) {trigger:?}");
+}
+
+/// Professional use added two columns to `meetings`. A database from before it keeps every row, gets NULL in both,
+/// and writes no setting: the switch stays off until a person turns it on.
+#[tokio::test]
+async fn the_professional_use_migration_adds_two_null_columns_and_changes_nothing_else() {
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    use std::borrow::Cow;
+
+    const THIS: i64 = 20261213000000;
+    let previous: Vec<_> = crate::MIGRATOR.iter().filter(|m| m.version < THIS).cloned().collect();
+    assert!(previous.len() + 1 == crate::MIGRATOR.iter().filter(|m| m.version <= THIS).count());
+    let before_schema = Migrator { migrations: Cow::Owned(previous), ignore_missing: false, locking: true, no_tx: false };
+
+    let dir = tempfile::tempdir().unwrap();
+    let options = SqliteConnectOptions::new().filename(dir.path().join("db.sqlite")).create_if_missing(true);
+    let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+    before_schema.run(&pool).await.unwrap();
+    seed(&pool).await;
+    let old = snapshot(&pool).await;
+
+    crate::MIGRATOR.run(&pool).await.unwrap();
+    let new = snapshot(&pool).await;
+    for (table, rows) in &old {
+        let suffix = if table == "meetings" { "|NULL|NULL" } else { "" };
+        let expected: Vec<String> = rows.iter().map(|r| format!("{r}{suffix}")).collect();
+        assert_eq!(new[table], expected, "{table}: every old row survives unchanged, the new columns NULL");
+    }
+    assert_eq!(new["app_settings"], old["app_settings"], "the migration writes no setting");
+    assert!(!crate::professional::is_enabled(&pool).await, "off until a person turns it on");
+    crate::MIGRATOR.run(&pool).await.unwrap();
+    assert_eq!(snapshot(&pool).await, new, "a second run is a no-op");
 }

@@ -31,6 +31,9 @@ struct ShareSheetScreen: View {
     /// The enabled destinations; nil while loading.
     @State private var destinations: [ShareDestination]?
     @State private var hasConsent = false
+    /// Professional use is on and the write-up is still a Draft: a send asks once first.
+    @State private var needsReview = false
+    @State private var askedAbout: SendRow?
     @State private var measured = Measured(height: 0, width: 0)
 
     private var rows: [SendRow]? {
@@ -68,6 +71,18 @@ struct ShareSheetScreen: View {
         .accessibilityLabel("Send to")
         .modifier(ShareSurface(card: card, detent: max(measured.height + 12 + 12, 120)))
         .task { await load() }
+        .alert("This write-up is still a draft", isPresented: Binding(get: { askedAbout != nil }, set: { if !$0 { askedAbout = nil } }), presenting: askedAbout) { row in
+            Button("Send anyway") { send(row) }
+            Button("Mark reviewed and send") {
+                Task {
+                    _ = try? await store.coreHandle().setMeetingReviewed(meetingId: sessionId, reviewed: true)
+                    send(row)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Nobody has marked it as reviewed yet. Send it as it is?")
+        }
     }
 
     // MARK: Actions
@@ -88,6 +103,7 @@ struct ShareSheetScreen: View {
             ShareToastCenter.shared.show("The destinations could not be loaded: \(ShareActions.message(of: error))", .problem)
         }
         hasConsent = (try? await core.shareHasConsent(meetingId: sessionId)) ?? false
+        needsReview = await core.meetingNeedsReview(meetingId: sessionId)
         destinations = enabled
 
         if let direct = enabled.first(where: { $0.id == sendTo }) {
@@ -95,8 +111,17 @@ struct ShareSheetScreen: View {
         }
     }
 
-    /// Closes the sheet and sends (a destination after its Undo window); the toast carries the answer.
+    /// A press asks once if the write-up is a Draft (Professional use); otherwise it sends.
     private func press(_ row: SendRow) {
+        if needsReview {
+            askedAbout = row
+        } else {
+            send(row)
+        }
+    }
+
+    /// Closes the sheet and sends (a destination after its Undo window); the toast carries the answer.
+    private func send(_ row: SendRow) {
         UISelectionFeedbackGenerator().selectionChanged()
         router.presentedSheet = nil
         let store = store

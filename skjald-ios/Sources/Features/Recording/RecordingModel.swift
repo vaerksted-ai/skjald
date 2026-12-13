@@ -97,6 +97,10 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var blockedGate: MeetingGate?
     /// "meetings left" line; nil when there is no meeting limit, which is always now.
     @Published private(set) var meetingsLeftLine: String?
+    /// Settings > Professional use. On, the recording screen offers a "Person or case" field.
+    @Published private(set) var professionalUse = false
+    /// What the person typed in that field. Filed with the meeting once it is saved (the meeting has no row before then).
+    @Published var pendingSubject = ""
 
     // What the screen collects beside the audio.
     @Published private(set) var markers: [Double] = []
@@ -242,6 +246,7 @@ final class RecordingModel: ObservableObject {
         do {
             let core = try await RecordingCore.shared.core()
             self.core = core
+            professionalUse = await core.professionalUse()
             let intro = core.recordingIntro()
             showMarkHint = intro.showMarkHint
             playPowerOn = intro.playPowerOn
@@ -326,6 +331,8 @@ final class RecordingModel: ObservableObject {
     private func reset() {
         blockedGate = nil
         meetingsLeftLine = nil
+        professionalUse = false
+        pendingSubject = ""
         state = nil
         previousLine = ""
         shownLine = ""
@@ -525,6 +532,12 @@ final class RecordingModel: ObservableObject {
             let result = try await core.recordingStop()
             diagNote(category: "recording", message: "stopped after \(Int(result.duration)) s, \(ProcessMemory.footprintMB() ?? -1) MB in use")
             teardown()
+            // Filed before the screen moves on, so the Processing and Session screens already show it. A failure here
+            // loses only the label, never the take; the field is on the Session screen too.
+            let subject = pendingSubject.trimmingCharacters(in: .whitespacesAndNewlines)
+            if professionalUse, !subject.isEmpty, let id = result.meetingId {
+                _ = try? await core.setMeetingSubject(meetingId: id, subject: subject)
+            }
             finished = result
             // Compact audio: the WAV becomes an m4a once nothing is being recorded (see AudioCompactor).
             if result.meetingId != nil { CompactionQueue.shared.schedule(folder: result.folderPath) }

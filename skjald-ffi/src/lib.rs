@@ -68,6 +68,10 @@ pub struct TimelineSession {
     pub processed_on: Option<String>,
     /// The name of the destination that last received the outcome, for "SENT TO {name}".
     pub last_sent_to: Option<String>,
+    /// Professional use: the "Person or case". Nil while the switch is off.
+    pub subject: Option<String>,
+    /// Professional use: RFC3339 time the write-up was marked Reviewed. Nil while it is a draft or the switch is off.
+    pub reviewed_at: Option<String>,
 }
 
 impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
@@ -85,6 +89,8 @@ impl From<skjald_core::timeline::TimelineSession> for TimelineSession {
             state: s.state.map(str::to_string),
             processed_on: s.processed_on,
             last_sent_to: s.last_sent_to,
+            subject: s.subject,
+            reviewed_at: s.reviewed_at,
         }
     }
 }
