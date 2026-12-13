@@ -223,9 +223,6 @@ final class WatchConnection: NSObject, WCSessionDelegate, @unchecked Sendable {
             do {
                 let core = try await core()
                 let meetingId = try await core.watchIngest(recording: record, acknowledger: WatchAcknowledgerBridge(connection: self))
-                // A recording from the watch is a meeting: it counts once it is saved here, even past the limit
-                // (it was made before the watch knew), and it is never refused.
-                await MeetingAllowance.shared.countSaved()
                 if let handler = onSessionImported { await handler(meetingId) }
                 // The summary is what the watch is waiting for ("Ready on iPhone"): nothing else writes it
                 // for a recording that did not start on the phone. Remembered on disk until it is done.

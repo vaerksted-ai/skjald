@@ -100,8 +100,8 @@ pub fn recommended_models(ram_mib: u64) -> ModelRecommendation {
     }
 }
 
-/// `recommended_models` for a phone set to `language` ("da", "da-DK", "en-US"): a Danish phone gets the Whisper that reads
-/// Danish well. The outcome model is the same as without a language.
+/// `recommended_models` for a phone set to `language` ("da", "da-DK", "en-US"). The language no longer changes the speech
+/// model (below a "6 GB" device every language gets Whisper small); it is kept so the callers need not change.
 #[uniffi::export]
 pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelRecommendation {
     let (provider, model) = ob::config::recommend_ios_transcript_engine_for(ram_mib, &language);
@@ -110,6 +110,13 @@ pub fn recommended_models_for_language(ram_mib: u64, language: String) -> ModelR
         transcript_model: model.to_string(),
         summary_model: ob::builtin_ai::recommend_ios_summary_model(ram_mib).to_string(),
     }
+}
+
+/// Whether the large speech model should carry a warning in Models on a device with `ram_mib`: it is not the default below
+/// a "6 GB" device.
+#[uniffi::export]
+pub fn large_speech_needs_warning(ram_mib: u64) -> bool {
+    ob::config::ios_large_speech_needs_warning(ram_mib)
 }
 
 /// The least RAM (MiB, as the device reports it) a model is offered on, or nothing for one that runs on any

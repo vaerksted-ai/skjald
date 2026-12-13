@@ -66,7 +66,7 @@ While there are many meeting transcription tools available, this solution stands
 
 ## Features
 
-- **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose the cloud plan and Cloud for processing, or send an outcome somewhere yourself.
+- **Local First:** Processing is done on your machine by default. Nothing leaves your computer unless you choose Skjald Cloud for processing, or send an outcome somewhere yourself.
 - **Real-time Transcription:** Get a live transcript of your meeting as it happens.
 - **AI-Powered Summaries:** Generate summaries of your meetings using powerful language models.
 - **Platforms:** A Mac app and a native iPhone and iPad app today. Windows and Linux are planned, with no release yet.
@@ -74,11 +74,11 @@ While there are many meeting transcription tools available, this solution stands
 
 ## Plans
 
-- **Free:** Record, transcribe and summarize on your own device. No account or login needed.
-- **Personal Cloud:** Optional cloud processing for the meetings you choose to send. Needs a Skjald Cloud account.
-- **Business:** The same cloud processing with a larger allowance. Needs a Skjald Cloud account.
+- **Mac (pre-release):** Free to download. Record, transcribe and summarize on your own device. No account or login needed.
+- **iPhone and iPad:** The first 3 meetings are free. After that, recording needs a plan, and the App Store shows the price before you buy.
+- **Skjald Cloud:** Optional cloud processing for the meetings you choose to send. Not open yet, write to us for early access. Needs a Skjald Cloud account.
 
-What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans and prices can change.
+What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans can change.
 
 ## Installation
 

@@ -10,6 +10,9 @@ import SwiftUI
 /// leaves everything as it was; a failed purchase leaves the person signed in with the reason inline and a retry;
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
+/// While `PlanConfig.cloudPlansForSale` is off the sheet sells nothing: it says on-device use is free with no limit and
+/// Cloud is optional and in early access, and the cards, prices and Subscribe button below are not shown.
+///
 /// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Every plan has a meeting cap (`PlanConfig`);
 /// Standard and Business differ in the cap and the hours a month, and Minimum needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
 /// not built is listed on a card, so there is no caveat line. Do not add a feature to Business here until it exists.
@@ -40,22 +43,24 @@ struct PlanSheet: View {
                     Text("SKJALD CLOUD")
                         .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
                         .accessibilityHidden(true)
-                    Text(PlanLogic.sheetTitle)
+                    Text(PlanConfig.cloudPlansForSale ? PlanLogic.sheetTitle : PlanLogic.closedTitle)
                         .font(Theme.body(26, weight: .bold)).tracking(-0.7).lineSpacing(2)
                         .foregroundStyle(Theme.foreground)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
                         .accessibilityAddTraits(.isHeader)
                     points.padding(.top, 18)
-                    cards.padding(.top, 18)
-                    planLine.padding(.top, 12)
-                    disclosure.padding(.top, 18)
+                    if PlanConfig.cloudPlansForSale {
+                        cards.padding(.top, 18)
+                        planLine.padding(.top, 12)
+                        disclosure.padding(.top, 18)
+                    }
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
             .scrollBounceBehavior(.basedOnSize)
-            footer
+            if PlanConfig.cloudPlansForSale { footer } else { closedFooter }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -81,7 +86,7 @@ struct PlanSheet: View {
 
     private var points: some View {
         VStack(spacing: 0) {
-            ForEach(Array(PlanLogic.sheetPoints.enumerated()), id: \.offset) { index, text in
+            ForEach(Array((PlanConfig.cloudPlansForSale ? PlanLogic.sheetPoints : PlanLogic.closedPoints).enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .top, spacing: 14) {
                     Text(String(format: "%02d", index + 1))
                         .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.cyan)
@@ -173,6 +178,30 @@ struct PlanSheet: View {
             }
             .font(Theme.body(13)).foregroundStyle(Theme.cyan)
             .frame(minHeight: 44)
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    /// The footer while no Cloud plan is for sale: nothing to buy, so a Close button and the legal links.
+    private var closedFooter: some View {
+        VStack(spacing: 0) {
+            Button { dismiss() } label: {
+                Text("Close")
+                    .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.black)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white)
+            }
+            .frame(height: 54)
+            .clipShape(Capsule())
+            HStack(spacing: 18) {
+                Link("Terms", destination: SettingsCopy.termsURL)
+                Link("Privacy", destination: SettingsCopy.privacyURL)
+            }
+            .font(Theme.body(13)).foregroundStyle(Theme.cyan)
+            .frame(minHeight: 44)
+            .padding(.top, 12)
         }
         .padding(.horizontal, 28)
         .padding(.top, 12)

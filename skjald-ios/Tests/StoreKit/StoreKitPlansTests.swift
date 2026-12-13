@@ -148,7 +148,6 @@ final class StoreKitPlansTests: XCTestCase {
         XCTAssertTrue(plan.isPaid)
         XCTAssertNotNil(plan.renewsOn, "the paid period has an end")
         XCTAssertNotNil(PlanLogic.instant(plan.purchasedAt), "and a purchase date to count the month from")
-        XCTAssertEqual(MeetingRules.gate(plan: plan, ledger: MeetingLedger(freeUsed: 3), now: Date()), .open(left: PlanConfig.entryMeetingsPerMonth, resets: MeetingRules.period(of: plan, now: Date()).end))
     }
 
     /// Minimum sits below Personal in the one subscription group: buying Personal replaces it.

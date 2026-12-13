@@ -12,11 +12,12 @@ import { ProcessOnChoice } from './ProcessOnChoice';
 import { PlanPreviewLabel } from '../plan/PlanPreviewLabel';
 import { usePlan } from '../plan/PlanProvider';
 import { ButtonRow, SettingsCard, SettingsNote } from '../rows';
-import { SETTINGS_FLAGS, settingsDeviceName } from '../model';
+import { SETTINGS_FLAGS, settingsDeviceName, settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
 import {
   CLOUD_BENEFITS,
   CLOUD_PAGE_COPY,
+  MAC_CLOUD_COPY,
   cancelAction,
   formatWords,
   purchaseNotice,
@@ -50,6 +51,17 @@ export function CloudPage() {
   if (cloud.status === null) return <CloudDevPanel cloud={cloud} />;
 
   const signedIn = cloud.status.signedIn;
+
+  // Mac: no plans, usage, paywall or account rows. Only where meetings are processed (Device is the default).
+  if (!settingsFeature('plans', device)) {
+    return (
+      <>
+        {signedIn ? <ProcessOnChoice /> : <SettingsNote>{MAC_CLOUD_COPY.signedOut}</SettingsNote>}
+        <CloudDevPanel cloud={cloud} />
+        {signedIn && <SettingsNote>{MAC_CLOUD_COPY.cloudNote}</SettingsNote>}
+      </>
+    );
+  }
   const enterprise = isEnterprise(cloud.status);
   const onPlan = hasCloudPlan(cloud.status) || plan?.plan === 'cloud';
   const cancel = plan?.plan === 'cloud' && billing ? cancelAction(billing, plan.autoRenews) : null;

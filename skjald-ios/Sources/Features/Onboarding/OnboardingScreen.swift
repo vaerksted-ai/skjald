@@ -154,7 +154,7 @@ private struct IntroView: View {
     @ObservedObject var model: OnboardingModel
     let wide: Bool
 
-    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
+    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device, cloudOffered: PlanConfig.cloudPlansForSale) }
 
     var body: some View {
         column(spacing: 22) {
@@ -185,7 +185,7 @@ private struct ChooseView: View {
     let wide: Bool
 
     var body: some View {
-        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.personal])
+        let copy = FirstRun.chooseCopy(model.device, downloadMb: model.downloadMb, cloudPrice: plans.prices[.personal], cloudOffered: PlanConfig.cloudPlansForSale, deviceMib: OnboardingModel.deviceRamMib)
         column {
             screenTitle(copy.title, size: wide ? 44 : 32)
             serifLine(copy.lede, size: 17)
@@ -295,7 +295,7 @@ private struct MicrophoneStepView: View {
         }
     }
 
-    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device) }
+    private var copy: FirstRun.WelcomeCopy { FirstRun.welcomeCopy(model.device, cloudOffered: PlanConfig.cloudPlansForSale) }
 
     private var ask: some View {
         column {

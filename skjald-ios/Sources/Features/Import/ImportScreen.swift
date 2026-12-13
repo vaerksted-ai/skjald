@@ -33,6 +33,8 @@ struct ImportScreen: View {
     /// The meeting gate refused the import: its dialog is showing.
     @State private var blockedGate: MeetingGate?
     @State private var appeared = false
+    /// Cloud is chosen and connected: the picked audio is uploaded, so the lede says so.
+    @State private var sendsToCloud = false
 
     /// A system sheet dismisses itself; on iPad the dialog is an overlay (`deskDialog`) and only the router closes it.
     private func dismiss() {
@@ -161,7 +163,9 @@ struct ImportScreen: View {
     private var sources: some View {
         VStack(alignment: .leading, spacing: 0) {
             heading("Bring a recording.")
-            lede("It is read here on the \(deviceWord) and never uploaded.")
+            lede(sendsToCloud
+                 ? "It is sent to Skjald Cloud to be written up, and deleted from there once it is transcribed."
+                 : "It is read here on the \(deviceWord) and never uploaded.")
             if let error {
                 Text(error)
                     .font(Theme.body(14.5))
@@ -429,6 +433,7 @@ struct ImportScreen: View {
         store.clearDone()
         if store.isRunning { return }
         tags = await store.tagNames()
+        sendsToCloud = await store.sendsToCloud()
         let choices = await store.speechChoices()
         parakeet = choices.parakeet
         modelOptions = choices.options
@@ -518,8 +523,7 @@ struct ImportScreen: View {
             ? ImportCopy.stripExtension(info.filename)
             : title.trimmingCharacters(in: .whitespaces)
         Task {
-            // The meeting gate: an import is a meeting, or it would go round the free meetings. Refused, the dialog says
-            // so and the picked file stays here; "View plans" takes the sheet's place with the plans.
+            // The meeting gate: an import asks like a take does. It is always open now (no meeting limit on this device).
             let gate = await MeetingAllowance.shared.check()
             guard gate.isOpen else {
                 blockedGate = gate

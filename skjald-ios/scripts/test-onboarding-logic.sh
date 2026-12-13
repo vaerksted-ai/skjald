@@ -7,5 +7,6 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 swiftc -o "$OUT/onboarding-logic" \
   "$HERE/Sources/Features/Onboarding/OnboardingLogic.swift" \
+  "$HERE/Sources/Features/ModelDownload/ModelDownloadRules.swift" \
   "$HERE/Tests/OnboardingLogic/main.swift"
 "$OUT/onboarding-logic"

@@ -63,7 +63,9 @@ enum FirstRun {
     }
 
     /// iPhone and iPad record the room only, so their first point says "the room" and nothing about calls.
-    static func welcomeCopy(_ device: OnboardingDevice) -> WelcomeCopy {
+    /// `cloudOffered` is `PlanConfig.cloudPlansForSale`: with the "Skjald Cloud only" card on the next screen, "Nothing uploaded"
+    /// would not hold for every choice, so the promise says when audio leaves the device.
+    static func welcomeCopy(_ device: OnboardingDevice, cloudOffered: Bool = false) -> WelcomeCopy {
         let word = device.word
         return WelcomeCopy(
             title: "Meetings, remembered. On your \(word) only.",
@@ -74,7 +76,7 @@ enum FirstRun {
                 WelcomePoint(n: "03", text: "Send it where your work lives"),
             ],
             getStarted: "Get started",
-            promise: "No account \u{00B7} Nothing uploaded",
+            promise: cloudOffered ? "No account \u{00B7} Uploaded only if you choose Cloud" : "No account \u{00B7} Nothing uploaded",
             microphone: WelcomeCopy.Screen(
                 title: "One permission: the microphone.",
                 body: "Only while you record. Audio is transcribed on this \(word) and never leaves it unless you choose Skjald Cloud."
@@ -165,12 +167,27 @@ enum FirstRun {
         let continueLabel: String
     }
 
+    /// Why a phone with less memory starts with the small speech model, said plainly at first run. `deviceMib` is the memory
+    /// the device reports; nil, or 5 GiB and up (a "6 GB" phone), says nothing. The tiers are the core's
+    /// (`recommend_ios_transcript_engine`), the sizes are said as marketed ("4 GB").
+    static func memoryNote(_ device: OnboardingDevice, deviceMib: UInt64?) -> String? {
+        guard let deviceMib, deviceMib < 5 * 1024 else { return nil }
+        let gb = ModelDownloadRules.deviceGb(reportedMib: deviceMib)
+        if deviceMib <= 3 * 1024 {
+            return "This \(device.word) has \(gb) GB of memory, so it starts with the small speech model. Transcription can be slow, and a long meeting may stop."
+        }
+        return "This \(device.word) has \(gb) GB of memory, so it starts with the small speech model. The large one is under Settings, Models."
+    }
+
     /// `downloadMb` is the recommended speech model plus the Writer, from the core's model records (0 when
     /// unknown). `cloudPrice` is the store's localized price of the Personal plan, or nil until it has answered.
-    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?) -> ChoiceCopy {
+    /// `cloudOffered` is `PlanConfig.cloudPlansForSale`: off, the "Skjald Cloud only" card is not shown at all, so first
+    /// run offers only "On this phone" and says nothing about Cloud or its price (CTO, 10 Dec 2026).
+    static func chooseCopy(_ device: OnboardingDevice, downloadMb: Double, cloudPrice: String?, cloudOffered: Bool = true, deviceMib: UInt64? = nil) -> ChoiceCopy {
         let word = device.word
         let size = formatMb(downloadMb)
-        let download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
+        var download = size.isEmpty ? "Downloads the models in the background." : "Downloads about \(size) of models in the background."
+        if let note = memoryNote(device, deviceMib: deviceMib) { download += " " + note }
         return ChoiceCopy(
             title: "Where should Skjald do the work?",
             lede: "You can change this any time in Settings, or per meeting.",
@@ -187,7 +204,7 @@ enum FirstRun {
                     tag: priceTag(cloudPrice),
                     body: "No download. Faster write-ups on any phone. Audio is uploaded, written up, then deleted. Needs a Skjald Cloud plan."
                 ),
-            ],
+            ].filter { cloudOffered || $0.choice != .cloudOnly },
             hint: "Nothing is chosen for you. Pick one to continue.",
             continueLabel: "Continue"
         )

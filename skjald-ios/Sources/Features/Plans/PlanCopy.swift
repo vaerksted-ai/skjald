@@ -1,5 +1,9 @@
 import Foundation
 
+/// On-device use is free with no meeting limit (10 Dec 2026), so the free-meeting and monthly-cap strings below (paywall_free_over,
+/// paywall_month_over, record_left_*) are not shown: `MeetingRules.gate()` never closes. The Cloud plans task replaces the plan
+/// card strings and removes the rest.
+///
 /// Every word the paid plans' meeting caps and the free-meeting gate show, in one file, in English, Danish and Swedish. The
 /// strings are Product Marketing's ("Skjald plan paywall copy"), word for word. Numbers, plan names and dates are never typed
 /// into a sentence: {n} meetings left, {date} the next reset, {price} from StoreKit, {limit} meetings a month and {next_plan}

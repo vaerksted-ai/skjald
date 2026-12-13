@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { cloudValue, meterIsNearLimit } from '../../src/components/settings/model';
 import {
+  MAC_CLOUD_COPY,
   CLOUD_WORDS_INCLUDED,
   PAYWALL_CLOUD_ROWS,
   PLAN_BILLING_NOTE,
@@ -190,11 +191,7 @@ describe('plan copy', () => {
 
   test('the paywall lists Free and Cloud as designed', () => {
     expect(PAYWALL_FREE_ROWS).toEqual(['Unlimited recording and transcription', 'Outcomes, Ask and export', 'No account']);
-    expect(PAYWALL_CLOUD_ROWS).toEqual([
-      'Everything in Free',
-      'Cloud processing instead of the device',
-      `100${NNBSP}000 words a month`,
-    ]);
+    expect(PAYWALL_CLOUD_ROWS).toEqual(['Everything in Free', 'Cloud processing instead of the device']);
   });
 
   test('the paywall footnote names the device', () => {
@@ -299,10 +296,7 @@ describe('cancelling', () => {
 
 describe('the plan and purchase card', () => {
   test('points and billing copy are the prototype\'s', () => {
-    expect(PLAN_CARD_POINTS).toEqual([
-      `100${NNBSP}000 cloud words a month`,
-      'Cloud processing instead of the device',
-    ]);
+    expect(PLAN_CARD_POINTS).toEqual(['Cloud processing instead of the device']);
     expect(PLAN_BILLING_NOTE).toBe(
       'Billed by Apple to your Apple Account. Renews every month until you cancel, which you can do any time in iOS Settings. Free keeps everything on the device.',
     );
@@ -333,4 +327,11 @@ test('the sheet header line names the plan and counts meetings', () => {
   expect(settingsPlanLine('free', 12)).toBe('Free · 12 meetings');
   expect(settingsPlanLine('cloud', 1)).toBe('Skjald Cloud · 1 meeting');
   expect(settingsPlanLine('free', null)).toBe('Free');
+});
+
+describe('Mac Process meetings copy', () => {
+  test('says nothing about plans, prices, words or a trial', () => {
+    const text = JSON.stringify(MAC_CLOUD_COPY);
+    expect(text).not.toMatch(/plan|trial|free|kr\b|\d{2,3}[ ,]?\d{3}|a month|words a|subscri/i);
+  });
 });

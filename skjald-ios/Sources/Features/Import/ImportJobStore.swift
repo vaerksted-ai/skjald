@@ -166,6 +166,12 @@ final class ImportJobStore: ObservableObject {
         return (parakeet, options)
     }
 
+    /// Whether an import started now is sent to Skjald Cloud: Cloud is chosen and connected (the core's effective mode).
+    func sendsToCloud() async -> Bool {
+        guard let core = try? await coreHandle() else { return false }
+        return await core.cloudProcessOn().effective == "cloud"
+    }
+
     func discardInboxFile(_ path: String) {
         Task { if let core = try? await coreHandle() { core.importDiscardInboxFile(path: path) } }
     }
@@ -203,8 +209,6 @@ final class ImportJobStore: ObservableObject {
 
     private func finish(result: ImportDone, label: String, language: String?) async {
         onTimelineChanged()
-        // An imported recording is a meeting: it counts once it is saved, like a take (see `MeetingAllowance`).
-        await MeetingAllowance.shared.countSaved()
         var wrote = false
         if shouldWriteOutcome() {
             do {

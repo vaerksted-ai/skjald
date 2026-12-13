@@ -47,35 +47,43 @@ pub fn recommend_transcript_engine(gpu_accelerated: bool) -> (&'static str, &'st
     }
 }
 
-/// iPhone and iPad: Whisper in a quantized size that fits next to the outcome model within the
-/// app's memory ceiling. RAM is in MiB because devices report less than their marketed size
-/// (a "6 GB" iPhone has about 5.6 GiB), the same thresholds as `recommend_ios_summary_model`.
+/// What a "6 GB" iPhone reports, at least. Below it the large speech model is not the default.
+pub const IOS_LARGE_SPEECH_MIN_MIB: u64 = 5 * 1024;
+/// A device reporting this much or less is a "3 GB" device (iPhone XR, SE 2, 8, X, older iPads): the large speech model
+/// is not offered there.
+pub const IOS_SMALL_DEVICE_MAX_MIB: u64 = 3 * 1024;
+
+/// iPhone and iPad: the speech model that is the default for this much memory. RAM is in MiB because devices report
+/// less than their marketed size (a "6 GB" iPhone has about 5.6 GiB), the same thresholds as `recommend_ios_summary_model`.
+/// Below a "6 GB" device the default is Whisper small in every language: the large model next to the speech detector and
+/// the app is unmeasured on 4 GB phones, and an iPhone 13 was killed by iOS near 2 GB with the Danish engine loaded.
+/// The large model stays one tap away under Models.
 pub fn recommend_ios_transcript_engine(ram_mib: u64) -> (&'static str, &'static str) {
-    if ram_mib >= 5 * 1024 {
+    if ram_mib >= IOS_LARGE_SPEECH_MIN_MIB {
         ("localWhisper", "large-v3-turbo-q5_0") // 6 GB and up
     } else {
         ("localWhisper", "small-q5_1") // 3-4 GB devices
     }
 }
 
-/// The same, for a person whose phone is set to `language` ("da", "da-DK", "en"). Whisper small is weak at Danish, so a
-/// Danish phone gets the large turbo model in its compact size (547 MB) whatever its RAM: the speech model is freed before
-/// the outcome model runs, so the two never sit in memory together.
-pub fn recommend_ios_transcript_engine_for(ram_mib: u64, language: &str) -> (&'static str, &'static str) {
-    let danish = language.trim().to_ascii_lowercase().starts_with("da");
-    if danish && ram_mib >= 3 * 1024 {
-        ("localWhisper", "large-v3-turbo-q5_0")
-    } else {
-        recommend_ios_transcript_engine(ram_mib)
-    }
+/// The same, for a person whose phone is set to `language`. The language no longer changes the default: a Danish phone with
+/// 4 GB gets Whisper small like any other, and picks the large model under Models if it wants it.
+pub fn recommend_ios_transcript_engine_for(ram_mib: u64, _language: &str) -> (&'static str, &'static str) {
+    recommend_ios_transcript_engine(ram_mib)
+}
+
+/// Whether the large speech model should carry a warning where it is offered (Models): it is not the default below a
+/// "6 GB" device, so choosing it there is a person's own call.
+pub fn ios_large_speech_needs_warning(ram_mib: u64) -> bool {
+    ram_mib < IOS_LARGE_SPEECH_MIN_MIB
 }
 
 /// The least RAM (MiB, as the device reports it) a speech model is offered on, or `None` for one that
-/// runs on any supported device. Derived from the recommendation above, not measured: the large turbo
-/// model is recommended from 3 GiB on a Danish phone, so that is its floor; the small one has none.
+/// runs on any supported device. Derived from the tiers above, not measured: the large turbo model is offered above
+/// the 3 GB line, so that is its floor; the small one has none.
 pub fn ios_min_ram_mib_for_transcript(name: &str) -> Option<u64> {
     match name {
-        "large-v3-turbo-q5_0" => Some(3 * 1024),
+        "large-v3-turbo-q5_0" => Some(IOS_SMALL_DEVICE_MAX_MIB),
         _ => None,
     }
 }
@@ -104,19 +112,32 @@ mod tests {
         );
     }
 
+    // Reported memory of real devices: iPhone XR / SE 2 ("3 GB") about 2.8 GiB, iPhone 13 ("4 GB") about 3.7 GiB,
+    // iPhone 13 Pro ("6 GB") about 5.6 GiB, iPhone 15 Pro ("8 GB") about 7.5 GiB.
     #[test]
-    fn iphones_get_whisper_sized_by_ram() {
-        assert_eq!(recommend_ios_transcript_engine(3800), ("localWhisper", "small-q5_1"));
-        assert_eq!(recommend_ios_transcript_engine(5700), ("localWhisper", "large-v3-turbo-q5_0"));
-        assert_eq!(recommend_ios_transcript_engine(7800), ("localWhisper", "large-v3-turbo-q5_0"));
+    fn tiers_are_pinned_by_reported_memory() {
+        let (xr, thirteen, thirteen_pro, fifteen_pro) = (2900u64, 3800, 5700, 7700);
+        // Below a "6 GB" device: small, in every language.
+        for ram in [xr, thirteen] {
+            for language in ["en-US", "da-DK", "da", "sv"] {
+                assert_eq!(recommend_ios_transcript_engine_for(ram, language), ("localWhisper", "small-q5_1"), "{ram} {language}");
+            }
+        }
+        // "6 GB" and up: the large model, whatever the language.
+        for ram in [thirteen_pro, fifteen_pro] {
+            for language in ["en-US", "da-DK"] {
+                assert_eq!(recommend_ios_transcript_engine_for(ram, language), ("localWhisper", "large-v3-turbo-q5_0"));
+            }
+        }
+        // The edges: just under and exactly at the "6 GB" line, and exactly 3 GiB.
+        assert_eq!(recommend_ios_transcript_engine(5 * 1024 - 1), ("localWhisper", "small-q5_1"));
+        assert_eq!(recommend_ios_transcript_engine(5 * 1024), ("localWhisper", "large-v3-turbo-q5_0"));
     }
 
     #[test]
-    fn a_danish_phone_gets_the_better_whisper_even_with_little_ram() {
-        assert_eq!(recommend_ios_transcript_engine_for(3800, "da-DK"), ("localWhisper", "large-v3-turbo-q5_0"));
-        assert_eq!(recommend_ios_transcript_engine_for(3800, "da"), ("localWhisper", "large-v3-turbo-q5_0"));
-        assert_eq!(recommend_ios_transcript_engine_for(3800, "en-US"), ("localWhisper", "small-q5_1"));
-        assert_eq!(recommend_ios_transcript_engine_for(2000, "da"), ("localWhisper", "small-q5_1"));
+    fn the_large_model_carries_a_warning_below_a_6_gb_device() {
+        assert!(ios_large_speech_needs_warning(3800));
+        assert!(!ios_large_speech_needs_warning(5700));
     }
 
     #[test]

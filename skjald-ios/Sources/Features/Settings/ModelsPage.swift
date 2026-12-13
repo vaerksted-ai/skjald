@@ -386,10 +386,14 @@ struct ModelsPage: View {
         }
     }
 
-    private static func blurb(provider: String, name: String) -> String? {
+    private static func blurb(provider: String, name: String, deviceMib: UInt64) -> String? {
         switch name {
         case "small-q5_1": return "faster, less accurate"
-        case "large-v3-turbo-q5_0": return "many languages"
+        case "large-v3-turbo-q5_0":
+            // Not the default below a "6 GB" phone: it is a person's own call there, so say what it costs.
+            return largeSpeechNeedsWarning(ramMib: deviceMib)
+                ? "many languages \u{00B7} uses a lot of memory, the app may stop during a long meeting"
+                : "many languages"
         default: return provider == "parakeet" ? "fast, English and European languages" : nil
         }
     }
@@ -440,7 +444,7 @@ struct ModelsPage: View {
             let forOthers = hviskeInstalled && r.provider == otherLanguages.transcriptProvider && r.name == otherLanguages.transcriptModel
             out.append(Item(kind: .speech, provider: r.provider, name: r.name,
                             title: Self.title(provider: r.provider, name: r.name, fallback: r.displayName),
-                            blurb: forOthers ? "for the other languages" : Self.blurb(provider: r.provider, name: r.name), sizeMb: Int(r.sizeMb), state: state, inUse: inUse,
+                            blurb: forOthers ? "for the other languages" : Self.blurb(provider: r.provider, name: r.name, deviceMib: deviceMib), sizeMb: Int(r.sizeMb), state: state, inUse: inUse,
                             recommended: forOthers || (r.provider == recommendation.transcriptProvider && r.name == recommendation.transcriptModel),
                             minRamMib: modelMinRamMib(provider: r.provider, name: r.name)))
         }

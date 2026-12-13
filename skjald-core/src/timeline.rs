@@ -86,6 +86,9 @@ struct TimelineRow {
     last_line_end: Option<f64>,
     sent: bool,
     processed_on: Option<String>,
+    /// True when nothing on this meeting says its audio, transcript or write-up ever went to Skjald
+    /// Cloud: no cloud result, job, wait or "use Cloud" answer, and it was made on this device.
+    never_in_cloud: bool,
     last_sent_to: Option<String>,
     /// `meetings.transcription_language`: "da", or "da,en" when auto-detect heard several.
     transcription_language: Option<String>,
@@ -151,6 +154,16 @@ fn state_word(row: &TimelineRow) -> Option<&'static str> {
     Some("ready")
 }
 
+/// Where the write-up was done, as the UI may claim it. The stored word wins. A meeting with none
+/// (a recording, an import or a Watch take whose write-up is not stored yet, or notes typed by
+/// hand) is "device" only when the app can be sure no audio left the phone: nothing marks it as
+/// touched by Skjald Cloud, and Cloud is not connected on this install now (so nothing is about
+/// to be uploaded either). Otherwise it stays None and the UI shows nothing: a missing tag is
+/// better than a wrong one.
+fn shown_processed_on(stored: Option<String>, never_in_cloud: bool, cloud_connected: bool) -> Option<String> {
+    stored.or_else(|| (never_in_cloud && !cloud_connected).then(|| ProcessedOn::Device.as_str().to_string()))
+}
+
 pub async fn load_timeline(pool: &SqlitePool) -> Result<Vec<TimelineSession>, sqlx::Error> {
     load_timeline_for(pool, None).await
 }
@@ -170,6 +183,14 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                       AND d.event_type IN ('outcome.created', 'outcome.updated')
                 ) AS sent,
                 m.processed_on,
+                (m.cloud_processed_at IS NULL
+                    AND m.cloud_choice IS NOT 1
+                    AND m.cloud_wait_reason IS NULL
+                    AND m.write_on_phone IS NULL
+                    AND m.origin_device_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM cloud_jobs j WHERE j.meeting_id = m.id)
+                    AND COALESCE(sp.result, '') NOT LIKE '%\"source\":\"cloud\"%'
+                ) AS never_in_cloud,
                 (SELECT COALESCE(w.name, w.url) FROM webhook_deliveries d
                     JOIN webhooks w ON w.id = d.webhook_id
                     WHERE d.meeting_id = m.id AND d.status = 'success'
@@ -184,6 +205,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
     .bind(only)
     .fetch_all(pool)
     .await?;
+    let cloud_connected = crate::cloud::run::is_configured(pool).await;
 
     let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok().map(|d| d.with_timezone(&chrono::Utc));
     let mut sessions: Vec<(chrono::DateTime<chrono::Utc>, TimelineSession)> = rows
@@ -210,7 +232,7 @@ pub async fn load_timeline_for(pool: &SqlitePool, only: Option<&str>) -> Result<
                     status,
                     source: row.source,
                     state,
-                    processed_on: row.processed_on,
+                    processed_on: shown_processed_on(row.processed_on, row.never_in_cloud, cloud_connected),
                     last_sent_to: row.last_sent_to,
                 },
             )
@@ -240,6 +262,7 @@ mod tests {
             last_line_end: None,
             sent: false,
             processed_on: None,
+            never_in_cloud: true,
             last_sent_to: None,
             transcription_language: None,
         }
@@ -378,7 +401,8 @@ mod tests {
 
         let t = load_timeline(&pool).await.unwrap();
         let by = |id: &str| t.iter().find(|s| s.id == id).unwrap();
-        assert_eq!(by("before").processed_on, None);
+        // Nothing marks it as touched by Cloud, so the app can say the write-up stayed on the phone.
+        assert_eq!(by("before").processed_on.as_deref(), Some("device"));
         assert_eq!(by("before").state, Some("ready"));
         assert_eq!(by("device").processed_on.as_deref(), Some("device"));
         assert_eq!(by("cloud").processed_on.as_deref(), Some("cloud"));
@@ -386,6 +410,60 @@ mod tests {
         assert_eq!(by("cloud").state, Some("imported"));
         assert_eq!(by("cloud").status, Some("imported"));
         assert!(t.iter().all(|s| s.last_sent_to.is_none()));
+    }
+
+    #[test]
+    fn shown_processed_on_claims_device_only_when_nothing_points_at_cloud() {
+        let s = |v: &str| Some(v.to_string());
+        // The stored word always wins, whatever else is known.
+        assert_eq!(shown_processed_on(s("cloud"), true, false), s("cloud"));
+        assert_eq!(shown_processed_on(s("device"), false, true), s("device"));
+        // No word, nothing points at Cloud, Cloud is not connected: certain.
+        assert_eq!(shown_processed_on(None, true, false), s("device"));
+        // Something points at Cloud, or Cloud is connected so an upload may be about to start: say nothing.
+        assert_eq!(shown_processed_on(None, false, false), None);
+        assert_eq!(shown_processed_on(None, true, true), None);
+    }
+
+    #[tokio::test]
+    async fn an_unstamped_meeting_says_device_only_when_nothing_points_at_cloud() {
+        let pool = crate::test_support::test_pool().await;
+        // New recording, import and Watch take that are still being written up: no outcome, no stamp.
+        for (id, source) in [("recording", "recording"), ("import", "import"), ("watch", SOURCE_WATCH)] {
+            meeting(&pool, id, source).await;
+        }
+        // Hand-typed notes with no generated write-up.
+        meeting(&pool, "notes", "recording").await;
+        completed(&pool, "notes").await;
+        // Every kind of trace that Cloud had a hand in.
+        for id in ["processed", "chose", "waiting", "phone", "job", "result", "synced"] {
+            meeting(&pool, id, "recording").await;
+        }
+        sqlx::query("UPDATE meetings SET cloud_processed_at = '2026-12-01T00:00:00Z' WHERE id = 'processed'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE meetings SET cloud_choice = 1 WHERE id = 'chose'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE meetings SET cloud_wait_reason = 'offline' WHERE id = 'waiting'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE meetings SET write_on_phone = 1 WHERE id = 'phone'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE meetings SET origin_device_id = 'abc' WHERE id = 'synced'").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO cloud_jobs (meeting_id, job_id, audio_path, created_at, updated_at) VALUES ('job', 'j1', NULL, 'now', 'now')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let now = chrono::Utc::now();
+        sqlx::query("INSERT INTO summary_processes (meeting_id, status, created_at, updated_at, result) VALUES ('result', 'completed', ?, ?, '{\"markdown\":\"x\",\"source\":\"cloud\"}')")
+            .bind(now)
+            .bind(now)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let t = load_timeline(&pool).await.unwrap();
+        let on = |id: &str| t.iter().find(|s| s.id == id).unwrap().processed_on.clone();
+        for id in ["recording", "import", "watch", "notes"] {
+            assert_eq!(on(id).as_deref(), Some("device"), "{id}");
+        }
+        for id in ["processed", "chose", "waiting", "phone", "job", "result", "synced"] {
+            assert_eq!(on(id), None, "{id}");
+        }
     }
 
     #[tokio::test]

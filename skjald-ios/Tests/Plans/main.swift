@@ -194,7 +194,7 @@ check(PlanLogic.entitlement(for: entryPlan, in: [entryEntitlement, cloud])?.sign
 check(PlanLogic.plan(from: [cloud], timeZone: utc).purchasedAt == nil, "an entitlement without a purchase date gives none")
 
 // The entry plan's numbers are one config, and its card
-check(PlanConfig.freeMeetings == 3 && PlanConfig.entryMeetingsPerMonth == 7 && PlanConfig.entryHours == 2, "terms: 3 free meetings, 7 a month, 2 h of Cloud (the hours still ASSUMED)")
+check(PlanConfig.entryMeetingsPerMonth == 7 && PlanConfig.entryHours == 2, "old terms still in the config for the plan cards: 7 a month, 2 h of Cloud (the hours still ASSUMED)")
 check(PlanConfig.personalMeetingsPerMonth == 30 && PlanConfig.businessMeetingsPerMonth == 100 && PlanConfig.meetingsPerMonth(for: .entry) == 7 && PlanConfig.meetingsPerMonth(for: .personal) == 30 && PlanConfig.meetingsPerMonth(for: .business) == 100, "meeting caps: Minimum 7, Standard 30, Business 100 (CCO, 20 Nov 2026)")
 check(PlanConfig.hours(for: .entry) == 2 && PlanLogic.hoursLabel(.entry) == "2 H / MONTH", "the entry plan's Cloud hours come from the config")
 check(PlanLogic.allowanceLabel(.entry) == "7 MEETINGS / MONTH" && PlanLogic.allowanceLabel(.personal) == "7 H / MONTH", "Minimum's card shows meetings, the others hours")
@@ -215,84 +215,21 @@ check(PlanLogic.continueTitle(signedIn: false, failed: true, signInFirst: false)
 check(PlanLogic.continueLine(price: "19,00 kr.", signedIn: false, signInFirst: false).hasPrefix("Subscribes: "), "Minimum makes no sign-in claim")
 check(PlanLogic.continueLine(price: "49,00 kr.", signedIn: false) == "Signs you in and subscribes: 49,00 kr. a month, cancel any time in the App Store.", "the others unchanged")
 
-// MARK: The meeting counter and the gate
-let noon = ISO8601DateFormatter().date(from: "2026-11-20T12:00:00Z")!
+// MARK: The meeting gate
+// On-device use is free with no meeting limit (10 Dec 2026): the gate always lets the next take start, whatever the plan, and there is
+// no counter to use up. Record, import and the Watch all ask this one rule.
 func at(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
-func entry(boughtOn iso: String) -> PlanState { PlanState(kind: .entry, renewsOn: nil, autoRenews: true, purchasedAt: iso) }
-func isOpen(_ gate: MeetingGate, left: Int?) -> Bool { if case .open(let l, _) = gate { return l == left } else { return false } }
+check(MeetingRules.gate() == .open(left: nil, resets: nil) && MeetingRules.gate().isOpen, "the gate is open, with no meetings left to count")
+check(MeetingGate.open(left: nil, resets: nil).afterThisMeeting == .open(left: nil, resets: nil), "no limit stays no limit once a take is spoken for")
+check(PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .en) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .da) == nil && PlanCopy.meetingsLeftLine(MeetingRules.gate(), language: .sv) == nil, "the record screen shows no meetings-left line")
 
-// Free: the first meetings are free, the next is blocked, in Device and Cloud mode alike (the gate does not look at the mode)
-var ledger = MeetingLedger()
-check(isOpen(MeetingRules.gate(plan: .free, ledger: ledger, now: noon), left: 3), "a new install has all 3 free meetings")
-for n in 1...3 {
-    ledger = MeetingRules.recordSaved(ledger, plan: .free, now: noon)
-    check(ledger.freeUsed == n, "meeting \(n) is counted when saved")
+// The plan sheet sells nothing while no Cloud plan is for sale, and says the truth about on-device use and Cloud
+check(!PlanConfig.cloudPlansForSale, "no Cloud plan is for sale: the old 19, 49 and 119 plans are not offered")
+let closedCopy = (PlanLogic.closedPoints + [PlanLogic.closedTitle]).joined(separator: " ").lowercased()
+check(PlanLogic.closedPoints.count == 3 && closedCopy.contains("free") && closedCopy.contains("no limit") && closedCopy.contains("optional") && closedCopy.contains("early access"), "the closed sheet says on-device is free with no limit, and Cloud is optional and in early access")
+for word in ["19", "49", "119", "kr", "per month", "a month", "subscribe", "3 free", "free meetings"] {
+    check(!closedCopy.contains(word), "the closed sheet does not mention '\(word)'")
 }
-check(MeetingRules.gate(plan: .free, ledger: ledger, now: noon) == .blocked(.freeUsed, resets: nil), "the 4th meeting shows the paywall")
-check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 2), now: noon) == .open(left: 1, resets: nil), "2 used: 1 left, and the free meetings never reset")
-check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 9), now: noon) == .blocked(.freeUsed, resets: nil), "over the limit stays blocked (a Watch recording came in late)")
-check(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 3), now: at("2030-01-01T00:00:00Z")) == .blocked(.freeUsed, resets: nil), "years later the free meetings are still used")
-
-// Minimum: 7 meetings in each period, counted from the purchase day
-let bought = entry(boughtOn: "2026-09-15T10:00:00Z")
-var paid = MeetingLedger(freeUsed: 3)
-check(isOpen(MeetingRules.gate(plan: bought, ledger: paid, now: noon), left: 7), "buying unlocks the 7 meetings, the free ones stay used")
-for _ in 1...7 { paid = MeetingRules.recordSaved(paid, plan: bought, now: noon) }
-check(paid.paidUsed == 7 && paid.freeUsed == 3, "paid meetings do not touch the free count")
-check(MeetingRules.gate(plan: bought, ledger: paid, now: noon) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z"), tier: .entry), "the 8th meeting in the period shows the paywall, and when the count resets")
-check(MeetingRules.gate(plan: bought, ledger: paid, now: at("2026-12-14T23:59:59Z")) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z"), tier: .entry), "still blocked the last second of the period")
-check(isOpen(MeetingRules.gate(plan: bought, ledger: paid, now: at("2026-12-15T10:00:00Z")), left: 7), "the count resets on renewal")
-check(MeetingRules.gate(plan: bought, ledger: MeetingLedger(freeUsed: 3, periodStart: paid.periodStart, paidUsed: 4), now: noon) == .open(left: 3, resets: at("2026-12-15T10:00:00Z")), "left, and the day it resets")
-let renewed = MeetingRules.recordSaved(paid, plan: bought, now: at("2026-12-20T10:00:00Z"))
-check(renewed.paidUsed == 1 && renewed.periodStart == at("2026-12-15T10:00:00Z").timeIntervalSince1970, "the first meeting of a new period starts the count at 1")
-check(MeetingRules.gate(plan: bought, ledger: renewed, now: at("2026-12-20T10:00:00Z")) == .open(left: 6, resets: at("2027-01-15T10:00:00Z")), "and the next reset is a month on")
-
-// The period is the service's rule: from the original purchase date, in UTC, the day clamped in short months
-let jan31 = at("2026-01-31T08:00:00Z")
-check(MeetingRules.period(anchor: jan31, now: at("2026-02-10T00:00:00Z")).end == at("2026-02-28T08:00:00Z"), "31 Jan + 1 month is 28 Feb")
-check(MeetingRules.period(anchor: jan31, now: at("2026-03-01T00:00:00Z")).start == at("2026-02-28T08:00:00Z"), "1 Mar is inside the period that began 28 Feb")
-check(MeetingRules.period(anchor: jan31, now: at("2026-03-31T08:00:00Z")).start == at("2026-03-31T08:00:00Z"), "31 Mar starts the next one (counted from the anchor, not from 28 Feb)")
-check(MeetingRules.period(anchor: jan31, now: at("2026-01-31T08:00:00Z")).start == jan31, "the purchase instant is the start of the first period")
-check(MeetingRules.period(anchor: at("2026-11-20T12:00:00Z"), now: at("2026-11-01T00:00:00Z")).start == at("2026-11-20T12:00:00Z"), "a clock before the purchase does not go back in time")
-check(MeetingRules.period(anchor: at("2024-02-29T00:00:00Z"), now: at("2026-11-20T12:00:00Z")).start == at("2026-10-29T00:00:00Z"), "years on, a leap-day purchase still lands on a day")
-check(isOpen(MeetingRules.gate(plan: entry(boughtOn: "garbage"), ledger: paid, now: noon), left: 7), "no readable purchase date: never refuse for a date the app lacks")
-
-// Standard and Business count like Minimum, with their own caps: 30 and 100 meetings in each period
-func paidPlan(_ e: StoreEntitlement, boughtOn iso: String) -> PlanState {
-    var plan = PlanLogic.plan(from: [e], timeZone: utc)
-    plan.purchasedAt = iso
-    return plan
-}
-let standard = paidPlan(cloud, boughtOn: "2026-09-15T10:00:00Z")
-let biz = paidPlan(business, boughtOn: "2026-09-15T10:00:00Z")
-check(standard.kind == .personal && biz.kind == .business, "the two plans under test")
-check(isOpen(MeetingRules.gate(plan: standard, ledger: MeetingLedger(freeUsed: 3), now: noon), left: 30), "Standard has 30 meetings a month, the free ones stay used")
-check(isOpen(MeetingRules.gate(plan: biz, ledger: MeetingLedger(freeUsed: 3), now: noon), left: 100), "Business has 100 meetings a month")
-var standardLedger = MeetingLedger(freeUsed: 3)
-for _ in 1...30 { standardLedger = MeetingRules.recordSaved(standardLedger, plan: standard, now: noon) }
-check(standardLedger.paidUsed == 30 && standardLedger.freeUsed == 3, "Standard meetings are counted when saved, apart from the free count")
-check(MeetingRules.gate(plan: standard, ledger: standardLedger, now: noon) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z"), tier: .personal), "the 31st Standard meeting shows the paywall, and when the count resets")
-check(isOpen(MeetingRules.gate(plan: standard, ledger: MeetingLedger(freeUsed: 3, periodStart: standardLedger.periodStart, paidUsed: 29), now: noon), left: 1), "29 used: 1 left")
-check(isOpen(MeetingRules.gate(plan: standard, ledger: standardLedger, now: at("2026-12-15T10:00:00Z")), left: 30), "the Standard count resets on renewal")
-var bizLedger = MeetingLedger(freeUsed: 3)
-for _ in 1...100 { bizLedger = MeetingRules.recordSaved(bizLedger, plan: biz, now: noon) }
-check(MeetingRules.gate(plan: biz, ledger: bizLedger, now: noon) == .blocked(.periodUsed, resets: at("2026-12-15T10:00:00Z"), tier: .business), "the 101st Business meeting shows the paywall")
-check(isOpen(MeetingRules.gate(plan: biz, ledger: MeetingLedger(freeUsed: 3, periodStart: bizLedger.periodStart, paidUsed: 99), now: noon), left: 1), "99 used: 1 left")
-check(isOpen(MeetingRules.gate(plan: PlanLogic.plan(from: [cloud], timeZone: utc), ledger: MeetingLedger(freeUsed: 3, periodStart: 1, paidUsed: 99), now: noon), left: 30), "no readable purchase date: Standard is never refused for a date the app lacks")
-check(MeetingRules.recordSaved(MeetingLedger(), plan: standard, now: noon).freeUsed == 0, "a Standard meeting does not use the free meetings up")
-
-// A lapsed Minimum plan is Free again, with the free meetings as they were
-check(MeetingRules.gate(plan: .free, ledger: paid, now: noon) == .blocked(.freeUsed, resets: nil), "after the plan lapses the free meetings are still used up")
-check(isOpen(MeetingRules.gate(plan: .free, ledger: MeetingLedger(freeUsed: 1, periodStart: 5, paidUsed: 7), now: noon), left: 2), "meetings paid for do not use up the free ones")
-
-// The Keychain's copy and the app's own backup of it: whichever has used the most wins, so neither hands meetings back
-let phone = MeetingLedger(freeUsed: 2, periodStart: 100, paidUsed: 3)
-let pad = MeetingLedger(freeUsed: 3, periodStart: 100, paidUsed: 1)
-check(phone.merged(with: pad) == MeetingLedger(freeUsed: 3, periodStart: 100, paidUsed: 3) && pad.merged(with: phone) == phone.merged(with: pad), "merging takes the most used, either way round")
-check(phone.merged(with: MeetingLedger(freeUsed: 0, periodStart: 200, paidUsed: 1)) == MeetingLedger(freeUsed: 2, periodStart: 200, paidUsed: 1), "a newer period replaces an older one")
-check(MeetingLedger().merged(with: phone) == phone && phone.merged(with: MeetingLedger()) == phone, "an empty ledger changes nothing")
-let stored = try! JSONEncoder().encode(phone)
-check(try! JSONDecoder().decode(MeetingLedger.self, from: stored) == phone, "the ledger survives being stored")
 
 // The words: Product Marketing's strings, exactly, in three languages, with the numbers from the config
 let dec14 = at("2026-12-14T12:00:00Z")
@@ -347,7 +284,7 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     for file in try! FileManager.default.contentsOfDirectory(atPath: plansDir) where file.hasSuffix(".swift") && file != "PlanConfig.swift" {
         let code = try! String(contentsOfFile: plansDir + "/" + file)
         let live = code.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        for needle in ["freeMeetings = ", "entryMeetingsPerMonth = ", "entryHours = ", "personalMeetingsPerMonth = ", "businessMeetingsPerMonth = ", "personalHours = ", "businessHours = "] {
+        for needle in ["entryMeetingsPerMonth = ", "entryHours = ", "personalMeetingsPerMonth = ", "businessMeetingsPerMonth = ", "personalHours = ", "businessHours = "] {
             check(!live.contains(needle), "\(file) must not define \(needle): the numbers live in PlanConfig")
         }
     }

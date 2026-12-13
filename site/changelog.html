@@ -1,19 +1,22 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Skjald release log</title><link rel="canonical" href="https://skjald.app/changelog"><style>
-:root{--bg:#fff;--fg:#1b1930;--dim:#5d5878;--line:#e3e0ee;--link:#0a6fa3}
-@media(prefers-color-scheme:dark){:root{--bg:#0E0D1C;--fg:#ece9f7;--dim:#9189B0;--line:#2a2745;--link:#5fd0f0}}
-body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 -apple-system,BlinkMacSystemFont,"Schibsted Grotesk",sans-serif}
-main{max-width:720px;margin:0 auto;padding:48px 20px 80px}
-h1{font-size:2rem;margin:0 0 .5em}h2{font-size:1.25rem;margin:2em 0 .4em}h3{font-size:1.05rem;margin:1.4em 0 .3em}li{margin:.4em 0}
-a{color:var(--link)}em{color:var(--dim)}code{font-size:.9em}
-table{border-collapse:collapse;width:100%;margin:1em 0}th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
-nav{margin-bottom:2em;font-size:.95rem}nav a{margin-right:1em}
-</style><meta name="page-type" content="changelog">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Skjald release log</title><link rel="canonical" href="https://skjald.app/changelog"><meta name="theme-color" content="#0E0D1C">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/seo.css"><meta name="page-type" content="changelog">
 <script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
 posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,disable_session_recording:true,enable_recording_console_log:false,defaults:'2025-05-24',before_send:function(e){if(e&&e.properties){var m=document.querySelector('meta[name="page-type"]');e.properties.page_type=m?m.content:'other';e.properties.language=(document.documentElement.lang||'en').split('-')[0]}return e}});
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
 </script>
-</head><body><main><nav><a href="index.html">Skjald</a><a href="privacy.html">Privacy</a><a href="support.html">Support</a><a href="changelog.html">Release log</a></nav><h1>Release log</h1>
+</head><body>
+<div class="page">
+<div class="glow"></div>
+<div class="wrap">
+<header class="nav">
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:10.5px"></i><i style="height:17.8px"></i><i style="height:10.5px"></i></span><b>Skjald</b></a>
+<div class="nav-r"><div class="pills"><a href="/changelog" hreflang="en" lang="en" aria-current="page">EN</a><a href="/da/" hreflang="da" lang="da">DA</a><a href="/sv/" hreflang="sv" lang="sv">SV</a></div><a class="pill-btn" href="/#access">Get access</a></div>
+</header>
+<main class="doc col"><h1>Release log</h1>
 <p><em>What changed in each version of Skjald for iPhone, iPad and Apple Watch. Newest first.</em></p>
 <h2 id="1-0-18-november-2026">1.0, 18 November 2026</h2>
 <p>The first App Store release of Skjald for iPhone and iPad, in the App Store in Denmark.</p>
@@ -74,4 +77,10 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <li>Syncing meetings between devices is not available yet. Nothing in this build uploads your meetings unless you choose Skjald Cloud.</li>
 <li>This build includes the Danish speech model for design partners. It is not for public distribution.</li>
 </ul>
-</main></body></html>
+</main>
+<footer>
+<span>Skjald · a Værksted product</span>
+<div class="f-r"><nav aria-label="Footer"><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="/changelog">Release log</a><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="https://vaerksted.ai">vaerksted.ai</a></nav><nav aria-label="Language"><a href="/changelog" lang="en" hreflang="en" aria-current="page">English</a><a href="/da/" lang="da" hreflang="da">Dansk</a><a href="/sv/" lang="sv" hreflang="sv">Svenska</a></nav></div>
+</footer>
+</div>
+</div></body></html>

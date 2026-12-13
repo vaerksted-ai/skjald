@@ -175,7 +175,6 @@ export const CLOUD_BENEFITS: readonly string[] = [
 
 /** The four points on the purchase card (prototype `planPoints`). */
 export const PLAN_CARD_POINTS: readonly string[] = [
-  `${formatWords(CLOUD_WORDS_INCLUDED)} cloud words a month`,
   'Cloud processing instead of the device',
 ];
 
@@ -214,6 +213,13 @@ export const CLOUD_PAGE_COPY = {
     'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it. Cancel any time and you are back on Free with nothing lost.',
 } as const;
 
+/** What Process meetings says on a Mac, where plans, usage and the paywall are hidden: no plan, price or trial. */
+export const MAC_CLOUD_COPY = {
+  signedOut: 'Meetings are processed on this Mac. The audio never leaves it.',
+  cloudNote: 'With cloud processing on, audio is uploaded, transcribed and deleted when transcription ends; the text is kept for at most 24 hours so your device can fetch it.',
+  notAvailable: { title: 'Cloud is not available on this Mac', description: 'Meetings are processed on this Mac.' },
+} as const;
+
 /** Where "Process on" stands once the plan is Free: Cloud cannot stay chosen without the plan. */
 export function shouldResetProcessOn(plan: PlanState | null, chosen: 'device' | 'cloud' | null): boolean {
   return plan !== null && plan.plan !== 'cloud' && chosen === 'cloud';
@@ -248,7 +254,6 @@ export const PAYWALL_FREE_ROWS: readonly string[] = [
 export const PAYWALL_CLOUD_ROWS: readonly string[] = [
   'Everything in Free',
   'Cloud processing instead of the device',
-  `${formatWords(CLOUD_WORDS_INCLUDED)} words a month`,
 ];
 
 /** The paywall's footnote, with the device's name ("iPad", "iPhone", "Mac", "computer"). */
