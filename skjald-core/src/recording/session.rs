@@ -214,6 +214,25 @@ fn journal_lines(shared: &Shared) {
     }
 }
 
+/// `recording-write-failed` reason: the storage is full.
+pub const WRITE_FAILED_DISK_FULL: &str = "disk_full";
+/// `recording-write-failed` reason: the audio file could not be written for another reason.
+pub const WRITE_FAILED_OTHER: &str = "write_error";
+
+/// Whether a failed write was the storage being full (ENOSPC on Unix, the two disk-full codes on Windows).
+fn write_failure_reason(e: &std::io::Error) -> &'static str {
+    #[cfg(unix)]
+    const FULL: &[i32] = &[28];
+    #[cfg(windows)]
+    const FULL: &[i32] = &[112, 39];
+    #[cfg(not(any(unix, windows)))]
+    const FULL: &[i32] = &[];
+    match e.raw_os_error() {
+        Some(code) if FULL.contains(&code) => WRITE_FAILED_DISK_FULL,
+        _ => WRITE_FAILED_OTHER,
+    }
+}
+
 struct Worker {
     tx: Sender<Utterance>,
     done: Receiver<()>,
@@ -231,6 +250,9 @@ struct Active {
     /// `None`: no hold was armed, audio is written as it arrives.
     gate: Option<PersistenceGate<Pcm>>,
     overflow_reported: bool,
+    /// The audio file could not be written (disk full, folder gone). Nothing more is counted or
+    /// transcribed for this take, so the clock and the transcript never run past the audio kept.
+    write_failed: bool,
     writer: Option<WavWriter>,
     samples_since_flush: u64,
     journal: ExtrasJournal,
@@ -254,7 +276,13 @@ impl Active {
         !self.held() && !self.shared.discarded.load(Ordering::SeqCst)
     }
 
-    fn write(&mut self, samples: &[f32]) {
+    /// Writes `samples` to the take's audio file. Returns why it failed, once, the first time it
+    /// does (`WRITE_FAILED_DISK_FULL` or `WRITE_FAILED_OTHER`); what was written before stays valid
+    /// (the header only counts bytes that went in), so Stop still saves the take as far as it got.
+    fn write(&mut self, samples: &[f32]) -> Option<&'static str> {
+        if self.write_failed {
+            return None;
+        }
         if self.writer.is_none() {
             let created = std::fs::create_dir_all(&self.folder)
                 .and_then(|_| WavWriter::create(&self.folder.join(AUDIO_FILE), SAMPLE_RATE as u32));
@@ -265,14 +293,16 @@ impl Active {
                 }
                 Err(e) => {
                     log::error!("Could not start the audio file in {}: {e}", self.folder.display());
-                    return;
+                    self.write_failed = true;
+                    return Some(write_failure_reason(&e));
                 }
             }
         }
         if let Some(w) = self.writer.as_mut() {
             if let Err(e) = w.write_samples(samples) {
                 log::error!("Could not write audio: {e}");
-                return;
+                self.write_failed = true;
+                return Some(write_failure_reason(&e));
             }
             self.samples_since_flush += samples.len() as u64;
             if self.samples_since_flush >= FLUSH_EVERY_SAMPLES {
@@ -280,6 +310,7 @@ impl Active {
                 let _ = w.flush();
             }
         }
+        None
     }
 
     /// What a crash must not lose besides the audio and the journal: who and what this take is.
@@ -452,6 +483,7 @@ impl RecordingEngine {
             stopping: false,
             gate: hold.then(|| PersistenceGate::held_at(HOLD_CAP_SECONDS, SAMPLE_RATE)),
             overflow_reported: false,
+            write_failed: false,
             writer: None,
             samples_since_flush: 0,
             journal: ExtrasJournal::default(),
@@ -476,16 +508,17 @@ impl RecordingEngine {
             return;
         }
         let mut overflow = false;
+        let mut write_failure = None;
         {
             let mut guard = lock(&self.inner);
             let Some(a) = guard.as_mut() else { return };
-            if a.paused_since.is_some() || a.stopping || a.shared.discarded.load(Ordering::SeqCst) {
+            if a.paused_since.is_some() || a.stopping || a.shared.discarded.load(Ordering::SeqCst) || a.write_failed {
                 return;
             }
             a.active_samples += samples.len() as u64;
             match a.gate.as_mut() {
                 Some(gate) => match gate.offer(Pcm(samples.to_vec())) {
-                    Offer::Pass(chunk) => a.write(&chunk.0),
+                    Offer::Pass(chunk) => write_failure = a.write(&chunk.0),
                     Offer::Kept | Offer::Dropped => {}
                     Offer::Overflow => {
                         if !a.overflow_reported {
@@ -494,7 +527,7 @@ impl RecordingEngine {
                         }
                     }
                 },
-                None => a.write(samples),
+                None => write_failure = a.write(samples),
             }
             let utterances = a.segmenter.feed(samples);
             if let Some(w) = &a.worker {
@@ -505,6 +538,9 @@ impl RecordingEngine {
         }
         if overflow {
             self.host.emit("recording-persistence-hold-overflow", json!({ "capSeconds": HOLD_CAP_SECONDS }));
+        }
+        if let Some(reason) = write_failure {
+            self.host.emit("recording-write-failed", json!({ "reason": reason }));
         }
     }
 
@@ -570,13 +606,18 @@ impl RecordingEngine {
         let Some(gate) = a.gate.as_mut() else { return Ok(0.0) };
         let seconds = gate.buffered_seconds();
         let chunks = gate.release();
+        let mut write_failure = None;
         for chunk in chunks {
-            a.write(&chunk.0);
+            write_failure = write_failure.or(a.write(&chunk.0));
         }
         a.mirror_journal();
         // The lines read while the take was held are written now, beside the audio.
         lock(&a.shared.journal).open = true;
         journal_lines(&a.shared);
+        drop(guard);
+        if let Some(reason) = write_failure {
+            self.host.emit("recording-write-failed", json!({ "reason": reason }));
+        }
         Ok(seconds)
     }
 
@@ -1322,6 +1363,34 @@ mod tests {
         e.push_audio(&quiet(1.0));
         assert!((e.state().active_duration - 3.0).abs() < 0.01);
         assert_eq!((host.count("recording-paused"), host.count("recording-resumed")), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn a_failed_write_is_reported_once_and_the_clock_stops() {
+        let (e, host, dir) = engine().await;
+        start(&e);
+        // The folder cannot be made: a plain file sits where the recordings folder should be.
+        let base = dir.path().join(RECORDINGS_DIR);
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::write(&base, b"in the way").unwrap();
+        e.push_audio(&quiet(1.0));
+        let after_failure = e.state().active_duration;
+        e.push_audio(&quiet(3.0));
+        e.push_audio(&quiet(3.0));
+        assert_eq!(host.count("recording-write-failed"), 1, "told once: {:?}", host.names());
+        let events = host.events.lock().unwrap();
+        let (_, payload) = events.iter().find(|(n, _)| n == "recording-write-failed").unwrap();
+        assert_eq!(payload["reason"], WRITE_FAILED_OTHER);
+        drop(events);
+        assert!((e.state().active_duration - after_failure).abs() < 0.001, "the clock stands still after the failure");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_full_disk_is_told_apart_from_other_write_errors() {
+        assert_eq!(write_failure_reason(&std::io::Error::from_raw_os_error(28)), WRITE_FAILED_DISK_FULL);
+        assert_eq!(write_failure_reason(&std::io::Error::from_raw_os_error(13)), WRITE_FAILED_OTHER);
+        assert_eq!(write_failure_reason(&std::io::Error::new(std::io::ErrorKind::Other, "x")), WRITE_FAILED_OTHER);
     }
 
     #[tokio::test]

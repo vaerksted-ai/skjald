@@ -483,7 +483,25 @@ enum InterruptionCopy {
 
 // MARK: - Recovery states while recording
 
-enum RecordingNoticeKind: Hashable { case storage, noisy, long, transcription, fallingBehind }
+enum RecordingNoticeKind: Hashable { case audio, storage, noisy, long, transcription, fallingBehind }
+
+/// Why the audio is no longer being kept, while the take is still open on screen.
+enum AudioProblem: Equatable {
+    /// The phone's storage is full: the file ends where it ran out.
+    case diskFull
+    /// The audio file could not be written for another reason.
+    case writeFailed
+    /// No sound has come in from the microphone (a headset connected or dropped, or the capture stopped).
+    case micStopped
+
+    /// The core's `recording-write-failed` reason: "disk_full", or anything else (a write error).
+    static func fromWriteFailure(_ reason: String?) -> AudioProblem {
+        reason == "disk_full" ? .diskFull : .writeFailed
+    }
+
+    /// The clock and the transcript stop with the audio that is kept. A silent microphone may come back, so it does not freeze.
+    var endsTheTake: Bool { self != .micStopped }
+}
 
 struct RecordingNotice: Equatable {
     let kind: RecordingNoticeKind
@@ -502,8 +520,8 @@ enum RecordingNotices {
 
     /// Below this much free space the notice shows.
     static let storageLowBytes = 500 * MB
-    /// How much a minute of recording takes, rounded up (checkpoints are written while it runs).
-    static let bytesPerMinute = 6 * MB
+    /// How much a minute of recording takes, rounded up: 16 kHz mono 16-bit is 1.83 MiB a minute (about 1.9 MB).
+    static let bytesPerMinute = 2 * MB
     private static let storageTargetBytes = 2 * GB
     /// "Two hours in".
     static let longRecordingSeconds = 2.0 * 3600
@@ -540,6 +558,39 @@ enum RecordingNotices {
             primary: "Got it",
             secondary: nil
         )
+    }
+
+    /// The audio has stopped being kept, or stopped arriving. `device` is "phone" or "iPad".
+    static func audioNotice(_ problem: AudioProblem, device: String) -> RecordingNotice {
+        switch problem {
+        case .diskFull:
+            return RecordingNotice(
+                kind: .audio,
+                tag: "Storage full",
+                title: "Recording has stopped",
+                body: "The \(device) is full, so no more audio can be saved. Everything up to this point is kept. Stop to save it, then free up space before the next meeting.",
+                primary: "Stop and save",
+                secondary: nil
+            )
+        case .writeFailed:
+            return RecordingNotice(
+                kind: .audio,
+                tag: "Not saving",
+                title: "Recording has stopped",
+                body: "The audio could not be saved on the \(device). Everything up to this point is kept. Stop to save it.",
+                primary: "Stop and save",
+                secondary: nil
+            )
+        case .micStopped:
+            return RecordingNotice(
+                kind: .audio,
+                tag: "No sound",
+                title: "The microphone stopped",
+                body: "No audio is coming in. This can happen when a headset connects or drops. Everything up to this point is kept. Skjald keeps trying, or stop to save it now.",
+                primary: "Stop and save",
+                secondary: "Keep waiting"
+            )
+        }
     }
 
     static func storageLow(_ freeBytes: UInt64?) -> Bool {
@@ -611,9 +662,11 @@ enum RecordingNotices {
         batteryLevel: Double?,
         dismissed: Set<RecordingNoticeKind>,
         transcriptionFailures: Int = 0,
-        fallingBehind: Bool = false
+        fallingBehind: Bool = false,
+        audioProblem: AudioProblem? = nil
     ) -> RecordingNotice? {
         guard recording else { return nil }
+        if let audioProblem, audioProblem.endsTheTake || !dismissed.contains(.audio) { return audioNotice(audioProblem, device: device) }
         if transcriptionStalled(transcriptionFailures), !dismissed.contains(.transcription) { return transcriptionStalledNotice() }
         if fallingBehind, !dismissed.contains(.fallingBehind) { return fallingBehindNotice() }
         if storageLow(freeBytes), !dismissed.contains(.storage), let freeBytes { return storage(freeBytes: freeBytes, device: device) }

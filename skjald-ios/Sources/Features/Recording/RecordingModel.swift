@@ -132,6 +132,9 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var transcriptionFallingBehind = false
     /// 0 while the transcriber drains, 1 once the take is being saved ("Listening back…", "Writing it up…").
     @Published private(set) var stopLine = 0
+    /// The audio is no longer being kept (the storage is full, the file could not be written) or no longer arriving
+    /// (the microphone went silent). The screen says so; what was kept is saved when the take is stopped.
+    @Published private(set) var audioProblem: AudioProblem?
 
     // Consent.
     @Published private(set) var consentPending = false
@@ -178,7 +181,7 @@ final class RecordingModel: ObservableObject {
     /// Seconds recorded as the counter shows them at `date`.
     func seconds(at date: Date) -> Double {
         guard phase == .live || phase == .saving else { return 0 }
-        if isPaused || phase == .saving { return clockBase }
+        if isPaused || phase == .saving || audioProblem?.endsTheTake == true { return clockBase }
         return clockBase + max(0, date.timeIntervalSince(clockAt))
     }
 
@@ -210,7 +213,8 @@ final class RecordingModel: ObservableObject {
             batteryLevel: lowBattery,
             dismissed: dismissedNotices,
             transcriptionFailures: transcriptionFailures,
-            fallingBehind: transcriptionFallingBehind
+            fallingBehind: transcriptionFallingBehind,
+            audioProblem: audioProblem
         )
     }
 
@@ -285,6 +289,7 @@ final class RecordingModel: ObservableObject {
             capture.onSamples = { [weak core] samples in core?.recordingPushAudio(samples: samples) }
             capture.onInterruption = { [weak self] event in Task { @MainActor in self?.handle(event) } }
             capture.onRouteChange = { [weak self] in Task { @MainActor in self?.refreshPlaybackNotice() } }
+            capture.onStall = { [weak self] stalled in Task { @MainActor in self?.microphoneStalled(stalled) } }
             do {
                 try await capture.start()
             } catch {
@@ -340,6 +345,7 @@ final class RecordingModel: ObservableObject {
         dismissedNotices = []
         transcriptionFailures = 0
         transcriptionFallingBehind = false
+        audioProblem = nil
         stopLine = 0
         consentPending = false
         participants = []
@@ -361,6 +367,7 @@ final class RecordingModel: ObservableObject {
         capture.onSamples = nil
         capture.onInterruption = nil
         capture.onRouteChange = nil
+        capture.onStall = nil
     }
 
     /// The Bluetooth notice follows the route: it appears when a Bluetooth device takes the output
@@ -433,6 +440,7 @@ final class RecordingModel: ObservableObject {
     }
 
     private struct ShutdownProgress: Decodable { let stage: String }
+    private struct WriteFailure: Decodable { let reason: String? }
 
     private func handle(_ event: CoreEvent) {
         switch event.name {
@@ -451,6 +459,13 @@ final class RecordingModel: ObservableObject {
             // Past the memory cap the core dropped what it held: nothing is kept, so the take ends.
             holdOverflowed = true
             if consentPending { Task { await discard() } }
+        case "recording-write-failed":
+            // The core stopped counting and transcribing: the file ends where the write failed. Release the microphone
+            // and say so; Done saves the take as far as it got.
+            let problem = AudioProblem.fromWriteFailure(event.decode(WriteFailure.self)?.reason)
+            diagNote(category: "recording", message: "the audio could not be written: \(problem)")
+            audioProblem = problem
+            capture.pause()
         case "recording-shutdown-progress":
             if let p = event.decode(ShutdownProgress.self) {
                 stopLine = ProcessingRules.stopLineIndex(saving: p.stage == "finalizing" || p.stage == "complete")
@@ -463,7 +478,8 @@ final class RecordingModel: ObservableObject {
     // MARK: Transport
 
     func togglePause() async {
-        guard phase == .live, let core, interruptedAt == nil else { return }
+        guard phase == .live, let core, interruptedAt == nil, audioProblem?.endsTheTake != true else { return }
+        clearSilentMicrophone()
         do {
             if isPaused {
                 try await capture.resume()
@@ -591,10 +607,32 @@ final class RecordingModel: ObservableObject {
 
     // MARK: Interruptions
 
+    /// The microphone watchdog's word: no sound for several seconds although the capture was started again, or sound again.
+    private func microphoneStalled(_ stalled: Bool) {
+        guard phase == .live else { return }
+        if stalled {
+            if audioProblem == nil {
+                diagNote(category: "recording", message: "the microphone has gone silent")
+                audioProblem = .micStopped
+            }
+        } else if audioProblem == .micStopped {
+            audioProblem = nil
+            dismissedNotices.remove(.audio)
+        }
+    }
+
+    /// A pause or a call is the person's or the system's doing: the silence that was reported is theirs to explain.
+    private func clearSilentMicrophone() {
+        guard audioProblem == .micStopped else { return }
+        audioProblem = nil
+        dismissedNotices.remove(.audio)
+    }
+
     private func handle(_ event: MicrophoneCapture.Interruption) {
         switch event {
         case .began:
             guard phase == .live, !isPaused, interruptedAt == nil, let core else { return }
+            clearSilentMicrophone()
             interruptedAt = seconds(at: Date())
             interruptionWallStart = Date()
             capture.pause()
