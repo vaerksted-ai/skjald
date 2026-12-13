@@ -38,6 +38,17 @@ const lines = [
 ];
 
 describe("POST /v1/outcomes", () => {
+  it("asks OpenRouter for zero retention, no fallbacks and only the listed providers", async () => {
+    sent.length = 0;
+    expect((await post({ lines })).status).toBe(200);
+    expect(JSON.parse(sent[0]!.body).provider).toEqual({
+      zdr: true,
+      data_collection: "deny",
+      allow_fallbacks: false,
+      only: ["anthropic", "google-vertex", "amazon-bedrock"],
+    });
+  });
+
   it("returns topic groups and derives the flat summary from them", async () => {
     const { parseOutcome } = await import("../src/outcome.js");
     const o = parseOutcome(

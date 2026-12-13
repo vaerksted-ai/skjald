@@ -10,6 +10,10 @@ const Env = z.object({
   // See routes.ts. Unset: every language uses TRANSCRIBE_MODEL on OpenRouter.
   TRANSCRIBE_ROUTES: z.string().optional(),
   OUTCOME_MODEL: z.string().default("anthropic/claude-sonnet-4.5"),
+  // OpenRouter provider slugs the write-up (chat) call may be routed to, comma separated. Sent as provider.only together with
+  // zdr, data_collection "deny" and allow_fallbacks false (openrouter.ts). OpenRouter answers an error when the model has no
+  // zero-retention endpoint at one of these providers: that is the intended failure, never a silent fallback. Empty: no list.
+  OPENROUTER_CHAT_PROVIDERS: z.string().default("anthropic,google-vertex,amazon-bedrock"),
   // "appId:key,appId2:key2". One key per app; the app id is stored on every job.
   API_KEYS: z.string().min(1),
   DATA_DIR: z.string().default("/tmp/skjald-cloud"),

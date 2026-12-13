@@ -147,6 +147,7 @@ services:
       INSTANCE_ID: ${INSTANCE_ID:-skjald-1}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
       OPENROUTER_CONCURRENCY: ${OPENROUTER_CONCURRENCY:-6}
+      OPENROUTER_CHAT_PROVIDERS: ${OPENROUTER_CHAT_PROVIDERS:-anthropic,google-vertex,amazon-bedrock}
       MIN_CLIENT_VERSIONS: ${MIN_CLIENT_VERSIONS:-}
       REQUIRE_CLIENT_HEADER: ${REQUIRE_CLIENT_HEADER:-0}
       # Sync (contract-v4-sync.md). OFF: the /v1/sync routes and the new /v1/devices routes are not mounted. Do not set to 1 before the owner decides hosting (EU, TODO(owner)).

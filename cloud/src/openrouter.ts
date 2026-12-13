@@ -43,6 +43,16 @@ export function linesFromResponse(body: VerboseJson, chunkSeconds: number): Resu
   return text ? [{ start: 0, end: body.duration ?? chunkSeconds, speaker: null, text }] : [];
 }
 
+/**
+ * What we tell OpenRouter about where a write-up call may go: only providers with zero data retention, none that may train on
+ * or log the prompt, no fallback to another provider, and only the providers we listed. Without this OpenRouter picks any
+ * provider, including ones that keep prompts. If no endpoint matches, OpenRouter fails the call (it never relaxes these).
+ */
+export function chatProviderPrefs(cfg: Pick<Config, "OPENROUTER_CHAT_PROVIDERS">) {
+  const only = cfg.OPENROUTER_CHAT_PROVIDERS.split(",").map((p) => p.trim()).filter(Boolean);
+  return { zdr: true, data_collection: "deny" as const, allow_fallbacks: false, ...(only.length ? { only } : {}) };
+}
+
 export class OpenRouter {
   readonly routes: Routes;
   /** One cap on provider calls for this whole instance, shared by every job (OPENROUTER_CONCURRENCY). */
@@ -78,6 +88,7 @@ export class OpenRouter {
       JSON.stringify({
         model: model ?? this.cfg.OUTCOME_MODEL,
         response_format: { type: "json_object" },
+        provider: chatProviderPrefs(this.cfg),
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
