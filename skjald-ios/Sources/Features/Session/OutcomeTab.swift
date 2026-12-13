@@ -39,6 +39,11 @@ struct OutcomeTab: View {
             .denseTypeSize()
             .padding(.top, 12)
 
+            if model.professionalUse {
+                ProfessionalRows(model: model, session: session)
+                    .padding(.top, 14)
+            }
+
             if !hasContent {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(SessionLogic.emptyOutcomeText(status: outcome.status, error: outcome.error, memoryMB: ProcessMemory.footprintMB()))
