@@ -83,6 +83,7 @@ export class OpenRouter {
   constructor(private cfg: Config, private fetchImpl: typeof fetch = fetch, private env: NodeJS.ProcessEnv = process.env) {
     this.routes = new Routes(cfg, env);
     this.gate = pLimit(cfg.OPENROUTER_CONCURRENCY ?? 6);
+    if (cfg.OUTCOME_BEDROCK_MODEL_ID && !cfg.BEDROCK_API_KEY) throw new Error("OUTCOME_BEDROCK_MODEL_ID is set but BEDROCK_API_KEY is not");
   }
 
   /** `chunkSeconds` is this chunk's real length: the last one is shorter than the rest. */
@@ -131,6 +132,7 @@ export class OpenRouter {
   }
 
   async chat(system: string, user: string, model?: string, signal?: AbortSignal): Promise<{ text: string; costUsd: number }> {
+    if (this.cfg.OUTCOME_BEDROCK_MODEL_ID) return this.chatBedrock(system, user, signal);
     const body = await this.post<{ choices: Array<{ message: { content: string } }>; usage?: { cost?: number } }>(
       this.cfg.OPENROUTER_BASE_URL,
       this.cfg.OPENROUTER_API_KEY,
@@ -148,6 +150,29 @@ export class OpenRouter {
       signal,
     );
     return { text: body.choices[0]?.message.content ?? "", costUsd: body.usage?.cost ?? 0 };
+  }
+
+  /**
+   * The write-up through AWS Bedrock (Converse API) with an EU inference profile: the request stays inside the EU, and the provider
+   * of the model sees nothing. No fallback to OpenRouter: if Bedrock fails, the job fails. Auth is a Bedrock API key as bearer token.
+   * Converse has no JSON mode; the system prompt asks for JSON only and parseOutcome tolerates a fence.
+   */
+  private async chatBedrock(system: string, user: string, signal?: AbortSignal): Promise<{ text: string; costUsd: number }> {
+    const body = await this.post<{ output?: { message?: { content?: Array<{ text?: string }> } }; usage?: { inputTokens?: number; outputTokens?: number } }>(
+      `https://bedrock-runtime.${this.cfg.BEDROCK_REGION}.amazonaws.com`,
+      this.cfg.BEDROCK_API_KEY!,
+      `/model/${encodeURIComponent(this.cfg.OUTCOME_BEDROCK_MODEL_ID!)}/converse`,
+      JSON.stringify({
+        system: [{ text: system }],
+        messages: [{ role: "user", content: [{ text: user }] }],
+        inferenceConfig: { maxTokens: 4096, temperature: 0 },
+      }),
+      { "Content-Type": "application/json" },
+      signal,
+    );
+    const text = (body.output?.message?.content ?? []).map((c) => c.text ?? "").join("");
+    const costUsd = ((body.usage?.inputTokens ?? 0) * this.cfg.BEDROCK_PRICE_IN_PER_MTOK_USD + (body.usage?.outputTokens ?? 0) * this.cfg.BEDROCK_PRICE_OUT_PER_MTOK_USD) / 1e6;
+    return { text, costUsd };
   }
 
   /** Retries 429 and 5xx twice with backoff; the upstream is a shared gateway. */
