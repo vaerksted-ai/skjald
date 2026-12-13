@@ -28,6 +28,18 @@ pub struct DecodedAudio {
     pub duration_seconds: f64,
 }
 
+/// What the file's own header says it holds against what could be read: a file that stops
+/// short is broken, not finished. Shorter than this share of the declared length counts as cut off.
+const COMPLETE_FRACTION: f64 = 0.9;
+const CUT_OFF_MESSAGE: &str =
+    "The audio file is cut off or damaged and could not be read to the end. Re-export or re-download it and try again.";
+
+/// Whether fewer seconds were read than the file declares. Files that declare no length (or a
+/// few seconds only) are never called cut off.
+fn is_cut_short(decoded_seconds: f64, expected_seconds: Option<f64>) -> bool {
+    expected_seconds.is_some_and(|expected| expected > 5.0 && decoded_seconds < expected * COMPLETE_FRACTION)
+}
+
 /// Decodes a whole file. `progress` is called about every 10 %.
 pub fn decode_file(path: &Path, progress: Option<StepProgress<'_>>) -> Result<DecodedAudio> {
     let source = crate::importing::media::open_media_source(path)?;
@@ -55,7 +67,10 @@ pub fn decode_file(path: &Path, progress: Option<StepProgress<'_>>) -> Result<De
         .codec_params
         .n_frames
         .map(|frames| (frames as f64 * channels as f64) as usize);
+    // How long the container says the audio is, to tell a clean end from a file that was cut off.
+    let expected_seconds = track.codec_params.n_frames.map(|frames| frames as f64 / sample_rate as f64);
 
+    let mut read_error: Option<String> = None;
     let mut all: Vec<f32> = Vec::new();
     let mut buf: Option<SampleBuffer<f32>> = None;
     let mut last_progress = 0u32;
@@ -65,6 +80,7 @@ pub fn decode_file(path: &Path, progress: Option<StepProgress<'_>>) -> Result<De
             Err(symphonia::core::errors::Error::IoError(ref e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(e) => {
                 log::warn!("whisper audio: error reading packet: {e}");
+                read_error = Some(e.to_string());
                 break;
             }
         };
@@ -106,6 +122,16 @@ pub fn decode_file(path: &Path, progress: Option<StepProgress<'_>>) -> Result<De
         return Err(anyhow!("No audio samples decoded from file"));
     }
     let frames = all.len() / channels.max(1) as usize;
+    let decoded_seconds = frames as f64 / sample_rate.max(1) as f64;
+    if is_cut_short(decoded_seconds, expected_seconds) {
+        return Err(anyhow!(CUT_OFF_MESSAGE));
+    }
+    // A read error after (nearly) all of the audio is a damaged tail, not a lost recording.
+    if let Some(e) = read_error {
+        if expected_seconds.map_or(true, |expected| decoded_seconds < expected * COMPLETE_FRACTION) {
+            return Err(anyhow!("{CUT_OFF_MESSAGE} ({e})"));
+        }
+    }
     Ok(DecodedAudio {
         samples: all,
         sample_rate,
@@ -354,6 +380,46 @@ mod tests {
 
     fn tone(seconds: f64, amp: f32) -> Vec<f32> {
         (0..(seconds * SAMPLE_RATE as f64) as usize).map(|i| amp * (i as f32 * 0.3).sin()).collect()
+    }
+
+    fn wav_bytes(declared_seconds: u32, written_seconds: u32) -> Vec<u8> {
+        let rate = 8000u32;
+        let data = vec![1u8; (rate * written_seconds * 2) as usize];
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + rate * declared_seconds * 2).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * 2).to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(rate * declared_seconds * 2).to_le_bytes());
+        b.extend_from_slice(&data);
+        b
+    }
+
+    #[test]
+    fn a_file_that_stops_short_of_its_declared_length_is_cut_off() {
+        assert!(is_cut_short(20.0, Some(60.0)));
+        assert!(!is_cut_short(59.0, Some(60.0)));
+        assert!(!is_cut_short(3.0, Some(4.0)), "a short clip is not judged");
+        assert!(!is_cut_short(20.0, None), "no declared length, nothing to compare");
+    }
+
+    #[test]
+    fn a_complete_file_decodes_and_a_truncated_one_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.wav");
+        std::fs::write(&whole, wav_bytes(10, 10)).unwrap();
+        assert!(decode_file(&whole, None).is_ok());
+        let cut = dir.path().join("cut.wav");
+        std::fs::write(&cut, wav_bytes(60, 10)).unwrap();
+        let err = decode_file(&cut, None).unwrap_err().to_string();
+        assert!(err.contains("cut off") || err.contains("probe"), "{err}");
     }
 
     #[test]

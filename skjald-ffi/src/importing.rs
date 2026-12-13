@@ -56,6 +56,12 @@ impl SkjaldCore {
         tokio::task::spawn_blocking(move || importing::validate_import_file(Path::new(&path), None))
             .await
             .map_err(SkjaldError::from_display)?
+            .and_then(|i| {
+                if !i.is_transcript() {
+                    importing::validate::check_phone_length(i.duration_seconds)?;
+                }
+                Ok(i)
+            })
             .map(|i| ImportFileInfo {
                 is_transcript: i.is_transcript(),
                 path: i.path,
@@ -81,6 +87,24 @@ impl SkjaldCore {
         };
         let root = inbox_root(self);
         let source = request.source_path.clone();
+        // The sheet checks the length when the file is picked; check again here, so a file that
+        // reaches the import another way is refused before anything is copied or decoded.
+        let too_long = {
+            let path = PathBuf::from(&source);
+            let ext = importing::validate::extension_of(&path);
+            if importing::transcript::is_transcript_extension(&ext) {
+                Ok(())
+            } else {
+                match importing::validate::audio_duration(&path) {
+                    Ok(seconds) => importing::validate::check_phone_length(seconds),
+                    Err(_) => Ok(()), // the import itself reports an unreadable file
+                }
+            }
+        };
+        if let Err(e) = too_long {
+            inbox::discard_if_inbox(&root, &source);
+            return Err(SkjaldError::from_display(e));
+        }
         let req = ImportRequest {
             source_path: request.source_path,
             title: request.title,

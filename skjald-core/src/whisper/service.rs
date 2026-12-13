@@ -287,15 +287,10 @@ impl ImportEngine for WhisperService {
         };
         let (segments, duration, _) = self.prepare_file(audio_path, &report)?;
         if segments.is_empty() {
-            return Ok(TranscribeOutput {
-                lines: Vec::new(),
-                duration_seconds: duration,
-                warning: Some((
-                    "No speech detected in audio file".to_string(),
-                    "The file was imported successfully, but no speech was detected. The meeting was created but contains no transcripts."
-                        .to_string(),
-                )),
-            });
+            // Nothing to write down: refuse, so no empty session is created.
+            return Err(anyhow!(
+                "No speech was found in this file. Check that it is the right recording and that it is not silent."
+            ));
         }
         report("transcribing", 30, "Loading transcription engine...");
         self.ensure_loaded(request.model.as_deref())?;

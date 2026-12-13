@@ -10,6 +10,24 @@ use std::path::Path;
 /// Maximum file size: 20 GB (prevents OOM and excessive processing time).
 pub const MAX_FILE_SIZE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
+/// Longest recording a phone imports. Decoding holds the whole file in memory, so a longer one
+/// can run the phone out of memory and be killed with nothing shown.
+pub const MAX_PHONE_IMPORT_SECONDS: f64 = 2.0 * 3600.0;
+
+/// Refuses a recording longer than a phone can import, with a message that says what to do.
+pub fn check_phone_length(duration_seconds: f64) -> Result<()> {
+    if duration_seconds <= MAX_PHONE_IMPORT_SECONDS {
+        return Ok(());
+    }
+    let minutes = (duration_seconds / 60.0).round() as u64;
+    Err(anyhow!(
+        "This recording is {} h {:02} min long. Skjald imports up to {} hours at a time on a phone. Split it into shorter parts and import them one by one.",
+        minutes / 60,
+        minutes % 60,
+        (MAX_PHONE_IMPORT_SECONDS / 3600.0) as u64
+    ))
+}
+
 /// Information about a selected audio file or transcript.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AudioFileInfo {
@@ -181,6 +199,13 @@ mod tests {
         b.extend_from_slice(&(data.len() as u32).to_le_bytes());
         b.extend_from_slice(&data);
         b
+    }
+
+    #[test]
+    fn a_recording_over_two_hours_is_refused_with_its_length() {
+        assert!(check_phone_length(2.0 * 3600.0).is_ok());
+        let e = check_phone_length(3.0 * 3600.0 + 300.0).unwrap_err().to_string();
+        assert!(e.contains("3 h 05 min") && e.contains("2 hours") && e.contains("Split"), "{e}");
     }
 
     #[test]
