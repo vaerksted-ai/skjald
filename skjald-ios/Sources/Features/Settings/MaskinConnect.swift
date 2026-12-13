@@ -57,8 +57,20 @@ enum MaskinConnect {
             throw Failure(message: "Maskin sent an address Skjald will not send to.")
         }
         // Text only: the outcome, never the audio and not the transcript (Settings > Send to can change it).
-        return try await core.createDestination(
+        let saved = try await core.createDestination(
             name: "Maskin", url: exchanged.webhookUrl, secret: exchanged.secret, sendTranscript: false, sendConsent: true)
+        await replaceSuperseded(by: saved, core: core)
+        return saved
+    }
+
+    /// Removes the destinations a freshly saved one replaces (same address, older secret), so connecting again
+    /// leaves one destination, not a working one and a dead one. Done after the new one is saved, so a failure
+    /// here leaves a duplicate rather than nothing.
+    static func replaceSuperseded(by saved: SettingsDestination, core: SkjaldCore) async {
+        guard let all = try? await core.sendToDestinations() else { return }
+        let stale = MaskinConnectRules.supersededIds(
+            existing: all.map { (id: $0.id, url: $0.url) }, newId: saved.id, newURL: saved.url)
+        for id in stale { _ = try? await core.deleteDestination(id: id) }
     }
 
     private static func exchange(code: String, verifier: String) async throws -> MaskinConnectRules.Exchanged {

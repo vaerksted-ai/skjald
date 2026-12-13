@@ -204,8 +204,17 @@ mod tests {
     use std::time::Duration;
 
     async fn create_webhook(pool: &SqlitePool, url: &str, event_types: &[&str]) -> crate::database::models::Webhook {
+        create_webhook_with_mode(pool, url, event_types, "metadata_only").await
+    }
+
+    async fn create_webhook_with_mode(
+        pool: &SqlitePool,
+        url: &str,
+        event_types: &[&str],
+        payload_mode: &str,
+    ) -> crate::database::models::Webhook {
         let event_types: Vec<String> = event_types.iter().map(|s| s.to_string()).collect();
-        WebhooksRepository::create(pool, url, None, &event_types, "metadata_only")
+        WebhooksRepository::create(pool, url, None, &event_types, payload_mode)
             .await
             .unwrap()
     }
@@ -317,7 +326,7 @@ mod tests {
     async fn dispatch_completed_includes_speaker_segments() {
         let pool = test_pool().await;
         let receiver = TestReceiver::start().await;
-        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+        create_webhook_with_mode(&pool, &receiver.url, &["transcription.completed"], "full_content").await;
 
         insert_meeting(&pool, "meeting-1", "Weekly Sync").await;
         SpeakersRepository::create_speaker(&pool, "speaker-1", "Alice")
@@ -338,6 +347,59 @@ mod tests {
         let segments = body["speaker_segments"].as_array().unwrap();
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0]["speaker_name"], "Alice");
+    }
+
+    #[tokio::test]
+    async fn metadata_only_drops_folder_path_and_speaker_names() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook(&pool, &receiver.url, &["transcription.completed"]).await;
+
+        insert_meeting(&pool, "meeting-4", "Budget").await;
+        sqlx::query("UPDATE meetings SET folder_path = ? WHERE id = ?")
+            .bind("/Users/someone/Meetings/Budget")
+            .bind("meeting-4")
+            .execute(&pool)
+            .await
+            .unwrap();
+        SpeakersRepository::create_speaker(&pool, "speaker-4", "Alice")
+            .await
+            .unwrap();
+        insert_transcript(&pool, "t1", "meeting-4", "hello", Some("speaker-4")).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-4", "completed").await;
+
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+        let raw = receiver.captured()[0].body.clone();
+        let body: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert!(body.get("folder_path").is_none());
+        assert!(body.get("transcript_text").is_none());
+        assert_eq!(body["speaker_segments"].as_array().unwrap().len(), 1);
+        assert!(!raw.contains("Alice"));
+        assert!(!raw.contains("/Users/someone"));
+    }
+
+    #[tokio::test]
+    async fn full_content_keeps_folder_path() {
+        let pool = test_pool().await;
+        let receiver = TestReceiver::start().await;
+        create_webhook_with_mode(&pool, &receiver.url, &["transcription.completed"], "full_content").await;
+
+        insert_meeting(&pool, "meeting-5", "Budget").await;
+        sqlx::query("UPDATE meetings SET folder_path = ? WHERE id = ?")
+            .bind("/Users/someone/Meetings/Budget")
+            .bind("meeting-5")
+            .execute(&pool)
+            .await
+            .unwrap();
+        insert_transcript(&pool, "t1", "meeting-5", "hello", None).await;
+
+        dispatch_transcription_completed_webhook(&pool, "meeting-5", "completed").await;
+
+        receiver.wait_for(1, Duration::from_secs(2)).await;
+        let body: serde_json::Value = serde_json::from_str(&receiver.captured()[0].body).unwrap();
+        assert_eq!(body["folder_path"], "/Users/someone/Meetings/Budget");
+        assert_eq!(body["transcript_text"], "hello");
     }
 
     #[tokio::test]

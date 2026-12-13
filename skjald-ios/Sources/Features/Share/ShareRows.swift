@@ -11,6 +11,12 @@ protocol DestinationInfo {
     var name: String { get }
     var url: String { get }
     var enabled: Bool { get }
+    /// True while the destination's last send failed. Stays true until a send gets through.
+    var sendFailed: Bool { get }
+}
+
+extension DestinationInfo {
+    var sendFailed: Bool { false }
 }
 
 enum SendKind: Equatable {
@@ -33,6 +39,8 @@ struct SendRow: Identifiable, Equatable {
 enum ShareRows {
     /// How long the toast stays (README: 2.2 s).
     static let toastSeconds: Double = 2.2
+    /// A problem needs longer to read than a confirmation. (The row in the Send sheet keeps showing it after this.)
+    static let problemToastSeconds: Double = 6
     /// How long a send to a destination waits, with an Undo on the toast, before the request goes out.
     static let undoSeconds: Double = 5
     /// The toast after Undo: nothing was sent.
@@ -68,8 +76,12 @@ enum ShareRows {
     }
 
     /// A destination row: its name, with "webhook" as the note (the prototype's).
+    /// The row's note while the destination's last send failed. It stays until a send gets through, unlike the toast.
+    static let failedNote = "last send failed"
+
     static func destinationRow(_ d: some DestinationInfo) -> SendRow {
-        SendRow(key: "destination:\(d.id)", kind: .destination, label: d.name, sub: "webhook", destinationId: d.id)
+        SendRow(key: "destination:\(d.id)", kind: .destination, label: d.name,
+                sub: d.sendFailed ? failedNote : "webhook", destinationId: d.id)
     }
 
     /// The rows, in the prototype's order: Mail, the destinations (Notion and Slack first when

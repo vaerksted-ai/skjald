@@ -240,10 +240,11 @@ struct DestinationsPage: View {
                 .padding(.bottom, 24)
             }
 
-            if let destinations, SettingsCopy.maskinDestination(destinations) == nil {
+            if let destinations, SettingsCopy.maskinNeedsConnect(destinations) {
+                let maskin = SettingsCopy.maskinDestination(destinations)
                 SettingsCard(title: "Apps", description: "An app only receives what you send it.") {
-                    ButtonRow(title: "Maskin", description: SettingsCopy.maskinDescription(nil),
-                              actionLabel: connectingMaskin ? "Connecting…" : "Connect with Maskin",
+                    ButtonRow(title: "Maskin", description: SettingsCopy.maskinDescription(maskin),
+                              actionLabel: connectingMaskin ? "Connecting…" : (maskin == nil ? "Connect with Maskin" : "Reconnect with Maskin"),
                               disabled: connectingMaskin) {
                                   if MaskinConnect.isEnabled { connectMaskin() } else { adding = "Maskin" }
                               }
@@ -458,8 +459,9 @@ struct NewWebhookDialog: View {
         saving = true
         do {
             let core = try await model.core()
-            _ = try await core.createDestination(name: name, url: url.trimmingCharacters(in: .whitespaces), secret: secret,
-                                                 sendTranscript: transcript, sendConsent: consent)
+            let saved = try await core.createDestination(name: name, url: url.trimmingCharacters(in: .whitespaces), secret: secret,
+                                                         sendTranscript: transcript, sendConsent: consent)
+            await MaskinConnect.replaceSuperseded(by: saved, core: core)
             onClose()
             onSaved()
         } catch {

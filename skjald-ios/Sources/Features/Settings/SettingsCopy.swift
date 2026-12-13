@@ -620,6 +620,13 @@ enum SettingsCopy {
         all.first { $0.name.lowercased().contains("maskin") }
     }
 
+    /// The Connect card shows while Maskin is not connected, and again, as Reconnect, while its last send failed
+    /// (a reconnect is what fixes a secret Maskin no longer accepts).
+    static func maskinNeedsConnect(_ all: [SettingsDestination]) -> Bool {
+        guard let maskin = maskinDestination(all) else { return true }
+        return lastSendFailure(maskin) != nil
+    }
+
     static func maskinDescription(_ d: SettingsDestination?) -> String {
         guard let d else {
             return "Not connected. Actions and decisions from an outcome can become agent tasks in your Maskin workspace."
