@@ -54,8 +54,8 @@ WHAT YOU GET
 YOU DECIDE WHAT LEAVES THE DEVICE
 Skjald works fully on your device. If you choose to, you can send a meeting to Skjald Cloud, an optional subscription
 that writes a meeting up faster. A meeting you send is uploaded to Skjald's service and its AI providers, which may be
-outside the EU, and deleted after it is written up. Meetings you don't send stay on the device. Skjald never trains
-anything on your audio or text.
+outside the EU, and deleted after it is written up. Meetings you don't send stay on the device. Skjald does not train
+models on your meetings.
 
 Where recording others is regulated, Skjald can announce the recording and, where everyone must agree, wait for that
 before it starts. You are responsible for following the law where you are.
@@ -92,7 +92,7 @@ DET FÅR DU
 DU BESTEMMER, HVAD DER FORLADER ENHEDEN
 Skjald virker helt på din enhed. Hvis du vil, kan du sende et møde til Skjald Cloud, et valgfrit abonnement der skriver et
 møde hurtigere op. Et møde du sender, uploades til Skjalds tjeneste og dens AI-leverandører, som kan ligge uden for EU,
-og slettes, når det er skrevet op. Møder du ikke sender, bliver på enheden. Skjald træner aldrig noget på dine lyd eller tekster.
+og slettes, når det er skrevet op. Møder du ikke sender, bliver på enheden. Skjald træner ikke modeller på dine møder.
 
 Hvor det er reguleret at optage andre, kan Skjald annoncere optagelsen og, hvor alle skal give samtykke, vente på det, før
 den starter. Du har selv ansvaret for at følge loven, hvor du er.
@@ -107,7 +107,7 @@ Brugervilkår: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
 
 ## Claims to check before you paste (each is a sentence a reviewer could test)
 
-- "Never trains anything on your audio or text": from Settings copy (`SettingsCopy.swift`); the service uses OpenRouter, whose upstream providers set their own terms (counsel brief section 2, item 4). Soften to "Skjald does not train models on your meetings" if counsel prefers.
+- "Skjald does not train models on your meetings": Skjald itself does not; the service uses OpenRouter, whose upstream providers set their own terms (counsel brief section 2, item 4). The in-app Settings copy (`SettingsCopy.swift`) still says "never trains anything on your audio or text" and should match.
 - "Danish and English": the speech models read Danish and English. I did not check whether the app's own screens are translated, so say "Danish and English" only for the audio unless the interface is Danish too.
 - "Ask ... cite the lines": per the `api_ask` design; verify on the build.
 - "Apple Watch": ships in this build but the wrist-down recording test has not passed. If it fails, remove the bullet and the Watch screenshots with the Watch app.

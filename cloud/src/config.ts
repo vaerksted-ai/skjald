@@ -62,8 +62,8 @@ const Env = z.object({
   // account also sells other products and sends us their events): it is ignored.
   STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business"}')),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
-  STRIPE_SUCCESS_URL: z.string().default("https://skjald.vaerksted.ai/thanks.html"),
-  STRIPE_CANCEL_URL: z.string().default("https://skjald.vaerksted.ai/thanks.html?cancelled=1"),
+  STRIPE_SUCCESS_URL: z.string().default("https://skjald.app/thanks.html"),
+  STRIPE_CANCEL_URL: z.string().default("https://skjald.app/thanks.html?cancelled=1"),
   // Apple (StoreKit 2). Unset APPLE_ROOT_CERTS_DIR: PUT /v1/entitlements/apple answers 503.
   APPLE_ROOT_CERTS_DIR: z.string().optional(),
   APPLE_BUNDLE_ID: z.string().default("skjald.vaerksted.ai"),
@@ -90,7 +90,7 @@ const Env = z.object({
   EMAIL_VERIFIES_PER_IP_HOUR: z.coerce.number().int().positive().default(60),
   // Resend (https://resend.com). Unset: codes are not sent (dev: printed to the log when DEV_LOGIN=1).
   RESEND_API_KEY: z.string().optional(),
-  MAIL_FROM: z.string().default("Skjald <skjald@vaerksted.ai>"),
+  MAIL_FROM: z.string().default("Skjald <skjald@skjald.app>"),
 
   // --- contract v3: outcomes without audio, push (APNs) ---
   OUTCOME_REWRITES_PER_DAY: z.coerce.number().int().positive().default(20),
