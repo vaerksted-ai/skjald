@@ -163,7 +163,7 @@ A missing required one fails the deploy with a message naming it.
 | `STRIPE_SECRET_KEY` | no | for card payments | unset | Stripe key (restricted: Customers write, Checkout Sessions write, Billing Portal write, Prices read). Unset: `POST /v1/billing/checkout` and `/portal` answer 503. Removing a customer on account deletion needs Customers write. |
 | `STRIPE_WEBHOOK_SECRET` | no | for card payments | unset | `whsec_...` of the Stripe webhook endpoint `https://<service>/v1/webhooks/stripe`, subscribed to `customer.subscription.created`, `.updated` and `.deleted`. Unset: the webhook answers 503. |
 | `STRIPE_PRICE_TIERS` | no | no | personal and business | JSON `{"<price lookup key>":"<tier id>"}`. The prices are `skjald_cloud_personal_monthly` (49 kr) and `skjald_cloud_business_monthly` (119 kr), VAT included. A price not listed is ignored, because the Stripe account also sells Maskin. |
-| `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | no | no | `https://skjald.vaerksted.ai/thanks.html` | Where Checkout and the billing portal send the person back. |
+| `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL` | no | no | `https://skjald.app/thanks.html` | Where Checkout and the billing portal send the person back. |
 | `APPLE_BUNDLE_ID` | no | no | `skjald.vaerksted.ai` | the app's bundle id: the `aud` of its Apple identity token |
 | `APPLE_APP_ID` | no | for production receipts | empty | Numeric App Store id. Empty is treated as unset. |
 | `APPLE_ALLOW_SANDBOX` | no | no | `true` | Set `false` once real subscriptions are live. |

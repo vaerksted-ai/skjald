@@ -10,7 +10,7 @@ import { ButtonRow, ValueRow } from '../rows';
 import { settingsFeature } from '../model';
 import { useSettingsNav } from '../nav';
 
-const OTHER_SIDE = 'The other side of Zoom, Meet or Teams calls.';
+const OTHER_SIDE = 'Everything your Mac plays, not one app. This includes the other side of Zoom, Meet or Teams calls.';
 
 /**
  * "Call audio" (prototype `recording`). On a Mac it is real: "Recorded" only while macOS lets
