@@ -4,9 +4,8 @@
     "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.",
     "key_facts": [
       "On Mac, Skjald records mic and system audio from the call app you use.",
-      "Using Skjald on your device needs no account and no subscription.",
-      "Skjald Cloud is optional and off by default. It processes through OpenRouter and is not limited to the EU.",
-      "Business is coming soon."
+      "Recording on your device needs no account. The first 3 meetings are free on the phone and tablet apps, then recording needs a plan priced in the App Store. The Mac app is free to download while in pre-release.",
+      "Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU. It is not open yet."
     ]
   },
   "pages": [
@@ -16,7 +15,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: private AI meeting intelligence, on your device",
-      "description": "Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot, no account, no subscription.",
+      "description": "Your conversations. Your data. Your control. Skjald records, transcribes and writes up your meetings on your device by default. No bot joins the call, and recording on your device needs no account.",
       "target_term": "brand",
       "status": "live",
       "native_review": "",
@@ -31,7 +30,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: privat AI til mødereferater, på din enhed",
-      "description": "Dine samtaler. Dine data. Din kontrol. Skjald optager, transskriberer og skriver dine møder op på din enhed som standard. Ingen bot, ingen konto, intet abonnement.",
+      "description": "Dine samtaler. Dine data. Din kontrol. Skjald optager, transskriberer og skriver dine møder op på din enhed som standard. Ingen bot deltager i opkaldet, og du behøver ingen konto for at optage på din enhed.",
       "target_term": "mødereferat",
       "status": "live",
       "native_review": "",
@@ -46,7 +45,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: privat AI för mötesanteckningar, på din enhet",
-      "description": "Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot, inget konto, ingen prenumeration.",
+      "description": "Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot går med i samtalet, och inspelning på din enhet kräver inget konto.",
       "target_term": "mötesanteckningar",
       "status": "live",
       "native_review": "agent read",
