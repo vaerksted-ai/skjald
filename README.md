@@ -75,7 +75,7 @@ While there are many meeting transcription tools available, this solution stands
 ## Plans
 
 - **Mac (pre-release):** Free to download. Record, transcribe and summarize on your own device. No account or login needed.
-- **iPhone and iPad:** The first 3 meetings are free. After that, recording needs a plan, and the App Store shows the price before you buy.
+- **iPhone and iPad:** The first 3 meetings are free. Paid plans are not on sale yet.
 - **Skjald Cloud:** Optional cloud processing for the meetings you choose to send. Not open yet, write to us for early access. Needs a Skjald Cloud account.
 
 What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans can change.
