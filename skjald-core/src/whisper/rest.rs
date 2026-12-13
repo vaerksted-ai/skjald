@@ -12,6 +12,7 @@
 use super::audio;
 use super::carry_over::{self, insert_rows, Row};
 use super::service::{TranscribedSegment, WhisperService};
+use crate::database::repositories::recording_extras::CalendarEventLink;
 use crate::engines::routing::{BatchRouting, Engine, Segment, SegmentEngine};
 use crate::host::Host;
 use crate::outcome::{RestTranscriber, RETRANSCRIPTION_ERROR};
@@ -371,6 +372,17 @@ async fn run_blocking<T: Send + 'static>(
     handle.await.map_err(|e| format!("Transcription task failed: {e}"))?
 }
 
+/// Tells Whisper the saved words and the names of the people in this meeting before it reads the audio.
+/// The names are taken away again when the job ends.
+async fn prime_prompt_words(service: &WhisperService, pool: &SqlitePool, meeting_id: &str) {
+    service.set_vocabulary(crate::dictionary::prompt_terms(pool).await);
+    let attendees = match CalendarEventLink::load(pool, meeting_id).await {
+        Ok(Some(link)) => link.attendees,
+        _ => Vec::new(),
+    };
+    service.set_attendees(attendees);
+}
+
 /// Transcribes only what the stored transcript is missing and appends it. Returns when done.
 pub async fn run_transcribe_rest(
     service: &Arc<WhisperService>,
@@ -392,6 +404,7 @@ pub async fn run_transcribe_rest_routed(
     language: Option<String>,
 ) -> Result<(), String> {
     let pick = pick_engine(routing, pool, meeting_id, language.as_deref()).await;
+    prime_prompt_words(service, pool, meeting_id).await;
     let result = async {
         let coverage = partial::load_coverage(pool, meeting_id).await?;
         let folder = coverage.folder.clone().ok_or("This session has no saved audio.")?;
@@ -458,6 +471,7 @@ pub async fn run_transcribe_rest_routed(
         Ok(())
     }
     .await;
+    service.set_attendees(Vec::new());
     service.release_after_batch();
     if let Some(h) = &pick.hviske {
         h.unload();
@@ -489,6 +503,7 @@ pub async fn run_retranscribe_routed(
     language: Option<String>,
 ) -> Result<(), String> {
     let pick = pick_engine(routing, pool, meeting_id, language.as_deref()).await;
+    prime_prompt_words(service, pool, meeting_id).await;
     let result = async {
         let coverage = partial::load_coverage(pool, meeting_id).await?;
         let folder = coverage.folder.clone().ok_or("This session has no saved audio.")?;
@@ -524,6 +539,7 @@ pub async fn run_retranscribe_routed(
         Ok(())
     }
     .await;
+    service.set_attendees(Vec::new());
     service.release_after_batch();
     if let Some(h) = &pick.hviske {
         h.unload();

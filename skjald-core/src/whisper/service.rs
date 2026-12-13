@@ -44,6 +44,14 @@ pub struct WhisperService {
     default_model: Mutex<Option<String>>,
     last_live: Mutex<Option<Instant>>,
     cancel: Arc<AtomicBool>,
+    /// What Whisper is told to expect: the saved words, and the names in the meeting being read.
+    words: Mutex<PromptWords>,
+}
+
+#[derive(Default)]
+struct PromptWords {
+    terms: Vec<String>,
+    attendees: Vec<String>,
 }
 
 impl WhisperService {
@@ -54,7 +62,26 @@ impl WhisperService {
             default_model: Mutex::new(default_model),
             last_live: Mutex::new(None),
             cancel: Arc::new(AtomicBool::new(false)),
+            words: Mutex::new(PromptWords::default()),
         })
+    }
+
+    /// The saved word list (Settings > Language), most used first. Read by the next utterance.
+    pub fn set_vocabulary(&self, terms: Vec<String>) {
+        self.words.lock().unwrap_or_else(|e| e.into_inner()).terms = terms;
+    }
+
+    /// The names of the other people in the meeting being recorded or read; empty when there is no
+    /// calendar event. Cleared when the take or job ends so one meeting's names never reach the next.
+    pub fn set_attendees(&self, names: Vec<String>) {
+        self.words.lock().unwrap_or_else(|e| e.into_inner()).attendees = names;
+    }
+
+    /// The `initial_prompt` for Whisper, or `None` (the call is then made as it always was) when
+    /// there are no saved words and no names.
+    pub fn initial_prompt(&self) -> Option<String> {
+        let words = self.words.lock().unwrap_or_else(|e| e.into_inner());
+        crate::dictionary::compose_initial_prompt(&words.terms, &words.attendees)
     }
 
     pub fn engine(&self) -> &WhisperEngine {
@@ -148,6 +175,7 @@ impl WhisperService {
         mut progress: impl FnMut(usize, usize, f64) -> bool,
     ) -> Result<Vec<TranscribedSegment>> {
         let total = segments.len();
+        let prompt = self.initial_prompt();
         let mut out = Vec::new();
         for (i, segment) in segments.iter().enumerate() {
             if !progress(i, total, (segment.end_ms - segment.start_ms) / 1000.0) || self.is_cancelled() {
@@ -158,7 +186,7 @@ impl WhisperService {
             }
             let scored = self
                 .engine
-                .transcribe(&segment.samples, language, None, Some(&self.cancel))
+                .transcribe(&segment.samples, language, prompt.as_deref(), Some(&self.cancel))
                 .map_err(|e| anyhow!("Transcription failed on segment {}: {}", i + 1, e))?;
             if self.is_cancelled() {
                 return Err(anyhow!("Cancelled"));
@@ -237,7 +265,7 @@ impl Transcriber for WhisperService {
         self.ensure_loaded(None).map_err(|e| e.to_string())?;
         let scored = self
             .engine
-            .transcribe(samples, language, None, None)
+            .transcribe(samples, language, self.initial_prompt().as_deref(), None)
             .map_err(|e| e.to_string())?;
         if scored.text.trim().is_empty() {
             return Ok(Vec::new());
@@ -379,6 +407,23 @@ mod tests {
         // The chosen one is not on the device: use what is.
         let other = WhisperService::new(dir.path().to_path_buf(), Some("large-v3".into()));
         assert!(other.resolve_model(None).unwrap().to_string_lossy().contains("q5_1"));
+    }
+
+    #[test]
+    fn the_prompt_is_the_saved_words_then_the_names_and_empty_when_there_are_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = WhisperService::new(dir.path().to_path_buf(), None);
+        // Nothing saved: no prompt, so the call is the one made before this existed.
+        assert_eq!(service.initial_prompt(), None);
+        service.set_vocabulary(vec!["Hjørring".into(), "Ørsted".into()]);
+        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted"));
+        service.set_attendees(vec!["Mette Fog".into()]);
+        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted, Mette Fog"));
+        // The names go with the meeting; the saved words stay.
+        service.set_attendees(Vec::new());
+        assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted"));
+        service.set_vocabulary(Vec::new());
+        assert_eq!(service.initial_prompt(), None);
     }
 
     #[test]
