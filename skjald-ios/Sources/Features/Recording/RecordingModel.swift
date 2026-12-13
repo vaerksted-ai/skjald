@@ -128,6 +128,8 @@ final class RecordingModel: ObservableObject {
     @Published private(set) var dismissedNotices: Set<RecordingNoticeKind> = []
     /// Transcription errors since the last line was read; the core's `transcription-error` events.
     @Published private(set) var transcriptionFailures = 0
+    /// The core said live text is running behind (`transcription-falling-behind`, once per take).
+    @Published private(set) var transcriptionFallingBehind = false
     /// 0 while the transcriber drains, 1 once the take is being saved ("Listening back…", "Writing it up…").
     @Published private(set) var stopLine = 0
 
@@ -207,7 +209,8 @@ final class RecordingModel: ObservableObject {
             device: RecordingDevice.now,
             batteryLevel: lowBattery,
             dismissed: dismissedNotices,
-            transcriptionFailures: transcriptionFailures
+            transcriptionFailures: transcriptionFailures,
+            fallingBehind: transcriptionFallingBehind
         )
     }
 
@@ -336,6 +339,7 @@ final class RecordingModel: ObservableObject {
         freeBytes = nil
         dismissedNotices = []
         transcriptionFailures = 0
+        transcriptionFallingBehind = false
         stopLine = 0
         consentPending = false
         participants = []
@@ -441,6 +445,8 @@ final class RecordingModel: ObservableObject {
             }
         case "transcription-error":
             transcriptionFailures += 1
+        case "transcription-falling-behind":
+            transcriptionFallingBehind = true
         case "recording-persistence-hold-overflow":
             // Past the memory cap the core dropped what it held: nothing is kept, so the take ends.
             holdOverflowed = true
