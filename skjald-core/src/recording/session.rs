@@ -19,6 +19,7 @@
 //! `recording-paused`, `recording-resumed`, `recording-shutdown-progress`, `recording-stopped`,
 //! `transcript-update`, `transcription-error`, `recording-persistence-hold-overflow`.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -55,6 +56,18 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(120);
 const FLUSH_EVERY_SAMPLES: u64 = SAMPLE_RATE as u64 * 5;
 /// The most languages the status label names.
 const MAX_HEARD: usize = 3;
+/// How often the transcription thread looks again at whether the app is back in front.
+const FOREGROUND_POLL: Duration = Duration::from_millis(250);
+/// How many utterances wait while the app is out of view (a phone locked mid-meeting). Whisper cannot run
+/// there (no GPU in the background), so the speech is kept and read in order when the app returns. Past this
+/// the rest of the take is left for "Transcribe the rest", so memory stays bounded and no gap opens in the middle.
+const MAX_WAITING_UTTERANCES: usize = 30;
+/// Why a take is partial when live text could not catch up.
+pub const PAUSED_OUT_OF_VIEW_DETAIL: &str =
+    "Live text paused while the app was out of view, so the rest of the take was not transcribed. The audio is kept: transcribe the rest to fill the gap.";
+
+/// Whether the app is in front (the GPU is only available then on iOS).
+type ForegroundProbe = Arc<dyn Fn() -> bool + Send + Sync>;
 
 struct Pcm(Vec<f32>);
 impl HeldChunk for Pcm {
@@ -255,6 +268,7 @@ pub struct RecordingEngine {
     /// Armed for the NEXT start by [`RecordingEngine::set_cloud_mode`].
     cloud_armed: AtomicBool,
     transcriber: RwLock<Option<Arc<dyn Transcriber>>>,
+    foreground: ForegroundProbe,
     inner: Mutex<Option<Active>>,
 }
 
@@ -282,8 +296,15 @@ impl RecordingEngine {
             hold_armed: AtomicBool::new(false),
             cloud_armed: AtomicBool::new(false),
             transcriber: RwLock::new(None),
+            foreground: Arc::new(crate::foreground::is_foreground),
             inner: Mutex::new(None),
         }
+    }
+
+    /// Tests stand in for the app going out of view.
+    #[cfg(test)]
+    fn set_foreground_probe(&mut self, probe: impl Fn() -> bool + Send + Sync + 'static) {
+        self.foreground = Arc::new(probe);
     }
 
     /// Registers (or removes) the speech-to-text engine. Read when a recording starts.
@@ -351,7 +372,7 @@ impl RecordingEngine {
             _ if cloud => None,
             Some(t) => {
                 t.begin_take();
-                Some(spawn_worker(t, shared.clone(), self.host.clone()))
+                Some(spawn_worker(t, shared.clone(), self.host.clone(), self.foreground.clone()))
             }
             None => {
                 let detail = NO_ENGINE_DETAIL;
@@ -780,28 +801,68 @@ impl RecordingEngine {
 
 // ---- the transcription thread ----------------------------------------------------------------
 
-fn spawn_worker(transcriber: Arc<dyn Transcriber>, shared: Arc<Shared>, host: Arc<dyn Host>) -> Worker {
+fn spawn_worker(
+    transcriber: Arc<dyn Transcriber>,
+    shared: Arc<Shared>,
+    host: Arc<dyn Host>,
+    foreground: ForegroundProbe,
+) -> Worker {
     let (tx, rx) = mpsc::channel::<Utterance>();
     let (done_tx, done_rx) = mpsc::channel::<()>();
     std::thread::Builder::new()
         .name("skjald-transcription".to_string())
         .spawn(move || {
             let mut sequence_id: u64 = 0;
-            while let Ok(utterance) = rx.recv() {
-                if shared.discarded.load(Ordering::SeqCst) {
-                    continue;
-                }
-                let language = lock(&shared.language).clone();
-                match transcriber.transcribe(&utterance.samples, language.as_deref()) {
-                    Ok(lines) => emit_lines(&host, &shared, &utterance, lines, &mut sequence_id),
-                    Err(e) => {
-                        lock(&shared.failure)
-                            .get_or_insert_with(|| format!("The transcriber stopped with an error: {}", trimmed(&e)));
-                        host.emit(
-                            "transcription-error",
-                            json!({ "error": e, "userMessage": "Transcription hit an error.", "actionable": false }),
-                        );
+            // Speech heard while the app was out of view, oldest first. Read when the app is back.
+            let mut waiting: VecDeque<Utterance> = VecDeque::new();
+            // Set once an utterance had to be left out: everything after it is left out too, so the
+            // lines stay one unbroken run and "Transcribe the rest" can pick up where they end.
+            let mut overflowed = false;
+            let mut closed = false;
+            loop {
+                match rx.recv_timeout(FOREGROUND_POLL) {
+                    Ok(utterance) => {
+                        if overflowed || waiting.len() >= MAX_WAITING_UTTERANCES {
+                            overflowed = true;
+                            lock(&shared.failure).get_or_insert_with(|| PAUSED_OUT_OF_VIEW_DETAIL.to_string());
+                        } else {
+                            waiting.push_back(utterance);
+                        }
                     }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => closed = true,
+                }
+                while foreground() {
+                    let Some(utterance) = waiting.pop_front() else { break };
+                    if shared.discarded.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    let language = lock(&shared.language).clone();
+                    match transcriber.transcribe(&utterance.samples, language.as_deref()) {
+                        Ok(lines) => emit_lines(&host, &shared, &utterance, lines, &mut sequence_id),
+                        // The app went out of view a moment before the flag said so: the GPU refused.
+                        // Keep the speech and try again once the app is back (unless Stop is waiting).
+                        Err(e) if !closed && crate::foreground::is_gpu_refusal(&e) => {
+                            waiting.push_front(utterance);
+                            break;
+                        }
+                        Err(e) => {
+                            lock(&shared.failure)
+                                .get_or_insert_with(|| format!("The transcriber stopped with an error: {}", trimmed(&e)));
+                            host.emit(
+                                "transcription-error",
+                                json!({ "error": e, "userMessage": "Transcription hit an error.", "actionable": false }),
+                            );
+                        }
+                    }
+                }
+                if closed {
+                    // Stopped while still out of view: what is left is not waited for (Stop would hang
+                    // behind a locked screen). The take is saved partial and the rest is read later.
+                    if !waiting.is_empty() {
+                        lock(&shared.failure).get_or_insert_with(|| PAUSED_OUT_OF_VIEW_DETAIL.to_string());
+                    }
+                    break;
                 }
             }
             let _ = done_tx.send(());
@@ -1271,6 +1332,88 @@ mod tests {
         // Audio exists and no line covers it: the Processing screen offers "Transcribe the rest".
         let info = crate::processing::get_processing_info(&e.pool, &id).await.unwrap();
         assert!(info.partial, "{info:?}");
+    }
+
+    /// An engine whose app can be sent out of view and back.
+    async fn engine_with_foreground() -> (RecordingEngine, Arc<AtomicBool>, tempfile::TempDir) {
+        let (mut e, _host, dir) = engine().await;
+        let front = Arc::new(AtomicBool::new(true));
+        let probe = front.clone();
+        e.set_foreground_probe(move || probe.load(Ordering::SeqCst));
+        (e, front, dir)
+    }
+
+    #[tokio::test]
+    async fn speech_heard_while_the_app_is_out_of_view_is_read_when_it_returns() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, front, _d) = engine_with_foreground().await;
+        start(&e);
+        feed_phrase(&e);
+        wait_for("the first line", || e.state().line_count == 1);
+        // The phone locks: two more phrases are spoken.
+        front.store(false, Ordering::SeqCst);
+        feed_phrase(&e);
+        feed_phrase(&e);
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(e.state().line_count, 1, "nothing is read while the app is out of view");
+        // Unlocked again: the queue is read in order without anyone pressing Stop.
+        front.store(true, Ordering::SeqCst);
+        wait_for("the queued lines", || e.state().line_count == 3);
+        let out = e.stop().await.unwrap();
+        let id = out.meeting_id.unwrap();
+        let (lines, reason): (i64, Option<String>) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM transcripts t WHERE t.meeting_id = m.id), m.transcription_error FROM meetings m WHERE m.id = ?",
+        )
+        .bind(&id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+        assert_eq!(lines, 3);
+        assert_eq!(reason, None);
+    }
+
+    #[tokio::test]
+    async fn a_take_stopped_while_out_of_view_is_saved_partial_without_waiting() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, front, _d) = engine_with_foreground().await;
+        start(&e);
+        front.store(false, Ordering::SeqCst);
+        feed_phrase(&e);
+        // Long enough that what was not transcribed counts as a gap (more than 10 s).
+        e.push_audio(&quiet(12.0));
+        let out = e.stop().await.unwrap();
+        let id = out.meeting_id.unwrap();
+        let (reason,): (Option<String>,) = sqlx::query_as("SELECT transcription_error FROM meetings WHERE id = ?")
+            .bind(&id)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+        assert_eq!(reason.as_deref(), Some(PAUSED_OUT_OF_VIEW_DETAIL));
+        let info = crate::processing::get_processing_info(&e.pool, &id).await.unwrap();
+        assert!(info.partial, "{info:?}");
+    }
+
+    #[tokio::test]
+    async fn the_queue_is_capped_and_nothing_after_the_cap_is_read() {
+        let _backend = crate::recording::segmenter::test_backend::force_energy();
+        let (e, front, _d) = engine_with_foreground().await;
+        start(&e);
+        front.store(false, Ordering::SeqCst);
+        for _ in 0..(MAX_WAITING_UTTERANCES + 3) {
+            feed_phrase(&e);
+        }
+        std::thread::sleep(Duration::from_millis(800));
+        front.store(true, Ordering::SeqCst);
+        wait_for("the queue to be read", || e.state().line_count == MAX_WAITING_UTTERANCES);
+        std::thread::sleep(Duration::from_millis(600));
+        assert_eq!(e.state().line_count, MAX_WAITING_UTTERANCES, "the utterances past the cap stay unread");
+        let out = e.stop().await.unwrap();
+        let (reason,): (Option<String>,) = sqlx::query_as("SELECT transcription_error FROM meetings WHERE id = ?")
+            .bind(out.meeting_id.unwrap())
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+        assert_eq!(reason.as_deref(), Some(PAUSED_OUT_OF_VIEW_DETAIL));
     }
 
     #[tokio::test]
