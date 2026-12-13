@@ -12,6 +12,7 @@ pub mod ollama_metadata;
 pub mod processor;
 pub mod templates;
 pub mod text;
+pub mod traceable;
 
 pub use builtin::{BuiltinGenerator, InProcessBuiltin, InProcessGenerator};
 pub use client::{generate_summary, LLMProvider, LlmCompletion};

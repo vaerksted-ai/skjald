@@ -84,6 +84,13 @@ impl WhisperService {
         crate::dictionary::compose_initial_prompt(&words.terms, &words.attendees)
     }
 
+    /// The `initial_prompt` with the saved words only: no names of people. For audio that belongs to no
+    /// take running now (a file import), where the names kept for a recording would be someone else's.
+    pub fn vocabulary_prompt(&self) -> Option<String> {
+        let words = self.words.lock().unwrap_or_else(|e| e.into_inner());
+        crate::dictionary::compose_initial_prompt(&words.terms, &[])
+    }
+
     pub fn engine(&self) -> &WhisperEngine {
         &self.engine
     }
@@ -172,10 +179,20 @@ impl WhisperService {
         &self,
         segments: &[SpeechSegment],
         language: Option<&str>,
+        progress: impl FnMut(usize, usize, f64) -> bool,
+    ) -> Result<Vec<TranscribedSegment>> {
+        self.transcribe_segments_with_prompt(segments, language, self.initial_prompt(), progress)
+    }
+
+    /// [`Self::transcribe_segments`] with the hint chosen by the caller.
+    pub fn transcribe_segments_with_prompt(
+        &self,
+        segments: &[SpeechSegment],
+        language: Option<&str>,
+        prompt: Option<String>,
         mut progress: impl FnMut(usize, usize, f64) -> bool,
     ) -> Result<Vec<TranscribedSegment>> {
         let total = segments.len();
-        let prompt = self.initial_prompt();
         let mut out = Vec::new();
         for (i, segment) in segments.iter().enumerate() {
             if !progress(i, total, (segment.end_ms - segment.start_ms) / 1000.0) || self.is_cancelled() {
@@ -326,14 +343,21 @@ impl ImportEngine for WhisperService {
         }
         report("transcribing", 30, "Loading transcription engine...");
         self.ensure_loaded(request.model.as_deref())?;
-        let lines = self.transcribe_segments(&segments, request.language.as_deref(), |i, total, secs| {
-            let pct = 30 + (i as f32 / total.max(1) as f32 * 50.0) as u32;
-            report(
-                "transcribing",
-                pct,
-                &format!("Transcribing segment {} of {} ({:.1}s)...", i + 1, total, secs),
-            )
-        })?;
+        // An import is not the take being recorded: only the saved words go in the hint, never the names
+        // of that take's invite.
+        let lines = self.transcribe_segments_with_prompt(
+            &segments,
+            request.language.as_deref(),
+            self.vocabulary_prompt(),
+            |i, total, secs| {
+                let pct = 30 + (i as f32 / total.max(1) as f32 * 50.0) as u32;
+                report(
+                    "transcribing",
+                    pct,
+                    &format!("Transcribing segment {} of {} ({:.1}s)...", i + 1, total, secs),
+                )
+            },
+        )?;
         Ok(TranscribeOutput {
             lines: lines
                 .into_iter()
@@ -424,6 +448,17 @@ mod tests {
         assert_eq!(service.initial_prompt().as_deref(), Some("Hjørring, Ørsted"));
         service.set_vocabulary(Vec::new());
         assert_eq!(service.initial_prompt(), None);
+    }
+
+    #[test]
+    fn an_import_hint_has_the_saved_words_and_never_the_names_of_a_take() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = WhisperService::new(dir.path().to_path_buf(), None);
+        service.set_vocabulary(vec!["Hjørring".into()]);
+        service.set_attendees(vec!["Mette Fog".into()]);
+        assert_eq!(service.vocabulary_prompt().as_deref(), Some("Hjørring"));
+        service.set_vocabulary(Vec::new());
+        assert_eq!(service.vocabulary_prompt(), None);
     }
 
     #[test]

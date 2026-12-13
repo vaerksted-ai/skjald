@@ -265,6 +265,8 @@ impl SkjaldCore {
     /// afterwards, which deletes the folder and saves nothing.
     pub fn recording_discard(&self) {
         self.recording().discard();
+        // The invite's names belong to this take, and it is gone.
+        crate::speech::set_attendees(Vec::new());
     }
 
     pub fn recording_set_consent_record(&self, record: ConsentRecordInput) {

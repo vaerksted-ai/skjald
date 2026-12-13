@@ -240,7 +240,7 @@ mod enabled {
             let (segments, duration, _) = service.prepare_file(std::path::Path::new(&path), &quiet).map_err(|e| e.to_string())?;
             service.ensure_loaded(model.as_deref()).map_err(|e| e.to_string())?;
             let lines = service
-                .transcribe_segments(&segments, language.as_deref(), |_, _, _| true)
+                .transcribe_segments_with_prompt(&segments, language.as_deref(), service.vocabulary_prompt(), |_, _, _| true)
                 .map_err(|e| e.to_string())?;
             let elapsed = started.elapsed().as_secs_f64();
             Ok(SpeechFileResult {

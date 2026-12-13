@@ -37,8 +37,23 @@ export function parseOutcome(raw: string): Outcome {
   return Outcome.parse({ summary, ...(sections.length ? { sections } : {}), decisions: items(json.decisions, false), actions: items(json.actions, true) });
 }
 
+/**
+ * A moment the model wrote that no line of the transcript has is set to null: the point stays and does not claim
+ * a place in the recording it never had. Whole seconds are shown, so one second either way still counts.
+ */
+export function checkMoments(outcome: Outcome, lines: ResultLine[]): Outcome {
+  const known = new Set(lines.map((l) => Math.floor(l.start)));
+  const ok = (t: number | null): number | null => (t !== null && [t - 1, t, t + 1].some((s) => known.has(s)) ? t : null);
+  return {
+    ...outcome,
+    ...(outcome.sections ? { sections: outcome.sections.map((g) => ({ ...g, items: g.items.map((i) => ({ ...i, t: ok(i.t) })) })) } : {}),
+    decisions: outcome.decisions.map((i) => ({ ...i, t: ok(i.t) })),
+    actions: outcome.actions.map((i) => ({ ...i, t: ok(i.t) })),
+  };
+}
+
 export async function writeOutcome(or: OpenRouter, lines: ResultLine[], language?: string, model?: string, signal?: AbortSignal): Promise<{ outcome: Outcome; costUsd: number }> {
   const user = `${language ? `Language: ${language}\n\n` : ""}Transcript:\n${transcriptText(lines)}`;
   const { text, costUsd } = await or.chat(SYSTEM, user, model, signal);
-  return { outcome: parseOutcome(text), costUsd };
+  return { outcome: checkMoments(parseOutcome(text), lines), costUsd };
 }

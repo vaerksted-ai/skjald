@@ -819,6 +819,15 @@ impl SummaryService {
                     "✓ Successfully processed {} chunks for meeting_id: {}. Duration: {:.2}s",
                     generated.successful_chunk_count, meeting_id, duration
                 );
+                // A time the model wrote that no transcript line has would send the person to the wrong place.
+                let (final_markdown, removed) =
+                    crate::llm::traceable::remove_unknown_timestamps(&generated.final_markdown, &text);
+                let (english_markdown, _) =
+                    crate::llm::traceable::remove_unknown_timestamps(&generated.english_markdown, &text);
+                if removed > 0 {
+                    info!("Took {} time(s) out of the outcome for meeting_id {}: no transcript line has them", removed, meeting_id);
+                }
+                let generated = crate::llm::processor::GeneratedMeetingSummary { final_markdown, english_markdown, ..generated };
                 let result_json = match build_summary_result_json(
                     &generated.final_markdown,
                     &generated.english_markdown,
@@ -1871,6 +1880,37 @@ pub(crate) mod pipeline_tests {
             outcome_input_text(&pool, "m1").await.unwrap(),
             "[00:03] Mette: We ship on Friday.\n[01:15] I will write the release notes."
         );
+    }
+
+    #[tokio::test]
+    async fn two_meetings_in_a_row_do_not_mix_in_the_model_input() {
+        let _serial = PIPELINE_TEST_LOCK.lock().await;
+        let pool = test_pool().await;
+        seed(&pool).await;
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m2', 'Budget', ?, ?)")
+            .bind(Utc::now())
+            .bind(Utc::now())
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The same topic as m1 (a release date, the notes), said differently.
+        sqlx::query(
+            "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, speaker_id) VALUES
+             ('c', 'm2', 'We ship on Monday instead.', 't', 5, NULL),
+             ('d', 'm2', 'Kasper writes the budget notes.', 't', 40, NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let first = outcome_input_text(&pool, "m1").await.unwrap();
+        let second = outcome_input_text(&pool, "m2").await.unwrap();
+        assert_eq!(second, "[00:05] We ship on Monday instead.\n[00:40] Kasper writes the budget notes.");
+        for m1_only in ["Friday", "Mette", "release notes"] {
+            assert!(!second.contains(m1_only), "m1's \"{m1_only}\" reached m2: {second}");
+        }
+        for m2_only in ["Monday", "Kasper", "budget"] {
+            assert!(!first.contains(m2_only), "m2's \"{m2_only}\" reached m1: {first}");
+        }
     }
 
     #[tokio::test]
