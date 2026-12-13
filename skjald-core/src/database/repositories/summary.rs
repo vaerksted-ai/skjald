@@ -145,6 +145,34 @@ impl SummaryProcessesRepository {
         Ok(())
     }
 
+    /// What an unfinished write-up kept of its work (JSON, see `outcome::StoredNotes`), left in
+    /// `metadata` by an attempt that was interrupted or failed.
+    pub async fn load_progress(pool: &SqlitePool, meeting_id: &str) -> Result<Option<String>, sqlx::Error> {
+        let row: Option<Option<String>> = sqlx::query_scalar("SELECT metadata FROM summary_processes WHERE meeting_id = ?")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await?;
+        Ok(row.flatten())
+    }
+
+    /// Keeps the work of the running attempt. Only the attempt that is still pending can write it.
+    pub async fn save_progress(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        started_at: DateTime<Utc>,
+        progress: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let update = sqlx::query(
+            "UPDATE summary_processes SET metadata = ? WHERE meeting_id = ? AND start_time = ? AND LOWER(status) = 'pending'",
+        )
+        .bind(progress)
+        .bind(meeting_id)
+        .bind(started_at)
+        .execute(pool)
+        .await?;
+        Ok(update.rows_affected() == 1)
+    }
+
     pub async fn update_process_completed(
         pool: &SqlitePool,
         meeting_id: &str,
@@ -161,7 +189,7 @@ impl SummaryProcessesRepository {
         let update = sqlx::query(
             r#"
             UPDATE summary_processes
-            SET status = 'completed', result = ?, updated_at = ?, end_time = ?, chunk_count = ?, processing_time = ?, error = NULL, result_backup = NULL, result_backup_timestamp = NULL
+            SET status = 'completed', result = ?, updated_at = ?, end_time = ?, chunk_count = ?, processing_time = ?, error = NULL, result_backup = NULL, result_backup_timestamp = NULL, metadata = NULL
             WHERE meeting_id = ? AND start_time = ? AND LOWER(status) = 'pending'
             "#
         )
@@ -234,7 +262,8 @@ impl SummaryProcessesRepository {
                 end_time = ?,
                 error = 'Generation was cancelled by user',
                 result_backup = NULL,
-                result_backup_timestamp = NULL
+                result_backup_timestamp = NULL,
+                metadata = NULL
             WHERE meeting_id = ? AND start_time = ? AND LOWER(status) = 'pending'
             "#,
         )
@@ -313,7 +342,8 @@ mod tests {
                 end_time TEXT,
                 chunk_count INTEGER,
                 processing_time REAL,
-                error TEXT
+                error TEXT,
+                metadata TEXT
             )",
         )
         .execute(&pool)

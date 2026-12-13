@@ -19,7 +19,7 @@ use crate::llm::metadata::read_detected_summary_language_from_metadata;
 use crate::llm::ollama_metadata::ModelMetadataCache;
 use crate::llm::processor::{
     clean_llm_markdown_detailed, extract_meeting_name_from_markdown, generate_meeting_summary,
-    language_name_from_code, require_visible_markdown,
+    language_name_from_code, require_visible_markdown, SummaryProgress,
 };
 use crate::llm::templates::{self, Template};
 use chrono::{DateTime, Duration as ChronoDuration, SecondsFormat, Utc};
@@ -35,6 +35,9 @@ use tracing::{error, info, warn};
 
 pub const OUTCOME_WRITTEN: &str = "outcome-written";
 pub const OUTCOME_FAILED: &str = "outcome-failed";
+/// The write-up stopped to wait for the app to come to the front, or went on again. The payload is
+/// `{ "meetingId", "waiting" }`; the Processing screen shows a plain line while `waiting` is true.
+pub const OUTCOME_WAITING: &str = "outcome-waiting";
 
 /// The desktop's default summary template: Summary / Key Decisions / Action Items, which is
 /// what the outcome parser splits.
@@ -238,7 +241,7 @@ struct EnglishSummaryCache {
     output_language: Option<String>,
 }
 
-fn stable_text_fingerprint(text: &str) -> String {
+pub(crate) fn stable_text_fingerprint(text: &str) -> String {
     const FNV_OFFSET: u64 = 0xcbf29ce484222325;
     const FNV_PRIME: u64 = 0x100000001b3;
 
@@ -362,6 +365,79 @@ fn extract_cached_english_markdown(
         Ok(None)
     } else {
         Ok(Some(cache.markdown))
+    }
+}
+
+/// Bumped when the shape of what is kept for an unfinished write-up changes; older text is ignored.
+const PROGRESS_VERSION: u32 = 1;
+
+/// What an unfinished write-up keeps in `summary_processes.metadata`: the notes of every transcript
+/// section that was finished, by key (`llm::processor::notes_key`).
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredNotes {
+    v: u32,
+    notes: HashMap<String, String>,
+}
+
+/// Keeps the notes of finished transcript sections with the summary process, so a write-up that the
+/// phone interrupted (screen locked, app closed) starts again after the last finished section. Cleared
+/// when the outcome is written or cancelled; an attempt that failed keeps it for the next try.
+struct StoredProgress {
+    env: OutcomeEnv,
+    pool: SqlitePool,
+    meeting_id: String,
+    started_at: DateTime<Utc>,
+    notes: Mutex<HashMap<String, String>>,
+}
+
+impl StoredProgress {
+    async fn load(env: OutcomeEnv, pool: SqlitePool, meeting_id: String, started_at: DateTime<Utc>) -> Self {
+        let notes = match SummaryProcessesRepository::load_progress(&pool, &meeting_id).await {
+            Ok(Some(raw)) => serde_json::from_str::<StoredNotes>(&raw)
+                .ok()
+                .filter(|stored| stored.v == PROGRESS_VERSION)
+                .map(|stored| stored.notes)
+                .unwrap_or_default(),
+            Ok(None) => HashMap::new(),
+            Err(error) => {
+                warn!("Could not read the saved write-up progress for {}: {}", meeting_id, error);
+                HashMap::new()
+            }
+        };
+        if !notes.is_empty() {
+            info!("Write-up of {} continues with {} saved transcript sections", meeting_id, notes.len());
+        }
+        StoredProgress { env, pool, meeting_id, started_at, notes: Mutex::new(notes) }
+    }
+}
+
+impl SummaryProgress for StoredProgress {
+    fn saved_notes(&self, key: &str) -> Option<String> {
+        self.notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(key).cloned()
+    }
+
+    fn save_notes<'a>(&'a self, key: &'a str, notes: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let json = {
+                let mut kept = self.notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                kept.insert(key.to_string(), notes.to_string());
+                serde_json::to_string(&StoredNotes { v: PROGRESS_VERSION, notes: kept.clone() })
+            };
+            match json {
+                Ok(json) => {
+                    if let Err(error) =
+                        SummaryProcessesRepository::save_progress(&self.pool, &self.meeting_id, self.started_at, &json).await
+                    {
+                        warn!("Could not save the write-up progress for {}: {}", self.meeting_id, error);
+                    }
+                }
+                Err(error) => warn!("Could not encode the write-up progress for {}: {}", self.meeting_id, error),
+            }
+        })
+    }
+
+    fn waiting(&self, waiting: bool) {
+        self.env.host.emit(OUTCOME_WAITING, json!({ "meetingId": self.meeting_id, "waiting": waiting }));
     }
 }
 
@@ -708,6 +784,8 @@ impl SummaryService {
             return;
         }
 
+        let progress = StoredProgress::load(env.clone(), pool.clone(), meeting_id.clone(), started_at).await;
+        let progress: &dyn SummaryProgress = &progress;
         let client = reqwest::Client::new();
         let result = generate_meeting_summary(
             &client,
@@ -729,6 +807,7 @@ impl SummaryService {
             summary_language.as_deref(),
             detected_summary_language.as_deref(),
             cached_english.as_deref(),
+            Some(progress),
         )
         .await;
 
@@ -1680,6 +1759,47 @@ pub(crate) mod pipeline_tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn kept_notes_outlive_the_attempt_and_go_when_the_outcome_is_written() {
+        let pool = test_pool().await;
+        seed(&pool).await;
+        let host = RecordingHost::new();
+        let started = Utc::now();
+        SummaryProcessesRepository::create_or_reset_process(&pool, "m1", started).await.unwrap();
+
+        let first = StoredProgress::load(env(host.clone()), pool.clone(), "m1".into(), started).await;
+        assert_eq!(first.saved_notes("k"), None);
+        first.save_notes("k", "## Topics\n- one").await;
+
+        // The attempt dies; the next one for the same meeting finds the finished section.
+        let restarted = started + ChronoDuration::nanoseconds(1);
+        SummaryProcessesRepository::create_or_reset_process(&pool, "m1", restarted).await.unwrap();
+        let second = StoredProgress::load(env(host.clone()), pool.clone(), "m1".into(), restarted).await;
+        assert_eq!(second.saved_notes("k").as_deref(), Some("## Topics\n- one"));
+
+        // A dead attempt cannot overwrite what the running one keeps.
+        assert!(!SummaryProcessesRepository::save_progress(&pool, "m1", started, "{}").await.unwrap());
+
+        // Notes from some other shape of text are ignored, not trusted.
+        SummaryProcessesRepository::save_progress(&pool, "m1", restarted, r#"{"who":"nobody"}"#).await.unwrap();
+        let other = StoredProgress::load(env(host.clone()), pool.clone(), "m1".into(), restarted).await;
+        assert_eq!(other.saved_notes("k"), None);
+
+        second.save_notes("k", "## Topics\n- one").await;
+        SummaryProcessesRepository::update_process_completed(&pool, "m1", restarted, json!({ "markdown": "done" }), 1, 1.0)
+            .await
+            .unwrap();
+        assert_eq!(SummaryProcessesRepository::load_progress(&pool, "m1").await.unwrap(), None);
+
+        second.waiting(true);
+        second.waiting(false);
+        let events = host.events.lock().unwrap().clone();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].0, OUTCOME_WAITING);
+        assert_eq!(events[0].1, json!({ "meetingId": "m1", "waiting": true }));
+        assert_eq!(events[1].1, json!({ "meetingId": "m1", "waiting": false }));
     }
 
     #[tokio::test]

@@ -282,6 +282,9 @@ private struct SystemIntegrationModifier: ViewModifier {
         content
             .task { SystemCoordinator.shared.bind(router: router, store: store) }
             .onChange(of: scenePhase) { phase in
+                // The on-device models run on the GPU, which iOS refuses an app that is not in front.
+                // The core holds that work (live speech, the write-up) until this says it is back.
+                cloudSetAppForeground(foreground: phase != .background)
                 if phase == .active {
                     SystemCoordinator.shared.systemActionRequested()
                     SystemCoordinator.shared.scheduleReminderRefresh()

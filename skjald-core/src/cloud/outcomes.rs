@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use sqlx::SqlitePool;
 
 use super::client::{client_builder, fail, network, SessionGuard};
+use crate::database::repositories::recording_extras::RecordingExtrasRepository;
 use super::processing::CloudError;
 
 /// The service's `MAX_OUTCOME_WORDS`; checked here so the person hears it before anything is sent.
@@ -25,10 +26,18 @@ pub struct Line {
     pub text: String,
 }
 
+/// The name notes typed during the meeting go up under, so the service reads them as notes and
+/// not as something a speaker said.
+pub const TYPED_NOTE_SPEAKER: &str = "Note typed during the meeting";
+
+/// The meeting's lines as the person sees them: corrections applied (text and speaker), and the notes
+/// they typed during the meeting added in time order, as the on-device write-up gets them.
 pub async fn load_lines(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Line>, String> {
     let rows: Vec<(Option<f64>, Option<String>, String)> = sqlx::query_as(
-        "SELECT t.audio_start_time, s.display_name, t.transcript
-           FROM transcripts t LEFT JOIN speakers s ON s.id = t.speaker_id
+        "SELECT t.audio_start_time, s.display_name, COALESCE(e.text, t.transcript)
+           FROM transcripts t
+           LEFT JOIN transcript_edits e ON e.line_id = t.id AND e.meeting_id = t.meeting_id
+           LEFT JOIN speakers s ON s.id = COALESCE(e.speaker_id, t.speaker_id)
           WHERE t.meeting_id = ?
           ORDER BY t.audio_start_time ASC, t.timestamp ASC",
     )
@@ -36,11 +45,26 @@ pub async fn load_lines(pool: &SqlitePool, meeting_id: &str) -> Result<Vec<Line>
     .fetch_all(pool)
     .await
     .map_err(|e| format!("Failed to read the transcript: {e}"))?;
-    Ok(rows
+    let mut lines: Vec<Line> = rows
         .into_iter()
         .filter(|(_, _, text)| !text.trim().is_empty())
         .map(|(start, speaker, text)| Line { start: start.unwrap_or(0.0).max(0.0), speaker, text })
-        .collect())
+        .collect();
+    if lines.is_empty() {
+        return Ok(lines);
+    }
+    let extras = RecordingExtrasRepository::load(pool, meeting_id)
+        .await
+        .map_err(|e| format!("Failed to read the notes: {e}"))?;
+    let last_start = lines.iter().map(|l| l.start).fold(0.0, f64::max);
+    for note in extras.notes.into_iter().filter(|n| !n.text.trim().is_empty()) {
+        // A note added after the recording has no moment: it goes at the end.
+        let start = if note.t < 0.0 { last_start } else { note.t };
+        lines.push(Line { start, speaker: Some(TYPED_NOTE_SPEAKER.to_string()), text: note.text });
+    }
+    // Stable: lines and notes at the same second keep the order they were added in.
+    lines.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(lines)
 }
 
 pub fn word_count(lines: &[Line]) -> usize {
@@ -136,6 +160,42 @@ mod tests {
         assert_eq!((lines[0].text.as_str(), lines[0].speaker.as_deref()), ("first", Some("Anna")));
         assert_eq!((lines[1].text.as_str(), lines[1].speaker.as_deref()), ("second", None));
         assert_eq!(word_count(&lines), 2);
+    }
+
+    #[tokio::test]
+    async fn corrections_and_typed_notes_go_up_with_the_transcript() {
+        use crate::database::repositories::recording_extras::{RecordingExtras, TypedNote, NOTE_AFTERWARDS};
+        let pool = test_pool().await;
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'M', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO speakers (id, display_name, created_at, updated_at) VALUES ('s1', 'Anna', '2026-10-01T00:00:00Z', '2026-10-01T00:00:00Z')").execute(&pool).await.unwrap();
+        for (id, start, text) in [("a", 1.0, "we ship on friday"), ("b", 5.0, "i will write the notes")] {
+            sqlx::query("INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time) VALUES (?, 'm1', ?, 't', ?, ?)")
+                .bind(id).bind(text).bind(start).bind(start + 1.0).execute(&pool).await.unwrap();
+        }
+        // The person corrected the second line's words and who said it.
+        sqlx::query("INSERT INTO transcript_edits (meeting_id, line_id, text, speaker_id, created_at) VALUES ('m1', 'b', 'I will write the release notes.', 's1', '2026-10-01T00:00:00Z')")
+            .execute(&pool).await.unwrap();
+        let extras = RecordingExtras {
+            notes: vec![
+                TypedNote { t: 3.0, text: "Call Bergman back".into() },
+                TypedNote { t: NOTE_AFTERWARDS, text: "Added afterwards".into() },
+                TypedNote { t: 4.0, text: "  ".into() },
+            ],
+            ..Default::default()
+        };
+        RecordingExtrasRepository::save(&pool, "m1", &extras).await.unwrap();
+
+        let lines = load_lines(&pool, "m1").await.unwrap();
+        let seen: Vec<(f64, Option<&str>, &str)> = lines.iter().map(|l| (l.start, l.speaker.as_deref(), l.text.as_str())).collect();
+        assert_eq!(
+            seen,
+            vec![
+                (1.0, None, "we ship on friday"),
+                (3.0, Some(TYPED_NOTE_SPEAKER), "Call Bergman back"),
+                (5.0, Some("Anna"), "I will write the release notes."),
+                (5.0, Some(TYPED_NOTE_SPEAKER), "Added afterwards"),
+            ]
+        );
     }
 
     async fn serve(status: u16, answer: Value) -> (String, Arc<Mutex<Option<(Value, Option<String>)>>>) {

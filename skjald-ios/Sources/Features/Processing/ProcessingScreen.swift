@@ -131,6 +131,21 @@ struct ProcessingScreen: View {
 
 // MARK: - Writing the outcome
 
+/// Said while the write-up is held because the phone locked or Skjald went to the background.
+private struct WaitingForFrontBanner: View {
+    var body: some View {
+        Text("Waiting for Skjald to be open on screen. The write-up carries on where it stopped when you come back.")
+            .font(Theme.body(14, weight: .semibold))
+            .foregroundStyle(Theme.foreground)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.cyan.opacity(0.18)))
+            .padding(.horizontal, 20).padding(.top, 12)
+            .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
 private enum OutcomeState: Equatable { case writing, written, failed }
 
 private struct OutcomeProgress: View {
@@ -143,6 +158,8 @@ private struct OutcomeProgress: View {
     @State private var place: WritePlace = .device
     /// The write failed only because the speech model is still downloading (the take has no transcript yet).
     @State private var waitingForModel = false
+    /// The write-up is held until the phone is unlocked and Skjald is open on screen.
+    @State private var waitingForFront = false
     @EnvironmentObject private var store: TimelineStore
 
     /// The outcome is written once per visit; a reload must not start it twice.
@@ -188,6 +205,9 @@ private struct OutcomeProgress: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if waitingForFront && outcome == .writing { WaitingForFrontBanner() }
+        }
         .task {
             // The offer card's answer changes the place while this stays up.
             while !Task.isCancelled {
@@ -210,8 +230,13 @@ private struct OutcomeProgress: View {
             // Events make it prompt (`outcome-written`, `outcome-failed`).
             for await event in CoreEvents.shared.stream() {
                 guard let payload = event.decode(OutcomePayload.self), payload.meetingId == meetingId else { continue }
-                if event.name == "outcome-written" { outcome = .written }
+                if event.name == "outcome-waiting" { waitingForFront = payload.waiting ?? false }
+                if event.name == "outcome-written" {
+                    waitingForFront = false
+                    outcome = .written
+                }
                 if event.name == "outcome-failed" {
+                    waitingForFront = false
                     outcome = .failed
                     error = payload.error
                     await checkWaitingForModel()
@@ -228,6 +253,8 @@ private struct OutcomeProgress: View {
     private struct OutcomePayload: Decodable {
         let meetingId: String
         let error: String?
+        /// Only on `outcome-waiting`: true while the write-up is held, false when it goes on.
+        let waiting: Bool?
     }
 
     /// Where the write-up is made, as the core says now.

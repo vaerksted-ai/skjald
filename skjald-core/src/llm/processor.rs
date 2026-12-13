@@ -1,5 +1,5 @@
-use super::builtin::BuiltinGenerator;
-use super::client::{generate_summary, LLMProvider};
+use super::builtin::{BoxFuture, BuiltinGenerator};
+use super::client::{generate_summary, LLMProvider, LlmCompletion};
 use super::templates::Template;
 use reqwest::Client;
 use tokio_util::sync::CancellationToken;
@@ -279,6 +279,193 @@ pub struct GeneratedMeetingSummary {
     pub normalization_fallback: bool,
 }
 
+/// Where a long write-up keeps its place, and how it tells the screen it is waiting.
+///
+/// A write-up of a long meeting is many model calls. The notes for each finished transcript section
+/// are kept (`save_notes`), so a write-up the phone interrupted (screen locked, app closed) starts
+/// again after the last finished section instead of at the first.
+pub trait SummaryProgress: Send + Sync {
+    /// The notes kept earlier for this key, if any.
+    fn saved_notes(&self, key: &str) -> Option<String>;
+    /// Keeps the notes of one finished transcript section.
+    fn save_notes<'a>(&'a self, key: &'a str, notes: &'a str) -> BoxFuture<'a, ()>;
+    /// The write-up is waiting for the app to come to the front (`true`), or went on (`false`).
+    fn waiting(&self, waiting: bool);
+}
+
+/// The key a transcript section's notes are kept under: the model and the section's exact text.
+fn notes_key(provider: &LLMProvider, model_name: &str, chunk: &str) -> String {
+    crate::outcome::stable_text_fingerprint(&format!("{provider:?}|{model_name}|{chunk}"))
+}
+
+/// Whether this model needs the app in front. The on-device model runs on the GPU, which iOS refuses
+/// to an app that is not in front (the screen is locked, another app is open).
+fn needs_foreground(provider: &LLMProvider) -> bool {
+    cfg!(target_os = "ios") && provider == &LLMProvider::BuiltInAI
+}
+
+/// How many times one model call is tried again because the app went to the background in the middle of it.
+const MAX_BACKGROUND_INTERRUPTIONS: usize = 8;
+
+/// Most rounds of merging transcript-section notes before the rest is cut.
+const MAX_COMBINE_ROUNDS: usize = 4;
+
+/// Notes are never given less room than this (tokens), however small the model's window is.
+const MIN_NOTES_TOKENS: usize = 800;
+
+/// The model and its settings for one write-up: every call goes through `run`, which waits for the
+/// app to be in front first when the model needs that.
+struct Step<'a> {
+    client: &'a Client,
+    provider: &'a LLMProvider,
+    model_name: &'a str,
+    api_key: &'a str,
+    ollama_endpoint: Option<&'a str>,
+    custom_openai_endpoint: Option<&'a str>,
+    max_tokens: Option<u32>,
+    temperature: Option<f32>,
+    top_p: Option<f32>,
+    builtin: Option<&'a dyn BuiltinGenerator>,
+    cancellation_token: Option<&'a CancellationToken>,
+    progress: Option<&'a dyn SummaryProgress>,
+}
+
+impl Step<'_> {
+    fn cancelled(&self) -> bool {
+        self.cancellation_token.is_some_and(CancellationToken::is_cancelled)
+    }
+
+    /// Returns once the app is in front. Tells `progress` while it waits. Stops with the
+    /// cancellation error when the write-up is cancelled meanwhile.
+    async fn wait_in_front(&self) -> Result<(), String> {
+        if !needs_foreground(self.provider) || crate::foreground::is_foreground() {
+            return Ok(());
+        }
+        info!("Write-up is waiting for the app to come to the front");
+        if let Some(progress) = self.progress {
+            progress.waiting(true);
+        }
+        let mut cancelled = false;
+        while !crate::foreground::is_foreground() {
+            if self.cancelled() {
+                cancelled = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        if let Some(progress) = self.progress {
+            progress.waiting(false);
+        }
+        if cancelled {
+            Err("Summary generation was cancelled".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// One model call. With a model that needs the app in front it waits for that first, and tries
+    /// the call again when the app went to the background in the middle of it.
+    async fn run(&self, system_prompt: &str, user_prompt: &str) -> Result<LlmCompletion, String> {
+        let mut interruptions = 0;
+        loop {
+            self.wait_in_front().await?;
+            let result = generate_summary(
+                self.client, self.provider, self.model_name, self.api_key, system_prompt, user_prompt,
+                self.ollama_endpoint, self.custom_openai_endpoint, self.max_tokens, self.temperature,
+                self.top_p, self.builtin, self.cancellation_token,
+            )
+            .await;
+            match result {
+                Err(error)
+                    if needs_foreground(self.provider)
+                        && !crate::foreground::is_foreground()
+                        && interruptions < MAX_BACKGROUND_INTERRUPTIONS
+                        && !self.cancelled() =>
+                {
+                    interruptions += 1;
+                    warn!("Model call stopped while the app was in the background ({}); trying again when it is back", error);
+                }
+                other => return other,
+            }
+        }
+    }
+}
+
+/// The first `tokens` worth of `text` (by the same rough count the chunking uses).
+fn truncate_to_tokens(text: &str, tokens: usize) -> String {
+    let max_chars = (tokens as f64 / 0.35).floor() as usize;
+    if text.chars().count() <= max_chars {
+        text.to_string()
+    } else {
+        text.chars().take(max_chars).collect()
+    }
+}
+
+/// Splits consecutive notes into groups that each fit `budget` tokens. A note is never split, and
+/// is alone in its group when it does not fit with the one before it.
+fn group_notes(notes: &[String], budget: usize) -> Vec<Vec<String>> {
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    let mut used = 0;
+    for note in notes {
+        let size = rough_token_count(note) + 2;
+        if !groups.is_empty() && used + size <= budget {
+            if let Some(group) = groups.last_mut() {
+                group.push(note.clone());
+            }
+            used += size;
+        } else {
+            groups.push(vec![note.clone()]);
+            used = size;
+        }
+    }
+    groups
+}
+
+/// Merges the notes of every transcript section into one set, a few at a time, so that no model
+/// call is given more than `group_budget` tokens of notes and what comes back is at most
+/// `final_budget`. A long meeting needs more than one round of merging.
+async fn combine_notes(
+    step: &Step<'_>,
+    mut notes: Vec<String>,
+    group_budget: usize,
+    final_budget: usize,
+    reasoning_stripped: &mut bool,
+) -> Result<String, String> {
+    for round in 1..=MAX_COMBINE_ROUNDS {
+        if notes.len() <= 1 {
+            break;
+        }
+        let groups = group_notes(&notes, group_budget);
+        if groups.len() == notes.len() {
+            // No two notes fit one call: shorten each so the next round can pair them.
+            warn!("Notes from {} transcript sections are each too long to merge; shortening them", notes.len());
+            let each = (group_budget / 2).saturating_sub(4).max(1);
+            notes = notes.iter().map(|note| truncate_to_tokens(note, each)).collect();
+            continue;
+        }
+        info!("Merging notes, round {} of at most {}: {} notes into {} groups", round, MAX_COMBINE_ROUNDS, notes.len(), groups.len());
+        let mut merged = Vec::with_capacity(groups.len());
+        for group in groups {
+            if group.len() == 1 {
+                merged.extend(group);
+                continue;
+            }
+            let prompt = build_combine_summary_user_prompt(&group.join("\n---\n"));
+            let completion = step.run("You are an expert at synthesizing meeting summaries.", &prompt).await?;
+            let cleaned = clean_llm_markdown_detailed(&completion.content);
+            *reasoning_stripped |= completion.reasoning_stripped || cleaned.reasoning_stripped;
+            require_visible_markdown("Combined summary", &cleaned)?;
+            merged.push(cleaned.markdown);
+        }
+        notes = merged;
+    }
+    let joined = notes.join("\n---\n");
+    if rough_token_count(&joined) > final_budget {
+        warn!("Merged notes are over the {} token limit for the report; cutting the end", final_budget);
+    }
+    Ok(truncate_to_tokens(&joined, final_budget))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn generate_meeting_summary(
     client: &Client,
@@ -300,11 +487,16 @@ pub async fn generate_meeting_summary(
     summary_language: Option<&str>,
     detected_transcript_language: Option<&str>,
     cached_english: Option<&str>,
+    progress: Option<&dyn SummaryProgress>,
 ) -> Result<GeneratedMeetingSummary, String> {
     if cancellation_token.is_some_and(CancellationToken::is_cancelled) {
         return Err("Summary generation was cancelled".to_string());
     }
     info!("Starting summary generation with provider: {:?}, model: {}", provider, model_name);
+    let step = Step {
+        client, provider, model_name, api_key, ollama_endpoint, custom_openai_endpoint, max_tokens,
+        temperature, top_p, builtin, cancellation_token, progress,
+    };
 
     let total_tokens = rough_token_count(text);
     let (mut english_markdown, successful_chunk_count, mut reasoning_stripped) =
@@ -315,6 +507,10 @@ pub async fn generate_meeting_summary(
             let mut content_to_summarize = text.to_string();
             let successful_chunk_count;
             let mut stage_reasoning_stripped = false;
+            let final_system_prompt = build_final_report_system_prompt(
+                &template.to_section_instructions(),
+                &template.to_markdown_structure(),
+            );
 
             if (provider == &LLMProvider::Ollama || provider == &LLMProvider::BuiltInAI)
                 && total_tokens >= token_threshold
@@ -326,15 +522,16 @@ pub async fn generate_meeting_summary(
                     if cancellation_token.is_some_and(CancellationToken::is_cancelled) {
                         return Err("Summary generation was cancelled".to_string());
                     }
+                    // A section written before the write-up was interrupted is not written again.
+                    let key = notes_key(provider, model_name, chunk);
+                    if let Some(saved) = progress.and_then(|p| p.saved_notes(&key)) {
+                        info!("Transcript section {}/{} was written earlier; using its saved notes", index + 1, num_chunks);
+                        chunk_summaries.push(saved);
+                        continue;
+                    }
                     let prompt = build_chunk_summary_user_prompt(chunk);
                     for attempt in 1..=MAX_CHUNK_ATTEMPTS {
-                        let result = match generate_summary(
-                            client, provider, model_name, api_key, "You are an expert meeting summarizer.",
-                            &prompt, ollama_endpoint, custom_openai_endpoint, max_tokens, temperature,
-                            top_p, builtin, cancellation_token,
-                        )
-                        .await
-                        {
+                        let result = match step.run("You are an expert meeting summarizer.", &prompt).await {
                             Ok(completion) => {
                                 let cleaned = clean_llm_markdown_detailed(&completion.content);
                                 stage_reasoning_stripped |=
@@ -346,6 +543,9 @@ pub async fn generate_meeting_summary(
 
                         match result {
                             Ok(cleaned) => {
+                                if let Some(progress) = progress {
+                                    progress.save_notes(&key, &cleaned.markdown).await;
+                                }
                                 chunk_summaries.push(cleaned.markdown);
                                 break;
                             }
@@ -388,32 +588,23 @@ pub async fn generate_meeting_summary(
                     return Err("Multi-level summarization failed: No chunks were processed successfully.".to_string());
                 }
                 successful_chunk_count = chunk_summaries.len() as i64;
-                content_to_summarize = if chunk_summaries.len() == 1 {
-                    chunk_summaries.remove(0)
-                } else {
-                    let prompt = build_combine_summary_user_prompt(&chunk_summaries.join("\n---\n"));
-                    let completion = generate_summary(
-                        client, provider, model_name, api_key,
-                        "You are an expert at synthesizing meeting summaries.", &prompt,
-                        ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
-                        builtin, cancellation_token,
-                    )
-                    .await?;
-                    let cleaned = clean_llm_markdown_detailed(&completion.content);
-                    stage_reasoning_stripped |=
-                        completion.reasoning_stripped || cleaned.reasoning_stripped;
-                    require_visible_markdown("Combined summary", &cleaned)?;
-                    cleaned.markdown
-                };
+                // What the final report is given must fit one prompt next to the report's own
+                // instructions; so must what each merge is given. A long meeting has more notes than that.
+                let final_budget = token_threshold
+                    .saturating_sub(rough_token_count(&final_system_prompt) + rough_token_count(custom_prompt) + 300)
+                    .max(MIN_NOTES_TOKENS);
+                let group_budget = token_threshold
+                    .saturating_sub(rough_token_count(&build_combine_summary_user_prompt("")) + 300)
+                    .max(MIN_NOTES_TOKENS);
+                content_to_summarize = combine_notes(
+                    &step, chunk_summaries, group_budget, final_budget, &mut stage_reasoning_stripped,
+                )
+                .await?;
             } else {
                 successful_chunk_count = 1;
             }
 
             info!("Generating final markdown report with template: {}", template_id);
-            let final_system_prompt = build_final_report_system_prompt(
-                &template.to_section_instructions(),
-                &template.to_markdown_structure(),
-            );
             let mut final_user_prompt =
                 format!("<transcript_chunks>\n{content_to_summarize}\n</transcript_chunks>\n");
             if !custom_prompt.is_empty() {
@@ -421,12 +612,7 @@ pub async fn generate_meeting_summary(
                 final_user_prompt.push_str(custom_prompt);
                 final_user_prompt.push_str("\n</user_context>");
             }
-            let completion = generate_summary(
-                client, provider, model_name, api_key, &final_system_prompt, &final_user_prompt,
-                ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
-                builtin, cancellation_token,
-            )
-            .await?;
+            let completion = step.run(&final_system_prompt, &final_user_prompt).await?;
             let cleaned = clean_llm_markdown_detailed(&completion.content);
             stage_reasoning_stripped |= completion.reasoning_stripped || cleaned.reasoning_stripped;
             require_visible_markdown("Final summary", &cleaned)?;
@@ -436,6 +622,7 @@ pub async fn generate_meeting_summary(
     let (final_markdown, normalization_fallback) =
         match resolve_final_language_action(summary_language, detected_transcript_language) {
             FinalLanguageAction::Translate(language) => {
+                step.wait_in_front().await?;
                 let translated = translate_markdown(
                     client, provider, model_name, api_key, &english_markdown, language,
                     ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
@@ -447,6 +634,7 @@ pub async fn generate_meeting_summary(
                 (translated.markdown, false)
             }
             FinalLanguageAction::NormalizeEnglish => {
+                step.wait_in_front().await?;
                 let (normalized, fallback) = english_markdown_after_normalization_result(
                     &english_markdown,
                     normalize_markdown_to_english(
@@ -853,5 +1041,163 @@ mod tests {
         assert_eq!(cleaned.markdown, markdown);
         assert!(!cleaned.reasoning_stripped);
         assert_eq!(clean_llm_markdown_detailed(markdown).markdown, markdown);
+    }
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    use crate::llm::templates::TemplateSection;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    /// A built-in model that answers by what it is asked and remembers every prompt.
+    struct Scripted {
+        prompts: Mutex<Vec<String>>,
+    }
+
+    impl Scripted {
+        fn new() -> Self {
+            Scripted { prompts: Mutex::new(Vec::new()) }
+        }
+
+        fn asked(&self, marker: &str) -> Vec<String> {
+            self.prompts.lock().unwrap().iter().filter(|p| p.contains(marker)).cloned().collect()
+        }
+    }
+
+    impl BuiltinGenerator for Scripted {
+        fn generate<'a>(
+            &'a self,
+            _model_name: &'a str,
+            _system_prompt: &'a str,
+            user_prompt: &'a str,
+            _cancellation_token: Option<&'a CancellationToken>,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                self.prompts.lock().unwrap().push(user_prompt.to_string());
+                Ok(if user_prompt.contains("<transcript_chunk>") {
+                    "## Topics\n- a section".to_string()
+                } else if user_prompt.contains("<summaries>") {
+                    "## Topics\n- merged".to_string()
+                } else {
+                    "## Summary\nDone.".to_string()
+                })
+            })
+        }
+    }
+
+    /// Notes kept in memory, and how many were saved.
+    struct Kept {
+        notes: Mutex<HashMap<String, String>>,
+        saved: Mutex<usize>,
+    }
+
+    impl SummaryProgress for Kept {
+        fn saved_notes(&self, key: &str) -> Option<String> {
+            self.notes.lock().unwrap().get(key).cloned()
+        }
+
+        fn save_notes<'a>(&'a self, key: &'a str, notes: &'a str) -> BoxFuture<'a, ()> {
+            Box::pin(async move {
+                self.notes.lock().unwrap().insert(key.to_string(), notes.to_string());
+                *self.saved.lock().unwrap() += 1;
+            })
+        }
+
+        fn waiting(&self, _waiting: bool) {}
+    }
+
+    fn template() -> Template {
+        Template {
+            name: "Test".to_string(),
+            description: "Test template".to_string(),
+            sections: vec![TemplateSection {
+                title: "Summary".to_string(),
+                instruction: "Summarize".to_string(),
+                format: "paragraph".to_string(),
+                item_format: None,
+                example_item_format: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn notes_are_grouped_in_order_and_a_long_note_stands_alone() {
+        let short = "a".repeat(100);
+        let long = "b".repeat(400);
+        // 100 characters are 35 tokens, plus 2 for the divider: two of them fit 80, three do not.
+        let five = vec![short.clone(); 5];
+        let groups = group_notes(&five, 80);
+        assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 2, 1]);
+        let mixed = vec![short.clone(), long.clone(), short.clone()];
+        assert_eq!(group_notes(&mixed, 80), vec![vec![short.clone()], vec![long], vec![short]]);
+        assert!(group_notes(&[], 80).is_empty());
+    }
+
+    #[test]
+    fn text_is_cut_to_a_token_count_on_character_boundaries() {
+        assert_eq!(truncate_to_tokens("short", 100), "short");
+        let cut = truncate_to_tokens(&"é".repeat(1000), 35);
+        assert!(rough_token_count(&cut) <= 36);
+        assert!(cut.chars().all(|c| c == 'é'));
+        assert!(!cut.is_empty());
+    }
+
+    #[tokio::test]
+    async fn many_notes_are_merged_a_few_at_a_time_in_rounds() {
+        let model = Scripted::new();
+        let client = Client::new();
+        let provider = LLMProvider::BuiltInAI;
+        let step = Step {
+            client: &client, provider: &provider, model_name: "m", api_key: "", ollama_endpoint: None,
+            custom_openai_endpoint: None, max_tokens: None, temperature: None, top_p: None,
+            builtin: Some(&model), cancellation_token: None, progress: None,
+        };
+        let notes = vec!["n".repeat(100); 6];
+        let mut stripped = false;
+        let merged = combine_notes(&step, notes, 80, 800, &mut stripped).await.unwrap();
+        assert_eq!(merged, "## Topics\n- merged");
+        // Round one: three calls with two notes each. Round two: one call with the three results.
+        let calls = model.asked("<summaries>");
+        assert_eq!(calls.len(), 4);
+        for call in &calls[..3] {
+            assert_eq!(call.matches("\n---\n").count(), 1, "two notes per call");
+        }
+        assert_eq!(calls[3].matches("\n---\n").count(), 2, "three notes in the last call");
+    }
+
+    #[tokio::test]
+    async fn a_write_up_that_was_interrupted_does_not_write_finished_sections_again() {
+        let model = Scripted::new();
+        let client = Client::new();
+        let provider = LLMProvider::BuiltInAI;
+        // Every sentence differs, so no two sections share a saved-notes key.
+        let text: String = (0..60)
+            .map(|i| format!("Point {i}: the team talked about the launch date and who owns what. "))
+            .collect();
+        let threshold = 700;
+        let chunks = chunk_text(&text, threshold - 300, 100);
+        assert!(chunks.len() >= 3, "the test needs a meeting of several sections");
+
+        // The first section was written before the phone locked.
+        let kept = Kept { notes: Mutex::new(HashMap::new()), saved: Mutex::new(0) };
+        kept.notes.lock().unwrap().insert(notes_key(&provider, "m", &chunks[0]), "## Topics\n- earlier".to_string());
+
+        let generated = generate_meeting_summary(
+            &client, &provider, "m", "", &text, "", "t", &template(), threshold, None, None, None, None, None,
+            Some(&model), None, None, Some("en"), None, Some(&kept),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(model.asked("<transcript_chunk>").len(), chunks.len() - 1, "only the unfinished sections are written");
+        assert_eq!(*kept.saved.lock().unwrap(), chunks.len() - 1, "each new section is kept as it finishes");
+        assert!(
+            model.asked("<summaries>")[0].contains("- earlier"),
+            "the kept notes go into the merge in their place"
+        );
+        assert_eq!(generated.successful_chunk_count, chunks.len() as i64);
+        assert_eq!(generated.final_markdown, "## Summary\nDone.");
     }
 }
