@@ -1172,7 +1172,10 @@ mod resume_tests {
         let model = Scripted::new();
         let client = Client::new();
         let provider = LLMProvider::BuiltInAI;
-        let text = "The team talked about the launch date and who owns what. ".repeat(60);
+        // Every sentence differs, so no two sections share a saved-notes key.
+        let text: String = (0..60)
+            .map(|i| format!("Point {i}: the team talked about the launch date and who owns what. "))
+            .collect();
         let threshold = 700;
         let chunks = chunk_text(&text, threshold - 300, 100);
         assert!(chunks.len() >= 3, "the test needs a meeting of several sections");
