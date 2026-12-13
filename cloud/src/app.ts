@@ -125,6 +125,8 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
     const rid = randomUUID();
     c.set("requestId", rid);
     c.header("X-Request-Id", rid);
+    // Browsers that reach the API over https keep using https for a year. Only sent by the API host itself (no includeSubDomains, no preload).
+    c.header("Strict-Transport-Security", "max-age=31536000");
     const t0 = Date.now();
     await next();
     log("info", "req", { rid, method: c.req.method, path: c.req.path.replace(/[0-9a-f-]{36}/g, ":id"), status: c.res.status, ms: Date.now() - t0 });
