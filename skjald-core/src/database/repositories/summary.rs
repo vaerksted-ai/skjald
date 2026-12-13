@@ -342,7 +342,8 @@ mod tests {
                 end_time TEXT,
                 chunk_count INTEGER,
                 processing_time REAL,
-                error TEXT
+                error TEXT,
+                metadata TEXT
             )",
         )
         .execute(&pool)
