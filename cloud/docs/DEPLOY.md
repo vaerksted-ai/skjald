@@ -147,6 +147,7 @@ A missing required one fails the deploy with a message naming it.
 | `INSTANCE_ID` | no | no | `skjald-1` (compose) | Names this replica in `jobs.locked_by`. **Keep it stable across restarts**: on start a replica requeues only the jobs carrying its own id, so a random id after each deploy would leave the interrupted jobs to fail as `instance_lost` after `ORPHAN_FAIL_AFTER_MINUTES`. One id per replica, each with its own `/data` volume. |
 | `WORKER_CONCURRENCY` | no | no | `3` | Jobs transcribed at once per instance. |
 | `OPENROUTER_CONCURRENCY` | no | no | `6` | Provider calls in flight across all jobs of an instance (`WORKER_CONCURRENCY` x `TRANSCRIBE_CONCURRENCY` chunks must not stampede the gateway). |
+| `OPENROUTER_CHAT_PROVIDERS` | no | no | `anthropic,google-vertex,amazon-bedrock` | OpenRouter provider slugs the write-up (chat) call may use. Every chat call also asks for zero data retention, no data collection and no fallback providers; a model with no such endpoint at these providers fails the call. Speech to text is not covered yet. |
 | `LEASE_SECONDS` | no | no | `60` | The worker heartbeats its jobs every `LEASE_SECONDS`/3. |
 | `ORPHAN_FAIL_AFTER_MINUTES` | no | no | `30` | A running job whose owner has been silent this long fails with `instance_lost` and its words are un-reserved. |
 | `LEDGER_RETENTION_MONTHS` | no | no | `13` | Finished job rows (the usage ledger: no transcript, outcome or audio) are deleted after this. Content itself goes at `RESULT_TTL_HOURS`. |
