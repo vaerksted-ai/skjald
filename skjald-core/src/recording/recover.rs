@@ -233,12 +233,18 @@ pub async fn recover_take(pool: &SqlitePool, folder: &Path) -> Result<String, St
     Ok(id)
 }
 
-/// Deletes an unfinished take's folder. Refuses a path that is not a direct child of `root`.
+/// Deletes an unfinished take's folder. Refuses anything that is not a real folder directly inside
+/// `root`: a path with `..` in it, or a link that points elsewhere, is resolved first and refused
+/// when it does not end up there, and nothing is deleted.
 pub fn discard_take(root: &Path, folder: &Path) -> Result<(), String> {
-    if folder.parent() != Some(root) || !folder.is_dir() {
-        return Err("That recording is not here any more.".to_string());
+    let gone = || "That recording is not here any more.".to_string();
+    let (Ok(root), Ok(real)) = (root.canonicalize(), folder.canonicalize()) else { return Err(gone()) };
+    // `is_dir` on the metadata of the path itself is false for a link, so a link is never followed.
+    let is_plain_dir = std::fs::symlink_metadata(folder).map(|m| m.is_dir()).unwrap_or(false);
+    if real.parent() != Some(root.as_path()) || !is_plain_dir {
+        return Err(gone());
     }
-    std::fs::remove_dir_all(folder).map_err(|e| format!("Could not delete the recording: {e}"))
+    std::fs::remove_dir_all(&real).map_err(|e| format!("Could not delete the recording: {e}"))
 }
 
 #[cfg(test)]
@@ -394,11 +400,46 @@ mod tests {
 
     #[test]
     fn discarding_deletes_the_folder_and_nothing_else() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = crashed_take(dir.path(), "Standup_2026-10-01_10-00");
-        assert!(discard_take(dir.path(), &dir.path().join("..")).is_err());
-        assert!(discard_take(dir.path(), &dir.path().join("missing")).is_err());
-        discard_take(dir.path(), &folder).unwrap();
+        // The recordings folder sits inside its own temp folder, so a path that climbs out of it
+        // lands on something this test can check, never on the real temp folder.
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().join("recordings");
+        std::fs::create_dir_all(&root).unwrap();
+        let keep = outer.path().join("keep");
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(keep.join("precious.txt"), b"x").unwrap();
+        let folder = crashed_take(&root, "Standup_2026-10-01_10-00");
+        let other = crashed_take(&root, "Other_2026-10-01_11-00");
+
+        assert!(discard_take(&root, &root.join("..")).is_err());
+        assert!(discard_take(&root, &root.join("Standup_2026-10-01_10-00").join("..").join("..").join("keep")).is_err());
+        assert!(discard_take(&root, &keep).is_err(), "a folder next to the recordings folder");
+        assert!(discard_take(&root, &root).is_err(), "the recordings folder itself");
+        assert!(discard_take(&root, &root.join("missing")).is_err());
+        assert!(keep.join("precious.txt").exists());
+        assert!(root.exists() && folder.exists() && other.exists());
+
+        discard_take(&root, &folder).unwrap();
         assert!(!folder.exists());
+        assert!(other.exists() && keep.join("precious.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_recordings_folder_is_not_followed() {
+        let outer = tempfile::tempdir().unwrap();
+        let root = outer.path().join("recordings");
+        std::fs::create_dir_all(&root).unwrap();
+        let keep = outer.path().join("keep");
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(keep.join("precious.txt"), b"x").unwrap();
+        let other = crashed_take(&root, "Other_2026-10-01_11-00");
+        std::os::unix::fs::symlink(&keep, root.join("link-out")).unwrap();
+        std::os::unix::fs::symlink(&other, root.join("link-in")).unwrap();
+
+        assert!(discard_take(&root, &root.join("link-out")).is_err());
+        assert!(discard_take(&root, &root.join("link-in")).is_err(), "a link to another take");
+        assert!(keep.join("precious.txt").exists());
+        assert!(other.exists());
     }
 }
