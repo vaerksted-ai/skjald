@@ -98,7 +98,8 @@ export class CloudApi {
   /** The metadata field must come first, then the audio (contract-v2.md). */
   async submit(audio: Blob, fileName: string, meta: { language: string; summaryLanguage?: string; vocabulary?: string[] }, signal?: AbortSignal): Promise<string> {
     const form = new FormData();
-    form.append("metadata", JSON.stringify({ language: meta.language, vocabulary: meta.vocabulary ?? [], markersMs: [], source: "web", summaryLanguage: meta.summaryLanguage, diarize: true }));
+    // Cloud only validates source against its device list today and does not use it, so the web app sends "mac" rather than needing a new Cloud value.
+    form.append("metadata", JSON.stringify({ language: meta.language, vocabulary: meta.vocabulary ?? [], markersMs: [], source: "mac", summaryLanguage: meta.summaryLanguage, diarize: true }));
     form.append("audio", audio, fileName);
     const res = await this.call("POST", "/v1/jobs", { form, signal });
     return ((await res.json()) as { jobId: string }).jobId;

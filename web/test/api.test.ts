@@ -30,7 +30,7 @@ describe("CloudApi", () => {
     expect(headers["X-Skjald-Client"]).toBe("web/9.9.9");
     const form = init.body as FormData;
     expect([...form.keys()]).toEqual(["metadata", "audio"]);
-    expect(JSON.parse(String(form.get("metadata")))).toMatchObject({ language: "da", summaryLanguage: "Danish", source: "web", diarize: true });
+    expect(JSON.parse(String(form.get("metadata")))).toMatchObject({ language: "da", summaryLanguage: "Danish", source: "mac", diarize: true });
     expect((form.get("audio") as File).name).toBe("recording.webm");
   });
 

@@ -23,7 +23,7 @@ With none set the app asks for one.
 
 ## What Cloud needs
 
-- `WEB_ORIGINS` on the Cloud service: the address this app is served from (`https://app.example.com`). Empty means Cloud answers no browser. See `cloud/docs/DEPLOY.md`.
+- `CORS_ALLOWED_ORIGINS` on the Cloud service: the address this app is served from (`https://app.example.com`). Empty means Cloud answers no browser. See `cloud/docs/DEPLOY.md`.
 - The microphone only works on `https://` addresses (and `localhost`).
 
 ## Behaviour
