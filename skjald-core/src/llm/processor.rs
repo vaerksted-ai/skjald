@@ -1270,6 +1270,38 @@ mod resume_tests {
     }
 
     #[tokio::test]
+    async fn a_short_report_mixing_danish_and_english_is_still_normalized() {
+        /// A built-in model that always returns the same report and counts its calls.
+        struct Fixed(Mutex<usize>, &'static str);
+        impl BuiltinGenerator for Fixed {
+            fn generate<'a>(
+                &'a self, _m: &'a str, _s: &'a str, _u: &'a str, _c: Option<&'a CancellationToken>,
+            ) -> BoxFuture<'a, Result<String, String>> {
+                Box::pin(async move {
+                    *self.0.lock().unwrap() += 1;
+                    Ok(self.1.to_string())
+                })
+            }
+        }
+        // Mostly Danish with English words in it, and one that is only a few lines long.
+        let reports = [
+            "## Resumé\nMødet handlede om deadline og workshop. Vi tager en follow-up på mandag.",
+            "## Resumé\nKommunen vil have en demo af appen. Vi sender en pricing og en roadmap i næste uge.",
+        ];
+        for report in reports {
+            assert!(!is_english(report), "a report that is mostly Danish must not count as English: {report}");
+            let model = Fixed(Mutex::new(0), report);
+            generate_meeting_summary(
+                &Client::new(), &LLMProvider::BuiltInAI, "m", "", "Vi flytter lanceringen.", "", "t", &template(), 4000,
+                None, None, None, None, None, Some(&model), None, Some("en"), Some("da"), None, None,
+            )
+            .await
+            .unwrap();
+            assert_eq!(*model.0.lock().unwrap(), 2, "the report and the normalization pass: {report}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_write_up_that_was_interrupted_does_not_write_finished_sections_again() {
         let model = Scripted::new();
         let client = Client::new();
