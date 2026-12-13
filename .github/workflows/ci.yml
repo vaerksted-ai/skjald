@@ -3,7 +3,7 @@ name: CI
 # Fast checks on every pull request. The build/release workflows produce installers; none of
 # them run tests or type-checking, so this is the only gate on code correctness.
 #
-# macOS runners bill at ten times the Linux rate, so the three macOS jobs (Rust, Swift, iOS)
+# macOS runners bill at ten times the Linux rate, so the four macOS jobs (Rust, Rust core, Swift, iOS)
 # run only when native code changed in a pull request, and always on main and on a manual
 # run. A frontend-only pull request gets the Linux job alone. A job skipped this way counts
 # as passed for a required check.
@@ -148,12 +148,42 @@ jobs:
       - name: Check every target (tests, bins)
         run: cargo check -p skjald --all-targets
 
+  core-tests:
+    name: Rust core and FFI (unit tests)
+    runs-on: macos-latest
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ci-macos-core
+
+      # skjald-core and skjald-ffi are what the iPhone app runs on: recording, lock screen, import,
+      # summary, export, deletion. Default features only, so no Whisper, ONNX or llama is built. The
+      # tests that need a model or a service are #[ignore]d or live in tests/ (sync_e2e, whisper_real)
+      # and are not run here.
+      - name: skjald-core unit tests
+        run: cargo test -p skjald-core --lib
+
+      # --no-default-features leaves out ONNX Runtime and sherpa-onnx, which have no staged libraries
+      # in this job (the Rust job stages them for the desktop crate only).
+      - name: skjald-ffi unit tests
+        run: cargo test -p skjald-ffi --lib --no-default-features
+
   swift-logic:
     name: Swift (pure logic)
     runs-on: macos-latest
     needs: changes
     if: needs.changes.outputs.native == 'true'
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -165,15 +195,25 @@ jobs:
       - name: Watch logic
         run: ./frontend/scripts/test-watch-logic.sh
 
-      # The native iOS app's email sign-in rules (address check, code field, how a failure is
-      # worded) are plain Swift too.
-      - name: Email sign-in logic
-        run: ./skjald-ios/scripts/test-email-sign-in.sh
-
-      # The recording flow's pure rules: clock, notices, consent, and what to do when the audio
-      # session will not activate (a call, the app not on screen yet).
-      - name: Recording rules
-        run: ./skjald-ios/scripts/test-recording-rules.sh
+      # Every skjald-ios/scripts/test-*.sh: the native iPhone app's pure-Swift rules (plans, sign-in,
+      # recording, onboarding, import, share, sync, search and so on). Found by name, so a new script is
+      # picked up without editing this file. One script failing does not hide the rest: all of them run
+      # and the step lists the failures at the end.
+      - name: iPhone app logic
+        run: |
+          failed=()
+          for script in skjald-ios/scripts/test-*.sh; do
+            echo "::group::$script"
+            if ! bash "$script"; then
+              failed+=("$script")
+              echo "::error::$script failed"
+            fi
+            echo "::endgroup::"
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            printf 'FAILED: %s\n' "${failed[@]}"
+            exit 1
+          fi
 
   ios-compile:
     name: iOS (compile)
