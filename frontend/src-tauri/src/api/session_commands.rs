@@ -228,6 +228,18 @@ pub async fn api_add_session_note(
     skjald_core::sessions::add_session_note(state.db_manager.pool(), &meeting_id, &text).await
 }
 
+/// Ticks a to-do off, or clears it. `item_key` is the action's `OutcomeItem.id` from
+/// `api_get_session`; the tick is stored in the core, so Copy and the exports carry it.
+#[tauri::command]
+pub async fn api_set_outcome_tick(
+    state: State<'_, AppState>,
+    meeting_id: String,
+    item_key: String,
+    done: bool,
+) -> Result<(), String> {
+    skjald_core::sessions::ticks::set_tick(state.db_manager.pool(), &meeting_id, &item_key, done).await
+}
+
 /// Voices in one session, most talk first (Speakers from the transcript).
 #[tauri::command]
 pub async fn api_get_session_voices(state: State<'_, AppState>, meeting_id: String) -> Result<Vec<Voice>, String> {

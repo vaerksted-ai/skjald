@@ -1187,6 +1187,7 @@ pub fn run() {
             api::session_commands::api_get_processing_info,
             api::session_commands::api_get_session,
             api::session_commands::api_add_session_note,
+            api::session_commands::api_set_outcome_tick,
             api::session_commands::api_get_session_voices,
             api::session_commands::api_list_voices,
             api::session_commands::api_name_voice,

@@ -9,8 +9,12 @@ export interface Tag {
 }
 
 export interface OutcomeItem {
+  /** Stable key from the item's text (the core's `item_key`); a to-do's tick is stored under it. */
+  id?: string;
   t: number | null;
   text: string;
+  /** A to-do ticked off (stored in the core). Always false on a decision. */
+  done?: boolean;
   /** Who a to-do is for, when the write-up named one. Absent on decisions and on older outcomes. */
   owner?: string | null;
 }
@@ -177,6 +181,8 @@ export const sessionService = {
     return invoke('api_write_outcome', { meetingId, summaryLanguage });
   },
   addNote: (meetingId: string, text: string) => invoke<TypedNote>('api_add_session_note', { meetingId, text }),
+  /** Ticks a to-do off or clears it; `itemKey` is the action's `id`. */
+  setTick: (meetingId: string, itemKey: string, done: boolean) => invoke<void>('api_set_outcome_tick', { meetingId, itemKey, done }),
   /**
    * A single-line correction (overlay). `speakerId` overrides only this line. `addToVocabulary`
    * true or false overrides the "learn corrected words" preference for this correction; leave it

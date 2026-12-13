@@ -135,14 +135,14 @@ describe('outcomeText', () => {
       decisions: [{ t: 10, text: 'Price stays.' }],
       actions: [
         { t: null, text: 'Send the summary' },
-        { t: null, text: 'Book the board', owner: 'Mette' },
+        { t: null, text: 'Book the board', owner: 'Mette', done: true },
       ],
       error: null,
     },
   } as unknown as SessionView;
 
   test('is title, date line, lede, Decided and To do, with ticks', () => {
-    expect(outcomeText(session, [1])).toBe(
+    expect(outcomeText(session)).toBe(
       [
         'Price holds if we ship in two parts',
         'Sunday 27 September · 52 min',

@@ -22,13 +22,7 @@ function messageOf(error: unknown): string {
 /** The outcome on the clipboard, as plain text. */
 export async function copyOutcome(meetingId: string) {
   const session = await sessionService.getSession(meetingId);
-  let done: number[] = [];
-  try {
-    done = JSON.parse(localStorage.getItem(`skjald.actions-done.${meetingId}`) ?? '[]');
-  } catch {
-    // Ticks are a per-device convenience; copy without them.
-  }
-  await navigator.clipboard.writeText(outcomeText(session, done));
+  await navigator.clipboard.writeText(outcomeText(session));
 }
 
 async function saveFile(meetingId: string, format: FileFormat) {
