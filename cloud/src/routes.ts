@@ -3,14 +3,16 @@ import type { Config } from "./config.js";
 
 /**
  * Which model transcribes (and writes the outcome for) which language. Keys of the route table
- * are ISO 639-1 codes plus "default". A route is either OpenRouter or any OpenAI-compatible
- * speech-to-text server (`openai-compatible`: a self-hosted worker behind /audio/transcriptions).
+ * are ISO 639-1 codes plus "default". A route is OpenRouter, any OpenAI-compatible speech-to-text
+ * server (`openai-compatible`: a self-hosted worker behind /audio/transcriptions), or Azure Speech
+ * fast transcription (`azure-speech`: MAI-Transcribe in a resource we create in an EU region, so the
+ * audio is processed there and nowhere else).
  */
 export const Route = z
   .object({
-    provider: z.enum(["openrouter", "openai-compatible"]).default("openrouter"),
+    provider: z.enum(["openrouter", "openai-compatible", "azure-speech"]).default("openrouter"),
     model: z.string().min(1),
-    /** Required for openai-compatible. */
+    /** Required for openai-compatible and azure-speech (for Azure: https://<resource>.cognitiveservices.azure.com, a resource created in an EU region). */
     baseUrl: z.string().url().optional(),
     /** Name of the environment variable holding this route's key, so keys never sit in the table. */
     apiKeyEnv: z.string().optional(),
@@ -22,7 +24,8 @@ export const Route = z
     /** Overrides OUTCOME_MODEL for meetings in this language. */
     outcomeModel: z.string().optional(),
   })
-  .refine((r) => r.provider !== "openai-compatible" || !!r.baseUrl, { message: "openai-compatible routes need baseUrl" });
+  .refine((r) => r.provider === "openrouter" || !!r.baseUrl, { message: "openai-compatible and azure-speech routes need baseUrl" })
+  .refine((r) => r.provider !== "azure-speech" || !!r.apiKeyEnv, { message: "azure-speech routes need apiKeyEnv" });
 export type Route = z.infer<typeof Route>;
 
 export interface ResolvedRoute extends Route {

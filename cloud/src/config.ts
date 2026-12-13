@@ -6,7 +6,7 @@ const Env = z.object({
   OPENROUTER_API_KEY: z.string().min(1),
   OPENROUTER_BASE_URL: z.string().default("https://openrouter.ai/api/v1"),
   TRANSCRIBE_MODEL: z.string().default("openai/whisper-large-v3-turbo"),
-  // Per-language routes, JSON: {"da": {"provider":"openai-compatible","baseUrl":"https://...","model":"...","apiKeyEnv":"DA_KEY","chunkSeconds":30}}.
+  // Per-language routes, JSON (provider: openrouter, openai-compatible or azure-speech): {"da": {"provider":"openai-compatible","baseUrl":"https://...","model":"...","apiKeyEnv":"DA_KEY","chunkSeconds":30}}.
   // See routes.ts. Unset: every language uses TRANSCRIBE_MODEL on OpenRouter.
   TRANSCRIBE_ROUTES: z.string().optional(),
   OUTCOME_MODEL: z.string().default("anthropic/claude-sonnet-4.5"),

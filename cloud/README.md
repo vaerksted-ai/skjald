@@ -76,6 +76,17 @@ server (`provider: "openai-compatible"`, `baseUrl`, key read from the env var na
 `chunkSeconds` / `overlapSeconds` (some models cannot take 5 minutes), optional `costPerHourUsd` for servers that
 report no cost, and an optional `outcomeModel` for the write-up in that language.
 
+A third kind, `provider: "azure-speech"`, sends the chunk to Azure Speech fast transcription (`MAI-Transcribe-2.5` or
+`MAI-Transcribe-2`, api-version 2025-10-15) on a resource we create ourselves. Its `baseUrl` is the resource address
+(`https://<name>.cognitiveservices.azure.com`), so the audio is processed in the region of that resource: create it in
+`westeurope`, `northeurope` or `swedencentral` for EU only processing. The key is read from `apiKeyEnv` and sent as
+`Ocp-Apim-Subscription-Key`. Azure reports no cost, so set `costPerHourUsd`. Use the `default` key to move every language:
+
+```json
+{"default": {"provider": "azure-speech", "baseUrl": "https://skjald-eu.cognitiveservices.azure.com",
+             "model": "MAI-Transcribe-2.5", "apiKeyEnv": "AZURE_SPEECH_KEY", "costPerHourUsd": 0.1}}
+```
+
 ```json
 {"da": {"provider": "openai-compatible", "baseUrl": "https://asr.internal/v1", "model": "hviske-v5-tiny",
         "apiKeyEnv": "DA_ASR_KEY", "chunkSeconds": 30, "overlapSeconds": 2, "costPerHourUsd": 0.36}}
