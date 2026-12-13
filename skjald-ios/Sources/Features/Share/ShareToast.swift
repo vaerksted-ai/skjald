@@ -37,8 +37,9 @@ final class ShareToastCenter: ObservableObject {
         // An Undo toast that another toast pushes aside is over: the held send goes out.
         superseded?(true)
         guard kind != .pending else { return }
+        let seconds = kind == .problem ? ShareRows.problemToastSeconds : ShareRows.toastSeconds
         dismissal = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(ShareRows.toastSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, let self, self.current?.id == toast.id else { return }
             self.current = nil
         }

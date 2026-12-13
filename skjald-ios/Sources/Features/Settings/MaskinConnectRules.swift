@@ -95,6 +95,20 @@ enum MaskinConnectRules {
         return host == baseHost || host.hasSuffix("." + baseHost)
     }
 
+    /// Which saved destinations a newly saved one replaces: the ones that send to the same address. Maskin keeps one
+    /// integration per workspace and gives it a new signing secret every time the person connects again, so the
+    /// older destination for that address would only ever answer 401. Compared as saved (surrounding spaces and a
+    /// trailing slash ignored), never the one just saved.
+    static func supersededIds(existing: [(id: String, url: String)], newId: String, newURL: String) -> [String] {
+        func key(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            while t.hasSuffix("/") { t.removeLast() }
+            return t
+        }
+        let target = key(newURL)
+        return existing.filter { $0.id != newId && key($0.url) == target }.map { $0.id }
+    }
+
     /// A sentence for what went wrong, from the HTTP status (and Maskin's own message when it sent one).
     static func exchangeFailure(status: Int, message: String?) -> String {
         switch status {

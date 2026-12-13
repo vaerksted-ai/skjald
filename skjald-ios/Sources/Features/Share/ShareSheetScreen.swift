@@ -1,6 +1,8 @@
 import SwiftUI
 
-extension ShareDestination: DestinationInfo {}
+extension ShareDestination: DestinationInfo {
+    var sendFailed: Bool { lastResult.map { !$0.ok } ?? false }
+}
 
 /// Send (design handoff v5, "Send popover"; frontend/src/components/session/ShareContent.tsx and
 /// ShareSheet.tsx). What it holds is the same on every device: Mail, the person's own destinations
@@ -141,7 +143,7 @@ private struct SendRowButton: View {
                     Text(sub)
                         .font(Theme.mono(12))
                         .tracking(0.72) // .06em at 12 pt
-                        .foregroundStyle(Theme.dim)
+                        .foregroundStyle(sub == ShareRows.failedNote ? Theme.pink : Theme.dim)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: subMaxWidth > 0 ? subMaxWidth : nil, alignment: .trailing)

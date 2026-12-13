@@ -41,6 +41,11 @@ check(MaskinConnectRules.isAcceptableWebhook("https://hooks.maskin.io/x", base: 
 check(!MaskinConnectRules.isAcceptableWebhook("http://maskin.io/x", base: base), "http refused")
 check(!MaskinConnectRules.isAcceptableWebhook("https://evilmaskin.io/x", base: base), "lookalike host refused")
 check(!MaskinConnectRules.isAcceptableWebhook("https://example.com/x", base: base), "other host refused")
+let saved = [(id: "a", url: "https://maskin.io/api/webhooks/skjald/tok"), (id: "b", url: " https://maskin.io/api/webhooks/skjald/tok/ "),
+             (id: "c", url: "https://maskin.io/api/webhooks/skjald/other"), (id: "new", url: "https://maskin.io/api/webhooks/skjald/tok")]
+check(MaskinConnectRules.supersededIds(existing: saved, newId: "new", newURL: "https://maskin.io/api/webhooks/skjald/tok") == ["a", "b"],
+      "connecting again replaces the destinations with the same address, not the new one or others")
+check(MaskinConnectRules.supersededIds(existing: saved, newId: "new", newURL: "https://example.com/x").isEmpty, "a new address replaces nothing")
 check(MaskinConnectRules.exchangeFailure(status: 410, message: nil).contains("expired"), "expired code sentence")
 check(MaskinConnectRules.message(for: .declined) == nil, "declining is silent")
 

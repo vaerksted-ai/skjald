@@ -88,6 +88,9 @@ closed and reopened mid-retry.
 }
 ```
 
+`folder_path`, `transcript_text` and the `speaker_name` of each speaker segment are only present
+when `payload_mode` is `full_content`. In `metadata_only` they are left out.
+
 ---
 
 ## Inbound local REST API

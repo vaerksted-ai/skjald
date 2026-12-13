@@ -65,7 +65,9 @@ impl WebhookEvent {
     }
 
     /// Renders the JSON body actually sent on the wire, redacting content-bearing
-    /// fields unless `payload_mode` is `"full_content"`.
+    /// fields unless `payload_mode` is `"full_content"`: the transcript text, the
+    /// local folder path (it names the person's disk layout) and the speaker
+    /// names. Metadata-only keeps ids, counts, timings and the diarization status.
     pub fn to_json(&self, payload_mode: &str) -> serde_json::Value {
         match self {
             WebhookEvent::TranscriptionCompleted(payload) => {
@@ -74,6 +76,16 @@ impl WebhookEvent {
                 if payload_mode != "full_content" {
                     if let Some(obj) = value.as_object_mut() {
                         obj.remove("transcript_text");
+                        obj.remove("folder_path");
+                        if let Some(segments) =
+                            obj.get_mut("speaker_segments").and_then(|v| v.as_array_mut())
+                        {
+                            for segment in segments {
+                                if let Some(segment) = segment.as_object_mut() {
+                                    segment.remove("speaker_name");
+                                }
+                            }
+                        }
                     }
                 }
                 value

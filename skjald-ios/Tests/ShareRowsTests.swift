@@ -7,6 +7,7 @@ struct Dest: DestinationInfo {
     let name: String
     let url: String
     var enabled = true
+    var sendFailed = false
 }
 
 var failures = 0
@@ -28,6 +29,11 @@ struct Tests {
         check(rows.map(\.sub) == ["recap", "webhook", "", "", "text"], "subs \(rows.map(\.sub))")
         check(rows[1].destinationId == "1", "destination id")
         check(rows[0].destinationId == nil, "mail has no destination")
+
+        // A destination whose last send failed says so on its row, until a send gets through.
+        let broken = Dest(id: "9", name: "Maskin", url: "https://hooks.maskin.ai/v1/x/skjald", sendFailed: true)
+        check(ShareRows.sendRows([broken], hasConsent: false)[1].sub == ShareRows.failedNote, "failed note on the row")
+        check(ShareRows.sendRows([maskin], hasConsent: false)[1].sub == "webhook", "no note when the last send worked")
 
         // The PDF row names the consent record when the session has one.
         check(ShareRows.sendRows([Dest](), hasConsent: true)[1].sub == "consent record", "consent note")
