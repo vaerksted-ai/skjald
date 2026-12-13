@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { App, Ctx } from "../context.js";
 import { OpenRouter } from "../openrouter.js";
 import { writeOutcome } from "../outcome.js";
 import { addDailyCost, dailyCostUsd, secondsToUtcMidnight } from "../quota.js";
 import { costUsdTotal } from "../metrics.js";
+import { decide, standing } from "../tiers.js";
 import { log } from "../log.js";
 
 const Line = z.object({ start: z.number().finite().min(0), speaker: z.string().max(200).nullable().optional(), text: z.string().max(100_000) });
@@ -37,14 +39,26 @@ export function registerOutcomeRoutes(app: App, ctx: Ctx, deps: OutcomeDeps = {}
     const words = lines.reduce((n, l) => n + wordCount(l.text), 0);
     if (words > cfg.MAX_OUTCOME_WORDS) return c.json({ error: `The transcript is longer than ${cfg.MAX_OUTCOME_WORDS} words`, code: "too_long" }, 413);
 
+    // A static key has no account: allowed, not limited, not counted.
+    const accountId = c.get("accountId");
+
+    // A rewrite spends the same model money as a job, so it needs the same standing: a live plan, or trial words left,
+    // and it counts against that allowance (same rule and same words as a job, tiers.ts). Checked before the capacity
+    // check so an account with no plan hears "no plan", not "at capacity".
+    let usage: { jobId: string; onTrial: boolean } | null = null;
+    if (accountId) {
+      const st = await standing(pool, cfg, accountId, now());
+      const d = decide(st, words);
+      if (!d.ok) return c.json({ error: d.error, code: d.code, tier: d.tier, resetsAt: d.resetsAt }, d.status);
+      usage = { jobId: randomUUID(), onTrial: st.mode === "trial" };
+    }
+
     if (cfg.DAILY_COST_LIMIT_USD > 0 && (await dailyCostUsd(pool, now())) >= cfg.DAILY_COST_LIMIT_USD) {
       c.header("Retry-After", String(secondsToUtcMidnight(now())));
       return c.json({ error: "Skjald Cloud is at capacity right now. Try again later.", code: "capacity" }, 503);
     }
 
     // Per account per UTC day, one atomic upsert: the WHERE keeps the count at the limit, and no row back means refused.
-    // A static key has no account: allowed, not limited.
-    const accountId = c.get("accountId");
     const day = now().toISOString().slice(0, 10);
     if (accountId) {
       const { rows } = await pool.query(
@@ -60,6 +74,8 @@ export function registerOutcomeRoutes(app: App, ctx: Ctx, deps: OutcomeDeps = {}
     }
 
     try {
+      // Count the words before the model runs, so parallel requests see each other's words; a failed write gives them back.
+      if (usage && accountId) await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at) VALUES ($1,$2,$3,$4,$5)", [usage.jobId, accountId, words, usage.onTrial, now()]);
       const { outcome, costUsd } = await writeOutcome(
         or,
         lines.map((l) => ({ start: l.start, end: l.start, speaker: l.speaker ?? null, text: l.text })),
@@ -71,6 +87,7 @@ export function registerOutcomeRoutes(app: App, ctx: Ctx, deps: OutcomeDeps = {}
       return c.json({ outcome });
     } catch (e) {
       // The writer failed: give the person their rewrite back. The message never carries transcript text.
+      if (usage) await pool.query("DELETE FROM usage_words WHERE job_id = $1", [usage.jobId]).catch(() => {});
       if (accountId) await pool.query("UPDATE outcome_rewrites SET count = greatest(count - 1, 0) WHERE account_id = $1 AND day = $2", [accountId, day]).catch(() => {});
       log("error", "outcome_failed", { words, errorName: (e as Error).name });
       return c.json({ error: "The outcome could not be written. Try again." }, 502);

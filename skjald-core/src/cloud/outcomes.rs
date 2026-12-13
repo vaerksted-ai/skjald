@@ -1,6 +1,6 @@
 //! "Write it up again" in cloud mode: `POST /v1/outcomes` (contract v3, "Outcomes without audio").
-//! The stored transcript, with its speaker names, goes up as text; no audio is sent and no words
-//! are counted (the service limits rewrites per day). The answer is stored by
+//! The stored transcript, with its speaker names, goes up as text; no audio is sent. The service
+//! needs a plan or trial words, counts the transcript's words against them, and limits rewrites per day. The answer is stored by
 //! `cloud_run::store_outcome`, exactly like the outcome of a job.
 //!
 //! The transcript text leaves the device here (the privacy copy for Cloud covers it). Names are the

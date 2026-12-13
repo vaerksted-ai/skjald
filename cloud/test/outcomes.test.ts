@@ -119,3 +119,58 @@ describe("POST /v1/outcomes", () => {
     await pool.query("UPDATE daily_cost SET usd = 0");
   });
 });
+
+describe("POST /v1/outcomes plan check", () => {
+  const appWith = (over: Partial<Config>) => bareApp((a, ctx) => registerOutcomeRoutes(a, ctx, { or: new OpenRouter(cfg, fakeFetch) }), pool, { ...cfg, ...over });
+  const send = (a: ReturnType<typeof bareApp>, acct: string) =>
+    a.request("/v1/outcomes", { method: "POST", headers: { "content-type": "application/json", "x-test-account": acct }, body: JSON.stringify({ transcript: lines }) });
+  const usage = async (acct: string) => (await pool.query("SELECT words, on_trial FROM usage_words WHERE account_id=$1", [acct])).rows;
+
+  it("refuses an account with no plan and no trial words (402 no_plan) before the model is called", async () => {
+    sent.length = 0;
+    const a = await newAccount(pool);
+    const res = await send(appWith({ TRIAL_WORDS: 0 }), a);
+    expect(res.status).toBe(402);
+    expect((await res.json()).code).toBe("no_plan");
+    expect(sent).toHaveLength(0);
+    expect(await usage(a)).toEqual([]);
+    // the daily rewrite count was not spent either
+    expect((await pool.query("SELECT count FROM outcome_rewrites WHERE account_id=$1", [a])).rows).toEqual([]);
+  });
+
+  it("counts the words against the trial and refuses once they no longer fit", async () => {
+    const trial = appWith({ TRIAL_WORDS: 10 });
+    const a = await newAccount(pool);
+    expect((await send(trial, a)).status).toBe(200);
+    expect(await usage(a)).toEqual([{ words: 6, on_trial: true }]);
+    const res = await send(trial, a);
+    expect(res.status).toBe(402);
+    expect((await res.json()).code).toBe("quota_exceeded");
+    expect(await usage(a)).toHaveLength(1);
+  });
+
+  it("lets an account with a live plan through and counts on the plan, not the trial", async () => {
+    const a = await newAccount(pool);
+    await pool.query(
+      `INSERT INTO subscriptions (account_id, original_transaction_id, product_id, tier_id, status, original_purchase_date, period_start, period_end, environment)
+       VALUES ($1, $2, 'x', 'personal', 'active', now(), now(), now() + interval '30 days', 'sandbox')`,
+      [a, `outcomes-plan-${a}`],
+    );
+    expect((await send(appWith({ TRIAL_WORDS: 0 }), a)).status).toBe(200);
+    expect(await usage(a)).toEqual([{ words: 6, on_trial: false }]);
+  });
+
+  it("gives the words back when the write fails", async () => {
+    const a = await newAccount(pool);
+    chatFails = true;
+    expect((await send(appWith({ TRIAL_WORDS: 10 }), a)).status).toBe(502);
+    chatFails = false;
+    expect(await usage(a)).toEqual([]);
+  });
+
+  it("does not count words for a static key", async () => {
+    const before = Number((await pool.query("SELECT count(*) AS n FROM usage_words")).rows[0].n);
+    expect((await post({ transcript: lines }, null)).status).toBe(200);
+    expect(Number((await pool.query("SELECT count(*) AS n FROM usage_words")).rows[0].n)).toBe(before);
+  });
+});
