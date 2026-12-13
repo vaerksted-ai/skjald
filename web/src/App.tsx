@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CloudApi, CloudError, waitForResult } from "./api";
 import { classifyCloudError } from "@frontend/lib/cloudState";
 import { resolveServer, saveServer, normalizeServer, hostedServer } from "./config";
-import { sessions, tokenStore } from "./store";
+import { sessions, tokenStore, wipeLocalData } from "./store";
 import { extensionFor, startRecording, type Recording } from "./recorder";
 import { MEETING_LANGUAGES, SUMMARY_LANGUAGES } from "./languages";
 import { download } from "./download";
@@ -52,12 +52,7 @@ export function App() {
     } catch {
       // The token is forgotten here either way.
     }
-    tokenStore.clear();
-    try {
-      await sessions.clear();
-    } catch {
-      // Storage unavailable: nothing was kept to remove.
-    }
+    await wipeLocalData();
     setOpened(null);
     setScreen("home");
     setAuth(null);

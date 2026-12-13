@@ -63,3 +63,18 @@ export const tokenStore = {
     localStorage.removeItem(TOKEN);
   },
 };
+
+/**
+ * Everything a sign-out removes from this browser: the token, then the saved meetings.
+ * A storage failure never stops the token from being forgotten.
+ */
+export async function wipeLocalData(
+  parts: { token: { clear(): void }; sessions: { clear(): Promise<void> } } = { token: tokenStore, sessions },
+): Promise<void> {
+  parts.token.clear();
+  try {
+    await parts.sessions.clear();
+  } catch {
+    // Storage unavailable: nothing was kept to remove.
+  }
+}
