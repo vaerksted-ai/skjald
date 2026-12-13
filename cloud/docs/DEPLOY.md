@@ -109,6 +109,7 @@ Do the rest of this runbook (host, domain/TLS, secrets, first deploy) as written
 | `DEV_LOGIN` | `1` | Lets the service print a tester's sign-in code in its log (no mail provider needed) |
 | `DEV_LOGIN_EMAILS` | the testers' emails, comma-separated, e.g. `you@example.com,magnus@example.com` | **Required on a host that is not a laptop.** Only these addresses can sign in or get a printed code; everyone else gets nothing. Without it the service logs `dev_login_needs_allowlist` and signs nobody in |
 | `TRIAL_WORDS` | `0` | Free words per account, once. **0 in production: Skjald Cloud is for paid plans only.** Set it high (for example `100000`) only on a test server, to try several meetings without a subscription |
+| `CORS_ALLOWED_ORIGINS` | no | no | empty | Browser origins that may call the API, comma separated, exact `scheme://host[:port]`, no `*`. Empty: no CORS headers, the service answers as before. Set it to the web app's address. |
 | `DAILY_COST_LIMIT_USD` | `3` | Hard stop on the day's OpenRouter spend; set a monthly cap on the key itself too |
 | `WORKER_CONCURRENCY` | `2` | Gentle on a small host |
 | `DIARIZE_ENABLED` | `1` | See "Speaker diarization" above. The image has never been built or run on Linux: if the log shows `diarize_failed`, set `0`; jobs still succeed without speakers |

@@ -28,6 +28,7 @@ import { registerStripeBillingRoutes, registerStripePricesRoute, registerStripeW
 import { StripeClient } from "./stripe.js";
 import { readyHandler } from "./ready.js";
 import { clientVersionMiddleware } from "./middleware/clientVersion.js";
+import { corsMiddleware } from "./middleware/cors.js";
 import { instanceIdOf } from "./instance.js";
 import { deleteJob } from "./retention.js";
 import { requestCancel } from "./worker.js";
@@ -119,6 +120,9 @@ export function createApp(pool: Pool, cfg: Config, deps: AppDeps = {}) {
       log("error", "apple_verifier_unavailable", { error: (e as Error).message });
     }
   }
+
+  // First, so a browser preflight is answered before auth. A no-op unless CORS_ALLOWED_ORIGINS is set.
+  app.use("*", corsMiddleware(cfg));
 
   // Request id + one structured log line per request. Never logs headers, bodies or query strings.
   app.use("*", async (c, next) => {
