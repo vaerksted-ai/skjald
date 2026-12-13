@@ -117,6 +117,10 @@ pub struct SessionView {
     pub folder_path: Option<String>,
     /// Speaker separation is running for this session.
     pub diarization_running: bool,
+    /// Professional use: the "Person or case". Empty while the switch is off.
+    pub subject: Option<String>,
+    /// Professional use: when the write-up was marked Reviewed. Empty while the switch is off or the write-up is a draft.
+    pub reviewed_at: Option<String>,
 }
 
 pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionView, String> {
@@ -271,5 +275,7 @@ pub async fn get_session(pool: &SqlitePool, meeting_id: &str) -> Result<SessionV
         audio_path,
         folder_path: meeting.folder_path.clone(),
         diarization_running: meeting.diarization_status == "running",
+        subject: timeline.subject,
+        reviewed_at: timeline.reviewed_at,
     })
 }

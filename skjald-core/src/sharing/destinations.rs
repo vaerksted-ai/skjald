@@ -74,6 +74,8 @@ pub async fn outcome_copy_text(pool: &SqlitePool, meeting_id: &str) -> Result<St
         .map_err(|e| format!("Failed to load the to-do ticks: {}", e))?;
 
     let mut parts: Vec<String> = vec![session.title.clone(), outcome_when(&session.started_at, session.duration)];
+    // Professional use: the person or case and the Draft or Reviewed mark (nothing while it is off).
+    parts.extend(crate::professional::export_lines(pool, meeting_id).await);
     if !content.summary.trim().is_empty() {
         parts.push(String::new());
         parts.push(content.summary.trim().to_string());

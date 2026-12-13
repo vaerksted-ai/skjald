@@ -17,6 +17,7 @@ pub mod native_download;
 pub mod meeting_markdown;
 pub mod partial;
 pub mod processing;
+pub mod professional;
 pub mod timeline;
 pub mod whisper;
 
