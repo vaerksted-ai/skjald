@@ -358,7 +358,8 @@ private struct RecordingFace: View {
 
     @ViewBuilder
     private func notice(seconds: Double) -> some View {
-        if let cause = InterruptionCopy.active(interruptedAt: model.interruptedAt, lowBattery: model.lowBattery) {
+        // A take that has stopped keeping audio outranks the call and battery notes.
+        if model.audioProblem == nil, let cause = InterruptionCopy.active(interruptedAt: model.interruptedAt, lowBattery: model.lowBattery) {
             let text = InterruptionCopy.notice(
                 cause: cause,
                 mac: false,
@@ -397,6 +398,8 @@ private struct RecordingFace: View {
             RecordingHealthNoticeCard(
                 notice: health,
                 onPrimary: {
+                    // The audio problems end in Stop and save: what was kept is the take.
+                    if health.kind == .audio { Task { await model.done() }; return }
                     model.dismissNotice(health.kind)
                     if health.kind == .storage { router.push(.settings) }
                 },
@@ -415,7 +418,7 @@ private struct RecordingFace: View {
             RoundButton(
                 label: model.isPaused ? "Resume recording" : "Pause recording",
                 systemImage: model.isPaused ? "play.fill" : "pause.fill",
-                disabled: model.interruptedAt != nil || model.phase != .live
+                disabled: model.interruptedAt != nil || model.phase != .live || model.audioProblem?.endsTheTake == true
             ) { Task { await model.togglePause() } }
 
             Button {

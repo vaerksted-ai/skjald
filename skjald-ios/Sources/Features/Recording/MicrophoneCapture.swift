@@ -40,14 +40,28 @@ final class MicrophoneCapture {
     /// The route changed (a headset or Bluetooth device came or went): the capture has already
     /// carried on if it could.
     var onRouteChange: (() -> Void)?
+    /// No samples have come in for `reportAfter` seconds although the capture was started again (`true`), or they came back (`false`).
+    /// The screen says so: without this a Bluetooth connect or a headset unplug can leave a take recording silence.
+    var onStall: ((Bool) -> Void)?
 
     static let sampleRate = 16_000.0
+    /// Without samples for this long the engine is started again, and again every this many seconds.
+    static let stallAfter: TimeInterval = 3
+    /// Without samples for this long, with the engine started again at least once, the screen is told.
+    static let reportAfter: TimeInterval = 6
 
     private let engine = AVAudioEngine()
     private let queue = DispatchQueue(label: "skjald.microphone", qos: .userInitiated)
     private var running = false
     private var paused = false
     private var observers: [NSObjectProtocol] = []
+
+    // The no-samples watchdog. `lastSampleAt` moves on every converted buffer (the audio thread), so it has a lock.
+    private let health = NSLock()
+    private var lastSampleAt = Date()
+    private var lastRestartAt = Date()
+    private var stallReported = false
+    private var watchdog: Task<Void, Never>?
 
     // MARK: Permission
 
@@ -124,6 +138,8 @@ final class MicrophoneCapture {
         try startEngine()
         running = true
         observe()
+        resetHealth()
+        startWatchdog()
     }
 
     /// Releases the microphone (the orange dot goes out) without ending the take.
@@ -138,10 +154,13 @@ final class MicrophoneCapture {
         paused = false
         try await reactivate()
         try startEngine()
+        resetHealth()
     }
 
     func stop() {
         running = false
+        watchdog?.cancel()
+        watchdog = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         engine.inputNode.removeTap(onBus: 0)
@@ -182,8 +201,78 @@ final class MicrophoneCapture {
             return buffer
         }
         guard error == nil, out.frameLength > 0, let channel = out.floatChannelData?[0] else { return }
+        noteSample()
         let samples = Array(UnsafeBufferPointer(start: channel, count: Int(out.frameLength)))
         queue.async { [weak self] in self?.onSamples?(samples) }
+    }
+
+    // MARK: No-samples watchdog
+
+    private func resetHealth() {
+        health.lock()
+        lastSampleAt = Date()
+        lastRestartAt = Date()
+        stallReported = false
+        health.unlock()
+    }
+
+    /// A converted buffer arrived: the microphone is alive. Tells the screen if it had been reported silent.
+    private func noteSample() {
+        health.lock()
+        lastSampleAt = Date()
+        let recovered = stallReported
+        stallReported = false
+        health.unlock()
+        if recovered { DispatchQueue.main.async { [weak self] in self?.onStall?(false) } }
+    }
+
+    /// Starts the engine again after the system stopped it. A failure is written to the diagnostics and left to the
+    /// watchdog, which tries again every few seconds and tells the screen when nothing comes in: a Bluetooth headset
+    /// often takes a moment before the input can start.
+    private func restartEngine(_ why: String) {
+        do {
+            try startEngine()
+        } catch {
+            diagNote(category: "recording", message: "could not start the microphone again (\(why)): \(error)")
+        }
+    }
+
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                await self.checkHealth()
+            }
+        }
+    }
+
+    @MainActor
+    private func checkHealth() async {
+        guard running, !paused else { return }
+        let now = Date()
+        health.lock()
+        let silence = now.timeIntervalSince(lastSampleAt)
+        let sinceRestart = now.timeIntervalSince(lastRestartAt)
+        let reported = stallReported
+        health.unlock()
+        guard silence >= Self.stallAfter else { return }
+        if sinceRestart >= Self.stallAfter {
+            health.lock()
+            lastRestartAt = now
+            health.unlock()
+            diagNote(category: "recording", message: "no audio for \(Int(silence)) s, starting the microphone again")
+            try? await reactivate()
+            guard running, !paused else { return }
+            restartEngine("no audio came in")
+        }
+        if silence >= Self.reportAfter, !reported {
+            health.lock()
+            stallReported = true
+            health.unlock()
+            onStall?(true)
+        }
     }
 
     // MARK: Interruptions and route changes
@@ -218,13 +307,13 @@ final class MicrophoneCapture {
             Task { @MainActor [weak self] in
                 guard let self, self.running, !self.paused else { return }
                 try? await self.configureSession()
-                try? self.startEngine()
+                self.restartEngine("the audio services were reset")
             }
         })
         // A headset connected or dropped: the input format changed under the tap.
         observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self, self.running, !self.paused, !self.engine.isRunning else { return }
-            try? self.startEngine()
+            self.restartEngine("the input changed")
         })
     }
 
@@ -235,7 +324,7 @@ final class MicrophoneCapture {
         let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
         switch AVAudioSession.RouteChangeReason(rawValue: raw) {
         case .newDeviceAvailable, .oldDeviceUnavailable, .override, .categoryChange:
-            if !paused, !engine.isRunning { try? startEngine() }
+            if !paused, !engine.isRunning { restartEngine("the route changed") }
             onRouteChange?()
         default:
             break
