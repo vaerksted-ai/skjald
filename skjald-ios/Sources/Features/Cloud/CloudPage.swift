@@ -8,8 +8,9 @@ import SwiftUI
 /// with Cloud never selectable without a connection.
 ///
 /// Nothing leaves the phone unless the core resolves a meeting to Cloud: a mode that wants Cloud while this phone is
-/// not connected is still processed on the device, and the page says so. The service address and the beta key are
-/// typed on the Account page in DEBUG builds only (never stored in the code).
+/// not connected is still processed on the device, and the page says so. The service address and the key are typed on
+/// the Account page ("Your own server") only when `SettingsFlags.ownServer` is on, and always in DEBUG builds (never
+/// stored in the code).
 struct CloudPage: View {
     /// The page is two screens of Settings: the Account (plan, usage, subscription, sign out) and Processing (where new
     /// meetings are written up). They share the state and the actions, so they share the type.
@@ -43,15 +44,22 @@ struct CloudPage: View {
     private var mode: PlanLogic.WriteMode { PlanLogic.WriteMode(rawValue: processOn?.chosen ?? "device") ?? .device }
     /// A beta key is connected but has no account and no plan: the service decides for it.
     private var isBetaKey: Bool { status?.tokenKind == "static" }
+    /// Debug builds always show the service rows; a release build shows them as "Your own server" once the flag is on.
+    private var showServerBlock: Bool { SettingsFlags.ownServer || Self.isDebugBuild }
+    private static var isDebugBuild: Bool {
+        #if DEBUG
+        return true
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             switch section {
             case .account:
                 planBlock
-                #if DEBUG
-                serviceBlock
-                #endif
+                if showServerBlock { serviceBlock }
                 if signedIn { rowsBlock }
                 if SettingsFlags.sync && signedIn { SyncBlock(subscriber: !needsPlan, dialog: $syncDialog) }
             case .processing:
@@ -241,13 +249,20 @@ struct CloudPage: View {
         }
     }
 
-    #if DEBUG
-    /// Internal testers only: where the service is, and a beta key (no account, no plan, no quota).
+    /// Where the service is, and an app key from that service's own key list (no account, no plan, no quota). In a
+    /// release build this is "Your own server": a customer's IT runs the service and the recordings sent to Cloud go there.
     private var serviceBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            label("Service (debug build)")
-            field("https://\u{2026} address of the service", text: $serviceURL, secure: false)
-            field("Beta key", text: $key, secure: true)
+            label(Self.isDebugBuild ? "Service (debug build)" : "Your own server")
+            if !Self.isDebugBuild {
+                Text(isBetaKey
+                    ? "Connected to \(status?.serviceUrl ?? "your server"). Meetings you send to Cloud go there, not to V\u{00E6}rksted Cloud."
+                    : "Optional. Connect to a Skjald Cloud server your organisation runs. Meetings you send to Cloud go there, not to V\u{00E6}rksted Cloud, and the privacy text elsewhere in the app describes V\u{00E6}rksted Cloud and does not apply.")
+                    .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            field("https://\u{2026} address of the server", text: $serviceURL, secure: false)
+            field(Self.isDebugBuild ? "Beta key" : "App key", text: $key, secure: true)
             HStack(spacing: 12) {
                 Button { Task { await connect() } } label: {
                     Text("Connect")
@@ -291,7 +306,6 @@ struct CloudPage: View {
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.glass))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }
-    #endif
 
     // MARK: Pieces
 
@@ -408,7 +422,6 @@ struct CloudPage: View {
         await load()
     }
 
-    #if DEBUG
     private func connect() async {
         busy = true; message = nil
         defer { busy = false }
@@ -434,7 +447,6 @@ struct CloudPage: View {
             message = Self.plain(error)
         }
     }
-    #endif
 
     private static func plain(_ error: Error) -> String {
         if case SkjaldError.Failed(let message) = error { return message }

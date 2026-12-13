@@ -7,6 +7,11 @@ enum SettingsFlags {
     /// service with a beta key) and choose Device or Cloud (Features/Cloud/CloudPage.swift). The paywall buys a
     /// paid plan through StoreKit 2 (Features/Plans); there is no trial.
     static let skjaldCloud = true
+    /// "Your own server" on the Account page: a service address and an app key, so a customer's IT can run the Cloud
+    /// service (`cloud/`) on its own infrastructure. **Off**: nothing of it shows in a release build and the app talks
+    /// to the address it was built with (Værksted Cloud). Debug builds show the same rows regardless. Turn on for the
+    /// build that ships it, after the deploy guide exists.
+    static let ownServer = false
     /// The erasure request and the processing record (`ENABLE_PRIVACY_TOOLS`).
     static let privacyTools = true
     /// Sync across devices (T-28): the Sync block on the Cloud page, the FROM and SYNCED tags, Home's quiet line, the
