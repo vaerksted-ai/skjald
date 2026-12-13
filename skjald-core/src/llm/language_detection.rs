@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use whatlang::{detect, Lang};
+use whatlang::{detect, Detector, Lang};
 
 use super::text::language_name_from_code;
 
@@ -76,6 +76,43 @@ pub fn detect_summary_language(transcript_texts: &[String]) -> SummaryLanguageDe
     }
 
     summarize_weighted_detection(weights)
+}
+
+/// The main language of a transcript among the few languages the speech engine heard ("da" and "en").
+///
+/// Each line is judged on its own, but only between `allowed` (so Danish is never mistaken for Norwegian),
+/// and counts for its letters; the language with the most letters is the main one. Lines under
+/// `MIN_MEANINGFUL_CHARS` letters and lines that cannot be told apart are left out, as in
+/// `detect_summary_language`. `None` when nothing settles it or two languages tie.
+pub fn main_language_among(transcript_texts: &[String], allowed: &[String]) -> Option<String> {
+    let langs: Vec<Lang> = Lang::all()
+        .iter()
+        .copied()
+        .filter(|lang| summary_code_from_whatlang(*lang).is_some_and(|code| allowed.iter().any(|a| a == code)))
+        .collect();
+    if langs.len() < 2 {
+        return None;
+    }
+    let detector = Detector::with_allowlist(langs);
+    let mut weights: HashMap<&'static str, usize> = HashMap::new();
+    for text in transcript_texts {
+        let cleaned = text.trim();
+        let letters = meaningful_char_count(cleaned);
+        if letters < MIN_MEANINGFUL_CHARS {
+            continue;
+        }
+        let Some(info) = detector.detect(cleaned) else { continue };
+        if !info.is_reliable() && info.confidence() < MIN_RELIABLE_CONFIDENCE {
+            continue;
+        }
+        if let Some(code) = summary_code_from_whatlang(info.lang()) {
+            *weights.entry(code).or_insert(0) += letters;
+        }
+    }
+    if weights.is_empty() {
+        return None;
+    }
+    summarize_weighted_detection(weights).language
 }
 
 fn summarize_weighted_detection(
@@ -188,6 +225,40 @@ mod tests {
         ]);
 
         assert_eq!(detect_summary_language(&texts).language, Some("en".to_string()));
+    }
+
+    #[test]
+    fn a_danish_meeting_with_english_words_is_mainly_danish() {
+        let texts = strings(&[
+            "Vi skal have kigget på sagen om børnehaven inden fredag, så borgeren får svar i tide.",
+            "Jeg har talt med kollegaen i visitationen, og han mener at vi kan tage det på næste møde.",
+            "Det er en deadline vi ikke kan flytte, så vi sætter det i kalenderen med det samme.",
+            "Okay, so let's move on to the next point on the agenda.",
+        ]);
+        let heard = strings(&["da", "en"]);
+
+        assert_eq!(main_language_among(&texts, &heard), Some("da".to_string()));
+    }
+
+    #[test]
+    fn an_english_meeting_with_a_few_danish_words_is_mainly_english() {
+        let texts = strings(&[
+            "The team reviewed the roadmap, discussed release blockers, and agreed on the next engineering milestones.",
+            "We also talked about how the customer feedback should reach the people who plan the next release.",
+            "Jeg tror det er en god idé at vi starter allerede i morgen.",
+        ]);
+        let heard = strings(&["en", "da"]);
+
+        assert_eq!(main_language_among(&texts, &heard), Some("en".to_string()));
+    }
+
+    #[test]
+    fn main_language_among_gives_nothing_when_it_cannot_decide() {
+        let heard = strings(&["da", "en"]);
+        assert_eq!(main_language_among(&strings(&["ok", "ja", "fint"]), &heard), None);
+        assert_eq!(main_language_among(&[], &heard), None);
+        // Fewer than two heard languages that the detector knows: nothing to choose between.
+        assert_eq!(main_language_among(&strings(&["Vi skal have kigget på sagen om børnehaven."]), &strings(&["da"])), None);
     }
 
     #[test]

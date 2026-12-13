@@ -14,7 +14,7 @@ use crate::host::Host;
 use crate::llm::builtin::{BoxFuture, BuiltinGenerator};
 use crate::llm::client::LLMProvider;
 use crate::llm::config;
-use crate::llm::language_detection::detect_summary_language;
+use crate::llm::language_detection::{detect_summary_language, main_language_among};
 use crate::llm::metadata::read_detected_summary_language_from_metadata;
 use crate::llm::ollama_metadata::ModelMetadataCache;
 use crate::llm::processor::{
@@ -1090,16 +1090,21 @@ pub async fn outcome_input_text(pool: &SqlitePool, meeting_id: &str) -> Result<S
     Ok(text.join("\n"))
 }
 
-/// The one non-English language the speech engine read this meeting in (`meetings.transcription_language`,
-/// "da"), so an outcome with no chosen language is written in it. `None` when it is unknown, English,
-/// or several ("da,en": auto-detect heard a mix), which keeps the old behaviour.
-fn single_non_english_language(stored: Option<&str>) -> Option<String> {
-    let mut codes = stored?.split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty());
-    let code = codes.next()?;
-    if codes.next().is_some() {
-        return None;
-    }
-    language_name_from_code(&code).filter(|name| *name != "English").map(|_| code)
+/// The non-English language an outcome with no chosen language is written in (`meetings.transcription_language`,
+/// "da"). `None` when it is unknown or English, which keeps the old behaviour (the model follows the transcript).
+///
+/// One code is that language. Several ("da,en": auto-detect heard a mix) is common for a caseworker's Danish
+/// meeting with English words in it, so the main language decides: the one with the most letters across the
+/// transcript lines, judged only between the languages heard (`main_language_among`). Written in English when
+/// English is the main language, or when nothing settles it.
+fn main_non_english_language(stored: Option<&str>, lines: &[String]) -> Option<String> {
+    let codes: Vec<String> = stored?.split(',').map(|c| c.trim().to_lowercase()).filter(|c| !c.is_empty()).collect();
+    let main = match codes.as_slice() {
+        [] => return None,
+        [only] => only.clone(),
+        _ => main_language_among(lines, &codes)?,
+    };
+    language_name_from_code(&main).filter(|name| *name != "English").map(|_| main)
 }
 
 async fn transcribed_language(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
@@ -1110,7 +1115,23 @@ async fn transcribed_language(pool: &SqlitePool, meeting_id: &str) -> Option<Str
         .ok()
         .flatten()
         .flatten();
-    single_non_english_language(stored.as_deref())
+    // The lines are only read when the speech engine heard more than one language.
+    let lines: Vec<String> = if stored.as_deref().is_some_and(|s| s.contains(',')) {
+        sqlx::query_scalar(
+            "SELECT COALESCE(e.text, t.transcript)
+             FROM transcripts t
+             LEFT JOIN transcript_edits e ON e.line_id = t.id AND e.meeting_id = t.meeting_id
+             WHERE t.meeting_id = ?
+             ORDER BY t.audio_start_time ASC, t.rowid ASC",
+        )
+        .bind(meeting_id)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    main_non_english_language(stored.as_deref(), &lines)
 }
 
 /// Writes (or rewrites) a meeting's outcome with the configured summary model, in the background
@@ -1234,16 +1255,44 @@ pub async fn write_outcome(
 mod tests {
     use super::*;
 
+    fn lines(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn a_single_non_english_transcribed_language_is_used_for_the_outcome() {
-        assert_eq!(single_non_english_language(Some("da")), Some("da".to_string()));
-        assert_eq!(single_non_english_language(Some(" DA ")), Some("da".to_string()));
-        // English, a mix, nothing stored and an unknown code keep the old behaviour.
-        assert_eq!(single_non_english_language(Some("en")), None);
-        assert_eq!(single_non_english_language(Some("da,en")), None);
-        assert_eq!(single_non_english_language(Some("")), None);
-        assert_eq!(single_non_english_language(None), None);
-        assert_eq!(single_non_english_language(Some("xx")), None);
+        assert_eq!(main_non_english_language(Some("da"), &[]), Some("da".to_string()));
+        assert_eq!(main_non_english_language(Some(" DA "), &[]), Some("da".to_string()));
+        // English, nothing stored and an unknown code keep the old behaviour.
+        assert_eq!(main_non_english_language(Some("en"), &[]), None);
+        assert_eq!(main_non_english_language(Some(""), &[]), None);
+        assert_eq!(main_non_english_language(None, &[]), None);
+        assert_eq!(main_non_english_language(Some("xx"), &[]), None);
+    }
+
+    #[test]
+    fn a_danish_meeting_with_english_words_is_written_up_in_danish() {
+        let transcript = lines(&[
+            "Vi skal have kigget på sagen om børnehaven inden fredag, så borgeren får svar i tide.",
+            "Jeg har talt med kollegaen i visitationen, og han mener at vi kan tage det på næste møde.",
+            "Okay, so let's move on to the next point on the agenda.",
+        ]);
+        // Stored as heard: English first or last, the main language decides, not the order.
+        assert_eq!(main_non_english_language(Some("da,en"), &transcript), Some("da".to_string()));
+        assert_eq!(main_non_english_language(Some("en,da"), &transcript), Some("da".to_string()));
+    }
+
+    #[test]
+    fn a_mixed_meeting_that_is_mainly_english_or_undecided_keeps_the_old_behaviour() {
+        let english = lines(&[
+            "The team reviewed the roadmap, discussed release blockers, and agreed on the next engineering milestones.",
+            "We also talked about how the customer feedback should reach the people who plan the next release.",
+            "Jeg tror det er en god idé at vi starter allerede i morgen.",
+        ]);
+        assert_eq!(main_non_english_language(Some("da,en"), &english), None);
+        // No usable transcript lines, or only lines too short to tell apart.
+        assert_eq!(main_non_english_language(Some("da,en"), &[]), None);
+        assert_eq!(main_non_english_language(Some("da,en"), &lines(&["ok", "ja"])), None);
     }
 
     #[test]
