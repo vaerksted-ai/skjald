@@ -309,17 +309,17 @@ function homeGuidesBlock(p, m) {
   const site = readJson(`${p.lang}/_site.json`);
   const hub = hubOf(m, p.lang);
   const hubLinks = crossLang
-    ? '<div style="display:flex;flex-wrap:wrap;gap:8px 24px">' + ['da', 'sv']
+    ? '<div class="g-more">' + ['da', 'sv']
         .filter((l) => liveGuides(m.pages, l).length)
-        .map((l) => `<a href="${hubOf(m, l).path}" lang="${l}" hreflang="${l}" style="font-size:15px">${esc(readJson(`${l}/_site.json`).homeGuidesAll)} (${LANG_NAMES[l]})</a>`)
+        .map((l) => `<a href="${hubOf(m, l).path}" lang="${l}" hreflang="${l}">${esc(readJson(`${l}/_site.json`).homeGuidesAll)} (${LANG_NAMES[l]})</a>`)
         .join('\n') + '</div>'
-    : `<a href="${hub.path}" style="font-size:15px">${esc(site.homeGuidesAll)}</a>`;
-  const mono = "font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF";
-  const card = 'display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6';
-  return `<div style="display:flex;flex-direction:column;gap:28px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
-<div style="${mono}">${esc(site.hub.eyebrow)}</div>
-<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
-${guides.map((g) => `<li><a href="${g.path}"${crossLang ? ` lang="${g.lang}" hreflang="${g.lang}"` : ''} style="${card}"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">${esc(g.title)}</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">${esc(g.description)}</span></a></li>`).join('\n')}
+    : `<div class="g-more"><a href="${hub.path}">${esc(site.homeGuidesAll)}</a></div>`;
+  // Classes live in /assets/guides.css, so the block follows the home's theme on the template
+  // and keeps the dark card look on a home that sets no theme variables.
+  return `<div class="g-block">
+<div class="g-eyebrow">${esc(site.hub.eyebrow)}</div>
+<ul class="g-list">
+${guides.map((g) => `<li><a class="g-card" href="${g.path}"${crossLang ? ` lang="${g.lang}" hreflang="${g.lang}"` : ''}><h3 class="g-title">${esc(g.title)}</h3><span class="g-desc">${esc(g.description)}</span></a></li>`).join('\n')}
 </ul>
 ${hubLinks}
 </div>

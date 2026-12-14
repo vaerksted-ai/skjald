@@ -1,0 +1,11 @@
+/* The guides block the generator writes between the guides markers on the three homes.
+   It themes itself from the landing page variables when they exist, and keeps the
+   original dark card look on the older homes that have none. */
+.g-block { display:flex; flex-direction:column; gap:28px; padding:72px 0; border-top:1px solid var(--rule, rgba(243,238,246,.1)); }
+.g-eyebrow { font-family:'JetBrains Mono', monospace; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color: var(--accent, #5CE6FF); }
+.g-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+.g-card { display:flex; flex-direction:column; gap:6px; height:100%; border-radius:20px; border:1px solid var(--rule, rgba(243,238,246,.2)); background: var(--surface, rgba(243,238,246,.05)); padding:20px; box-sizing:border-box; color: var(--ink, #F3EEF6); text-decoration:none; }
+.g-title { margin:0; font-size:18px; font-weight:600; letter-spacing:-0.02em; color:inherit; }
+.g-desc { font-family: var(--font-body, 'Source Serif 4', Georgia, serif); font-size:16px; line-height:1.45; color: var(--muted, #A9A3BC); }
+.g-more { display:flex; flex-wrap:wrap; gap:8px 24px; }
+.g-more a { font-size:15px; color: var(--ink, #F3EEF6); }
