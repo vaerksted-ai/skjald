@@ -89,8 +89,10 @@ a { color: inherit; }
 .steps .pic { display:flex; flex-direction:column; } .steps .pic .shot { flex:1; }
 @media (min-width: 880px) {
   .steps { grid-template-columns: repeat(3, 1fr); gap: 0 var(--s5); }
-  .steps li { grid-row: span 4; grid-template-rows: subgrid; }
 }
+.steps li .pic img { max-height: 420px; object-fit: cover; object-position: top; }
+/* blocks with no matching real screen keep the label only: no image slot, no placeholder */
+.steps li > strong, .features li > strong { font-size: 1.15rem; }
 
 /* proof: only when real, and labelled when it is our own use */
 .proof { border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); padding: var(--s5) 0; display:grid; gap:var(--s2); }
@@ -142,6 +144,35 @@ a { color: inherit; }
 .m-doc { width:12px; height:15px; border:1.5px solid var(--muted); border-radius:2px; flex:none; }
 .m-note { font-size:12px; color: var(--muted); }
 .pic figcaption { margin-top: var(--s2); font-size:.9rem; line-height:1.4; color: var(--muted); }
+/* real screenshots (not drawn mockups): one per block where a matching screen exists */
+.pic img { display:block; width:100%; height:auto; border:1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
+.visual .pic img { max-height: 560px; object-fit: cover; object-position: top; }
+
+/* six feature labels: label only, no caption sentence; image when a matching screen exists */
+.features { list-style:none; margin:0; padding:0; display:grid; gap: var(--s4) var(--s5); }
+.features li { display:grid; gap: var(--s3); align-content:start; border-top:1px solid var(--rule); padding-top: var(--s3); }
+.features .pic { margin:0; }
+@media (min-width: 880px) { .features { grid-template-columns: repeat(3, 1fr); } }
+
+/* how it compares: one block, four rows, each row names its source and date */
+.compare { display:grid; gap:0; max-width: var(--measure); }
+.compare .crow { border-top:1px solid var(--rule); padding: var(--s4) 0; display:grid; gap: var(--s2); }
+.compare .crow:last-child { border-bottom:1px solid var(--rule); }
+.compare .crow > strong { font-size:1.05rem; }
+.compare .crow p { color:var(--ink); }
+.compare .src { font-size:.82rem; color: var(--muted); }
+
+/* free: one line, no price card */
+.free-sec h2 { font-size:1.4rem; }
+.free-sec p { font-size:1.1rem; }
+
+/* next step: note taking is step one, two outbound links */
+.next { background: var(--surface); border:1px solid var(--rule); border-radius: calc(var(--radius) + 6px); padding: var(--s5); display:grid; gap: var(--s3); }
+.next h2 { font-size: clamp(1.4rem, 1.1rem + 1.5vw, 2rem); line-height:1.15; }
+.next p { color: var(--muted); max-width: var(--measure); }
+.next-links { display:flex; flex-wrap:wrap; gap: var(--s3); margin-top: var(--s2); }
+.next-links a { display:inline-flex; align-items:center; min-height:44px; padding: 10px var(--s4); border:1px solid var(--rule); border-radius: var(--radius-pill); text-decoration:none; font-weight:600; }
+.next-links a:hover { border-color: var(--muted); }
 
 
 /* 5 price tiers */

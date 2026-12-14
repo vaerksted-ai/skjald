@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/landing.css">
 <link rel="stylesheet" href="/assets/guides.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Lämna varje möte med anteckningarna klara", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "DKK"}, "description": "Spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter.", "url": "https://skjald.app/sv/", "inLanguage": "sv", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "sv", "mainEntity": [{"@type": "Question", "name": "Vad lämnar enheten?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald sparar ljud och anteckningar i appen på din enhet och skickar inget till oss om du inte aktiverar Skjald Cloud för det mötet. Precis som med andra appar ingår de i enhetens säkerhetskopia. Skjald Cloud-bearbetning är i begränsad test med ett fåtal användare."}}, {"@type": "Question", "name": "Ansluter en bot till samtalet?", "acceptedAnswer": {"@type": "Answer", "text": "Nej. Skjald spelar in mötet på din enhet, och ingen bot ansluter till samtalet."}}, {"@type": "Question", "name": "Behövs ett konto?", "acceptedAnswer": {"@type": "Answer", "text": "Du behöver inget konto för att spela in på din enhet."}}, {"@type": "Question", "name": "Vad kostar Skjald?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald är gratis på iPhone och iPad. De tre första mötena är gratis."}}, {"@type": "Question", "name": "Vilka enheter kan du använda?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald är en app för iPhone och iPad."}}, {"@type": "Question", "name": "Kan du redigera eller ta bort något i anteckningarna?", "acceptedAnswer": {"@type": "Answer", "text": "Ja. Byt ut ett namn, ta bort rader eller ta bort ett helt möte."}}]}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Lämna varje möte med anteckningarna klara", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "DKK"}, "description": "Spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter.", "url": "https://skjald.app/sv/", "inLanguage": "sv", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "sv", "mainEntity": [{"@type": "Question", "name": "Vad lämnar enheten?", "acceptedAnswer": {"@type": "Answer", "text": "Ljud och anteckningar stannar i appen på din enhet, om du inte slår på Skjald Cloud för mötet. Enhetens säkerhetskopia innehåller dem."}}, {"@type": "Question", "name": "Deltar en bot i samtalet?", "acceptedAnswer": {"@type": "Answer", "text": "Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in."}}, {"@type": "Question", "name": "Behövs ett konto?", "acceptedAnswer": {"@type": "Answer", "text": "Du behöver inget konto för att spela in på din enhet."}}]}]}</script>
 <meta name="page-type" content="home">
 <script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(){var t="posthog";return"posthog"!==a&&(t+="."+a),t||(t+" (stub)")},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
@@ -49,35 +49,58 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <section class="hero" data-section="hero">
   <div class="copy">
     <h1>Lämna varje möte med anteckningarna klara</h1>
-    <p class="lead">Du skriver anteckningarna själv, lämnar dem till en junior eller använder ett verktyg som skickar konfidentiellt ljud till en server.</p>
-    <p class="agit">Antingen skriver du under hela mötet, eller så får anteckningarna vänta till senare och besluten återberättas ur minnet.</p>
-    <p class="solve">Skjald spelar in och transkriberar mötet på din enhet och skriver sedan en sammanfattning, beslut och uppgifter åt dig.</p>
-    <div class="cta">
-      <a class="btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk">Hämta för iPhone och iPad</a>
-      <p class="note">Gratis på iPhone och iPad.</p>
-    </div>
+    <p class="lead">Få sammanfattningen, besluten och uppgifterna skrivna åt dig.</p>
+    <p class="note">Gratis på iPhone och iPad. Ingen bot, och inget konto för att spela in.</p>
+    <div class="cta"><a class="btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk">Hämta för iPhone och iPad</a></div>
   </div>
-  <div class="visual" data-slot="hero-visual"><figure class="pic"><div class="shot" role="img" aria-label="Sammanfattning, beslut och uppgifter, transkription ett tryck bort"><div class="shot-bar"><i></i><i></i><i></i><b>Protokoll</b></div><div class="shot-body"><span class="m-label">Beslut</span><div class="m-row">Höstsläppet</div><div class="m-row">Behåll prislistan som den är</div><span class="m-label">Uppgifter</span><div class="m-row">Skicka dagordningen till teamet <span class="m-tag">Transkription</span></div></div></div><figcaption>Sammanfattning, beslut och uppgifter, transkription ett tryck bort</figcaption></figure></div>
+  <div class="visual" data-slot="hero-visual"><figure class="pic"><img src="/assets/shot-outcome.png" alt="En mötessammanfattning med beslut och uppgifter" loading="eager" width="800" height="1600"><figcaption>En mötessammanfattning med beslut och uppgifter</figcaption></figure></div>
 </section>
 
 <section class="sec" data-section="how" aria-labelledby="how-h">
   <h2 id="how-h">Så fungerar det</h2>
   <ol class="steps">
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Telefoninspelning, livnivå, timer, ingen ansluter till samtalet"><div class="shot-bar"><i></i><i></i><i></i><b>Spelar in</b></div><div class="shot-body"><span class="m-rec">Spelar in</span><div class="m-wave"><i style="height:9px"></i><i style="height:21px"></i><i style="height:13px"></i><i style="height:28px"></i><i style="height:17px"></i><i style="height:24px"></i><i style="height:11px"></i><i style="height:19px"></i><i style="height:7px"></i></div><span class="m-note">Skicka dagordningen till teamet</span></div></div><figcaption>Telefoninspelning, livnivå, timer, ingen ansluter till samtalet</figcaption></figure><strong>Spela in</strong><span>Spela in på din iPhone eller iPad utan att en bot ansluter till samtalet.</span></li>
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Mötets sammanfattning, beslut och uppgifter"><div class="shot-bar"><i></i><i></i><i></i><b>Protokoll</b></div><div class="shot-body"><span class="m-label">Sammanfattning</span><div class="m-box">Teamet enades om lanseringen och vem som skickar dagordningen.</div><span class="m-label">Beslut</span><div class="m-row">Höstsläppet</div><span class="m-label">Uppgifter</span><div class="m-row">Skicka dagordningen till teamet</div></div></div><figcaption>Mötets sammanfattning, beslut och uppgifter</figcaption></figure><strong>Få anteckningarna</strong><span>Få en kort sammanfattning, besluten och uppgifterna från mötet.</span></li>
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Svar med tidsstämpel och hopp till transkriptionen"><div class="shot-bar"><i></i><i></i><i></i><b>Fråga mötet</b></div><div class="shot-body"><span class="m-label">Fråga mötet</span><div class="m-search"><em>När kom vi överens om datumet?</em></div><div class="m-row sel">Eftersom lokalen var bokad <span class="m-tag">Transkription</span></div></div></div><figcaption>Svar med tidsstämpel och hopp till transkriptionen</figcaption></figure><strong>Fråga</strong><span>Ställ en fråga om mötet och gå sedan till svarets tidsstämpel i transkriberingen.</span></li>
+    <li><strong>Spela in</strong><span>Spela in på din iPhone eller iPad, utan en bot i samtalet.</span></li>
+    <li><strong>Transkribera</strong><span>Skjald gör mötet till text på din enhet.</span></li>
+    <li><figure class="pic"><img src="/assets/shot-ipad.png" alt="Sammanfattning, beslut och uppgifter" loading="lazy" width="1180" height="800"><figcaption>Sammanfattning, beslut och uppgifter</figcaption></figure><strong>Sammanfattningen</strong><span>Skjald skriver sammanfattning, beslut och uppgifter.</span></li>
   </ol>
 </section>
 
 <section class="sec" data-section="get" aria-labelledby="get-h">
-  <h2 id="get-h">Det får du</h2>
-  <p class="intro">Få mötesanteckningarna klara utan att skicka samtalet vidare till en tredje part.</p>
-  <ul class="chips"><li>Sammanfattning, beslut och uppgifter</li><li>Fråga mötet</li><li>På din enhet</li><li>Gratis på iPhone och iPad</li></ul>
-  <ul class="levels">
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Beslut och uppgifter, transkription ett tryck bort"><div class="shot-bar"><i></i><i></i><i></i><b>Protokoll</b></div><div class="shot-body"><div class="m-row">Höstsläppet</div><div class="m-row">Skicka dagordningen till teamet</div><div class="m-search"><em>Transkription</em></div></div></div><figcaption>Beslut och uppgifter, transkription ett tryck bort</figcaption></figure><p><strong>Mötesprotokollet skrivs.</strong> Skjald skriver en kort sammanfattning, beslut och uppgifter, så att du kan lämna mötet med anteckningarna klara.</p></li>
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Svaret hoppar till rätt minut i transkriptionen"><div class="shot-bar"><i></i><i></i><i></i><b>Fråga mötet</b></div><div class="shot-body"><div class="m-search"><em>När kom vi överens om datumet?</em></div><div class="m-row sel">Eftersom lokalen var bokad <span class="m-tag">Transkription</span></div></div></div><figcaption>Svaret hoppar till rätt minut i transkriptionen</figcaption></figure><p><strong>Svar utan att spela upp igen.</strong> Ställ en fråga och gå från svaret till dess tidsstämpel i transkriberingen.</p></li>
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Bearbetning på enheten, Skjald Cloud avstängt"><div class="shot-bar"><i></i><i></i><i></i><b>Sammanfattning</b></div><div class="shot-body"><div class="m-row sel">På enheten <span class="m-tag">Transkription</span></div><div class="m-row">Skjald Cloud <span class="m-tag">Av</span></div></div></div><figcaption>Bearbetning på enheten, Skjald Cloud avstängt</figcaption></figure><p><strong>Spara anteckningar på enheten.</strong> Ljud och anteckningar stannar i appen på din enhet, om du inte aktiverar Skjald Cloud för det mötet.</p></li>
+  <h2 id="get-h">Det här får du</h2>
+  <ul class="features">
+    <li><strong>Anteckningar medan du går vidare</strong></li>
+    <li><strong>Beslut och uppgifter lyfts ut</strong></li>
+    <li><strong>Fråga och hoppa till svaret</strong></li>
+    <li><strong>Hitta ett gammalt beslut</strong></li>
+    <li><strong>Behåll allt på din enhet</strong></li>
+    <li><strong>Rätta ett namn, ta bort en rad</strong></li>
   </ul>
+</section>
+
+<section class="sec" data-section="compare" aria-labelledby="compare-h">
+  <h2 id="compare-h">Så skiljer det sig</h2>
+  <div class="compare">
+    <div class="crow">
+      <strong>Ljud och anteckningar stannar på enheten</strong>
+      <p>Fireflies och Read AI laddar upp som standard.</p>
+      <span class="src">Deras offentliga produktsidor, 10 december 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Ingen bot deltar i samtalet</strong>
+      <p>Fireflies och Read AI deltar som bot som standard.</p>
+      <span class="src">Deras offentliga produktsidor, 10 december 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Spela in utan konto</strong>
+      <p>Granola kräver att du loggar in först.</p>
+      <span class="src">Dess offentliga produktsidor, 10 december 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Tillverkat i Danmark</strong>
+      <p>Granola, Fireflies och Read AI är amerikanska företag.</p>
+      <span class="src">Deras offentliga produktsidor, 10 december 2026.</span>
+    </div>
+  </div>
 </section>
 
 <section class="sec proof-sec" data-section="proof" aria-labelledby="proof-h">
@@ -87,8 +110,6 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
   </div>
 </section>
 
-
-<section class="sec guides" data-section="guides">
 <!-- guides:start -->
 <div class="g-block">
 <div class="g-eyebrow">Guider</div>
@@ -100,17 +121,29 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <div class="g-more"><a href="/sv/guider/">Alla guider</a></div>
 </div>
 <!-- guides:end -->
+
+<section class="sec" data-section="free" aria-labelledby="free-h">
+  <h2 id="free-h">Gratis</h2>
+    <p>De tre första mötena är gratis.</p>
 </section>
 
 <section class="sec" data-section="faq" aria-labelledby="faq-h">
   <h2 id="faq-h">Frågor</h2>
   <div class="faq">
-    <details><summary>Vad lämnar enheten?</summary><p>Skjald sparar ljud och anteckningar i appen på din enhet och skickar inget till oss om du inte aktiverar Skjald Cloud för det mötet. Precis som med andra appar ingår de i enhetens säkerhetskopia. Skjald Cloud-bearbetning är i begränsad test med ett fåtal användare.</p></details>
-    <details><summary>Ansluter en bot till samtalet?</summary><p>Nej. Skjald spelar in mötet på din enhet, och ingen bot ansluter till samtalet.</p></details>
+    <details><summary>Vad lämnar enheten?</summary><p>Ljud och anteckningar stannar i appen på din enhet, om du inte slår på Skjald Cloud för mötet. Enhetens säkerhetskopia innehåller dem.</p></details>
+    <details><summary>Deltar en bot i samtalet?</summary><p>Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in.</p></details>
     <details><summary>Behövs ett konto?</summary><p>Du behöver inget konto för att spela in på din enhet.</p></details>
-    <details><summary>Vad kostar Skjald?</summary><p>Skjald är gratis på iPhone och iPad. De tre första mötena är gratis.</p></details>
-    <details><summary>Vilka enheter kan du använda?</summary><p>Skjald är en app för iPhone och iPad.</p></details>
-    <details><summary>Kan du redigera eller ta bort något i anteckningarna?</summary><p>Ja. Byt ut ett namn, ta bort rader eller ta bort ett helt möte.</p></details>
+  </div>
+</section>
+
+<section class="sec" data-section="next" aria-labelledby="next-h">
+  <div class="next">
+    <h2 id="next-h">Från anteckningar till arbete</h2>
+    <p>Anteckningar är första steget. Det ett möte beslutar blir arbete du lämnar vidare till agenter.</p>
+    <div class="next-links">
+      <a href="https://maskin.io/marketplace/meeting-loop/">Meeting insights</a>
+      <a href="https://maskin.io/marketplace/knowledge-wiki/">Knowledge Wiki</a>
+    </div>
   </div>
 </section>
 
