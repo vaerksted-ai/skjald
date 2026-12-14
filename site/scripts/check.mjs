@@ -290,7 +290,9 @@ for (const p of withFile.filter((q) => ['home', 'hub', 'guide'].includes(q.type)
 
   test(`${p.path}: footer has Guides first, the shared links, and a language switcher`, () => {
     const links = hrefsIn(html, /<nav aria-label="Footer"[\s\S]*?<\/nav>/i).map((a) => a.href);
-    const expected = [hubPath(p.lang), '/compare/', '/changelog', '/privacy', '/support', 'https://vaerksted.ai'];
+    // Footer and legal links are absolute (app landing template rules), so a page copied to
+    // another host still points at the live site.
+    const expected = [`${ORIGIN}${hubPath(p.lang)}`, `${ORIGIN}/compare/`, `${ORIGIN}/changelog`, `${ORIGIN}/privacy`, `${ORIGIN}/support`, 'https://vaerksted.ai'];
     assert.deepEqual(links, expected);
   });
 

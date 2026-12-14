@@ -111,10 +111,7 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/sv/motesprotokoll-mall/",
-      "related": [
-        "/da/dagsorden-skabelon/",
-        "/da/ai-moedereferat/"
-      ],
+      "related": ["/da/dagsorden-skabelon/", "/da/ai-moedereferat/"],
       "featured": true,
       "lastmod": "2026-12-14"
     },
@@ -130,9 +127,7 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/sv/dagordning-mall/",
-      "related": [
-        "/da/moedereferat-skabelon/"
-      ],
+      "related": ["/da/moedereferat-skabelon/"],
       "featured": false,
       "lastmod": "2026-10-27"
     },
@@ -148,14 +143,8 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/da/moedereferat-skabelon/",
-      "related": [
-        "/sv/motesanteckningar/",
-        "/sv/dagordning-mall/"
-      ],
-      "also": [
-        "/da/moedereferat-skabelon/",
-        "/da/dagsorden-skabelon/"
-      ],
+      "related": ["/sv/motesanteckningar/", "/sv/dagordning-mall/"],
+      "also": ["/da/moedereferat-skabelon/", "/da/dagsorden-skabelon/"],
       "featured": true,
       "lastmod": "2026-12-14"
     },
@@ -170,10 +159,7 @@
       "status": "live",
       "native_review": "agent read",
       "claims_checked": true,
-      "related": [
-        "/sv/motesprotokoll-mall/",
-        "/sv/dagordning-mall/"
-      ],
+      "related": ["/sv/motesprotokoll-mall/", "/sv/dagordning-mall/"],
       "featured": true,
       "lastmod": "2026-10-26"
     },
@@ -189,10 +175,7 @@
       "native_review": "agent read",
       "claims_checked": true,
       "twin": "/da/dagsorden-skabelon/",
-      "related": [
-        "/sv/motesprotokoll-mall/",
-        "/sv/motesanteckningar/"
-      ],
+      "related": ["/sv/motesprotokoll-mall/", "/sv/motesanteckningar/"],
       "featured": false,
       "lastmod": "2026-10-27"
     },
@@ -207,9 +190,7 @@
       "status": "draft",
       "native_review": "",
       "claims_checked": false,
-      "related": [
-        "/da/moedereferat-skabelon/"
-      ],
+      "related": ["/da/moedereferat-skabelon/"],
       "featured": false,
       "lastmod": ""
     },

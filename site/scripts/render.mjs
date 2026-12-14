@@ -299,31 +299,11 @@ ${cards}
   return shell(p, m, site, body, { titleTag: site.hub.titleTag, description: p.description, ogType: 'website' });
 }
 
-// The guides section on a home, between the guides markers. Empty at zero live guides.
-function homeGuidesBlock(p, m) {
-  const own = liveGuides(m.pages, p.lang);
-  // The English home has no English guides yet: it lists the Danish and Swedish ones, each link marked with its language.
-  const crossLang = !own.length && p.lang === 'en';
-  const guides = crossLang ? ['da', 'sv'].flatMap((l) => liveGuides(m.pages, l)) : own;
-  if (!guides.length) return '';
-  const site = readJson(`${p.lang}/_site.json`);
-  const hub = hubOf(m, p.lang);
-  const hubLinks = crossLang
-    ? '<div class="g-more">' + ['da', 'sv']
-        .filter((l) => liveGuides(m.pages, l).length)
-        .map((l) => `<a href="${hubOf(m, l).path}" lang="${l}" hreflang="${l}">${esc(readJson(`${l}/_site.json`).homeGuidesAll)} (${LANG_NAMES[l]})</a>`)
-        .join('\n') + '</div>'
-    : `<div class="g-more"><a href="${hub.path}">${esc(site.homeGuidesAll)}</a></div>`;
-  // Classes live in /assets/guides.css, so the block follows the home's theme on the template
-  // and keeps the dark card look on a home that sets no theme variables.
-  return `<div class="g-block">
-<div class="g-eyebrow">${esc(site.hub.eyebrow)}</div>
-<ul class="g-list">
-${guides.map((g) => `<li><a class="g-card" href="${g.path}"${crossLang ? ` lang="${g.lang}" hreflang="${g.lang}"` : ''}><h3 class="g-title">${esc(g.title)}</h3><span class="g-desc">${esc(g.description)}</span></a></li>`).join('\n')}
-</ul>
-${hubLinks}
-</div>
-`;
+// The guides section on a home, between the guides markers. The landing template's fixed order
+// has no guides section, and an English block must not mix Danish and Swedish in one list, so
+// the homes carry the markers empty. The guide hubs are still linked from every footer.
+function homeGuidesBlock() {
+  return '';
 }
 
 // The live homes with the guides block rewritten between the markers: [{ path, file, html }].
