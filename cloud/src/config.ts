@@ -24,6 +24,9 @@ const Env = z.object({
   BEDROCK_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().optional()),
   BEDROCK_PRICE_IN_PER_MTOK_USD: z.coerce.number().nonnegative().default(0),
   BEDROCK_PRICE_OUT_PER_MTOK_USD: z.coerce.number().nonnegative().default(0),
+  // Browser origins allowed to call the API, comma separated, exact scheme://host[:port] (no "*"). Unset: no CORS headers, nothing changes.
+  // Set it to the address of the web app, for example "https://app.example.com". See middleware/cors.ts.
+  CORS_ALLOWED_ORIGINS: z.string().default(""),
   // "appId:key,appId2:key2". One key per app; the app id is stored on every job.
   API_KEYS: z.string().min(1),
   DATA_DIR: z.string().default("/tmp/skjald-cloud"),
