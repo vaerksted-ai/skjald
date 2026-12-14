@@ -90,7 +90,9 @@ a { color: inherit; }
 @media (min-width: 880px) {
   .steps { grid-template-columns: repeat(3, 1fr); gap: 0 var(--s5); }
 }
-.steps li .pic img { max-height: 420px; object-fit: cover; object-position: top; }
+/* real screenshots in a fixed frame: the crop is set by object-position, never a stretched image */
+.steps li .pic img { height: 320px; object-fit: cover; object-position: 50% 69%; }
+.steps li:first-child .pic img { object-position: 50% 0; }
 /* blocks with no matching real screen keep the label only: no image slot, no placeholder */
 .steps li > strong, .features li > strong { font-size: 1.15rem; }
 
@@ -146,12 +148,15 @@ a { color: inherit; }
 .pic figcaption { margin-top: var(--s2); font-size:.9rem; line-height:1.4; color: var(--muted); }
 /* real screenshots (not drawn mockups): one per block where a matching screen exists */
 .pic img { display:block; width:100%; height:auto; border:1px solid var(--rule); border-radius: var(--radius); background: var(--surface); }
-.visual .pic img { max-height: 560px; object-fit: cover; object-position: top; }
+.visual .pic { max-width: 300px; margin-inline: auto; }
+.visual .pic img { height: 560px; object-fit: cover; object-position: 50% 51%; }
 
 /* six feature labels: label only, no caption sentence; image when a matching screen exists */
 .features { list-style:none; margin:0; padding:0; display:grid; gap: var(--s4) var(--s5); }
 .features li { display:grid; gap: var(--s3); align-content:start; border-top:1px solid var(--rule); padding-top: var(--s3); }
 .features .pic { margin:0; }
+.features .pic img { height: 220px; object-fit: cover; object-position: 50% 30%; }
+.features li:nth-child(2) .pic img { object-position: 50% 69%; }
 @media (min-width: 880px) { .features { grid-template-columns: repeat(3, 1fr); } }
 
 /* how it compares: one block, four rows, each row names its source and date */
