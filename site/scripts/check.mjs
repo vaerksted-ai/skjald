@@ -290,7 +290,9 @@ for (const p of withFile.filter((q) => ['home', 'hub', 'guide'].includes(q.type)
 
   test(`${p.path}: footer has Guides first, the shared links, and a language switcher`, () => {
     const links = hrefsIn(html, /<nav aria-label="Footer"[\s\S]*?<\/nav>/i).map((a) => a.href);
-    const expected = [hubPath(p.lang), '/compare/', '/changelog', '/privacy', '/support', 'https://vaerksted.ai'];
+    // Footer and legal links are absolute (app landing template rules), so a page copied to
+    // another host still points at the live site.
+    const expected = [`${ORIGIN}${hubPath(p.lang)}`, `${ORIGIN}/compare/`, `${ORIGIN}/changelog`, `${ORIGIN}/privacy`, `${ORIGIN}/support`, 'https://vaerksted.ai'];
     assert.deepEqual(links, expected);
   });
 
@@ -358,4 +360,65 @@ test('fonts are self-hosted: no page or script points at Google Fonts, and every
   const files = [...read('assets/fonts.css').matchAll(/url\(\/assets\/([^)]+)\)/g)].map((m) => m[1]);
   assert.equal(files.length, 4);
   for (const f of files) assert.ok(statSync(join(SITE_DIR, 'assets', f)).size > 10000, `${f} is missing or empty`);
+});
+
+// The real screenshots are cropped by object-position inside a frame. A fixed pixel height changed
+// which slice showed as the column grew (found in review at 768 wide, 14 Dec 2026), so each frame
+// takes its crop's own shape instead. These fractions are the screenshot map in
+// skjald-landing-copy-v4.json; both source files are 804 by 1748.
+test('picture frames take their crop shape, so the same slice shows at every width', () => {
+  const SRC_W = 804;
+  const SRC_H = 1748;
+  const CROPS = {
+    '.visual .pic img': [0.03, 0.99],
+    '.steps li .pic img': [0.48, 0.9],
+    '.steps li:first-child .pic img': [0, 1],
+    '.features .pic img': [0.14, 0.47],
+    '.features li:nth-child(2) .pic img': [0.48, 0.9],
+  };
+  const decls = (body) => {
+    const o = {};
+    for (const d of body.split(';')) {
+      const i = d.indexOf(':');
+      if (i > 0) o[d.slice(0, i).trim().toLowerCase()] = d.slice(i + 1).trim();
+    }
+    return o;
+  };
+  const rules = new Map();
+  const css = read('assets/landing.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    for (const sel of m[1].split(',').map((s) => s.trim())) {
+      rules.set(sel, { ...(rules.get(sel) || {}), ...decls(m[2]) });
+    }
+  }
+  // A picture frame never sets a pixel height: that is what shifted the slice with the column.
+  for (const [sel, d] of rules) {
+    if (/\bpic img$/.test(sel) && d.height && /px$/.test(d.height)) {
+      assert.fail(`${sel} sets height: ${d.height}; give the frame its crop's aspect-ratio instead`);
+    }
+    if (/\bpic img$/.test(sel) && d['object-fit'] === 'cover') {
+      assert.ok(d['aspect-ratio'], `${sel} crops with object-fit but sets no aspect-ratio`);
+    }
+  }
+  // The frame is capped at one width for every phone shot; without a width it collapses to the image.
+  for (const sel of ['.steps .pic', '.features .pic']) {
+    const d = rules.get(sel) || {};
+    assert.ok(d.width && d['max-width'], `${sel} needs both a width and a max-width`);
+  }
+  for (const [sel, [top, bottom]] of Object.entries(CROPS)) {
+    const d = rules.get(sel) || {};
+    const h = bottom - top;
+    const wantAspect = SRC_W / (h * SRC_H);
+    const wantY = h === 1 ? 0 : top / (1 - h);
+    const gotAspect = d['aspect-ratio'].split('/').reduce((a, b) => Number(a) / Number(b));
+    assert.ok(
+      Math.abs(gotAspect / wantAspect - 1) < 0.005,
+      `${sel} aspect-ratio ${d['aspect-ratio']} is not the crop's shape ${wantAspect.toFixed(4)}`,
+    );
+    const gotY = Number(d['object-position'].split(/\s+/)[1].replace('%', ''));
+    assert.ok(
+      Math.abs(gotY - wantY * 100) < 0.3,
+      `${sel} object-position y ${gotY}% should be ${(wantY * 100).toFixed(1)}% for the crop ${top} to ${bottom}`,
+    );
+  }
 });

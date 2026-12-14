@@ -4,27 +4,27 @@
   "footerLinks": [
     [
       "Guides",
-      "/da/guides/",
+      "https://skjald.app/da/guides/",
       false
     ],
     [
       "Sammenlign",
-      "/compare/",
+      "https://skjald.app/compare/",
       true
     ],
     [
-      "Release log",
-      "/changelog",
+      "Ændringslog",
+      "https://skjald.app/changelog",
       true
     ],
     [
       "Privatliv",
-      "/privacy",
+      "https://skjald.app/privacy",
       true
     ],
     [
-      "Support",
-      "/support",
+      "Kundeservice",
+      "https://skjald.app/support",
       true
     ]
   ],

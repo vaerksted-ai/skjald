@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skjald: privat AI för mötesanteckningar, på din enhet</title>
-<meta name="description" content="Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot går med i samtalet, och inspelning på din enhet kräver inget konto.">
+<title>Skjald: lämna varje möte med anteckningarna klara</title>
+<meta name="description" content="Skjald spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter. Ingen bot ansluter, och inget konto behövs för att spela in.">
 <link rel="canonical" href="https://skjald.app/sv/">
 <link rel="alternate" hreflang="en" href="https://skjald.app/">
 <link rel="alternate" hreflang="da" href="https://skjald.app/da/">
@@ -13,259 +13,148 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Skjald">
 <meta property="og:locale" content="sv_SE">
-<meta property="og:title" content="Skjald: privat AI för mötesanteckningar, på din enhet">
-<meta property="og:description" content="Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot går med i samtalet, och inspelning på din enhet kräver inget konto.">
+<meta property="og:title" content="Skjald: lämna varje möte med anteckningarna klara">
+<meta property="og:description" content="Skjald spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter. Ingen bot ansluter, och inget konto behövs för att spela in.">
 <meta property="og:url" content="https://skjald.app/sv/">
 <meta property="og:image" content="https://skjald.app/assets/og-image-skjald.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Skjald: privat AI för mötesanteckningar, på din enhet">
-<meta name="twitter:description" content="Dina samtal. Dina data. Din kontroll. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard.">
+<meta name="twitter:title" content="Skjald: lämna varje möte med anteckningarna klara">
+<meta name="twitter:description" content="Skjald spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter. Ingen bot ansluter, och inget konto behövs för att spela in.">
 <meta name="theme-color" content="#0E0D1C">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/fonts.css">
-<style>
-body{margin:0;background:#0E0D1C}
-a{color:#5CE6FF;text-decoration:none}
-a:hover{color:#FF4FA3}
-a:focus-visible{outline:2px solid #5CE6FF;outline-offset:3px;border-radius:6px}
-@keyframes glow{0%,100%{box-shadow:0 10px 30px rgba(255,79,163,.35)}50%{box-shadow:0 10px 44px rgba(255,79,163,.6)}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
-.pg{background:#0E0D1C;color:#F3EEF6;font-family:'Schibsted Grotesk',sans-serif;min-height:100vh;overflow:hidden;position:relative}
-.wrap{max-width:1120px;margin:0 auto;padding:0 28px;position:relative}
-.sec{display:flex;flex-direction:column;gap:40px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)}
-.head{display:flex;flex-direction:column;gap:14px;max-width:720px}
-.eb{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF}
-.eb.pk{color:#FF4FA3}
-.h2{margin:0;font-size:clamp(30px,4.5vw,52px);font-weight:700;letter-spacing:-0.04em;line-height:1.03;text-wrap:balance}
-.lede{margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:20px;line-height:1.5;color:#D9D3E6;text-wrap:pretty}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:32px 48px}
-.item{display:flex;flex-direction:column;gap:10px;border-top:1px solid rgba(243,238,246,.1);padding-top:20px}
-.item h3{margin:0;font-size:21px;font-weight:600;letter-spacing:-0.02em;line-height:1.2}
-.item p,.box p{margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:17px;line-height:1.55;color:#A9A3BC;text-wrap:pretty}
-.box{flex:1 1 360px;min-width:0;display:flex;flex-direction:column;gap:16px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:32px;box-sizing:border-box}
-.box h3{margin:0;font-size:26px;font-weight:600;letter-spacing:-0.03em;line-height:1.1}
-.row{display:flex;flex-wrap:wrap;gap:16px}
-.btn{display:inline-block;background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);color:#fff;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px;white-space:nowrap}
-.btn:hover{color:#fff}
-.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.list li{display:flex;gap:12px;align-items:baseline;border-top:1px solid rgba(243,238,246,.1);padding:13px 0;font-size:15.5px;line-height:1.45}
-.list li::before{content:"";width:6px;height:6px;border-radius:999px;background:#5CE6FF;flex-shrink:0;position:relative;top:-2px}
-.list b{font-weight:600}
-.dim{color:#A9A3BC}
-.quote{margin:0;font-family:'Source Serif 4',Georgia,serif;font-style:italic;font-size:clamp(26px,3.6vw,40px);line-height:1.25;letter-spacing:-0.01em;color:#F3EEF6;max-width:820px;text-wrap:balance}
-@media (max-width:600px){.wrap{padding:0 16px}.box{padding:24px}.sec{padding:56px 0}}
-</style>
-<script type="application/ld+json">[{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Skjald","applicationCategory":"BusinessApplication","operatingSystem":"macOS, iOS, iPadOS","slogan":"Intelligens utan att lämna ifrån sig kontrollen.","description":"Privat AI för dina möten. Skjald spelar in, transkriberar och skriver upp dina möten på din enhet som standard. Ingen bot går med i samtalet, och inspelning på din enhet kräver inget konto.","url":"https://skjald.app/sv/","publisher":{"@type":"Organization","name":"Mesh Firm ApS","address":{"@type":"PostalAddress","addressCountry":"DK"},"brand":{"@type":"Brand","name":"Værksted","url":"https://vaerksted.ai"}},"offers":[{"@type":"Offer","name":"Trial","description":"De första 3 mötena är gratis på iPhone och iPad","price":"0","priceCurrency":"DKK"},{"@type":"Offer","name":"Mac-app, förhandsversion","description":"Gratis att ladda ner i förhandsversion","price":"0","priceCurrency":"DKK"}],"inLanguage":"sv"},{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Lämnar mitt ljud enheten?","acceptedAnswer":{"@type":"Answer","text":"Skjald transkriberar som standard på din enhet. Ditt ljud och din text lämnar den bara om du slår på Skjald Cloud eller väljer en extern AI-leverantör."}},{"@type":"Question","name":"Går en bot med i mina samtal?","acceptedAnswer":{"@type":"Answer","text":"Nej. Skjald fångar ljud på din egen enhet, så ingen behöver bjuda in den."}},{"@type":"Question","name":"Behöver jag ett konto?","acceptedAnswer":{"@type":"Answer","text":"Du behöver inget konto för att spela in på din enhet. Skjald Cloud kräver ett: logga in med Apple eller en mejladress."}},{"@type":"Question","name":"Vad betalar jag för?","acceptedAnswer":{"@type":"Answer","text":"De första 3 mötena är gratis på iPhone och iPad. Betalda planer är inte till salu än. Mac-appen är gratis att ladda ner i förhandsversion. Skjald Cloud är valfritt och inte öppet än. Mejla oss för tidig åtkomst."}},{"@type":"Question","name":"Är Skjald fritt från amerikansk teknik?","acceptedAnswer":{"@type":"Answer","text":"Nej, och det påstår vi inte heller. Skjald körs på Apple-enheter och använder öppna modeller och verktyg med öppen källkod från hela världen. Det den ger dig är kontroll: som standard behandlas och sparas dina möten på din enhet."}},{"@type":"Question","name":"Kan någon be om att bli borttagen?","acceptedAnswer":{"@type":"Answer","text":"Ja. Du kan ersätta ett namn, ta bort personens yttranden eller ta bort personens möten."}}],"inLanguage":"sv"}]</script>
+<link rel="stylesheet" href="/assets/landing.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Lämna varje möte med anteckningarna klara", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "DKK"}, "description": "Spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter.", "url": "https://skjald.app/sv/", "inLanguage": "sv", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "sv", "mainEntity": [{"@type": "Question", "name": "Vad lämnar enheten?", "acceptedAnswer": {"@type": "Answer", "text": "Ljud och anteckningar stannar i appen på din enhet. Enhetens säkerhetskopia innehåller dem."}}, {"@type": "Question", "name": "Deltar en bot i samtalet?", "acceptedAnswer": {"@type": "Answer", "text": "Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in."}}, {"@type": "Question", "name": "Behövs ett konto?", "acceptedAnswer": {"@type": "Answer", "text": "Du behöver inget konto för att spela in på din enhet."}}]}]}</script>
 <meta name="page-type" content="home">
 <script>
-!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(){var t="posthog";return"posthog"!==a&&(t+="."+a),t||(t+" (stub)")},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
 posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,disable_session_recording:true,enable_recording_console_log:false,defaults:'2025-05-24',before_send:function(e){if(e&&e.properties){var m=document.querySelector('meta[name="page-type"]');e.properties.page_type=m?m.content:'other';e.properties.language=(document.documentElement.lang||'en').split('-')[0]}return e}});
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
 </script>
 </head>
 <body>
 <main>
-
-<div class="pg">
-<div style="position:absolute;top:-260px;right:-200px;width:720px;height:720px;border-radius:999px;background:radial-gradient(circle,rgba(255,79,163,.22),rgba(122,75,255,.10) 45%,transparent 70%);pointer-events:none"></div>
-
 <div class="wrap">
 
-<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:28px 0">
-<div style="display:flex;align-items:center;gap:12px">
-<span style="width:34px;height:34px;border-radius:999px;background:linear-gradient(135deg,#FF8A5B 0%,#FF4FA3 60%,#7A4BFF 100%);display:flex;align-items:center;justify-content:center;gap:2.7px"><span style="width:3px;height:10.5px;border-radius:999px;background:#fff"></span><span style="width:3px;height:17.8px;border-radius:999px;background:#fff"></span><span style="width:3px;height:10.5px;border-radius:999px;background:#fff"></span></span>
-<span style="font-size:24px;font-weight:700;letter-spacing:-0.045em">Skjald</span>
-</div>
-<div style="display:flex;align-items:center;gap:16px"><div style="display:flex;align-items:center;border:0.5px solid rgba(243,238,246,.2);border-radius:999px;padding:3px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.1em"><a href="../" hreflang="en" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">EN</a><a href="../da/" hreflang="da" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:transparent;color:#A9A3BC">DA</a><a href="./" hreflang="sv" aria-current="page" style="cursor:pointer;padding:7px 12px;border-radius:999px;background:#F3EEF6;color:#0E0D1C">SV</a></div><a href="#access" style="font-size:15px;font-weight:500;white-space:nowrap;color:#F3EEF6;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.08);border-radius:999px;padding:11px 20px" data-cta="get_access">Ta kontrollen</a></div>
-</div>
+<header class="top" data-section="header">
+  <a class="brand" href="/sv/"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect width="34" height="34" rx="17" fill="currentColor"/><rect x="12" y="11" width="3" height="10" rx="1.5" fill="var(--bg)"/><rect x="15.5" y="8" width="3" height="16" rx="1.5" fill="var(--bg)"/><rect x="19" y="11" width="3" height="10" rx="1.5" fill="var(--bg)"/></svg><span>Skjald</span></a>
+  <div class="top-r">
+    <div class="pills"><a href="/" hreflang="en" lang="en">EN</a><a href="/da/" hreflang="da" lang="da">DA</a><a href="/sv/" hreflang="sv" lang="sv" aria-current="page">SV</a></div>
+    <a class="btn btn-sm" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk_header">Hämta Skjald</a>
+  </div>
+</header>
 
-<div style="display:flex;flex-wrap:wrap;align-items:center;gap:56px;padding:72px 0 96px">
-<div style="flex:1 1 440px;min-width:0;display:flex;flex-direction:column;gap:28px">
-<div class="eb pk">Privat AI för dina möten</div>
-<h1 style="margin:0;font-size:clamp(44px,7vw,84px);font-weight:700;letter-spacing:-0.045em;line-height:.98">Dina samtal. Dina data. Din kontroll.</h1>
-<p style="margin:0;font-family:'Source Serif 4',Georgia,serif;font-size:21px;line-height:1.5;color:#D9D3E6;max-width:540px;text-wrap:pretty">AI för möten utan beroende av molnet. Skjald spelar in, transkriberar och skriver upp dina möten på din egen enhet som standard. Ingen bot går med i samtalet, och du behöver inget konto för att spela in.</p>
-<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">
-<a href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk" style="display:inline-block;line-height:0"><img src="../assets/app-store-badge-sv.svg" width="168" height="56" alt="Ladda ner från App Store" style="display:block;height:56px;width:auto"></a><a href="#download" class="btn" style="white-space:normal;background:rgba(243,238,246,.08);border:0.5px solid rgba(243,238,246,.2);color:#F3EEF6" data-cta="download">Mac (förhandsversion)</a>
-<span style="font-size:14px;color:#A9A3BC">iPhone, iPad och Mac (förhandsversion) · Gratis att ladda ner</span>
-</div>
-</div>
-
-<div style="flex:0 0 auto;margin:0 auto;width:320px;max-width:100%"><img src="../assets/shot-outcome.png" width="402" height="874" alt="Skjalds resultatskärm: en mötessammanfattning med beslut, uppgifter och en frågeruta" style="display:block;width:100%;height:auto;border-radius:44px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 40px 90px rgba(0,0,0,.5),0 0 80px rgba(255,79,163,.12)"></div>
-</div>
-
-<div class="grid" style="padding:32px 0;border-top:1px solid rgba(243,238,246,.1);gap:32px"><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">På din enhet som standard</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Inspelning, transkribering och sammanställning körs lokalt. Molnet är ditt val, aldrig standard.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">Ingen bot i samtalet</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Skjald fångar ljud på din enhet. Ingen behöver bjudas in.</div></div><div style="display:flex;flex-direction:column;gap:6px"><div style="font-size:17px;font-weight:600;letter-spacing:-0.01em">Dina möten når inte oss</div><div style="font-size:15px;line-height:1.45;color:#A9A3BC;text-wrap:pretty">Om du inte slår på Skjald Cloud laddas dina inspelningar och transkriptioner inte upp till oss.</div></div></div>
-
-<section class="sec" aria-labelledby="problem">
-<div class="head" style="max-width:860px">
-<div class="eb pk">Problemet</div>
-<h2 id="problem" class="h2" style="font-size:clamp(34px,5.4vw,64px)">Dina möten ska inte bli någon annans data.</h2>
-</div>
-<div style="display:flex;flex-direction:column;gap:22px;max-width:720px">
-<p class="lede" style="font-size:23px;color:#F3EEF6">Ett styrelsemöte. Ett kundsamtal. Ett svårt samtal med en kollega. Många AI-verktyg för möten hjälper först när samtalet har skickats till någon annans servrar.</p>
-<p class="lede">Där behandlas det på deras maskiner, på deras villkor, och sparas så länge de bestämmer. Någonstans på vägen blev det priset för en bra sammanfattning.</p>
-<p class="lede" style="color:#F3EEF6">Det finns ett bättre sätt. AI ska ge dig mer kontroll över din information, inte mindre.</p>
-</div>
+<section class="hero" data-section="hero">
+  <div class="copy">
+    <h1>Lämna varje möte med anteckningarna klara</h1>
+    <p class="lead">Få sammanfattningen, besluten och uppgifterna skrivna åt dig.</p>
+    <p class="note">Gratis på iPhone och iPad. Ingen bot, och inget konto för att spela in.</p>
+    <div class="cta"><a class="btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk">Hämta för iPhone och iPad</a></div>
+  </div>
+  <div class="visual" data-slot="hero-visual"><figure class="pic"><img src="/assets/shot-outcome.png" alt="En Skjald-mötessammanfattning med sammanfattning, tre beslut, tre uppgifter och en Ask-rad" loading="eager" width="804" height="1748"><figcaption>En mötessammanfattning med beslut och uppgifter</figcaption></figure></div>
 </section>
 
-<section class="sec" aria-labelledby="philosophy">
-<div class="head">
-<div class="eb">Filosofi</div>
-<h2 id="philosophy" class="h2">AI behöver inte betyda molnet.</h2>
-<p class="lede">Intelligens utan att lämna ifrån sig kontrollen. Fyra principer styr hur Skjald byggs.</p>
-</div>
-<div class="grid">
-<div class="item"><div class="eb pk">01</div><h3>Oberoende</h3><p>Du ska inte behöva en amerikansk molnleverantör, eller någon molnleverantör alls, för att förstå dina egna möten. Skjald gör jobbet på den telefon, surfplatta eller dator du redan har.</p></div>
-<div class="item"><div class="eb pk">02</div><h3>Ägarskap</h3><p>Dina samtal, inspelningar och transkriptioner är dina, inte en tillgång i någon annans AI-affär. På din enhet når de aldrig oss. Skjald tränar inte modeller på dina möten, och med Skjald Cloud raderar Skjald ljudet när transkriberingen är klar och resultaten inom 24 timmar. Externa AI-leverantörer behåller det som deras egna villkor säger.</p></div>
-<div class="item"><div class="eb pk">03</div><h3>Kontroll</h3><p>Du bestämmer vad som spelas in, behandlas, sparas, exporteras eller delas. Radera ett möte eller allt, välj hur länge ljud sparas och skicka bara det du själv väljer.</p></div>
-<div class="item"><div class="eb pk">04</div><h3>Europeiska värderingar</h3><p>Teknik som stöder Europas ambition om digitalt oberoende, integritet och teknologisk suveränitet, och som ger ett verkligt val.</p></div>
-</div>
+<section class="sec" data-section="how" aria-labelledby="how-h">
+  <h2 id="how-h">Så fungerar det</h2>
+  <ol class="steps">
+    <li><figure class="pic"><img src="/assets/shot-home-light.png" alt="Skjalds möteslista med en inspelningsknapp på varje möte" loading="lazy" width="804" height="1748"><figcaption>Din möteslista, redo att spela in</figcaption></figure><strong>Spela in</strong><span>Spela in på din iPhone eller iPad, utan en bot i samtalet.</span></li>
+    <li><strong>Transkribera</strong><span>Skjald gör mötet till text på din enhet.</span></li>
+    <li><figure class="pic"><img src="/assets/shot-outcome.png" alt="Besluten och uppgifterna från mötessammanfattningen" loading="lazy" width="804" height="1748"><figcaption>Beslut och uppgifter</figcaption></figure><strong>Sammanfattningen</strong><span>Skjald skriver sammanfattning, beslut och uppgifter.</span></li>
+  </ol>
 </section>
 
-<section class="sec" aria-labelledby="technology">
-<div class="head">
-<div class="eb">Teknik</div>
-<h2 id="technology" class="h2">Intelligens som körs där dina data finns.</h2>
-<p class="lede">Skjald tar modellerna till dina möten i stället för att skicka dina möten till modellerna. Tal- och språkmodellerna laddas ner till din enhet en gång och körs där.</p>
-</div>
-<div class="grid">
-<div class="item"><div class="eb pk">01 · Spela in</div><h3>På enheten</h3><p>På iPhone och iPad spelar Skjald in mikrofonen: rummet och din sida av ett samtal. På en Mac fångar den även ljudet från samtalsprogrammet du använder. Ingen bot går med.</p></div>
-<div class="item"><div class="eb pk">02 · Transkribera</div><h3>Tal till text, lokalt</h3><p>Öppna talmodeller på din enhet gör inspelningen till text på din telefon eller dator.</p></div>
-<div class="item"><div class="eb pk">03 · Sammanställ</div><h3>En modell på din enhet</h3><p>En språkmodell på din enhet skriver upp vad som beslutades och vad som ska göras, med en ansvarig när någon namngavs.</p></div>
-<div class="item"><div class="eb pk">04 · Fråga</div><h3>Svar med källor</h3><p>Ställ en fråga om ett möte och få ett svar med tidsstämplar som hoppar till transkriptionen.</p></div>
-</div>
-<div class="box" style="flex:none;max-width:900px">
-<div class="eb">Kontrollera själv</div>
-<h3>Vad som kan lämna din enhet, och när.</h3>
-<p>Skjald transkriberar som standard på din enhet. Ditt ljud och din text lämnar den bara om du slår på Skjald Cloud eller väljer en extern AI-leverantör. Cloud raderar resultat inom 24 timmar.</p>
-<ul class="list">
-<li><span><b>Skjald Cloud</b>, bara om du slår på det. Då laddas ljudet från det mötet upp för att behandlas.</span></li>
-<li><span><b>En extern AI-leverantör som du väljer</b>, bara om du väljer en. Då skickas texten den behöver till leverantören, och Skjald visar när det är på.</span></li>
-<li><span><b>Det du skickar</b>: som mejl eller som PDF- eller Word-fil.</span></li>
-<li><span><b>Kalendrar du ansluter</b>: bara på Mac, när det finns, Google och Outlook. Skjald läser då dina händelser hos den leverantören. Den skriver aldrig i din kalender.</span></li>
-<li><span><b>Nedladdning av modeller</b>: modellerna hämtas en gång från sina offentliga värdar, som ser din IP-adress som vid all nedladdning. Inga mötesdata är inblandade.</span></li>
-</ul>
-<p>När modellerna finns på din enhet kan Skjald sammanställa möten utan uppkoppling, och appen visar var varje möte behandlades. <a href="/privacy" lang="en">Läs hela integritetspolicyn (på engelska)</a>.</p>
-</div>
+<section class="sec" data-section="get" aria-labelledby="get-h">
+  <h2 id="get-h">Det här får du</h2>
+  <ul class="features">
+    <li><figure class="pic"><img src="/assets/shot-outcome.png" alt="Sammanfattningen högst upp i mötesanteckningarna" loading="lazy" width="804" height="1748"><figcaption>Mötessammanfattningen</figcaption></figure><strong>Anteckningar medan du går vidare</strong></li>
+    <li><figure class="pic"><img src="/assets/shot-outcome.png" alt="Beslut och uppgifter lyfts ut ur sammanfattningen" loading="lazy" width="804" height="1748"><figcaption>Beslut och uppgifter samlade</figcaption></figure><strong>Beslut och uppgifter lyfts ut</strong></li>
+    <li><strong>Fråga och hoppa till svaret</strong></li>
+    <li><strong>Hitta ett gammalt beslut</strong></li>
+    <li><strong>Behåll allt på din enhet</strong></li>
+    <li><strong>Rätta ett namn, ta bort en rad</strong></li>
+  </ul>
 </section>
 
-<section class="sec" aria-labelledby="features">
-<div class="head">
-<div class="eb">Funktioner</div>
-<h2 id="features" class="h2">Allt du behöver. Inget du behöver lämna ifrån dig.</h2>
-</div>
-<div class="grid">
-<div class="item"><h3>Beslutat och att göra</h3><p>Varje möte läses på samma sätt: en sammanfattning, besluten och uppgifterna. Hela transkriptionen är ett tryck bort.</p></div>
-<div class="item"><h3>Markeringar och anteckningar</h3><p>Tryck på vågen för att markera ett ögonblick. Skriv anteckningar medan folk pratar. Båda får sin tidpunkt med i sammanställningen.</p></div>
-<div class="item"><h3>Meddela före inspelning</h3><p>Läs upp ett kort meddelande innan du spelar in. Var du spelar in avgör meddelandet, och i Tyskland väntar inspelningen tills alla har sagt ja.</p></div>
-<div class="item"><h3>Rösterna stannar hos dig</h3><p>Ge en talare ett namn så minns Skjald rösten, bara på den här enheten. Röstavtryck laddas aldrig upp. Stäng av det, eller glöm alla, i Inställningar.</p></div>
-<div class="item"><h3>Ta bort en person</h3><p>Ersätt ett namn, ta bort personens yttranden eller ta bort personens möten. En behandlingslogg sparar en notering.</p></div>
-<div class="item"><h3>Påminnelser innan du glömmer</h3><p>Skjald läser din kalender på enheten och påminner dig innan ett möte börjar. Tryck på Spela in direkt från notisen.</p></div>
-</div>
-<div style="border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:56px 24px 0;overflow:hidden;display:flex;flex-direction:column;gap:40px;align-items:center;text-align:center">
-<div style="display:flex;flex-direction:column;gap:12px;max-width:560px;align-items:center"><div class="eb" style="color:#fff">Appen</div><div style="font-size:clamp(26px,4vw,40px);font-weight:700;letter-spacing:-0.035em;line-height:1.05;color:#fff">På iPhone, iPad och Mac.</div></div>
-<div style="display:flex;justify-content:center;align-items:flex-start;gap:24px;width:100%;height:clamp(240px,34vw,400px);overflow:hidden"><img src="../assets/shot-home.png" alt="Skjalds startsida, mörk" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(-4deg);margin-top:24px"><img src="../assets/shot-outcome.png" alt="Skjalds resultat" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5)"><img src="../assets/shot-home-light.png" alt="Skjalds startsida, ljus" loading="lazy" style="display:block;flex:0 1 260px;min-width:0;width:260px;max-width:30%;height:auto;border-radius:32px;border:0.5px solid rgba(243,238,246,.25);box-shadow:0 30px 70px rgba(0,0,0,.5);transform:rotate(4deg);margin-top:24px"></div>
-</div>
-<div class="grid" style="gap:24px 32px">
-<div class="item"><h3 style="font-size:18px">Mac</h3><p style="font-size:15.5px">Spelar in möten och samtal, även ljudet från samtalsprogrammet.</p></div>
-<div class="item"><h3 style="font-size:18px">iPhone och iPad</h3><p style="font-size:15.5px"><a href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk">I App Store i Danmark</a>: spela in rummet, läs resultatet, fråga, skicka.</p></div>
-</div>
+<section class="sec" data-section="compare" aria-labelledby="compare-h">
+  <h2 id="compare-h">Så skiljer det sig</h2>
+  <div class="compare">
+    <div class="crow">
+      <strong>Ljud och anteckningar stannar på enheten</strong>
+      <p>Fireflies och Read AI laddar upp möten som standard.</p>
+      <span class="src">Fireflies integritetsinlägg, 4 nov. 2026; Read AI:s Trust Center, läst 10 dec. 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Ingen bot deltar i samtalet</strong>
+      <p>Fireflies och Read AI deltar som bot som standard.</p>
+      <span class="src">Fireflies hjälpcenter; Read AI, 26 mars 2026, båda lästa 10 dec. 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Spela in utan konto</strong>
+      <p>Granola kräver att du loggar in först.</p>
+      <span class="src">Granolas installationsguide, läst 10 dec. 2026.</span>
+    </div>
+    <div class="crow">
+      <strong>Tillverkat i Danmark</strong>
+      <p>Fireflies, Granola och Read AI lagrar mötesdata i USA.</p>
+      <span class="src">Fireflies integritetsinlägg, 4 nov. 2026; Granolas data-FAQ; Read AI:s Trust Center, läst 10 dec. 2026.</span>
+    </div>
+  </div>
 </section>
 
-<section class="sec" aria-labelledby="europe">
-<div class="head" style="max-width:860px">
-<div class="eb">Europa</div>
-<h2 id="europe" class="h2">Europa förtjänar digitalt oberoende.</h2>
-</div>
-<p class="quote">”Europa ska äga sin digitala framtid. Det gäller också samtalen som formar den.”</p>
-<p class="lede" style="max-width:720px">Det handlar inte om att stänga ute någon. Det handlar om ett verkligt val: AI som är användbar utan att du först måste lämna ifrån dig dina samtal. Gjort i Danmark av Mesh Firm ApS, ett danskt företag, för människor och organisationer i Sverige och resten av Europa.</p>
-<div class="row">
-<div class="box"><div class="eb pk">För privatpersoner</div><h3>Håll privata samtal privata.</h3><p>Få fördelarna med AI, en tydlig sammanställning och svar om vad som sades, utan att lämna ifrån dig dina data. Ingen bot går med i samtalet, du behöver inget konto för att spela in och du behöver inte sätta upp en server.</p></div>
-<div class="box"><div class="eb pk">För organisationer</div><h3>AI för möten utan beroende av externa molntjänster.</h3><p>Behåll kontrollen över konfidentiella samtal på de enheter era medarbetare redan använder. Gjort med advokatbyråer, konsultbolag, finanssektorn, offentlig sektor, forskare, vården och europeiska företag i åtanke.</p><p style="margin-top:auto"><a href="mailto:skjald@vaerksted.ai?subject=Skjald%20f%C3%B6r%20v%C3%A5r%20organisation" style="font-family:'Schibsted Grotesk',sans-serif;font-size:15px;font-weight:500" data-cta="email">Prata med oss om er organisation</a></p></div>
-</div>
-<div class="box" style="flex:none;max-width:900px;background:transparent">
-<div class="eb">Det här lovar vi i dag, och det här gör vi inte</div>
-<ul class="list">
-<li><span><b>I dag:</b> som standard spelas dina möten in, transkriberas och sammanställs på din enhet, och vi har ingen åtkomst till dem.</span></li>
-<li><span><b>Det påstår vi inte:</b> Skjald är inte fritt från icke-europeisk teknik. Den körs på Apple-enheter och använder öppna modeller och verktyg med öppen källkod från hela världen. Oberoende betyder här kontroll över dina data, inte över varje del av tekniken.</span></li>
-<li><span><b>Skjald Cloud är valfritt och inte begränsat till EU.</b> Ljud och text skickas via externa AI-tjänster, och Skjald kan inte välja i vilket land de körs. Måste ett möte stanna hos dig, låt Cloud vara avstängt.</span></li>
-<li><span><b>Vårt mål:</b> att göra digitalt oberoende praktiskt.</span></li>
-</ul>
-</div>
-</section>
-
-<section class="sec" aria-labelledby="pricing">
-<div class="head" style="max-width:640px">
-<div class="eb">Priser</div>
-<h2 id="pricing" class="h2">Börja med 3 gratis möten.</h2>
-<p class="lede">De första 3 mötena är gratis på iPhone och iPad. Betalda planer är inte till salu än. Mac-appen är gratis att ladda ner medan den är i förhandsversion.</p>
-</div>
-<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:stretch">
-<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.06);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-<div class="eb pk">På iPhone och iPad</div>
-<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:48px;font-weight:700;letter-spacing:-0.04em;line-height:1">3</span><span style="font-size:15px;color:#A9A3BC">gratis möten</span></div>
-<ul class="list"><li><span>Spela in, transkribera och skriv mötesanteckningar på din enhet.</span></li><li><span>Du behöver inget konto för att spela in.</span></li><li><span>Möten stannar som standard på din enhet.</span></li></ul></div>
-<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.06);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-<div class="eb pk">På din Mac</div>
-<div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:32px;font-weight:700;letter-spacing:-0.04em;line-height:1">Förhandsversion</span><span style="font-size:15px;color:#A9A3BC">gratis att ladda ner</span></div>
-<ul class="list"><li><span>Ingen mötesgräns medan Mac-appen är i förhandsversion.</span></li><li><span>Du behöver inget konto för att spela in.</span></li><li><span>Möten stannar som standard på din enhet.</span></li></ul></div>
-<div style="flex:1 1 300px;max-width:440px;border-radius:24px;border:0.5px solid #FF4FA3;background:rgba(255,79,163,.08);padding:32px;display:flex;flex-direction:column;gap:18px;box-sizing:border-box">
-<div class="eb pk">Skjald Cloud · valfritt</div>
-<div style="display:flex;align-items:baseline;gap:8px"><a href="mailto:skjald@vaerksted.ai" style="font-size:19px;font-weight:600;letter-spacing:-0.02em" data-cta="email">Mejla oss för tidig åtkomst</a></div>
-<ul class="list"><li><span>Behandla ett möte i molnet när din enhet inte räcker till</span></li><li><span>Avstängt tills du slår på det, för ett möte eller i Inställningar</span></li><li><span>Ljudet raderas när transkriberingen är klar, resultaten inom 24 timmar</span></li></ul></div>
-<div style="display:flex;flex-wrap:wrap;gap:24px;width:100%"><div style="flex:1 1 300px;max-width:440px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;border-top:1px solid rgba(243,238,246,.1);padding-top:16px"><div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:19px;font-weight:600;letter-spacing:-0.02em">Organisationer</span><span style="font-size:14.5px;line-height:1.45;color:#A9A3BC">Anpassade villkor och utrullning.</span></div><a href="mailto:skjald@vaerksted.ai" style="font-size:15px;font-weight:500;white-space:nowrap" data-cta="email">Prata med oss</a></div></div>
-</div>
+<section class="sec proof-sec" data-section="proof" aria-labelledby="proof-h">
+  <div class="proof">
+    <span class="label" id="proof-h">Skaparnas egna företag</span>
+    <p>Mesh Firm, företaget bakom Skjald, håller sina partnermöten med tjänsten. Det gör även MÆT Pets.</p>
+  </div>
 </section>
 
 <!-- guides:start -->
-<div style="display:flex;flex-direction:column;gap:28px;padding:72px 0;border-top:1px solid rgba(243,238,246,.1)">
-<div style="font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5CE6FF">Guider</div>
-<ul style="list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px">
-<li><a href="/sv/motesprotokoll-mall/" style="display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">Mötesprotokoll mall</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">Kopiera en färdig mall för mötesprotokoll och följ fem steg till ett protokoll som folk läser. Skjald transkriberar på din enhet som standard.</span></a></li>
-<li><a href="/sv/motesanteckningar/" style="display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">Mötesanteckningar</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">Kopiera en mall för mötesanteckningar med fyra delar: syfte, anteckningar, beslut och uppgifter. Skjald transkriberar på din enhet som standard.</span></a></li>
-<li><a href="/sv/dagordning-mall/" style="display:flex;flex-direction:column;gap:6px;height:100%;border-radius:20px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.05);padding:20px;box-sizing:border-box;color:#F3EEF6"><h3 style="margin:0;font-size:18px;font-weight:600;letter-spacing:-0.02em">Dagordning mall</h3><span style="font-family:'Source Serif 4',Georgia,serif;font-size:16px;line-height:1.45;color:#A9A3BC">Kopiera en färdig mall för dagordning med tid, ansvarig och önskat beslut per punkt, och följ fem steg till ett möte som leder till beslut.</span></a></li>
-</ul>
-<a href="/sv/guider/" style="font-size:15px">Alla guider</a>
-</div>
 <!-- guides:end -->
 
-<section class="sec" aria-labelledby="questions">
-<div class="head"><div class="eb">Frågor</div><h2 id="questions" class="h2" style="font-size:clamp(30px,4vw,44px)">Innan du börjar.</h2></div>
-<div class="grid" style="max-width:900px">
-<div class="item"><h3 style="font-size:19px">Lämnar mitt ljud enheten?</h3><p>Skjald transkriberar som standard på din enhet. Ditt ljud och din text lämnar den bara om du slår på Skjald Cloud eller väljer en extern AI-leverantör.</p></div>
-<div class="item"><h3 style="font-size:19px">Går en bot med i mina samtal?</h3><p>Nej. Skjald fångar ljud på din egen enhet, så ingen behöver bjuda in den.</p></div>
-<div class="item"><h3 style="font-size:19px">Behöver jag ett konto?</h3><p>Du behöver inget konto för att spela in på din enhet. Skjald Cloud kräver ett: logga in med Apple eller en mejladress.</p></div>
-<div class="item"><h3 style="font-size:19px">Vad betalar jag för?</h3><p>De första 3 mötena är gratis på iPhone och iPad. Betalda planer är inte till salu än. Mac-appen är gratis att ladda ner i förhandsversion. Skjald Cloud är valfritt och inte öppet än. Mejla oss för tidig åtkomst.</p></div>
-<div class="item"><h3 style="font-size:19px">Är Skjald fritt från amerikansk teknik?</h3><p>Nej, och det påstår vi inte heller. Skjald körs på Apple-enheter och använder öppna modeller och verktyg med öppen källkod från hela världen. Det den ger dig är kontroll: som standard behandlas och sparas dina möten på din enhet.</p></div>
-<div class="item"><h3 style="font-size:19px">Kan någon be om att bli borttagen?</h3><p>Ja. Du kan ersätta ett namn, ta bort personens yttranden eller ta bort personens möten.</p></div>
-</div>
+<section class="sec" data-section="free" aria-labelledby="free-h">
+  <h2 id="free-h">Gratis</h2>
+    <p>Gratis på iPhone och iPad.</p>
 </section>
 
-<section id="download" aria-labelledby="download-h" style="margin:24px 0 24px;border-radius:30px;border:0.5px solid rgba(243,238,246,.2);background:rgba(243,238,246,.04);padding:48px clamp(24px,5vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:20px">
-<div class="eb">Hämta</div>
-<h2 id="download-h" style="margin:0;font-size:clamp(28px,4vw,44px);font-weight:700;letter-spacing:-0.035em;line-height:1.05">Skjald för iPhone, iPad och Mac.</h2>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:19px;line-height:1.5;color:#A9A3BC;max-width:560px">Hämta appen för iPhone och iPad i App Store. Mac-appen är en förhandsversion att ladda ner: den spelar in möten och samtal på din Mac och transkriberar som standard på din Mac.</div>
-<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><a href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk" style="display:inline-block;line-height:0"><img src="../assets/app-store-badge-sv.svg" width="168" height="56" alt="Ladda ner från App Store" style="display:block;height:56px;width:auto"></a><a href="https://downloads.vaerksted.ai/Skjald-latest.dmg" class="btn" style="white-space:normal" data-cta="download">Mac, Intel-version</a></div>
-<div style="font-size:14px;color:#A9A3BC">macOS 14.2 eller senare. Mac-appen är en Intel-version. Den körs på Mac med Apple silicon via Rosetta.</div>
-<h3 style="margin:16px 0 0;font-size:14px;font-family:'JetBrains Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:#A9A3BC">Igång på tre steg</h3>
-<div style="display:flex;flex-wrap:wrap;gap:20px;margin-top:12px;width:100%"><div style="flex:1 1 220px;min-width:0"><h3 style="margin:0 0 6px;font-size:17px">1. Hämta och öppna</h3><p style="margin:0;font-size:15.5px;line-height:1.5;color:#A9A3BC">Välj ditt system ovan. Följ den korta installationen: den gör modellerna som körs på din enhet redo.</p></div><div style="flex:1 1 220px;min-width:0"><h3 style="margin:0 0 6px;font-size:17px">2. Tryck på spela in</h3><p style="margin:0;font-size:15.5px;line-height:1.5;color:#A9A3BC">Öppna ditt samtal, eller sitt med i rummet. Skjald spelar in din mikrofon och ljudet från samtalet. Ingen bot följer med.</p></div><div style="flex:1 1 220px;min-width:0"><h3 style="margin:0 0 6px;font-size:17px">3. Få sammanfattningen</h3><p style="margin:0;font-size:15.5px;line-height:1.5;color:#A9A3BC">När du stoppar skriver Skjald sammanfattning, beslut och uppgifter. Du kan också ställa frågor om mötet. Börja gärna med en <a href="/sv/dagordning-mall/">dagordning mall</a> före mötet och skriv <a href="/sv/motesanteckningar/">mötesanteckningar</a> efteråt.</p></div></div>
+<section class="sec" data-section="faq" aria-labelledby="faq-h">
+  <h2 id="faq-h">Frågor</h2>
+  <div class="faq">
+    <details><summary>Vad lämnar enheten?</summary><p>Ljud och anteckningar stannar i appen på din enhet. Enhetens säkerhetskopia innehåller dem.</p></details>
+    <details><summary>Deltar en bot i samtalet?</summary><p>Nej. Skjald spelar in på din enhet, så det finns ingen att bjuda in.</p></details>
+    <details><summary>Behövs ett konto?</summary><p>Du behöver inget konto för att spela in på din enhet.</p></details>
+  </div>
 </section>
 
-<section id="access" aria-labelledby="access-h" style="margin:24px 0 96px;border-radius:30px;background:linear-gradient(160deg,#B8336E 0%,#7A2E8F 55%,#3D2A8F 100%);padding:64px clamp(24px,5vw,40px);display:flex;flex-direction:column;align-items:flex-start;gap:24px">
-<h2 id="access-h" style="margin:0;font-size:clamp(32px,5vw,56px);font-weight:700;letter-spacing:-0.04em;line-height:1;color:#fff">Ta kontrollen över dina möten.</h2>
-<div style="font-family:'Source Serif 4',Georgia,serif;font-size:19px;line-height:1.5;color:#fff;max-width:520px">Hämta Skjald, öppna det och tryck på spela in. Du behöver inget konto. Har du en fråga först? Skriv till oss.</div>
-<a href="mailto:skjald@vaerksted.ai" style="background:#fff;color:#B8336E;font-weight:600;font-size:17px;border-radius:999px;padding:16px 30px" data-cta="email">Skriv till oss</a>
-<div class="eb" style="color:#fff;margin-top:8px">Privat AI. På din enhet som standard.</div>
+<section class="sec" data-section="next" aria-labelledby="next-h">
+  <div class="next">
+    <h2 id="next-h">Från anteckningar till arbete</h2>
+    <p>Anteckningar är första steget. Det ett möte beslutar blir arbete du lämnar vidare till agenter.</p>
+    <div class="next-links">
+      <a href="https://maskin.io/marketplace/meeting-loop/">Meeting insights</a>
+      <a href="https://maskin.io/marketplace/knowledge-wiki/">Knowledge Wiki</a>
+    </div>
+  </div>
 </section>
 
-<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding:0 0 40px;font-size:14px;color:#A9A3BC">
-<span>Skjald · en Værksted-produkt · Mesh Firm ApS, Danmark</span>
-<div style="display:flex;flex-wrap:wrap;gap:12px 32px"><nav aria-label="Footer" style="display:flex;flex-wrap:wrap;gap:12px 24px"><a href="/sv/guider/" style="color:#A9A3BC">Guider</a><a href="/compare/" lang="en" style="color:#A9A3BC">Jämför <small style="font-size:11px">(EN)</small></a><a href="/changelog" lang="en" style="color:#A9A3BC">Release log <small style="font-size:11px">(EN)</small></a><a href="/privacy" lang="en" style="color:#A9A3BC">Integritet <small style="font-size:11px">(EN)</small></a><a href="/support" lang="en" style="color:#A9A3BC">Support <small style="font-size:11px">(EN)</small></a><a href="https://vaerksted.ai" style="color:#A9A3BC">vaerksted.ai</a></nav><nav aria-label="Language" style="display:flex;flex-wrap:wrap;gap:12px 16px"><a href="/" lang="en" hreflang="en" style="color:#A9A3BC">English</a><a href="/da/" lang="da" hreflang="da" style="color:#A9A3BC">Dansk</a><a href="/sv/" lang="sv" hreflang="sv" aria-current="page" style="color:#F3EEF6">Svenska</a></nav></div>
+<section class="sec" data-section="join">
+  <div class="join" id="join" aria-labelledby="join-h">
+    <h2 id="join-h">Lämna mötet med anteckningarna klara</h2>
+    <p class="intro">Spela in mötet, få anteckningarna och hitta ett svar i transkriberingen.</p>
+    <div class="dl"><a class="btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk_final">Hämta för iPhone och iPad</a></div>
+  </div>
+</section>
+
+<footer data-section="footer">
+<span>Skjald, en Værksted-produkt, skapad av Mesh Firm ApS i Danmark.</span>
+<div class="f-r">
+<nav aria-label="Footer"><a href="https://skjald.app/sv/guider/">Guider</a><a href="https://skjald.app/compare/" lang="en">Jämför <small>(EN)</small></a><a href="https://skjald.app/changelog" lang="en">Ändringslogg <small>(EN)</small></a><a href="https://skjald.app/privacy" lang="en">Integritet <small>(EN)</small></a><a href="https://skjald.app/support" lang="en">Kundsupport <small>(EN)</small></a><a href="https://vaerksted.ai">vaerksted.ai</a></nav>
+<nav aria-label="Guides"><a href="https://skjald.app/sv/motesprotokoll-mall/">Mötesprotokoll mall</a><a href="https://skjald.app/sv/motesanteckningar/">Mötesanteckningar</a><a href="https://skjald.app/sv/dagordning-mall/">Dagordning mall</a></nav>
+<nav aria-label="Language"><a href="/" lang="en" hreflang="en">English</a><a href="/da/" lang="da" hreflang="da">Dansk</a><a href="/sv/" lang="sv" hreflang="sv" aria-current="page">Svenska</a></nav>
 </div>
+</footer>
 
 </div>
-</div>
-
 </main>
 </body>
 </html>
