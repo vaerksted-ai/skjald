@@ -169,6 +169,7 @@ a { color: inherit; }
 .compare .crow > strong { font-size:1.05rem; }
 .compare .crow p { color:var(--ink); }
 .compare .src { font-size:.82rem; color: var(--muted); }
+.compare-cta { margin-top: var(--s5); }
 
 /* free: one line, no price card */
 .free-sec h2 { font-size:1.4rem; }
