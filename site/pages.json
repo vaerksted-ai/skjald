@@ -4,7 +4,7 @@
     "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.",
     "key_facts": [
       "On Mac, Skjald records mic and system audio from the call app you use.",
-      "Recording on your device needs no account. The first 3 meetings are free on the phone and tablet apps. Paid plans are not on sale yet. The Mac app is free to download while in pre-release.",
+      "Recording on your device needs no account. On-device use is free with no meeting limit. Paid plans are not on sale yet. The Mac app is free to download while in pre-release.",
       "Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU. It is not open yet."
     ]
   },
@@ -15,7 +15,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: leave each meeting with the notes done",
-      "description": "Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call, and no account is needed to record. Audio and notes stay in the app unless you switch on Skjald Cloud for a meeting.",
+      "description": "Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call, and no account is needed to record.",
       "target_term": "brand",
       "status": "live",
       "native_review": "",
@@ -30,7 +30,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: gå fra hvert møde med referatet klar",
-      "description": "Skjald optager mødet på din enhed og skriver resumé, beslutninger og opgaver. Ingen bot deltager, og du behøver ingen konto for at optage. Lyd og noter bliver i appen, medmindre du slår Skjald Cloud til for et møde.",
+      "description": "Skjald optager mødet på din enhed og skriver resumé, beslutninger og opgaver. Ingen bot deltager, og du behøver ingen konto for at optage.",
       "target_term": "mødereferat",
       "status": "live",
       "native_review": "",
@@ -45,7 +45,7 @@
       "type": "home",
       "source": "static",
       "title": "Skjald: lämna varje möte med anteckningarna klara",
-      "description": "Skjald spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter. Ingen bot ansluter, och inget konto behövs för att spela in. Ljud och anteckningar stannar i appen, om du inte slår på Skjald Cloud för ett möte.",
+      "description": "Skjald spelar in mötet på din enhet och skriver sammanfattning, beslut och uppgifter. Ingen bot ansluter, och inget konto behövs för att spela in.",
       "target_term": "mötesanteckningar",
       "status": "live",
       "native_review": "agent read",
