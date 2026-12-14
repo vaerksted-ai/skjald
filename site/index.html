@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Skjald: leave each meeting with the notes done</title>
-<meta name="description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call and no account is needed to record.">
+<meta name="description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call, and no account is needed to record.">
 <link rel="canonical" href="https://skjald.app/">
 <link rel="alternate" hreflang="en" href="https://skjald.app/">
 <link rel="alternate" hreflang="da" href="https://skjald.app/da/">
@@ -14,19 +14,19 @@
 <meta property="og:site_name" content="Skjald">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Skjald: leave each meeting with the notes done">
-<meta property="og:description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call and no account is needed to record.">
+<meta property="og:description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call, and no account is needed to record.">
 <meta property="og:url" content="https://skjald.app/">
 <meta property="og:image" content="https://skjald.app/assets/og-image-skjald.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Skjald: leave each meeting with the notes done">
-<meta name="twitter:description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call and no account is needed to record.">
+<meta name="twitter:description" content="Skjald records the meeting on your device and writes the summary, the decisions and the to-dos. No bot joins the call, and no account is needed to record.">
 <meta name="theme-color" content="#0E0D1C">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/assets/fonts.css">
 <link rel="stylesheet" href="/assets/landing.css">
 <link rel="stylesheet" href="/assets/guides.css">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS, macOS", "applicationCategory": "BusinessApplication", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "DKK"}, "description": "Records the meeting on your device and writes the summary, the decisions and the to-dos.", "url": "https://skjald.app/", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Skjald", "operatingSystem": "iOS, iPadOS", "applicationCategory": "BusinessApplication", "slogan": "Leave each meeting with the notes done", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "DKK"}, "description": "Records the meeting on your device and writes the summary, the decisions and the to-dos.", "url": "https://skjald.app/", "inLanguage": "en", "publisher": {"@type": "Organization", "name": "Mesh Firm ApS", "address": {"@type": "PostalAddress", "addressCountry": "DK"}, "brand": {"@type": "Brand", "name": "Værksted", "url": "https://vaerksted.ai"}}}, {"@type": "FAQPage", "inLanguage": "en", "mainEntity": [{"@type": "Question", "name": "What leaves the device?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald keeps audio and notes in the app on your device, and sends nothing to us unless you turn on Skjald Cloud for that meeting. Like other apps, your device backup includes them. Skjald Cloud processing is in limited testing with a few users."}}, {"@type": "Question", "name": "Does a bot join the call?", "acceptedAnswer": {"@type": "Answer", "text": "No. Skjald records the meeting on your device, and no bot joins the call."}}, {"@type": "Question", "name": "Is an account needed?", "acceptedAnswer": {"@type": "Answer", "text": "No account is needed to record on your device."}}, {"@type": "Question", "name": "What does Skjald cost?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald is free on iPhone and iPad. The first three meetings are free."}}, {"@type": "Question", "name": "Which devices can you use?", "acceptedAnswer": {"@type": "Answer", "text": "Skjald is an iPhone and iPad app. It is on the Danish App Store."}}, {"@type": "Question", "name": "Can you edit or remove something in a record?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Replace a name, remove lines or remove a whole meeting."}}]}]}</script>
 <meta name="page-type" content="home">
 <script>
 !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(){var t="posthog";return"posthog"!==a&&(t+="."+a),t||(t+" (stub)")},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
@@ -42,6 +42,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
   <a class="brand" href="/"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true" focusable="false"><rect width="34" height="34" rx="17" fill="currentColor"/><rect x="12" y="11" width="3" height="10" rx="1.5" fill="var(--bg)"/><rect x="15.5" y="8" width="3" height="16" rx="1.5" fill="var(--bg)"/><rect x="19" y="11" width="3" height="10" rx="1.5" fill="var(--bg)"/></svg><span>Skjald</span></a>
   <div class="top-r">
     <div class="pills"><a href="/" hreflang="en" lang="en" aria-current="page">EN</a><a href="/da/" hreflang="da" lang="da">DA</a><a href="/sv/" hreflang="sv" lang="sv">SV</a></div>
+    <a class="btn btn-sm" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk_header">Get Skjald</a>
   </div>
 </header>
 
@@ -53,7 +54,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
     <p class="solve">Skjald records and transcribes the meeting on your device, then writes the summary, decisions and to-dos for you.</p>
     <div class="cta">
       <a class="btn" href="https://apps.apple.com/dk/app/skjald-private-meeting-notes/id6801417492" data-cta="app_store_dk">Download for iPhone and iPad</a>
-      
+      <p class="note">Free on iPhone and iPad.</p>
     </div>
   </div>
   <div class="visual" data-slot="hero-visual"><figure class="pic"><div class="shot" role="img" aria-label="Summary, decisions and to-dos, transcript one tap away"><div class="shot-bar"><i></i><i></i><i></i><b>Outcome</b></div><div class="shot-body"><span class="m-label">Decisions</span><div class="m-row">Launch the autumn release</div><div class="m-row">Keep the price list as it is</div><span class="m-label">To-dos</span><div class="m-row">Send the agenda to the team <span class="m-tag">Transcript</span></div></div></div><figcaption>Summary, decisions and to-dos, transcript one tap away</figcaption></figure></div>
@@ -62,7 +63,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <section class="sec" data-section="how" aria-labelledby="how-h">
   <h2 id="how-h">How it works</h2>
   <ol class="steps">
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Phone recording, live level, timer, no one joining"><div class="shot-bar"><i></i><i></i><i></i><b>Recording</b></div><div class="shot-body"><span class="m-rec">Recording</span><div class="m-wave"><i style="height:9px"></i><i style="height:21px"></i><i style="height:13px"></i><i style="height:28px"></i><i style="height:17px"></i><i style="height:24px"></i><i style="height:11px"></i><i style="height:19px"></i><i style="height:7px"></i></div><span class="m-note">Send the agenda to the team</span></div></div><figcaption>Phone recording, live level, timer, no one joining</figcaption></figure><strong>Record</strong><span>Record on your iPhone, iPad or Mac, without a bot joining the call.</span></li>
+    <li><figure class="pic"><div class="shot" role="img" aria-label="Phone recording, live level, timer, no one joining"><div class="shot-bar"><i></i><i></i><i></i><b>Recording</b></div><div class="shot-body"><span class="m-rec">Recording</span><div class="m-wave"><i style="height:9px"></i><i style="height:21px"></i><i style="height:13px"></i><i style="height:28px"></i><i style="height:17px"></i><i style="height:24px"></i><i style="height:11px"></i><i style="height:19px"></i><i style="height:7px"></i></div><span class="m-note">Send the agenda to the team</span></div></div><figcaption>Phone recording, live level, timer, no one joining</figcaption></figure><strong>Record</strong><span>Record on your iPhone or iPad, without a bot joining the call.</span></li>
     <li><figure class="pic"><div class="shot" role="img" aria-label="Meeting summary, decisions and to-dos"><div class="shot-bar"><i></i><i></i><i></i><b>Outcome</b></div><div class="shot-body"><span class="m-label">Summary</span><div class="m-box">The team agreed the release and who sends the agenda.</div><span class="m-label">Decisions</span><div class="m-row">Launch the autumn release</div><span class="m-label">To-dos</span><div class="m-row">Send the agenda to the team</div></div></div><figcaption>Meeting summary, decisions and to-dos</figcaption></figure><strong>Get the notes</strong><span>Get a short summary, the decisions and the to-dos from your meeting.</span></li>
     <li><figure class="pic"><div class="shot" role="img" aria-label="Meeting answer with timestamp and transcript jump"><div class="shot-bar"><i></i><i></i><i></i><b>Ask the meeting</b></div><div class="shot-body"><span class="m-label">Ask the meeting</span><div class="m-search"><em>When did we agree the date?</em></div><div class="m-row sel">Because the room was booked <span class="m-tag">Transcript</span></div></div></div><figcaption>Meeting answer with timestamp and transcript jump</figcaption></figure><strong>Ask</strong><span>Ask the meeting, then jump to the answer's timestamp in the transcript.</span></li>
   </ol>
@@ -71,11 +72,11 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <section class="sec" data-section="get" aria-labelledby="get-h">
   <h2 id="get-h">What you get</h2>
   <p class="intro">Get the meeting record finished without passing the conversation to a third party.</p>
-  <ul class="levels four">
+  <ul class="chips"><li>Summary, decisions and to-dos</li><li>Ask the meeting</li><li>On your device</li><li>Free on iPhone and iPad</li></ul>
+  <ul class="levels">
     <li><figure class="pic"><div class="shot" role="img" aria-label="Decisions and to-dos, transcript one tap away"><div class="shot-bar"><i></i><i></i><i></i><b>Outcome</b></div><div class="shot-body"><div class="m-row">Launch the autumn release</div><div class="m-row">Send the agenda to the team</div><div class="m-search"><em>Transcript</em></div></div></div><figcaption>Decisions and to-dos, transcript one tap away</figcaption></figure><p><strong>Meeting minutes written.</strong> Skjald writes a short summary, decisions and to-dos, so you can leave with the notes done.</p></li>
     <li><figure class="pic"><div class="shot" role="img" aria-label="Answer jumps to the right minute in the transcript"><div class="shot-bar"><i></i><i></i><i></i><b>Ask the meeting</b></div><div class="shot-body"><div class="m-search"><em>When did we agree the date?</em></div><div class="m-row sel">Because the room was booked <span class="m-tag">Transcript</span></div></div></div><figcaption>Answer jumps to the right minute in the transcript</figcaption></figure><p><strong>Answers without replay.</strong> Ask a question and jump from the answer to its timestamp in the transcript.</p></li>
     <li><figure class="pic"><div class="shot" role="img" aria-label="On-device processing, Skjald Cloud switched off"><div class="shot-bar"><i></i><i></i><i></i><b>Summary</b></div><div class="shot-body"><div class="m-row sel">On device <span class="m-tag">Transcript</span></div><div class="m-row">Skjald Cloud <span class="m-tag">Off</span></div></div></div><figcaption>On-device processing, Skjald Cloud switched off</figcaption></figure><p><strong>Keep records on-device.</strong> Audio and notes stay in the app on your device, unless you turn on Skjald Cloud for that meeting.</p></li>
-    <li><figure class="pic"><div class="shot" role="img" aria-label="Speaker name replaced, one line removed"><div class="shot-bar"><i></i><i></i><i></i><b>Outcome</b></div><div class="shot-body"><div class="m-row sel">Name replaced</div><div class="m-row">Line removed <span class="m-tag">Off</span></div></div></div><figcaption>Speaker name replaced, one line removed</figcaption></figure><p><strong>Tidy up records.</strong> Replace a name, remove lines or remove a whole meeting from the record.</p></li>
   </ul>
 </section>
 
@@ -86,15 +87,6 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
   </div>
 </section>
 
-<section class="sec" data-section="price" aria-labelledby="price-h">
-  <h2 id="price-h">Price</h2>
-  <p class="intro">Start for free on iPhone and iPad; Mac is free during pre-release, or organisations can talk to us.</p>
-  <div class="tiers">
-    <div class="tier" data-featured><figure class="pic"><div class="shot" role="img" aria-label="Meetings listed in the iPhone app"><div class="shot-bar"><i></i><i></i><i></i><b>Meetings</b></div><div class="shot-body"><div class="m-row">Partner meeting</div><div class="m-row">Weekly review</div><div class="m-row">Board meeting</div><div class="m-row">Client call</div></div></div><figcaption>Meetings listed in the iPhone app</figcaption></figure><h3>iPhone and iPad</h3><p class="price">Free</p><p>The first three meetings are free.</p><p>No account needed to record on your device.</p><p>On the Danish App Store.</p></div>
-    <div class="tier"><figure class="pic"><div class="shot" role="img" aria-label="Mac records a call, capturing its own audio"><div class="shot-bar"><i></i><i></i><i></i><b>Call audio</b></div><div class="shot-body"><span class="m-rec">Recording</span><div class="m-wave"><i style="height:8px"></i><i style="height:20px"></i><i style="height:12px"></i><i style="height:26px"></i><i style="height:15px"></i><i style="height:22px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:6px"></i></div><span class="m-note">Call audio</span></div></div><figcaption>Mac records a call, capturing its own audio</figcaption></figure><h3>Mac</h3><p class="price">Free</p><p>Pre-release download.</p><p>macOS 14.2 or later.</p><p>Intel build, runs on Apple silicon through Rosetta.</p><p>Records the other side of a call.</p></div>
-    <div class="tier"><figure class="pic"><div class="shot" role="img" aria-label="A firm's meetings gathered in one place"><div class="shot-bar"><i></i><i></i><i></i><b>All meetings</b></div><div class="shot-body"><div class="m-row">Partner meeting</div><div class="m-row">Weekly review</div><div class="m-row">Client call</div></div></div><figcaption>A firm's meetings gathered in one place</figcaption></figure><h3>Organisations</h3><p class="price">Talk to us</p><p>Custom terms and rollout, set up with us.</p></div>
-  </div>
-</section>
 
 <section class="sec guides" data-section="guides">
 <!-- guides:start -->
@@ -116,11 +108,11 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <section class="sec" data-section="faq" aria-labelledby="faq-h">
   <h2 id="faq-h">Questions</h2>
   <div class="faq">
-    <details><summary>What leaves the device?</summary><p>Skjald keeps audio and notes in the app on your device, and sends nothing to us unless you turn on Skjald Cloud for that meeting. Like other apps, your device backup includes them. Skjald Cloud is not open yet.</p></details>
+    <details><summary>What leaves the device?</summary><p>Skjald keeps audio and notes in the app on your device, and sends nothing to us unless you turn on Skjald Cloud for that meeting. Like other apps, your device backup includes them. Skjald Cloud processing is in limited testing with a few users.</p></details>
     <details><summary>Does a bot join the call?</summary><p>No. Skjald records the meeting on your device, and no bot joins the call.</p></details>
     <details><summary>Is an account needed?</summary><p>No account is needed to record on your device.</p></details>
-    <details><summary>What does Skjald cost?</summary><p>The first three iPhone and iPad meetings are free. The Mac app is a free pre-release download. Organisations can talk to Skjald about custom terms and rollout.</p></details>
-    <details><summary>Which devices can you use?</summary><p>Skjald is an iPhone, iPad and Mac app. The Mac app needs macOS 14.2 or later. Its Intel build runs on Apple silicon through Rosetta.</p></details>
+    <details><summary>What does Skjald cost?</summary><p>Skjald is free on iPhone and iPad. The first three meetings are free.</p></details>
+    <details><summary>Which devices can you use?</summary><p>Skjald is an iPhone and iPad app. It is on the Danish App Store.</p></details>
     <details><summary>Can you edit or remove something in a record?</summary><p>Yes. Replace a name, remove lines or remove a whole meeting.</p></details>
   </div>
 </section>

@@ -6,8 +6,6 @@
         <br>
         <sub>Privacy-First AI Meeting Assistant</sub>
     </h1>
-    <a href="https://downloads.vaerksted.ai/Skjald-latest.dmg"><img src="https://img.shields.io/badge/Pre_Release-Link-brightgreen" alt="Pre-Release"></a>
-    <a href="https://downloads.vaerksted.ai/Skjald-latest.dmg"><img src="https://img.shields.io/badge/Available_on-macOS-white" alt="Available on macOS"></a>
     <br>
     <h3>
     <br>
@@ -30,7 +28,7 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 ---
 
-> **Status: shipped on iPhone and iPad, pre-release on Mac.** The iPhone and iPad app is on the Danish App Store. The Mac app is a free pre-release download. There are no Windows or Linux apps yet.
+> **Status: shipped on iPhone and iPad.** The iPhone and iPad app is on the Danish App Store.
 
 ---
 
