@@ -18,7 +18,7 @@
 </p>
     <p align="center">
 
-A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional paid cloud mode. Built by engineers who care about data sovereignty. For professionals who need meeting notes without giving up privacy or control.
+A privacy-first AI meeting assistant that captures, transcribes, and summarizes meetings on your own device by default, with an optional Cloud mode. Built by engineers who care about data sovereignty. For professionals who need meeting notes without giving up privacy or control.
 
 </p>
 
@@ -30,7 +30,7 @@ A privacy-first AI meeting assistant that captures, transcribes, and summarizes 
 
 ---
 
-> **Status: pre-release.** Skjald is not ready for production use yet. The Mac app and the iPhone and iPad app are the ones being built and tested. We plan to support all platforms, but there are no Windows or Linux apps yet.
+> **Status: shipped on iPhone and iPad, pre-release on Mac.** The iPhone and iPad app is on the Danish App Store. The Mac app is a free pre-release download. There are no Windows or Linux apps yet.
 
 ---
 

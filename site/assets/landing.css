@@ -105,7 +105,7 @@ a { color: inherit; }
 .levels .pic .shot { height:auto; }
 .levels p { color: var(--muted); }
 .levels p strong { color: var(--ink); }
-@media (min-width: 880px) { .levels { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 880px) { .levels { grid-template-columns: repeat(3, 1fr); } .levels.four { grid-template-columns: repeat(2, 1fr); gap: var(--s6) var(--s5); } }
 
 /* pictures: product mockups drawn in CSS, so they follow the theme in light and dark. Sample text only, no faces, quotes or numbers. */
 .pic { margin:0; min-width:0; container-type:inline-size; }
@@ -143,7 +143,18 @@ a { color: inherit; }
 .m-note { font-size:12px; color: var(--muted); }
 .pic figcaption { margin-top: var(--s2); font-size:.9rem; line-height:1.4; color: var(--muted); }
 
-/* 5 the guides the home lists (block generated between the markers) */
+
+/* 5 price tiers */
+.tiers { display:grid; gap: var(--s4); }
+@media (min-width: 880px) { .tiers { grid-template-columns: repeat(3, 1fr); } }
+.tier { background:var(--surface); border:1px solid var(--rule); border-radius: var(--radius); padding: var(--s5); display:grid; gap: var(--s2); align-content:start; }
+.tier[data-featured] { border: 2px solid var(--accent); }
+.tier h3 { font-size:1.15rem; }
+.tier .price { font-family: var(--font-display); font-weight: var(--display-weight); font-size:1.5rem; line-height:1.2; letter-spacing: var(--display-tracking); }
+.tier p { color:var(--muted); font-size:.97rem; }
+.tier .pic { margin-bottom: var(--s3); }
+
+/* 6 the guides the home lists (block generated between the markers) */
 .guides { padding-bottom: var(--section-gap); }
 
 /* 6 faq */
