@@ -4,7 +4,7 @@
 
 ## Key facts
 - On Mac, Skjald records mic and system audio from the call app you use.
-- Recording on your device needs no account. On-device use is free with no meeting limit. Paid plans are not on sale yet. The Mac app is free to download while in pre-release.
+- Recording on your device needs no account. On-device use is free with no meeting limit. Paid plans are not on sale yet.
 - Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU. It is not open yet.
 
 ## English
