@@ -72,22 +72,12 @@ While there are many meeting transcription tools available, this solution stands
 
 ## Plans
 
-- **Mac (pre-release):** Free to download. Record, transcribe and summarize on your own device. No account or login needed.
-- **iPhone and iPad:** The first 3 meetings are free. Paid plans are not on sale yet.
-- **Skjald Cloud:** Optional cloud processing for the meetings you choose to send. Not open yet, write to us for early access. Needs a Skjald Cloud account.
+- **iPhone and iPad:** Free, with no meeting limit. Paid plans are not on sale yet.
+- **Skjald Cloud:** Optional cloud processing for the meetings you choose to send. Not on sale yet.
 
 What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans can change.
 
 ## Installation
-
-### 🍎 **macOS**
-
-1. Download the latest Mac app from [downloads.vaerksted.ai](https://downloads.vaerksted.ai/Skjald-latest.dmg)
-2. Open the downloaded `.dmg` file
-3. Drag **Skjald** to your Applications folder
-4. Open **Skjald** from Applications folder
-
-The Mac download is on [skjald.app](https://skjald.app/#download). It is pre-release. There are no Windows or Linux downloads. `Skjald-latest.dmg` is the Intel Mac build; it also runs on Apple silicon through Rosetta.
 
 ### 🪟 🐧 **Windows and Linux (planned)**
 
