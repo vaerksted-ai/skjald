@@ -37,7 +37,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-11-09"
+      "lastmod": "2026-12-14"
     },
     {
       "path": "/sv/",
@@ -52,7 +52,7 @@
       "claims_checked": true,
       "related": [],
       "featured": false,
-      "lastmod": "2026-11-09"
+      "lastmod": "2026-12-14"
     },
     {
       "path": "/guides/",
@@ -113,7 +113,7 @@
       "twin": "/sv/motesprotokoll-mall/",
       "related": ["/da/dagsorden-skabelon/", "/da/ai-moedereferat/"],
       "featured": true,
-      "lastmod": "2026-11-24"
+      "lastmod": "2026-12-14"
     },
     {
       "path": "/da/dagsorden-skabelon/",
@@ -146,7 +146,7 @@
       "related": ["/sv/motesanteckningar/", "/sv/dagordning-mall/"],
       "also": ["/da/moedereferat-skabelon/", "/da/dagsorden-skabelon/"],
       "featured": true,
-      "lastmod": "2026-12-07"
+      "lastmod": "2026-12-14"
     },
     {
       "path": "/sv/motesanteckningar/",
