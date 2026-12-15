@@ -72,8 +72,9 @@ While there are many meeting transcription tools available, this solution stands
 
 ## Plans
 
-- **iPhone and iPad:** Free, with no meeting limit. Paid plans are not on sale yet.
-- **Skjald Cloud:** Optional cloud processing for the meetings you choose to send. Not on sale yet.
+- **iPhone and iPad, Free:** On the device, with no meeting limit and no account.
+- **Cloud 29:** 29 kr a month incl. VAT, 4 hours of Cloud processing a month.
+- **Cloud 59:** 59 kr a month incl. VAT, 9 hours of Cloud processing a month.
 
 What leaves your device with Cloud is described in [docs/CLOUD_PRIVACY.md](docs/CLOUD_PRIVACY.md). Plans can change.
 
