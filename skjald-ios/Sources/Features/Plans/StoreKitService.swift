@@ -16,6 +16,14 @@ enum StoreKitService {
         var signedTransaction: String?
     }
 
+    /// A bought top-up the service has not yet been told about (StoreKit keeps it until it is finished).
+    struct PendingTopup: Equatable {
+        var id: UInt64
+        var signedTransaction: String
+        /// Refunded: nothing to add, only to finish.
+        var revoked: Bool
+    }
+
     private static let subscriptionsURL = PlanConfig.subscriptionsURL
 
     // MARK: Products
@@ -62,6 +70,60 @@ enum StoreKitService {
             return Purchase(state: .cancelled, signedTransaction: nil)
         @unknown default:
             return Purchase(state: .cancelled, signedTransaction: nil)
+        }
+    }
+
+    // MARK: Top-up (a consumable)
+
+    /// The store's own localized price of one top-up pack ("60,00 kr."), nil when the store does not know the product.
+    static func topupPrice() async -> String? {
+        guard let products = try? await Product.products(for: [PlanConfig.topupProductID]) else { return nil }
+        return products.first?.displayPrice
+    }
+
+    /// Buys one top-up pack, tied to the account by `appAccountToken`. Unlike a subscription, a consumable is **not finished
+    /// here**: StoreKit keeps handing it out until `finishTopup`, and that happens only after the service has put the hours on
+    /// the account, so a purchase that could not be registered (offline, signed out) is never lost.
+    static func purchaseTopup(accountToken: UUID) async throws -> Purchase {
+        guard let product = try await Product.products(for: [PlanConfig.topupProductID]).first else {
+            throw StoreError("The store has no product \(PlanConfig.topupProductID).")
+        }
+        let result: Product.PurchaseResult
+        do {
+            result = try await product.purchase(options: [.appAccountToken(accountToken)])
+        } catch StoreKitError.userCancelled {
+            return Purchase(state: .cancelled, signedTransaction: nil)
+        }
+        switch result {
+        case .success(let verification):
+            guard case .verified = verification else { return Purchase(state: .unverified, signedTransaction: nil) }
+            return Purchase(state: .success, signedTransaction: verification.jwsRepresentation)
+        case .pending:
+            return Purchase(state: .pending, signedTransaction: nil)
+        case .userCancelled:
+            return Purchase(state: .cancelled, signedTransaction: nil)
+        @unknown default:
+            return Purchase(state: .cancelled, signedTransaction: nil)
+        }
+    }
+
+    /// The verified top-ups StoreKit still holds as unfinished: bought, but not yet registered with the account.
+    static func unfinishedTopups() async -> [PendingTopup] {
+        var found: [PendingTopup] = []
+        for await result in Transaction.unfinished {
+            guard case .verified(let transaction) = result, transaction.productID == PlanConfig.topupProductID else { continue }
+            found.append(PendingTopup(id: transaction.id, signedTransaction: result.jwsRepresentation, revoked: transaction.revocationDate != nil))
+        }
+        return found
+    }
+
+    /// Tells StoreKit the top-up is dealt with, so it is not handed out again.
+    static func finishTopup(_ id: UInt64) async {
+        for await result in Transaction.unfinished {
+            if case .verified(let transaction) = result, transaction.id == id {
+                await transaction.finish()
+                return
+            }
         }
     }
 
@@ -127,7 +189,8 @@ enum StoreKitService {
     static func listenForUpdates(onChange: @escaping @Sendable () -> Void) -> Task<Void, Never> {
         Task.detached(priority: .background) {
             for await result in Transaction.updates {
-                if case .verified(let transaction) = result { await transaction.finish() }
+                // A top-up is finished only once the service has the hours (`finishTopup`), never here.
+                if case .verified(let transaction) = result, transaction.productID != PlanConfig.topupProductID { await transaction.finish() }
                 onChange()
             }
         }

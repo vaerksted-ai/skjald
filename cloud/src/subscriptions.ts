@@ -144,6 +144,12 @@ export async function applyNotification(pool: Pool, cfg: Config, n: VerifiedNoti
       log("info", "apple_notification_ignored", { type: n.type, subtype: n.subtype });
       return "ignored";
     }
+    if (tx.productId === cfg.APPLE_TOPUP_PRODUCT_ID) {
+      // The top-up consumable is no subscription: it never becomes a subscriptions row. (A refund taking the hours back is its own task.)
+      await client.query("COMMIT");
+      log("info", "apple_notification_topup_ignored", { type: n.type, subtype: n.subtype });
+      return "ignored";
+    }
     await lock(client, tx.originalTransactionId);
     const cur = await existing(client, tx.originalTransactionId);
     if (cur?.lastNotificationAt && n.signedDate < cur.lastNotificationAt) {

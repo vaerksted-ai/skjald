@@ -500,6 +500,35 @@ pub async fn register_entitlement(pool: &SqlitePool, signed_transaction: &str) -
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopupResult {
+    /// Hours the purchase is worth (a pack).
+    pub hours: u32,
+    /// False when the service already had this purchase (it was sent before): nothing more was added.
+    pub credited: bool,
+}
+
+/// `PUT /v1/topups/apple` with the StoreKit 2 JWS of a bought top-up (a consumable): the service puts the hours on the
+/// signed-in account's balance, once per purchase. The caller finishes the purchase only after an `Ok`.
+pub async fn register_topup(pool: &SqlitePool, signed_transaction: &str) -> Result<TopupResult, CloudError> {
+    let res = send(pool, Method::PUT, "/v1/topups/apple", Some(&json!({ "signedTransaction": signed_transaction })), true).await?;
+    match res.status() {
+        s if s.is_success() => {
+            let v = res.json::<Value>().await.map_err(|e| CloudError::Service(format!("Unexpected answer: {e}")))?;
+            // The balance changed: what was cached no longer says so.
+            let _ = set_setting(pool, STATUS_CACHE_KEY, "").await;
+            Ok(TopupResult {
+                hours: v.get("hours").and_then(Value::as_u64).unwrap_or(0) as u32,
+                credited: v.get("credited").and_then(Value::as_bool).unwrap_or(true),
+            })
+        }
+        StatusCode::UNPROCESSABLE_ENTITY => Err(CloudError::Service("This purchase could not be verified.".into())),
+        StatusCode::CONFLICT => Err(CloudError::Service("This purchase was made by another account.".into())),
+        _ => Err(fail(res).await),
+    }
+}
+
 // --- Sign out, delete -----------------------------------------------------------------
 
 /// Signs out: asks the service to end this session (best effort) and always forgets it here.
@@ -778,6 +807,21 @@ mod tests {
                 }),
             )
             .route(
+                "/v1/topups/apple",
+                put(|AxState(s): AxState<Shared>, h: HeaderMap, Json(b): Json<Value>| async move {
+                    note(&s, &h);
+                    let g = s.lock().unwrap();
+                    if !g.valid.contains(&bearer(&h)) {
+                        return (Code::UNAUTHORIZED, Json(json!({"error":"Unauthorized"})));
+                    }
+                    assert_eq!(b["signedTransaction"], "jws");
+                    match g.entitlement {
+                        200 => (Code::OK, Json(json!({"hours":10,"credited":true,"topupWords":90000}))),
+                        c => (Code::from_u16(c).unwrap(), Json(json!({"error":"no"}))),
+                    }
+                }),
+            )
+            .route(
                 "/v1/devices/push",
                 put(|AxState(s): AxState<Shared>, h: HeaderMap, Json(b): Json<Value>| async move {
                     note(&s, &h);
@@ -961,6 +1005,19 @@ mod tests {
         // Not signed in: nothing is sent.
         let none = pool_for("http://127.0.0.1:1").await;
         assert_eq!(register_entitlement(&none, "jws").await, Err(CloudError::SignInRequired));
+    }
+
+    #[tokio::test]
+    async fn cloud_topup_registers_and_maps_refusals() {
+        let (pool, _url, svc) = signed_in_pool().await;
+        assert_eq!(register_topup(&pool, "jws").await.unwrap(), TopupResult { hours: 10, credited: true });
+        svc.lock().unwrap().entitlement = 422;
+        assert!(matches!(register_topup(&pool, "jws").await, Err(CloudError::Service(m)) if m.contains("could not be verified")));
+        svc.lock().unwrap().entitlement = 409;
+        assert!(matches!(register_topup(&pool, "jws").await, Err(CloudError::Service(m)) if m.contains("another account")));
+        // Not signed in: nothing is sent.
+        let none = pool_for("http://127.0.0.1:1").await;
+        assert_eq!(register_topup(&none, "jws").await, Err(CloudError::SignInRequired));
     }
 
     #[tokio::test]

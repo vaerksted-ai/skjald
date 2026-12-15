@@ -7,6 +7,8 @@ import type { Config } from "./config.js";
 /** What the service needs from a verified StoreKit 2 transaction. */
 export interface VerifiedTransaction {
   originalTransactionId: string;
+  /** This purchase's own id. For a consumable it is what makes one purchase count once (every purchase has its own, unlike a subscription's renewals). */
+  transactionId?: string;
   productId: string;
   bundleId: string;
   environment: "Sandbox" | "Production";
@@ -54,6 +56,7 @@ const toTransaction = (tx: JWSTransactionDecodedPayload, env: "Sandbox" | "Produ
   if (!tx.originalTransactionId || !tx.productId || !tx.bundleId || !tx.originalPurchaseDate) throw new InvalidTransaction("Incomplete transaction");
   return {
     originalTransactionId: tx.originalTransactionId,
+    transactionId: tx.transactionId,
     productId: tx.productId,
     bundleId: tx.bundleId,
     environment: env,

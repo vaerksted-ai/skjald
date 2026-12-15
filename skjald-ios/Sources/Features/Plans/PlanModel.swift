@@ -17,24 +17,38 @@ final class PlanModel: ObservableObject {
     private(set) var planKnown = false
     /// The store's localized price per tier ("29,00 kr."), once it is known. A tier missing here is not for sale.
     @Published private(set) var prices: [SkjaldTier: String] = [:]
+    /// The store's localized price of one top-up pack, once it is known; nil when the store does not sell it.
+    @Published private(set) var topupPrice: String?
     @Published private(set) var busy = false
     @Published private(set) var notice: String?
 
     private var updates: Task<Void, Never>?
+    /// How to reach the core, to tell the service about a bought top-up (set by `start`).
+    private var coreProvider: (() async throws -> SkjaldCore)?
+    private var registeringTopups = false
 
     private init() {}
 
-    /// Starts listening for purchases made outside the app, from launch. Idempotent.
-    func start() {
+    /// Starts listening for purchases made outside the app, from launch. Idempotent. `core` opens the core, so a top-up bought
+    /// earlier that the service has not heard about (offline, signed out then) is registered at launch and on every update.
+    func start(core: @escaping () async throws -> SkjaldCore) {
         guard updates == nil else { return }
+        coreProvider = core
         updates = StoreKitService.listenForUpdates { [weak self] in
-            Task { @MainActor in await self?.refresh() }
+            Task { @MainActor in
+                await self?.refresh()
+                await self?.registerPendingTopups()
+            }
         }
-        Task { await refresh() }
+        Task {
+            await refresh()
+            await registerPendingTopups()
+        }
     }
 
     /// Reads the price and the entitlements.
     func refresh() async {
+        topupPrice = await StoreKitService.topupPrice()
         prices = await StoreKitService.offers().mapValues(\.displayPrice)
         plan = PlanLogic.plan(from: await StoreKitService.entitlements())
         planKnown = true
@@ -130,6 +144,65 @@ final class PlanModel: ObservableObject {
         }
         plan = PlanLogic.plan(from: await StoreKitService.entitlements())
         planKnown = true
+    }
+
+    // MARK: Top-up
+
+    /// Buys one pack of extra Cloud hours (a consumable). A purchase needs a signed-in account, like the plans. The purchase is
+    /// finished only once the service has put the hours on the account; until then StoreKit keeps it, and the next launch
+    /// (or the next update) registers it again, so the person is never charged for hours that never arrive.
+    func buyTopup(core: SkjaldCore) async {
+        guard !busy else { return }
+        busy = true
+        notice = nil
+        defer { busy = false }
+        let status = await core.cloudStatus()
+        guard case .withAccount(let token) = PlanLogic.purchaseRoute(signedIn: status.signedIn, appAccountToken: status.appAccountToken),
+              let accountToken = UUID(uuidString: token)
+        else {
+            notice = PlanLogic.notice(for: .signInRequired)
+            return
+        }
+        do {
+            let purchase = try await StoreKitService.purchaseTopup(accountToken: accountToken)
+            if purchase.state == .success {
+                notice = await registerPendingTopups(core: core) ? PlanCopy.topupDone() : PlanCopy.topupRegisterFailed()
+            } else {
+                notice = PlanLogic.notice(for: PlanLogic.outcome(for: purchase.state))
+            }
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    /// Registers every top-up StoreKit still holds as unfinished with the account, and finishes each one the service took.
+    /// A refunded one is only finished. Returns false when one could not be registered yet (it stays for the next try).
+    @discardableResult
+    func registerPendingTopups(core given: SkjaldCore? = nil) async -> Bool {
+        guard !registeringTopups else { return false }
+        registeringTopups = true
+        defer { registeringTopups = false }
+        let pending = await StoreKitService.unfinishedTopups()
+        guard !pending.isEmpty else { return true }
+        var core = given
+        if core == nil, let provider = coreProvider { core = try? await provider() }
+        guard let core else { return false }
+        var allDone = true
+        for item in pending {
+            if item.revoked {
+                await StoreKitService.finishTopup(item.id)
+                continue
+            }
+            do {
+                _ = try await core.cloudRegisterTopup(signedTransaction: item.signedTransaction)
+                await StoreKitService.finishTopup(item.id)
+            } catch {
+                diagNote(category: "cloud", message: "A top-up could not be registered yet: \(Self.plain(error))")
+                allDone = false
+            }
+        }
+        NotificationCenter.default.post(name: .skjaldCloudAccountChanged, object: nil)
+        return allDone
     }
 
     // MARK: Restore

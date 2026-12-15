@@ -115,6 +115,14 @@ pub struct CloudEntitlement {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct CloudTopup {
+    /// Hours the purchase added (a pack).
+    pub hours: u32,
+    /// False when the service already had this purchase: nothing more was added.
+    pub credited: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct CloudDeleteResult {
     /// The service confirmed it erased the account.
     pub service_deleted: bool,
@@ -487,6 +495,18 @@ impl SkjaldCore {
         account::register_entitlement(&self.pool, signed_transaction.trim())
             .await
             .map(|r| CloudEntitlement { tier: r.tier, expires_at: r.expires_at })
+            .map_err(failed)
+    }
+
+    /// Hands the service the StoreKit 2 signed transaction (the JWS) of a bought top-up, so its hours land on the signed-in
+    /// account's balance. Only after this returns without an error may the app finish the purchase.
+    pub async fn cloud_register_topup(&self, signed_transaction: String) -> Result<CloudTopup, SkjaldError> {
+        if signed_transaction.trim().is_empty() {
+            return Err(failed("There is no purchase to register."));
+        }
+        account::register_topup(&self.pool, signed_transaction.trim())
+            .await
+            .map(|r| CloudTopup { hours: r.hours, credited: r.credited })
             .map_err(failed)
     }
 

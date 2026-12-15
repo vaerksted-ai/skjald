@@ -54,6 +54,7 @@ struct PlanSheet: View {
                     points.padding(.top, 18)
                     if PlanConfig.sheetSellsPlans {
                         rows.padding(.top, 18)
+                        if plans.plan.isPaid, let topupPrice = plans.topupPrice { topup(price: topupPrice).padding(.top, 18) }
                         cancelLine.padding(.top, 14)
                         disclosure.padding(.top, 12)
                     }
@@ -132,6 +133,31 @@ struct PlanSheet: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PlanCopy.rowSpoken(tier, price: plans.prices[tier]))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// One pack of extra Cloud hours, for someone who has a plan (a consumable In-App Purchase, the store's own price).
+    private func topup(price: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(PlanCopy.topupTitle())
+                .font(Theme.body(17, weight: .bold)).foregroundStyle(Theme.foreground)
+            Text(PlanCopy.topupLine(price: price))
+                .font(Theme.body(15)).foregroundStyle(Theme.lede)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { Task { await buyTopup() } } label: {
+                Text(PlanCopy.topupBuy())
+                    .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.black)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Color.white)
+                    .clipShape(Capsule())
+            }
+            .disabled(working || plans.busy)
+            .opacity(working || plans.busy ? 0.5 : 1)
+            .accessibilityLabel(PlanCopy.topupBuy() + ", " + price)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(shape.strokeBorder(Theme.border, lineWidth: 0.5))
     }
 
     /// The one line on how to cancel; its link opens the App Store's subscription settings.
@@ -262,6 +288,13 @@ struct PlanSheet: View {
         // The watch hears about any paid plan, also one bought with no account (not registered, so not `done`).
         if plans.plan.isPaid { await WatchConnection.shared.pushContext() }
         if done { dismiss() }
+    }
+
+    private func buyTopup() async {
+        guard let core = try? await store.coreHandle() else { return }
+        working = true; note = nil
+        defer { working = false }
+        await plans.buyTopup(core: core)
     }
 
     private func restore() async {

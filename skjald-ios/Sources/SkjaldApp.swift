@@ -29,7 +29,7 @@ struct SkjaldApp: App {
         // The APNs token for "Your meeting is ready" pushes, given to the core at sign-in.
         PushRegistration.install()
         // StoreKit's transaction updates, from launch, so a purchase finished outside the app is not missed.
-        Task { @MainActor in PlanModel.shared.start() }
+        Task { @MainActor in PlanModel.shared.start { try await store.coreHandle() } }
     }
 
     var body: some Scene {
