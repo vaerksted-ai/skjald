@@ -52,7 +52,7 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <div class="plans" id="plan-list"></div>
 <div class="plans" id="topup" hidden>
 <div class="plan topup"><div><b>Extra hours</b><br><span id="topup-price"></span></div>
-<div><label for="topup-hours" class="sr">Hours</label><input id="topup-hours" type="number" min="1" max="40" value="1" inputmode="numeric"><button type="button" id="topup-buy">Pay by card</button></div></div>
+<div><label for="topup-hours" class="sr">Hours</label><input id="topup-hours" type="number" min="10" max="40" step="10" value="10" inputmode="numeric"><button type="button" id="topup-buy">Pay by card</button></div></div>
 </div>
 <p id="vat">Prices include VAT. You can cancel any time from the billing page.</p>
 </div>
@@ -129,15 +129,15 @@ function showTopup(t){
   call("/v1/me").then(function(m){
     var sub=m.ok&&m.body&&m.body.subscription;
     if(!sub||sub.status!=="active"&&sub.status!=="grace")return;
-    var amt;
-    try{amt=new Intl.NumberFormat("en-DK",{style:"currency",currency:t.currency.toUpperCase(),maximumFractionDigits:2}).format(t.amount/100)}catch(x){amt=(t.amount/100)+" "+t.currency.toUpperCase()}
-    $("topup-price").textContent=amt+" an extra hour, kept until you use it";
+    var cur=t.currency.toUpperCase();
+    function money(minor){try{return new Intl.NumberFormat("en-DK",{style:"currency",currency:cur,maximumFractionDigits:2}).format(minor/100)}catch(x){return (minor/100)+" "+cur}}
+    $("topup-price").textContent=money(t.amount)+" an extra hour, sold in packs of 10 hours ("+money(t.amount*10)+"), kept until you use it";
     $("topup").hidden=false;
   }).catch(function(){});
 }
 $("topup-buy").addEventListener("click",function(){
   var btn=this,h=parseInt($("topup-hours").value,10);
-  if(!(h>=1&&h<=40)){say("Choose from 1 to 40 hours.");return}
+  if(!(h>=10&&h<=40&&h%10===0)){say("Choose 10, 20, 30 or 40 hours.");return}
   say("");btn.disabled=true;
   call("/v1/billing/topup",{method:"POST",body:{hours:h}}).then(function(r){
     if(!r.ok||!r.body||!r.body.url){btn.disabled=false;return fail(r,"Could not start the payment. Try again in a moment.")}

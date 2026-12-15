@@ -4,7 +4,9 @@ import { log } from "../log.js";
 import { standing } from "../tiers.js";
 import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent } from "../stripe.js";
 
-const TopupBody = z.object({ hours: z.number().int().min(1).max(40) });
+// Sold in packs of 10 hours (60 kr): a 6 kr sale would lose a third of itself to Stripe's fixed fee. 10 is the step, so a bigger pack can follow.
+const TOPUP_PACK_HOURS = 10;
+const TopupBody = z.object({ hours: z.number().int().min(TOPUP_PACK_HOURS).max(40).multipleOf(TOPUP_PACK_HOURS) });
 const CheckoutBody = z.object({ tier: z.enum(["personal", "business", "cloud29", "cloud59"]) });
 
 /**
@@ -110,7 +112,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
   });
 
   /**
-   * POST /v1/billing/topup {hours}: buy extra Cloud hours by card. Needs a live Cloud plan (the extra hours are for someone who has used
+   * POST /v1/billing/topup {hours}: buy extra Cloud hours by card, in packs of 10 hours. Needs a live Cloud plan (the extra hours are for someone who has used
    * theirs). Answers {url} to open, like the plan checkout; the hours land on the balance when the webhook sees the payment.
    */
   app.post("/v1/billing/topup", async (c) => {
@@ -118,7 +120,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
     if (!accountId) return c.json({ error: "Sign in to buy more hours" }, 403);
     if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
     const body = TopupBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'Send {"hours": a whole number from 1 to 40}' }, 400);
+    if (!body.success) return c.json({ error: 'Send {"hours": 10, 20, 30 or 40}' }, 400);
     const st = await standing(pool, cfg, accountId, ctx.now());
     if (st.mode !== "plan" || !st.subscription) return c.json({ error: "Extra hours go with a Cloud plan. Choose a plan first." }, 409);
     try {

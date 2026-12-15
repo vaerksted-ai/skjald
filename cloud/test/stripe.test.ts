@@ -253,33 +253,33 @@ describe("the routes", () => {
     const { recordJobUsage } = await import("../src/usage.js");
     const { id, token } = await signedIn("topup@example.com");
     const ask = (hours: unknown) => app().request("/v1/billing/topup", { method: "POST", headers: hdr(token), body: JSON.stringify({ hours }) });
-    expect((await ask(2)).status).toBe(409); // no plan yet
+    expect((await ask(10)).status).toBe(409); // no plan yet
     const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_topup", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
     await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
-    for (const bad of [0, 41, 1.5, "3"]) expect((await ask(bad)).status).toBe(400);
+    for (const bad of [0, 1, 2, 5, 15, 41, 50, 1.5, "10"]) expect((await ask(bad)).status).toBe(400);
     calls.length = 0;
-    const r = await ask(2);
+    const r = await ask(10);
     expect(r.status).toBe(200);
     expect((await r.json()).url).toBe("https://checkout.stripe.test/t/1");
     expect(calls).toContain("price:skjald_cloud_topup_hour");
-    expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:2"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:10"))).toBe(true);
 
-    const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 1200, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "2" }, ...extra });
+    const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 6000, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "10" }, ...extra });
     const post = async (type: string, obj: Record<string, unknown>) => {
       const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, created: ++eventClock, data: { object: obj } });
       return app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
     };
     await post("checkout.session.completed", session("cs_unpaid", { payment_status: "unpaid" })); // a delayed payment not made yet
-    await post("checkout.session.completed", session("cs_other", { metadata: { account_id: id, hours: "2" } })); // not one of our top-ups
+    await post("checkout.session.completed", session("cs_other", { metadata: { account_id: id, hours: "10" } })); // not one of our top-ups
     expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);
     expect((await post("checkout.session.completed", session("cs_1"))).status).toBe(200);
     expect((await post("checkout.session.async_payment_succeeded", session("cs_1"))).status).toBe(200); // the same session again
-    expect((await pool.query("SELECT hours, words, amount FROM topups WHERE account_id = $1", [id])).rows).toEqual([{ hours: 2, words: 18000, amount: 1200 }]);
+    expect((await pool.query("SELECT hours, words, amount FROM topups WHERE account_id = $1", [id])).rows).toEqual([{ hours: 10, words: 90000, amount: 6000 }]);
 
-    // 36,000 plan words plus 18,000 bought: 54,000 in all, and /v1/me shows the bought part.
+    // 36,000 plan words plus 90,000 bought: 126,000 in all, and /v1/me shows the bought part.
     let st = await standing(pool, cfg, id, new Date(NOW));
-    expect(st).toMatchObject({ limitWords: 54000, usedWords: 0, topupWords: 18000 });
-    expect((await (await app().request("/v1/me", { headers: hdr(token) })).json()).usage).toMatchObject({ limitWords: 54000, topupWords: 18000 });
+    expect(st).toMatchObject({ limitWords: 126000, usedWords: 0, topupWords: 90000 });
+    expect((await (await app().request("/v1/me", { headers: hdr(token) })).json()).usage).toMatchObject({ limitWords: 126000, topupWords: 90000 });
 
     // A job that fits in the plan leaves the balance alone.
     const run = async (words: number) => {
@@ -289,20 +289,20 @@ describe("the routes", () => {
     };
     await run(30000);
     st = await standing(pool, cfg, id, new Date(NOW));
-    expect(st).toMatchObject({ usedWords: 30000, topupWords: 18000 });
+    expect(st).toMatchObject({ usedWords: 30000, topupWords: 90000 });
     // Six thousand plan words are left, so 10,000 more takes 4,000 from the balance, and nothing is counted twice.
     await run(10000);
     st = await standing(pool, cfg, id, new Date(NOW));
-    expect(st).toMatchObject({ usedWords: 36000, topupWords: 14000, limitWords: 50000 });
+    expect(st).toMatchObject({ usedWords: 36000, topupWords: 86000, limitWords: 122000 });
     // The plan is spent: the next words come from the balance only.
     await run(5000);
     st = await standing(pool, cfg, id, new Date(NOW));
-    expect(st).toMatchObject({ usedWords: 36000, topupWords: 9000, limitWords: 45000 });
+    expect(st).toMatchObject({ usedWords: 36000, topupWords: 81000, limitWords: 117000 });
     // A new period gives the plan's words back, and the balance that is left carries over.
     const later = new Date(NOW + 35 * 86400_000);
     await pool.query("UPDATE subscriptions SET period_end = $2 WHERE account_id = $1", [id, new Date(NOW + 60 * 86400_000)]);
     st = await standing(pool, cfg, id, later);
-    expect(st).toMatchObject({ usedWords: 0, topupWords: 9000, limitWords: 45000 });
+    expect(st).toMatchObject({ usedWords: 0, topupWords: 81000, limitWords: 117000 });
   });
 
   it("still refuses a tier that is not sold by card", async () => {
