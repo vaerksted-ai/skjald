@@ -527,6 +527,25 @@ describe("PUT /v1/topups/apple", () => {
     expect(n.status).toBe(200);
     expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE original_transaction_id = 'tx-top-3'")).rows[0].n).toBe(0);
   });
+  it("a refund notice takes the 10 hours off the balance, and the purchase cannot be credited again", async () => {
+    const a = await newAccount();
+    await subscribe(a);
+    const words = 10 * 60 * cfg.WORDS_PER_AUDIO_MINUTE;
+    const before = (await me(a)).usage.limitWords;
+    await putTopup(a, topupTx(a, "tx-top-11"));
+    await putTopup(a, topupTx(a, "tx-top-12"));
+    expect((await me(a)).usage.limitWords).toBe(before + 2 * words);
+    // A notice for a purchase we never recorded leaves the balance alone.
+    await notify({ type: "REFUND", tx: { orig: "tx-top-99", txid: "tx-top-99", product: "3007", token: a.appAccountToken } });
+    expect((await me(a)).usage.limitWords).toBe(before + 2 * words);
+    expect((await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3007", token: a.appAccountToken, revoked: true } })).status).toBe(200);
+    expect((await me(a)).usage.limitWords).toBe(before + words); // only the refunded purchase went
+    // The same notice again, and the app sending the refunded purchase again, change nothing.
+    await notify({ type: "REFUND", tx: { orig: "tx-top-11", txid: "tx-top-11", product: "3007", token: a.appAccountToken, revoked: true } });
+    expect(await (await putTopup(a, topupTx(a, "tx-top-11"))).json()).toMatchObject({ credited: false });
+    expect((await me(a)).usage.limitWords).toBe(before + words);
+    expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [a.id])).rows[0].n).toBe(2);
+  });
   it("409 for another account's purchase, whether by token or by transaction id", async () => {
     const a = await newAccount();
     const b = await newAccount();

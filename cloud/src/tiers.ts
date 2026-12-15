@@ -170,7 +170,7 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
     const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
     const bal = await pool.query(
-      "SELECT (SELECT COALESCE(sum(words),0) FROM topups WHERE account_id = $1) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
+      "SELECT (SELECT COALESCE(sum(words),0) FROM topups WHERE account_id = $1 AND refunded_at IS NULL) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
       [accountId],
     );
     const topupWords = Math.max(0, Number(bal.rows[0].n));

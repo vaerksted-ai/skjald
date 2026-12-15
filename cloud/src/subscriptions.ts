@@ -145,7 +145,14 @@ export async function applyNotification(pool: Pool, cfg: Config, n: VerifiedNoti
       return "ignored";
     }
     if (tx.productId === cfg.APPLE_TOPUP_PRODUCT_ID) {
-      // The top-up consumable is no subscription: it never becomes a subscriptions row. (A refund taking the hours back is its own task.)
+      // The top-up consumable is no subscription: it never becomes a subscriptions row. A refund (or revoke) takes its hours off the balance.
+      // The purchase may not have reached us yet: then there is no row to mark, and the app's later registration is refused as revoked.
+      if ((n.type === "REFUND" || n.type === "REVOKE") && tx.transactionId) {
+        const r = await client.query("UPDATE topups SET refunded_at = now() WHERE id = $1 AND refunded_at IS NULL", [`apple:${tx.transactionId}`]);
+        await client.query("COMMIT");
+        log("info", "apple_notification_topup_refund", { type: n.type, removed: r.rowCount ?? 0 });
+        return (r.rowCount ?? 0) > 0 ? "applied" : "ignored";
+      }
       await client.query("COMMIT");
       log("info", "apple_notification_topup_ignored", { type: n.type, subtype: n.subtype });
       return "ignored";
