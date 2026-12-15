@@ -389,8 +389,8 @@ test('picture frames take their crop shape, so the same slice shows at every wid
   const SRC_H = 1748;
   const CROPS = {
     '.visual .pic img': [0.03, 0.99],
-    '.steps li .pic img': [0.48, 0.9],
-    '.steps li:first-child .pic img': [0, 1],
+    // the three step pictures are their own 750 by 1143 files, one frame for all (15 Dec 2026)
+    '.steps li .pic img': [0, 1, 750, 1143],
     '.features .pic img': [0.14, 0.47],
     '.features li:nth-child(2) .pic img': [0.48, 0.9],
   };
@@ -423,10 +423,10 @@ test('picture frames take their crop shape, so the same slice shows at every wid
     const d = rules.get(sel) || {};
     assert.ok(d.width && d['max-width'], `${sel} needs both a width and a max-width`);
   }
-  for (const [sel, [top, bottom]] of Object.entries(CROPS)) {
+  for (const [sel, [top, bottom, w = SRC_W, hh = SRC_H]] of Object.entries(CROPS)) {
     const d = rules.get(sel) || {};
     const h = bottom - top;
-    const wantAspect = SRC_W / (h * SRC_H);
+    const wantAspect = w / (h * hh);
     const wantY = h === 1 ? 0 : top / (1 - h);
     const gotAspect = d['aspect-ratio'].split('/').reduce((a, b) => Number(a) / Number(b));
     assert.ok(
