@@ -259,24 +259,6 @@ test('guides markers on the homes come as one start and one end, in that order',
   }
 });
 
-test('each home repeats the App Store button after How it compares, as in the hero', () => {
-  for (const p of withFile.filter((q) => q.type === 'home')) {
-    const { bare } = infos.get(p.path);
-    const buttons = [...bare.matchAll(/<a class="btn"[^>]*data-cta="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => ({
-      cta: m[1], text: m[2], href: attrsOf(m[0]).href, at: m.index,
-    }));
-    const hero = buttons.find((b) => b.cta === 'app_store_dk');
-    assert.ok(hero, `${p.path}: hero App Store button missing`);
-    const compare = buttons.filter((b) => b.cta === 'app_store_dk_compare');
-    assert.equal(compare.length, 1, `${p.path}: needs one App Store button after How it compares`);
-    assert.equal(compare[0].text, hero.text, `${p.path}: compare button label must match the hero`);
-    assert.equal(compare[0].href, hero.href, `${p.path}: compare button link must match the hero`);
-    const from = bare.indexOf('data-section="compare"');
-    const to = bare.indexOf('data-section="proof"');
-    assert.ok(from < compare[0].at && compare[0].at < to, `${p.path}: the button must sit in How it compares`);
-  }
-});
-
 test('404.html is a plain noindex page that links to the en, da and sv homes', () => {
   const p = byPath.get('/404.html');
   assert.ok(p && infos.has(p.path), '404.html must be in the manifest and exist');

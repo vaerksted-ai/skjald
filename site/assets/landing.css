@@ -101,11 +101,6 @@ a { color: inherit; }
 /* blocks with no matching real screen keep the label only: no image slot, no placeholder */
 .steps li > strong { font-size: 1.15rem; }
 
-/* proof: only when real, and labelled when it is our own use */
-.proof { border-top:1px solid var(--rule); border-bottom:1px solid var(--rule); padding: var(--s5) 0; display:grid; gap:var(--s2); }
-.proof .label { font-size:.8rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
-.proof p { font-size:clamp(1.1rem, 1rem + .5vw, 1.3rem); line-height:1.4; max-width: var(--measure); }
-
 /* 4 what you get */
 .chips { list-style:none; padding:0; margin: 0 0 var(--s5); display:flex; flex-wrap:wrap; gap: var(--s2); }
 .chips li { border:1px solid var(--rule); background: var(--surface); border-radius:var(--radius-pill); padding: var(--s2) var(--s4); font-size:.95rem; }
@@ -158,15 +153,6 @@ a { color: inherit; }
 
 /* what you get: three equal real-screen frames, slices of the write-up screen (804 by 640 files) */
 .levels li .pic img { aspect-ratio: 804 / 640; object-fit: cover; object-position: 50% 0; }
-
-/* how it compares: one block, four rows, each row names its source and date */
-.compare { display:grid; gap:0; max-width: var(--measure); }
-.compare .crow { border-top:1px solid var(--rule); padding: var(--s4) 0; display:grid; gap: var(--s2); }
-.compare .crow:last-child { border-bottom:1px solid var(--rule); }
-.compare .crow > strong { font-size:1.05rem; }
-.compare .crow p { color:var(--ink); }
-.compare .src { font-size:.82rem; color: var(--muted); }
-.compare-cta { margin-top: var(--s5); }
 
 /* free: one line, no price card */
 .free-sec h2 { font-size:1.4rem; }
