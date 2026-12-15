@@ -30,10 +30,11 @@ const fakeFetch = (async (url: string | URL | Request) => {
 }) as typeof fetch;
 
 // ---- a fake Apple: payloads are JSON strings. Real verification is NOT exercised here (it needs Apple-signed data). ----
-interface TxSpec { orig: string; product?: string; days?: number; token?: string | null; env?: "Sandbox" | "Production"; revoked?: boolean; bundle?: string }
+interface TxSpec { orig: string; txid?: string; product?: string; days?: number; token?: string | null; env?: "Sandbox" | "Production"; revoked?: boolean; bundle?: string }
 const txStr = (o: TxSpec) => JSON.stringify({ kind: "tx", ...o });
 const parseTx = (o: TxSpec): VerifiedTransaction => ({
   originalTransactionId: o.orig,
+  transactionId: o.txid,
   productId: o.product ?? "p.personal",
   bundleId: o.bundle ?? "skjald.vaerksted.ai",
   environment: o.env ?? "Sandbox",
@@ -217,7 +218,7 @@ describe("GET /v1/me", () => {
     expect(m.tier).toBeNull();
     expect(m.subscription).toBeNull();
     expect(m.trial).toEqual({ wordsLeft: 10000 });
-    expect(m.usage).toEqual({ words: 0, limitWords: 10000, periodStart: null, periodEnd: null });
+    expect(m.usage).toEqual({ words: 0, limitWords: 10000, topupWords: 0, periodStart: null, periodEnd: null });
   });
   it("is 403 for a static key and 401 without a token", async () => {
     expect((await fetch(`${base}/v1/me`, { headers: staticH })).status).toBe(403);
@@ -494,6 +495,56 @@ describe("PUT /v1/entitlements/apple", () => {
     const b = await newAccount();
     expect(await (await put(b, txStr({ orig: "o-rev", revoked: true }))).json()).toMatchObject({ status: "revoked" });
     expect((await me(b)).tier).toBeNull();
+  });
+});
+
+const putTopup = (a: Acct, signedTransaction: string) => fetch(`${base}/v1/topups/apple`, { method: "PUT", headers: { ...a.h, ...json }, body: JSON.stringify({ signedTransaction }) });
+const topupTx = (a: Acct, txid: string, o: Partial<TxSpec> = {}) => txStr({ orig: txid, txid, product: "3007", token: a.appAccountToken, ...o });
+
+describe("PUT /v1/topups/apple", () => {
+  it("puts 10 hours on the balance of a plan account, once per purchase", async () => {
+    const a = await newAccount();
+    await subscribe(a);
+    const before = (await me(a)).usage.limitWords;
+    const r = await putTopup(a, topupTx(a, "tx-top-1"));
+    expect(r.status).toBe(200);
+    const words = 10 * 60 * cfg.WORDS_PER_AUDIO_MINUTE;
+    expect(await r.json()).toEqual({ hours: 10, credited: true, topupWords: words });
+    expect((await me(a)).usage.limitWords).toBe(before + words);
+    // The app sends it again (a lost answer, or Apple handing out the unfinished purchase): nothing more is added.
+    const again = await putTopup(a, topupTx(a, "tx-top-1"));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ hours: 10, credited: false, topupWords: words });
+    expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [a.id])).rows[0].n).toBe(1);
+    // A second purchase has its own transaction id and adds another 10 hours.
+    expect(await (await putTopup(a, topupTx(a, "tx-top-2"))).json()).toMatchObject({ credited: true, topupWords: 2 * words });
+  });
+  it("does not create a subscription row, and an Apple notification for the consumable is ignored", async () => {
+    const a = await newAccount();
+    await putTopup(a, topupTx(a, "tx-top-3"));
+    expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE account_id = $1", [a.id])).rows[0].n).toBe(0);
+    const n = await notify({ type: "REFUND", tx: { orig: "tx-top-3", txid: "tx-top-3", product: "3007", token: a.appAccountToken } });
+    expect(n.status).toBe(200);
+    expect((await pool.query("SELECT count(*)::int AS n FROM subscriptions WHERE original_transaction_id = 'tx-top-3'")).rows[0].n).toBe(0);
+  });
+  it("409 for another account's purchase, whether by token or by transaction id", async () => {
+    const a = await newAccount();
+    const b = await newAccount();
+    expect((await putTopup(a, topupTx(a, "tx-top-4"))).status).toBe(200);
+    expect((await putTopup(b, topupTx(a, "tx-top-5"))).status).toBe(409); // a's token on b's request
+    expect((await putTopup(b, topupTx(b, "tx-top-4"))).status).toBe(409); // an id a already holds
+    expect((await putTopup(b, txStr({ orig: "tx-top-6", txid: "tx-top-6", product: "3007" }))).status).toBe(409); // no token at all
+    expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [b.id])).rows[0].n).toBe(0);
+  });
+  it("422 for a refunded purchase, another product, another app or an invalid transaction; 403 for a static key; 400 for a bad body", async () => {
+    const a = await newAccount();
+    expect((await putTopup(a, topupTx(a, "tx-top-7", { revoked: true }))).status).toBe(422);
+    expect((await putTopup(a, topupTx(a, "tx-top-8", { product: "p.personal" }))).status).toBe(422);
+    expect((await putTopup(a, topupTx(a, "tx-top-9", { bundle: "com.other.app" }))).status).toBe(422);
+    expect((await putTopup(a, "garbage-garbage")).status).toBe(422);
+    expect((await fetch(`${base}/v1/topups/apple`, { method: "PUT", headers: { ...staticH, ...json }, body: JSON.stringify({ signedTransaction: topupTx(a, "tx-top-10") }) })).status).toBe(403);
+    expect((await fetch(`${base}/v1/topups/apple`, { method: "PUT", headers: { ...a.h, ...json }, body: "{}" })).status).toBe(400);
+    expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [a.id])).rows[0].n).toBe(0);
   });
 });
 

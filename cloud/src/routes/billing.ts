@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordAppleTopup } from "../appleTopup.js";
 import type { App, Ctx } from "../context.js";
 import { InvalidTransaction } from "../entitlements.js";
 import { log } from "../log.js";
@@ -51,5 +52,29 @@ export function registerBillingRoutes(app: App, ctx: Ctx): void {
     const s = r.subscription;
     const t = s.tierId ? tiers.get(s.tierId) ?? null : null;
     return c.json({ tier: tierView(t), status: s.status, expiresAt: s.periodEnd.toISOString(), willRenew: s.willRenew }, 200);
+  });
+
+  // The iPhone's top-up: a verified App Store consumable becomes hours on the balance (see appleTopup.ts). The app finishes the
+  // purchase only after a 200 here, so a failure leaves it for the next launch to send again.
+  app.put("/v1/topups/apple", async (c) => {
+    const accountId = c.get("accountId");
+    if (!accountId) return c.json({ error: "Sign in to add hours" }, 403);
+    const body = EntitlementBody.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "Send {signedTransaction}" }, 400);
+    if (!ctx.apple) return c.json({ error: "Apple verification is not configured on this server" }, 503);
+    let tx;
+    try {
+      tx = await ctx.apple.verify(body.data.signedTransaction);
+    } catch (e) {
+      if (!(e instanceof InvalidTransaction)) log("error", "apple_verify_error", { rid: c.get("requestId") });
+      return c.json({ error: "Invalid transaction" }, 422);
+    }
+    const r = await recordAppleTopup(pool, cfg, accountId, tx);
+    if (!r.ok) {
+      if (r.reason === "token_mismatch" || r.reason === "bound_elsewhere") return c.json({ error: "This purchase was made by another account" }, 409);
+      return c.json({ error: r.reason === "revoked" ? "This purchase was refunded" : "Transaction is for another app or product" }, 422);
+    }
+    const st = await standing(pool, cfg, accountId, now());
+    return c.json({ hours: r.hours, credited: r.credited, topupWords: st.topupWords ?? 0 }, 200);
   });
 }

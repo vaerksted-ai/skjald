@@ -1,7 +1,33 @@
 {
   "identifier": "5D2A6C41",
   "nonRenewingSubscriptions": [],
-  "products": [],
+  "products": [
+    {
+      "displayPrice": "60",
+      "familyShareable": false,
+      "internalID": "6820000007",
+      "localizations": [
+        {
+          "description": "10 extra hours of Skjald Cloud",
+          "displayName": "10 extra hours",
+          "locale": "en_US"
+        },
+        {
+          "description": "10 ekstra timer Skjald Cloud",
+          "displayName": "10 ekstra timer",
+          "locale": "da_DK"
+        },
+        {
+          "description": "10 extra timmar Skjald Cloud",
+          "displayName": "10 extra timmar",
+          "locale": "sv_SE"
+        }
+      ],
+      "productID": "3007",
+      "referenceName": "Cloud 10 hours",
+      "type": "Consumable"
+    }
+  ],
   "settings": {
     "_failTransactionsEnabled": false,
     "_locale": "da_DK",

@@ -97,6 +97,25 @@ enum PlanCopy {
     static func unavailableNotice(language: Language = current) -> String { table[language]!.unavailable }
     static func nothingToRestoreNotice(language: Language = current) -> String { table[language]!.nothingToRestore }
 
+    // MARK: Top-up (a pack of extra Cloud hours, a consumable)
+
+    static func topupTitle(language: Language = current) -> String { table[language]!.topupTitle }
+
+    /// "10 extra hours, 60,00 kr., incl. VAT. They carry over and are used once your plan's hours are gone."
+    static func topupLine(price: String, language: Language = current) -> String {
+        fill(table[language]!.topupLine, ["hours": "\(PlanConfig.topupHours)", "price": price])
+    }
+
+    static func topupBuy(language: Language = current) -> String {
+        fill(table[language]!.topupBuy, ["hours": "\(PlanConfig.topupHours)"])
+    }
+
+    static func topupDone(language: Language = current) -> String {
+        fill(table[language]!.topupDone, ["hours": "\(PlanConfig.topupHours)"])
+    }
+
+    static func topupRegisterFailed(language: Language = current) -> String { table[language]!.topupRegisterFailed }
+
     // MARK: Meetings left (the record screen)
 
     /// record_left_free and record_left_paid. Nil for a plan with no meeting limit (and for a gate that is closed).
@@ -187,6 +206,7 @@ enum PlanCopy {
         var restore, terms, privacy, close: String
         var gateTitle, gateBody, seePlans, gateSend: String
         var conflict, registerFailed, signIn, pending, unverified, unavailable, nothingToRestore: String
+        var topupTitle, topupLine, topupBuy, topupDone, topupRegisterFailed: String
     }
 
     private static let table: [Language: Strings] = [
@@ -226,7 +246,12 @@ enum PlanCopy {
             pending: "Waiting for approval. Skjald Cloud turns on when the purchase is approved.",
             unverified: "The App Store could not confirm the purchase, so nothing was bought.",
             unavailable: "In-App Purchase is not available on this device.",
-            nothingToRestore: "There is no Skjald Cloud subscription to restore on this Apple ID."),
+            nothingToRestore: "There is no Skjald Cloud subscription to restore on this Apple ID.",
+            topupTitle: "Extra hours",
+            topupLine: "{hours} extra hours, {price}, incl. VAT. They carry over and are used once your plan\u{2019}s hours are gone.",
+            topupBuy: "Buy {hours} hours",
+            topupDone: "{hours} hours added to Skjald Cloud.",
+            topupRegisterFailed: "The purchase went through, but Skjald Cloud could not add the hours yet. They are added the next time the app opens."),
         .da: Strings(
             leftFreeOne: "{n} gratis m\u{F8}de tilbage", leftFreeMany: "{n} gratis m\u{F8}der tilbage",
             leftPaidOne: "{n} m\u{F8}de tilbage \u{B7} nulstilles {date}", leftPaidMany: "{n} m\u{F8}der tilbage \u{B7} nulstilles {date}",
@@ -263,7 +288,12 @@ enum PlanCopy {
             pending: "Venter p\u{E5} godkendelse. Skjald Cloud sl\u{E5}s til, n\u{E5}r k\u{F8}bet er godkendt.",
             unverified: "App Store kunne ikke bekr\u{E6}fte k\u{F8}bet, s\u{E5} der blev ikke k\u{F8}bt noget.",
             unavailable: "K\u{F8}b i appen er ikke tilg\u{E6}ngelige p\u{E5} denne enhed.",
-            nothingToRestore: "Der er intet Skjald Cloud-abonnement at gendanne p\u{E5} dette Apple-ID."),
+            nothingToRestore: "Der er intet Skjald Cloud-abonnement at gendanne p\u{E5} dette Apple-ID.",
+            topupTitle: "Ekstra timer",
+            topupLine: "{hours} ekstra timer, {price}, inkl. moms. De overf\u{F8}res og bruges, n\u{E5}r timerne i dit abonnement er brugt.",
+            topupBuy: "K\u{F8}b {hours} timer",
+            topupDone: "{hours} timer er lagt til Skjald Cloud.",
+            topupRegisterFailed: "K\u{F8}bet gik igennem, men Skjald Cloud kunne ikke tilf\u{F8}je timerne endnu. De tilf\u{F8}jes, n\u{E6}ste gang appen \u{E5}bnes."),
         .sv: Strings(
             leftFreeOne: "{n} gratis m\u{F6}te kvar", leftFreeMany: "{n} gratis m\u{F6}ten kvar",
             leftPaidOne: "{n} m\u{F6}te kvar \u{B7} \u{E5}terst\u{E4}lls {date}", leftPaidMany: "{n} m\u{F6}ten kvar \u{B7} \u{E5}terst\u{E4}lls {date}",
@@ -300,7 +330,12 @@ enum PlanCopy {
             pending: "V\u{E4}ntar p\u{E5} godk\u{E4}nnande. Skjald Cloud sl\u{E5}s p\u{E5} n\u{E4}r k\u{F6}pet har godk\u{E4}nts.",
             unverified: "App Store kunde inte bekr\u{E4}fta k\u{F6}pet, s\u{E5} inget k\u{F6}ptes.",
             unavailable: "K\u{F6}p i appen \u{E4}r inte tillg\u{E4}ngliga p\u{E5} den h\u{E4}r enheten.",
-            nothingToRestore: "Det finns ingen Skjald Cloud-prenumeration att \u{E5}terst\u{E4}lla p\u{E5} detta Apple-ID."),
+            nothingToRestore: "Det finns ingen Skjald Cloud-prenumeration att \u{E5}terst\u{E4}lla p\u{E5} detta Apple-ID.",
+            topupTitle: "Extra timmar",
+            topupLine: "{hours} extra timmar, {price}, inkl. moms. De f\u{F6}rs \u{F6}ver och anv\u{E4}nds n\u{E4}r timmarna i din prenumeration \u{E4}r slut.",
+            topupBuy: "K\u{F6}p {hours} timmar",
+            topupDone: "{hours} timmar har lagts till i Skjald Cloud.",
+            topupRegisterFailed: "K\u{F6}pet gick igenom, men Skjald Cloud kunde inte l\u{E4}gga till timmarna \u{E4}nnu. De l\u{E4}ggs till n\u{E4}sta g\u{E5}ng appen \u{F6}ppnas."),
     ]
 
     /// `template` with each {key} replaced. A value that ends in a full stop ("14. dec.") takes the sentence's own full

@@ -152,6 +152,16 @@ final class StoreKitPlansTests: XCTestCase {
         }
     }
 
+    /// The top-up is a consumable of 60 kr (10 hours), not a subscription: it is not one of the tiers.
+    func testTheTopUpIsAConsumableOf60Kr() async throws {
+        XCTAssertEqual(PlanConfig.topupProductID, "3007")
+        XCTAssertNil(SkjaldTier.tier(forProduct: PlanConfig.topupProductID), "a top-up is not a plan")
+        let products = try await Product.products(for: [PlanConfig.topupProductID])
+        XCTAssertEqual(products.count, 1)
+        XCTAssertEqual(products.first?.type, .consumable)
+        XCTAssertEqual(products.first?.price, 60)
+    }
+
     /// The owner's rule: no trial and no introductory offer, in the store or the app.
     func testThereIsNoTrialAndNoIntroductoryOffer() async throws {
         for product in try await Product.products(for: ["3005", "3006"]) {

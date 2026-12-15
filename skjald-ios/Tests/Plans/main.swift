@@ -292,5 +292,16 @@ if let dir = ProcessInfo.processInfo.environment["SKJALD_IOS_DIR"] {
     }
 }
 
+// The top-up: a consumable pack, with its own words in all three languages
+check(PlanConfig.topupProductID == "3007" && PlanConfig.topupHours == 10, "the top-up is product 3007, a pack of 10 hours")
+check(SkjaldTier.tier(forProduct: PlanConfig.topupProductID) == nil, "the top-up is not a plan")
+check(PlanLogic.plan(from: [StoreEntitlement(productId: PlanConfig.topupProductID, expiresAt: nil, willRenew: false)]) == .free, "a top-up never makes a plan")
+for language in [PlanCopy.Language.en, .da, .sv] {
+    let words = [PlanCopy.topupTitle(language: language), PlanCopy.topupLine(price: "60,00 kr.", language: language), PlanCopy.topupBuy(language: language),
+                 PlanCopy.topupDone(language: language), PlanCopy.topupRegisterFailed(language: language)]
+    check(words.allSatisfy { !$0.isEmpty && !$0.contains("{") }, "the top-up words are whole in \(language)")
+    check(PlanCopy.topupLine(price: "60,00 kr.", language: language).contains("60,00 kr.") && PlanCopy.topupLine(price: "60,00 kr.", language: language).contains("10"), "the line names the price and the hours in \(language)")
+}
+
 if failures == 0 { print("plans: all passed") }
 exit(failures == 0 ? 0 : 1)
