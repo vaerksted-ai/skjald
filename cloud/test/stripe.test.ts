@@ -171,7 +171,7 @@ describe("the routes", () => {
   const calls: string[] = [];
   const noPrice = new Set<string>();
   const fakeStripe = {
-    createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), "cus_new"),
+    createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), `cus_${accountId}`),
     priceIdForLookupKey: async (k: string) => (calls.push(`price:${k}`), "price_x"),
     createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
     createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
@@ -258,7 +258,7 @@ describe("the routes", () => {
     const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "business" }) });
     expect(r.status).toBe(200);
     expect((await r.json()).url).toBe("https://checkout.stripe.test/c/1");
-    expect(calls).toEqual([`customer:${id}`, "price:skjald_cloud_business_monthly", "checkout:cus_new:price_x"]);
+    expect(calls).toEqual([`customer:${id}`, "price:skjald_cloud_business_monthly", `checkout:cus_${id}:price_x`]);
     calls.length = 0;
     await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "personal" }) });
     expect(calls[0]).toBe("price:skjald_cloud_personal_monthly"); // the customer was kept, not made again
