@@ -391,8 +391,8 @@ test('picture frames take their crop shape, so the same slice shows at every wid
     '.visual .pic img': [0.03, 0.99],
     // the three step pictures are their own 750 by 1143 files, one frame for all (15 Dec 2026)
     '.steps li .pic img': [0, 1, 750, 1143],
-    '.features .pic img': [0.14, 0.47],
-    '.features li:nth-child(2) .pic img': [0.48, 0.9],
+    // the three What you get pictures are their own 804 by 640 files, one frame for all (15 Dec 2026)
+    '.levels li .pic img': [0, 1, 804, 640],
   };
   const decls = (body) => {
     const o = {};
@@ -419,7 +419,7 @@ test('picture frames take their crop shape, so the same slice shows at every wid
     }
   }
   // The frame is capped at one width for every phone shot; without a width it collapses to the image.
-  for (const sel of ['.steps .pic', '.features .pic']) {
+  for (const sel of ['.steps .pic', '.levels .pic']) {
     const d = rules.get(sel) || {};
     assert.ok(d.width && d['max-width'], `${sel} needs both a width and a max-width`);
   }
