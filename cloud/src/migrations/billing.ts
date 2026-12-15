@@ -158,4 +158,22 @@ INSERT INTO tiers (id, name, words_per_period, rank) VALUES ('entry', 'Skjald En
 UPDATE tiers SET words_per_period = 70000 WHERE id = 'personal';
 UPDATE tiers SET words_per_period = 170000 WHERE id = 'business';`,
   },
+  {
+    version: 207,
+    name: "cloud_29_and_59_tiers",
+    // The two card plans of 10 Dec 2026, Cloud 29 and Cloud 59 (kr a month, VAT included). The allowance is in hours a month turned into words
+    // at 150 words a minute, the server's own WORDS_PER_AUDIO_MINUTE: 4 hours is 36,000 words and 9 hours is 81,000. The old personal and
+    // business tiers stay, so a subscription row that points at them still resolves. rank decides which plan wins when an account holds
+    // two, so the new rows sit by allowance: trial, entry, Cloud 29, Personal, Cloud 59, Business, Pro, Enterprise. rank is UNIQUE and
+    // checked row by row, so the rows that move go through an offset first (a direct shift can hit a row that has not moved yet).
+    sql: `
+UPDATE tiers SET rank = rank + 100 WHERE rank >= 2;
+INSERT INTO tiers (id, name, words_per_period, rank) VALUES
+  ('cloud29', 'Cloud 29', 36000, 2),
+  ('cloud59', 'Cloud 59', 81000, 4);
+UPDATE tiers SET rank = 3 WHERE id = 'personal';
+UPDATE tiers SET rank = 5 WHERE id = 'business';
+UPDATE tiers SET rank = 6 WHERE id = 'pro';
+UPDATE tiers SET rank = 7 WHERE id = 'enterprise';`,
+  },
 ];
