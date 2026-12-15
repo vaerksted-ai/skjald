@@ -170,9 +170,6 @@ a { color: inherit; }
 .next { background: var(--surface); border:1px solid var(--rule); border-radius: calc(var(--radius) + 6px); padding: var(--s5); display:grid; gap: var(--s3); }
 .next h2 { font-size: clamp(1.4rem, 1.1rem + 1.5vw, 2rem); line-height:1.15; }
 .next p { color: var(--muted); max-width: var(--measure); }
-.next .jobs { color: var(--ink); font-weight:600; }
-.next .chips { margin:0; }
-.next .chips li { background: var(--bg); }
 .next-links { display:flex; flex-wrap:wrap; gap: var(--s3); margin-top: var(--s2); }
 .next-links a { display:inline-flex; align-items:center; min-height:44px; padding: 10px var(--s4); border:1px solid var(--rule); border-radius: var(--radius-pill); text-decoration:none; font-weight:600; }
 .next-links a:hover { border-color: var(--muted); }
