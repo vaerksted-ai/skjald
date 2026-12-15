@@ -187,6 +187,7 @@ a { color: inherit; }
 /* 5 price tiers */
 .tiers { display:grid; gap: var(--s4); }
 @media (min-width: 880px) { .tiers { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 640px) { .tiers.tiers-2 { grid-template-columns: repeat(2, 1fr); } }
 .tier { background:var(--surface); border:1px solid var(--rule); border-radius: var(--radius); padding: var(--s5); display:grid; gap: var(--s2); align-content:start; }
 .tier[data-featured] { border: 2px solid var(--accent); }
 .tier h3 { font-size:1.15rem; }
