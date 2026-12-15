@@ -165,6 +165,7 @@ const STRIPE_AMOUNTS: Record<string, number> = {
   skjald_cloud_business_monthly: 14900,
   skjald_cloud_29_monthly: 2900,
   skjald_cloud_59_monthly: 5900,
+  skjald_cloud_topup_hour: 600,
 };
 
 describe("the routes", () => {
@@ -174,6 +175,7 @@ describe("the routes", () => {
     createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), `cus_${accountId}`),
     priceIdForLookupKey: async (k: string) => (calls.push(`price:${k}`), "price_x"),
     createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
+    createTopupCheckout: async (o: { customerId: string; priceId: string; hours: number }) => (calls.push(`topup:${o.customerId}:${o.priceId}:${o.hours}`), "https://checkout.stripe.test/t/1"),
     createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
     deleteCustomer: async (c: string) => void calls.push(`delete:${c}`),
     priceForLookupKey: async (k: string) => {
@@ -246,6 +248,63 @@ describe("the routes", () => {
     }
   });
 
+  it("sells extra hours: refused without a plan, a Checkout for the hours with one, and the paid webhook puts them on the balance once", async () => {
+    const { standing } = await import("../src/tiers.js");
+    const { recordJobUsage } = await import("../src/usage.js");
+    const { id, token } = await signedIn("topup@example.com");
+    const ask = (hours: unknown) => app().request("/v1/billing/topup", { method: "POST", headers: hdr(token), body: JSON.stringify({ hours }) });
+    expect((await ask(2)).status).toBe(409); // no plan yet
+    const planBody = JSON.stringify(event("customer.subscription.created", sub({ id: "sub_topup", lookup: "skjald_cloud_29_monthly", metadata: { account_id: id } })));
+    await app().request("/v1/webhooks/stripe", { method: "POST", body: planBody, headers: { "stripe-signature": sign(planBody) } });
+    for (const bad of [0, 41, 1.5, "3"]) expect((await ask(bad)).status).toBe(400);
+    calls.length = 0;
+    const r = await ask(2);
+    expect(r.status).toBe(200);
+    expect((await r.json()).url).toBe("https://checkout.stripe.test/t/1");
+    expect(calls).toContain("price:skjald_cloud_topup_hour");
+    expect(calls.some((c) => c.startsWith("topup:") && c.endsWith(":price_x:2"))).toBe(true);
+
+    const session = (sid: string, extra: Record<string, unknown> = {}) => ({ id: sid, mode: "payment", payment_status: "paid", amount_total: 1200, currency: "dkk", metadata: { kind: "cloud_topup", account_id: id, hours: "2" }, ...extra });
+    const post = async (type: string, obj: Record<string, unknown>) => {
+      const body = JSON.stringify({ id: `evt_${randomUUID()}`, type, created: ++eventClock, data: { object: obj } });
+      return app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } });
+    };
+    await post("checkout.session.completed", session("cs_unpaid", { payment_status: "unpaid" })); // a delayed payment not made yet
+    await post("checkout.session.completed", session("cs_other", { metadata: { account_id: id, hours: "2" } })); // not one of our top-ups
+    expect((await pool.query("SELECT 1 FROM topups WHERE account_id = $1", [id])).rowCount).toBe(0);
+    expect((await post("checkout.session.completed", session("cs_1"))).status).toBe(200);
+    expect((await post("checkout.session.async_payment_succeeded", session("cs_1"))).status).toBe(200); // the same session again
+    expect((await pool.query("SELECT hours, words, amount FROM topups WHERE account_id = $1", [id])).rows).toEqual([{ hours: 2, words: 18000, amount: 1200 }]);
+
+    // 36,000 plan words plus 18,000 bought: 54,000 in all, and /v1/me shows the bought part.
+    let st = await standing(pool, cfg, id, new Date(NOW));
+    expect(st).toMatchObject({ limitWords: 54000, usedWords: 0, topupWords: 18000 });
+    expect((await (await app().request("/v1/me", { headers: hdr(token) })).json()).usage).toMatchObject({ limitWords: 54000, topupWords: 18000 });
+
+    // A job that fits in the plan leaves the balance alone.
+    const run = async (words: number) => {
+      const jobId = randomUUID();
+      await pool.query("INSERT INTO jobs (id, app_id, account_id, status, request) VALUES ($1,$2,$3,'done','{}')", [jobId, `account:${id}`, id]);
+      await recordJobUsage(pool, cfg, { id: jobId, accountId: id, words, audioSeconds: 60, costUsd: 0 }, new Date(NOW));
+    };
+    await run(30000);
+    st = await standing(pool, cfg, id, new Date(NOW));
+    expect(st).toMatchObject({ usedWords: 30000, topupWords: 18000 });
+    // Six thousand plan words are left, so 10,000 more takes 4,000 from the balance, and nothing is counted twice.
+    await run(10000);
+    st = await standing(pool, cfg, id, new Date(NOW));
+    expect(st).toMatchObject({ usedWords: 36000, topupWords: 14000, limitWords: 50000 });
+    // The plan is spent: the next words come from the balance only.
+    await run(5000);
+    st = await standing(pool, cfg, id, new Date(NOW));
+    expect(st).toMatchObject({ usedWords: 36000, topupWords: 9000, limitWords: 45000 });
+    // A new period gives the plan's words back, and the balance that is left carries over.
+    const later = new Date(NOW + 35 * 86400_000);
+    await pool.query("UPDATE subscriptions SET period_end = $2 WHERE account_id = $1", [id, new Date(NOW + 60 * 86400_000)]);
+    st = await standing(pool, cfg, id, later);
+    expect(st).toMatchObject({ usedWords: 0, topupWords: 9000, limitWords: 45000 });
+  });
+
   it("still refuses a tier that is not sold by card", async () => {
     const { token } = await signedIn("enterprise-try@example.com");
     const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "enterprise" }) });
@@ -313,6 +372,23 @@ describe("the Stripe client", () => {
     expect(form.get("customer_update[address]")).toBe("auto");
     expect(form.get("subscription_data[metadata][account_id]")).toBe("acc_1");
     expect(form.get("client_reference_id")).toBe("acc_1");
+  });
+
+  it("asks for a one-time payment for the hours, with the hours and the account in the metadata", async () => {
+    let body = "";
+    const client = new StripeClient("sk_test_k", (async (_url: string, init: RequestInit) => {
+      body = String(init.body);
+      return Response.json({ url: "https://checkout.stripe.com/t" });
+    }) as unknown as typeof fetch);
+    await client.createTopupCheckout({ customerId: "cus_1", priceId: "price_h", accountId: "acc_1", hours: 3, successUrl: "https://s", cancelUrl: "https://c" });
+    const form = new URLSearchParams(body);
+    expect(form.get("mode")).toBe("payment");
+    expect(form.get("line_items[0][price]")).toBe("price_h");
+    expect(form.get("line_items[0][quantity]")).toBe("3");
+    expect(form.get("metadata[kind]")).toBe("cloud_topup");
+    expect(form.get("metadata[hours]")).toBe("3");
+    expect(form.get("metadata[account_id]")).toBe("acc_1");
+    expect(form.get("automatic_tax[enabled]")).toBe("true");
   });
 
   it("turns a Stripe error into a StripeError and a missing price into a 404", async () => {

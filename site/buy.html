@@ -28,7 +28,10 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 .buy .plan{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:.5px solid var(--line);border-radius:16px;padding:16px 18px}
 .buy .plan b{font-family:'Schibsted Grotesk',sans-serif;font-size:20px;color:var(--fg)}
 .buy .plan span{font-family:'Source Serif 4',Georgia,serif;color:var(--soft)}
+.buy .topup input{width:84px;min-height:40px;padding:6px 10px;font-size:16px;margin:0 8px 0 0}
+.buy .topup button{min-height:40px;padding:8px 18px}
 .buy [hidden]{display:none}
+.buy .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .buy #err{color:var(--pink,#ff7aa8)}
 </style>
 <h1>Skjald Cloud</h1>
@@ -47,6 +50,10 @@ document.addEventListener('click',function(e){var a=e.target.closest&&e.target.c
 <div id="plans" hidden>
 <p id="who"></p>
 <div class="plans" id="plan-list"></div>
+<div class="plans" id="topup" hidden>
+<div class="plan topup"><div><b>Extra hours</b><br><span id="topup-price"></span></div>
+<div><label for="topup-hours" class="sr">Hours</label><input id="topup-hours" type="number" min="1" max="40" value="1" inputmode="numeric"><button type="button" id="topup-buy">Pay by card</button></div></div>
+</div>
 <p id="vat">Prices include VAT. You can cancel any time from the billing page.</p>
 </div>
 <p>Questions about a payment? <a href="support.html">Support</a>.</p>
@@ -113,8 +120,30 @@ function showPlans(){
     });
     if(!list.children.length)return say("These plans are not on sale right now. Try again later.");
     $("plans").hidden=false;
+    showTopup(r.body.topup);
   }).catch(function(){say("Could not reach the service. Try again in a moment.")});
 }
+// One row below the plan cards, for someone who already has a plan and has used their hours.
+function showTopup(t){
+  if(!t)return;
+  call("/v1/me").then(function(m){
+    var sub=m.ok&&m.body&&m.body.subscription;
+    if(!sub||sub.status!=="active"&&sub.status!=="grace")return;
+    var amt;
+    try{amt=new Intl.NumberFormat("en-DK",{style:"currency",currency:t.currency.toUpperCase(),maximumFractionDigits:2}).format(t.amount/100)}catch(x){amt=(t.amount/100)+" "+t.currency.toUpperCase()}
+    $("topup-price").textContent=amt+" an extra hour, kept until you use it";
+    $("topup").hidden=false;
+  }).catch(function(){});
+}
+$("topup-buy").addEventListener("click",function(){
+  var btn=this,h=parseInt($("topup-hours").value,10);
+  if(!(h>=1&&h<=40)){say("Choose from 1 to 40 hours.");return}
+  say("");btn.disabled=true;
+  call("/v1/billing/topup",{method:"POST",body:{hours:h}}).then(function(r){
+    if(!r.ok||!r.body||!r.body.url){btn.disabled=false;return fail(r,"Could not start the payment. Try again in a moment.")}
+    window.location.href=r.body.url;
+  }).catch(function(){btn.disabled=false;say("Could not reach the service. Try again in a moment.")});
+});
 function buy(tier,btn){
   say("");btn.disabled=true;
   call("/v1/billing/checkout",{method:"POST",body:{tier:tier}}).then(function(r){

@@ -90,6 +90,8 @@ export interface Standing {
   periodEnd: Date | null;
   /** Null on a plan. */
   trialWordsLeft: number | null;
+  /** Bought extra hours, in words, not yet used (already inside `limitWords`). Only on a card or store plan; carries over between periods. */
+  topupWords?: number;
   /** Set when an organization's contract pays for this account: the pool is shared, `usedWords` counts every member. */
   organization?: { id: string; name: string; contractEnd: Date | null };
 }
@@ -165,8 +167,14 @@ export async function standing(pool: Pool, cfg: Config, accountId: string, now =
     const sub = live[0];
     const tier = tiers.get(sub.tierId!)!;
     const win = periodFor(sub.originalPurchaseDate, now);
-    const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
-    return { mode: "plan", tier, subscription: sub, limitWords: tier.wordsPerPeriod, usedWords: Number(u.rows[0].n), reservedWords, periodStart: win.start, periodEnd: win.end, trialWordsLeft: null };
+    // Words taken from the top-up balance do not count against the plan's own allowance: they are paid for twice otherwise.
+    const u = await pool.query("SELECT COALESCE(sum(words - from_topup),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND NOT on_trial AND counted_at >= $2 AND counted_at < $3", [accountId, win.start, win.end]);
+    const bal = await pool.query(
+      "SELECT (SELECT COALESCE(sum(words),0) FROM topups WHERE account_id = $1) - (SELECT COALESCE(sum(from_topup),0) FROM usage_words WHERE account_id = $1) AS n",
+      [accountId],
+    );
+    const topupWords = Math.max(0, Number(bal.rows[0].n));
+    return { mode: "plan", tier, subscription: sub, limitWords: tier.wordsPerPeriod + topupWords, usedWords: Number(u.rows[0].n), reservedWords, periodStart: win.start, periodEnd: win.end, trialWordsLeft: null, topupWords };
   }
   const trialLimit = cfg.TRIAL_WORDS ?? tiers.get("trial")?.wordsPerPeriod ?? 0;
   const u = await pool.query("SELECT COALESCE(sum(words),0)::bigint AS n FROM usage_words WHERE account_id = $1 AND on_trial", [accountId]);

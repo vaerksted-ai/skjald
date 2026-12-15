@@ -114,8 +114,49 @@ export interface StripeEvent {
   data: { object: Record<string, unknown> };
 }
 
+/** The part of a Checkout Session we read. A top-up is one we made ourselves: `metadata.kind` says so, `metadata.hours` is what was bought. */
+export interface StripeCheckoutSession {
+  id: string;
+  mode?: string;
+  payment_status?: string;
+  customer?: string | null;
+  client_reference_id?: string | null;
+  amount_total?: number | null;
+  currency?: string | null;
+  metadata?: Record<string, string>;
+}
+
+export const TOPUP_KIND = "cloud_topup";
+
+/** Words one top-up hour buys: the server's own rate, so an hour here is an hour of audio in the quota. */
+export const wordsPerTopupHour = (cfg: Pick<Config, "WORDS_PER_AUDIO_MINUTE">): number => Math.round(cfg.WORDS_PER_AUDIO_MINUTE * 60);
+
+/** A paid top-up checkout becomes a balance row. Anything else (a subscription checkout, another product, an unpaid session) is not ours to record. */
+async function recordTopup(client: { query: Pool["query"] }, cfg: Config, session: StripeCheckoutSession): Promise<"ignored" | "no_account" | "topup"> {
+  if (session.mode !== "payment" || session.metadata?.kind !== TOPUP_KIND || session.payment_status !== "paid") return "ignored";
+  const hours = Number(session.metadata.hours);
+  if (!Number.isInteger(hours) || hours < 1) return "ignored";
+  let accountId: string | null = null;
+  const ref = session.metadata.account_id ?? session.client_reference_id;
+  if (ref) {
+    const r = await client.query("SELECT id FROM accounts WHERE id = $1", [ref]).catch(() => ({ rows: [] as { id: string }[] }));
+    accountId = r.rows[0]?.id ?? null;
+  }
+  if (!accountId && session.customer) {
+    const r = await client.query("SELECT id FROM accounts WHERE stripe_customer_id = $1", [session.customer]);
+    accountId = r.rows[0]?.id ?? null;
+  }
+  if (!accountId) return "no_account";
+  // The completed event and the delayed-payment event can both arrive for one session: the session id keeps it to one balance row.
+  await client.query(
+    "INSERT INTO topups (id, account_id, hours, words, amount, currency) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (id) DO NOTHING",
+    [session.id, accountId, hours, hours * wordsPerTopupHour(cfg), session.amount_total ?? null, session.currency ?? null],
+  );
+  return "topup";
+}
+
 /** Records one webhook event. Returns what happened, for the log. Safe to call twice with the same event. */
-export async function applyEvent(pool: Pool, cfg: Config, event: StripeEvent): Promise<"duplicate" | "ignored" | "recorded" | "no_account"> {
+export async function applyEvent(pool: Pool, cfg: Config, event: StripeEvent): Promise<"duplicate" | "ignored" | "recorded" | "no_account" | "topup"> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -123,6 +164,11 @@ export async function applyEvent(pool: Pool, cfg: Config, event: StripeEvent): P
     if ((seen.rowCount ?? 0) === 0) {
       await client.query("ROLLBACK");
       return "duplicate";
+    }
+    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+      const outcome = await recordTopup(client, cfg, event.data.object as unknown as StripeCheckoutSession);
+      await client.query("COMMIT");
+      return outcome;
     }
     if (!event.type.startsWith("customer.subscription.")) {
       await client.query("COMMIT");
@@ -230,6 +276,32 @@ export class StripeClient {
       "line_items[0][price]": opts.priceId,
       "line_items[0][quantity]": "1",
       "subscription_data[metadata][account_id]": opts.accountId,
+      success_url: opts.successUrl,
+      cancel_url: opts.cancelUrl,
+      "automatic_tax[enabled]": "true",
+      billing_address_collection: "required",
+      "tax_id_collection[enabled]": "true",
+      "customer_update[address]": "auto",
+      "customer_update[name]": "auto",
+      allow_promotion_codes: "false",
+    });
+    return r.url;
+  }
+
+  /**
+   * A one-time Checkout for extra Cloud hours. The price (one hour) comes from Stripe by its lookup key, so the amount and whether it
+   * includes VAT are set there. The hours and the account ride in the metadata, which the webhook reads when the payment has gone through.
+   */
+  async createTopupCheckout(opts: { customerId: string; priceId: string; accountId: string; hours: number; successUrl: string; cancelUrl: string }): Promise<string> {
+    const r = await this.call<{ url: string }>("POST", "/v1/checkout/sessions", {
+      mode: "payment",
+      customer: opts.customerId,
+      client_reference_id: opts.accountId,
+      "line_items[0][price]": opts.priceId,
+      "line_items[0][quantity]": String(opts.hours),
+      "metadata[kind]": TOPUP_KIND,
+      "metadata[account_id]": opts.accountId,
+      "metadata[hours]": String(opts.hours),
       success_url: opts.successUrl,
       cancel_url: opts.cancelUrl,
       "automatic_tax[enabled]": "true",

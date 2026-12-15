@@ -49,15 +49,22 @@ export async function recheckJobQuota(pool: Pool, cfg: Config, jobId: string, au
  * (idempotent per job). It lands on the trial while the account has no live plan, else on the plan's period.
  * `accountId` null: looked up from the job (a static key has none, and counts nothing).
  */
-export async function recordJobUsage(pool: Pool, job: { id: string; accountId: string | null; words: number; audioSeconds: number; costUsd: number }, now = new Date()): Promise<void> {
+export async function recordJobUsage(pool: Pool, cfg: Config, job: { id: string; accountId: string | null; words: number; audioSeconds: number; costUsd: number }, now = new Date()): Promise<void> {
   const accountId = job.accountId ?? ((await pool.query("SELECT account_id FROM jobs WHERE id = $1", [job.id])).rows[0]?.account_id as string | null | undefined) ?? null;
   await pool.query("UPDATE jobs SET words = $2, reserved_words = 0, finished_at = COALESCE(finished_at, $3) WHERE id = $1", [job.id, job.words, now]);
   if (!accountId) return;
   const onTrial = !(await pool.query("SELECT 1 FROM subscriptions WHERE account_id = $1 AND status IN ('active','grace') AND tier_id IS NOT NULL AND period_end > $2 LIMIT 1", [accountId, now])).rowCount;
+  // Words past what the plan has left for the period come out of the top-up balance (what the plan gives goes first).
+  let fromTopup = 0;
+  if (!onTrial) {
+    const st = await standing(pool, cfg, accountId, now, job.id);
+    const topup = st.topupWords ?? 0;
+    if (topup > 0) fromTopup = Math.min(topup, Math.max(0, job.words - Math.max(0, st.limitWords - topup - st.usedWords)));
+  }
   await pool.query(
-    `INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at)
-     SELECT $1,$2,$3,$4,$5 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $2) ON CONFLICT (job_id) DO NOTHING`,
-    [job.id, accountId, job.words, onTrial, now],
+    `INSERT INTO usage_words (job_id, account_id, words, on_trial, counted_at, from_topup)
+     SELECT $1,$2,$3,$4,$5,$6 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $2) ON CONFLICT (job_id) DO NOTHING`,
+    [job.id, accountId, job.words, onTrial, now, fromTopup],
   );
 }
 
