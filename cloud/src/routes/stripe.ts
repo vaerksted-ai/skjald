@@ -3,7 +3,7 @@ import type { App, Ctx } from "../context.js";
 import { log } from "../log.js";
 import { applyEvent, priceTiers, StripeError, verifySignature, type StripeEvent } from "../stripe.js";
 
-const CheckoutBody = z.object({ tier: z.enum(["personal", "business"]) });
+const CheckoutBody = z.object({ tier: z.enum(["personal", "business", "cloud29", "cloud59"]) });
 
 /**
  * POST /v1/webhooks/stripe (public: Stripe calls it, verified by signature). Registered before the auth middleware.
@@ -47,9 +47,15 @@ export function registerStripePricesRoute(app: App, ctx: Ctx): void {
     if (cached && now - cached.at < TTL_MS) return c.json({ prices: cached.prices }, 200);
     try {
       const stripe = ctx.stripe;
-      const prices = await Promise.all(
+      // A tier in the map with no active price in Stripe (a retired plan) is left out; the page fails only when nothing is left.
+      const settled = await Promise.allSettled(
         Object.entries(priceTiers(ctx.cfg)).map(async ([lookupKey, tier]) => ({ tier, ...(await stripe.priceForLookupKey(lookupKey)) })),
       );
+      const prices = settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      if (prices.length === 0) {
+        const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed) throw failed.reason;
+      }
       cached = { at: now, prices };
       return c.json({ prices }, 200);
     } catch (e) {
@@ -77,7 +83,7 @@ export function registerStripeBillingRoutes(app: App, ctx: Ctx): void {
     if (!accountId) return c.json({ error: "Sign in to subscribe" }, 403);
     if (!ctx.stripe) return c.json({ error: "Card payments are not configured on this server" }, 503);
     const body = CheckoutBody.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"}' }, 400);
+    if (!body.success) return c.json({ error: 'Send {"tier":"personal"|"business"|"cloud29"|"cloud59"}' }, 400);
     const lookupKey = Object.entries(priceTiers(cfg)).find(([, tier]) => tier === body.data.tier)?.[0];
     if (!lookupKey) return c.json({ error: "That plan is not for sale here" }, 422);
     try {

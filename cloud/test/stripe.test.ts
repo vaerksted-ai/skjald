@@ -159,15 +159,28 @@ describe("recording events", () => {
   });
 });
 
+// What the fake Stripe answers per lookup key. A key in noPrice has no active price: Stripe answers 404 for it.
+const STRIPE_AMOUNTS: Record<string, number> = {
+  skjald_cloud_personal_monthly: 4900,
+  skjald_cloud_business_monthly: 14900,
+  skjald_cloud_29_monthly: 2900,
+  skjald_cloud_59_monthly: 5900,
+};
+
 describe("the routes", () => {
   const calls: string[] = [];
+  const noPrice = new Set<string>();
   const fakeStripe = {
     createCustomer: async (accountId: string) => (calls.push(`customer:${accountId}`), "cus_new"),
     priceIdForLookupKey: async (k: string) => (calls.push(`price:${k}`), "price_x"),
     createCheckout: async (o: { customerId: string; priceId: string }) => (calls.push(`checkout:${o.customerId}:${o.priceId}`), "https://checkout.stripe.test/c/1"),
     createPortal: async (c: string) => (calls.push(`portal:${c}`), "https://billing.stripe.test/p/1"),
     deleteCustomer: async (c: string) => void calls.push(`delete:${c}`),
-    priceForLookupKey: async (k: string) => (calls.push(`amount:${k}`), { amount: k.includes("business") ? 14900 : 4900, currency: "dkk", interval: "month" }),
+    priceForLookupKey: async (k: string) => {
+      calls.push(`amount:${k}`);
+      if (noPrice.has(k)) throw new StripeError(`No active Stripe price with the lookup key ${k}`, 404);
+      return { amount: STRIPE_AMOUNTS[k] ?? 4900, currency: "dkk", interval: "month" };
+    },
   } as unknown as StripeClient;
   const app = () => createApp(pool, cfg, { stripe: fakeStripe, now: () => new Date(NOW) });
   const hdr = (token?: string) => ({ "content-type": "application/json", "x-skjald-client": "mac/0.4.3", ...(token ? { authorization: `Bearer ${token}` } : {}) });
@@ -196,10 +209,47 @@ describe("the routes", () => {
     expect((await first.json()).prices).toEqual([
       { tier: "personal", amount: 4900, currency: "dkk", interval: "month" },
       { tier: "business", amount: 14900, currency: "dkk", interval: "month" },
+      { tier: "cloud29", amount: 2900, currency: "dkk", interval: "month" },
+      { tier: "cloud59", amount: 5900, currency: "dkk", interval: "month" },
     ]);
     const n = calls.length;
     await one.request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
     expect(calls.length).toBe(n); // the second answer came from the cache
+  });
+
+  it("leaves out a plan that has no active price in Stripe, and fails only when none has one", async () => {
+    noPrice.add("skjald_cloud_personal_monthly");
+    noPrice.add("skjald_cloud_business_monthly");
+    const some = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
+    expect(some.status).toBe(200);
+    expect((await some.json()).prices.map((p: { tier: string }) => p.tier)).toEqual(["cloud29", "cloud59"]);
+    for (const k of Object.keys(STRIPE_AMOUNTS)) noPrice.add(k);
+    const none = await app().request("/v1/billing/prices", { headers: { "x-skjald-client": "mac/0.4.3" } });
+    expect(none.status).toBe(502);
+    noPrice.clear();
+  });
+
+  it("sells Cloud 29 and Cloud 59 by card: checkout takes the tier, and the paid subscription gives 36,000 and 81,000 words", async () => {
+    const { standing } = await import("../src/tiers.js");
+    for (const [tier, key, words] of [["cloud29", "skjald_cloud_29_monthly", 36000], ["cloud59", "skjald_cloud_59_monthly", 81000]] as const) {
+      calls.length = 0;
+      const { id, token } = await signedIn(`${tier}@example.com`);
+      const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier }) });
+      expect(r.status).toBe(200);
+      expect(calls).toContain(`price:${key}`);
+      const body = JSON.stringify(event("customer.subscription.created", sub({ id: `sub_${tier}`, lookup: key, metadata: { account_id: id } })));
+      expect((await app().request("/v1/webhooks/stripe", { method: "POST", body, headers: { "stripe-signature": sign(body) } })).status).toBe(200);
+      const me = await (await app().request("/v1/me", { headers: hdr(token) })).json();
+      expect(me.tier).toMatchObject({ id: tier, wordsPerPeriod: words });
+      expect(me.subscription).toMatchObject({ status: "active", source: "stripe" });
+      expect((await standing(pool, cfg, id, new Date(NOW))).limitWords).toBe(words);
+    }
+  });
+
+  it("still refuses a tier that is not sold by card", async () => {
+    const { token } = await signedIn("enterprise-try@example.com");
+    const r = await app().request("/v1/billing/checkout", { method: "POST", headers: hdr(token), body: JSON.stringify({ tier: "enterprise" }) });
+    expect(r.status).toBe(400);
   });
 
   it("starts a checkout for a signed-in account: one Stripe customer, kept, and the price found by its lookup key", async () => {

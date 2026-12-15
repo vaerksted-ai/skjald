@@ -284,6 +284,21 @@
       "lastmod": "2026-12-14"
     },
     {
+      "path": "/buy",
+      "lang": "en",
+      "type": "thanks",
+      "source": "static",
+      "title": "Skjald Cloud",
+      "description": "Sign in and pay by card for a Cloud plan. Not indexed.",
+      "target_term": "none",
+      "status": "live",
+      "native_review": "",
+      "claims_checked": false,
+      "related": [],
+      "featured": false,
+      "lastmod": "2026-12-15"
+    },
+    {
       "path": "/thanks",
       "lang": "en",
       "type": "thanks",

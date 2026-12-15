@@ -63,7 +63,7 @@ const Env = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   // JSON {"<price lookup key>":"<tier id>"}: which tier a Stripe price buys. A price not listed is not ours (the Stripe
   // account also sells other products and sends us their events): it is ignored.
-  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business"}')),
+  STRIPE_PRICE_TIERS: z.preprocess((v) => (v === "" ? undefined : v), z.string().default('{"skjald_cloud_personal_monthly":"personal","skjald_cloud_business_monthly":"business","skjald_cloud_29_monthly":"cloud29","skjald_cloud_59_monthly":"cloud59"}')),
   // Where Stripe sends the person after paying, or backing out. The app notices by asking /v1/me.
   STRIPE_SUCCESS_URL: z.string().default("https://skjald.app/thanks.html"),
   STRIPE_CANCEL_URL: z.string().default("https://skjald.app/thanks.html?cancelled=1"),

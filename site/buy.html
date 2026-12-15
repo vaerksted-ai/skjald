@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Skjald Cloud</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0E0D1C">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/assets/fonts.css">
+<link rel="stylesheet" href="/assets/seo.css"><meta name="page-type" content="other">
+<script>
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister unregister_for_session identify reset opt_in_capturing opt_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+posthog.init('phc_tfrEvZMAfNvPzmof6dHMndPEDuLe4wNdPDBTUJA66Zww',{api_host:'https://eu.i.posthog.com',persistence:'memory',person_profiles:'identified_only',autocapture:false,capture_heatmaps:false,capture_dead_clicks:false,capture_exceptions:false,disable_session_recording:true,enable_recording_console_log:false,defaults:'2025-05-24',before_send:function(e){if(e&&e.properties){var m=document.querySelector('meta[name="page-type"]');e.properties.page_type=m?m.content:'other';e.properties.language=(document.documentElement.lang||'en').split('-')[0]}return e}});
+document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('[data-cta]');if(a)posthog.capture('cta_click',{cta:a.getAttribute('data-cta'),cta_text:(a.textContent||'').trim().slice(0,80),cta_href:a.getAttribute('href'),page_path:location.pathname},{send_instantly:true})});
+</script>
+</head><body>
+<div class="page">
+<div class="glow"></div>
+<div class="wrap">
+<header class="nav">
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i style="height:10.5px"></i><i style="height:17.8px"></i><i style="height:10.5px"></i></span><b>Skjald</b></a>
+<div class="nav-r"><div class="pills"><a href="/buy" hreflang="en" lang="en" aria-current="page">EN</a><a href="/da/" hreflang="da" lang="da">DA</a><a href="/sv/" hreflang="sv" lang="sv">SV</a></div><a class="pill-btn" href="/#access">Get access</a></div>
+</header>
+<main class="doc col buy">
+<style>
+.buy form{display:grid;gap:12px;max-width:420px;margin:0 0 16px}
+.buy label{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.buy input{font:inherit;font-size:18px;color:var(--fg);background:rgba(243,238,246,.06);border:.5px solid var(--line);border-radius:12px;padding:12px 14px;min-height:48px}
+.buy button{font:inherit;font-size:16px;font-weight:500;color:var(--fg);cursor:pointer;border:.5px solid var(--line);background:rgba(243,238,246,.08);border-radius:999px;padding:12px 22px;min-height:48px;justify-self:start}
+.buy button:hover{background:rgba(243,238,246,.14)}
+.buy button[disabled]{opacity:.6;cursor:default}
+.buy .plans{display:grid;gap:12px;margin:0 0 16px}
+.buy .plan{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border:.5px solid var(--line);border-radius:16px;padding:16px 18px}
+.buy .plan b{font-family:'Schibsted Grotesk',sans-serif;font-size:20px;color:var(--fg)}
+.buy .plan span{font-family:'Source Serif 4',Georgia,serif;color:var(--soft)}
+.buy [hidden]{display:none}
+.buy #err{color:var(--pink,#ff7aa8)}
+</style>
+<h1>Skjald Cloud</h1>
+<p id="lede">Sign in with your email, then pay by card. Cloud works on every device you sign in on.</p>
+<p id="err" role="alert" aria-live="polite"></p>
+<form id="f-email" novalidate>
+<label for="email">Email</label>
+<input id="email" name="email" type="email" autocomplete="email" inputmode="email" required>
+<button type="submit">Send me a code</button>
+</form>
+<form id="f-code" hidden novalidate>
+<label for="code">Code from your email</label>
+<input id="code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+<button type="submit">Sign in</button>
+</form>
+<div id="plans" hidden>
+<p id="who"></p>
+<div class="plans" id="plan-list"></div>
+<p id="vat">Prices include VAT. You can cancel any time from the billing page.</p>
+</div>
+<p>Questions about a payment? <a href="support.html">Support</a>.</p>
+<script>
+(function(){
+var API="https://cloud.skjald.app";
+var $=function(id){return document.getElementById(id)};
+var err=$("err"),email="",token="";
+var PLANS=[["cloud29","Cloud 29","4 hours of processing a month"],["cloud59","Cloud 59","9 hours of processing a month"]];
+function say(m){err.textContent=m||""}
+function call(path,opts){
+  opts=opts||{};
+  var h={"Content-Type":"application/json"};
+  if(token)h.Authorization="Bearer "+token;
+  return fetch(API+path,{method:opts.method||"GET",headers:h,body:opts.body?JSON.stringify(opts.body):undefined}).then(function(r){
+    if(r.status===202||r.status===204)return {ok:true,body:null};
+    return r.json().catch(function(){return {}}).then(function(b){return {ok:r.ok,status:r.status,body:b}});
+  });
+}
+function fail(r,fallback){say((r&&r.body&&r.body.error)||fallback)}
+function busy(form,on){var b=form.querySelector("button");b.disabled=on}
+$("f-email").addEventListener("submit",function(e){
+  e.preventDefault();say("");
+  email=$("email").value.trim();
+  if(!email){say("Enter your email address.");return}
+  var f=e.target;busy(f,true);
+  call("/v1/auth/email/start",{method:"POST",body:{email:email}}).then(function(r){
+    busy(f,false);
+    if(!r.ok)return fail(r,"Could not send the code. Try again in a moment.");
+    f.hidden=true;$("f-code").hidden=false;$("code").focus();
+    $("lede").textContent="We sent a 6 digit code to "+email+".";
+  }).catch(function(){busy(f,false);say("Could not reach the service. Try again in a moment.")});
+});
+$("f-code").addEventListener("submit",function(e){
+  e.preventDefault();say("");
+  var f=e.target;busy(f,true);
+  call("/v1/auth/email/verify",{method:"POST",body:{email:email,code:$("code").value.trim(),platform:"linux",appVersion:"web"}}).then(function(r){
+    busy(f,false);
+    if(!r.ok)return fail(r,"That code is wrong or has expired.");
+    token=r.body.token;f.hidden=true;showPlans();
+  }).catch(function(){busy(f,false);say("Could not reach the service. Try again in a moment.")});
+});
+function price(p){
+  try{return new Intl.NumberFormat("en-DK",{style:"currency",currency:p.currency.toUpperCase(),maximumFractionDigits:0}).format(p.amount/100)+" a month"}catch(x){return (p.amount/100)+" "+p.currency.toUpperCase()+" a month"}
+}
+function showPlans(){
+  $("lede").textContent="Choose a plan.";
+  $("who").textContent="Signed in as "+email+".";
+  call("/v1/billing/prices").then(function(r){
+    if(!r.ok||!r.body||!r.body.prices)return fail(r,"Prices are not available right now. Try again in a moment.");
+    var list=$("plan-list");list.textContent="";
+    PLANS.forEach(function(pl){
+      var p=r.body.prices.filter(function(x){return x.tier===pl[0]})[0];
+      if(!p)return;
+      var row=document.createElement("div");row.className="plan";
+      var left=document.createElement("div");
+      var b=document.createElement("b");b.textContent=pl[1];
+      var br=document.createElement("br");
+      var sp=document.createElement("span");sp.textContent=price(p)+", "+pl[2];
+      left.appendChild(b);left.appendChild(br);left.appendChild(sp);
+      var btn=document.createElement("button");btn.type="button";btn.textContent="Pay by card";
+      btn.addEventListener("click",function(){buy(pl[0],btn)});
+      row.appendChild(left);row.appendChild(btn);list.appendChild(row);
+    });
+    if(!list.children.length)return say("These plans are not on sale right now. Try again later.");
+    $("plans").hidden=false;
+  }).catch(function(){say("Could not reach the service. Try again in a moment.")});
+}
+function buy(tier,btn){
+  say("");btn.disabled=true;
+  call("/v1/billing/checkout",{method:"POST",body:{tier:tier}}).then(function(r){
+    if(!r.ok||!r.body||!r.body.url){btn.disabled=false;return fail(r,"Could not start the payment. Try again in a moment.")}
+    window.location.href=r.body.url;
+  }).catch(function(){btn.disabled=false;say("Could not reach the service. Try again in a moment.")});
+}
+})();
+</script>
+</main>
+<footer>
+<span>Skjald · a Værksted product</span>
+<div class="f-r"><nav aria-label="Footer"><a href="/guides/">Guides</a><a href="/compare/">Compare</a><a href="/changelog">Release log</a><a href="/privacy">Privacy</a><a href="/support">Support</a><a href="https://vaerksted.ai">vaerksted.ai</a></nav><nav aria-label="Language"><a href="/buy" lang="en" hreflang="en" aria-current="page">English</a><a href="/da/" lang="da" hreflang="da">Dansk</a><a href="/sv/" lang="sv" hreflang="sv">Svenska</a></nav></div>
+</footer>
+</div>
+</div></body></html>
