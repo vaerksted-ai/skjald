@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Config } from "./config.js";
 import type { Pool } from "./db.js";
 import { log } from "./log.js";
-import type { SubStatus } from "./tiers.js";
+import { refundTopups, type SubStatus } from "./tiers.js";
 
 /**
  * Stripe is how a Mac (or any install outside the App Store) buys a plan. The App Store sells the same tiers; both write
@@ -173,8 +173,7 @@ async function refundTopup(client: { query: Pool["query"] }, charge: StripeCharg
     const t = await client.query("SELECT 1 FROM topups WHERE payment_intent = $1", [charge.payment_intent]);
     return (t.rowCount ?? 0) > 0 ? "topup_partial_refund" : "ignored";
   }
-  const r = await client.query("UPDATE topups SET refunded_at = now() WHERE payment_intent = $1 AND refunded_at IS NULL", [charge.payment_intent]);
-  return (r.rowCount ?? 0) > 0 ? "topup_refunded" : "ignored";
+  return (await refundTopups(client, "payment_intent", charge.payment_intent)) > 0 ? "topup_refunded" : "ignored";
 }
 
 /** Records one webhook event. Returns what happened, for the log. Safe to call twice with the same event. */

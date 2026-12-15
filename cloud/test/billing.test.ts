@@ -546,6 +546,22 @@ describe("PUT /v1/topups/apple", () => {
     expect((await me(a)).usage.limitWords).toBe(before + words);
     expect((await pool.query("SELECT count(*)::int AS n FROM topups WHERE account_id = $1", [a.id])).rows[0].n).toBe(2);
   });
+  it("hours already used from a refunded purchase are not taken from the next purchase", async () => {
+    const a = await newAccount();
+    await subscribe(a);
+    const words = 10 * 60 * cfg.WORDS_PER_AUDIO_MINUTE;
+    const before = (await me(a)).usage.limitWords;
+    await putTopup(a, topupTx(a, "tx-top-21"));
+    // Four of the ten hours are used before the refund.
+    await pool.query("INSERT INTO usage_words (job_id, account_id, words, on_trial, from_topup) VALUES (gen_random_uuid(), $1, $2, false, $2)", [a.id, (words * 4) / 10]);
+    expect((await me(a)).usage.limitWords).toBe(before + words * 0.6);
+    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3007", token: a.appAccountToken, revoked: true } });
+    expect((await me(a)).usage.limitWords).toBe(before);
+    // The next purchase is a full pack, and the same notice again changes nothing.
+    await putTopup(a, topupTx(a, "tx-top-22"));
+    await notify({ type: "REFUND", tx: { orig: "tx-top-21", txid: "tx-top-21", product: "3007", token: a.appAccountToken, revoked: true } });
+    expect((await me(a)).usage.limitWords).toBe(before + words);
+  });
   it("409 for another account's purchase, whether by token or by transaction id", async () => {
     const a = await newAccount();
     const b = await newAccount();
