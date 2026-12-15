@@ -1,7 +1,7 @@
 {
   "contact": "skjald@vaerksted.ai",
   "llms": {
-    "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.",
+    "summary": "Skjald records, transcribes and writes up meetings. Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud. On Mac you can also pick an outside AI provider, which receives the text you select, not the audio. Cloud deletes results within 24 hours.",
     "key_facts": [
       "Recording on your device needs no account. On-device use is free with no meeting limit. Skjald Cloud costs 29 kr a month incl. VAT for 4 hours of Cloud processing a month, or 59 kr a month incl. VAT for 9 hours.",
       "Skjald Cloud is optional and off by default. It sends audio and text through outside AI services and is not limited to the EU."

@@ -13,7 +13,7 @@ import { generatedFiles, homeFiles } from './render.mjs';
 
 // The one privacy sentence allowed anywhere (CPO line, verbatim).
 const PRIVACY_LINE =
-  'Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud or pick an outside AI provider. Cloud deletes results within 24 hours.';
+  'Skjald transcribes on your device by default. Your audio and text leave it only if you turn on Skjald Cloud. On Mac you can also pick an outside AI provider, which receives the text you select, not the audio. Cloud deletes results within 24 hours.';
 
 // Banned claims with their da and sv forms. Matched case-insensitively on whole words.
 const BANNED = [
