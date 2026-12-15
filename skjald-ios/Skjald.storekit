@@ -16,43 +16,31 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "49",
-          "familyShareable": false,
-          "groupNumber": 2,
-          "internalID": "6817775823",
-          "introductoryOffer": null,
-          "localizations": [
-            {
-              "description": "Cloud transcriptions and processing",
-              "displayName": "Standard",
-              "locale": "en_US"
-            }
-          ],
-          "productID": "3002",
-          "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Standard",
-          "subscriptionGroupID": "22428239",
-          "type": "RecurringSubscription",
-          "winbackOffers": []
-        },
-        {
-          "adHocOffers": [],
-          "codeOffers": [],
-          "displayPrice": "119",
+          "displayPrice": "59",
           "familyShareable": false,
           "groupNumber": 1,
-          "internalID": "6819075115",
+          "internalID": "6820000006",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "Great for individuals or small teams",
-              "displayName": "Business",
+              "description": "9 hours of Skjald Cloud a month, with webhooks and integrations",
+              "displayName": "Cloud 59",
               "locale": "en_US"
+            },
+            {
+              "description": "9 timers Skjald Cloud om måneden, med webhooks og integrationer",
+              "displayName": "Cloud 59",
+              "locale": "da_DK"
+            },
+            {
+              "description": "9 timmar Skjald Cloud i månaden, med webhooks och integrationer",
+              "displayName": "Cloud 59",
+              "locale": "sv_SE"
             }
           ],
-          "productID": "3003",
+          "productID": "3006",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Business",
+          "referenceName": "Cloud 59",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []
@@ -60,21 +48,31 @@
         {
           "adHocOffers": [],
           "codeOffers": [],
-          "displayPrice": "19",
+          "displayPrice": "29",
           "familyShareable": false,
-          "groupNumber": 3,
-          "internalID": "6820000004",
+          "groupNumber": 2,
+          "internalID": "6820000005",
           "introductoryOffer": null,
           "localizations": [
             {
-              "description": "A few meetings a month, on the phone or in Skjald Cloud",
-              "displayName": "Minimum",
+              "description": "4 hours of Skjald Cloud a month, with webhooks and integrations",
+              "displayName": "Cloud 29",
               "locale": "en_US"
+            },
+            {
+              "description": "4 timers Skjald Cloud om måneden, med webhooks og integrationer",
+              "displayName": "Cloud 29",
+              "locale": "da_DK"
+            },
+            {
+              "description": "4 timmar Skjald Cloud i månaden, med webhooks och integrationer",
+              "displayName": "Cloud 29",
+              "locale": "sv_SE"
             }
           ],
-          "productID": "3004",
+          "productID": "3005",
           "recurringSubscriptionPeriod": "P1M",
-          "referenceName": "Minimum",
+          "referenceName": "Cloud 29",
           "subscriptionGroupID": "22428239",
           "type": "RecurringSubscription",
           "winbackOffers": []

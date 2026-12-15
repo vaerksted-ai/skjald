@@ -101,6 +101,11 @@ final class ShareActions {
                 toast.show(ShareRows.copyToast)
             case .destination:
                 guard let webhookId = row.destinationId else { return }
+                // A held send can outlive the sheet, so the plan is checked again where the request goes out.
+                guard await CloudAccess.hasPlan(core: handle) else {
+                    toast.show(PlanCopy.gateSendNotice(), .problem)
+                    return
+                }
                 toast.show(ShareRows.sendingMessage(row), .pending)
                 let delivery = try await handle.shareSendOutcome(
                     meetingId: meetingId, webhookId: webhookId, appVersion: Self.appVersion)

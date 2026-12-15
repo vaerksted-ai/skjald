@@ -104,6 +104,8 @@ struct ShareSheetScreen: View {
         }
         hasConsent = (try? await core.shareHasConsent(meetingId: sessionId)) ?? false
         needsReview = await core.meetingNeedsReview(meetingId: sessionId)
+        // Webhooks and integrations need a Cloud plan: without one the destinations are not rows. Mail, PDF, Word and Copy stay.
+        if !(await CloudAccess.hasPlan(core: core)) { enabled = [] }
         destinations = enabled
 
         if let direct = enabled.first(where: { $0.id == sendTo }) {

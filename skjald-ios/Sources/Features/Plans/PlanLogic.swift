@@ -3,57 +3,45 @@ import Foundation
 /// The pure rules of the Skjald Cloud plans (frontend/src/services/storeKitPlanService.ts and lib/cloudState.ts):
 /// no StoreKit and no UIKit, so `scripts/test-plans.sh` runs them on the Mac.
 ///
-/// Skjald has four plans. **Free** needs no account and no purchase: everything is processed on the device, with no
-/// limit on meetings (see `MeetingRules`). **Minimum**, **Standard** and **Business**
-/// are auto-renewing monthly subscriptions in one App Store Connect group ("Skjald Cloud Subscriptions"). The plan
-/// is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is checked on the device (StoreKit 2's JWS verification); the service
-/// learns of it from the signed transaction.
+/// Skjald has three plans. **Free** needs no account and no purchase: everything is processed on the device, with no
+/// limit on meetings (see `MeetingRules`). **Cloud 29** and **Cloud 59** are auto-renewing monthly subscriptions in one App
+/// Store Connect group ("Skjald Cloud Subscriptions"); they add Cloud processing, webhooks and integrations, and differ in the
+/// hours of Cloud a month. The plan is whichever of them StoreKit reports a verified, active entitlement for. The entitlement is
+/// checked on the device (StoreKit 2's JWS verification); the service learns of it from the signed transaction.
 enum SkjaldTier: String, CaseIterable, Equatable {
-    case entry, personal, business
+    case cloud29, cloud59
 
     /// The App Store product id, as in App Store Connect (Skjald > Subscriptions). It must match
-    /// `Skjald.storekit` for local testing, and the cloud service maps it to a usage tier in `APPLE_PRODUCT_TIERS`.
+    /// `Skjald.storekit` for local testing, and the cloud service maps it to a usage tier in `APPLE_PRODUCT_TIERS`
+    /// (`{"3005":"cloud29","3006":"cloud59"}`).
     var productID: String {
         switch self {
-        case .entry: return "3004"   // ASSUMED until the product exists in App Store Connect
-        case .personal: return "3002"
-        case .business: return "3003"
+        case .cloud29: return "3005"
+        case .cloud59: return "3006"
         }
     }
 
-    /// The name in App Store Connect and on the paywall. Standard was Personal Cloud until 20 Nov 2026; the product ids and the code names stay.
+    /// The name in App Store Connect and on the sheet, the same in all three languages.
     var name: String {
         switch self {
-        case .entry: return PlanCopy.entryName
-        case .personal: return "Standard"
-        case .business: return "Business"
+        case .cloud29: return "Cloud 29"
+        case .cloud59: return "Cloud 59"
         }
     }
 
-    /// The plan one step up, which the month's paywall offers; nil for Business, the top.
+    /// The plan one step up; nil for Cloud 59, the top.
     var next: SkjaldTier? {
         switch self {
-        case .entry: return .personal
-        case .personal: return .business
-        case .business: return nil
+        case .cloud29: return .cloud59
+        case .cloud59: return nil
         }
     }
 
-    /// One line for the paywall's card (the App Store's own description of the product).
-    var blurb: String {
-        switch self {
-        case .entry: return PlanCopy.cardLine()
-        case .personal: return "Cloud transcriptions and processing"
-        case .business: return "Great for individuals or small teams"
-        }
-    }
-
-    /// Higher is more: Business includes what Standard does, and Standard what Minimum does.
+    /// Higher is more: Cloud 59 includes what Cloud 29 does.
     var rank: Int {
         switch self {
-        case .entry: return 1
-        case .personal: return 2
-        case .business: return 3
+        case .cloud29: return 1
+        case .cloud59: return 2
         }
     }
 
@@ -68,8 +56,8 @@ struct StoreEntitlement: Equatable {
     var willRenew: Bool
     /// StoreKit's signed transaction (JWS), which the service verifies against Apple's roots.
     var signedTransaction: String?
-    /// ISO 8601: when the person first bought this product. The entry plan's monthly period is counted from it,
-    /// the same rule as the service (`periodFor` in cloud/src/quota.ts).
+    /// ISO 8601: when the person first bought this product; the monthly period is counted from it, the same rule as
+    /// the service (`periodFor` in cloud/src/quota.ts).
     var originalPurchaseAt: String? = nil
 }
 
@@ -87,7 +75,7 @@ enum StartOutcome: Equatable {
 }
 
 struct PlanState: Equatable {
-    enum Kind: Equatable { case free, entry, personal, business }
+    enum Kind: Equatable { case free, cloud29, cloud59 }
     var kind: Kind
     /// The local day (`YYYY-MM-DD`) the paid period ends.
     var renewsOn: String?
@@ -99,31 +87,22 @@ struct PlanState: Equatable {
 
     var isPaid: Bool { kind != .free }
 
-    /// "Free", "Minimum", "Standard" or "Business".
-    var name: String {
-        switch kind {
-        case .free: return "Free"
-        case .entry: return SkjaldTier.entry.name
-        case .personal: return SkjaldTier.personal.name
-        case .business: return SkjaldTier.business.name
-        }
-    }
+    /// "Free", "Cloud 29" or "Cloud 59".
+    var name: String { tier?.name ?? "Free" }
 
     var tier: SkjaldTier? {
         switch kind {
         case .free: return nil
-        case .entry: return .entry
-        case .personal: return .personal
-        case .business: return .business
+        case .cloud29: return .cloud29
+        case .cloud59: return .cloud59
         }
     }
 
     /// The plan a tier gives.
     static func kind(of tier: SkjaldTier) -> Kind {
         switch tier {
-        case .entry: return .entry
-        case .personal: return .personal
-        case .business: return .business
+        case .cloud29: return .cloud29
+        case .cloud59: return .cloud59
         }
     }
 }
@@ -173,23 +152,17 @@ enum PlanLogic {
         return plain.date(from: iso) ?? fractional.date(from: iso)
     }
 
-    /// How a purchase of `tier` goes. Standard and Business are for Skjald Cloud, so a purchase is tied to the
-    /// account by `appAccountToken` and needs a sign-in first. The entry plan also works with no account at all (a
-    /// person who only records on the phone has no reason to make one): StoreKit alone vouches for it, and it is
-    /// registered with the service only if the person signs in for Cloud.
+    /// How a purchase goes. Both Cloud plans are for Skjald Cloud, so a purchase is tied to the account by
+    /// `appAccountToken` and needs a sign-in first.
     enum PurchaseRoute: Equatable {
         case withAccount(token: String)
-        case withoutAccount
         case signInRequired
     }
 
-    static func purchaseRoute(for tier: SkjaldTier, signedIn: Bool, appAccountToken: String?) -> PurchaseRoute {
+    static func purchaseRoute(signedIn: Bool, appAccountToken: String?) -> PurchaseRoute {
         if let token = purchaseToken(signedIn: signedIn, appAccountToken: appAccountToken) { return .withAccount(token: token) }
-        return tier == .entry ? .withoutAccount : .signInRequired
+        return .signInRequired
     }
-
-    /// Whether buying `tier` starts with Sign in with Apple when nobody is signed in.
-    static func needsSignIn(_ tier: SkjaldTier) -> Bool { tier != .entry }
 
     /// A purchase needs an account: Apple's transaction is tied to it by `appAccountToken`. The token to
     /// pass to StoreKit, or nil when nobody is signed in (a pasted beta key has no account, so no token).
@@ -206,49 +179,15 @@ enum PlanLogic {
                 "already registered", "other account"].contains { text.contains($0) }
     }
 
-    // MARK: The sheet's plan cards
+    // MARK: What a Cloud plan opens
 
-    /// "7 H / MONTH": the card's allowance, in hours (the service counts words; see `PlanConfig`).
-    static func hoursLabel(_ tier: SkjaldTier) -> String { "\(PlanConfig.hours(for: tier)) H / MONTH" }
-
-    /// What a card promises each month: hours of Cloud for Standard and Business, meetings for Minimum.
-    static func allowanceLabel(_ tier: SkjaldTier) -> String {
-        tier == .entry ? PlanCopy.meetingsLabel(PlanConfig.entryMeetingsPerMonth) : hoursLabel(tier)
+    /// Whether this account has a Cloud plan, which webhooks and integrations need: a StoreKit entitlement, a tier the
+    /// service reports (bought on the web, or Enterprise) or a beta key. On-device use needs none of it.
+    static func hasCloudPlan(tierName: String?, storePlan: PlanState, tokenKind: String?) -> Bool {
+        tierName != nil || storePlan.isPaid || tokenKind == "static"
     }
 
-    /// What a card reads aloud: "Standard, 49 kr, 7 hours a month".
-    static func cardSpoken(_ tier: SkjaldTier, price: String?) -> String {
-        let what = tier == .entry ? PlanCopy.meetingsSpoken(PlanConfig.entryMeetingsPerMonth) : "\(PlanConfig.hours(for: tier)) hours a month"
-        return "\(tier.name), \(price ?? "not for sale yet"), \(what)"
-    }
-
-    /// The Continue button's wording: signed out it signs in first, signed in it only subscribes; after a
-    /// failed purchase it says so. `price` nil (the store does not know the tier) disables it. The entry plan
-    /// only subscribes, signed in or not (`signInFirst` is false for it).
-    static func continueTitle(signedIn: Bool, failed: Bool, signInFirst: Bool = true) -> String {
-        if failed { return "Try again" }
-        return signedIn || !signInFirst ? "Subscribe" : "Continue with Apple"
-    }
-
-    /// The line under the button.
-    static func continueLine(price: String?, signedIn: Bool, signInFirst: Bool = true) -> String {
-        guard let price else { return "This plan is not for sale yet." }
-        let what = signedIn || !signInFirst ? "Subscribes" : "Signs you in and subscribes"
-        return "\(what): \(price) a month, cancel any time in the App Store."
-    }
-
-    /// The three ruled points on the sheet.
-    static var sheetPoints: [String] {
-        [
-            "Write-ups in about a minute, on any phone",
-            "Audio deleted after transcription, results expire in \(PlanConfig.retentionLabel)",
-            "Every other meeting stays on the phone",
-        ]
-    }
-
-    static let sheetTitle = "Faster write-ups, only for the meetings you choose."
-
-    /// The sheet while no Cloud plan is for sale (`PlanConfig.cloudPlansForSale` is off): the truth about on-device use and
+    /// The sheet while no Cloud plan is for sale (`PlanConfig.sheetSellsPlans` is off): the truth about on-device use and
     /// Cloud, with no plan, price or meeting count.
     static let closedTitle = "On your device, Skjald is free."
     static let closedPoints = [
@@ -256,7 +195,7 @@ enum PlanLogic {
         "Skjald Cloud is optional and in early access. No Cloud plan is for sale yet",
         "Audio stays on this device unless you choose Cloud for a meeting",
     ]
-    static let restoreNothingNotice = nothingToRestoreNotice
+    static var restoreNothingNotice: String { nothingToRestoreNotice }
 
     // MARK: Allowance (the Cloud page)
 
@@ -377,13 +316,13 @@ enum PlanLogic {
 
     // MARK: Copy
 
-    static let conflictNotice = "This purchase is already used by another Skjald account. Sign in to that account, or contact support."
-    static let registerFailedNotice = "The purchase went through, but Skjald Cloud could not be told about it yet. Try Restore purchases."
-    static let signInNotice = "Sign in to Skjald Cloud first. A purchase belongs to your account."
-    static let pendingNotice = "Waiting for approval. Skjald Cloud turns on when the purchase is approved."
-    static let unverifiedNotice = "The App Store could not confirm the purchase, so nothing was bought."
-    static let unavailableNotice = "In-App Purchase is not available on this device."
-    static let nothingToRestoreNotice = "There is no Skjald Cloud subscription to restore on this Apple ID."
+    static var conflictNotice: String { PlanCopy.conflictNotice() }
+    static var registerFailedNotice: String { PlanCopy.registerFailedNotice() }
+    static var signInNotice: String { PlanCopy.signInNotice() }
+    static var pendingNotice: String { PlanCopy.pendingNotice() }
+    static var unverifiedNotice: String { PlanCopy.unverifiedNotice() }
+    static var unavailableNotice: String { PlanCopy.unavailableNotice() }
+    static var nothingToRestoreNotice: String { PlanCopy.nothingToRestoreNotice() }
 
     /// What the paywall says after a purchase; nil means it worked and the card changes instead.
     static func notice(for outcome: StartOutcome, registered: Bool = true) -> String? {

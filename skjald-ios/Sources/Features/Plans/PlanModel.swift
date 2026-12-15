@@ -1,13 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// The plan (Free, Minimum, Standard or Business) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
+/// The plan (Free, Cloud 29 or Cloud 59) and the paywall's actions (the Tauri app's `storeKitPlanService`). One for the app, so a
 /// purchase that finishes outside it is seen wherever the plan is shown.
 ///
-/// This is purchase plumbing: the service decides what Cloud includes. A Standard or Business purchase
-/// needs a signed-in account (`appAccountToken`); the signed transaction is then registered with the account
-/// through the core (`cloudRegisterEntitlement`). The entry plan can be bought with no account (`PlanLogic.purchaseRoute`):
-/// it is registered the first time the person signs in for Cloud and restores.
+/// This is purchase plumbing: the service decides what Cloud includes. A purchase of either plan needs
+/// a signed-in account (`appAccountToken`); the signed transaction is then registered with the account through the core
+/// (`cloudRegisterEntitlement`).
 @MainActor
 final class PlanModel: ObservableObject {
     static let shared = PlanModel()
@@ -16,7 +15,7 @@ final class PlanModel: ObservableObject {
     /// StoreKit has been asked for the entitlements at least once, so `plan` is the person's plan and not the
     /// default Free it starts as.
     private(set) var planKnown = false
-    /// The store's localized price per tier ("49,00 kr."), once it is known. A tier missing here is not for sale.
+    /// The store's localized price per tier ("29,00 kr."), once it is known. A tier missing here is not for sale.
     @Published private(set) var prices: [SkjaldTier: String] = [:]
     @Published private(set) var busy = false
     @Published private(set) var notice: String?
@@ -100,18 +99,16 @@ final class PlanModel: ObservableObject {
         defer { busy = false }
 
         let status = await core.cloudStatus()
-        let accountToken: UUID?
-        switch PlanLogic.purchaseRoute(for: tier, signedIn: status.signedIn, appAccountToken: status.appAccountToken) {
+        let accountToken: UUID
+        switch PlanLogic.purchaseRoute(signedIn: status.signedIn, appAccountToken: status.appAccountToken) {
         case .withAccount(let token):
-            accountToken = UUID(uuidString: token)
-        case .withoutAccount:
-            accountToken = nil
+            // A token that is not a UUID is no token: the purchase needs an account.
+            guard let uuid = UUID(uuidString: token) else {
+                notice = PlanLogic.notice(for: .signInRequired)
+                return
+            }
+            accountToken = uuid
         case .signInRequired:
-            notice = PlanLogic.notice(for: .signInRequired)
-            return
-        }
-        // A token that is not a UUID is no token: only the entry plan goes on without one.
-        if accountToken == nil, PlanLogic.needsSignIn(tier) {
             notice = PlanLogic.notice(for: .signInRequired)
             return
         }
@@ -119,9 +116,7 @@ final class PlanModel: ObservableObject {
             let purchase = try await StoreKitService.purchase(tier, accountToken: accountToken)
             var outcome = PlanLogic.outcome(for: purchase.state)
             var registered = true
-            // Registered with the service only for a signed-in person: an entry plan bought with no account has
-            // no account to register with, and the entitlement stays on the device until they sign in for Cloud.
-            if purchase.state == .success, status.signedIn {
+            if purchase.state == .success {
                 switch await register(purchase.signedTransaction, core: core) {
                 case .ok: break
                 case .conflict: outcome = .accountConflict
@@ -155,8 +150,6 @@ final class PlanModel: ObservableObject {
                 notice = PlanLogic.nothingToRestoreNotice
                 return
             }
-            // No account, nothing to register with: the entry plan works from the device alone.
-            if plan.kind == .entry, !(await core.cloudStatus().signedIn) { return }
             switch await register(active.signedTransaction, core: core) {
             case .ok: break
             case .conflict: notice = PlanLogic.conflictNotice
@@ -164,19 +157,6 @@ final class PlanModel: ObservableObject {
             }
         } catch {
             notice = error.localizedDescription
-        }
-    }
-
-    /// An entry plan bought with no account is registered with the service the moment the person signs in for Cloud, so
-    /// the account shows the plan and the server's Cloud ceiling applies. Best effort, like every registration here.
-    func registerHeldPlan(core: SkjaldCore) async {
-        let entitlements = await StoreKitService.entitlements()
-        let held = PlanLogic.plan(from: entitlements)
-        guard held.kind == .entry, let active = PlanLogic.entitlement(for: held, in: entitlements) else { return }
-        switch await register(active.signedTransaction, core: core) {
-        case .ok: _ = await core.cloudStatus()
-        case .conflict: notice = PlanLogic.conflictNotice
-        case .failed: notice = PlanLogic.registerFailedNotice
         }
     }
 

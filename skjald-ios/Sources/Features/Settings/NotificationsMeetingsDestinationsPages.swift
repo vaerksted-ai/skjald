@@ -209,9 +209,12 @@ struct MeetingsPage: View {
 /// `enabled`. Audio never travels: a destination gets the outcome and, only if it was set up that way, the transcript.
 struct DestinationsPage: View {
     @ObservedObject private var model = SettingsModel.shared
+    @EnvironmentObject private var router: AppRouter
     @State private var destinations: [SettingsDestination]?
     @State private var adding: String?
     @State private var connectingMaskin = false
+    /// Whether the account has a Cloud plan, which webhooks and integrations need; nil until it is known.
+    @State private var hasCloud: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -240,7 +243,9 @@ struct DestinationsPage: View {
                 .padding(.bottom, 24)
             }
 
-            if let destinations, SettingsCopy.maskinNeedsConnect(destinations) {
+            if hasCloud == false { needsPlan }
+
+            if hasCloud == true, let destinations, SettingsCopy.maskinNeedsConnect(destinations) {
                 let maskin = SettingsCopy.maskinDestination(destinations)
                 SettingsCard(title: "Apps", description: "An app only receives what you send it.") {
                     ButtonRow(title: "Maskin", description: SettingsCopy.maskinDescription(maskin),
@@ -251,13 +256,15 @@ struct DestinationsPage: View {
                 }
             }
 
-            Button { adding = "" } label: {
-                Text("Add a webhook").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
-                    .frame(maxWidth: .infinity).frame(minHeight: 50)
-                    .settingsGlass(Capsule())
+            if hasCloud == true {
+                Button { adding = "" } label: {
+                    Text("Add a webhook").font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
+                        .frame(maxWidth: .infinity).frame(minHeight: 50)
+                        .settingsGlass(Capsule())
+                }
+                .settingsPress()
+                SettingsNote(text: "Webhooks carry the outcome and, if you allow it, the transcript. Signed with a secret shown once.", top: 14)
             }
-            .settingsPress()
-            SettingsNote(text: "Webhooks carry the outcome and, if you allow it, the transcript. Signed with a secret shown once.", top: 14)
         }
         .task { await load() }
         .settingsDialog(isPresented: adding != nil) {
@@ -268,6 +275,27 @@ struct DestinationsPage: View {
 
     private func load() async {
         destinations = try? await model.core().sendToDestinations()
+        if let core = try? await model.core() { hasCloud = await CloudAccess.hasPlan(core: core) }
+    }
+
+    /// Webhooks and integrations need a Cloud plan. The sheet opens only when the person taps: nothing here opens it by itself.
+    private var needsPlan: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(PlanCopy.gateTitle())
+                .font(Theme.body(17, weight: .bold)).tracking(-0.17).foregroundStyle(Theme.foreground)
+                .fixedSize(horizontal: false, vertical: true)
+            SettingsNote(text: PlanCopy.gateBody(), top: 6)
+            if PlanConfig.sheetSellsPlans {
+                Button { router.presentedSheet = .paywall } label: {
+                    Text(PlanCopy.seePlans()).font(Theme.body(15, weight: .semibold)).foregroundStyle(Theme.cyan)
+                        .frame(maxWidth: .infinity).frame(minHeight: 50)
+                        .settingsGlass(Capsule())
+                }
+                .settingsPress()
+                .padding(.top, 14)
+            }
+        }
+        .padding(.bottom, 24)
     }
 
     /// One tap: Maskin's sign-in, then the destination is saved with the URL and secret Maskin made.

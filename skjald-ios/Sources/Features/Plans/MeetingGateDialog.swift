@@ -3,7 +3,7 @@ import SwiftUI
 /// The dialog the meeting gate shows when a take is started with no meeting left (paywall_free_over after the free meetings,
 /// paywall_month_over after a paid plan's month), in `PlanCopy`'s words. Never shown during a recording: the gate only
 /// speaks before a take starts. "View plans" (or "Upgrade to" the plan one step up) opens the plan sheet; "Not now" just closes
-/// it. Business has no plan above it, so its dialog says when the count resets and offers only "OK".
+/// it. Cloud 59 has no plan above it, so its dialog says when the count resets and offers only "OK".
 ///
 /// `gate` is the closed gate that was found, or nil. `onViewPlans` runs first when that button is tapped; `onDismiss` runs
 /// whenever the dialog closes, whichever button closed it, so a screen that leaves on "Not now" leaves on both.
