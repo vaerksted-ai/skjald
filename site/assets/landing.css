@@ -92,11 +92,11 @@ a { color: inherit; }
 }
 /* real screenshots: one width for every phone shot, and each frame takes its crop's own shape
    (aspect-ratio), so the same slice shows at every viewport width. A fixed pixel height is out:
-   it changed the slice as the column grew. Both source files are 804 by 1748, the crops run the
-   full width, and object-position is y0 / (1 - h) for a crop from y0 to y0+h of the image height. */
+   it changed the slice as the column grew. Source files are 804 by 1748, the crops run the
+   full width, and object-position is y0 / (1 - h) for a crop from y0 to y0+h of the image height.
+   The three steps share one frame: the full phone screen, same width and same height. */
 .steps .pic, .features .pic { width: 100%; max-width: 300px; margin-inline: auto; }
-.steps li .pic img { aspect-ratio: 804 / 734; object-fit: cover; object-position: 50% 82.7%; }
-.steps li:first-child .pic img { aspect-ratio: 804 / 1748; object-position: 50% 0; }
+.steps li .pic img { aspect-ratio: 804 / 1748; object-fit: cover; object-position: 50% 0; }
 /* blocks with no matching real screen keep the label only: no image slot, no placeholder */
 .steps li > strong, .features li > strong { font-size: 1.15rem; }
 
