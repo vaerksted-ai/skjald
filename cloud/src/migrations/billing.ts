@@ -176,4 +176,23 @@ UPDATE tiers SET rank = 5 WHERE id = 'business';
 UPDATE tiers SET rank = 6 WHERE id = 'pro';
 UPDATE tiers SET rank = 7 WHERE id = 'enterprise';`,
   },
+  {
+    version: 208,
+    name: "cloud_topups",
+    // Extra Cloud hours bought one time (a Stripe Checkout in payment mode). One row per paid checkout session: the primary key makes
+    // a repeated webhook harmless. The balance is what was bought minus what jobs took from it (usage_words.from_topup), so it carries
+    // over from one period to the next and only starts to be used once the plan's own words for the period are gone.
+    sql: `
+CREATE TABLE topups (
+  id          text PRIMARY KEY,
+  account_id  uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  hours       int NOT NULL CHECK (hours > 0),
+  words       int NOT NULL CHECK (words > 0),
+  amount      int,
+  currency    text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX topups_account ON topups (account_id);
+ALTER TABLE usage_words ADD COLUMN IF NOT EXISTS from_topup int NOT NULL DEFAULT 0;`,
+  },
 ];

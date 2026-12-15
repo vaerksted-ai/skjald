@@ -22,7 +22,7 @@ export function registerBillingRoutes(app: App, ctx: Ctx): void {
       account: { id: acc.rows[0].id, email: acc.rows[0].email ?? null, appAccountToken: acc.rows[0].app_account_token },
       tier: tierView(st.tier),
       subscription: sub ? { status: sub.status, expiresAt: sub.periodEnd.toISOString(), willRenew: sub.willRenew, source: sub.provider } : null,
-      usage: { words: st.usedWords, limitWords: st.limitWords, periodStart: st.periodStart?.toISOString() ?? null, periodEnd: st.periodEnd?.toISOString() ?? null },
+      usage: { words: st.usedWords, limitWords: st.limitWords, topupWords: st.topupWords ?? 0, periodStart: st.periodStart?.toISOString() ?? null, periodEnd: st.periodEnd?.toISOString() ?? null },
       organization: st.organization ? { name: st.organization.name, contractEnd: st.organization.contractEnd?.toISOString() ?? null, billedBy: "organization" } : null,
       trial: st.trialWordsLeft === null ? null : { wordsLeft: st.trialWordsLeft },
     });

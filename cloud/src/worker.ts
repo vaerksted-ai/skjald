@@ -210,7 +210,7 @@ export async function runJob(pool: Pool, or: OpenRouter, cfg: Config, row: Row, 
     }
     await addDailyCost(pool, cost + costUsd).catch(() => {});
     try {
-      await recordJobUsage(pool, { id: row.id, accountId, words: countWords(transcript, language), audioSeconds: seconds, costUsd: cost + costUsd });
+      await recordJobUsage(pool, cfg, { id: row.id, accountId, words: countWords(transcript, language), audioSeconds: seconds, costUsd: cost + costUsd });
     } catch (e) {
       log("error", "usage_record_failed", { id: row.id, error: (e as Error).message }); // the job is done; the person gets the result
     }
