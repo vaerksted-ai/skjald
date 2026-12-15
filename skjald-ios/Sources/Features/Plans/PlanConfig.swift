@@ -7,30 +7,20 @@ import Foundation
 /// Prices are not here: they come from StoreKit (`displayPrice`), so the sheet never shows a price the store
 /// would not charge.
 enum PlanConfig {
-    /// Hours of audio each tier includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
-    /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`].
-    // Rounded down from what the service grants at 150 words a minute, so the sheet never promises more than
-    // the tier covers: Standard (code name personal) 70 000 words (7.8 h), Business 170 000 words (18.9 h) (`tiers` in cloud/;
-    // the CCO's final plan numbers, 20 Nov 2026). If the words per tier change in the service, change these with them.
-    static let personalHours = 7
-    static let businessHours = 18
+    /// Hours of audio each Cloud plan includes per month. The service counts words (`CloudAccountStatus.usageLimitWords`);
+    /// the hours are shown to people and derived from the words with [`wordsPerAudioMinute`]: Cloud 29 is 36 000 words
+    /// (4 h) and Cloud 59 is 81 000 words (9 h) at 150 words a minute (`tiers` in cloud/; the CCO's plan, 10 Dec 2026).
+    /// If the words per tier change in the service, change these with them.
+    static let cloud29Hours = 4
+    static let cloud59Hours = 9
 
-    /// Whether the plan sheet sells the Minimum, Standard and Business plans below. **Off**: on-device use is free with no
-    /// meeting limit (Sebastian, 10 Dec 2026), the new Cloud plans are not built yet, and the server refuses an Apple
-    /// purchase of these products, so the sheet says Cloud is optional and in early access and offers nothing to buy.
-    /// The Cloud plans task replaces the plans below and turns this back on.
+    /// Whether the plan sheet sells Cloud 29 and Cloud 59. On: build 1.1 sells them. On-device use stays free with no
+    /// meeting limit (Sebastian, 10 Dec 2026); what the plans add is Cloud processing, webhooks and integrations.
+    static let sheetSellsPlans = true
+
+    /// Whether first run offers the "Skjald Cloud only" card and the Cloud lines that go with it. **Off**, as the CTO set it
+    /// on 10 Dec 2026: first run offers only "On this phone". Selling the plans on the sheet does not turn this on.
     static let cloudPlansForSale = false
-
-    // The old plan terms, kept only until the Cloud plans task replaces them (20 Nov 2026; the Cloud hours are still ASSUMED). The meeting caps below no longer limit anything on the phone.
-    /// Meetings the entry plan covers in each monthly period (a period starts on the purchase date's day).
-    static let entryMeetingsPerMonth = 7
-    /// Hours of audio the entry plan includes in Skjald Cloud each month, inside its meetings. The service holds the
-    /// ceiling in words (`tiers` in cloud/); shown like the other tiers, from the words per minute below.
-    static let entryHours = 2
-    /// Meetings Standard (49 kr, code name personal) and Business (119 kr) cover in each monthly period, counted like the entry
-    /// plan's (CCO plan caps, 20 Nov 2026). Low on purpose: raising a cap later costs nothing.
-    static let personalMeetingsPerMonth = 30
-    static let businessMeetingsPerMonth = 100
 
     /// How many words one minute of audio counts as, the same number the service uses for its tiers
     /// (`WORDS_PER_AUDIO_MINUTE` in cloud/). Hours left are the words left divided by this and by 60.
@@ -51,22 +41,16 @@ enum PlanConfig {
     // TODO(product): "4B Writer needs 8 GB" per the mock; the core's own threshold is 7 GiB reported.
     static let suggestBelowRamMib: UInt64 = 7 * 1024
 
-    /// The meetings a paid tier covers in one monthly period.
-    static func meetingsPerMonth(for tier: SkjaldTier) -> Int {
+    static func hours(for tier: SkjaldTier) -> Int {
         switch tier {
-        case .entry: return entryMeetingsPerMonth
-        case .personal: return personalMeetingsPerMonth
-        case .business: return businessMeetingsPerMonth
+        case .cloud29: return cloud29Hours
+        case .cloud59: return cloud59Hours
         }
     }
 
-    static func hours(for tier: SkjaldTier) -> Int {
-        switch tier {
-        case .entry: return entryHours
-        case .personal: return personalHours
-        case .business: return businessHours
-        }
-    }
+    /// The App Store's page where a person cancels a subscription: the Cloud sheet's cancel line links to it, and the system's own
+    /// sheet falls back to it.
+    static let subscriptionsURL = "https://apps.apple.com/account/subscriptions"
 
     /// "24 h".
     static var retentionLabel: String { "\(retentionHours) h" }

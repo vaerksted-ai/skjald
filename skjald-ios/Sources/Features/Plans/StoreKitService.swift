@@ -2,7 +2,7 @@ import Foundation
 import StoreKit
 import UIKit
 
-/// StoreKit 2 for the Skjald subscriptions (Minimum, Standard and Business) (the Tauri app's `tauri-plugin-storekit`, without the
+/// StoreKit 2 for the Skjald subscriptions (Cloud 29 and Cloud 59) (the Tauri app's `tauri-plugin-storekit`, without the
 /// IPC). Only `.verified` results are ever treated as entitled, and only verified transactions are
 /// finished. Verification is StoreKit's on-device JWS check; the signed transaction is also handed to
 /// Skjald Cloud, which verifies it against Apple's roots.
@@ -16,7 +16,7 @@ enum StoreKitService {
         var signedTransaction: String?
     }
 
-    private static let subscriptionsURL = "https://apps.apple.com/account/subscriptions"
+    private static let subscriptionsURL = PlanConfig.subscriptionsURL
 
     // MARK: Products
 
@@ -33,8 +33,8 @@ enum StoreKitService {
 
     // MARK: Purchase
 
-    /// Buys `tier`, tied to the account by `appAccountToken` when there is one (the entry plan can be bought with
-    /// no account: `PlanLogic.purchaseRoute`). Only a thrown StoreKit failure throws; `.success` means a verified
+    /// Buys `tier`, tied to the account by `appAccountToken` when there is one (both plans need an account:
+    /// `PlanLogic.purchaseRoute`). Only a thrown StoreKit failure throws; `.success` means a verified
     /// transaction, already finished.
     static func purchase(_ tier: SkjaldTier, accountToken: UUID?) async throws -> Purchase {
         guard let product = try await Product.products(for: [tier.productID]).first else {

@@ -10,14 +10,16 @@ import SwiftUI
 /// leaves everything as it was; a failed purchase leaves the person signed in with the reason inline and a retry;
 /// Restore with nothing to restore says so inline. On iPad the system shows this sheet centred.
 ///
-/// While `PlanConfig.cloudPlansForSale` is off the sheet sells nothing: it says on-device use is free with no limit and
-/// Cloud is optional and in early access, and the cards, prices and Subscribe button below are not shown.
+/// The sheet is something a person opens (Settings, the Cloud page, the Send settings), not a wall in front of a take. It says what Cloud does
+/// (processing, webhooks and integrations), then one row per plan, full width so it reads at the smallest phone and the largest
+/// text size: the name, the hours of Cloud a month, and the store's own price with VAT said. Below the rows is one line on how to
+/// cancel, with a link to the App Store's subscription settings, and the auto-renewal disclosure App Review asks for. Its words are
+/// `PlanCopy`'s, in English, Danish and Swedish. It never says free, trial or how many meetings are left.
 ///
-/// All three plans are sold (DECISIONS.md, settled 11 Oct, and the entry plan). Every plan has a meeting cap (`PlanConfig`);
-/// Standard and Business differ in the cap and the hours a month, and Minimum needs no sign-in to buy (`PlanLogic.needsSignIn`). Nothing that is
-/// not built is listed on a card, so there is no caveat line. Do not add a feature to Business here until it exists.
-/// When the meeting gate sent the person here (`MeetingAllowance.blockedReason`, after its dialog) the sheet opens on the
-/// plan that answers it: Minimum after the free meetings, the plan one step up after a paid plan's month.
+/// While `PlanConfig.sheetSellsPlans` is off the sheet sells nothing: it says on-device use is free with no limit and Cloud is
+/// optional and in early access, and the rows, prices and Subscribe button below are not shown.
+///
+/// Cloud 29 is picked when the sheet opens. Both plans need an account, so signed out the button is Apple's "Continue with Apple".
 struct PlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -25,7 +27,7 @@ struct PlanSheet: View {
     @ObservedObject private var plans = PlanModel.shared
     @ObservedObject private var allowance = MeetingAllowance.shared
 
-    @State private var picked: SkjaldTier = .personal
+    @State private var picked: SkjaldTier = .cloud29
     @State private var signedIn = false
     @State private var failedAfterSignIn = false
     @State private var working = false
@@ -43,24 +45,24 @@ struct PlanSheet: View {
                     Text("SKJALD CLOUD")
                         .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.dim)
                         .accessibilityHidden(true)
-                    Text(PlanConfig.cloudPlansForSale ? PlanLogic.sheetTitle : PlanLogic.closedTitle)
+                    Text(PlanConfig.sheetSellsPlans ? PlanCopy.sheetTitle() : PlanLogic.closedTitle)
                         .font(Theme.body(26, weight: .bold)).tracking(-0.7).lineSpacing(2)
                         .foregroundStyle(Theme.foreground)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
                         .accessibilityAddTraits(.isHeader)
                     points.padding(.top, 18)
-                    if PlanConfig.cloudPlansForSale {
-                        cards.padding(.top, 18)
-                        planLine.padding(.top, 12)
-                        disclosure.padding(.top, 18)
+                    if PlanConfig.sheetSellsPlans {
+                        rows.padding(.top, 18)
+                        cancelLine.padding(.top, 14)
+                        disclosure.padding(.top, 12)
                     }
                 }
                 .padding(.horizontal, 28)
                 .padding(.top, 8)
             }
             .scrollBounceBehavior(.basedOnSize)
-            if PlanConfig.cloudPlansForSale { footer } else { closedFooter }
+            if PlanConfig.sheetSellsPlans { footer } else { closedFooter }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -73,8 +75,6 @@ struct PlanSheet: View {
         }
         .task {
             plans.clearNotice()
-            // Sent here by the meeting gate: the plan that answers it is picked.
-            if let reason = allowance.blockedReason { picked = reason == .freeUsed ? .entry : (allowance.blockedTier?.next ?? .personal) }
             await plans.refresh()
             if let core = try? await store.coreHandle() { signedIn = await core.cloudStatus().signedIn }
         }
@@ -86,7 +86,7 @@ struct PlanSheet: View {
 
     private var points: some View {
         VStack(spacing: 0) {
-            ForEach(Array((PlanConfig.cloudPlansForSale ? PlanLogic.sheetPoints : PlanLogic.closedPoints).enumerated()), id: \.offset) { index, text in
+            ForEach(Array((PlanConfig.sheetSellsPlans ? PlanCopy.sheetPoints() : PlanLogic.closedPoints).enumerated()), id: \.offset) { index, text in
                 HStack(alignment: .top, spacing: 14) {
                     Text(String(format: "%02d", index + 1))
                         .font(Theme.mono(12)).tracking(1.68).foregroundStyle(Theme.cyan)
@@ -102,33 +102,27 @@ struct PlanSheet: View {
         }
     }
 
-    private var cards: some View {
-        HStack(spacing: 10) {
-            ForEach(SkjaldTier.allCases, id: \.self) { tier in card(tier) }
+    private var rows: some View {
+        VStack(spacing: 10) {
+            ForEach(SkjaldTier.allCases, id: \.self) { tier in row(tier) }
         }
     }
 
-    /// What the picked plan includes, in Product Marketing's card line, with the store's own price ("19,00 kr./month").
-    private var planLine: some View {
-        Text([plans.prices[picked].map { PlanCopy.cardPrice($0) }, PlanCopy.cardLine(for: picked)].compactMap { $0 }.joined(separator: " \u{B7} "))
-            .font(Theme.body(14)).lineSpacing(3).foregroundStyle(Theme.lede)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func card(_ tier: SkjaldTier) -> some View {
+    /// One plan, full width: name, hours a month, the store's price with VAT said. Stacked, never side by side.
+    private func row(_ tier: SkjaldTier) -> some View {
         let on = tier == picked
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button { picked = tier; SettingsHaptics.select() } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(tier.name)
-                    .font(Theme.body(15, weight: .bold)).foregroundStyle(Theme.foreground)
-                Text(plans.prices[tier] ?? "\u{2014}")
-                    .font(Theme.body(22, weight: .bold)).tracking(-0.6).foregroundStyle(Theme.foreground)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Text(PlanLogic.allowanceLabel(tier))
-                    .font(Theme.mono(12)).foregroundStyle(Theme.muted)
+                    .font(Theme.body(17, weight: .bold)).foregroundStyle(Theme.foreground)
+                Text(PlanCopy.hoursLine(tier))
+                    .font(Theme.body(15)).foregroundStyle(Theme.lede)
+                Text(plans.prices[tier].map { PlanCopy.priceLine($0) } ?? PlanCopy.notForSale())
+                    .font(Theme.body(15)).foregroundStyle(Theme.muted)
             }
-            .padding(14)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(on ? Theme.pinkFill : Color.clear))
             .overlay(shape.strokeBorder(on ? Theme.pink : Theme.border, lineWidth: on ? 1 : 0.5))
@@ -136,14 +130,21 @@ struct PlanSheet: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(PlanLogic.cardSpoken(tier, price: plans.prices[tier]))
+        .accessibilityLabel(PlanCopy.rowSpoken(tier, price: plans.prices[tier]))
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    /// The one line on how to cancel; its link opens the App Store's subscription settings.
+    private var cancelLine: some View {
+        Text((try? AttributedString(markdown: PlanCopy.cancelLine())) ?? AttributedString(PlanCopy.cancelLine()))
+            .font(Theme.body(14)).lineSpacing(3).foregroundStyle(Theme.lede).tint(Theme.cyan)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The auto-renewal disclosure App Review asks for on a subscription's screen (3.1.2), quiet and below the plans.
     private var disclosure: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(SettingsCopy.subscriptionDisclosure(price: price), id: \.self) { line in
+            ForEach(PlanCopy.disclosure(), id: \.self) { line in
                 Text(line).font(Theme.body(12)).lineSpacing(3).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -165,16 +166,16 @@ struct PlanSheet: View {
                 .clipShape(Capsule())
                 .opacity(canContinue ? 1 : 0.5)
                 .disabled(!canContinue)
-            Text(PlanLogic.continueLine(price: price, signedIn: signedIn, signInFirst: PlanLogic.needsSignIn(picked)))
+            Text(PlanCopy.continueLine(picked, price: price, signedIn: signedIn))
                 .font(Theme.body(13)).lineSpacing(3).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 12)
             HStack(spacing: 18) {
-                Button { Task { await restore() } } label: { Text("Restore") }
+                Button { Task { await restore() } } label: { Text(PlanCopy.restore()) }
                     .disabled(working || plans.busy)
-                Link("Terms", destination: SettingsCopy.termsURL)
-                Link("Privacy", destination: SettingsCopy.privacyURL)
+                Link(PlanCopy.terms(), destination: SettingsCopy.termsURL)
+                Link(PlanCopy.privacy(), destination: SettingsCopy.privacyURL)
             }
             .font(Theme.body(13)).foregroundStyle(Theme.cyan)
             .frame(minHeight: 44)
@@ -188,7 +189,7 @@ struct PlanSheet: View {
     private var closedFooter: some View {
         VStack(spacing: 0) {
             Button { dismiss() } label: {
-                Text("Close")
+                Text(PlanCopy.close())
                     .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white)
@@ -196,8 +197,8 @@ struct PlanSheet: View {
             .frame(height: 54)
             .clipShape(Capsule())
             HStack(spacing: 18) {
-                Link("Terms", destination: SettingsCopy.termsURL)
-                Link("Privacy", destination: SettingsCopy.privacyURL)
+                Link(PlanCopy.terms(), destination: SettingsCopy.termsURL)
+                Link(PlanCopy.privacy(), destination: SettingsCopy.privacyURL)
             }
             .font(Theme.body(13)).foregroundStyle(Theme.cyan)
             .frame(minHeight: 44)
@@ -208,17 +209,16 @@ struct PlanSheet: View {
         .padding(.bottom, 8)
     }
 
-    /// Apple's own button while signed out (it keeps Apple's mark and label), a plain white one once signed in, and for the
-    /// entry plan, which needs no account, always.
+    /// Apple's own button while signed out (it keeps Apple's mark and label), a plain white one once signed in.
     @ViewBuilder private var continueButton: some View {
-        if signedIn || failedAfterSignIn || !PlanLogic.needsSignIn(picked) {
+        if signedIn || failedAfterSignIn {
             Button { Task { await buy(credential: nil) } } label: {
-                Text(PlanLogic.continueTitle(signedIn: true, failed: failedAfterSignIn))
+                Text(PlanCopy.subscribeTitle(failed: failedAfterSignIn))
                     .font(Theme.body(16, weight: .semibold)).foregroundStyle(Color.black)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.white)
             }
-            .accessibilityLabel(failedAfterSignIn ? "Try the purchase again" : "Subscribe to \(picked.name)")
+            .accessibilityLabel(PlanCopy.continueLine(picked, price: price, signedIn: true))
         } else {
             SignInWithAppleButton(.continue) { request in
                 let raw = AppleSignIn.makeRawNonce()
@@ -229,7 +229,7 @@ struct PlanSheet: View {
                 Task { await signedWithApple(result) }
             }
             .signInWithAppleButtonStyle(.white)
-            .accessibilityLabel("Continue with Apple. Signs you in and subscribes to \(picked.name).")
+            .accessibilityLabel(PlanCopy.continueLine(picked, price: price, signedIn: false))
         }
     }
 

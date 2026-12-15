@@ -146,7 +146,6 @@ struct AccountSignInPage: View {
                     identityToken: credential.identityToken,
                     rawNonce: credential.rawNonce,
                     authorizationCode: credential.authorizationCode)
-                if status.signedIn { await PlanModel.shared.registerHeldPlan(core: core) }
                 finish(signedIn: status.signedIn)
             } catch {
                 diagNote(category: "cloud", message: "Sign in with Apple was refused by the service: \(error)")

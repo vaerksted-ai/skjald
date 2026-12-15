@@ -126,7 +126,7 @@ struct CloudPage: View {
                 }
                 Text(accountLine(status)).font(Theme.body(13)).foregroundStyle(Theme.dim)
                 if status.stale { Text("Status may be out of date.").font(Theme.body(13)).foregroundStyle(Theme.dim) }
-                if PlanConfig.cloudPlansForSale && status.tierName == nil && !plans.plan.isPaid && !isBetaKey { seePlans }
+                if PlanConfig.sheetSellsPlans && status.tierName == nil && !plans.plan.isPaid && !isBetaKey { seePlans }
             } else if status == nil {
                 Text("Checking\u{2026}").font(Theme.body(17, weight: .semibold)).foregroundStyle(Theme.foreground)
             } else {
